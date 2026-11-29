@@ -90,10 +90,25 @@ export function landedSends(turns) {
     if (turn.role !== "user") continue;
     const at = atMs(turn);
     if (turn.command) add(turn.command.trim(), at);
+    if (turn.compact && turn.compact.command) add(turn.compact.command.trim(), at); // folded into its summary
     if (turn.bash) add("!" + turn.bash.command, at);
     for (const b of turn.content || []) {
       if (b.type === "text" && b.text) add(stripAttachmentPrefix(b.text).trim(), at);
     }
   }
   return out;
+}
+
+/** A `/compact` slash command, with or without instructions. */
+export function isCompactCommand(text) {
+  return /^\/compact(\s|$)/.test(String(text || "").trim());
+}
+
+/**
+ * Claude Code writes a queued `!cmd` to its input queue without the "!", so its entry
+ * reads like a prompt. Restore the "!" on entries matching a command this client sent
+ * (`sentBangs`, without the "!") so it renders, and dedupes, as the bash command it is.
+ */
+export function withBangPrefix(queued, sentBangs) {
+  return (queued || []).map((q) => (sentBangs.has(q.trim()) ? "!" + q.trim() : q));
 }

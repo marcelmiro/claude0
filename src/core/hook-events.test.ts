@@ -344,19 +344,19 @@ test("compactionInFlight: a manual /compact from idle is in flight until PostCom
   const id = "sess-compact";
   const before = [ev({ hook_event_name: "UserPromptSubmit" }, "x"), ev({ hook_event_name: "Stop" }, "x")];
   writeLog(id, [...before, ev({ hook_event_name: "PreCompact" }, "x")]);
-  expect(compactionInFlight(id)).toBe(true);
+  expect(compactionInFlight(id)).not.toBeNull();
   writeLog(id, [...before, ev({ hook_event_name: "PreCompact" }, "x"), ev({ hook_event_name: "PostCompact" }, "x")]);
-  expect(compactionInFlight(id)).toBe(false);
+  expect(compactionInFlight(id)).toBeNull();
 });
 
 test("compactionInFlight: an auto-compaction mid-turn counts; the turn's next edge ends it", () => {
   const id = "sess-autocompact";
   const turn = [ev({ hook_event_name: "UserPromptSubmit" }, "x"), ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, "x")];
   writeLog(id, [...turn, ev({ hook_event_name: "PreCompact" }, "x")]);
-  expect(compactionInFlight(id)).toBe(true);
+  expect(compactionInFlight(id)).not.toBeNull();
   // a PostCompact lost (failed/killed compaction) — the next main-thread edge still ends it
   writeLog(id, [...turn, ev({ hook_event_name: "PreCompact" }, "x"), ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2" }, "x")]);
-  expect(compactionInFlight(id)).toBe(false);
+  expect(compactionInFlight(id)).toBeNull();
 });
 
 test("compactionInFlight: a background agent's edges during a compaction don't end it, and its own PreCompact doesn't start one", () => {
@@ -367,13 +367,21 @@ test("compactionInFlight: a background agent's edges during a compaction don't e
     ev({ hook_event_name: "SubagentStop", agent_id: "a1" }, "x"),
     ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t", agent_id: "a1" }, "x"),
   ]);
-  expect(compactionInFlight(id)).toBe(true);
+  expect(compactionInFlight(id)).not.toBeNull();
   writeLog(id, [ev({ hook_event_name: "Stop" }, "x"), ev({ hook_event_name: "PreCompact", agent_id: "a1" }, "x")]);
-  expect(compactionInFlight(id)).toBe(false);
+  expect(compactionInFlight(id)).toBeNull();
 });
 
-test("compactionInFlight: no log, or no compaction in it → false", () => {
-  expect(compactionInFlight("sess-none")).toBe(false);
+test("compactionInFlight: no log, or no compaction in it → null", () => {
+  expect(compactionInFlight("sess-none")).toBeNull();
   writeLog("sess-plain", [ev({ hook_event_name: "Stop" }, "x")]);
-  expect(compactionInFlight("sess-plain")).toBe(false);
+  expect(compactionInFlight("sess-plain")).toBeNull();
+});
+
+test("compactionInFlight: since is when the PreCompact was logged; absent on an unstamped line", () => {
+  const id = "sess-compact-since";
+  writeLog(id, [ev({ hook_event_name: "Stop" }, "x"), ev({ hook_event_name: "PreCompact", logged_at: 1_795_000_000 }, "x")]);
+  expect(compactionInFlight(id)).toEqual({ since: 1_795_000_000_000 });
+  writeLog(id, [ev({ hook_event_name: "Stop" }, "x"), ev({ hook_event_name: "PreCompact" }, "x")]);
+  expect(compactionInFlight(id)).toEqual({});
 });

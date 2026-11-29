@@ -11,7 +11,7 @@
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { HOOK_SCRIPTS } from "./cli";
 import { EVENTS_DIR, eventLogPath, readEvents } from "./core/hook-events";
 
@@ -69,4 +69,18 @@ test("subagent tool events stay out of the parent's log, except AskUserQuestion"
     expect(await proc.exited).toBe(0);
   }
   expect(readEvents("sess-a").map((e) => e.tool_use_id)).toEqual(["main-bash", "sub-ask", "sub-stop"]);
+});
+
+test("each logged line carries logged_at, without disturbing the payload", async () => {
+  writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
+  rmSync(EVENTS_DIR, { recursive: true, force: true });
+  mkdirSync(EVENTS_DIR, { recursive: true });
+  const before = Math.floor(Date.now() / 1000);
+  // Pretty-printed, with braces, an ampersand and quotes inside a string value.
+  const payload = JSON.stringify({ session_id: "sess-a", hook_event_name: "PreCompact", custom_instructions: 'keep {x} & "y"' }, null, 2);
+  const proc = Bun.spawn(["bash", hookPath], { stdin: Buffer.from(payload), env: { ...process.env, HOME: TEST_HOME } });
+  expect(await proc.exited).toBe(0);
+  const logged = JSON.parse(readFileSync(eventLogPath("sess-a"), "utf8"));
+  expect(logged.custom_instructions).toBe('keep {x} & "y"');
+  expect(logged.logged_at).toBeGreaterThanOrEqual(before);
 });

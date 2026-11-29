@@ -16,7 +16,7 @@ import { formatWakeAbs } from "/wake-abs.js";
 import { tapTarget } from "/tap-target.js";
 // Stream-event apply logic (versioned state push), served unbuilt and covered by
 // shared/sync.test.ts.
-import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt } from "/sync.js";
+import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt, withBangPrefix, isCompactCommand } from "/sync.js";
 import { attachedFileNames, stripAttachmentPrefix, withSkill } from "/message-text.js";
 // Tunnel-wake recovery decisions (burst retry + fetch timeouts), served unbuilt
 // and covered by shared/reconnect.test.ts.
@@ -181,8 +181,13 @@ const copied = signal(false); // transient "✓ copied" pill (clipboard success 
 // enqueue record carries no text). `deliveredAt` marks a `!cmd` or `/command` the bridge
 // typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
 // over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
-// plain, its progress being the working line ("compacting…") — never "sending…".
+// plain — never "sending…". An unqueued /compact renders as the live CompactingRow instead.
 const pendingSends = signal([]);
+// `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
+// queue without its "!", so this is how its queue entry is told apart from a prompt.
+const sentBangs = new Set();
+// When each text (`bangKey`) was sent from here — orders queued and optimistic bubbles.
+const sendOrder = new Map();
 const showNewSession = signal(false); // repo picker for launching a new session
 const showShell = signal(false); // shell sheet: run one command on the host, read its output
 const shellRuns = signal(null); // scrollback from GET /shell: null = loading, [] = empty
@@ -553,6 +558,7 @@ const VOLATILE_FIELDS = [
   "model",
   "effort",
   "compacting",
+  "compactingSince",
 ];
 
 // Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,
@@ -697,7 +703,7 @@ function applyTranscript(id, data) {
   // server-confirmed queue entries (the outlined queued bubble takes over from there).
   if (pendingSends.value.length || pendingImageSends.value.length) {
     const landed = landedSends(transcript.value.turns);
-    const queued = new Set((transcript.value.queuedPending || []).map((q) => q.trim()));
+    const queued = new Set(withBangPrefix(transcript.value.queuedPending || [], sentBangs).map((q) => q.trim()));
     const remaining = pendingSends.value.filter(
       (p) => !queued.has(bangKey(p.text)) && !sendLanded(landed, bangKey(p.text), p.after),
     );
@@ -2940,18 +2946,9 @@ function Lightbox() {
 // attachments become a 🖼 marker; thinking is omitted and tool results survive only as
 // the summary folded into each chip.
 function Turn({ turn, upCount, canCode }) {
-  // Post-compaction summary: render as a labeled, full-width system divider — not a giant
-  // user bubble — so it reads as "this branch continued from a compact" rather than the user
-  // having pasted a wall of text. Body is collapsed by default (it's long) but kept verbatim.
-  if (turn.compactSummary) {
-    const text = (turn.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
-    return html`<div class="turn">
-      <details class="compact-summary">
-        <summary>↻ Continued from compacted summary</summary>
-        <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
-      </details>
-    </div>`;
-  }
+  // Post-compaction summary (with the /compact that asked for it folded in by the parser):
+  // one quiet divider row, not a giant user bubble. Tap reveals the summary verbatim.
+  if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
   // An executed slash command, with or without args. One rendering: a normal user bubble
   // with the command name as inline mono text, so "/loop fix the tests…" and "/compact"
@@ -3374,19 +3371,68 @@ function RunningTool({ tool }) {
   </div>`;
 }
 
+// A finished compaction as a divider: "compacted · 82% → 9%" — how full the context was
+// before and after, over the window the statusline reports (the same percent the dock
+// shows); token counts when there's no statusline to size against (an archived session).
+function CompactRow({ turn }) {
+  const [open, setOpen] = useState(false);
+  const c = turn.compact || {};
+  const sl = transcript.value && transcript.value.statusline;
+  const size = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
+  const k = (n) => `${Math.round(n / 1000)}k`;
+  const sized = c.preTokens != null && c.postTokens != null;
+  const change = !sized
+    ? ""
+    : size
+      ? `${Math.round((c.preTokens * 100) / size)}% → ${Math.round((c.postTokens * 100) / size)}%`
+      : `${k(c.preTokens)} → ${k(c.postTokens)}`;
+  const args = c.command ? c.command.replace(/^\/compact\s*/, "") : "";
+  const details = [
+    args && `/compact ${args}`,
+    sized && `${k(c.preTokens)} → ${k(c.postTokens)} tokens`,
+    c.durationMs != null && `took ${fmtElapsed(Math.round(c.durationMs / 1000))}`,
+  ].filter(Boolean);
+  const text = (turn.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+  return html`<div class="compact-row-wrap">
+    <button class="compact-row" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <span class="compact-rule"></span>
+      <span class="compact-label">↻ ${c.trigger === "auto" ? "auto-compacted" : "compacted"}${change && ` · ${change}`}</span>
+      <span class="compact-rule"></span>
+    </button>
+    ${open &&
+    html`<div class="compact-panel">
+      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
+      ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
+    </div>`}
+  </div>`;
+}
+
+// A compaction in flight: the same divider in mint with a stopwatch. m:ss on tabular
+// digits keeps the label's width fixed while it ticks (no reflow); no animation — the
+// ticking time is the liveness. `since` (epoch ms) absent → no time yet.
+function CompactingRow({ since }) {
+  useTick(since != null);
+  const secs = since != null ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : null;
+  const time = secs != null ? ` · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "";
+  return html`<div class="compact-row live">
+    <span class="compact-rule"></span>
+    <span class="compact-label">↻ compacting${time}</span>
+    <span class="compact-rule"></span>
+  </div>`;
+}
+
 // The turn-level working indicator. Only rendered when no live tool chip is up (a chip
 // with a pulsing dot IS the working indicator — two at once said the same thing twice);
 // this covers the thinking/writing stretches between tool calls. Elapsed counts from
 // lastPromptAt — the prompt that started the turn — so a glance answers "quick reply or
-// long haul?". A compaction (`compacting`, from the PreCompact hook) reads "compacting" with
-// no elapsed: the hook carries no start time, and lastPromptAt predates the compaction.
-function Working({ since, label = "working" }) {
+// long haul?". A compaction shows CompactingRow instead: lastPromptAt predates it.
+function Working({ since }) {
   const start = since ? Date.parse(since) : NaN;
   useTick(!isNaN(start));
   const elapsed = isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000)));
   // Dots go last so their animation never pushes the elapsed time sideways.
   return html`<div class="typing">
-    ${label}${elapsed && html`<span class="elapsed"> · ${elapsed}</span>`}<span class="dots"></span>
+    working${elapsed && html`<span class="elapsed"> · ${elapsed}</span>`}<span class="dots"></span>
   </div>`;
 }
 
@@ -4129,6 +4175,8 @@ function Composer({ disabled, status }) {
     const after = newestTurnAt(transcript.value?.turns);
     if (items.length === 0) {
       const entry = { text, after };
+      if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
+      sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
@@ -4841,12 +4889,23 @@ function Detail() {
   // Gated on a running/waiting status: on an idle session a surviving entry is a stale
   // leftover (interrupt/popAll edge), not something about to run.
   const queued =
-    t && (status === "running" || status === "waiting") ? t.queuedPending || [] : [];
+    t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
   const landed = landedSends(displayTurns);
   // Queue entries count as landed too: the outlined queued bubble renders them, so the
   // optimistic copy of the same text must stand down.
   const queuedTexts = new Set(queued.map((q) => q.trim()));
   const hasLanded = (key, after) => queuedTexts.has(key) || sendLanded(landed, key, after);
+  // A compaction in flight renders as one live divider row (CompactingRow), standing in
+  // for both the /compact sent from here (until its summary lands) and the bridge's
+  // `compacting`. A summary newer than the PreCompact means it already landed.
+  const pendingCompact = pendingSends.value.find(
+    (p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after),
+  );
+  const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
+  const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at)));
+  const compactingLive =
+    !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
+  const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
   // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
   // card so the dock flips immediately, before the server resolves and the poll catches up.
@@ -5094,6 +5153,10 @@ function Detail() {
               (ht.content || []).some((b) => b.type === "text" && (b.text || "").trim() === h.text);
             if (matches) hiddenIdx.add(h.index);
           }
+          // A /compact queued behind a running turn is written as bare text before the
+          // compaction starts; while it runs, the live row stands for it.
+          const lastTurn = turns[keepTurns - 1];
+          if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
           // Time-gap labels: one before the first stamped turn and wherever the thread
           // pauses for more than 5 minutes — the chat convention, so a session reopened
           // an hour later says when things happened without stamping every bubble.
@@ -5130,7 +5193,13 @@ function Detail() {
           }
           return out;
         })()}</div>
-        ${queued.map((text, i) =>
+        ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
+        ${[
+          // Queue entries and optimistic sends in one list, in the order they were sent from
+          // here (`sendOrder`): during a compaction a prompt stays an optimistic bubble while a
+          // `!cmd` sent after it reaches the server queue, and two separate lists showed them
+          // in the wrong order. Entries sent from elsewhere sort first.
+          ...queued.map((text, i) => ({ at: sendOrder.get(bangKey(text)) || 0, el:
           text.trim().startsWith("!")
             ? html`<div
                 class="bang-cmd queued"
@@ -5147,11 +5216,10 @@ function Detail() {
               >
                 ${isSlashCommand(text) ? commandBody(text) : text}
                 <div class="queuedtag">queued</div>
-              </div>`,
-        )}
-        ${pendingSends.value
-          .filter((p) => !hasLanded(bangKey(p.text), p.after))
-          .map(({ text, queued, deliveredAt }, i) =>
+              </div>` })),
+          ...pendingSends.value
+          .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
+          .map(({ text, queued, deliveredAt }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
             // A `!cmd` echo renders as the bash command bubble (no output yet) so the
             // optimistic bubble matches the folded turn it retires into.
             // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
@@ -5175,8 +5243,8 @@ function Detail() {
                   ...${lpProps(lpStartCopyOnly(text))}
                 >${isSlashCommand(text) ? commandBody(text) : text}${queued
                   ? html`<div class="queuedtag">queued</div>`
-                  : !deliveredAt && html`<${SendingTag} />`}</div>`,
-          )}
+                  : !deliveredAt && html`<${SendingTag} />`}</div>` })),
+        ].sort((x, y) => x.at - y.at).map((x) => x.el)}
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
           .map(
@@ -5192,8 +5260,7 @@ function Detail() {
           </div>`,
           )}
         ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
-        ${t && status === "running" && !blocked && !t.pendingTool &&
-        (t.compacting ? html`<${Working} label="compacting" />` : html`<${Working} since=${t.lastPromptAt} />`)}
+        ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} />`}
       </div>
       <div class="dock">

@@ -258,6 +258,7 @@ export interface HookEvent {
   message?: string; // Notification
   prompt?: string; // UserPromptSubmit — the submitted prompt text
   prompt_id?: string; // UserPromptSubmit — unique per-turn identity
+  logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
 }
 
 /**
@@ -294,6 +295,16 @@ export interface ToolResultSummary {
  * One conversational turn. Field is `content` (NOT `blocks`) — the contract test
  * requires `t.content`. A string-valued `message.content` becomes one text block.
  */
+/** A compaction as the summary turn carries it. Every field is optional: older transcripts
+ *  have no `compactMetadata`, and an auto-compaction has no command. */
+export interface CompactInfo {
+  trigger?: "manual" | "auto";
+  preTokens?: number;
+  postTokens?: number;
+  durationMs?: number;
+  command?: string; // "/compact" or "/compact <instructions>"
+}
+
 export interface TranscriptTurn {
   role: "user" | "assistant";
   content: TranscriptBlock[];
@@ -305,6 +316,10 @@ export interface TranscriptTurn {
   // lets the UI render it as a "continued from compacted summary" divider instead of a giant
   // user bubble, making it clear the branch originated from a compact.
   compactSummary?: boolean;
+  // On the summary turn: the compaction it closes, from the boundary record's
+  // `compactMetadata`, plus the `/compact` that asked for it (folded into this turn —
+  // Claude Code writes it after the summary, and a queued one before it as well).
+  compact?: CompactInfo;
   // Set on a message consumed from Claude Code's input queue MID-turn (a `queued_command`
   // attachment record — it never becomes a `user` record), and on a delivery the queue
   // wrote as an `isMeta` user record. It ran like any prompt, but Claude's /rewind picker

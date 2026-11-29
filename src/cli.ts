@@ -507,7 +507,7 @@ function isSubsequence(sub: string, str: string): boolean {
 // claude0 setup
 // ---------------------------------------------------------------------------
 
-export const HOOK_VERSION = 25;
+export const HOOK_VERSION = 26;
 
 // A bridge-consumer marker older than this is a dead phone connection: the bridge
 // touches it on SSE connect and every 15s heartbeat, so 40s tolerates one missed
@@ -561,6 +561,10 @@ if [ -n "$SESSION_ID" ] && { [ -z "$LOG_AGENT" ] || [ -z "$LOG_TOOL" ] || [ "$LO
   mkdir -p "$DIR"
   F="$DIR/$SESSION_ID.jsonl"
   LINE=$(printf '%s' "$INPUT" | tr '\\n' ' ')
+  # Stamp when the line was logged (logged_at, epoch seconds) into the object's first brace:
+  # no hook payload carries a time, and a compaction's elapsed counts from its PreCompact.
+  STAMP="{\\"logged_at\\":$(date +%s),"
+  LINE="\${LINE/\\{/$STAMP}"
   printf '%s\\n' "$LINE" >> "$F"
   # Bounded by rotation, never a rewrite: hooks fire concurrently and appends take no
   # lock, so a copy-and-replace trim loses lines appended mid-copy. A rename can't —

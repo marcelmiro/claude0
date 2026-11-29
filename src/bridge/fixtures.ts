@@ -221,6 +221,7 @@ export const FIXTURE_TRANSCRIPT = {
       role: "user",
       at: ago(95 * m),
       compactSummary: true,
+      compact: { trigger: "manual", preTokens: 164_000, postTokens: 18_000, durationMs: 66_000, command: "/compact" },
       content: [
         {
           type: "text",

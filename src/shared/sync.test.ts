@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt } from "./sync.js";
+import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt, withBangPrefix, isCompactCommand } from "./sync.js";
 
 const turn = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 
@@ -164,5 +164,26 @@ describe("optimistic send landing", () => {
     expect(landedAfter([user("2026-11-19T08:00:00.000Z", { bash: { command: "ls" } })], "!ls", 0)).toBe(true);
     expect(newestTurnAt([])).toBe(0);
     expect(newestTurnAt(undefined)).toBe(0);
+  });
+});
+
+describe("compaction sends", () => {
+  test("a /compact folded into its summary turn counts as landed", () => {
+    const summary = { role: "user", at: "2026-11-29T17:18:42.000Z", compactSummary: true, compact: { command: "/compact keep notes" }, content: [{ type: "text", text: "summary" }] };
+    expect(landedSends([summary]).get("/compact keep notes")).toBe(Date.parse("2026-11-29T17:18:42.000Z"));
+  });
+
+  test("isCompactCommand matches /compact with or without instructions, nothing else", () => {
+    expect(isCompactCommand(" /compact")).toBe(true);
+    expect(isCompactCommand("/compact keep the API notes")).toBe(true);
+    expect(isCompactCommand("/compaction")).toBe(false);
+    expect(isCompactCommand("please /compact")).toBe(false);
+  });
+
+  test("withBangPrefix restores the ! on queue entries this client sent as !cmd", () => {
+    // Observed: `!echo after-compact` sent during a compaction is enqueued as "echo after-compact".
+    const sent = new Set(["echo after-compact"]);
+    expect(withBangPrefix(["which two files?", "echo after-compact"], sent)).toEqual(["which two files?", "!echo after-compact"]);
+    expect(withBangPrefix(undefined, sent)).toEqual([]);
   });
 });

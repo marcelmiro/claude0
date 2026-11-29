@@ -19,8 +19,13 @@ export function landedSends(
         role: string;
         at?: string;
         command?: string;
+        compact?: { command?: string };
         bash?: { command: string };
         content?: { type: string; text?: string }[];
       }[]
     | undefined,
 ): Map<string, number>;
+
+export function isCompactCommand(text: string | undefined): boolean;
+
+export function withBangPrefix(queued: string[] | undefined, sentBangs: Set<string>): string[];

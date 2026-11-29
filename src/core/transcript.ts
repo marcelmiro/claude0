@@ -19,7 +19,7 @@
 
 // Re-export so the contract test can import these from "./transcript".
 export type { TranscriptBlock, TranscriptTurn } from "../types";
-import type { TranscriptBlock, TranscriptTurn } from "../types";
+import type { CompactInfo, TranscriptBlock, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
 
 interface RawBlock {
@@ -148,6 +148,8 @@ interface RawRecord {
   isSidechain?: boolean;
   isMeta?: boolean;
   isCompactSummary?: boolean;
+  /** On a `compact_boundary` record: what the compaction did (see `compactInfo`). */
+  compactMetadata?: { trigger?: unknown; preTokens?: unknown; postTokens?: unknown; durationMs?: unknown };
   timestamp?: string;
   message?: { role?: string; content?: unknown };
   attachment?: { type?: string; prompt?: unknown; commandMode?: string };
@@ -463,11 +465,56 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   chain.reverse(); // walked leaf→root; emit oldest-first
 
   const turns: FoldableTurn[] = [];
+  let boundary: CompactInfo | null = null; // the compact_boundary awaiting its summary turn
   for (const record of withInterruptSubmissions(chain, children, liveSince)) {
+    if (record.subtype === "compact_boundary") {
+      boundary = compactInfo(record.compactMetadata);
+      continue;
+    }
     const turn = recordToTurn(record);
-    if (turn) turns.push(turn);
+    if (!turn) continue;
+    if (turn.compactSummary && boundary) {
+      turn.compact = boundary;
+      boundary = null;
+    }
+    turns.push(turn);
   }
-  return foldBashTurns(turns);
+  return foldCompactCommands(foldBashTurns(turns));
+}
+
+function compactInfo(meta: RawRecord["compactMetadata"]): CompactInfo {
+  const info: CompactInfo = {};
+  if (meta?.trigger === "manual" || meta?.trigger === "auto") info.trigger = meta.trigger;
+  if (typeof meta?.preTokens === "number") info.preTokens = meta.preTokens;
+  if (typeof meta?.postTokens === "number") info.postTokens = meta.postTokens;
+  if (typeof meta?.durationMs === "number") info.durationMs = meta.durationMs;
+  return info;
+}
+
+const COMPACT_COMMAND = /^\/compact(\s|$)/;
+
+/**
+ * Fold the `/compact` that asked for a compaction into its summary turn, so the thread
+ * reads as one event. Claude Code writes the command record AFTER the summary (stamped
+ * with its earlier submit time), and a `/compact` queued behind a running turn also as
+ * bare text BEFORE the boundary — left alone, the summary renders above the command that
+ * caused it and the command shows twice.
+ */
+function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
+  const isCompact = (t: TranscriptTurn | undefined) => !!t?.command && COMPACT_COMMAND.test(t.command);
+  const out: TranscriptTurn[] = [];
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i]!;
+    if (!turn.compactSummary) {
+      out.push(turn);
+      continue;
+    }
+    let command: string | undefined;
+    if (isCompact(out[out.length - 1])) command = out.pop()!.command;
+    if (isCompact(turns[i + 1])) command = turns[++i]!.command;
+    out.push(command ? { ...turn, compact: { ...turn.compact, command } } : turn);
+  }
+  return out;
 }
 
 /**

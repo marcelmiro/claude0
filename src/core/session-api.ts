@@ -873,6 +873,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     const slim: TranscriptTurn = { role: t.role, content };
     if (t.at) slim.at = t.at;
     if (t.compactSummary) slim.compactSummary = true;
+    if (t.compact) slim.compact = t.compact;
     if (t.queued) slim.queued = true;
     if (t.command) slim.command = t.command;
     if (t.bash) slim.bash = t.bash;

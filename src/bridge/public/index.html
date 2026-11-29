@@ -498,29 +498,22 @@
       /* Post-compaction summary: a full-width system divider, collapsed by default. The
          peach summary line makes it unmistakable that the conversation continued from a
          compact; expanding reveals the verbatim summary text. */
-      .compact-summary { width: 100%; margin: 4px 0 12px; }
-      .compact-summary > summary {
-        list-style: none;
-        cursor: pointer;
-        color: var(--peach);
-        font-size: 12px;
-        font-family: var(--mono);
-        text-align: center;
-        padding: 6px 10px;
-        border-top: 1px solid var(--dim);
-        border-bottom: 1px solid var(--dim);
+      /* Compaction divider: one quiet row (mint + stopwatch while live), 16px either side —
+         twice the thread's 8px rhythm; tap a landed one for the summary. */
+      .compact-row-wrap { width: 100%; }
+      .compact-row {
+        width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; margin: 0 0 8px;
+        background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
       }
-      .compact-summary > summary::-webkit-details-marker { display: none; }
-      .compact-summary[open] > summary { margin-bottom: 8px; }
-      .compact-summary > .md {
-        background: var(--surface);
-        border-radius: 8px;
-        padding: 10px 12px;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      .compact-summary > .md > *:first-child { margin-top: 0; }
-      .compact-summary > .md > *:last-child { margin-bottom: 0; }
+      .compact-row.live { cursor: default; }
+      .compact-rule { flex: 1; height: 1px; background: var(--dim); }
+      .compact-label { color: var(--dim-text); font: 12px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .compact-row.live .compact-label { color: var(--mint); }
+      .compact-panel { margin: -4px 0 8px; background: var(--surface); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+      .compact-panel > .md > *:first-child { margin-top: 0; }
+      .compact-panel > .md > *:last-child { margin-bottom: 0; }
+      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-top: 8px; }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }

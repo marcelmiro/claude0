@@ -1298,9 +1298,12 @@ function resolveDialog(
  * Pane-scoped fields (capture, statusline) stay on the listed id, whose pane it is.
  */
 // `compacting: true` while a compaction runs — the transcript shows nothing of it until it
-// ends. Shipped only while true: an omitted volatile field means cleared.
-async function compactingField(txId: string): Promise<{ compacting?: true }> {
-  return compactionInFlight(txId) && (await nativeStatus(txId)) === "running" ? { compacting: true } : {};
+// ends — plus `compactingSince` (ISO), when its PreCompact was logged, for the elapsed.
+// Shipped only while true: an omitted volatile field means cleared.
+async function compactingField(txId: string): Promise<{ compacting?: true; compactingSince?: string }> {
+  const inFlight = compactionInFlight(txId);
+  if (!inFlight || (await nativeStatus(txId)) !== "running") return {};
+  return { compacting: true, ...(inFlight.since && { compactingSince: new Date(inFlight.since).toISOString() }) };
 }
 
 async function composeTranscriptPayload(id: string): Promise<Record<string, unknown>> {

@@ -725,10 +725,61 @@ test("parseActiveBranch crosses a compact_boundary via logicalParentUuid, keepin
     '{"type":"user","uuid":"c1","parentUuid":"s1","message":{"role":"user","content":"<command-name>/compact</command-name>"}}',
   ].join("\n");
   const turns = parseActiveBranch(raw);
-  expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user", "user"]);
+  expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
   expect(turns[0].content).toEqual([{ type: "text", text: "first prompt" }]);
   expect(turns[2].compactSummary).toBe(true);
-  expect(turns[3].command).toBe("/compact");
+  expect(turns[2].compact).toEqual({ command: "/compact" });
+});
+
+// A manual compaction as Claude Code writes it: the boundary (carrying compactMetadata),
+// the summary, a caveat meta record, then the /compact runner record — stamped with its
+// earlier submit time but written after the summary.
+function compaction(meta: object, after: string[] = []): string {
+  return [
+    rec({ uuid: "u1", parentUuid: null, role: "user", text: "first prompt" }),
+    rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "done" }),
+    ...after,
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb", parentUuid: null, logicalParentUuid: after.length ? "q1" : "a1", compactMetadata: meta }),
+    '{"type":"user","uuid":"sum","parentUuid":"cb","isCompactSummary":true,"message":{"role":"user","content":"the summary"}}',
+    '{"type":"user","uuid":"cav","parentUuid":"sum","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}',
+    '{"type":"user","uuid":"c1","parentUuid":"cav","message":{"role":"user","content":"<command-name>/compact</command-name><command-args>keep the API notes</command-args>"}}',
+    rec({ uuid: "n1", parentUuid: "c1", role: "user", text: "next prompt" }),
+  ].join("\n");
+}
+
+test("parseActiveBranch folds /compact into the summary turn and carries its compactMetadata", () => {
+  const turns = parseActiveBranch(compaction({ trigger: "manual", preTokens: 412000, postTokens: 19000, durationMs: 66000, extra: 1 }));
+  expect(texts(turns)).toEqual(["first prompt", "done", "the summary", "next prompt"]);
+  expect(turns.some((t) => t.command)).toBe(false);
+  expect(turns[2]!.compact).toEqual({
+    trigger: "manual",
+    preTokens: 412000,
+    postTokens: 19000,
+    durationMs: 66000,
+    command: "/compact keep the API notes",
+  });
+});
+
+test("parseActiveBranch folds a queued /compact's bare-text echo before the boundary too", () => {
+  // Queued behind a running turn, /compact is first written as bare text; the runner
+  // record still follows the summary.
+  const queued = rec({ uuid: "q1", parentUuid: "a1", role: "user", text: "/compact keep the API notes" });
+  const turns = parseActiveBranch(compaction({ trigger: "manual" }, [queued]));
+  expect(texts(turns)).toEqual(["first prompt", "done", "the summary", "next prompt"]);
+  expect(turns[2]!.compact?.command).toBe("/compact keep the API notes");
+});
+
+test("parseActiveBranch keeps an auto-compaction's metadata and folds no neighbouring command", () => {
+  const raw = [
+    rec({ uuid: "u1", parentUuid: null, role: "user", text: "go implement" }),
+    rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "working" }),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb", parentUuid: null, logicalParentUuid: "a1", compactMetadata: { trigger: "auto", preTokens: 472000, postTokens: 27000, durationMs: 100000 } }),
+    '{"type":"user","uuid":"sum","parentUuid":"cb","isCompactSummary":true,"message":{"role":"user","content":"the summary"}}',
+    '{"type":"user","uuid":"c1","parentUuid":"sum","message":{"role":"user","content":"<command-name>/pr-triage</command-name>"}}',
+  ].join("\n");
+  const turns = parseActiveBranch(raw);
+  expect(turns[2]!.compact).toEqual({ trigger: "auto", preTokens: 472000, postTokens: 27000, durationMs: 100000 });
+  expect(turns[3]!.command).toBe("/pr-triage");
 });
 
 test("parseActiveBranch recovers from a compact_boundary whose logicalParentUuid dangles", () => {

@@ -143,19 +143,20 @@ export async function eventSourcedStatus(sessionId: string): Promise<SessionStat
 }
 
 /**
- * Whether a compaction (a manual /compact or an auto-compaction) is in flight: its
+ * The compaction (a manual /compact or an auto-compaction) in flight, or null: its
  * PreCompact is the newest main-thread edge. Claude Code writes nothing to the transcript
  * until a compaction ends (manual ones take ~70s), so this is the only live signal.
  * Callers AND it with a running native status — a failed or cancelled compaction may fire
  * no PostCompact, and the session goes idle instead.
  */
-export function compactionInFlight(sessionId: string): boolean {
+export function compactionInFlight(sessionId: string): { since?: number } | null {
   for (const e of eventsNewestFirst(sessionId)) {
     if (e.agent_id) continue; // a background agent's edges say nothing about the main thread
-    if (e.hook_event_name === "PreCompact") return true;
-    if (e.hook_event_name === "PostCompact" || edgeStatus(e) !== null) return false;
+    // `since`: when the PreCompact was logged (epoch ms) — absent on lines an older hook wrote.
+    if (e.hook_event_name === "PreCompact") return typeof e.logged_at === "number" ? { since: e.logged_at * 1000 } : {};
+    if (e.hook_event_name === "PostCompact" || edgeStatus(e) !== null) return null;
   }
-  return false;
+  return null;
 }
 
 /**
