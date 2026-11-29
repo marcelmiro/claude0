@@ -13,3 +13,13 @@ export declare function fetchFailure(args: {
 }): Record<string, unknown> | null;
 export declare function streamGap(args: { downAt: number; now: number; foregroundAt: number }): Record<string, unknown> | null;
 export declare function appendCapped<T>(queue: T[], entry: T, cap?: number): T[];
+export declare function waitEntry(args: {
+  what: string;
+  startedAt: number;
+  now: number;
+  outcome?: string;
+  marks?: Record<string, number>;
+  ctx?: Record<string, unknown>;
+  foregroundAt: number;
+  online: boolean;
+}): Record<string, unknown>;

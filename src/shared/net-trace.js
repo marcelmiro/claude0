@@ -47,3 +47,25 @@ export function appendCapped(queue, entry, cap = NET_TRACE_CAP) {
   const next = [...queue, entry];
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
+
+/**
+ * One wait the user sat through (docs/portkey.md § Load timing): opening a session,
+ * coming back to the app, the first launch, a send. `ms` runs from its start to the
+ * screen showing current data — or to when the wait ended without it (`outcome`: "left"
+ * for another screen, "hidden" when the app was backgrounded), so slow waits the user
+ * gave up on still count. `marks` are named steps along the way, in ms from the start;
+ * `ctx` is what the wait was (cached copy or not, how long the app was away, …).
+ */
+export function waitEntry({ what, startedAt, now, outcome = "ok", marks = {}, ctx = {}, foregroundAt, online }) {
+  return {
+    kind: "wait",
+    what,
+    at: new Date(startedAt).toISOString(),
+    ms: now - startedAt,
+    outcome,
+    ...(Object.keys(marks).length > 0 && { marks }),
+    ...ctx,
+    sinceForegroundMs: startedAt - foregroundAt,
+    online,
+  };
+}

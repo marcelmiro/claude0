@@ -22,7 +22,7 @@ import { attachedFileNames, stripAttachmentPrefix, withSkill } from "/message-te
 // and covered by shared/reconnect.test.ts.
 import { burstAction, withTimeout } from "/reconnect.js";
 // Network failure trace entries, covered by shared/net-trace.test.ts.
-import { fetchFailure, streamGap, appendCapped } from "/net-trace.js";
+import { fetchFailure, streamGap, appendCapped, waitEntry } from "/net-trace.js";
 // Whether a send replaces the Mac draft — the same rule the send pre-flight applies.
 import { replacesDraft } from "/mac-draft.js";
 
@@ -135,6 +135,41 @@ async function flushNetTrace() {
     netTraceFlushing = false;
   }
 }
+
+// Load timing (docs/portkey.md § Load timing): how long each wait the user sits through
+// takes — opening a session, coming back to the app, the first launch, a send — riding
+// the trace queue above as `kind: "wait"` entries. A wait cut short (another screen, the
+// app backgrounded) is recorded with that outcome, so abandoned slow waits still count.
+const waits = new Map(); // what → { startedAt, ctx, marks }
+function startWait(what, ctx = {}, startedAt = Date.now()) {
+  endWait(what, "left");
+  waits.set(what, { startedAt, ctx, marks: {} });
+}
+function markWait(what, step) {
+  const w = waits.get(what);
+  if (w && !(step in w.marks)) w.marks[step] = Date.now() - w.startedAt;
+}
+function endWait(what, outcome = "ok") {
+  const w = waits.get(what);
+  if (!w) return;
+  waits.delete(what);
+  traceNet(waitEntry({ what, startedAt: w.startedAt, now: Date.now(), outcome, marks: w.marks, ctx: w.ctx, foregroundAt, online: navigator.onLine }));
+}
+// A send from tap to the thread showing it (`outcome` "queued": to Claude's queue showing
+// it instead). `ack`: the bridge had typed it. `queued`: Claude queued it behind a running
+// turn, so `ms` includes that wait. Never the text.
+function sendWait(p, outcome) {
+  if (!p.sentAt) return;
+  const t = p.text.trim();
+  const sort = t.startsWith("!") ? "bash" : isSlashCommand(t) ? "command" : "prompt";
+  traceNet(waitEntry({ what: "send", startedAt: p.sentAt, now: Date.now(), outcome, marks: p.ackMs != null ? { ack: p.ackMs } : {}, ctx: { sort, queued: !!p.queued }, foregroundAt, online: navigator.onLine }));
+}
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  hiddenAt = Date.now();
+  for (const what of [...waits.keys()]) endWait(what, "hidden");
+});
 
 // Render assistant markdown the way the native terminal does: real paragraphs, list
 // spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
@@ -500,6 +535,8 @@ function applySessions(data) {
     if (!list.some((s) => s.id === id)) statusOverlays.delete(id);
   }
   sessions.value = overlaidSessions();
+  endWait("boot");
+  if (!selectedId.value) endWait("resume");
   inboxStale.value = !Array.isArray(data) && !!data.inboxStale;
   if (!Array.isArray(data)) inboxAware.value = true;
   followClearedSession(); // /clear or /compact on the open session → follow to its successor
@@ -628,6 +665,13 @@ async function fetchTailPaint(id) {
 function applyTranscript(id, data) {
   transcript.value = data;
   transcriptFresh.value = true;
+  if (id === selectedId.value) {
+    if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
+    else {
+      endWait("open");
+      endWait("resume");
+    }
+  }
   cacheTranscript(id, data);
   // Retire the optimistic approve/answer flip once the card is actually gone from the
   // refetched transcript (the decision resolved server-side).
@@ -707,7 +751,10 @@ function applyTranscript(id, data) {
     const remaining = pendingSends.value.filter(
       (p) => !queued.has(bangKey(p.text)) && !sendLanded(landed, bangKey(p.text), p.after),
     );
-    if (remaining.length !== pendingSends.value.length) pendingSends.value = remaining;
+    if (remaining.length !== pendingSends.value.length) {
+      for (const p of pendingSends.value) if (!remaining.includes(p)) sendWait(p, queued.has(bangKey(p.text)) ? "queued" : "ok");
+      pendingSends.value = remaining;
+    }
     // Same for optimistic image bubbles, matched on the prefix-stripped caption (an
     // image-only send has caption "" and the transcript text is just "[Image #N]" → "").
     const keep = [];
@@ -1172,8 +1219,11 @@ function open(id) {
   selectedId.value = id;
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
   // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
+  endWait("resume", "left");
+  startWait("open", { cached: transcriptCache.has(id) });
   transcript.value = transcriptCache.get(id) ?? null;
   flash.value = ""; // drop any stale error from the previously-open session
+  for (const p of pendingSends.value) sendWait(p, "left");
   pendingSends.value = [];
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;
@@ -1297,11 +1347,14 @@ function markRead(id) {
 }
 
 function back() {
+  endWait("open", "left");
+  endWait("resume", "left");
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
   openSubscription(null); // tear down the transcript push + its server-side watcher
   selectedId.value = null;
   transcript.value = null;
   historySession.value = null; // the stand-in belongs to the closed detail only
+  for (const p of pendingSends.value) sendWait(p, "left");
   pendingSends.value = [];
   rewindFloor.value = null;
   composerPrefill.value = null;
@@ -4174,12 +4227,13 @@ function Composer({ disabled, status }) {
     setStatusOverlay(sid, "running");
     const after = newestTurnAt(transcript.value?.turns);
     if (items.length === 0) {
-      const entry = { text, after };
+      const entry = { text, after, sentAt: Date.now() };
       if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
+      if (ok) entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
       // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
       // and the session is still running.
       const ir = interruptRestore.value;
@@ -6526,6 +6580,8 @@ function startBurst() {
 
 function resync() {
   if (!authed.value) return;
+  // `away`: how long the app was backgrounded (null when the page never saw it hide).
+  startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home" });
   tick.value = Date.now(); // ages froze while the tab was hidden — catch them up first
   transcriptFresh.value = false; // pushes stopped while hidden — unconfirmed until re-synced
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
@@ -6709,6 +6765,9 @@ try {
   /* corrupt/absent snapshot — normal spinner boot */
 }
 
+// From navigation start (a cold PWA launch) to a current session list; `snapshot`: the
+// cached list painted first.
+startWait("boot", { snapshot: authed.value }, Math.round(performance.timeOrigin));
 let bootTimeout;
 refreshRepos();
 refreshSessions()

@@ -1585,11 +1585,15 @@ async function route(req: Request): Promise<Response> {
     return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills });
   }
   // Portkey's network trace (docs/portkey.md § Network trace): one `net-trace:` line per
-  // failure the device queued while the network was down.
+  // failure the device queued while the network was down, and one `wait-trace:` line per
+  // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
   if (method === "POST" && path === "/net/trace") {
     const entries = (await req.json().catch(() => [])) as unknown;
     if (Array.isArray(entries)) {
-      for (const e of entries.slice(0, 50)) console.error(`net-trace: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
+      for (const e of entries.slice(0, 50)) {
+        const tag = (e as { kind?: unknown } | null)?.kind === "wait" ? "wait-trace" : "net-trace";
+        console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
+      }
     }
     return json({ ok: true });
   }

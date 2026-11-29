@@ -273,6 +273,29 @@ with the VM's Tailscale side: `sudo journalctl -u tailscaled | grep "new contact
 check-in from an active peer about every 5s, so a gap there covering the failures means
 nothing from the device reached the VM. Failures with no such gap point at the bridge.
 
+## Load timing
+
+Every wait the user sits through rides the same queue as a `kind: "wait"` entry
+(`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `app.js`), and
+the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
+
+| `what` | starts | ends `ok` | extra |
+|---|---|---|---|
+| `boot` | navigation start | first session list applied | `snapshot`: the cached list painted first |
+| `resume` | back on screen (`resync`) | session list (home) or full transcript (session) | `away` ms backgrounded, `screen` |
+| `open` | tapping a session | full transcript applied | `cached`; mark `paint` = the tail slice landed |
+| `send` | tapping send | the bubble retires into the thread | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it |
+
+`outcome` is `ok`, `queued` (a send retired into Claude's queue), `left` (another screen
+replaced the wait) or `hidden` (backgrounded mid-wait; sends keep running, so a send's
+`ms` can include time in the background). Abandoned waits are the point: a stall the user
+gave up on shows up as `left`/`hidden` with a large `ms`, not as nothing.
+
+```sh
+journalctl --user -u claude0-bridge -o cat --since -3d | sed -n 's/^wait-trace: //p' |
+  jq -r '.entry | [.at, .what, .outcome, .ms, (.marks // {} | tostring), .sinceForegroundMs] | @tsv'
+```
+
 ## iOS status bar (installed PWA, iOS 27)
 
 The fix is the `.status-bar-background` strip (`index.html`; its comment explains the
