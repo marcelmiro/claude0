@@ -43,6 +43,7 @@ pull requests found" falls through to `no-pr` (pushed) or `local-only` (never pu
 |---|---|
 | Thread strip: totals and PR state only, no file preview | comment above the strip component (`app.js`) |
 | Strip styled as an unfilled, full-width bordered box, so it can't read as an assistant bubble | `.changes-card` (`index.html`) |
+| The strip is the detail screen's only branch label: the branch heads it (namespace dropped, base shown only when it isn't main: `stripBaseline`; the file list's header keeps the full baseline), and with no changed files it stays as the branch plus "No changes" | `ChangesCard` (`app.js`) |
 | File-list header states the baseline and no total (summing tiers double-counts) | comment in the list header (`FilesView`, `app.js`) |
 | PR row on top of the list; nothing for `none` | `PrRow` (`app.js`) |
 | Per-file diff re-indented for phone width (display only) | `narrowIndent` (`shared/diff-lines.js`) |

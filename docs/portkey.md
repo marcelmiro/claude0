@@ -52,8 +52,11 @@ already at the top after tapping +, then **All** repos A–Z (`NewSession`).
 One button left of the textarea (`ComposerButton`) replaces the old attach `＋` and mic.
 
 - **Tap** dictates (below). Without an OpenAI key on the host (`GET /dictation`) the face is
-  `＋` and a tap opens the menu with its rows tappable instead.
-- **Hold (260ms) or swipe up** opens the menu above the button. Slide onto a row and lift to
+  `＋` and a tap opens the menu with its rows tappable instead. `GET /dictation` and
+  `GET /composer` are re-fetched on every stream open (`refreshComposerConfig`): a launch
+  whose fetches failed would otherwise keep the `＋` face and no pins until a reload.
+- **Hold (260ms) or a drag with any upward lean** (past the 10px that separates it from a tap)
+  opens the menu above the button, the drag without the wait. Slide onto a row and lift to
   fire it; lifting anywhere else cancels, so a hold released in place does nothing. Off the
   menu the rows fade (`muted`) to say a lift will cancel. Top to bottom: **Clear**,
   **Attach**, **All skills**, then the pinned skills with the first pin nearest the thumb.
@@ -66,6 +69,7 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   A skill goes to the front of the draft and replaces any leading `/command`; the rest of the
   draft becomes its arguments (`withSkill`, `shared/message-text.js`). It never sends. **All
   skills** opens the repo-scoped slash menu, and a pick there goes to the front the same way.
+  A touch outside that menu and the textarea closes it.
 - **Clear** empties text, attachments and bash mode; the "Cleared" notice's Undo puts all
   three back for 5s. With nothing to clear the row stays, dimmed and inert, so the menu keeps
   its shape.
@@ -82,6 +86,12 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   32MB `maxRequestBodySize`, which otherwise answers a bare 413.
 - **Swipe-back** ignores touches that start on the button: it sits in the left edge zone,
   and its menu drag runs up and to the right.
+- **The home-bar edge.** A swipe up that starts too near the screen's bottom edge is iOS's
+  app-switcher gesture, and a web page can't claim it. So the dock keeps the full
+  home-indicator inset under the composer (iPhone: 34px), where native iOS inputs sit. With
+  the keyboard up (`html.kb`, set in `index.html`: a text field focused and the visible height
+  150px+ under its unfocused value) the keyboard covers the home bar, but iOS still reports
+  the inset, so the gap drops to 8px.
 
 iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
 
@@ -96,7 +106,9 @@ iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
 - **Haptics come only from a real switch moved by the finger.** Safari has no Vibration API,
   and a scripted click on an `<input type="checkbox" switch>` never ticks (the toggle path
   handles trusted clicks only). An invisible switch, rotated so a swipe up slides its thumb,
-  sits over the button (`.cbswitch`): the swipe that opens the menu ticks. A hold-to-open and
+  sits over the button (`.cbswitch`): the swipe that opens the menu ticks. It's clipped to the
+  button's circle: scaled and rotated, it stood past the button and took taps meant for the
+  back button just above. A hold-to-open and
   moving between rows can't tick.
 
 ## Dictation
@@ -289,3 +301,10 @@ drop onto the screen's bottom edge, the composer included. Layout CSS therefore 
 `--safe-bottom`, never the raw `env()`: `keepSafeBottom` (inline script in `index.html`)
 pins it to the largest inset seen per orientation, persisted in localStorage, so a lower
 reading never shrinks it. Browser tabs keep the raw `env()` value.
+
+Back in portrait from landscape, iOS can leave the page itself scrolled by the status bar's
+height (seen 2026-11-29 on an iPhone: `scroll=0,59`, `#app` at -59..734 in a 793px viewport,
+twice in a row), which lifts the whole app and opens a gap under the dock until something
+resets it. The app is full-height, so the page only legitimately scrolls while the keyboard
+pans it: the inline script in `index.html` scrolls it back to 0 on any page scroll while no
+text field has focus.

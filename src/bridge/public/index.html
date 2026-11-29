@@ -50,6 +50,25 @@
       keepSafeBottom();
       addEventListener("resize", keepSafeBottom);
       document.addEventListener("visibilitychange", keepSafeBottom);
+      // html.kb = the on-screen keyboard is up: a text field has focus and the visible height
+      // fell well below its height with nothing focused (iPhone 793 → 397 in viewport traces).
+      // A hardware keyboard's shortcut bar shrinks it far less, so it doesn't count.
+      let unfocusedHeight = 0;
+      const typingNow = () => !!document.activeElement && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=file])");
+      const updateKeyboard = () => {
+        const h = visualViewport ? visualViewport.height : innerHeight;
+        const typing = typingNow();
+        if (!typing) unfocusedHeight = h;
+        document.documentElement.classList.toggle("kb", typing && h < unfocusedHeight - 150);
+      };
+      updateKeyboard();
+      (window.visualViewport || window).addEventListener("resize", updateKeyboard);
+      document.addEventListener("focusin", updateKeyboard);
+      document.addEventListener("focusout", () => setTimeout(updateKeyboard, 0));
+      // The app is full-height, so the page itself only scrolls while the keyboard pans it.
+      // Any other page scroll is iOS's leftover: back to portrait from landscape it left the
+      // page scrolled by the status bar's 59px, the app shifted up and a gap under the dock.
+      addEventListener("scroll", () => scrollY !== 0 && !typingNow() && scrollTo(0, 0));
     </script>
     <!-- Resolve the bare specifiers the vendored dist files import (preact, etc.).
          MUST precede the modulepreload links: a preload can start module resolution
@@ -646,7 +665,7 @@
       /* title = list-row anatomy (status dot + AI name) so the detail header and the
          home row read as the same object; the dot replaces the old status glyph */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
-      .navtitle .navname { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* Loud on purpose: until confirmed, the thread may be behind the real session — don't
          reply to it blind. The fade-in delay keeps a sub-second confirm from flickering it. */
       .navtitle .syncing {
@@ -666,11 +685,14 @@
         position: relative; /* anchor for the floating scroll-to-bottom button */
         background: var(--bg);
         border-top: 1px solid var(--border);
-        /* bottom = half the home-indicator inset: sits the input lower than the full safe
-           inset (which felt too high) without dropping it hard against the screen edge.
-           Device-scaled via env(); resolves to 0 in-browser where there's no home bar. */
-        padding: 8px 16px calc(var(--safe-bottom) / 2);
+        /* bottom = the full home-indicator inset, as native iOS inputs sit: any less and a
+           swipe up on the composer button starts in iOS's app-switcher gesture strip.
+           Resolves to 0 in-browser where there's no home bar. */
+        padding: 8px 16px var(--safe-bottom);
       }
+      /* keyboard up: it covers the home bar, but iOS still reports the inset (34 on an iPhone),
+         which would leave an empty band between the composer and the keyboard */
+      .kb .dock { padding-bottom: 8px; }
       .dock-inner { max-width: 680px; margin: 0 auto; }
       /* Tall questions must fit the space left below the top clearance, including
          when the keyboard or landscape orientation reduces the viewport. Only the
@@ -926,6 +948,9 @@
       .cbswitch {
         position: absolute; left: 50%; top: 50%; margin: 0; opacity: 0;
         transform: translate(-50%, -50%) rotate(-90deg) scale(1.4);
+        /* hit-testable only over the button (14px × 1.4 ≈ its 20px radius): unclipped, the
+           scaled switch stood past the button and caught taps aimed at the back button above */
+        clip-path: circle(14px);
         touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
       }
       .cbtn:disabled + .cbswitch { display: none; }
@@ -1241,14 +1266,10 @@
       /* relocated-restore note under the button ("worktree gone — resumes in base repo") */
       .restore-note { color: var(--muted); font-size: 12px; }
 
-      /* live statusline + permission mode, scraped from the pane (shown in the dock) */
-      .statusbar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 0 4px 8px; font-size: 11px; color: var(--muted); }
-      .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-weight: 600; white-space: nowrap; }
-      /* branch: the row's identity line — dimmest of the three, takes the slack, ellipsized
-         from the tail (the leaf's head is the identifying part) */
-      .slbranch { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim-text); }
-      /* context percent: the row's only number, pinned right, quiet until a threshold colors it */
-      .ctx { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+      /* by the session title, scraped from the pane: context percent (quiet until a threshold
+         colors it), and the permission mode only when it isn't auto */
+      .navctx { flex: none; margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
       /* sessions-list ⏳: a ready session mid-background-wait — inline left of the name,
          inside .name so only the title line carries it (the sub line keeps the column's
          left edge); vertical-align centers the smaller emoji against the name's x-height
@@ -1667,6 +1688,13 @@
          full width is what separates it from a bubble (which is filled and fit-content). */
       .changes-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .changes-card:active { background: var(--hover); }
+      /* no changes: the branch line and a quiet note, in the card's own mono scale */
+      .changes-card.empty { display: flex; align-items: baseline; gap: 8px; cursor: default; font-family: var(--mono); font-size: 11px; }
+      .changes-card.empty:active { background: none; }
+      .changes-card.empty .cc-base { flex: 0 1 auto; font-size: 11px; color: var(--muted); }
+      .changes-card.empty .cc-count { flex: none; margin-left: auto; color: var(--dim-text); }
+      /* the branch, as the card's title: the dock shows none, so this is its one home */
+      .cc-branch { margin-bottom: 6px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .cc-main { display: flex; align-items: center; gap: 9px; font-family: var(--mono); font-size: 11.5px; }
       .cc-count { color: var(--fg); }
       .cc-chev { margin-left: auto; color: var(--peach); font-size: 15px; }
@@ -1795,7 +1823,7 @@
           // reports offsetTop equal to the page scroll while the keyboard pans the page.
           const vTop = vv.pageTop - scrollY, vBot = vTop + vv.height;
           // The frame should start at or above the visible top and end at the visible bottom.
-          const bad = vv.scale < 1.01 && (r.top > vTop + 4 || Math.abs(r.bottom - vBot) > 80);
+          const bad = vv.scale < 1.01 && (r.top > vTop + 4 || Math.abs(r.bottom - vBot) > 40);
           const line = `${new Date().toISOString().slice(11, 23)} ${why}${bad ? " BAD" : ""} inner=${innerWidth}x${innerHeight} vv=${Math.round(vv.width)}x${Math.round(vv.height)}@${Math.round(vv.offsetLeft)},${Math.round(vTop)} scroll=${scrollX},${scrollY} dvh=${probe.offsetHeight - parseFloat(ps.paddingTop) - parseFloat(ps.paddingBottom)} app=${Math.round(r.top)}..${Math.round(r.bottom)} h=${app.offsetHeight} st=${app.scrollTop} focus=${a && a.tagName}${fr ? `@${Math.round(fr.top)}..${Math.round(fr.bottom)}` : ""} pageTop=${Math.round(vv.pageTop)} dock=${dk ? `${Math.round(dk.top)}..${Math.round(dk.bottom)}` : "-"} html=${Math.round(document.documentElement.getBoundingClientRect().top)} safe=${parseFloat(ps.paddingTop)},${parseFloat(ps.paddingBottom)} pin=${document.documentElement.style.getPropertyValue("--safe-bottom") || "-"} screen=${screen.width}x${screen.height}`;
           const key = line.slice(13);
           if (!trail.length || trail[trail.length - 1].slice(13) !== key) {

@@ -813,6 +813,19 @@ let lastTranscriptPushAt = 0;
 // connect that never delivers one.
 let pendingTapCheck = false;
 
+// Fetched on every stream open, not once at boot: a launch whose fetches failed (seen in
+// net-trace: both, 80ms after foreground) left the button without its mic and pins until a reload.
+function refreshComposerConfig() {
+  fetch("/dictation")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => (dictationAvailable.value = !!(d && d.available)))
+    .catch(() => {});
+  fetch("/composer")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
+    .catch(() => {});
+}
+
 function connectStream() {
   if (es) {
     es.close();
@@ -831,6 +844,7 @@ function connectStream() {
     connected.value = true;
     if (selectedId.value) subscribeFresh(selectedId.value);
     if (openSubagent.value) refreshSubagent();
+    refreshComposerConfig();
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
   // so this listener exists only to stamp liveness for the watchdog.
@@ -1849,30 +1863,16 @@ function parseTokenCount(s) {
   return Number(m[1]) * mult;
 }
 
-// Branch as it fits a phone dock row: the leaf only. The namespace (`marcelmiro/`,
-// `feature/`) is the same on every branch, so it distinguishes nothing while eating the
-// width that the identifying head — the ticket slug — needs. Overflow past that is CSS
-// ellipsis: once the namespace is gone the head identifies and the tail is prose.
-function shortBranch(branch) {
-  return branch.slice(branch.lastIndexOf("/") + 1);
-}
-
-// The pane's mode line ("⏵⏵ auto mode on", "⏸ plan mode on", "bypass permissions on")
-// reduced to its marker plus the one word that distinguishes it — the badge has no room
-// for the rest.
+// The pane's mode line ("⏸ plan mode on", "bypass permissions on") reduced to the one word
+// that distinguishes it — the badge shares the title row. The marker glyph renders as a box
+// in the app's mono font.
 function shortMode(mode) {
-  const marker = (mode.match(/^[⏵⏸\s]+/) || [""])[0].trim();
   const bare = mode
     .replace(/[⏵⏸]/g, "")
     .replace(/\bmode\b/i, "")
     .replace(/\bon\b\s*$/i, "")
     .trim();
-  const word = /accept edits/i.test(bare)
-    ? "edits"
-    : /bypass/i.test(bare)
-      ? "bypass"
-      : bare.split(/\s+/)[0] || bare;
-  return marker ? `${marker} ${word}` : word;
+  return /accept edits/i.test(bare) ? "edits" : /bypass/i.test(bare) ? "bypass" : bare.split(/\s+/)[0] || bare;
 }
 
 // When a session last did something. `lastTurn` is its newest conversational turn;
@@ -3908,6 +3908,14 @@ function Composer({ disabled, status }) {
     slash.current = { open: items.length > 0, filtered: items, active: 0, front: true };
     rerender();
   }
+  // A touch outside the menu and the textarea closes it: an All skills menu has no typed
+  // token whose deletion would, and touch devices have no Escape.
+  useEffect(() => {
+    if (!slash.current.open) return;
+    const onDown = (e) => !(e.target.closest && e.target.closest(".slash-menu, .composer textarea")) && closeSlash();
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [slash.current.open]);
   // Empties text, attachments and bash mode; the notice's Undo puts all three back.
   function clearDraft() {
     const el = ref.current;
@@ -4512,6 +4520,26 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     else if (act === "all") onAllSkills();
     else onSkill(act);
   }
+  // The menu's box and rows where they come to rest, ignoring the open animation's transform:
+  // hit-testing the drawn rows (elementFromPoint) moved them under the finger, so a flick
+  // lifted on /compact's spot within ~20ms of opening fired the row above it.
+  function menuBox() {
+    const m = menuRef.current;
+    const layer = m.parentElement.getBoundingClientRect();
+    const left = layer.left + m.offsetLeft;
+    const top = layer.top + m.offsetTop;
+    return { m, left, top, right: left + m.offsetWidth, bottom: top + m.offsetHeight };
+  }
+  function rowAt(x, y) {
+    if (!menuRef.current) return null;
+    const { m, left, top } = menuBox();
+    for (const r of m.querySelectorAll("[data-act]:not(.off)")) {
+      const rl = left + m.clientLeft + r.offsetLeft;
+      const rt = top + m.clientTop + r.offsetTop;
+      if (x >= rl && x < rl + r.offsetWidth && y >= rt && y < rt + r.offsetHeight) return r;
+    }
+    return null;
+  }
   function onPointerDown(e) {
     e.preventDefault(); // keeps the textarea focused, so the keyboard stays up
     if (inert || menu === "tap") return;
@@ -4525,12 +4553,13 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     const dx = e.clientX - s.x0;
     const dy = e.clientY - s.y0;
     if (!s.moved && Math.hypot(dx, dy) > 10) s.moved = true;
-    if (!s.opened && dy < -18 && Math.abs(dx) < 40) open(); // a swipe up opens it without the wait
+    // Any drag with an upward component opens it without the wait: the rows sit up and to
+    // the right, so a flick at a pin leans right, and a near-vertical rule left it to the hold.
+    if (!s.opened && s.moved && dy < 0) open();
     if (!s.opened || !menuRef.current) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const row = el && el.closest && el.closest(".cbmenu [data-act]:not(.off)");
+    const row = rowAt(e.clientX, e.clientY);
     setActive(row ? row.dataset.act : null);
-    const m = menuRef.current.getBoundingClientRect();
+    const m = menuBox();
     const near = e.clientX >= m.left - 16 && e.clientX <= m.right + 16 && e.clientY >= m.top - 16 && e.clientY <= m.bottom + 16;
     const c = center();
     setMuted(!row && !near && Math.hypot(e.clientX - c.x, e.clientY - c.y) >= 36);
@@ -4542,8 +4571,7 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     if (!s) return;
     clearTimeout(s.timer);
     if (!s.opened) return s.moved ? undefined : tap();
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const row = el && el.closest && el.closest(".cbmenu [data-act]:not(.off)");
+    const row = rowAt(e.clientX, e.clientY);
     close();
     if (!row) return;
     const layer = row.closest(".cblayer").getBoundingClientRect();
@@ -5014,15 +5042,14 @@ function Detail() {
   const usage = t && t.usage;
   const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
   // Statusline (scraped from the pane) is `<tokens>/<size> (N%) • branch • model • thinking`;
-  // keep the branch and the bare context percent so the row stays on one line — the token
-  // counts behind it only drive the color. The pane's own numbers win over `usage`: they're
-  // what the session actually reports. Auto mode is yellow (matches the TUI).
+  // only the bare context percent shows, by the title — the token counts behind it drive the
+  // color. The pane's own numbers win over `usage`: they're what the session actually reports.
+  // The branch lives on the changes card. Mode shows only when it isn't auto: sessions run in
+  // auto, so any other mode is the anomaly worth seeing.
   const slParts = t && t.statusline ? t.statusline.split(" • ").map((s) => s.trim()) : [];
-  const branch = slParts[1] || "";
   const slPercent = slParts[0] && slParts[0].match(/\((\d+)%\)/);
   const percent = slPercent ? Number(slPercent[1]) : usage ? usage.percent : null;
   const tokens = slPercent ? parseTokenCount(slParts[0]) : usage ? usage.tokens : null;
-  const modeColor = mode && /auto/i.test(mode) ? "var(--yellow)" : "var(--mint)";
   return html`
     <div
       class="screen detail"
@@ -5239,6 +5266,11 @@ function Detail() {
             <div class="navtitle">
               ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
               <span class="navname">${session ? listTitle(session) : "session"}</span>
+              ${percent != null &&
+              html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+                >${percent}%</span
+              >`}
+              ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
               ${t && !transcriptFresh.value &&
               html`<span class="syncing"><span class="livedot">⦿</span> syncing…</span>`}
             </div>
@@ -5271,15 +5303,6 @@ function Detail() {
               ⚡ ${otherAttention} ›
             </button>`}
           </div>
-          ${(branch || mode || percent != null) &&
-          html`<div class="statusbar">
-            ${mode && html`<span class="modebadge" style=${`color:${modeColor}`}>${shortMode(mode)}</span>`}
-            ${branch && html`<span class="slbranch" title=${branch}>${shortBranch(branch)}</span>`}
-            ${percent != null &&
-            html`<span class="ctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
-              >${percent}%</span
-            >`}
-          </div>`}
           ${questions
             ? html`<${QuestionCard} questions=${questions} toolUseId=${t.pendingTool && t.pendingTool.toolUseId} />`
             : approval
@@ -5868,6 +5891,12 @@ const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
 // Saying so is what stops "+248 −301" reading as "the agent wrote all that".
 const baseline = (d) =>
   d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "";
+// The thread strip's branch line: the leaf only, and the base only when it isn't main. The
+// namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, so
+// they distinguish nothing while eating the width the ticket slug needs (the file list's
+// header keeps the full baseline); past that, CSS ellipsis.
+const stripBaseline = (d) =>
+  d && d.branch ? baseline({ ...d, branch: d.branch.slice(d.branch.lastIndexOf("/") + 1), base: d.base === "main" ? "" : d.base }) : "";
 
 // Group chrome for the sync chain (see syncTiers). The un-landed tiers are peach — peach means
 // one thing here, "hasn't left this Mac" — and the landed one is muted: it's context, not news.
@@ -5964,7 +5993,10 @@ function ChangesCard() {
   }, [sid, rev, online]);
   const pr = usePullRequest(sid);
   const files = (data && data.files) || [];
-  if (files.length === 0) return null;
+  const branchLine = stripBaseline(data);
+  // No changes: the card stays as the branch's home (the dock shows no branch).
+  if (files.length === 0)
+    return branchLine ? html`<div class="changes-card empty"><span class="cc-base">${branchLine}</span><span class="cc-count">No changes</span></div>` : null;
   const totAdd = files.reduce((s, f) => s + f.add, 0);
   const totDel = files.reduce((s, f) => s + f.del, 0);
   // The PR chip is display-only here — the strip has ONE action (open the list), and the link
@@ -5972,13 +6004,15 @@ function ChangesCard() {
   // it says this session's work already landed.
   const prState = pr && PR_TONE[pr.state] ? pr : null;
   // Un-landed work takes the PR's LOC slot: the reason the PR's numbers disagree with the
-  // totals right above them beats restating the PR's own delta.
+  // totals right above them beats restating the PR's own delta. A delta equal to those totals
+  // says nothing new, so it's left out.
   const chip = syncChip(data);
   // A <div role=button>, NOT a <button>: WebKit (iOS Safari) refuses to render block/flex
   // children inside a <button>, collapsing it to an empty padded box. A div renders its block
   // children everywhere and still takes the click.
   return html`
     <div class="changes-card" role="button" tabindex="0" onClick=${() => (filesView.value = true)}>
+      ${branchLine && html`<div class="cc-branch">${branchLine}</div>`}
       <div class="cc-main">
         <span class="cc-count">${files.length} file${files.length === 1 ? "" : "s"}</span>
         <span class="cadd">+${totAdd}</span>
@@ -5986,14 +6020,15 @@ function ChangesCard() {
         ${diffBar(totAdd, totDel)}
         <span class="cc-chev">→</span>
       </div>
-      <div class="cc-meta">
+      ${(prState || chip) &&
+      html`<div class="cc-meta">
         ${prState &&
-        html`<span class=${"pr-chip " + PR_TONE[prState.state]}>${prState.state} #${prState.number}</span>${chip
+        html`<span class=${"pr-chip " + PR_TONE[prState.state]}>${prState.state} #${prState.number}</span>${chip ||
+        (prState.add === totAdd && prState.del === totDel)
           ? ""
           : prLoc(prState)}`}
         ${chip && html`<span class="sync-chip"><span class="sync-dot"></span>${chip}</span>`}
-        ${baseline(data) && html`<span class="cc-base">${baseline(data)}</span>`}
-      </div>
+      </div>`}
     </div>
   `;
 }
@@ -6615,16 +6650,8 @@ refreshSessions()
     if (authed.value) {
       applyDeepLink();
       followNotificationTap(); // also clears the shade + badge
-      connectStream();
+      connectStream(); // its open fetches the composer button's config (refreshComposerConfig)
       initPush();
-      fetch("/dictation")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => (dictationAvailable.value = !!(d && d.available)))
-        .catch(() => {});
-      fetch("/composer")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
-        .catch(() => {});
     }
   })
   .finally(boot);
