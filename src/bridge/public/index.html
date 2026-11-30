@@ -1775,36 +1775,23 @@
     </script>
     <script type="module" src="/app.js"></script>
     <!-- Temporary viewport diagnostics for an unreproduced bug: after a layout shift
-         (keyboard), mostly on iPad, the app stays offset with an edge clipped. Silent until
-         #app stops lining up with the visual viewport for 1s, then shows the event trail
-         that led there (saved, so it survives a reload). Tap to dismiss. Every new trail line
-         also goes to the bridge log (`viewport-trace:` in journalctl) so a shift the overlay
-         misses can still be read. Delete this block once a capture explains the bug. -->
+         (keyboard), mostly on iPad, the app stays offset with an edge clipped. Silent: every new
+         trail line goes to the bridge log (`viewport-trace:` in journalctl), marked BAD when
+         #app doesn't line up with the visual viewport. iPadOS resizes the window to portrait
+         (app=0..1334) and the swipe-home gesture shrinks it (app=-54..938) just before `hide`;
+         both are background transients, not the bug. Delete this block once a trail explains it. -->
     <script>
       (() => {
         if (!(navigator.maxTouchPoints > 0) || !window.visualViewport) return;
-        const KEY = "c0-vvdiag2";
-        const box = document.createElement("pre");
-        box.style.cssText = "position:fixed;left:0;top:0;z-index:99999;margin:0;padding:6px 8px;font:10px/1.35 ui-monospace,monospace;background:rgba(90,0,0,.92);color:#fff;white-space:pre-wrap;word-break:break-all;max-width:100vw;display:none";
         const probe = document.createElement("div");
         probe.style.cssText = "position:fixed;left:-10px;top:0;width:1px;height:100dvh;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-sizing:content-box";
-        let trail = [], badSince = 0, shown = false, unsent = [];
+        let last = "", unsent = [];
         const flush = () => {
           if (!unsent.length) return;
           const body = unsent.join("\n");
           unsent = [];
           fetch("/viewport/trace", { method: "POST", body, keepalive: true }).catch(() => {});
         };
-        const show = (text) => {
-          box.textContent = text + "\n[tap to dismiss]";
-          box.style.display = "block";
-          shown = true;
-        };
-        box.addEventListener("click", () => {
-          box.style.display = "none";
-          shown = false;
-          localStorage.removeItem(KEY);
-        });
         const sample = (why) => {
           const vv = visualViewport, app = document.getElementById("app");
           if (!app) return;
@@ -1819,24 +1806,13 @@
           const bad = vv.scale < 1.01 && (r.top > vTop + 4 || Math.abs(r.bottom - vBot) > 40);
           const line = `${new Date().toISOString().slice(11, 23)} ${why}${bad ? " BAD" : ""} inner=${innerWidth}x${innerHeight} vv=${Math.round(vv.width)}x${Math.round(vv.height)}@${Math.round(vv.offsetLeft)},${Math.round(vTop)} scroll=${scrollX},${scrollY} dvh=${probe.offsetHeight - parseFloat(ps.paddingTop) - parseFloat(ps.paddingBottom)} app=${Math.round(r.top)}..${Math.round(r.bottom)} h=${app.offsetHeight} st=${app.scrollTop} focus=${a && a.tagName}${fr ? `@${Math.round(fr.top)}..${Math.round(fr.bottom)}` : ""} pageTop=${Math.round(vv.pageTop)} dock=${dk ? `${Math.round(dk.top)}..${Math.round(dk.bottom)}` : "-"} html=${Math.round(document.documentElement.getBoundingClientRect().top)} safe=${parseFloat(ps.paddingTop)},${parseFloat(ps.paddingBottom)} pin=${document.documentElement.style.getPropertyValue("--safe-bottom") || "-"} screen=${screen.width}x${screen.height}`;
           const key = line.slice(13);
-          if (!trail.length || trail[trail.length - 1].slice(13) !== key) {
-            trail = [...trail.slice(-24), line];
+          if (key !== last) {
+            last = key;
             unsent.push(line);
-          }
-          box.style.transform = `translate(${vv.offsetLeft}px,${vv.offsetTop}px)`;
-          if (!bad) { badSince = 0; return; }
-          if (!badSince) badSince = Date.now();
-          if (Date.now() - badSince >= 1000) {
-            const text = `${navigator.userAgent}\nstandalone=${matchMedia("(display-mode: standalone)").matches} cls=${document.documentElement.className}\n${trail.join("\n")}`;
-            localStorage.setItem(KEY, text);
-            if (!shown) show(text);
-            else box.textContent = text + "\n[tap to dismiss]";
           }
         };
         addEventListener("DOMContentLoaded", () => {
-          document.body.append(box, probe);
-          const saved = localStorage.getItem(KEY);
-          if (saved) show("CAPTURED EARLIER:\n" + saved);
+          document.body.append(probe);
           unsent.push(`load ${navigator.userAgent} standalone=${matchMedia("(display-mode: standalone)").matches} cls=${document.documentElement.className}`);
           setInterval(flush, 3000);
           addEventListener("visibilitychange", () => document.hidden && (sample("hide"), flush()));
