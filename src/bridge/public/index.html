@@ -586,7 +586,11 @@
          (loading/typing) left without stretching them; bubbles keep their auto-margin
          left/right alignment. */
       /* halve the resting gap to the dock (base .scroll bottom is 24px; + dock's 8px top) */
-      .scroll.thread { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 8px; }
+      /* overflow-anchor: Detail's post-render effect does the thread's scroll correction itself
+         (pin to the bottom, or offset by the height the full branch prepends over a tail slice).
+         Browser scroll anchoring (Safari from 27) would correct a second time, anchored on turns
+         keyed by index, which show different messages after the swap. */
+      .scroll.thread { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 8px; overflow-anchor: none; }
       .scroll.thread::before { content: ""; margin-top: auto; }
       .turnlist { display: contents; } /* DOM-only wrapper; turns stay flex items of .thread */
       /* Each Turn's blocks are wrapped in a .turn div which is the actual flex child.
