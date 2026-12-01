@@ -241,12 +241,16 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
   // An executed slash command's runner record (`<command-name>…`): map to a command turn
   // instead of dropping it — the terminal echoes the command as your prompt line; dropping
   // it made a command sent from the phone look lost. Output/caveat records (`<local-command-*>`)
-  // carry no <command-name> and stay dropped below.
+  // carry no <command-name> and stay dropped below. A runner record is a user record that
+  // opens with a <command-*> tag; prose quoting the tag elsewhere stays prose.
   const joined = blocks
     .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
     .map((b) => b.text)
     .join("\n");
-  const name = joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim();
+  const name =
+    record.type === "user" && /^\s*<command-/.test(joined)
+      ? joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim()
+      : undefined;
   if (name) {
     const args = joined.match(/<command-args>([^<]+)<\/command-args>/)?.[1]?.trim();
     return { role: record.type, content: [], command: args ? `${name} ${args}` : name };

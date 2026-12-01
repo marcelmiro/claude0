@@ -137,6 +137,17 @@ test("command turn label includes the args", () => {
   ]);
 });
 
+test("prose that quotes a <command-name> tag stays prose", () => {
+  const raw = [
+    '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"It was recorded as `<command-name>/x:retro</command-name>`."}]}}',
+    '{"type":"user","message":{"role":"user","content":"why is `<command-name>/x:retro</command-name>` here?"}}',
+  ].join("\n");
+  expect(parseTranscript(raw)).toEqual([
+    { role: "assistant", content: [{ type: "text", text: "It was recorded as `<command-name>/x:retro</command-name>`." }] },
+    { role: "user", content: [{ type: "text", text: "why is `<command-name>/x:retro</command-name>` here?" }] },
+  ]);
+});
+
 test("a bare slash-command prompt record is a command turn; a path-led prompt stays text", () => {
   // A queued /compact dequeued at turn end is written as its bare text first (no
   // <command-name>), and stays the thread's last turn for the whole compaction.

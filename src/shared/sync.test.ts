@@ -160,6 +160,14 @@ describe("optimistic send landing", () => {
     expect(landedAfter([...held, said("2026-11-19T08:05:00.000Z", "[Image #2] ")], "", after)).toBe(true);
   });
 
+  test("a bare /skill send retires on its plugin-qualified command turn", () => {
+    // Claude Code records a typed "/retro …" under the resolving plugin's name.
+    const held = [user("2026-12-01T13:29:54.801Z", { command: "/mattpocock-skills:retro do you think" })];
+    expect(landedAfter(held, "/retro do you think", 0)).toBe(true);
+    expect(landedAfter(held, "/mattpocock-skills:retro do you think", 0)).toBe(true);
+    expect(landedAfter(held, "/other do you think", 0)).toBe(false);
+  });
+
   test("bash turns key as !command; an empty thread anchors at 0", () => {
     expect(landedAfter([user("2026-11-19T08:00:00.000Z", { bash: { command: "ls" } })], "!ls", 0)).toBe(true);
     expect(newestTurnAt([])).toBe(0);

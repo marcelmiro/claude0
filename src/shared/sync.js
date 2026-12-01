@@ -89,7 +89,13 @@ export function landedSends(turns) {
   for (const turn of turns || []) {
     if (turn.role !== "user") continue;
     const at = atMs(turn);
-    if (turn.command) add(turn.command.trim(), at);
+    if (turn.command) {
+      const cmd = turn.command.trim();
+      add(cmd, at);
+      // A typed "/retro x" is recorded as "/<plugin>:retro x" when a plugin resolves it.
+      const bare = cmd.match(/^\/[\w.-]+:([\w.-]+[\s\S]*)$/);
+      if (bare) add("/" + bare[1], at);
+    }
     if (turn.compact && turn.compact.command) add(turn.compact.command.trim(), at); // folded into its summary
     if (turn.bash) add("!" + turn.bash.command, at);
     for (const b of turn.content || []) {
