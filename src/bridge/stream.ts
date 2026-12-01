@@ -46,6 +46,30 @@ const lastSeen = new Map<string, number>();
 
 const encoder = new TextEncoder();
 
+// PROTOTYPE (prototype/wait-states): frames held while the simulated network is down
+// (proto-net.ts), delivered late on recovery like buffered TCP.
+import { streamHeld } from "./proto-net";
+let heldFrames: [Controller, Uint8Array][] = [];
+function enqueue(c: Controller, bytes: Uint8Array): void {
+  if (streamHeld()) {
+    heldFrames.push([c, bytes]);
+    return;
+  }
+  c.enqueue(bytes);
+}
+export function flushHeldFrames(): void {
+  const held = heldFrames;
+  heldFrames = [];
+  for (const [c, bytes] of held) {
+    if (!conns.has(c)) continue;
+    try {
+      c.enqueue(bytes);
+    } catch {
+      conns.delete(c);
+    }
+  }
+}
+
 export function addClient(c: Controller, deviceId?: string): void {
   conns.set(c, { deviceId, seq: 0 });
   if (deviceId) lastSeen.set(deviceId, Date.now());
@@ -74,7 +98,7 @@ export function pushRaw(frame: string): void {
   const bytes = encoder.encode(frame);
   for (const c of conns.keys()) {
     try {
-      c.enqueue(bytes);
+      enqueue(c, bytes);
     } catch {
       conns.delete(c); // controller closed between cancel and push
     }
@@ -86,7 +110,7 @@ function sendEnvelope(c: Controller, conn: Conn, type: string, computedAt: numbe
   const seq = ++conn.seq;
   const frame = `data: {"type":"${type}","seq":${seq},"computedAt":${computedAt},${bodyJson}}\n\n`;
   try {
-    c.enqueue(encoder.encode(frame));
+    enqueue(c, encoder.encode(frame));
   } catch {
     conns.delete(c);
   }

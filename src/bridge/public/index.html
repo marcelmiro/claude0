@@ -1006,6 +1006,21 @@
       .cbarmed svg { width: 19px; height: 19px; }
       /* staged-attachment thumbnails above the textarea */
       .thumbs { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 4px 8px; }
+      /* PROTOTYPE (prototype/wait-states): wait-state variants + control tab */
+      /* one word in the dock's title row (no room for more at 390px); while it shows, the context % steps aside */
+      .pc-title { flex: none; font-family: var(--mono); font-size: 12px; font-weight: 400; white-space: nowrap; margin-left: 4px; }
+      .navtitle:has(.pc-title) .navctx { display: none; }
+      .pc-muted { color: var(--muted); }
+      .pc-strong { color: var(--fg); }
+      .pc-line { margin: 0 4px 8px; padding: 0 10px; font-family: var(--mono); font-size: 12px; line-height: 18px; }
+      .screen ~ .pc-line { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 20px calc(env(safe-area-inset-bottom) + 8px); background: var(--bg); border-top: 0.5px solid var(--border); text-align: center; pointer-events: none; }
+      .proto-tab { position: fixed; left: 0; top: 50%; z-index: 999; background: #1C1C1C; color: #A0A0A0; border: 1px solid #505050; border-left: none; border-radius: 0 8px 8px 0; font: 11px var(--mono); padding: 8px 6px; }
+      .proto-panel { position: fixed; left: 8px; right: 8px; top: 30%; z-index: 999; background: #1C1C1C; border: 1px solid #505050; border-radius: 10px; padding: 10px; font: 12px var(--mono); color: #A0A0A0; }
+      .proto-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+      .proto-row b { width: 64px; color: #FFFFFF; font-weight: 400; }
+      .proto-row button { background: none; border: 1px solid #505050; color: #A0A0A0; border-radius: 6px; padding: 6px 9px; font: inherit; }
+      .proto-row button.on { border-color: #99FFE4; color: #99FFE4; }
+      .proto-state { margin: 0; white-space: pre-wrap; font-size: 11px; line-height: 1.5; }
       .macdraft { display: flex; gap: 10px; align-items: center; margin: 0 4px 8px; padding: 6px 10px; border-left: 2px solid var(--dim); font-size: 13px; line-height: 1.35; }
       .macdraft-body { flex: 1; min-width: 0; }
       .macdraft-use { flex: none; background: none; border: 1px solid var(--dim); border-radius: 8px; color: var(--fg); font: inherit; font-size: 13px; padding: 6px 12px; }

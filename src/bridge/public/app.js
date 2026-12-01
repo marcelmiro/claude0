@@ -76,10 +76,12 @@ window.fetch = (input, init = {}) => {
       (r) => {
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
+        protoDeadAt.value = 0; // PROTOTYPE: anything answered → the link works
         return r;
       },
       (error) => {
         traced({ error });
+        if (error && (error.name === "TimeoutError" || error.name === "TypeError")) protoDeadAt.value ||= Date.now(); // PROTOTYPE
         throw error;
       },
     )
@@ -170,6 +172,125 @@ document.addEventListener("visibilitychange", () => {
   hiddenAt = Date.now();
   for (const what of [...waits.keys()]) endWait(what, "hidden");
 });
+
+// ===== PROTOTYPE (branch prototype/wait-states) — wait-state variants =====
+// Variant "0" = production as shipped; "A" = the status word sits in the screen's title
+// row (the dock's title on a session, beside "portkey" on Home); "B" = where you act:
+// the composer's placeholder on a session, a line on Home's bottom edge. Both share the rule: nothing for the first 1.5s, then
+// "syncing", then "offline · as of HH:MM" once a request has died (12s timeout) or the
+// stream has been down 12s; sends say "sending" from 1.5s and tick from 12s. Switch with the ◐ tab.
+const PROTO_VARIANT = signal(localStorage.getItem("proto-variant") || "A");
+let protoTxSince = 0; // the open thread went unconfirmed at (0 = confirmed)
+const protoTxAt = new Map(); // session id → last confirmed at
+let protoListSince = 0;
+const protoDeadAt = signal(0); // a request got no response at all, and none has been answered since
+let protoListAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
+const PROTO_QUIET_MS = 1500;
+const PROTO_OFFLINE_MS = 12_000;
+const hhmm = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+// What the screen in front of you can claim: null (current), "syncing", or
+// { offline: true, asOf } — the stream being down counts as unconfirmed from when it dropped.
+function protoConnState(now = Date.now()) {
+  // Offline needs evidence — a request that got no response at all, or the stream down
+  // 12s — never elapsed time alone: a slow link still answering (10-13s launches on the
+  // iPhone with no outage) stays "syncing".
+  const onSession = !!selectedId.value;
+  let since = onSession ? protoTxSince : protoListSince;
+  const streamDown = !connected.value && streamDownAt;
+  if (streamDown) since = since ? Math.min(since, streamDownAt) : streamDownAt;
+  const dead = error.value === NO_RESPONSE || !!protoDeadAt.value || (streamDown && now - streamDownAt >= PROTO_OFFLINE_MS);
+  if (!since && !dead) return null;
+  const waited = since ? now - since : 0;
+  if (!dead && waited < PROTO_QUIET_MS) return null;
+  if (dead) {
+    const asOf = onSession ? protoTxAt.get(selectedId.value) : protoListAt;
+    return { offline: true, asOf };
+  }
+  return "syncing";
+}
+function ProtoConnText({ state, short }) {
+  if (!state) return null;
+  if (state === "syncing") return html`<span class="pc-muted">syncing</span>`;
+  return html`<span class="pc-strong">offline</span>${state.asOf && !short ? html`<span class="pc-muted"> · as of ${hhmm(state.asOf)}</span>` : null}`;
+}
+// Variant A: the word in the title row (just the word in the session dock — no room).
+function ProtoTitleStatus({ short }) {
+  useTick(PROTO_VARIANT.value === "A");
+  if (PROTO_VARIANT.value !== "A") return null;
+  const st = protoConnState();
+  return st ? html`<span class="pc-title"><${ProtoConnText} state=${st} short=${short} /></span>` : null;
+}
+// Variant B on a session: the composer's placeholder carries it — where you'd act on it,
+// gone the moment you type, no layout of its own.
+function useProtoPlaceholder() {
+  useTick(PROTO_VARIANT.value === "B");
+  if (PROTO_VARIANT.value !== "B") return null;
+  const st = protoConnState();
+  if (!st) return null;
+  return st === "syncing" ? "syncing…" : `offline${st.asOf ? ` · as of ${hhmm(st.asOf)}` : ""}`;
+}
+// Both variants: an uncached thread says "loading" without moving dots, and stops
+// claiming it once the connection is judged gone.
+function ProtoEmptyThread() {
+  useTick(true);
+  const st = protoConnState();
+  return html`<div class="typing">${st && st.offline ? "not loaded — no connection" : "loading"}</div>`;
+}
+// Variant B on Home: one line pinned to the bottom edge.
+function ProtoBottomLine() {
+  useTick(PROTO_VARIANT.value === "B");
+  if (PROTO_VARIANT.value !== "B") return null;
+  const st = protoConnState();
+  return st ? html`<div class="pc-line"><${ProtoConnText} state=${st} /></div>` : null;
+}
+// The control tab: variant, simulated network (fixtures bridge, proto-net.ts), reload, and
+// the live state behind what the screen shows.
+const protoOpen = signal(false);
+const protoNet = signal(null);
+async function protoSetNet(body) {
+  try {
+    const r = await rawFetch("/__proto/net", { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });
+    protoNet.value = await r.json();
+  } catch {
+    protoNet.value = null;
+  }
+}
+function ProtoBar() {
+  useTick(protoOpen.value);
+  const v = PROTO_VARIANT.value;
+  const net = protoNet.value;
+  const setV = (x) => {
+    PROTO_VARIANT.value = x;
+    localStorage.setItem("proto-variant", x);
+  };
+  if (!protoOpen.value) {
+    return html`<button class="proto-tab" onClick=${() => { protoOpen.value = true; protoSetNet(); }}>◐ ${v}</button>`;
+  }
+  const now = Date.now();
+  const st = protoConnState(now);
+  const ago = (t) => (t ? `${((now - t) / 1000).toFixed(1)}s` : "—");
+  const nets = [["ok", {}], ["slow 4s", { slowMs: 4000 }], ["slow 10s", { slowMs: 10000 }], ["down", {}]];
+  return html`<div class="proto-panel">
+    <div class="proto-row"><b>variant</b>${["0", "A", "B"].map((x) => html`<button class=${x === v ? "on" : ""} onClick=${() => setV(x)}>${x}</button>`)}</div>
+    <div class="proto-row"><b>network</b>${nets.map(([label, extra]) => {
+      const mode = label.split(" ")[0];
+      const on = net && net.mode === mode && (mode !== "slow" || net.slowMs === extra.slowMs);
+      return html`<button class=${on ? "on" : ""} onClick=${() => protoSetNet({ mode, ...extra })}>${label}</button>`;
+    })}</div>
+    <div class="proto-row"><button onClick=${() => location.reload()}>reload</button><button onClick=${() => { protoOpen.value = false; resync(); }}>resume</button><button onClick=${() => (protoOpen.value = false)}>close</button></div>
+    <pre class="proto-state">${[
+      `net ${net ? net.mode + (net.mode === "slow" ? " " + net.slowMs + "ms" : "") + " for " + ago(net.since) : "?"}`,
+      `shows ${st ? (st === "syncing" ? "syncing" : "offline") : "nothing"}`,
+      `thread ${protoTxSince ? "unconfirmed " + ago(protoTxSince) : "confirmed"} · list ${protoListSince ? "unconfirmed " + ago(protoListSince) : "confirmed"}`,
+      `stream ${connected.value ? "up" : "down " + ago(streamDownAt)} · error ${error.value || "—"}`,
+      `sends ${pendingSends.value.map((p) => (p.ackMs != null ? "acked" : "unacked") + " " + ago(p.sentAt)).join(", ") || "—"}`,
+    ].join("\n")}</pre>
+  </div>`;
+}
+// ===== end PROTOTYPE =====
 
 // Render assistant markdown the way the native terminal does: real paragraphs, list
 // spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
@@ -551,6 +672,9 @@ function applySessions(data) {
   // from this so reopening paints the list instantly instead of a spinner.
   try {
     localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    protoListSince = 0; // PROTOTYPE
+    protoListAt = Date.now();
+    localStorage.setItem("claude0-sessions-at", String(protoListAt));
   } catch {
     /* private mode / quota — persistence is best-effort */
   }
@@ -666,6 +790,8 @@ function applyTranscript(id, data) {
   transcript.value = data;
   transcriptFresh.value = true;
   if (id === selectedId.value) {
+    protoTxSince = 0; // PROTOTYPE
+    protoTxAt.set(id, Date.now());
     if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
       endWait("open");
@@ -901,7 +1027,10 @@ function connectStream() {
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
   // so this listener exists only to stamp liveness for the watchdog.
-  es.addEventListener("ping", stampStream);
+  es.addEventListener("ping", () => {
+    stampStream();
+    protoDeadAt.value = 0; // PROTOTYPE: a frame arrived → the link works
+  });
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
@@ -911,6 +1040,7 @@ function connectStream() {
   };
   es.onmessage = (ev) => {
     stampStream();
+    protoDeadAt.value = 0; // PROTOTYPE
     let msg;
     try {
       msg = JSON.parse(ev.data);
@@ -1232,6 +1362,7 @@ function open(id) {
   filesView.value = false;
   clearAttachments();
   transcriptFresh.value = false;
+  protoTxSince = Date.now(); // PROTOTYPE
   // No cached copy → the screen would sit on "loading…" until a full payload crosses
   // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
   // full fetch so its lower seq can never clobber the full copy).
@@ -1347,6 +1478,7 @@ function markRead(id) {
 }
 
 function back() {
+  protoTxSince = 0; // PROTOTYPE
   endWait("open", "left");
   endWait("resume", "left");
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
@@ -2102,7 +2234,7 @@ function List() {
     <div class="screen">
       <div class="scroll" ref=${scrollRef} onScroll=${(e) => (listScrollTop = e.currentTarget.scrollTop)}>
         <div class="listhead">
-          <h1>portkey</h1>
+          <h1>portkey<${ProtoTitleStatus} /></h1>
           ${pushEligible.value &&
           html`<button class="bellbtn" onClick=${enablePush} aria-label="Enable notifications">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -3492,13 +3624,18 @@ function Working({ since }) {
 // Tag inside an optimistic bubble that appears only after the send has lingered — on the
 // happy path the bubble retires into the real turn within a second or two and the tag
 // never shows; past the delay it disambiguates "slow to land" from "already landed".
-function SendingTag() {
+function SendingTag({ since }) {
   const [on, set] = useState(false);
+  const proto = PROTO_VARIANT.value !== "0" && since; // PROTOTYPE: 1.5s, then ticking from 12s
   useEffect(() => {
-    const id = setTimeout(() => set(true), 5000);
+    const id = setTimeout(() => set(true), proto ? Math.max(0, since + PROTO_QUIET_MS - Date.now()) : 5000);
     return () => clearTimeout(id);
-  }, []);
-  return on ? html`<div class="queuedtag">sending…</div>` : null;
+  }, [proto]);
+  useTick(proto && on);
+  if (!on) return null;
+  if (!proto) return html`<div class="queuedtag">sending…</div>`;
+  const s = Math.floor((Date.now() - since) / 1000);
+  return html`<div class="queuedtag">sending${s >= PROTO_OFFLINE_MS / 1000 ? ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""}</div>`;
 }
 
 function RunningTag({ since }) {
@@ -4234,6 +4371,7 @@ function Composer({ disabled, status }) {
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
       if (ok) entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+      if (ok) pendingSends.value = [...pendingSends.value]; // PROTOTYPE: repaint the bubble as delivered
       // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
       // and the session is still running.
       const ir = interruptRestore.value;
@@ -4452,6 +4590,7 @@ function Composer({ disabled, status }) {
   const macDraft = transcript.value && transcript.value.macDraft;
   // A refreshed Mac draft re-decides "replaces" against what's already typed.
   useEffect(syncReplacesMac, [macDraft && macDraft.text, macDraft && macDraft.shell, macDraft && macDraft.cuttable]);
+  const protoPlaceholder = useProtoPlaceholder(); // PROTOTYPE
   return html`
     <div class="composerwrap">
       <input ref=${trampRef} class="focustramp" tabindex="-1" aria-hidden="true" autocapitalize="none" autocorrect="off" />
@@ -4525,7 +4664,7 @@ function Composer({ disabled, status }) {
               key="plain"
               ref=${ref}
               rows="1"
-              placeholder="Message…"
+              placeholder=${protoPlaceholder ?? "Message…"}
               autocapitalize="none"
               disabled=${disabled}
               onInput=${onInput}
@@ -5169,7 +5308,9 @@ function Detail() {
       ref=${rootRef}
     >
       <div class="scroll thread" ref=${scrollRef} onScroll=${syncFloat}>
-        ${!t && html`<div class="typing">loading<span class="dots"></span></div>`}
+        ${!t && (PROTO_VARIANT.value === "0"
+          ? html`<div class="typing">loading<span class="dots"></span></div>`
+          : html`<${ProtoEmptyThread} />`)}
         ${t &&
         t.partial &&
         html`<div class="tail-loading">loading earlier messages…</div>`}
@@ -5273,7 +5414,7 @@ function Detail() {
               </div>` })),
           ...pendingSends.value
           .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
-          .map(({ text, queued, deliveredAt }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
+          .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
             // A `!cmd` echo renders as the bash command bubble (no output yet) so the
             // optimistic bubble matches the folded turn it retires into.
             // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
@@ -5292,12 +5433,12 @@ function Detail() {
                       : html`<${SendingTag} />`}
                 </div>`
               : html`<div
-                  class=${`bubble user ${queued ? "queued" : deliveredAt ? "" : "pending"}`}
+                  class=${`bubble user ${queued ? "queued" : deliveredAt || (PROTO_VARIANT.value !== "0" && ackMs != null) ? "" : "pending"}`}
                   key=${`p${i}`}
                   ...${lpProps(lpStartCopyOnly(text))}
                 >${isSlashCommand(text) ? commandBody(text) : text}${queued
                   ? html`<div class="queuedtag">queued</div>`
-                  : !deliveredAt && html`<${SendingTag} />`}</div>` })),
+                  : !deliveredAt && !(PROTO_VARIANT.value !== "0" && ackMs != null) && html`<${SendingTag} since=${sentAt} />`}</div>` })),
         ].sort((x, y) => x.at - y.at).map((x) => x.el)}
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
@@ -5392,8 +5533,9 @@ function Detail() {
                 >${percent}%</span
               >`}
               ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-              ${t && !transcriptFresh.value &&
-              html`<span class="syncing"><span class="livedot">⦿</span> syncing…</span>`}
+              ${PROTO_VARIANT.value === "0"
+                ? t && !transcriptFresh.value && html`<span class="syncing"><span class="livedot">⦿</span> syncing…</span>`
+                : html`<${ProtoTitleStatus} short=${true} />`}
             </div>
             ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
             html`<button
@@ -6429,8 +6571,8 @@ function App() {
         : html`<${List} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
-  const banner = error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
-  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
+  const banner = PROTO_VARIANT.value !== "0" ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
+  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${!selectedId.value && html`<${ProtoBottomLine} />`}<${ProtoBar} /><${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
 // A brief centered "✓ copied" pill, shown on any successful clipboard write.
@@ -6584,6 +6726,8 @@ function resync() {
   startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home" });
   tick.value = Date.now(); // ages froze while the tab was hidden — catch them up first
   transcriptFresh.value = false; // pushes stopped while hidden — unconfirmed until re-synced
+  protoListSince ||= Date.now(); // PROTOTYPE
+  if (selectedId.value) protoTxSince ||= Date.now();
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
   startBurst();
   // Foregrounding is ONE action now: rebuild the stream. The server's on-connect
@@ -6759,6 +6903,7 @@ try {
     rawSessions = saved; // overlays re-derive from the raw list — keep it in step
     sessions.value = saved;
     authed.value = true;
+    protoListSince = Math.round(performance.timeOrigin); // PROTOTYPE: the snapshot is unconfirmed until the first list lands
     boot();
   }
 } catch {

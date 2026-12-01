@@ -112,6 +112,8 @@ import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
 import { fixtureData } from "./fixtures";
+import { gate, setNet, netState, scheduleEcho, echoTurns, type NetMode } from "./proto-net"; // PROTOTYPE
+import { flushHeldFrames } from "./stream"; // PROTOTYPE
 import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
 import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
@@ -1147,7 +1149,7 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
   if (!stream.hasSubscribers(sessionId)) return;
   try {
     const payload = FIXTURES
-      ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as Record<string, unknown>)
+      ? fixtureTranscript(sessionId)
       : await composeTranscriptPayload(sessionId);
     if (payload) stream.pushTranscript(sessionId, payload as { turns?: unknown[]; rev?: unknown } & Record<string, unknown>);
   } catch {
@@ -1339,6 +1341,15 @@ export function applyTail(payload: Record<string, unknown>, tailParam: string | 
   return { ...rest, turns: turns.slice(-n), partial: true };
 }
 
+// PROTOTYPE: the canned transcript plus whatever sends have echoed into it (proto-net.ts).
+function fixtureTranscript(sessionId: string, params?: URLSearchParams): Record<string, unknown> | undefined {
+  const base = fixtureData("GET", `/sessions/${sessionId}/transcript`, params) as Record<string, unknown> | undefined;
+  if (!base) return undefined;
+  const extra = echoTurns(sessionId);
+  if (!extra.length) return base;
+  return { ...base, turns: [...(base.turns as unknown[]), ...extra], rev: `fx-${extra.length}` };
+}
+
 // One source of truth for the transcript route: the FIXTURES early-return must keep
 // matching exactly what the real handler below matches, or `?tail` silently diverges
 // between demo and production.
@@ -1359,6 +1370,18 @@ async function route(req: Request): Promise<Response> {
   const path = url.pathname;
   const method = req.method;
 
+  // PROTOTYPE: simulated network (proto-net.ts) — fixtures mode only.
+  if (FIXTURES) {
+    if (path === "/__proto/net") {
+      if (method === "POST") {
+        setNet((await req.json().catch(() => ({}))) as { mode?: NetMode; slowMs?: number; echoMs?: number });
+        if (netState().mode !== "down") flushHeldFrames();
+      }
+      return json(netState());
+    }
+    await gate(path);
+  }
+
   // --- Public: static shell (carries no secret/data) ---
   if (method === "GET" && path in STATIC) return staticResponse(STATIC[path]!);
 
@@ -1368,7 +1391,14 @@ async function route(req: Request): Promise<Response> {
 
   // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
   if (FIXTURES) {
-    const fixture = fixtureData(method, path, url.searchParams);
+    const tx = method === "GET" ? path.match(TRANSCRIPT_PATH) : null;
+    const fixture = tx ? fixtureTranscript(decodeURIComponent(tx[1]!), url.searchParams) : fixtureData(method, path, url.searchParams);
+    const sent = method === "POST" ? path.match(/^\/sessions\/([^/]+)\/message$/) : null;
+    if (sent) {
+      const id = decodeURIComponent(sent[1]!);
+      const { text } = (await req.json().catch(() => ({}))) as { text?: string };
+      if (text) scheduleEcho(id, text, () => scheduleTranscriptPush(id));
+    }
     if (fixture !== undefined) {
       // The canned transcript honors `?tail` too — this branch returns before the
       // real transcript handler below, and the design loop needs the partial paint.
