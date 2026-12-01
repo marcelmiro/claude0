@@ -16,6 +16,17 @@ export function withFileRefs(text, paths) {
 const ATTACHMENT_PREFIX = /^(?:\[(?:Image #\d+|File: [^\]\n]+)\]\s*)+/;
 export const stripAttachmentPrefix = (t) => String(t || "").replace(ATTACHMENT_PREFIX, "");
 
+/**
+ * A client filename made inert but still readable for Claude: no path, and only
+ * [A-Za-z0-9._-] — spaces and brackets would break the `[File: …]` ref, and a leading
+ * dot or dash would make a hidden file or an option-looking argument. The bridge saves an
+ * upload under this name; portkey shows it on a sending file chip so landing keeps the name.
+ */
+export function safeUploadName(name) {
+  const base = String(name).split(/[\\/]/).pop() ?? "";
+  return base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").slice(-100) || "file";
+}
+
 /** File names (the upload path's last segment) of the `[File: …]` refs leading a message. */
 export function attachedFileNames(t) {
   const prefix = String(t || "").match(ATTACHMENT_PREFIX);

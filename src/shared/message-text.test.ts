@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attachedFileNames, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
+import { attachedFileNames, safeUploadName, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
 
 const A = "/home/u/.config/claude0/uploads/1b2c/report.pdf";
 const B = "/home/u/.config/claude0/uploads/9f8e/notes.txt";
@@ -29,4 +29,16 @@ test("withSkill: the skill goes in front, the draft becomes its arguments, a lea
   expect(withSkill("keep the API notes", "/compact")).toBe("/compact keep the API notes");
   expect(withSkill("/compact keep notes", "/pr-triage")).toBe("/pr-triage keep notes");
   expect(withSkill("see src/foo", "/compact")).toBe("/compact see src/foo"); // a mid-text path is not a command
+});
+
+test("safeUploadName keeps a readable name but nothing that can escape or break a [File: …] ref", () => {
+  expect(safeUploadName("report.pdf")).toBe("report.pdf");
+  expect(safeUploadName("Q3 plan [final].docx")).toBe("Q3-plan-final-.docx");
+  expect(safeUploadName("../../etc/passwd")).toBe("passwd");
+  expect(safeUploadName("C:\\Users\\me\\notes.txt")).toBe("notes.txt");
+  expect(safeUploadName(".env")).toBe("env");
+  expect(safeUploadName("--help")).toBe("help");
+  expect(safeUploadName("")).toBe("file");
+  expect(safeUploadName(`${"a".repeat(300)}.json`)).toHaveLength(100);
+  expect(safeUploadName(`${"a".repeat(300)}.json`).endsWith(".json")).toBe(true);
 });

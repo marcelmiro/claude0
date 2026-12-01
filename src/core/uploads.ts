@@ -7,6 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { chmodSync } from "node:fs";
+import { safeUploadName } from "../shared/message-text.js";
 import { PATHS } from "./config";
 
 // Allow-list of accepted image types → file extension. The filename is always our own
@@ -32,16 +33,6 @@ export async function saveUploadedBytes(bytes: ArrayBuffer | Uint8Array, mime: s
   await Bun.write(dest, bytes); // Bun.write creates the parent dir
   chmodSync(dest, 0o600); // screenshots carry secrets; keep them to this account
   return dest;
-}
-
-/**
- * A client filename made inert but still readable for Claude: no path, and only
- * [A-Za-z0-9._-] — spaces and brackets would break the `[File: …]` ref, and a leading
- * dot or dash would make a hidden file or an option-looking argument.
- */
-export function safeUploadName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? "";
-  return base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").slice(-100) || "file";
 }
 
 /**

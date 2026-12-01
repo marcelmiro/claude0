@@ -1022,7 +1022,6 @@
         color: var(--peach); font: 600 9px var(--mono); text-transform: uppercase;
       }
       .filechip .filename { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .imgbubble .bubfile { font-size: 13px; color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; }
       .thumb .thumbx {
         position: absolute; top: -6px; right: -6px;
         width: 20px; height: 20px; padding: 0;
@@ -1030,10 +1029,9 @@
         background: var(--red); color: var(--bg);
         font-size: 13px; font-weight: 700; line-height: 1;
       }
-      /* thumbnails inside an optimistic sent bubble */
-      .imgbubble .bubthumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-      .imgbubble .bubthumbs img { width: 120px; max-width: 60vw; border-radius: 10px; }
-      .thumb img, .imgbubble .bubthumbs img { cursor: zoom-in; }
+      .thumb img { cursor: zoom-in; }
+      /* an attachment send not yet in the transcript: the landed turn's layout, faded like .pending */
+      .turn.sending { opacity: 0.5; }
       /* history image (TranscriptImage): a pulsing skeleton until the low-priority loader gets to it */
       .himg { width: 120px; max-width: 60vw; margin: 2px 0 2px auto; border-radius: 10px; overflow: hidden; }
       .himg img { display: block; width: 100%; cursor: zoom-in; }

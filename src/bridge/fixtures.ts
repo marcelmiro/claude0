@@ -431,7 +431,7 @@ export const FIXTURE_TRANSCRIPT = {
     {
       role: "user",
       at: ago(31 * m),
-      content: [{ type: "image" }, { type: "text", text: "[Image #1] this is what the login page looks like now" }],
+      content: [{ type: "text", text: "[Image #1] this is what the login page looks like now" }, { type: "image" }],
     },
     {
       role: "assistant",

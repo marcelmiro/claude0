@@ -17,7 +17,7 @@ import { tapTarget } from "/tap-target.js";
 // Stream-event apply logic (versioned state push), served unbuilt and covered by
 // shared/sync.test.ts.
 import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt, withBangPrefix, isCompactCommand } from "/sync.js";
-import { attachedFileNames, stripAttachmentPrefix, withSkill } from "/message-text.js";
+import { attachedFileNames, safeUploadName, stripAttachmentPrefix, withSkill } from "/message-text.js";
 // Tunnel-wake recovery decisions (burst retry + fetch timeouts), served unbuilt
 // and covered by shared/reconnect.test.ts.
 import { burstAction, withTimeout } from "/reconnect.js";
@@ -2995,9 +2995,10 @@ function Lightbox() {
 }
 
 // One conversational turn → a sequence of chat elements: text blocks become
-// bubbles (user right / assistant left), tool calls become chips (ToolChip), image
-// attachments become a 🖼 marker; thinking is omitted and tool results survive only as
-// the summary folded into each chip.
+// bubbles (user right / assistant left), tool calls become chips (ToolChip), images
+// become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
+// turn's caption; thinking is omitted and tool results survive only as the summary
+// folded into each chip.
 function Turn({ turn, upCount, canCode }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
   // one quiet divider row, not a giant user bubble. Tap reveals the summary verbatim.
@@ -3054,7 +3055,11 @@ function Turn({ turn, upCount, canCode }) {
 
   const role = turn.role === "user" ? "user" : "assistant";
   const els = [];
-  for (const b of turn.content || []) {
+  // Claude Code records a user turn's caption before its images; draw attachments first, as
+  // the composer stages them and an attachment send shows them while it's sending.
+  const blocks = turn.content || [];
+  const ordered = role === "user" ? [...blocks.filter((b) => b.type === "image"), ...blocks.filter((b) => b.type !== "image")] : blocks;
+  for (const b of ordered) {
     if (b.type === "image") {
       els.push(
         b.ref
@@ -3489,9 +3494,9 @@ function Working({ since }) {
   </div>`;
 }
 
-// Tag inside an optimistic bubble that appears only after the send has lingered — on the
-// happy path the bubble retires into the real turn within a second or two and the tag
-// never shows; past the delay it disambiguates "slow to land" from "already landed".
+// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
+// appears only after the send has lingered — on the happy path the send retires into the
+// real turn within a second or two and the tag never shows; past the delay it disambiguates "slow to land" from "already landed".
 function SendingTag() {
   const [on, set] = useState(false);
   useEffect(() => {
@@ -4260,15 +4265,15 @@ function Composer({ disabled, status }) {
       }
       return;
     }
-    // Attachment send: multipart upload + an optimistic bubble (thumbnails, file names,
-    // caption) that the transcript refresh retires once the real turn lands.
+    // Attachment send: multipart upload + an optimistic copy of the turn (thumbnails, file
+    // chips, caption) that the transcript refresh retires once the real turn lands.
     const fd = new FormData();
     fd.append("text", text);
     const images = items.filter((it) => it.kind === "image");
     const files = items.filter((it) => it.kind === "file");
     images.forEach((it, i) => fd.append("image", it.blob, `image${i}.jpg`));
     files.forEach((it) => fd.append("file", it.blob, it.name));
-    const entry = { text, urls: images.map((it) => it.url), files: files.map((it) => it.name), after };
+    const entry = { text, urls: images.map((it) => it.url), files: files.map((it) => safeUploadName(it.name)), after };
     pendingImageSends.value = [...pendingImageSends.value, entry];
     attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
@@ -5107,7 +5112,7 @@ function Detail() {
     const el = scrollRef.current;
     if (!el) return;
     const cTop = el.getBoundingClientRect().top;
-    const tops = [...el.querySelectorAll(".bubble.user:not(.pending)")].map(
+    const tops = [...el.querySelectorAll(".bubble.user:not(.pending, .sending .bubble)")].map(
       (b) => el.scrollTop + b.getBoundingClientRect().top - cTop,
     );
     if (!tops.length) return;
@@ -5302,16 +5307,18 @@ function Detail() {
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
           .map(
-            (entry, i) => html`<div
-            class="bubble user pending imgbubble"
-            key=${`pi${i}`}
-            ...${lpProps(entry.text ? lpStartCopyOnly(entry.text) : undefined)}
-          >
-            ${entry.urls.length > 0 && html`<div class="bubthumbs">${entry.urls.map((u) => html`<img src=${u} alt="" key=${u} onClick=${() => (lightbox.value = u)} />`)}</div>`}
-            ${(entry.files || []).map((n) => html`<div class="bubfile" key=${n}>📎 ${n}</div>`)}
-            ${entry.text && html`<div>${entry.text}</div>`}
-            <${SendingTag} />
-          </div>`,
+            // Laid out like the landed turn (Turn), faded as a whole: the caption is the same
+            // stripped text the landing match uses, the file names the bridge saves under.
+            (entry, i) => {
+              const caption = stripAttachmentPrefix(entry.text).trim();
+              return html`<div class="turn sending" key=${`pi${i}`}>
+              ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = u)} /></div>`)}
+              ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
+              ${caption
+                ? html`<div class="bubble user" ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}<${SendingTag} /></div>`
+                : html`<${SendingTag} />`}
+            </div>`;
+            },
           )}
         ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
