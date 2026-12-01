@@ -102,10 +102,11 @@ export async function resolveTranscriptPath(
 /**
  * The record types that carry conversation. This is what "last turn" means here and in
  * search's tail read (`core/search.ts`) — one definition, so a session's age can never
- * differ between the inbox and search.
+ * differ between the inbox and search. `isMeta` user records are Claude's own injections
+ * (skill bodies, the reminder a /rename writes), never a turn.
  */
-export function isConversationalRecord(rec: { type?: string }): boolean {
-  return rec.type === "user" || rec.type === "assistant";
+export function isConversationalRecord(rec: { type?: string; isMeta?: boolean }): boolean {
+  return (rec.type === "user" || rec.type === "assistant") && rec.isMeta !== true;
 }
 
 export async function readLastTurnAt(transcriptPath: string): Promise<number | null> {
@@ -204,8 +205,24 @@ export function isPromptRecord(rec: {
   );
 }
 
-/** path → {mtimeMs, resolved prompt timestamp}. Same shape as the last-turn cache. */
+type ScannedRecord = Parameters<typeof isPromptRecord>[0] & { timestamp?: string };
+
+/**
+ * Input you typed that runs a turn: a prompt (`isPromptRecord`), or a skill command, which
+ * Claude records as a `user` record opening with `<command-…>`. A local command (`/model`,
+ * `/rename`) is a `system` record and never counts: it runs no turn. Exported for tests.
+ */
+export function isInputRecord(rec: ScannedRecord): boolean {
+  if (isPromptRecord(rec)) return true;
+  if (rec.type !== "user" || rec.isMeta === true || rec.isSidechain === true) return false;
+  const content = rec.message?.content;
+  const text = typeof content === "string" ? content : Array.isArray(content) ? (content as Array<{ text?: unknown }>)[0]?.text : undefined;
+  return typeof text === "string" && text.trimStart().startsWith("<command-");
+}
+
+/** path → {mtimeMs, resolved timestamp}, one per reader. Same shape as the last-turn cache. */
 const promptCache = new Map<string, { mtimeMs: number; at: number | null }>();
+const inputCache = new Map<string, { mtimeMs: number; at: number | null }>();
 
 /**
  * Epoch ms of the newest REAL user prompt in a transcript (see `isPromptRecord`), or
@@ -213,12 +230,25 @@ const promptCache = new Map<string, { mtimeMs: number; at: number | null }>();
  * tail, so this scans backward in doubling windows (64KB → whole file) instead of a
  * fixed tail — the scan stops at the first prompt, which is near the end in practice.
  */
-export async function readLastPromptAt(transcriptPath: string): Promise<number | null> {
+export function readLastPromptAt(transcriptPath: string): Promise<number | null> {
+  return readLastMatchAt(transcriptPath, isPromptRecord, promptCache);
+}
+
+/** Epoch ms of the newest `isInputRecord` in a transcript, or null. Same scan as `readLastPromptAt`. */
+export function readLastInputAt(transcriptPath: string): Promise<number | null> {
+  return readLastMatchAt(transcriptPath, isInputRecord, inputCache);
+}
+
+async function readLastMatchAt(
+  transcriptPath: string,
+  matches: (rec: ScannedRecord) => boolean,
+  memo: Map<string, { mtimeMs: number; at: number | null }>,
+): Promise<number | null> {
   try {
     const file = Bun.file(transcriptPath);
     const stat = await file.stat();
     if (!stat) return null;
-    const hit = promptCache.get(transcriptPath);
+    const hit = memo.get(transcriptPath);
     if (hit && hit.mtimeMs === stat.mtimeMs) return hit.at;
 
     let at: number | null = null;
@@ -232,13 +262,13 @@ export async function readLastPromptAt(transcriptPath: string): Promise<number |
         const line = lines[i]!.trim();
         // Queued-prompt attachments don't carry `"type":"user"` — match their own marker.
         if (!line || (!line.includes('"type":"user"') && !line.includes('"queued_command"'))) continue;
-        let rec: Parameters<typeof isPromptRecord>[0] & { timestamp?: string };
+        let rec: ScannedRecord;
         try {
           rec = JSON.parse(line);
         } catch {
           continue;
         }
-        if (!isPromptRecord(rec)) continue;
+        if (!matches(rec)) continue;
         const ts = rec.timestamp ? new Date(rec.timestamp).getTime() : NaN;
         if (!Number.isFinite(ts)) continue;
         at = ts;
@@ -248,7 +278,7 @@ export async function readLastPromptAt(transcriptPath: string): Promise<number |
       // Re-scan window overlap is bounded: the next pass reads [newStart, start+partial).
       scannedTo = start + (lines[0]?.length ?? 0) + 1;
     }
-    promptCache.set(transcriptPath, { mtimeMs: stat.mtimeMs, at });
+    memo.set(transcriptPath, { mtimeMs: stat.mtimeMs, at });
     return at;
   } catch {
     return null; // unreadable transcript

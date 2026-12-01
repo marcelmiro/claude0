@@ -16,12 +16,13 @@ import { disambiguateByRepo, snippet } from "./session-label";
 import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
 import { detectScriptWaits } from "./script-wait";
-import { readLastPromptAt, resolveTranscriptPath } from "./last-turn";
+import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
 import { pendingToolCall } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { stripOverlay, type InboxSession } from "./inbox-model";
+import { syncClaudeTitles } from "./claude-title";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
 // hung wait — either way the session should surface. 99.86% of background scripts that
@@ -137,7 +138,14 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     if (waitSince !== undefined) row.scriptSince = waitSince;
     // it started working again — you clearly went back to it, so the parked/
     // archived overlay no longer describes reality (reply observed, per ADR).
-    if (statusChanged && eff === "running") {
+    let inputAt: number | null = null;
+    if (eff === "running" && p?.real?.status === "ready") {
+      try {
+        const path = await resolveTranscriptPath(s.id);
+        inputAt = path ? await readLastInputAt(path) : null;
+      } catch {}
+    }
+    if (replyEdge(p?.real?.status, p?.since, eff, inputAt)) {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
       store.replyObserved(s.id, now);
     }
@@ -259,6 +267,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     }),
   );
   if (prStale.length) save();
+
+  // The row's name, " 2" suffix included: exactly what the sidebar and portkey show.
+  await syncClaudeTitles(rows.flatMap((r) => (r.real && getSessionName(r.id, nameCache) ? [{ id: r.id, name: r.name }] : [])));
 }
 
 
@@ -270,6 +281,26 @@ const PANE_CLOSED = { reason: "pane-closed" } as const;
  * own, seconds after boot. Its finished turn keeps the woke mark until the
  * user replies; a plain wake's first run IS the reply, which ends the mark.
  */
+/**
+ * Whether the edge into `running` is you replying. From `waiting` it is (an approval or an
+ * answer), and so is first sight (a resumed or woken session). From `ready` it takes input you
+ * typed after the session went ready (`readLastInputAt`): something typed that runs no turn —
+ * `/model` from portkey, a hand `/rename` — still flashes `running` for ~100–400ms, and a
+ * background task's notification runs a turn nobody asked for. 1s of slack covers the
+ * observation lag on `since`; a previous turn's input sits ≥1.5s before it (Claude reports
+ * idle ~1.5s after a turn ends). Pure; unit-tested.
+ */
+export function replyEdge(
+  prevStatus: string | undefined,
+  prevSince: number | undefined,
+  status: string,
+  inputAt: number | null,
+): boolean {
+  if (status !== "running" || prevStatus === "running") return false;
+  if (prevStatus === undefined || prevStatus === "waiting") return true;
+  return inputAt !== null && prevSince !== undefined && inputAt > prevSince - 1_000;
+}
+
 export function isWakePromptRun(d: DispositionRow | undefined): boolean {
   return d?.kind === "snoozed" && d.autoResumed && d.note !== null;
 }

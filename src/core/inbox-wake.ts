@@ -9,7 +9,7 @@
  */
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
-import { USER_SHELL } from "./launch-command";
+import { USER_SHELL, nameArg } from "./launch-command";
 import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
@@ -145,7 +145,7 @@ async function spawnWakeWindow(
   // `_` for clients running outside tmux — i.e. this daemon, always.
   // Trailing login shell (not `exec claude`) so the window survives claude exiting.
   // A wake prompt rides as claude's positional prompt: the resumed session runs it as its next turn.
-  const resume = wakePrompt ? `claude -r ${sessionId} ${shellQuote(wakePrompt)}` : `claude -r ${sessionId}`;
+  const resume = `claude -r ${sessionId}${nameArg(sessionId)}${wakePrompt ? ` ${shellQuote(wakePrompt)}` : ""}`;
   const out = (
     await Bun.$`tmux new-window -d -P -F ${"#{pane_id}<|>#{session_name}<|>#{window_index}"} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text()
   ).trim();

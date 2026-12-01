@@ -1,7 +1,7 @@
 import type { PaneInfo } from "../types.ts";
 import { isPermissionPrompt, questionPickerVisible } from "./status";
 import { retryOnDeadline } from "./deadline";
-import { USER_SHELL } from "./launch-command";
+import { USER_SHELL, nameArg } from "./launch-command";
 import { clientActivityPresence } from "./presence";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
@@ -268,7 +268,7 @@ export async function launchResumeWindow(
   name: string,
   sessionId: string,
 ): Promise<string> {
-  const cmd = `claude --resume=${sessionId}; exec ${USER_SHELL} -l`;
+  const cmd = `claude --resume=${sessionId}${nameArg(sessionId)}; exec ${USER_SHELL} -l`;
   // `-d`: don't make the new window active. Phone-driven (Portkey) resume, so the Mac's tmux
   // client stays on the user's current window — no focus steal.
   const out =

@@ -253,3 +253,28 @@ export async function nativeStatus(sessionId: string): Promise<SessionStatus | n
   const status = cache.get(sessionId) ?? null;
   return status === "running" && questionHeld(sessionId) ? "waiting" : status;
 }
+
+export type NativeTitle = { name: string; updatedAt: number; file: string };
+
+/**
+ * sessionId → Claude Code's own session name (what `ListAgents` shows and `SendMessage`
+ * addresses) and the `<pid>.json` holding it, for live interactive sessions. Newest
+ * `updatedAt` wins.
+ */
+export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, NativeTitle>> {
+  const result = new Map<string, NativeTitle>();
+  try {
+    for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
+      try {
+        const parsed = JSON.parse(await Bun.file(file).text());
+        const { sessionId, name } = parsed;
+        if (parsed.kind !== "interactive" || typeof sessionId !== "string" || typeof name !== "string") continue;
+        if (!pidAlive(parsed.pid)) continue;
+        const updatedAt = typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0;
+        if ((result.get(sessionId)?.updatedAt ?? -1) >= updatedAt) continue;
+        result.set(sessionId, { name, updatedAt, file });
+      } catch {}
+    }
+  } catch {}
+  return result;
+}

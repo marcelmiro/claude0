@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { closedPanes, isWakePromptRun, replacedInPane } from "./inbox-discovery";
+import { closedPanes, isWakePromptRun, replacedInPane, replyEdge } from "./inbox-discovery";
 import type { DispositionRow } from "./inbox-store";
 import type { InboxSession } from "./inbox-model";
 
@@ -68,4 +68,24 @@ test("isWakePromptRun: only a resumed prompted snooze starting to run is the wak
   expect(isWakePromptRun(disp({ note: "check the run", autoResumed: false }))).toBe(false);
   expect(isWakePromptRun(disp({ kind: "blocked", until: null, note: "keys" }))).toBe(false);
   expect(isWakePromptRun(undefined)).toBe(false);
+});
+
+test("replyEdge: from ready, a reply takes input typed after the session went ready", () => {
+  expect(replyEdge("ready", 10_000, "running", 12_000)).toBe(true);
+});
+
+test("replyEdge: a running flash with no new input (a /model from portkey, a hand /rename) is no reply", () => {
+  // the last input is the prompt of the turn that ended before the session went ready
+  expect(replyEdge("ready", 10_000, "running", 7_000)).toBe(false);
+  expect(replyEdge("ready", 10_000, "running", null)).toBe(false);
+});
+
+test("replyEdge: from waiting (an approval, an answer) and on first sight, running is a reply", () => {
+  expect(replyEdge("waiting", 10_000, "running", null)).toBe(true);
+  expect(replyEdge(undefined, undefined, "running", null)).toBe(true);
+});
+
+test("replyEdge: no edge, no reply — still running (snoozed mid-turn), or not running", () => {
+  expect(replyEdge("running", 10_000, "running", 12_000)).toBe(false);
+  expect(replyEdge("ready", 10_000, "ready", 12_000)).toBe(false);
 });

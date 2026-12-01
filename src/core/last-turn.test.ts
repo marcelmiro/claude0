@@ -5,6 +5,7 @@ import {
   readLastTurnAt,
   readLastPromptAt,
   isPromptRecord,
+  isInputRecord,
   resolveTranscriptPath,
   resolveTranscriptPaths,
 } from "./last-turn";
@@ -51,6 +52,23 @@ test("ignores trailing bookkeeping records that bump file mtime", () => {
     { type: "ai-title", title: "some name" },
     { type: "file-history-snapshot", messageId: "x" },
     { type: "last-prompt", prompt: "..." },
+  ]);
+  expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
+});
+
+test("ignores a /rename's records", () => {
+  // Claude Code 2.1.333's /rename shape: two system local_command records and a timestamped
+  // isMeta user reminder. Counting the reminder would make a renamed idle session look active.
+  const path = transcript([
+    turn("assistant", "2026-07-18T17:31:02.000Z"),
+    { type: "custom-title", customTitle: "Fix Auth" },
+    { type: "system", subtype: "local_command", timestamp: "2026-07-19T09:00:00.000Z", content: "<command-name>/rename</command-name>" },
+    {
+      type: "user",
+      isMeta: true,
+      timestamp: "2026-07-19T09:00:00.000Z",
+      message: { role: "user", content: '<system-reminder>\nThe user named this session "Fix Auth".\n</system-reminder>' },
+    },
   ]);
   expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
 });
@@ -219,4 +237,13 @@ test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async 
     expect(await resolveTranscriptPaths(bad, dir)).toEqual([]);
     expect(await resolveTranscriptPath(bad, dir)).toBeNull();
   }
+});
+
+test("isInputRecord: a prompt or a skill command counts; a local command, a reminder, a task notification don't", () => {
+  const user = (content: unknown, extra: object = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
+  expect(isInputRecord(user("fix the login bug"))).toBe(true);
+  expect(isInputRecord(user("<command-message>pr-triage</command-message>\n<command-name>/pr-triage</command-name>"))).toBe(true);
+  expect(isInputRecord({ type: "system", subtype: "local_command", content: "<command-name>/model</command-name>" } as never)).toBe(false);
+  expect(isInputRecord(user('<system-reminder>\nThe user named this session "X".\n</system-reminder>', { isMeta: true }))).toBe(false);
+  expect(isInputRecord(user("<task-notification>done</task-notification>"))).toBe(false);
 });

@@ -29,7 +29,7 @@ import { PRESENCE_WINDOW_S } from "./core/presence";
 import { pickSavedCwd, resolveRestoreTarget, resolveResurrect, resurrectOptionSet, resurrectRenderDir, resurrectCommand, cloneResurrectCommands, RESURRECT_COMMIT, daemonSaveCommand, RESURRECT_SAVE_INTERVAL_MS } from "./core/resurrect";
 import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
-import { shellQuote } from "./core/launch-command";
+import { nameArg, shellQuote } from "./core/launch-command";
 import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS } from "./core/approval";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 
@@ -1671,8 +1671,8 @@ export async function restoreSessions(): Promise<void> {
     // pane unrestored — so it degrades to the bare resume this command has always done.
     const dir = await resolveRestoreTarget(entry.sessionId, entry.cwd).catch(() => null);
     const cmd = dir
-      ? `cd ${shellQuote(dir)}; claude --resume=${entry.sessionId}`
-      : `claude --resume=${entry.sessionId}`;
+      ? `cd ${shellQuote(dir)}; claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`
+      : `claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`;
     try {
       await Bun.$`tmux send-keys -t ${paneId} ${cmd} Enter`.quiet();
       launched.add(entry.sessionId);

@@ -64,6 +64,7 @@ tmux calls follow CLAUDE.md's "tmux, from a tty-less process" gotchas.
 | A snooze with a wake prompt (an agent parking its own session through `POST /sessions/:id/snooze` `{until, prompt}`) resumes as `claude -r <id> '<prompt>'`, the prompt stored in the snoozed row's `note`. No ⚡ and no wake alert: the session works the prompt, and its own turn-complete attention alerts when it's done | `wakePass`, `shellQuote` (`core/inbox-wake.ts`) |
 | A verb landing mid-tick survives the snapshot replace; a bridge seed can't mask a dead daemon | `saveSnapshot`, `seedSnapshotRow` (`core/inbox-store.ts`) |
 | Reply observed: disposition + archive cleared in one transaction | `replyObserved` (`core/inbox-store.ts`) |
+| What counts as a reply: the edge into `running` from `waiting`, on first sight, or from `ready` with input typed since (a prompt or a skill command, `readLastInputAt`). A local command (`/model` from portkey, a hand `/rename`) flashes `running` with no input and once un-parked a woken snooze | `replyEdge` (`core/inbox-discovery.ts`) |
 | Pane-less rows resume via the restore target (deleted worktrees land in the base repo) | `resolveRestoreTarget` (`core/resurrect.ts`) |
 
 Moving hosts: `inbox.db` rides the state copy (WAL checkpointed, daemon stopped) so a

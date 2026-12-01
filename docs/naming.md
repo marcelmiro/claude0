@@ -70,6 +70,33 @@ slug. Portkey titles through one `listTitle` chain
 (`name || label || summary || branch || id[:8]`). Unnamed sessions title on a first-prompt
 snippet (bridge label + sidebar row); tmux stays repo-only until the name lands.
 
+## Claude Code title
+
+Claude Code names each session on its own (`<dir>-<hex>` until a `/rename`), and that name
+is what agents see in `ListAgents` and address with `SendMessage` — a session UUID is not an
+address. The daemon's discovery pass ends with `syncClaudeTitles` (`core/claude-title.ts`),
+which writes the row's name (" 2" suffix included) into the session's
+`~/.claude/sessions/<pid>.json` `name`, as Claude's own /rename does (`nameSource: "user"`,
+`nameSince`). Facts (Claude Code 2.1.333, lab-verified):
+
+- `ListAgents` and `SendMessage` read that file, and Claude's own status writes keep the
+  name. Status and `updatedAt` are carried over unchanged, so a write never reads as a turn
+  (no transition, no ⚡). A file written in the last 2s is skipped, being mid-burst.
+- Claude also holds the name in memory: its prompt-box title and what the session reports
+  as its own name keep the old one, and a resume writes the in-memory name back. So every
+  claude0 resume passes `-n <name>` (`nameArg`, from `claude-titles/<id>`, the name last
+  synced); `-n` writes title records with no context injection. A resume claude0 didn't
+  launch is corrected on the next pass.
+- Typing `/rename` was the first approach and is out: it shows in the pane and the
+  transcript, puts an `isMeta` reminder ("The user named this session …") in the model's
+  context, and flashes `running` through native and the scraper (false turn-complete, ⚡,
+  un-parked rows).
+- A name set with `/rename` by hand is overwritten on the next pass.
+
+Every write appends a line to `~/.config/claude0/claude-title.log` (rotates at 256 KB):
+session id, Claude's name before, the new name, `ok` or the error. The same session
+recurring there means Claude is reverting the name.
+
 ## Failure log
 
 When every draw fails, one line goes to `~/.config/claude0/naming.log` (rotates to

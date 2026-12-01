@@ -27,7 +27,7 @@ import { resolveRestoreTarget } from "../core/resurrect";
 import { seedForkName } from "../core/session-api";
 import { PATHS, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
 import { SHELL_NAMES } from "../core/tmux";
-import { USER_SHELL } from "../core/launch-command";
+import { USER_SHELL, nameArg } from "../core/launch-command";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
 import { renderView, seedFallback, SNOOZE_UNITS, type ViewState, type VisibleRow } from "./rows";
@@ -731,7 +731,7 @@ export function runSidebarRenderer(): void {
       // single string goes through `$SHELL -c`, where zshenv restores PATH
       // No `exec`: the trailing login shell keeps the window alive after claude
       // exits, so /exit lands on a prompt instead of closing the pane.
-      const cmd = `claude -r ${id}; exec ${USER_SHELL} -l`;
+      const cmd = `claude -r ${id}${nameArg(id)}; exec ${USER_SHELL} -l`;
       const spawned = (
         await Bun.$`tmux new-window -d -a -P -F ${"#{window_id}"} -t ${win.windowId} -c ${dir} ${cmd}`.quiet().text()
       ).trim();
