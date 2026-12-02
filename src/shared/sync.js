@@ -77,13 +77,23 @@ export function newestTurnAt(turns) {
 }
 
 /**
+ * The form a send and a landed turn are compared in: the pane drops tabs and format
+ * characters (zero-width space, BOM) from typed input and records U+2028 as a newline,
+ * so the raw text never matched a turn that had any.
+ */
+export function sendKey(text) {
+  return String(text || "").replace(/[\t\p{Cf}]/gu, "").replace(/\u2028/g, "\n").trim();
+}
+
+/**
  * Each text that landed as a user turn → the newest such turn's `at` (epoch ms). Keys
  * match what a send carries: a slash command's `command`, a `!cmd` as "!" + its trimmed
- * command, prompt text trimmed with any attachment prefix stripped.
+ * command, prompt text trimmed with any attachment prefix stripped — all in `sendKey` form.
  */
 export function landedSends(turns) {
   const out = new Map();
-  const add = (key, at) => {
+  const add = (raw, at) => {
+    const key = sendKey(raw);
     if (!(out.get(key) >= at)) out.set(key, at);
   };
   for (const turn of turns || []) {

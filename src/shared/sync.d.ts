@@ -11,6 +11,8 @@ export function overlayResolved(
 
 export function displaySection(section: string, status: string, pendingScripts: number | undefined): string;
 
+export function sendKey(text: string | undefined): string;
+
 export function newestTurnAt(turns: { at?: string }[] | undefined): number;
 
 export function landedSends(

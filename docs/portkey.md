@@ -290,7 +290,7 @@ the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
 | `boot` | navigation start | first session list applied | `snapshot`: the cached list painted first |
 | `resume` | back on screen (`resync`) | session list (home) or full transcript (session) | `away` ms backgrounded, `screen` |
 | `open` | tapping a session | full transcript applied | `cached`; mark `paint` = the tail slice landed |
-| `send` | tapping send | the bubble retires into the thread | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it |
+| `send` | tapping send | the bubble retires into the thread | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it; on `left`, `miss` (`sendMiss`) says why it never retired: `landed` null when its text never matched a turn, `near` where the closest landed text parts from it, as codepoints |
 
 `outcome` is `ok`, `queued` (a send retired into Claude's queue), `left` (another screen
 replaced the wait) or `hidden` (backgrounded mid-wait; sends keep running, so a send's

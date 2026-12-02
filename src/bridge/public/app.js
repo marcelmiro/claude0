@@ -16,7 +16,7 @@ import { formatWakeAbs } from "/wake-abs.js";
 import { tapTarget } from "/tap-target.js";
 // Stream-event apply logic (versioned state push), served unbuilt and covered by
 // shared/sync.test.ts.
-import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt, withBangPrefix, isCompactCommand } from "/sync.js";
+import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, sendKey, newestTurnAt, withBangPrefix, isCompactCommand } from "/sync.js";
 import { attachedFileNames, safeUploadName, stripAttachmentPrefix, withSkill } from "/message-text.js";
 // Tunnel-wake recovery decisions (burst retry + fetch timeouts), served unbuilt
 // and covered by shared/reconnect.test.ts.
@@ -162,7 +162,26 @@ function sendWait(p, outcome) {
   if (!p.sentAt) return;
   const t = p.text.trim();
   const sort = t.startsWith("!") ? "bash" : isSlashCommand(t) ? "command" : "prompt";
-  traceNet(waitEntry({ what: "send", startedAt: p.sentAt, now: Date.now(), outcome, marks: p.ackMs != null ? { ack: p.ackMs } : {}, ctx: { sort, queued: !!p.queued }, foregroundAt, online: navigator.onLine }));
+  const ctx = { sort, queued: !!p.queued, ...(outcome === "left" && { miss: sendMiss(p) }) };
+  traceNet(waitEntry({ what: "send", startedAt: p.sentAt, now: Date.now(), outcome, marks: p.ackMs != null ? { ack: p.ackMs } : {}, ctx, foregroundAt, online: navigator.onLine }));
+}
+// Why a send never retired, against the transcript still held (call before swapping it):
+// `landed` is its key's newest turn `at` minus the send's anchor (null: the key never
+// landed), and `near` is the landed key sharing the longest prefix with it — where they
+// part, as a few codepoints from each side, not the text.
+function sendMiss(p) {
+  const key = sendKey(bangKey(p.text));
+  const turns = (transcript.value && transcript.value.turns) || [];
+  const landed = landedSends(turns);
+  const cps = (s, i) => [...s.slice(i, i + 3)].map((c) => c.codePointAt(0).toString(16)).join(" ");
+  let near = null;
+  for (const [k, at] of landed) {
+    if (at <= p.after) continue;
+    let i = 0;
+    while (i < k.length && k[i] === key[i]) i++;
+    if (!near || i > near.lcp) near = { lcp: i, len: k.length, sent: cps(key, i), got: cps(k, i) };
+  }
+  return { landed: landed.has(key) ? landed.get(key) - p.after : null, len: key.length, after: p.after, turns: turns.length, near };
 }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
@@ -470,7 +489,7 @@ const isSlashCommand = (text) => /^\/[\w:.-]+(\s|$)/.test(String(text || "").tri
 
 // Whether a send stamped `after` (newestTurnAt at tap) has landed in `landed`
 // (landedSends of the thread). The transcript lags the pane by a few seconds.
-const sendLanded = (landed, key, after) => (landed.get(key) ?? -Infinity) > after;
+const sendLanded = (landed, key, after) => (landed.get(sendKey(key)) ?? -Infinity) > after;
 
 // --- data ---------------------------------------------------------------
 
@@ -747,12 +766,12 @@ function applyTranscript(id, data) {
   // server-confirmed queue entries (the outlined queued bubble takes over from there).
   if (pendingSends.value.length || pendingImageSends.value.length) {
     const landed = landedSends(transcript.value.turns);
-    const queued = new Set(withBangPrefix(transcript.value.queuedPending || [], sentBangs).map((q) => q.trim()));
+    const queued = new Set(withBangPrefix(transcript.value.queuedPending || [], sentBangs).map(sendKey));
     const remaining = pendingSends.value.filter(
-      (p) => !queued.has(bangKey(p.text)) && !sendLanded(landed, bangKey(p.text), p.after),
+      (p) => !queued.has(sendKey(bangKey(p.text))) && !sendLanded(landed, bangKey(p.text), p.after),
     );
     if (remaining.length !== pendingSends.value.length) {
-      for (const p of pendingSends.value) if (!remaining.includes(p)) sendWait(p, queued.has(bangKey(p.text)) ? "queued" : "ok");
+      for (const p of pendingSends.value) if (!remaining.includes(p)) sendWait(p, queued.has(sendKey(bangKey(p.text))) ? "queued" : "ok");
       pendingSends.value = remaining;
     }
     // Same for optimistic image bubbles, matched on the prefix-stripped caption (an
@@ -1221,10 +1240,10 @@ function open(id) {
   // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
   endWait("resume", "left");
   startWait("open", { cached: transcriptCache.has(id) });
+  for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
+  pendingSends.value = [];
   transcript.value = transcriptCache.get(id) ?? null;
   flash.value = ""; // drop any stale error from the previously-open session
-  for (const p of pendingSends.value) sendWait(p, "left");
-  pendingSends.value = [];
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;
   closeAgents(); // drop any agent list/drill-in from the previously-open session
@@ -1351,11 +1370,11 @@ function back() {
   endWait("resume", "left");
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
   openSubscription(null); // tear down the transcript push + its server-side watcher
+  for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
+  pendingSends.value = [];
   selectedId.value = null;
   transcript.value = null;
   historySession.value = null; // the stand-in belongs to the closed detail only
-  for (const p of pendingSends.value) sendWait(p, "left");
-  pendingSends.value = [];
   rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
@@ -4976,8 +4995,8 @@ function Detail() {
   const landed = landedSends(displayTurns);
   // Queue entries count as landed too: the outlined queued bubble renders them, so the
   // optimistic copy of the same text must stand down.
-  const queuedTexts = new Set(queued.map((q) => q.trim()));
-  const hasLanded = (key, after) => queuedTexts.has(key) || sendLanded(landed, key, after);
+  const queuedTexts = new Set(queued.map(sendKey));
+  const hasLanded = (key, after) => queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
   // A compaction in flight renders as one live divider row (CompactingRow), standing in
   // for both the /compact sent from here (until its summary lands) and the bridge's
   // `compacting`. A summary newer than the PreCompact means it already landed.

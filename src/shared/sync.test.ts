@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, newestTurnAt, withBangPrefix, isCompactCommand } from "./sync.js";
+import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, sendKey, newestTurnAt, withBangPrefix, isCompactCommand } from "./sync.js";
 
 const turn = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 
@@ -125,7 +125,7 @@ describe("optimistic send landing", () => {
   const user = (at: string, extra: Record<string, unknown>) => ({ role: "user", at, content: [], ...extra });
   const said = (at: string, text: string) => user(at, { content: [{ type: "text", text }] });
   const landedAfter = (turns: Parameters<typeof landedSends>[0], key: string, after: number) =>
-    (landedSends(turns).get(key) ?? -Infinity) > after;
+    (landedSends(turns).get(sendKey(key)) ?? -Infinity) > after;
 
   test("a repeat of an older message has not landed until its own turn arrives", () => {
     const held = [said("2026-11-19T08:00:00.000Z", "yes"), { role: "assistant", at: "2026-11-19T08:01:00.000Z", content: [] }];
@@ -166,6 +166,14 @@ describe("optimistic send landing", () => {
     expect(landedAfter(held, "/retro do you think", 0)).toBe(true);
     expect(landedAfter(held, "/mattpocock-skills:retro do you think", 0)).toBe(true);
     expect(landedAfter(held, "/other do you think", 0)).toBe(false);
+  });
+
+  test("a send retires on the turn the pane recorded without its tabs and zero-width characters", () => {
+    // Recorded shapes from a live pane: tab, U+200B and U+FEFF dropped, U+2028 written as "\n".
+    const sent = "/fix\tthis \u200bnow\ufeff please line one\u2028second";
+    const held = [user("2026-12-02T14:45:53.000Z", { command: "/fixthis now please line one\nsecond" })];
+    expect(landedAfter(held, sent, 0)).toBe(true);
+    expect(landedAfter([said("2026-12-02T14:45:53.000Z", "say zz there")], "say zz \u200bthere", 0)).toBe(true);
   });
 
   test("bash turns key as !command; an empty thread anchors at 0", () => {
