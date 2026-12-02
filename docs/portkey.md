@@ -152,15 +152,21 @@ Order of one dictation:
    109 iOS mutes and ends of the kept stream all recorded.
 3. **Transcribe.** `POST /sessions/:id/dictate` (multipart `audio`) sends the recording to
    OpenAI `gpt-transcribe` with a vocabulary hint, and returns the raw text in about 1s. A
-   network failure or a 5xx is retried with the same recording, up to 3 attempts, so a blip
-   never means saying it again. The
+   5xx is retried with the same recording, up to 3 attempts. No response at all (offline, a
+   tailnet blip) keeps retrying for 5 minutes, backing off to 15s, with a "No connection —
+   the recording is kept and retried" notice after the third failure. Before that, a 4s
+   outage threw the recording away. The
    recorder is timesliced (`start(1000)`), and the container is sniffed from the bytes
    (`audioExt`). An un-sliced Safari WebM recording once arrived as just its 5-byte tail,
    with an empty MIME type.
 4. **Insert.** The raw text is appended to the end of the box, never at the caret: a caret
-   left mid-message put dictations in the middle of the draft (`insertDictation`). A take belongs to the session it was started in. If you switched
-   sessions, left the thread or backgrounded the app meanwhile, the take is finished and
-   appended to that session's saved draft instead. Starting a take leaves bash mode, and a
+   left mid-message put dictations in the middle of the draft (`insertDictation`). A take belongs to the session it was started in. Leaving the
+   thread or backgrounding the app finishes the take; back never waits on it. Its text lands
+   in whichever composer shows that session when the transcript arrives (`liveComposer`),
+   since the one that recorded it may have unmounted. Otherwise it's appended to that
+   session's saved draft. Writing only the draft lost takes: going back mid-take and
+   re-opening the thread before the transcript arrived left the box empty, and its next
+   keystroke saved over the draft. Starting a take leaves bash mode, and a
    take can always be stopped, even with the composer disabled.
 5. **Clean.** `POST /dictation/:id/clean` runs `claude -p` (haiku) with the session's terms,
    its recent prose, the personal vocabulary and the learned mis-hearings (`cleanDictation`

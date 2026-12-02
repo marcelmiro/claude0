@@ -3517,6 +3517,14 @@ function RunningTag({ since }) {
 // (re)acquired — nothing records then — and red from the moment the recorder starts.
 const mic = { stream: null };
 const DICTATION_ATTEMPTS = 3;
+// An upload with no response (offline, tailnet blip) keeps retrying this long; a
+// recording is never thrown away for a network hiccup shorter than this.
+const DICTATION_OFFLINE_MS = 5 * 60_000;
+// The mounted composer's landing function. A take outlives its composer when the thread is
+// left mid-take; its transcript must land in the composer showing that session NOW, since
+// the one that recorded it is gone and writing only the stored draft lets the open box's
+// next keystroke overwrite it.
+const liveComposer = { land: null };
 // Rare on-device failures the host can't see land in the bridge log (`dictation-trace:`);
 // `ms` counts from the take's tap.
 let dtraceT0 = 0;
@@ -4122,7 +4130,9 @@ function Composer({ disabled, status }) {
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
-    // a network blip never means saying it all again. A 4xx (no audio, bad id) is final.
+    // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
+    // response at all keeps retrying for DICTATION_OFFLINE_MS.
+    const t0 = Date.now();
     for (let attempt = 1; ; attempt++) {
       let status = 0;
       try {
@@ -4132,36 +4142,41 @@ function Composer({ disabled, status }) {
       } catch (err) {
         res = { ok: false, reason: err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE };
       }
-      if (res.ok || (status >= 400 && status < 500) || attempt === DICTATION_ATTEMPTS) break;
+      const offline = res.reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
+      if (res.ok || (status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
+      if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
       dtrace("retry", { attempt, status, reason: res.reason });
-      await new Promise((r) => setTimeout(r, attempt * 1500));
+      await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
     if (!res.ok) return flashError(`✗ ${reasonText(res, "")}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
+    if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
+    const prev = (readDrafts()[forSid] || {}).text || "";
+    saveDraft(forSid, prev ? `${prev.replace(/\s+$/, "")} ${res.text}` : res.text);
+    flashNotice("Dictation saved to the draft of the session you dictated in");
+  }
+  // Lands a transcript in this composer, which shows `forSid` — possibly not the composer
+  // that recorded it (see liveComposer). False when there's no box to land in.
+  function landDictation(forSid, res) {
+    if (!ref.current) return false;
     // Typing "!" mid-take turned the box into a bash command; prose there would run as one.
-    if (bashRef.current && selectedId.value === forSid) return flashError("✗ dictation not inserted: the composer is in bash mode");
+    if (bashRef.current) return (flashError("✗ dictation not inserted: the composer is in bash mode"), true);
     const entry = { id: res.id, raw: res.text, final: res.text };
-    if (!insertDictation(forSid, res.text)) return flashNotice("Dictation saved to the draft of the session you dictated in");
+    insertDictation(res.text);
     dictations.current.push(entry);
     if (res.id) cleanDictation(forSid, res.id, entry);
+    return true;
   }
   // Append to the end of the box, spaced from what's there — never at the caret, which a
-  // tap mid-message leaves behind and which put dictations mid-message. If the user
-  // switched sessions mid-transcription, append to the dictating session's saved draft.
-  function insertDictation(forSid, text) {
+  // tap mid-message leaves behind and which put dictations mid-message.
+  function insertDictation(text) {
     const el = ref.current;
-    if (selectedId.value !== forSid || !el) {
-      const prev = (readDrafts()[forSid] || {}).text || "";
-      saveDraft(forSid, prev ? `${prev.replace(/\s+$/, "")} ${text}` : text);
-      return false;
-    }
     const before = el.value;
     el.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
     el.setSelectionRange(el.value.length, el.value.length);
     grow();
     syncHasText();
-    return true;
   }
   // Swap the raw transcript for the cleaned text — only while it's still in the box exactly
   // as inserted, so an edit made during the cleanup always wins. Every outcome flashes, so
@@ -4422,9 +4437,18 @@ function Composer({ disabled, status }) {
     setComposerText(d ? d.text : "");
     dictations.current = []; // they belonged to the outgoing session's draft
   }, [sid]);
+  const landRef = useRef(null);
+  landRef.current = landDictation;
+  useEffect(() => {
+    const land = (forSid, res) => landRef.current(forSid, res);
+    liveComposer.land = land;
+    return () => {
+      if (liveComposer.land === land) liveComposer.land = null;
+    };
+  }, []);
   // Leaving the thread or backgrounding the app mid-recording finishes the take; its text
-  // lands in that session's saved draft if the thread is gone. A mic still starting is
-  // abandoned (micTap checks the phase after acquiring).
+  // lands in the session's composer if it's open again by then, else in its saved draft.
+  // A mic still starting is abandoned (micTap checks the phase after acquiring).
   useEffect(() => {
     const onHide = () => document.hidden && dict.current.phase === "recording" && finishDictation();
     document.addEventListener("visibilitychange", onHide);
