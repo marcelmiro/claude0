@@ -1,5 +1,5 @@
 /**
- * Per-session hook event log reader (Inc3).
+ * Per-session hook event log reader.
  *
  * The WRITER is the installed hook script (`event.sh` / `pretooluse.sh`), which
  * appends the raw hook payload — one JSON object per line — to
@@ -124,7 +124,8 @@ function* linesNewestFirst(path: string): Generator<string> {
 
 /**
  * Event-sourced status for a session, or `null` if it has no event log (the caller
- * then falls back to the `status.ts` scraper — ADR-2 opt-in by presence).
+ * then falls back to the `status.ts` scraper: a session opts into event-sourced status
+ * by having a log).
  *
  * Pure edges: the status is exactly what `edgeStatus` reads off the newest
  * determining hook event. No transcript read, no timeout, no pairing — a dropped

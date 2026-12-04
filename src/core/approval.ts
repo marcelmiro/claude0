@@ -1,5 +1,5 @@
 /**
- * Approval IPC (Inc6) — the consumer side of the attach-aware blocking PreToolUse
+ * Approval IPC — the consumer side of the attach-aware blocking PreToolUse
  * hook.
  *
  * When a tool needs permission on a DETACHED session, `pretooluse.sh` writes
@@ -149,7 +149,7 @@ export function listPendingApprovals(): PendingApproval[] {
 
 /**
  * Garbage-collect on-disk session files (`events/`, `pending/`, `decisions/`)
- * whose `<session_id>` has no live tmux pane (Inc7 rotation, data-model §7).
+ * whose `<session_id>` has no live tmux pane.
  * `liveSessionIds` is the pane↔session liveness already computed during discovery
  * — reuse it, don't add a scan. Reaps zombie approvals from a killed-mid-block
  * pane and unbounded dead-session logs.

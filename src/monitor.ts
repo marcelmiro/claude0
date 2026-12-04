@@ -87,7 +87,7 @@ async function quickDiscoverActive(
 
       // Status resolution order: Claude's native status file › event-sourced hook
       // log › scraper. Keeps the monitor (sole window-naming authority) aligned
-      // with the TUI so ⚡/🔄 prefixes track Claude's real state (Inc7). A fork's
+      // with the TUI so ⚡/🔄 prefixes track Claude's real state. A fork's
       // native-resolved id (resumeIds) wins over the hook map, which holds the
       // parent id — otherwise the fork renders the parent's running status.
       const sessionId = forkPaneIds.has(pane.paneId)
@@ -536,7 +536,7 @@ async function phase2(
     await savePaneSessions(paneSessionMap, { onlyNew: true });
   }
 
-  // Reap on-disk files for dead sessions (Inc7 rotation). After the cleanup above,
+  // Reap on-disk files for dead sessions. After the cleanup above,
   // the map's values are exactly the live sessions — reuse that liveness, no scan.
   reapDeadSessionFiles(new Set(Object.values(paneSessionMap)));
 

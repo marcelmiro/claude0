@@ -1,5 +1,5 @@
 /**
- * Session handoff surface (Impl 2.5) — the `core/` functions the Impl #3 bridge
+ * Session handoff surface — the `core/` functions the bridge (`src/bridge/`)
  * consumes so it stays a thin transport/presentation layer with no new
  * Claude-wrapping logic. All additive, read-only over existing on-disk artifacts
  * (per-pane files under `panes/`, `events/<id>.jsonl`, transcript JSONL); the senders reuse

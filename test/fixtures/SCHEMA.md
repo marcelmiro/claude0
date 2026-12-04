@@ -87,7 +87,7 @@ same path, the pending-state `PreToolUse.tool_input`):
 ] }
 ```
 
-Contract B must surface `questions[].options[].{label,description}`, not a single
+Transcript parsing (`transcript.ts`) must surface `questions[].options[].{label,description}`, not a single
 `{question, options}`. Fixtures: `transcripts/askuserquestion.jsonl` (resolved),
 `hooks/pretooluse-askuserquestion.json` + `…-multiselect.json` (pending source).
 
@@ -108,8 +108,7 @@ the options before answering. Inject the answer by index:
   e.g. `"Cheese, Onion"`). The bridge gates the send on event-status and confirms
   via this stream rather than optimistically.
 
-**A3 — pending tool is NOT in the transcript before approval (❌ CONTRADICTS
-plan/doc 00).** While a permission prompt is displayed, the transcript contains
+**A3 — pending tool is NOT in the transcript before approval.** While a permission prompt is displayed, the transcript contains
 the `user` prompt but **no assistant `tool_use` record**; the `tool_use` (and its
 `tool_result`) appear only *after* the decision. Verified by reading the live
 transcript while the `touch` prompt was pending: 12 records, zero `tool_use`.
@@ -117,9 +116,7 @@ transcript while the `touch` prompt was pending: 12 records, zero `tool_use`.
 → **Architectural consequence:** *pending* interaction data (a tool awaiting
 approval, or an unanswered AskUserQuestion) must be sourced from the
 **`PreToolUse` hook payload** (`tool_name` / `tool_input`), **not** the
-transcript. The transcript is authoritative only for *resolved* history. doc 00
-§"two problems" #2 ("pending tool calls are structured data in the JSONL
-transcript") is false for the pending state and is corrected accordingly.
+transcript. The transcript is authoritative only for *resolved* history.
 
 ## Viewport (`capture-pane`) — the bug this project fixes
 
@@ -128,8 +125,7 @@ transcript") is false for the pending state and is corrected accordingly.
 **ANSI-stripped** input (production strips it in `sessions.ts:389-392` before
 calling); fed the raw `-e` text it falls through to `ready` because the spinner
 line is prefixed by escape sequences and fails the `^[spinner]` anchor.
-`viewport/running.plain.txt` is the stripped form used for status tests. Impl #2
-should extract that strip into a shared helper.
+`viewport/running.plain.txt` is the stripped form used for status tests.
 
 **B3 — scroll-up misread (✅ reproduced with a real capture).** The non-scrolled
 running viewport (`viewport/running.plain.txt`) shows `✽ Optimus Priming… (…)`

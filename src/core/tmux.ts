@@ -75,7 +75,7 @@ export async function listPanes(): Promise<PaneInfo[]> {
  * Pass escapes: true to include ANSI escape sequences (for color rendering).
  * Returns an empty string if the pane doesn't exist or tmux isn't running.
  *
- * Scraper-fallback width caveat (Inc7 #4): `detectStatus` patterns assume a wide
+ * Scraper-fallback width caveat: `detectStatus` patterns assume a wide
  * enough pane that the spinner/prompt lines don't wrap. Claude0 launches sessions with
  * `tmux new-window` (inherits the client width) and must not reflow existing panes,
  * so there is no `new-session -x 120` site to pin. This only affects pre-hook
@@ -340,7 +340,7 @@ export async function sendKeysSequential(
  * - multiSelect (`number[]`): press each option's digit to toggle its checkbox,
  *   then `Right` (to the Submit tab) + `Enter`.
  *
- * Keyed by paneId because the caller (TUI) already holds the pane; the Impl #3
+ * Keyed by paneId because the caller (TUI) already holds the pane; the
  * bridge resolves sessionId→paneId before calling. Caller gates on event-status.
  */
 export async function answerQuestion(
