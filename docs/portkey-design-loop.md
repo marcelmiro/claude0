@@ -4,6 +4,32 @@ How to view and drive portkey in a real browser to iterate on UI/UX, without
 touching real sessions. Verified 2026-08-18 on the Linux VM host (Chrome at
 `/usr/bin/google-chrome`).
 
+## Design principles
+
+The owner's taste, restated across portkey sessions (Nov 17–29, 2026). Judge every
+design against these; the `portkey-ux-reviewer` agent scores against them.
+
+1. **Minimal.** Clean beats fancy; every element earns its place. "More isn't
+   better and fancier isn't better either in many cases (not all)."
+2. **Decision-relevant only.** Show what changes what the user does next; hide the
+   normal case. Auto mode shows only when it's off; progress is the done count
+   (`91/165`), never a rate; a failed screen read drops that info silently.
+3. **Touch, one thumb.** "I only use touch screen with portkey." Put a control
+   where the thumb already is, make it one tap, and start a gesture's response
+   on its first movement so drag-and-release works.
+4. **Pages.** Navigation is the back arrow and swipe-right; a flow opens a page,
+   never a sheet with a cancel button.
+5. **Still and even.** Nothing reflows, flashes, or animates for its own sake;
+   spacing is even, with no extra bottom gap (worst with the keyboard open).
+6. **Visible waits.** Every wait shows that it started and that it ended,
+   including "done, nothing changed".
+7. **Consistent.** Reuse portkey's existing patterns and styles (Home-style
+   sections, plain rows with dividers, the `+` icon's button style) and the
+   Vesper palette in `CLAUDE.md`.
+8. **Linear-grade bar.** Review as a great linear.app designer would: score each
+   aspect, aim for 9+/10, and judge looks apart from UX. Show a prototype in the
+   real browser before building the full feature.
+
 ## The loop
 
 1. **Playground bridge** (fixtures, never real sessions):
@@ -42,20 +68,21 @@ fine; never tap approve/archive/send there.
 
 ## Real Claude TUI lab
 
-For behaviour that needs real Claude Code TUI states (dialogs, mid-turn
-switches) without touching live sessions, the inbox, or the phone:
+For behaviour that needs real Claude Code TUI states (dialogs, mid-turn switches,
+hook events) without touching live sessions, the inbox, or the phone:
+`scripts/lab.sh up [claude args…] | say <text> | bridge | down` (usage in its
+header). `up` prints the session id and its events log; `bridge` prints a URL to
+drive with `inspect-ui` as in the loop above.
 
-- **Lab Claude on its own tmux server:** `tmux -L c0lab new-session -d -s lab -c <scratch>`,
-  then `claude --settings '{"disableAllHooks":true}'` (no hooks, so no events or
-  panes file; this also disables the statusline). Restart it as
-  `claude --resume <id> …` so `resolveSessionPane` resolves through the
-  command-line fallback.
-- **claude0 code against it:** run with `TMUX=/tmp/tmux-$UID/c0lab,0,0`, and every
-  tmux call goes to the lab server.
-- **Whole stack in a browser:** a second bridge with `CLAUDE0_HOME=<scratch>/c0home`
-  (copy `names.json` and `config.json` in first, or it AI-names every archived
-  session), the lab `TMUX`, `CLAUDE0_BRIDGE_HOST=127.0.0.3` and its own port. Its "inbox snapshot is stale" banner is expected (no daemon).
-- **`/model` and `/effort` write the global `~/.claude/settings.json`.** Snapshot
-  it before the lab and restore it afterwards.
-- **Cleanup:** `tmux -L c0lab kill-server`, then delete the lab's
-  `~/.claude/projects/*` dir, or it shows up in portkey history.
+- **Keys and screen:** `tmux -L c0lab send-keys -t lab <keys>`,
+  `tmux -L c0lab capture-pane -p -t lab`.
+- **claude0 code against the lab:** prefix it with
+  `TMUX=$(tmux -L c0lab display -p '#{socket_path}'),0,0 CLAUDE0_HOME=/tmp/claude0-lab/home`.
+- **No user settings:** the lab Claude runs with `--setting-sources project,local`,
+  so `~/.claude/settings.json` contributes nothing but its `statusLine` (no
+  plugins, permissions or default model). Pick the model with `up --model …`.
+- **`/model` and `/effort` write the global `~/.claude/settings.json`.** `down`
+  warns when its hash changed while the lab was up; restore it by hand.
+- The lab bridge's "inbox snapshot is stale" banner is expected (no daemon).
+- `down` leaves the lab folder's trust entry in `~/.claude.json`: live sessions
+  write that file concurrently, so the script never edits it.

@@ -23,7 +23,7 @@ import {
   watch,
   type FSWatcher,
 } from "node:fs";
-import { relative } from "node:path";
+import { relative, resolve } from "node:path";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
 import {
   getTranscript,
@@ -1366,6 +1366,8 @@ async function route(req: Request): Promise<Response> {
   const verdict = await guard(req);
   if (verdict !== "ok") return json({ ok: false, reason: verdict }, 403);
 
+  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
+
   // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
   if (FIXTURES) {
     const fixture = fixtureData(method, path, url.searchParams);
@@ -2085,6 +2087,18 @@ export function isAllowedHost(host: string): boolean {
   if (host === "localhost" || host === "::1" || host === "[::1]") return true;
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
+
+// The checkout this process loaded and its HEAD at startup, for `GET /checkout`: the live
+// bridge may run a worktree through a systemd drop-in (docs/portkey.md § Which checkout).
+const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
+const CHECKOUT_HEAD = (() => {
+  try {
+    const r = Bun.spawnSync(["git", "-C", CHECKOUT_DIR, "rev-parse", "--short", "HEAD"]);
+    return r.exitCode === 0 ? r.stdout.toString().trim() : null;
+  } catch {
+    return null;
+  }
+})();
 
 /** Returns the server so tests can bind port 0 and stop it; `claude0 bridge` ignores it. */
 export function startBridge(): ReturnType<typeof Bun.serve> {

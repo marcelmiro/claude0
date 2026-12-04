@@ -25,7 +25,7 @@ Entry: `bin/claude0.ts` (CLI router) → `src/cli.ts` (subcommands), `src/sideba
 
 These are routine, durably-authorized actions — **do them yourself, don't just tell the user**:
 
-- **Bridge restart** after changes to `src/bridge/server.ts` or the `core/` functions it imports (loaded into the running process): `systemctl --user restart claude0-bridge`; logs: `journalctl --user -u claude0-bridge`. NOT needed for `src/bridge/public/*` — served fresh with `cache-control: no-cache`; the user refreshes the page ([ADR 21](docs/adr/0021-offline-app-shell.md)). Verify: `curl http://127.0.0.1:8473/sessions` → 200 (loopback needs no login, [ADR 33](docs/adr/0033-bridge-access-is-identity-not-a-token.md)) and the changed route behaves.
+- **Bridge restart** after changes to `src/bridge/server.ts` or the `core/` functions it imports (loaded into the running process): `systemctl --user restart claude0-bridge`; logs: `journalctl --user -u claude0-bridge`. NOT needed for `src/bridge/public/*` — served fresh with `cache-control: no-cache`; the user refreshes the page ([ADR 21](docs/adr/0021-offline-app-shell.md)). Verify: `curl http://127.0.0.1:8473/sessions` → 200 (loopback needs no login, [ADR 33](docs/adr/0033-bridge-access-is-identity-not-a-token.md)) and the changed route behaves. `curl http://127.0.0.1:8473/checkout` names the checkout it runs; pointing it at a worktree and back: [docs/portkey.md § Which checkout the bridge runs](docs/portkey.md#which-checkout-the-bridge-runs).
 - **Daemon restart** after changes to `src/sidebar/`, `core/inbox-*.ts`, `core/search*.ts`, any other `core/` module the daemon imports (e.g. `core/script-wait.ts`, `core/background-tasks.ts`: it shares their on-disk memos with the monitor, which runs fresh code every tick, so a stale daemon and a fresh monitor overwrite each other's entries), or config the daemon loads at startup (e.g. `tmux.keys` sidebar keys): `systemctl --user restart claude0-daemon` (launchd on a Mac host).
 - **Re-run `claude0 setup`** after changes to tmux/zsh fragments, systemd/launchd units, or CLI entry routing — that's how they propagate to the installed machine.
 
@@ -35,7 +35,7 @@ These are routine, durably-authorized actions — **do them yourself, don't just
 - Processes share state through `~/.config/claude0/` (config.json, state.json, panes/, verdicts/, …): monitor (fresh per tick), daemon (sidebar renderer, plus its search worker, search indexer and preview popups), bridge.
 - Session discovery correlates Claude process TTYs with tmux pane TTYs, plus per-pane files under `panes/` written by the SessionStart hook (`claude0 setup` installs it); discovery's own fallback resolutions only fill panes with no file (`savePaneSessions` `onlyNew`), never overwrite the hook's ([ADR 25](docs/adr/0025-fork-transcript-seeding.md)). Session data: `~/.claude/projects/*/{sessions-index.json,<id>.jsonl}`.
 - Portkey can't connect ("no response (network)"): the phone's queued request failures are `net-trace:` lines in `journalctl --user -u claude0-bridge`; whether the device reached the VM at all is `sudo journalctl -u tailscaled | grep "new contact"` — [docs/portkey.md § Network trace](docs/portkey.md#network-trace).
-- Driving portkey in a real browser (fixtures bridge + inspect-ui): [docs/portkey-design-loop.md](docs/portkey-design-loop.md). Backlog: `ideas.txt`.
+- Portkey design work — its design principles, driving it in a real browser (fixtures bridge + inspect-ui), the real-Claude TUI lab (`scripts/lab.sh`): [docs/portkey-design-loop.md](docs/portkey-design-loop.md); review a UI change with the `portkey-ux-reviewer` agent. Backlog: `ideas.txt`.
 
 ## Conventions
 
@@ -77,7 +77,8 @@ Processes & caches:
 - Cross-process state with concurrent writers gets one file per key, atomic temp+rename (`panes/`, `verdicts/`, `consumers/`) — a shared JSON loses a writer's slice.
 - Set attention/prefixes via `state.json` + `stripAllPrefixes()`/`desiredPrefix()` (`core/notifications.ts`) — never by string surgery on window names; the monitor repaints every tick.
 - ⏳ (script-wait) is visibility-only — never feed it into notifications, attention, `claude0 next`, or sort order ([ADR 26](docs/adr/0026-background-work-is-visibility-only.md)).
-- Presence is tmux client keyboard activity within 60s, tri-state — never "attached" or an OS frontmost probe ([ADR 14](docs/adr/0014-presence-is-client-activity.md)/[19](docs/adr/0019-presence-is-client-activity-everywhere.md)).- Never add `claude` to `@resurrect-processes` — resurrect would spawn a fresh claude while `restore-sessions` resumes the real one: two processes fighting over one transcript ([ADR 16](docs/adr/0016-systemd-units-replace-launchd.md)).
+- Presence is tmux client keyboard activity within 60s, tri-state — never "attached" or an OS frontmost probe ([ADR 14](docs/adr/0014-presence-is-client-activity.md)/[19](docs/adr/0019-presence-is-client-activity-everywhere.md)).
+- Never add `claude` to `@resurrect-processes` — resurrect would spawn a fresh claude while `restore-sessions` resumes the real one: two processes fighting over one transcript ([ADR 16](docs/adr/0016-systemd-units-replace-launchd.md)).
 
 ## Where the mechanism lives
 

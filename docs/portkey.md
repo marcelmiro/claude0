@@ -338,3 +338,28 @@ twice in a row), which lifts the whole app and opens a gap under the dock until 
 resets it. The app is full-height, so the page only legitimately scrolls while the keyboard
 pans it: the inline script in `index.html` scrolls it back to 0 on any page scroll while no
 text field has focus.
+
+## Which checkout the bridge runs
+
+The unit runs the installed entry (`~/.bun/bin/claude0` → the base checkout). To try
+server-side changes from a worktree on the phone, point the live bridge at it with a
+drop-in, and switch back when done: a forgotten drop-in keeps serving stale worktree
+code after the branch merges.
+
+```sh
+mkdir -p ~/.config/systemd/user/claude0-bridge.service.d
+cat > ~/.config/systemd/user/claude0-bridge.service.d/worktree.conf <<'CONF'
+[Service]
+ExecStart=
+ExecStart=%h/.bun/bin/bun --env-file=/dev/null <worktree>/bin/claude0.ts bridge
+CONF
+systemctl --user daemon-reload && systemctl --user restart claude0-bridge
+curl -s http://127.0.0.1:8473/checkout   # {"dir":"<worktree>","head":"<sha at startup>"}
+# switch back
+rm ~/.config/systemd/user/claude0-bridge.service.d/worktree.conf
+systemctl --user daemon-reload && systemctl --user restart claude0-bridge
+```
+
+`GET /checkout` reports the repo root the bridge's code was loaded from and that
+checkout's HEAD when it started; a `head` older than the checkout's current HEAD
+means server-side commits since then are not live until a restart.

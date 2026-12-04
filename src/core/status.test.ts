@@ -10,10 +10,8 @@
  * `fixture()` returns RAW file text; `detectStatus` needs ANSI-stripped input,
  * so the `.plain.txt` variants are used.
  *
- * TEMPORARY: these assertions encode buggy output. When Impl #2 makes
- * `event-status` the primary status source, this test must be deleted or
- * inverted (the scroll-up case should become `running`). It is Impl #2's job to
- * do so — do not "fix" it here.
+ * Keep it while `detectStatus` is the per-session fallback for sessions with no
+ * hook event log (hook-events.ts): the scroll-up misread is still live there.
  */
 
 import { test, expect } from "bun:test";

@@ -1,11 +1,6 @@
 /**
  * Contract B — transcript parsing (resolved history only).
  *
- * RED ON PURPOSE: this imports `./transcript`, which Impl #2 creates. Until then
- * the import fails and this file alone goes red; the rest of the suite still
- * runs. DO NOT create `transcript.ts` here — its absence is the deliverable and
- * these assertions ARE Impl #2's spec.
- *
  * This file pins transcript.ts's contract:
  *
  *   parseTranscript(raw: string): TranscriptTurn[]   // ordered conversational turns

@@ -763,7 +763,7 @@ export const HOOK_SCRIPTS = [
 const FILE_HOOK_SCRIPTS = [] as const;
 
 /** Which hook script handles each Claude Code event. PreToolUse blocks (Inc6). */
-const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
+export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
   { event: "SessionStart", script: "session-start.sh" },
   { event: "UserPromptSubmit", script: "event.sh" },
   { event: "PostToolUse", script: "event.sh" },
