@@ -1,5 +1,5 @@
 /**
- * Claude0 Bridge (Impl #3) — a thin HTTP/SSE transport over the headless `core/` API
+ * Claude0 Bridge — a thin HTTP/SSE transport over the headless `core/` API
  * so an iPhone (over Tailscale) can see sessions, read transcripts, approve tools,
  * answer questions, and send messages. Adds NO Claude-wrapping logic: every route
  * delegates to an existing `core/` function. Headless like `monitor.ts` — imports

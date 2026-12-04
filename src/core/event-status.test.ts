@@ -1,5 +1,5 @@
 /**
- * Contract A — event-sourced status truth table.
+ * Event-sourced status truth table.
  *
  * This file pins event-status.ts's contract, so the interface is specified here:
  * a pure function

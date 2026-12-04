@@ -1,5 +1,5 @@
 /**
- * Contract B — transcript parsing (resolved history only).
+ * Transcript parsing (resolved history only).
  *
  * This file pins transcript.ts's contract:
  *
@@ -12,7 +12,7 @@
  * SCOPE (A3): pending interactions are NOT in the transcript — a tool awaiting
  * approval or an unanswered question has no record until resolved. Pending
  * `{pending, tool, input}` / pending-question data is sourced from the PreToolUse
- * hook (Contract A), not here. Contract B covers resolved history only.
+ * hook's event log (event-status.ts), not here. This file covers resolved history only.
  */
 
 import { describe, test, expect } from "bun:test";

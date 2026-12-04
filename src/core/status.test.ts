@@ -1,6 +1,5 @@
 /**
- * Characterization test for the scroll-up status bug (Contract C — only this
- * row kept for MVP).
+ * Characterization test for the scroll-up status bug.
  *
  * This PINS the current buggy behavior; it does NOT fix it. When the user
  * scrolls up mid-run, Claude's TUI keeps the `❯` prompt but swaps the spinner
@@ -18,7 +17,7 @@ import { test, expect } from "bun:test";
 import { detectStatus, isPermissionPrompt } from "./status";
 import { fixture } from "../../test/helpers/fixture";
 
-test("scroll-up viewport is misread as ready (the bug Impl #2 migrates away from)", () => {
+test("scroll-up viewport is misread as ready (the scraper fallback's known misread)", () => {
   const scrolled = fixture("viewport/running-scrolled-up.plain.txt");
   expect(detectStatus(scrolled, true).status).toBe("ready");
 });
