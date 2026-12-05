@@ -861,8 +861,8 @@ const stampStream = () => (lastStreamActivity = Date.now());
 let lastOpenAt = 0;
 // When the stream last stopped working (0 = up): the start of a gap the trace records.
 let streamDownAt = 0;
-// When an open stream last errored (0 = up). Unlike streamDownAt, a backgrounding close
-// doesn't stamp it, so the pill's 12s counts from a real failure, not from the hide.
+// When the stream first errored since it last opened or the app foregrounded (0 = none).
+// Unlike streamDownAt, neither the hide nor the time hidden counts toward the pill's 12s.
 let streamLostAt = 0;
 
 // Tell the bridge which session this device has open (null = none). The server
@@ -951,7 +951,7 @@ function connectStream() {
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
-      if (connected.value) streamLostAt = Date.now();
+      streamLostAt ||= Date.now();
       connected.value = false;
       streamDownAt ||= Date.now();
     }
@@ -6714,6 +6714,9 @@ function resync() {
   transcriptFresh.value = false; // pushes stopped while hidden — unconfirmed until re-synced
   listUnconfirmedSince ||= Date.now();
   if (selectedId.value) threadUnconfirmedSince ||= Date.now();
+  // Offline evidence from before or during the hide is stale: the link gets re-judged from now.
+  linkDeadSince.value = 0;
+  streamLostAt = 0;
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
   startBurst();
   // Foregrounding is ONE action now: rebuild the stream. The server's on-connect

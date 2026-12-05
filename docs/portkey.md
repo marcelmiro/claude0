@@ -262,7 +262,9 @@ missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another top
 
 One place on each screen speaks about the connection: `ConnPill`, in the session's title
 row and beside "portkey" on Home (Shell, History and the new-session picker keep the
-bottom banner). The rules are `connectionState` in `shared/wait-state.js`:
+bottom banner). Home's stale bands (a list the bridge computed long ago, docs/sync.md) are
+about the bridge's cache, not the link, and stay. The rules are `connectionState` in
+`shared/wait-state.js`:
 
 - Nothing for the first 1.5s a screen's data is unconfirmed (opened, foregrounded, cold
   launch painting the saved list, or the stream dropped): a normal open confirms well
@@ -270,8 +272,10 @@ bottom banner). The rules are `connectionState` in `shared/wait-state.js`:
 - Then a peach "syncing" pill, held as long as the link still answers — a slow link is
   not an outage (iPhone launches took 10-13s with no outage).
 - Red "offline" only on evidence: a request that got no response at all with nothing
-  answered since (`linkDeadSince`, set in the patched `fetch`, cleared by any answered
-  request or stream frame), or the stream down 12s. Home adds how old the list is
+  answered since (`linkDeadSince`, set in the patched `fetch` by any failure the network
+  trace records, which counts an iOS timeout rejected as AbortError; cleared by any answered
+  request or stream frame), or the stream down 12s from its first error (`streamLostAt`).
+  A foreground clears both, so time spent hidden never counts. Home adds how old the list is
   ("offline · 10m ago", from `claude0-sessions-at`); the session row has no room for it.
 - While the pill shows, the context % steps aside so the session name keeps its place.
 - A thread with nothing loaded is a still skeleton (`ThreadSkeleton`, after 300ms) — the
