@@ -228,15 +228,24 @@ function ProtoTitleStatus({ short }) {
   const st = protoConnState();
   if (!st) return null;
   if (v === "F") {
-    const text = st === "syncing" ? "syncing" : `offline${st.asOf && !short ? ` · as of ${hhmm(st.asOf)}` : ""}`;
-    return html`<span class="syncing pc-pill">${text}</span>`;
+    // offline is red (a failure, not progress) and says how old what you see is
+    if (st === "syncing") return html`<span class="syncing pc-pill">syncing</span>`;
+    const age = st.asOf && !short ? formatTimeAgo(st.asOf) : "";
+    return html`<span class="syncing pc-pill off">offline${age ? ` · ${age === "now" ? "just now" : `${age} ago`}` : ""}</span>`;
   }
   return html`<span class="pc-title"><${ProtoConnText} state=${st} short=${short} /></span>`;
 }
 // Board captures: `?v=` picks the variant at load (no on-screen controls in the shots);
-// "r" outside a text field runs the foreground resume.
+// "r" outside a text field runs the foreground resume; `?away=<s>` makes that resume come
+// back from that long away (the last confirmed list/thread is that old).
 document.addEventListener("keydown", (e) => {
-  if (e.key === "r" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) resync();
+  if (e.key !== "r" || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) return;
+  const away = Number(new URLSearchParams(location.search).get("away")) * 1000;
+  if (away) {
+    protoListAt = Date.now() - away;
+    if (selectedId.value) protoTxAt.set(selectedId.value, Date.now() - away);
+  }
+  resync();
 });
 // Variant B on a session: the composer's placeholder carries it — where you'd act on it,
 // gone the moment you type, no layout of its own.
@@ -247,12 +256,14 @@ function useProtoPlaceholder() {
   if (!st) return null;
   return st === "syncing" ? "syncing…" : `offline${st.asOf ? ` · as of ${hhmm(st.asOf)}` : ""}`;
 }
-// Both variants: an uncached thread says "loading" without moving dots, and stops
-// claiming it once the connection is judged gone.
+// An uncached thread says "loading" without moving dots, and stops claiming it once the
+// connection is judged gone. In F it says only what's missing — the title pill owns the
+// connection state, so the two never say the same thing.
 function ProtoEmptyThread() {
   useTick(true);
   const st = protoConnState();
-  return html`<div class="typing proto-empty">${st && st.offline ? "not loaded — no connection" : "loading"}</div>`;
+  const gone = st && st.offline;
+  return html`<div class="typing proto-empty">${gone ? (PROTO_VARIANT.value === "F" ? "not loaded" : "not loaded — no connection") : "loading"}</div>`;
 }
 // Variant B on Home: one line pinned to the bottom edge.
 function ProtoBottomLine() {
@@ -3871,7 +3882,7 @@ function SendingTag({ since }) {
   if (!on) return null;
   if (!proto) return html`<div class="queuedtag">sending…</div>`;
   const s = Math.floor((Date.now() - since) / 1000);
-  return html`<div class="queuedtag">sending${s >= PROTO_OFFLINE_MS / 1000 ? ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""}</div>`;
+  return html`<div class="queuedtag">sending${s >= (PROTO_VARIANT.value === "F" ? 10 : PROTO_OFFLINE_MS / 1000) ? ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""}</div>`;
 }
 
 function RunningTag({ since }) {

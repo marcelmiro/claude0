@@ -61,7 +61,7 @@ async function fresh(v: string) {
   await fetch(`${B}/__proto/reset`, { method: "POST" });
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await page.goto(`${B}/?v=${v}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${B}/?v=${v}&away=600`, { waitUntil: "domcontentloaded" });
   await sleep(2500);
   return page;
 }
@@ -98,7 +98,7 @@ const SCENARIOS: Record<string, (page: Page, v: string) => Promise<void>> = {
     await page.type(".composerwrap textarea", "check the retry budget");
     const t0 = performance.now();
     await clickAria(page, "Send");
-    await moments(page, `sendoff-${v}`, t0, [1, 3, 6, 14]);
+    await moments(page, `sendoff-${v}`, t0, [1, 3, 6, 11]);
   },
   // Send on a slow link: the bridge confirms at ~4s, the thread shows it ~1.5s later.
   async sendslow(page, v) {

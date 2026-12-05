@@ -1,1386 +1,1378 @@
 {
-  "stale-0-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "⦿ syncing…",
-        "x": 110.6875,
-        "y": 719.21875,
-        "w": 95.03125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%\n⦿ syncing…",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "stale-0-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "⦿ syncing…",
-        "x": 110.6875,
-        "y": 719.21875,
-        "w": 95.03125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%\n⦿ syncing…",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "stale-0-3": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "⦿ syncing…",
-        "x": 110.6875,
-        "y": 719.21875,
-        "w": 95.03125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%\n⦿ syncing…",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "stale-F-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "stale-F-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "syncing",
-        "x": 135.828125,
-        "y": 719.21875,
-        "w": 68.578125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\nsyncing",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "stale-F-3": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "offline",
-        "x": 135.828125,
-        "y": 719.21875,
-        "w": 68.578125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\noffline",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 351.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 545.78125,
-        "w": 329.390625,
-        "h": 63.5
-      }
-    ]
-  },
-  "home-0-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey",
-        "x": 16,
-        "y": 15.40625,
-        "w": 220,
-        "h": 23.1875
-      }
-    ]
-  },
-  "home-0-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey",
-        "x": 16,
-        "y": 15.40625,
-        "w": 220,
-        "h": 23.1875
-      }
-    ]
-  },
-  "home-0-3": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey",
-        "x": 16,
-        "y": 15.40625,
-        "w": 220,
-        "h": 23.1875
-      }
-    ]
-  },
-  "home-F-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey",
-        "x": 16,
-        "y": 15.40625,
-        "w": 220,
-        "h": 23.1875
-      }
-    ]
-  },
-  "home-F-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey\nsyncing",
-        "x": 16,
-        "y": 15.40625,
-        "w": 220,
-        "h": 23.1875
-      }
-    ]
-  },
-  "home-F-3": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".listhead h1",
-        "text": "portkey\noffline · as of 03:14",
-        "x": 16,
-        "y": 15.40625,
-        "w": 245.15625,
-        "h": 23.1875
-      }
-    ]
-  },
-  "sendoff-0-1": {
-    "t": 1,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 30s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 156.734375,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-0-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 32s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 164.5625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-0-3": {
-    "t": 6,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING…",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING…",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING…",
-        "x": 165.3125,
-        "y": 572.03125,
-        "w": 198.6875,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 35s",
-        "x": 12,
-        "y": 604.53125,
-        "w": 164.5625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-0-4": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 283.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 477.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING…",
-        "x": 151.3125,
-        "y": 549.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING…",
-        "x": 151.3125,
-        "y": 549.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING…",
-        "x": 165.3125,
-        "y": 585.03125,
-        "w": 198.6875,
-        "h": 14.5
-      }
-    ]
-  },
-  "sendoff-F-1": {
-    "t": 1,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 51s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 156.734375,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-F-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING",
-        "x": 165.3125,
-        "y": 572.03125,
-        "w": 198.6875,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 53s",
-        "x": 12,
-        "y": 604.53125,
-        "w": 164.5625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-F-3": {
-    "t": 6,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING",
-        "x": 165.3125,
-        "y": 572.03125,
-        "w": 198.6875,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 32m 56s",
-        "x": 12,
-        "y": 604.53125,
-        "w": 164.5625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendoff-F-4": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "offline",
-        "x": 135.828125,
-        "y": 719.21875,
-        "w": 68.578125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\noffline",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 283.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 477.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING · 0:13",
-        "x": 151.3125,
-        "y": 549.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING · 0:13",
-        "x": 151.3125,
-        "y": 549.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING · 0:13",
-        "x": 165.3125,
-        "y": 585.03125,
-        "w": 198.6875,
-        "h": 14.5
-      }
-    ]
-  },
-  "sendslow-0-1": {
-    "t": 2,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 34m 46s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 148.90625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendslow-0-2": {
-    "t": 4.8,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 34m 49s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 141.078125,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendslow-0-3": {
-    "t": 8,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 148.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 342.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 446.21875,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 495.96875,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 553.46875,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 34m 52s",
-        "x": 12,
-        "y": 585.96875,
-        "w": 148.90625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendslow-F-1": {
-    "t": 2,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".bubble.user.pending",
-        "text": "check the retry budget\nSENDING",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 60.25
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "SENDING",
-        "x": 165.3125,
-        "y": 572.03125,
-        "w": 198.6875,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 35m 05s",
-        "x": 12,
-        "y": 604.53125,
-        "w": 148.90625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendslow-F-2": {
-    "t": 4.8,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 180.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 374.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 446.28125,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 536.28125,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 503.78125,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 35m 08s",
-        "x": 12,
-        "y": 586.03125,
-        "w": 141.078125,
-        "h": 30.84375
-      }
-    ]
-  },
-  "sendslow-F-3": {
-    "t": 8,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Docs Pass\n62%",
-        "x": 56,
-        "y": 719.046875,
-        "w": 148.40625,
-        "h": 21.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "this is what the login page looks like now",
-        "x": 48.609375,
-        "y": 148.09375,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "also double-check the cookie's SameSite setting",
-        "x": 48.609375,
-        "y": 342.78125,
-        "w": 329.390625,
-        "h": 63.5
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "check the retry budget",
-        "x": 151.3125,
-        "y": 446.21875,
-        "w": 226.6875,
-        "h": 41.75
-      },
-      {
-        "sel": ".bubble.user",
-        "text": "and update the README auth section once that lands\nQUEUED",
-        "x": 48.609375,
-        "y": 495.96875,
-        "w": 329.390625,
-        "h": 82
-      },
-      {
-        "sel": ".queuedtag",
-        "text": "QUEUED",
-        "x": 62.609375,
-        "y": 553.46875,
-        "w": 301.390625,
-        "h": 14.5
-      },
-      {
-        "sel": ".typing",
-        "text": "working · 35m 11s",
-        "x": 12,
-        "y": 585.96875,
-        "w": 148.90625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "openslow-0-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Session API",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "loading",
-        "x": 12,
-        "y": 720.765625,
-        "w": 70.625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "openslow-0-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Session API",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "loading",
-        "x": 12,
-        "y": 720.765625,
-        "w": 86.28125,
-        "h": 30.84375
-      }
-    ]
-  },
-  "opendown-0-1": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Push Retry",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "loading",
-        "x": 12,
-        "y": 720.765625,
-        "w": 70.625,
-        "h": 30.84375
-      }
-    ]
-  },
-  "openslow-F-1": {
-    "t": 0.7,
-    "boxes": [
-      {
-        "sel": ".navtitle",
-        "text": "Session API",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "loading",
-        "x": 12,
-        "y": 720.765625,
-        "w": 62.796875,
-        "h": 30.84375
-      }
-    ]
-  },
-  "openslow-F-2": {
-    "t": 3,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "syncing",
-        "x": 180.34375,
-        "y": 771.59375,
-        "w": 68.578125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Session API\nsyncing",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "loading",
-        "x": 12,
-        "y": 720.765625,
-        "w": 62.796875,
-        "h": 30.84375
-      }
-    ]
-  },
-  "opendown-F-1": {
-    "t": 14,
-    "boxes": [
-      {
-        "sel": ".navtitle .syncing",
-        "text": "offline",
-        "x": 171.3125,
-        "y": 771.59375,
-        "w": 68.578125,
-        "h": 21.390625
-      },
-      {
-        "sel": ".navtitle",
-        "text": "Push Retry\noffline",
-        "x": 56,
-        "y": 771.421875,
-        "w": 211.859375,
-        "h": 21.75
-      },
-      {
-        "sel": ".typing",
-        "text": "not loaded — no connection",
-        "x": 12,
-        "y": 720.765625,
-        "w": 211.5,
-        "h": 30.84375
-      }
-    ]
-  }
+ "stale-0-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "⦿ syncing…",
+    "x": 110.6875,
+    "y": 719.21875,
+    "w": 95.03125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%\n⦿ syncing…",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "stale-0-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "⦿ syncing…",
+    "x": 110.6875,
+    "y": 719.21875,
+    "w": 95.03125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%\n⦿ syncing…",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "stale-0-3": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "⦿ syncing…",
+    "x": 110.6875,
+    "y": 719.21875,
+    "w": 95.03125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%\n⦿ syncing…",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "stale-F-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "stale-F-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "syncing",
+    "x": 135.828125,
+    "y": 719.21875,
+    "w": 68.578125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\nsyncing",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "stale-F-3": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "offline",
+    "x": 135.828125,
+    "y": 719.21875,
+    "w": 68.578125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\noffline",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 351.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 545.78125,
+    "w": 329.390625,
+    "h": 63.5
+   }
+  ]
+ },
+ "home-0-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "home-0-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "home-0-3": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "home-F-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "home-F-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey\nsyncing",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "home-F-3": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".listhead h1",
+    "text": "portkey\noffline · 10m ago",
+    "x": 16,
+    "y": 15.40625,
+    "w": 220,
+    "h": 23.1875
+   }
+  ]
+ },
+ "sendoff-0-1": {
+  "t": 1,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 29s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 156.734375,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-0-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 31s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 164.5625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-0-3": {
+  "t": 6,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING…",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING…",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING…",
+    "x": 165.3125,
+    "y": 572.03125,
+    "w": 198.6875,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 34s",
+    "x": 12,
+    "y": 604.53125,
+    "w": 164.5625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-0-4": {
+  "t": 11,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 283.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 477.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING…",
+    "x": 151.3125,
+    "y": 549.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING…",
+    "x": 151.3125,
+    "y": 549.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING…",
+    "x": 165.3125,
+    "y": 585.03125,
+    "w": 198.6875,
+    "h": 14.5
+   }
+  ]
+ },
+ "sendoff-F-1": {
+  "t": 1,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 46s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 156.734375,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-F-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING",
+    "x": 165.3125,
+    "y": 572.03125,
+    "w": 198.6875,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 48s",
+    "x": 12,
+    "y": 604.53125,
+    "w": 164.5625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-F-3": {
+  "t": 6,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING",
+    "x": 165.3125,
+    "y": 572.03125,
+    "w": 198.6875,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 32m 51s",
+    "x": 12,
+    "y": 604.53125,
+    "w": 164.5625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendoff-F-4": {
+  "t": 11,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 283.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 477.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING · 0:10",
+    "x": 151.3125,
+    "y": 549.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING · 0:10",
+    "x": 151.3125,
+    "y": 549.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING · 0:10",
+    "x": 165.3125,
+    "y": 585.03125,
+    "w": 198.6875,
+    "h": 14.5
+   }
+  ]
+ },
+ "sendslow-0-1": {
+  "t": 2,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 05s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 148.90625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendslow-0-2": {
+  "t": 4.8,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 08s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 141.078125,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendslow-0-3": {
+  "t": 8,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 148.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 342.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 446.21875,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 495.96875,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 553.46875,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 11s",
+    "x": 12,
+    "y": 585.96875,
+    "w": 148.90625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendslow-F-1": {
+  "t": 2,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".bubble.user.pending",
+    "text": "check the retry budget\nSENDING",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 60.25
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "SENDING",
+    "x": 165.3125,
+    "y": 572.03125,
+    "w": 198.6875,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 20s",
+    "x": 12,
+    "y": 604.53125,
+    "w": 148.90625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendslow-F-2": {
+  "t": 4.8,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 180.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 374.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 446.28125,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 536.28125,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 503.78125,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 23s",
+    "x": 12,
+    "y": 586.03125,
+    "w": 141.078125,
+    "h": 30.84375
+   }
+  ]
+ },
+ "sendslow-F-3": {
+  "t": 8,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Docs Pass\n62%",
+    "x": 56,
+    "y": 719.046875,
+    "w": 148.40625,
+    "h": 21.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "this is what the login page looks like now",
+    "x": 48.609375,
+    "y": 148.09375,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "also double-check the cookie's SameSite setting",
+    "x": 48.609375,
+    "y": 342.78125,
+    "w": 329.390625,
+    "h": 63.5
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "check the retry budget",
+    "x": 151.3125,
+    "y": 446.21875,
+    "w": 226.6875,
+    "h": 41.75
+   },
+   {
+    "sel": ".bubble.user",
+    "text": "and update the README auth section once that lands\nQUEUED",
+    "x": 48.609375,
+    "y": 495.96875,
+    "w": 329.390625,
+    "h": 82
+   },
+   {
+    "sel": ".queuedtag",
+    "text": "QUEUED",
+    "x": 62.609375,
+    "y": 553.46875,
+    "w": 301.390625,
+    "h": 14.5
+   },
+   {
+    "sel": ".typing",
+    "text": "working · 33m 26s",
+    "x": 12,
+    "y": 585.96875,
+    "w": 148.90625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "openslow-0-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Session API",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "loading",
+    "x": 12,
+    "y": 720.765625,
+    "w": 70.625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "openslow-0-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Session API",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "loading",
+    "x": 12,
+    "y": 720.765625,
+    "w": 86.28125,
+    "h": 30.84375
+   }
+  ]
+ },
+ "opendown-0-1": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Push Retry",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "loading",
+    "x": 12,
+    "y": 720.765625,
+    "w": 70.625,
+    "h": 30.84375
+   }
+  ]
+ },
+ "openslow-F-1": {
+  "t": 0.7,
+  "boxes": [
+   {
+    "sel": ".navtitle",
+    "text": "Session API",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "loading",
+    "x": 12,
+    "y": 720.765625,
+    "w": 62.796875,
+    "h": 30.84375
+   }
+  ]
+ },
+ "openslow-F-2": {
+  "t": 3,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "syncing",
+    "x": 180.34375,
+    "y": 771.59375,
+    "w": 68.578125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Session API\nsyncing",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "loading",
+    "x": 12,
+    "y": 720.765625,
+    "w": 62.796875,
+    "h": 30.84375
+   }
+  ]
+ },
+ "opendown-F-1": {
+  "t": 14,
+  "boxes": [
+   {
+    "sel": ".navtitle .syncing",
+    "text": "offline",
+    "x": 171.3125,
+    "y": 771.59375,
+    "w": 68.578125,
+    "h": 21.390625
+   },
+   {
+    "sel": ".navtitle",
+    "text": "Push Retry\noffline",
+    "x": 56,
+    "y": 771.421875,
+    "w": 211.859375,
+    "h": 21.75
+   },
+   {
+    "sel": ".typing",
+    "text": "not loaded",
+    "x": 12,
+    "y": 720.765625,
+    "w": 86.28125,
+    "h": 30.84375
+   }
+  ]
+ }
 }

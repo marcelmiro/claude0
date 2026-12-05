@@ -44,11 +44,11 @@
     <h2>What changes</h2>
     <ul>
       <li>The status stays production's loud peach pill, but appears at <b>1.5s</b>, not 0.4s, and doesn't pulse.</li>
-      <li>It says <b>offline</b> once there's evidence (a request with no response, or the stream down 12s), not "syncing…" forever.</li>
-      <li>The same pill on <b>Home</b>, beside "portkey", with how old the list is: "offline · as of 03:14".</li>
+      <li>It turns <b>red</b> and says <b>offline</b> once there's evidence (a request with no response, or the stream down 12s), not "syncing…" forever.</li>
+      <li>The same pill on <b>Home</b>, beside "portkey", with how old the list is: "offline · 10m ago".</li>
       <li>While the pill shows, the context % steps aside so the session name stays readable.</li>
-      <li>Sends: "sending" from <b>1.5s</b> (was 5s), a counter from 12s, and the bubble goes solid once the bridge confirms it.</li>
-      <li>"loading" stands still, and says "not loaded — no connection" when the link is dead. The red bottom banner goes.</li>
+      <li>Sends: "sending" from <b>1.5s</b> (was 5s), a counter from <b>10s</b>, and the bubble goes solid once the bridge confirms it.</li>
+      <li>"loading" stands still and becomes "not loaded" when the link is dead; the pill alone says why. The red bottom banner goes.</li>
     </ul>
   </div>
 
@@ -70,7 +70,7 @@ const S = [
     notes: [
       { n: 1, at: "F-1", sel: ".navtitle", text: "Production flags the thread at 0.4s, so most opens would flash it (the iPhone's median open is 0.56s). Final stays quiet until 1.5s." },
       { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Same loud peach pill, without the pulsing dot. The 62% steps aside so the name keeps a place (\"Docs …\"); production squeezes it off the row entirely at this width." },
-      { n: 3, at: "F-3", sel: ".navtitle .syncing", text: "At 14s production still says \"syncing…\"; it never concludes. Final says \"offline\" once a request has died." },
+      { n: 3, at: "F-3", sel: ".navtitle .syncing", text: "At 14s production still says \"syncing…\"; it never concludes. Final says \"offline\" once a request has died, in red: a failure, not progress." },
     ],
   },
   {
@@ -81,7 +81,7 @@ const S = [
     notes: [
       { n: 1, at: "0-3", sel: ".listhead h1", text: "Production shows nothing on Home: the list looks current at 14s." },
       { n: 2, at: "F-2", sel: ".listhead h1", text: "Final: the same pill beside \"portkey\", \"syncing\" from 1.5s…" },
-      { n: 3, at: "F-3", sel: ".listhead h1", text: "…then \"offline · as of 03:14\": how old the list you're looking at is." },
+      { n: 3, at: "F-3", sel: ".listhead h1", text: "…then a red \"offline · 10m ago\": how old the list you're looking at is (this capture comes back from 10 minutes away)." },
     ],
   },
   {
@@ -92,7 +92,7 @@ const S = [
     notes: [
       { n: 1, at: "F-1", sel: ".bubble.user.pending", text: "Both fade the bubble the moment you tap send." },
       { n: 2, at: "F-2", sel: ".bubble.user.pending", text: "Final says \"sending\" from 1.5s; production stays silent until 5s." },
-      { n: 3, at: "F-4", sel: ".bubble.user.pending", text: "From 12s final counts (\"sending · 0:13\") and the title says offline. At 30s both give up and put the text back in the box, unchanged." },
+      { n: 3, at: "F-4", sel: ".bubble.user.pending", text: "From 10s final counts (\"sending · 0:10\"). At 30s both give up and put the text back in the box, unchanged." },
     ],
   },
   {
@@ -114,7 +114,7 @@ const S = [
     notes: [
       { n: 1, at: "F-1", sel: ".typing", text: "Production's \"loading\" has moving dots; final's stands still." },
       { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Final adds \"syncing\" from 1.5s." },
-      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\"; final says \"not loaded — no connection\", and \"offline\" in the title." },
+      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\". Final splits the job: the thread says what's missing (\"not loaded\"), the red pill says why (\"offline\"). Neither repeats the other." },
     ],
   },
 ];
