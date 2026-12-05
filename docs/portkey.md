@@ -288,7 +288,8 @@ No motion anywhere: the pill doesn't pulse or fade, the skeleton doesn't shimmer
 
 ## Network trace
 
-"no response (network)" means a request got no HTTP response at all: it timed out
+"no response (network)" (the bottom banner on screens without a `ConnPill`; Home and a
+session say "offline" in the pill) means a request got no HTTP response at all: it timed out
 (`TimeoutError`, 12s; 30s for slow endpoints) or the connection failed (`TypeError`). That
 is the path between the device and the VM — usually the device's Tailscale tunnel, which
 iOS suspends in the background and which can take minutes to carry traffic again. A dead
