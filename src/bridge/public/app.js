@@ -2038,6 +2038,8 @@ function Unavailable() {
 // Last-known scroll offset of the session list, recorded as the user scrolls and
 // re-applied when the list re-mounts. Not persisted: it lives for the page's life only.
 let listScrollTop = 0;
+// Past this offset Home's big header has mostly left; the pinned compact bar takes over.
+const COMPACT_HEAD_AT = 40;
 
 function List() {
   const all = sessions.value;
@@ -2046,6 +2048,7 @@ function List() {
   // between visits, so an approximate position beats chasing a moved row. Module-level on
   // purpose — a fresh app launch starts at the top, where attention-first sorting belongs.
   const scrollRef = useRef(null);
+  const [compact, setCompact] = useState(listScrollTop > COMPACT_HEAD_AT);
   // Layout effect: apply before paint, so the list never flashes a top-of-list frame.
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -2155,9 +2158,21 @@ function List() {
         <span class="age">${formatTimeAgo(new Date(ib.since).toISOString(), { now: tick.value })}</span>
       </button>`;
   };
+  const newBtnClass = "newbtn" + (pickerLaunch.value && !pickerLaunch.value.error ? " pending" : "");
   return html`
     <div class="screen">
-      <div class="scroll" ref=${scrollRef} onScroll=${(e) => (listScrollTop = e.currentTarget.scrollTop)}>
+      <div
+        class="scroll"
+        ref=${scrollRef}
+        onScroll=${(e) => {
+          listScrollTop = e.currentTarget.scrollTop;
+          setCompact(listScrollTop > COMPACT_HEAD_AT);
+        }}
+      >
+        <div class=${"compactbar" + (compact ? " on" : "")}>
+          <span class="compacttitle">portkey<${ConnPill} list=${true} /></span>
+          <button class=${newBtnClass} onClick=${openNewSession} aria-label="New session">+</button>
+        </div>
         <div class="listhead">
           <h1>portkey<${ConnPill} list=${true} /></h1>
           ${pushEligible.value &&
@@ -2183,7 +2198,7 @@ function List() {
             </svg>
           </button>
           <button
-            class=${"newbtn" + (pickerLaunch.value && !pickerLaunch.value.error ? " pending" : "")}
+            class=${newBtnClass}
             onClick=${openNewSession}
             aria-label="New session"
             aria-description=${pickerLaunch.value && !pickerLaunch.value.error ? `launching ${pickerLaunch.value.label}` : undefined}

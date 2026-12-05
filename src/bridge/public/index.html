@@ -1090,6 +1090,29 @@
       /* list header (title + new-session button) — scrolls with the list (non-sticky) */
       .listhead { display: flex; align-items: center; gap: 8px; padding: 2px 4px 12px; }
       .listhead h1 { flex: 1; margin: 0; display: flex; align-items: center; gap: 8px; }
+      /* Home scrolled past its header: a pinned compact bar (title, ConnPill, +). Sticky
+         offsets count from the scroller's content box, so it reaches up through the
+         scroller's top padding (and the status-bar clearance on iPhone) to the edge;
+         the negative bottom margin keeps it out of the list's flow. */
+      .compactbar {
+        --bar-top: 6px;
+        position: sticky;
+        top: calc(-1 * var(--bar-top));
+        z-index: 5;
+        height: calc(44px + var(--bar-top));
+        margin: calc(-1 * var(--bar-top)) -12px -44px;
+        padding: var(--bar-top) 16px 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--bg);
+        border-bottom: 0.5px solid var(--border);
+        visibility: hidden;
+      }
+      .compactbar.on { visibility: visible; }
+      .iphone-pwa .compactbar { --bar-top: calc(6px + var(--app-top-clearance)); }
+      .compacttitle { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
+      .compactbar .newbtn { width: 32px; height: 32px; font-size: 19px; }
       .newbtn {
         flex: none;
         width: 38px;

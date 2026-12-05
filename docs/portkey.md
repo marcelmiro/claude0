@@ -262,7 +262,9 @@ missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another top
 
 One place on each screen speaks about the connection: `ConnPill`, in the session's title
 row and beside "portkey" on Home (Shell, History and the new-session picker keep the
-bottom banner). Home's stale bands (a list the bridge computed long ago, docs/sync.md) are
+bottom banner). Home's header scrolls with the list, so once it has left (40px) a pinned
+compact bar takes over with the title, the pill and + (`.compactbar`, the iOS large-title
+pattern): the pill stays on screen however far down the list is. Home's stale bands (a list the bridge computed long ago, docs/sync.md) are
 about the bridge's cache, not the link, and stay. The rules are `connectionState` in
 `shared/wait-state.js`:
 
