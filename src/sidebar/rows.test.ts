@@ -44,7 +44,7 @@ const SAMPLE = [
   sess({ id: "n1", since: NOW - 2 * H }),
   sess({ id: "n2", reason: "question", since: NOW - 10 * M }),
   sess({ id: "r1", running: { finishAt: Number.MAX_SAFE_INTEGER }, since: NOW - 5 * M, real: { paneId: "%1", target: "main:1", status: "running" } }),
-  sess({ id: "p1", disposition: { kind: "snoozed", until: NOW + 3 * H } }),
+  sess({ id: "p1", disposition: { kind: "snoozed", until: NOW + 3 * H, at: 0 } }),
   sess({ id: "d1", archivedAt: NOW - H }),
 ];
 
@@ -359,7 +359,7 @@ describe("renderView", () => {
     // parked p0..p5 at lines 52..57 (after running's 44-49, blank, header). Selecting
     // p2 (54) with margin p3 (55) in a 9-line window (detail line + hints) starts at
     // 47, r1's branch line: it's blanked, not scrolled past, so p4 stays hidden
-    const parked = Array.from({ length: 6 }, (_, i) => sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H } }));
+    const parked = Array.from({ length: 6 }, (_, i) => sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } }));
     const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 12 }, NOW);
     expect(view.scrollTop).toBe(47);
     expect(view.rows[0]).toBe("");

@@ -117,9 +117,9 @@ describe("sectionOf", () => {
   });
 
   test("disposition parks; a due snooze reads as needs-you (woken)", () => {
-    expect(sectionOf(sess({ disposition: { kind: "blocked", note: "" } }), NOW)).toBe("parked");
-    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW + H } }), NOW)).toBe("parked");
-    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW - M } }), NOW)).toBe("needs-you");
+    expect(sectionOf(sess({ disposition: { kind: "blocked", note: "", at: 0 } }), NOW)).toBe("parked");
+    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW + H, at: 0 } }), NOW)).toBe("parked");
+    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW - M, at: 0 } }), NOW)).toBe("needs-you");
   });
 
   test("running until finishAt passes, then needs-you", () => {
@@ -128,38 +128,38 @@ describe("sectionOf", () => {
   });
 
   test("archived wins over disposition", () => {
-    expect(sectionOf(sess({ archivedAt: NOW - M, disposition: { kind: "snoozed", until: NOW - M } }), NOW)).toBe("done");
+    expect(sectionOf(sess({ archivedAt: NOW - M, disposition: { kind: "snoozed", until: NOW - M, at: 0 } }), NOW)).toBe("done");
   });
 });
 
 describe("effectiveSince", () => {
   test("ages from the derived flip, not the stale since", () => {
     expect(effectiveSince(sess({ running: { finishAt: NOW - 5 * M } }), NOW)).toBe(NOW - 5 * M);
-    expect(effectiveSince(sess({ disposition: { kind: "snoozed", until: NOW - 2 * M } }), NOW)).toBe(NOW - 2 * M);
+    expect(effectiveSince(sess({ disposition: { kind: "snoozed", until: NOW - 2 * M, at: 0 } }), NOW)).toBe(NOW - 2 * M);
     expect(effectiveSince(sess({}), NOW)).toBe(NOW - H);
   });
 });
 
 describe("showsWokeMark", () => {
   test("a due snooze shows it; one not yet due, archived, or a plain row doesn't", () => {
-    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW - 1 } }), NOW)).toBe(true);
-    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW + 1 } }), NOW)).toBe(false);
-    expect(showsWokeMark(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1 } }), NOW)).toBe(false);
+    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(true);
+    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
+    expect(showsWokeMark(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(false);
     expect(showsWokeMark(sess({}), NOW)).toBe(false);
   });
 
   test("a wake prompt's finished turn shows it in Needs You, never while it runs or once re-parked", () => {
     expect(showsWokeMark(sess({ fromSnooze: true }), NOW)).toBe(true);
     expect(showsWokeMark(sess({ fromSnooze: true, running: { finishAt: NOW + M } }), NOW)).toBe(false);
-    expect(showsWokeMark(sess({ fromSnooze: true, disposition: { kind: "snoozed", until: NOW + 1 } }), NOW)).toBe(false);
+    expect(showsWokeMark(sess({ fromSnooze: true, disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
   });
 });
 
 describe("isWoken", () => {
   test("due snooze only, never archived", () => {
-    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW - 1 } }), NOW)).toBe(true);
-    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW + 1 } }), NOW)).toBe(false);
-    expect(isWoken(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1 } }), NOW)).toBe(false);
+    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(true);
+    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
+    expect(isWoken(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(false);
   });
 });
 
@@ -181,10 +181,11 @@ describe("deriveSections", () => {
   test("parked: snoozed before blocked; wake soonest first; blocked least-blocked first", () => {
     const sections = deriveSections(
       [
-        sess({ id: "blk-old", since: NOW - 3 * D, disposition: { kind: "blocked", note: "" } }),
-        sess({ id: "blk-new", since: NOW - D, disposition: { kind: "blocked", note: "" } }),
-        sess({ id: "snz-late", disposition: { kind: "snoozed", until: NOW + 3 * D } }),
-        sess({ id: "snz-soon", disposition: { kind: "snoozed", until: NOW + H } }),
+        // blocked order follows the park time, not the activity `since` (deliberately reversed here)
+        sess({ id: "blk-old", since: NOW - D, disposition: { kind: "blocked", note: "", at: NOW - 3 * D } }),
+        sess({ id: "blk-new", since: NOW - 3 * D, disposition: { kind: "blocked", note: "", at: NOW - D } }),
+        sess({ id: "snz-late", disposition: { kind: "snoozed", until: NOW + 3 * D, at: 0 } }),
+        sess({ id: "snz-soon", disposition: { kind: "snoozed", until: NOW + H, at: 0 } }),
       ],
       NOW,
     );

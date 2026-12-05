@@ -263,7 +263,7 @@ export function renderView(
   header("NEEDS YOU", needsYou.length, needsYou.length ? C.peach : C.dim);
   for (const s of needsYou) {
     const woken = showsWokeMark(s, now);
-    const age = fmtAge(now - effectiveSince(s, now));
+    const age = fmtAge(effectiveSince(s, now), now);
     // ⚡ = unread (the window-name flag), then the reply due: ❓ question,
     // ✋ approval, ⏰ snooze wake. Marks stack, left-most = most important: a
     // woken session that stops on a prompt shows ❓/✋ then ⏰. Emoji are two cells; tmux 3.4 and
@@ -297,7 +297,7 @@ export function renderView(
     // still set (the window name and status bar count it, so the row must
     // too); it never rides an in-flight turn — the monitor clears the flag on
     // running, and its tick may lag this one.
-    const age = fmtAge(now - (s.scriptSince ?? s.since));
+    const age = fmtAge(s.scriptSince ?? s.since, now);
     const unread = s.script && s.unread;
     push(s, "running", sessionLine(s, vs, width, C.fg, {
       right: `${unread ? "⚡" : ""}${s.script ? "⏳ " : ""}${age}`,
@@ -321,7 +321,7 @@ export function renderView(
     lines.push("");
     header("RECENT", null, C.dim);
     for (const s of done) {
-      push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(now - s.archivedAt!), rightColor: C.dim, oneLine: true }));
+      push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(s.archivedAt!, now), rightColor: C.dim, oneLine: true }));
     }
   }
 

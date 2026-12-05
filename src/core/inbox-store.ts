@@ -218,11 +218,11 @@ export class InboxStore {
   }
 
   /**
-   * An OBSERVED status transition (running→ready/waiting) — the event that
-   * records when a session hands control back to the user.
+   * An OBSERVED status edge and the status source that called it (Claude's native
+   * file, the hook log, the pane scraper, or a script-wait hold).
    */
-  transition(sessionId: string, now: number, from: string | null, to: string): void {
-    this.event(sessionId, now, "transition", { from, to });
+  transition(sessionId: string, now: number, from: string | null, to: string, source: string): void {
+    this.event(sessionId, now, "transition", { from, to, source });
   }
 
   // ── reads ────────────────────────────────────────────────────────────────

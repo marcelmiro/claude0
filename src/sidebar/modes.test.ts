@@ -49,7 +49,7 @@ const hit = (id: string, over: Partial<SearchHit> = {}): SearchHit => ({
 
 const SESSIONS: InboxSession[] = [
   { id: "live", repo: "claude0", name: "live one", reason: "turn-done", since: NOW - H, real: { paneId: "%1", status: "ready" } } as InboxSession,
-  { id: "snz", repo: "claude0", name: "snoozed one", reason: "turn-done", since: NOW - H, disposition: { kind: "snoozed", until: NOW + 30 * H, createdAt: NOW - H } } as InboxSession,
+  { id: "snz", repo: "claude0", name: "snoozed one", reason: "turn-done", since: NOW - H, disposition: { kind: "snoozed", until: NOW + 30 * H, at: NOW - H } } as InboxSession,
 ];
 
 describe("search mode", () => {

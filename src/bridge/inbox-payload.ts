@@ -17,9 +17,10 @@ import {
 export interface InboxRowMeta {
   section: Section;
   /**
-   * The age the row displays: effectiveSince, archivedAt for done rows, and
-   * the script handover for script-waiting running rows — the same anchor the
-   * sidebar ages those rows from, so the two surfaces show the same number.
+   * The age the row displays: effectiveSince, archivedAt for done rows, the
+   * park time for parked rows, and the script handover for script-waiting
+   * running rows — the anchors the sidebar ages and sorts those rows by, so the
+   * two surfaces show the same number.
    */
   since: number;
   /** Wake timestamp — snoozed-and-not-yet-due rows only. */
@@ -53,7 +54,9 @@ function metaOf(s: InboxSession, section: Section, now: number): InboxRowMeta {
     since:
       section === "done"
         ? (s.archivedAt ?? s.since)
-        : section === "running" && s.scriptSince
+        : section === "parked" && s.disposition
+          ? s.disposition.at
+          : section === "running" && s.scriptSince
           ? s.scriptSince
           : effectiveSince(s, now),
   };

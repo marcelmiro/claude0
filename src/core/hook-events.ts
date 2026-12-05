@@ -20,6 +20,7 @@ import type { PendingToolCall } from "./jsonl-reader";
 import { toPendingQuestion } from "./jsonl-reader";
 import type { HookEvent } from "../types";
 import type { SessionStatus } from "./status";
+import { isTypedPromptText } from "./last-turn";
 
 export const EVENTS_DIR = `${PATHS.dir}/events`;
 
@@ -86,6 +87,29 @@ export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
       }
     }
   }
+}
+
+/**
+ * Epoch ms of the newest prompt typed after `after` — a UserPromptSubmit whose text
+ * `isTypedPromptText` accepts — or null. Walks newest-first and stops at the first line
+ * logged at or before `after`; only prompt lines are parsed, because a turn's logged
+ * tool responses run to MBs. `logged_at` is whole seconds, so the result is floored.
+ */
+export function typedPromptAfter(sessionId: string, after: number): number | null {
+  for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
+    for (const line of linesNewestFirst(path)) {
+      const at = Number(/^\{"logged_at":(\d+)/.exec(line)?.[1]);
+      if (at && (at + 1) * 1000 <= after) return null;
+      if (!line.includes('"hook_event_name":"UserPromptSubmit"')) continue;
+      try {
+        const e = JSON.parse(line) as HookEvent;
+        if (e.logged_at && isTypedPromptText(e.prompt ?? "")) return e.logged_at * 1000;
+      } catch {
+        // corrupt/half-written line — skip
+      }
+    }
+  }
+  return null;
 }
 
 const TAIL_WINDOW = 64 * 1024;

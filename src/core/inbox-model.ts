@@ -9,8 +9,8 @@ import type { EditScan } from "./edit-dir";
 import type { PullRequestInfo } from "./pull-request";
 
 export type Disposition =
-  | { kind: "snoozed"; until: number } // ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
-  | { kind: "blocked"; note: string };
+  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
+  | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 export interface InboxSession {
   id: string;
@@ -38,6 +38,8 @@ export interface InboxSession {
   unread?: boolean;
   /** When the script-wait state began — set while a wait is live; a Running ⏳ row ages from it. */
   scriptSince?: number;
+  /** When the current run began — carried through a waiting stretch, so an approval resumes the run's age. */
+  runFrom?: number;
   /**
    * PR of the checkout the session last edited in (a worktree the pane never cd'd
    * into counts), refreshed lazily by discovery. `branch` is set only while that
@@ -193,13 +195,13 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
     needsYou: by("needs-you").sort((a, b) => effectiveSince(a, now) - effectiveSince(b, now)),
     running: by("running").sort((a, b) => runningSince(a) - runningSince(b)),
     // snoozed before blocked; snoozed by wake (soonest first), blocked by
-    // time spent blocked (least first — since is when the block was set)
+    // time spent blocked (least first)
     parked: by("parked").sort((a, b) => {
       const ad = a.disposition!;
       const bd = b.disposition!;
       if (ad.kind !== bd.kind) return ad.kind === "snoozed" ? -1 : 1;
       if (ad.kind === "snoozed" && bd.kind === "snoozed") return ad.until - bd.until;
-      return b.since - a.since;
+      return bd.at - ad.at;
     }),
     done: by("done").sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)),
   };
@@ -245,8 +247,8 @@ export function composeSessions(store: InboxStore): InboxSession[] {
     if (!s) continue;
     s.disposition =
       d.kind === "snoozed"
-        ? { kind: "snoozed", until: d.until! }
-        : { kind: "blocked", note: d.note ?? "" };
+        ? { kind: "snoozed", until: d.until!, at: d.createdAt }
+        : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
     s.autoResumed = d.autoResumed;
   }
   for (const [id, at] of store.archivedAt()) {

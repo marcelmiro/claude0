@@ -88,7 +88,7 @@ function hitLines(h: SearchHit, sessions: InboxSession[], selected: boolean, wid
   const section = s ? sectionOf(s, now) : null;
   const glyph = section ? HIT_GLYPH[section](s) : " ";
   const d = section === "parked" ? s?.disposition : undefined;
-  const right = d?.kind === "snoozed" ? fmtWake(d.until, now) : d?.kind === "blocked" ? "blocked" : fmtAge(now - h.modified);
+  const right = d?.kind === "snoozed" ? fmtWake(d.until, now) : d?.kind === "blocked" ? "blocked" : fmtAge(h.modified, now);
   const rightWidth = plainLen(right);
   const name = truncate(displayName(h.name) || h.firstPrompt || h.sessionId.slice(0, 8), width - 3 - rightWidth);
   const nameColor = section === "needs-you" || section === "running" ? C.fg : C.muted;

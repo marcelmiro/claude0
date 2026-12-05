@@ -22,6 +22,7 @@ import {
   hasEventLog,
   logQuestionClosed,
   compactionInFlight,
+  typedPromptAfter,
 } from "./hook-events";
 import { fixtureJson } from "../../test/helpers/fixture";
 import type { HookEvent } from "../types";
@@ -384,4 +385,22 @@ test("compactionInFlight: since is when the PreCompact was logged; absent on an 
   expect(compactionInFlight(id)).toEqual({ since: 1_795_000_000_000 });
   writeLog(id, [ev({ hook_event_name: "Stop" }, "x"), ev({ hook_event_name: "PreCompact" }, "x")]);
   expect(compactionInFlight(id)).toEqual({});
+});
+
+// logged_at leads each line, as event.sh stamps it into the object's first brace
+const stamped = (at: number, e: Record<string, unknown>) => ({ logged_at: at, session_id: "tp", ...e }) as unknown as HookEvent;
+
+test("typedPromptAfter: the newest typed prompt after the anchor, skipping task notifications and subagent hand-backs", () => {
+  writeLog("tp", [
+    stamped(100, { hook_event_name: "UserPromptSubmit", prompt: "old ask" }),
+    stamped(200, { hook_event_name: "Stop" }),
+    stamped(300, { hook_event_name: "UserPromptSubmit", prompt: "new ask" }),
+    stamped(310, { hook_event_name: "PostToolUse", tool_response: "x".repeat(10_000) }),
+    stamped(320, { hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\n<task-id>b1</task-id>" }),
+    stamped(330, { hook_event_name: "UserPromptSubmit", prompt: '<agent-message from="a1">\nreport' }),
+  ]);
+  expect(typedPromptAfter("tp", 150_000)).toBe(300_000);
+  // nothing typed after the anchor: the walk stops at older lines instead of returning "old ask"
+  expect(typedPromptAfter("tp", 305_000)).toBeNull();
+  expect(typedPromptAfter("none", 0)).toBeNull();
 });

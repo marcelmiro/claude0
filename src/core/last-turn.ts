@@ -162,6 +162,9 @@ const NON_PROMPT_PREFIXES = [
   "Another Claude session sent a message:",
   // A peer session's message absorbed mid-turn: its attachment carries the bare block.
   "<cross-session-message",
+  // A subagent's hand-back as the hook log's UserPromptSubmit sees it (the transcript
+  // records it under "Another Claude session sent a message:").
+  "<agent-message",
 ];
 
 /**
@@ -183,26 +186,25 @@ export function isPromptRecord(rec: {
     // Same gate the transcript parser uses (commandMode, not origin.kind), so the
     // thread's queued turns and this prompt boundary stay in lockstep.
     if (!isQueuedPromptAttachment(rec)) return false;
-    const t = typeof rec.attachment?.prompt === "string" ? rec.attachment.prompt.trimStart() : "";
-    return t.length > 0 && !NON_PROMPT_PREFIXES.some((p) => t.startsWith(p));
+    return typeof rec.attachment?.prompt === "string" && isTypedPromptText(rec.attachment.prompt);
   }
   if (rec.type !== "user") return false;
   const content = rec.message?.content;
-  if (typeof content === "string") {
-    const t = content.trimStart();
-    return t.length > 0 && !NON_PROMPT_PREFIXES.some((p) => t.startsWith(p));
-  }
+  if (typeof content === "string") return isTypedPromptText(content);
   if (!Array.isArray(content)) return false;
   const blocks = content as Array<{ type?: string; text?: unknown }>;
   if (blocks.some((b) => b.type === "tool_result")) return false;
   return blocks.some(
     (b) =>
       b.type === "image" ||
-      (b.type === "text" &&
-        typeof b.text === "string" &&
-        b.text.trim().length > 0 &&
-        !NON_PROMPT_PREFIXES.some((p) => (b.text as string).trimStart().startsWith(p))),
+      (b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0 && isTypedPromptText(b.text)),
   );
+}
+
+/** Prompt text a human typed: non-blank and not a task notification, command echo, peer message or other `NON_PROMPT_PREFIXES` shape. */
+export function isTypedPromptText(text: string): boolean {
+  const t = text.trimStart();
+  return t.length > 0 && !NON_PROMPT_PREFIXES.some((p) => t.startsWith(p));
 }
 
 type ScannedRecord = Parameters<typeof isPromptRecord>[0] & { timestamp?: string };

@@ -12,17 +12,25 @@ docblocks carry the implementation detail. Decisions:
   daemon's activity `snapshot`. Verbs write facts; discovery owns the snapshot (the bridge
   may only seed an absent row, `seedSnapshotRow`).
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
-  non-running, non-parked, non-archived live session is Needs You. Observed
-  running→ready/waiting transitions are still written as `transition` events, for history
-  only. A derived finish (a `finishAt` passing) and a due snooze also land in Needs You.
+  non-running, non-parked, non-archived live session is Needs You. Observed status
+  edges are written as `transition` events, for history only. A derived finish (a `finishAt` passing) and a due snooze also land in Needs You.
 - **Sort.** Needs You: oldest-ignored first, one band, shared by every surface. Parked:
   snoozed before blocked; snoozed by soonest wake, blocked by least time blocked. The two
   stay separate groups because a future wake time and a past block start share no sort key.
 - **Ages are time-in-state, stamped by observation.** A transition the poller witnesses
   stamps `now`; only first sight falls back to transcript timestamps, which can lie. Needs
   You ages from when the session handed you the turn (>1d renders loud). Running ages from
-  the user's last prompt. Script-wait (`⏳`) is a running mode aged from the turn→script
-  handover, because "is this wait normal or wedged" is the question it answers.
+  the user's last prompt when that prompt started the run; a run a skill command, a `!`
+  command, a peer message or a task notification started ages from the observed edge
+  (`promptStartedRun`, `core/inbox-discovery.ts`). An approval or an answer resumes the
+  run's age (`runFrom`, carried through the waiting stretch). A prompt typed while the row
+  already reads running restarts the age too (`typedPromptAfter`, `core/hook-events.ts`):
+  an idle stretch the status sources miss would otherwise age a fresh run from days back.
+  Every observed status edge lands in the event log as a `transition` with the `source`
+  that called it (native, event, scraper, script-wait, or unknown). Script-wait (`⏳`) is
+  a running mode aged from the turn→script handover, because "is this wait normal or wedged" is the question it answers. Parked
+  ages from when it was parked (`Disposition.at`; portkey shows it, the sidebar shows the
+  wake or the note instead). Both surfaces label ages through `shared/time-ago.js`.
 - **A wait holds Running; a service doesn't.** A `ready` session with a live background
   script stays in Running while that script is something Claude waits on (CI, a deploy, a
   review). When every live script is a service it merely started (a dev server, a tunnel,

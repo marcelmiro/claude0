@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { closedPanes, isWakePromptRun, replacedInPane, replyEdge } from "./inbox-discovery";
+import { closedPanes, isWakePromptRun, promptStartedRun, replacedInPane, replyEdge } from "./inbox-discovery";
 import type { DispositionRow } from "./inbox-store";
 import type { InboxSession } from "./inbox-model";
 
@@ -88,4 +88,19 @@ test("replyEdge: from waiting (an approval, an answer) and on first sight, runni
 test("replyEdge: no edge, no reply — still running (snoozed mid-turn), or not running", () => {
   expect(replyEdge("running", 10_000, "running", 12_000)).toBe(false);
   expect(replyEdge("ready", 10_000, "ready", 12_000)).toBe(false);
+});
+
+test("promptStartedRun: from ready, Running ages from a prompt typed after the session went ready", () => {
+  expect(promptStartedRun("ready", 10_000, 12_000)).toBe(true);
+  expect(promptStartedRun("ready", 10_000, 9_500)).toBe(true); // observation slack
+});
+
+test("promptStartedRun: a run no prompt started (skill command, ! command, peer message) keeps the observed edge", () => {
+  // the last typed prompt predates the ready stretch by hours: aging from it read "9h" on a fresh run
+  expect(promptStartedRun("ready", 10 * 3_600_000, 3_600_000)).toBe(false);
+});
+
+test("promptStartedRun: from waiting and on first sight, the last prompt anchors the run", () => {
+  expect(promptStartedRun("waiting", 10_000, 1_000)).toBe(true);
+  expect(promptStartedRun(undefined, undefined, 1_000)).toBe(true);
 });

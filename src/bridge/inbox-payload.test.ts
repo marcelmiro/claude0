@@ -19,8 +19,8 @@ describe("orderInboxRows", () => {
     const rows = orderInboxRows(
       [
         sess({ id: "done1", archivedAt: NOW - H }),
-        sess({ id: "park-snz", disposition: { kind: "snoozed", until: NOW + 2 * H } }),
-        sess({ id: "park-blk", disposition: { kind: "blocked", note: "waiting on keys" } }),
+        sess({ id: "park-snz", disposition: { kind: "snoozed", until: NOW + 2 * H, at: NOW - 2 * H } }),
+        sess({ id: "park-blk", disposition: { kind: "blocked", note: "waiting on keys", at: NOW - 3 * H } }),
         sess({ id: "run", running: { finishAt: NOW + H } }),
         sess({ id: "needs" }),
       ],
@@ -31,12 +31,15 @@ describe("orderInboxRows", () => {
     expect(rows[0]!.meta).toEqual({ section: "needs-you", since: NOW - H });
     expect(rows[2]!.meta.wakeAt).toBe(NOW + 2 * H);
     expect(rows[3]!.meta.note).toBe("waiting on keys");
+    // parked rows age from when they were parked, not from their last activity
+    expect(rows[2]!.meta.since).toBe(NOW - 2 * H);
+    expect(rows[3]!.meta.since).toBe(NOW - 3 * H);
     expect(rows[4]!.meta.since).toBe(NOW - H); // done rows age from archivedAt
   });
 
   test("a woken snooze files under needs-you with the woken mark, since = the wake moment", () => {
     const rows = orderInboxRows(
-      [sess({ id: "woke", disposition: { kind: "snoozed", until: NOW - 5 * 60_000 } })],
+      [sess({ id: "woke", disposition: { kind: "snoozed", until: NOW - 5 * 60_000, at: 0 } })],
       new Map(),
       NOW,
     );
