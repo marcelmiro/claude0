@@ -22,7 +22,6 @@ PROJECT="$LAB/project"
 lt() { tmux -L c0lab "$@"; }
 die() { echo "lab: $*" >&2; exit 1; }
 is_up() { lt has-session -t lab 2>/dev/null; }
-settings_sum() { sha256sum "$HOME/.claude/settings.json" 2>/dev/null | cut -d' ' -f1; }
 
 up() {
   is_up && die "already up — run: scripts/lab.sh down"
@@ -34,7 +33,7 @@ up() {
   git -C "$PROJECT" init -q
   # Claude keys a project's transcripts by its real cwd, every non-alphanumeric char a '-'.
   printf '%s\n' "$HOME/.claude/projects/$(cd "$PROJECT" && pwd -P | sed 's/[^A-Za-z0-9]/-/g')" >"$LAB/projects-dir"
-  settings_sum >"$LAB/user-settings.sha256"
+  [ -f "$HOME/.claude/settings.json" ] && cp "$HOME/.claude/settings.json" "$LAB/user-settings.json"
   # Without names.json a lab bridge AI-names every archived session.
   for f in config.json names.json; do
     [ -f "$HOME/.config/claude0/$f" ] && cp "$HOME/.config/claude0/$f" "$C0DIR/"
@@ -141,8 +140,9 @@ down() {
   fi
   pd="$(cat "$LAB/projects-dir" 2>/dev/null || true)"
   case "$pd" in "$HOME/.claude/projects/-"?*) [ -d "$pd" ] && rm -rf "$pd" && echo "removed $pd" ;; esac
-  if [ -f "$LAB/user-settings.sha256" ] && [ "$(cat "$LAB/user-settings.sha256")" != "$(settings_sum)" ]; then
-    echo "lab: ~/.claude/settings.json changed while the lab was up (/model and /effort write it) — check it" >&2
+  if [ -f "$LAB/user-settings.json" ] && ! cmp -s "$LAB/user-settings.json" "$HOME/.claude/settings.json"; then
+    cp "$LAB/user-settings.json" /tmp/claude0-lab-settings-before.json
+    echo "lab: ~/.claude/settings.json changed while the lab was up (/model and /effort write it) — pre-lab copy: /tmp/claude0-lab-settings-before.json" >&2
   fi
   rm -rf "$LAB"
   echo "removed $LAB"

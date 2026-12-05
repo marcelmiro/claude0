@@ -100,7 +100,8 @@ drive with `inspect-ui` as in the loop above.
   so `~/.claude/settings.json` contributes nothing but its `statusLine` (no
   plugins, permissions or default model). Pick the model with `up --model …`.
 - **`/model` and `/effort` write the global `~/.claude/settings.json`.** `down`
-  warns when its hash changed while the lab was up; restore it by hand.
+  warns when it changed while the lab was up and keeps the pre-lab copy at
+  `/tmp/claude0-lab-settings-before.json`; restore it by hand.
 - The lab bridge's "inbox snapshot is stale" banner is expected (no daemon).
 - `down` leaves the lab folder's trust entry in `~/.claude.json`: live sessions
   write that file concurrently, so the script never edits it.
