@@ -237,7 +237,7 @@ function useProtoPlaceholder() {
 function ProtoEmptyThread() {
   useTick(true);
   const st = protoConnState();
-  return html`<div class="typing">${st && st.offline ? "not loaded — no connection" : "loading"}</div>`;
+  return html`<div class="typing proto-empty">${st && st.offline ? "not loaded — no connection" : "loading"}</div>`;
 }
 // Variant B on Home: one line pinned to the bottom edge.
 function ProtoBottomLine() {
@@ -289,6 +289,227 @@ function ProtoBar() {
       `sends ${pendingSends.value.map((p) => (p.ackMs != null ? "acked" : "unacked") + " " + ago(p.sentAt)).join(", ") || "—"}`,
     ].join("\n")}</pre>
   </div>`;
+}
+
+// --- Guided session: each step sets the scenario up itself, rings the spot to watch, and
+// asks the one question that step settles. Answers log on the bridge as `proto-answer:`.
+const protoSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function protoSetVariant(x) {
+  PROTO_VARIANT.value = x;
+  localStorage.setItem("proto-variant", x);
+}
+async function protoNetOk() {
+  await protoSetNet({ mode: "ok" });
+  await refreshSessions(); // an answered request clears the offline evidence
+}
+async function protoHome() {
+  if (selectedId.value) back();
+  await protoSleep(300);
+}
+// Open a session while the link works, so its thread is cached and confirmed.
+async function protoOpenCached(id) {
+  await protoNetOk();
+  await protoHome();
+  open(id);
+  await protoSleep(1500);
+}
+async function protoStaleThread(v) {
+  protoSetVariant(v);
+  await protoOpenCached("docs-pass");
+  back();
+  await protoSetNet({ mode: "down" });
+  await protoSleep(300);
+  open("docs-pass");
+}
+const protoQ = (sel) => () => document.querySelector(sel);
+const protoBubble = (text, fallback) => () => {
+  const hits = [...document.querySelectorAll(".bubble.user")].filter((b) => b.textContent.includes(text));
+  return hits[hits.length - 1] || document.querySelector(fallback);
+};
+const protoChosen = () => (protoAnswers.value.stale === "B" ? "B" : "A");
+const GUIDE = [
+  {
+    title: "How this works",
+    body: "Six situations, taken from your phone's slow and offline moments on Nov 30. Each step sets itself up: it picks the variant, breaks the network, and opens the right screen. Watch the ringed spot; the timer says how long since the step started.",
+  },
+  {
+    title: "Stale thread · variant A",
+    body: "The network just died, and you reopened a thread you'd read before. What you see may be out of date. In A, the status shows in the title row.",
+    look: "Watch here: 'syncing' after 1.5s, 'offline' once a request dies (~12s)",
+    setup: () => protoStaleThread("A"),
+    target: protoQ(".navtitle"),
+  },
+  {
+    title: "Stale thread · variant B",
+    body: "Same situation in B: the status shows in the message box, where you'd start your reply.",
+    look: "Watch here: the placeholder becomes 'syncing…', then 'offline · as of HH:MM'",
+    setup: () => protoStaleThread("B"),
+    target: protoQ(".composerwrap textarea"),
+    ask: { key: "stale", q: "Which would you notice before replying to a stale thread?", options: ["A", "B", "Neither: too quiet"] },
+  },
+  {
+    title: "Sending while offline",
+    body: "The network is down and a message is typed for you. Tap send ↑, then watch the bubble for about 30s.",
+    look: "Faded with 'sending' from 1.5s, a counter from 12s; at 30s it gives up and the text goes back in the box",
+    setup: async () => {
+      protoSetVariant(protoChosen());
+      await protoOpenCached("docs-pass");
+      await protoSetNet({ mode: "down" });
+      composerPrefill.value = { text: "guide: sent while offline", sessionId: "docs-pass" };
+    },
+    target: protoBubble("guide: sent while offline", "button.send"),
+    ask: { key: "sending", q: "Did the bubble tell you enough while it waited?", options: ["Yes", "Not enough", "Too much"] },
+  },
+  {
+    title: "The network comes back",
+    body: "The link is back. On your phone it gave up at 30s, but the bridge still had the message and typed it in late.",
+    look: "Watch here: the message you thought failed lands in the thread",
+    setup: async () => {
+      await protoNetOk();
+    },
+    target: protoBubble("guide: sent while offline", ".composerwrap textarea"),
+    ask: { key: "late", q: "A message arriving after the app said it failed:", options: ["A real problem: fix it", "Fine as it is"] },
+  },
+  {
+    title: "Slow link: sending",
+    body: "The link is slow (4s per request) but working. Tap send ↑ and watch the bubble.",
+    look: "Faded until the bridge confirms (~4s), full strength once it reached the Mac, then it lands with a time",
+    setup: async () => {
+      protoSetVariant(protoChosen());
+      await protoOpenCached("docs-pass");
+      await protoSetNet({ mode: "slow", slowMs: 4000 });
+      composerPrefill.value = { text: "guide: slow link", sessionId: "docs-pass" };
+    },
+    target: protoBubble("guide: slow link", "button.send"),
+    ask: { key: "ack", q: "Did faded → full strength read as 'delivered'?", options: ["Yes, clear", "Didn't notice it", "Noticed, unclear meaning"] },
+  },
+  {
+    title: "Slow link: opening a session",
+    body: "The link is very slow (10s per request) and this session was never loaded on this phone.",
+    look: "Watch here: a still 'loading', and 'syncing' in the status spot",
+    setup: async () => {
+      protoSetVariant(protoChosen());
+      await protoNetOk();
+      await protoHome();
+      transcriptCache.delete("api-refactor");
+      await protoSetNet({ mode: "slow", slowMs: 10000 });
+      open("api-refactor");
+    },
+    target: () => document.querySelector(".proto-empty") || document.querySelector(".navtitle"),
+    ask: { key: "loading", q: "With no animation, does it feel alive or frozen?", options: ["Alive enough", "Looks frozen"] },
+  },
+  {
+    title: "Home after coming back · variant A",
+    body: "You switch back to the app during an outage, on Home. In A, the status shows beside the title.",
+    look: "Watch here: 'syncing', then 'offline · as of HH:MM'",
+    setup: async () => {
+      protoSetVariant("A");
+      await protoNetOk();
+      await protoHome();
+      await protoSetNet({ mode: "down" });
+      resync();
+    },
+    target: protoQ(".listhead h1"),
+  },
+  {
+    title: "Home after coming back · variant B",
+    body: "Same moment in B: one line pinned to the bottom edge.",
+    look: "Watch the bottom edge: the line appears after 1.5s",
+    setup: async () => {
+      protoSetVariant("B");
+      await protoNetOk();
+      await protoHome();
+      await protoSetNet({ mode: "down" });
+      resync();
+    },
+    target: protoQ(".pc-line"),
+    ask: { key: "home", q: "Where should Home show it?", options: ["A: top, beside portkey", "B: bottom line"] },
+  },
+  {
+    title: "Today's version, for contrast",
+    body: "Production (0) on the same stale thread: a peach 'syncing' pill from 0.4s, pulsing, and a red banner once a request dies. It's loud on purpose: don't reply to a thread that may be behind.",
+    look: "Watch here: the peach pill",
+    setup: () => protoStaleThread("0"),
+    target: protoQ(".navtitle"),
+    ask: { key: "loud", q: "For a thread that isn't confirmed yet:", options: ["Muted, like A/B", "Loud, like today"] },
+  },
+  {
+    title: "Done",
+    body: "Thanks — your answers are on the bridge. The network is back to normal; the ◐ tab on the left edge is free play.",
+    setup: async () => {
+      await protoNetOk();
+    },
+  },
+];
+const protoGuideStep = signal(Number(localStorage.getItem("proto-guide-step")) || 0);
+const protoGuideReady = signal(false); // this step's setup ran in this page life
+const protoGuideBusy = signal(false);
+const protoGuideMin = signal(false);
+const protoAnswers = signal(JSON.parse(localStorage.getItem("proto-guide-answers") || "{}"));
+let protoStepAt = 0;
+async function protoRunStep(i) {
+  protoGuideStep.value = i;
+  localStorage.setItem("proto-guide-step", String(i));
+  protoGuideBusy.value = true;
+  protoGuideReady.value = false;
+  try {
+    await GUIDE[i].setup?.();
+  } finally {
+    protoStepAt = Date.now();
+    protoGuideBusy.value = false;
+    protoGuideReady.value = true;
+  }
+}
+function protoAnswer(key, answer) {
+  protoAnswers.value = { ...protoAnswers.value, [key]: answer };
+  localStorage.setItem("proto-guide-answers", JSON.stringify(protoAnswers.value));
+  rawFetch("/__proto/answer", { method: "POST", body: JSON.stringify({ key, answer, step: protoGuideStep.value, at: new Date().toISOString() }) }).catch(() => {});
+}
+function ProtoGuide() {
+  const [, set] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => set((n) => n + 1), 250); // keeps the ring on its target through scrolls and reflows
+    return () => clearInterval(id);
+  }, []);
+  const i = protoGuideStep.value;
+  const step = GUIDE[i];
+  if (!step) return null;
+  const busy = protoGuideBusy.value;
+  const ready = protoGuideReady.value || !step.setup;
+  const el = ready && step.target ? step.target() : null;
+  const r = el ? el.getBoundingClientRect() : null;
+  const onScreen = r && r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+  const cardAtBottom = onScreen && r.top + r.height / 2 < innerHeight / 2;
+  const secs = ready && step.setup ? Math.floor((Date.now() - protoStepAt) / 1000) : null;
+  const next = () => (i + 1 < GUIDE.length ? protoRunStep(i + 1) : null);
+  if (protoGuideMin.value) {
+    return html`<button class="guide-pill" onClick=${() => (protoGuideMin.value = false)}>guide ${i}/${GUIDE.length - 1}${secs != null ? ` · ${secs}s` : ""}</button>${onScreen && html`<div class="guide-ring" style=${`left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px`}></div>`}`;
+  }
+  const answered = step.ask ? protoAnswers.value[step.ask.key] : null;
+  return html`
+    ${onScreen &&
+    html`<div class="guide-ring" style=${`left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px`}></div>
+      ${step.look &&
+      html`<div class="guide-look" style=${r.top > 90 ? `left:12px;right:12px;bottom:${innerHeight - r.top + 12}px` : `left:12px;right:12px;top:${r.bottom + 12}px`}>${step.look}</div>`}`}
+    <div class=${"guide-card" + (cardAtBottom ? " bottom" : "")}>
+      <div class="guide-meta">
+        <span>${i === 0 ? "guide" : `step ${i}/${GUIDE.length - 1}`}${secs != null ? ` · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : ""}</span>
+        <button onClick=${() => (protoGuideMin.value = true)} aria-label="Minimize guide">–</button>
+      </div>
+      <div class="guide-title">${step.title}</div>
+      <div class="guide-body">${busy ? "setting up…" : step.body}</div>
+      ${step.look && ready && !onScreen && html`<div class="guide-body guide-hint">${step.look}</div>`}
+      ${step.ask && ready &&
+      html`<div class="guide-q">${step.ask.q}</div>
+        <div class="guide-opts">${step.ask.options.map(
+          (o) => html`<button class=${answered === o ? "on" : ""} onClick=${() => { protoAnswer(step.ask.key, o); next(); }}>${o}</button>`,
+        )}</div>`}
+      <div class="guide-nav">
+        ${i > 0 && html`<button disabled=${busy} onClick=${() => protoRunStep(i - 1)}>back</button>`}
+        ${step.setup && html`<button disabled=${busy} onClick=${() => protoRunStep(i)}>${ready ? "replay" : "set up"}</button>`}
+        ${i + 1 < GUIDE.length && html`<button class="primary-ish" disabled=${busy} onClick=${next}>${i === 0 ? "start" : step.ask ? "skip" : "next"}</button>`}
+      </div>
+    </div>`;
 }
 // ===== end PROTOTYPE =====
 
@@ -6572,7 +6793,7 @@ function App() {
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   const banner = PROTO_VARIANT.value !== "0" ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
-  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${!selectedId.value && html`<${ProtoBottomLine} />`}<${ProtoBar} /><${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
+  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${!selectedId.value && html`<${ProtoBottomLine} />`}<${ProtoBar} /><${ProtoGuide} /><${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
 // A brief centered "✓ copied" pill, shown on any successful clipboard write.

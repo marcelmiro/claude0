@@ -1020,6 +1020,23 @@
       .proto-row b { width: 64px; color: #FFFFFF; font-weight: 400; }
       .proto-row button { background: none; border: 1px solid #505050; color: #A0A0A0; border-radius: 6px; padding: 6px 9px; font: inherit; }
       .proto-row button.on { border-color: #99FFE4; color: #99FFE4; }
+      /* guide chrome is blue on purpose: outside the product palette, so it never reads as app state */
+      .guide-ring { position: fixed; z-index: 998; pointer-events: none; border: 2px solid #7AA2FF; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); }
+      .guide-look { position: fixed; z-index: 999; pointer-events: none; background: #16203A; color: #DCE6FF; border: 1px solid #7AA2FF; border-radius: 8px; padding: 6px 10px; font: 12px/1.4 var(--mono); }
+      .guide-card { position: fixed; z-index: 1000; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + 8px); background: #16203A; color: #DCE6FF; border: 1px solid #7AA2FF; border-radius: 12px; padding: 10px 12px; font: 13px/1.45 var(--mono); }
+      .guide-card.bottom { top: auto; bottom: calc(env(safe-area-inset-bottom) + 8px); }
+      .guide-meta { display: flex; justify-content: space-between; align-items: center; color: #8FA3CC; font-size: 11px; }
+      .guide-meta button { background: none; border: none; color: #8FA3CC; font: inherit; font-size: 18px; padding: 0 6px; min-width: 32px; min-height: 28px; }
+      .guide-title { color: #FFFFFF; font-weight: 600; margin: 2px 0 4px; }
+      .guide-body { color: #DCE6FF; }
+      .guide-hint { color: #8FA3CC; margin-top: 6px; }
+      .guide-q { color: #FFFFFF; margin-top: 10px; }
+      .guide-opts, .guide-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .guide-card button:not(.guide-meta button) { background: none; border: 1px solid #4A5F8F; color: #DCE6FF; border-radius: 8px; padding: 7px 11px; font: inherit; font-size: 12px; }
+      .guide-opts button { border-color: #7AA2FF; }
+      .guide-card .guide-opts button.on, .guide-card .guide-nav button.primary-ish { background: #7AA2FF; color: #101010; border-color: #7AA2FF; }
+      .guide-card button:disabled { opacity: 0.4; }
+      .guide-pill { position: fixed; z-index: 1000; right: 8px; top: calc(env(safe-area-inset-top) + 8px); background: #16203A; color: #DCE6FF; border: 1px solid #7AA2FF; border-radius: 14px; padding: 5px 10px; font: 11px var(--mono); }
       .proto-state { margin: 0; white-space: pre-wrap; font-size: 11px; line-height: 1.5; }
       .macdraft { display: flex; gap: 10px; align-items: center; margin: 0 4px 8px; padding: 6px 10px; border-left: 2px solid var(--dim); font-size: 13px; line-height: 1.35; }
       .macdraft-body { flex: 1; min-width: 0; }

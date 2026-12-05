@@ -1379,6 +1379,10 @@ async function route(req: Request): Promise<Response> {
       }
       return json(netState());
     }
+    if (path === "/__proto/answer" && method === "POST") {
+      console.error(`proto-answer: ${JSON.stringify(await req.json().catch(() => ({})))}`);
+      return json({ ok: true });
+    }
     await gate(path);
   }
 
