@@ -25,6 +25,8 @@ import { burstAction, withTimeout } from "/reconnect.js";
 import { fetchFailure, streamGap, appendCapped, waitEntry } from "/net-trace.js";
 // Whether a send replaces the Mac draft — the same rule the send pre-flight applies.
 import { replacesDraft } from "/mac-draft.js";
+// What the screen says while it waits on the network, covered by shared/wait-state.test.ts.
+import { connectionState, offlineLabel, sendingLabel, QUIET_MS } from "/wait-state.js";
 
 const html = htm.bind(h);
 
@@ -61,6 +63,10 @@ const rawFetch = window.fetch.bind(window);
 // A rejected request got no HTTP response at all — the tunnel, not the bridge (a dead
 // bridge behind Tailscale serve answers 502).
 const NO_RESPONSE = "no response (network)";
+// When a request last got no response at all, with nothing answered since (0 = the link
+// works): the evidence the "offline" pill needs (shared/wait-state.js). Cleared by any
+// answered request or stream frame.
+const linkDeadSince = signal(0);
 let apiInFlight = 0; // gates transcript images (pumpImages) until the app's own requests settle
 let apiSettledAt = 0;
 window.fetch = (input, init = {}) => {
@@ -76,10 +82,12 @@ window.fetch = (input, init = {}) => {
       (r) => {
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
+        linkDeadSince.value = 0;
         return r;
       },
       (error) => {
         traced({ error });
+        if (error && (error.name === "TimeoutError" || error.name === "TypeError")) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
@@ -235,7 +243,7 @@ const copied = signal(false); // transient "✓ copied" pill (clipboard success 
 // enqueue record carries no text). `deliveredAt` marks a `!cmd` or `/command` the bridge
 // typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
 // over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
-// plain — never "sending…". An unqueued /compact renders as the live CompactingRow instead.
+// plain — never "sending". An unqueued /compact renders as the live CompactingRow instead.
 const pendingSends = signal([]);
 // `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
 // queue without its "!", so this is how its queue entry is told apart from a prompt.
@@ -431,8 +439,9 @@ function boundedSet(map, key, value, max = 20) {
 }
 const transcriptCache = new Map(); // sessionId → last /transcript payload (open() paints it)
 // Whether the open thread has been confirmed current since it was opened or the app
-// foregrounded — until then it may be a cached copy, shown with a "syncing…" label.
+// foregrounded — until then it may be a cached copy (the title pill says so, `ConnPill`).
 const transcriptFresh = signal(false);
+let threadUnconfirmedSince = 0; // when transcriptFresh last went false (0 = confirmed)
 
 // Transcript images load last: an image block renders as a skeleton until the open thread
 // holds its full (not tail-sliced) transcript and no API request has been in flight for
@@ -540,6 +549,10 @@ let listAppliedSeq = 0;
 // itself was old at push time (server served a stale cache), the list shows a
 // non-blocking "syncing" band instead of silently presenting old state as current.
 const listStale = signal(false);
+// Home's own unconfirmed span (a cold launch painting the saved list, a foreground) and
+// when the list was last confirmed — persisted, so "offline · 10m ago" survives a relaunch.
+let listUnconfirmedSince = 0;
+let listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
@@ -566,10 +579,13 @@ function applySessions(data) {
   if (selectedId.value) markRead(selectedId.value);
   authed.value = true;
   if (error.value === NO_RESPONSE) error.value = ""; // recovered — drop the banner
+  listUnconfirmedSince = 0;
+  listConfirmedAt = Date.now();
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
     localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    localStorage.setItem("claude0-sessions-at", String(Date.now()));
   } catch {
     /* private mode / quota — persistence is best-effort */
   }
@@ -685,6 +701,7 @@ function applyTranscript(id, data) {
   transcript.value = data;
   transcriptFresh.value = true;
   if (id === selectedId.value) {
+    threadUnconfirmedSince = 0;
     if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
       endWait("open");
@@ -920,7 +937,10 @@ function connectStream() {
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
   // so this listener exists only to stamp liveness for the watchdog.
-  es.addEventListener("ping", stampStream);
+  es.addEventListener("ping", () => {
+    stampStream();
+    linkDeadSince.value = 0; // a frame arrived — the link works
+  });
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
@@ -930,6 +950,7 @@ function connectStream() {
   };
   es.onmessage = (ev) => {
     stampStream();
+    linkDeadSince.value = 0;
     let msg;
     try {
       msg = JSON.parse(ev.data);
@@ -1251,6 +1272,7 @@ function open(id) {
   filesView.value = false;
   clearAttachments();
   transcriptFresh.value = false;
+  threadUnconfirmedSince = Date.now();
   // No cached copy → the screen would sit on "loading…" until a full payload crosses
   // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
   // full fetch so its lower seq can never clobber the full copy).
@@ -1368,6 +1390,7 @@ function markRead(id) {
 function back() {
   endWait("open", "left");
   endWait("resume", "left");
+  threadUnconfirmedSince = 0;
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
   openSubscription(null); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
@@ -2121,7 +2144,7 @@ function List() {
     <div class="screen">
       <div class="scroll" ref=${scrollRef} onScroll=${(e) => (listScrollTop = e.currentTarget.scrollTop)}>
         <div class="listhead">
-          <h1>portkey</h1>
+          <h1>portkey<${ConnPill} list=${true} /></h1>
           ${pushEligible.value &&
           html`<button class="bellbtn" onClick=${enablePush} aria-label="Enable notifications">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -3513,16 +3536,58 @@ function Working({ since }) {
   </div>`;
 }
 
-// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
-// appears only after the send has lingered — on the happy path the send retires into the
-// real turn within a second or two and the tag never shows; past the delay it disambiguates "slow to land" from "already landed".
-function SendingTag() {
+// The one place a screen talks about the connection (docs/portkey.md § Wait states): a peach
+// "syncing" pill once the shown data has been unconfirmed for 1.5s, a red "offline" one on
+// evidence the link is down (`connectionState`). `list`: Home's, which adds how old the
+// list is; the session title row has no room for it.
+function ConnPill({ list }) {
+  useTick(true);
+  const now = Date.now();
+  const state = connectionState({
+    now,
+    unconfirmedSince: list ? listUnconfirmedSince : threadUnconfirmedSince,
+    deadSince: linkDeadSince.value,
+    streamDownSince: connected.value ? 0 : streamDownAt,
+  });
+  if (!state) return null;
+  if (state === "syncing") return html`<span class="connpill">syncing</span>`;
+  return html`<span class="connpill down">${list ? offlineLabel(listConfirmedAt, now) : "offline"}</span>`;
+}
+
+// A thread with nothing to show yet: its shape, still, in the thread's own layout — never
+// words about the connection (ConnPill has those), so it reads the same slow or offline.
+// Held back 300ms so a fast load never flashes it.
+const THREAD_SKELETON = [["assistant", 72, 2], ["user", 46, 1], ["assistant", 84, 3], ["user", 58, 1]];
+function ThreadSkeleton() {
   const [on, set] = useState(false);
   useEffect(() => {
-    const id = setTimeout(() => set(true), 5000);
+    const id = setTimeout(() => set(true), 300);
     return () => clearTimeout(id);
   }, []);
-  return on ? html`<div class="queuedtag">sending…</div>` : null;
+  if (!on) return null;
+  return html`<div class="thread-skeleton" role="status" aria-label="loading">${THREAD_SKELETON.map(
+    ([who, width, lines], i) =>
+      html`<div class=${`sk ${who}`} style=${`width:${width}%`} key=${i}>${Array.from(
+        { length: lines },
+        (_, l) => html`<span style=${`width:${l === lines - 1 && lines > 1 ? 60 : 100}%`} key=${l}></span>`,
+      )}</div>`,
+  )}</div>`;
+}
+
+// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
+// appears only after the send has lingered (`sendingLabel`) — on the happy path the bridge
+// confirms within a second and the tag never shows. `since`: when it was sent (mount time
+// when the caller has none).
+function SendingTag({ since }) {
+  const [mounted] = useState(() => Date.now());
+  const t0 = since || mounted;
+  const [, bump] = useState(0);
+  const label = sendingLabel(Date.now() - t0);
+  useEffect(() => {
+    const id = setTimeout(() => bump((n) => n + 1), label ? 1000 : Math.max(0, t0 + QUIET_MS - Date.now()));
+    return () => clearTimeout(id);
+  });
+  return label ? html`<div class="queuedtag">${label}</div>` : null;
 }
 
 function RunningTag({ since }) {
@@ -4272,7 +4337,10 @@ function Composer({ disabled, status }) {
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
-      if (ok) entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+      if (ok) {
+        entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+        pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
+      }
       // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
       // and the session is still running.
       const ir = interruptRestore.value;
@@ -5217,7 +5285,7 @@ function Detail() {
       ref=${rootRef}
     >
       <div class="scroll thread" ref=${scrollRef} onScroll=${syncFloat}>
-        ${!t && html`<div class="typing">loading<span class="dots"></span></div>`}
+        ${!t && html`<${ThreadSkeleton} />`}
         ${t &&
         t.partial &&
         html`<div class="tail-loading">loading earlier messages…</div>`}
@@ -5321,11 +5389,12 @@ function Detail() {
               </div>` })),
           ...pendingSends.value
           .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
-          .map(({ text, queued, deliveredAt }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
+          .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
             // A `!cmd` echo renders as the bash command bubble (no output yet) so the
             // optimistic bubble matches the folded turn it retires into.
             // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
             // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
+            // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
             text.trim().startsWith("!")
               ? html`<div
                   class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
@@ -5337,15 +5406,15 @@ function Detail() {
                     ? html`<div class="queuedtag">queued</div>`
                     : deliveredAt
                       ? html`<${RunningTag} since=${deliveredAt} />`
-                      : html`<${SendingTag} />`}
+                      : html`<${SendingTag} since=${sentAt} />`}
                 </div>`
               : html`<div
-                  class=${`bubble user ${queued ? "queued" : deliveredAt ? "" : "pending"}`}
+                  class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
                   key=${`p${i}`}
                   ...${lpProps(lpStartCopyOnly(text))}
                 >${isSlashCommand(text) ? commandBody(text) : text}${queued
                   ? html`<div class="queuedtag">queued</div>`
-                  : !deliveredAt && html`<${SendingTag} />`}</div>` })),
+                  : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`}</div>` })),
         ].sort((x, y) => x.at - y.at).map((x) => x.el)}
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
@@ -5442,8 +5511,7 @@ function Detail() {
                 >${percent}%</span
               >`}
               ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-              ${t && !transcriptFresh.value &&
-              html`<span class="syncing"><span class="livedot">⦿</span> syncing…</span>`}
+              <${ConnPill} />
             </div>
             ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
             html`<button
@@ -6479,7 +6547,9 @@ function App() {
         : html`<${List} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
-  const banner = error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
+  // Home and a session say it in their ConnPill; the screens without one keep the banner.
+  const pillOnScreen = !showShell.value && !showNewSession.value && (!!selectedId.value || !showHistory.value);
+  const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   return html`${screen}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
@@ -6634,6 +6704,8 @@ function resync() {
   startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home" });
   tick.value = Date.now(); // ages froze while the tab was hidden — catch them up first
   transcriptFresh.value = false; // pushes stopped while hidden — unconfirmed until re-synced
+  listUnconfirmedSince ||= Date.now();
+  if (selectedId.value) threadUnconfirmedSince ||= Date.now();
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
   startBurst();
   // Foregrounding is ONE action now: rebuild the stream. The server's on-connect
@@ -6809,6 +6881,7 @@ try {
     rawSessions = saved; // overlays re-derive from the raw list — keep it in step
     sessions.value = saved;
     authed.value = true;
+    listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
     boot();
   }
 } catch {

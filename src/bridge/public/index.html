@@ -663,15 +663,23 @@
          home row read as the same object; the dot replaces the old status glyph */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      /* Loud on purpose: until confirmed, the thread may be behind the real session — don't
-         reply to it blind. The fade-in delay keeps a sub-second confirm from flickering it. */
-      .navtitle .syncing {
+      /* ConnPill. Loud on purpose: until confirmed, what's shown may be behind the real
+         session — don't act on it blind. Its 1.5s delay lives in shared/wait-state.js; no
+         motion. Red once the link is known down. */
+      .connpill {
         flex: none; color: var(--peach); background: var(--peach-tint); border: 1px solid rgba(255, 199, 153, 0.45);
         border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; font-family: var(--mono);
-        animation: fadein 0.15s ease-out 0.4s both;
+        letter-spacing: 0; white-space: nowrap;
       }
-      .navtitle .syncing .livedot { animation: livepulse 1.4s ease-in-out infinite; }
-      @keyframes fadein { from { opacity: 0; } }
+      .connpill.down { color: var(--red); background: var(--red-tint); border-color: rgba(255, 128, 128, 0.45); }
+      /* at 390px the pill plus the context % squeeze the session name off the row */
+      .navtitle:has(.connpill) .navctx { display: none; }
+      /* ThreadSkeleton: bubble shapes on the thread's own spacing, no shimmer */
+      .thread-skeleton { display: flex; flex-direction: column; width: 100%; align-self: stretch; }
+      .thread-skeleton .sk { border-radius: 16px; margin-bottom: 8px; padding: 13px 14px; display: flex; flex-direction: column; gap: 9px; }
+      .thread-skeleton .sk.assistant { background: var(--surface); border-bottom-left-radius: 5px; margin-right: auto; }
+      .thread-skeleton .sk.user { background: var(--user-bubble); border: 1px solid var(--user-bubble-border); border-bottom-right-radius: 5px; margin-left: auto; opacity: 0.6; }
+      .thread-skeleton .sk span { display: block; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.07); }
       .attn { background: none; border: 1px solid var(--peach); color: var(--peach); border-radius: 14px; padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
       .attn:active { background: var(--hover); }
 

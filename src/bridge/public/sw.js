@@ -25,6 +25,7 @@ const SHELL_PATHS = [
   "/reconnect.js",
   "/net-trace.js",
   "/mac-draft.js",
+  "/wait-state.js",
   "/message-text.js",
   "/manifest.json",
   "/icon-512.png",
