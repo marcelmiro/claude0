@@ -74,8 +74,11 @@ window.fetch = (input, init = {}) => {
   headers.set("x-claude0-device", DEVICE_ID);
   const startedAt = Date.now();
   const opts = withTimeout({ ...init, headers }, API_TIMEOUT_MS);
-  const traced = (extra) =>
-    traceNet(fetchFailure({ url: typeof input === "string" ? input : input.url, method: init.method || "GET", startedAt, now: Date.now(), signal: opts.signal, ...extra, ...pageContext() }));
+  const traced = (extra) => {
+    const failure = fetchFailure({ url: typeof input === "string" ? input : input.url, method: init.method || "GET", startedAt, now: Date.now(), signal: opts.signal, ...extra, ...pageContext() });
+    traceNet(failure);
+    return failure;
+  };
   apiInFlight++;
   return rawFetch(input, opts)
     .then(
@@ -86,8 +89,8 @@ window.fetch = (input, init = {}) => {
         return r;
       },
       (error) => {
-        traced({ error });
-        if (error && (error.name === "TimeoutError" || error.name === "TypeError")) linkDeadSince.value ||= Date.now();
+        // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too
+        if (traced({ error })) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
@@ -858,6 +861,9 @@ const stampStream = () => (lastStreamActivity = Date.now());
 let lastOpenAt = 0;
 // When the stream last stopped working (0 = up): the start of a gap the trace records.
 let streamDownAt = 0;
+// When an open stream last errored (0 = up). Unlike streamDownAt, a backgrounding close
+// doesn't stamp it, so the pill's 12s counts from a real failure, not from the hide.
+let streamLostAt = 0;
 
 // Tell the bridge which session this device has open (null = none). The server
 // answers with a forced transcript snapshot over the stream and keeps pushing
@@ -930,6 +936,7 @@ function connectStream() {
     lastOpenAt = Date.now();
     if (streamDownAt) traceNet(streamGap({ downAt: streamDownAt, now: lastOpenAt, foregroundAt }));
     streamDownAt = 0;
+    streamLostAt = 0;
     connected.value = true;
     if (selectedId.value) subscribeFresh(selectedId.value);
     if (openSubagent.value) refreshSubagent();
@@ -944,6 +951,7 @@ function connectStream() {
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
+      if (connected.value) streamLostAt = Date.now();
       connected.value = false;
       streamDownAt ||= Date.now();
     }
@@ -3547,7 +3555,7 @@ function ConnPill({ list }) {
     now,
     unconfirmedSince: list ? listUnconfirmedSince : threadUnconfirmedSince,
     deadSince: linkDeadSince.value,
-    streamDownSince: connected.value ? 0 : streamDownAt,
+    streamDownSince: connected.value ? 0 : streamLostAt,
   });
   if (!state) return null;
   if (state === "syncing") return html`<span class="connpill">syncing</span>`;
