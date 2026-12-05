@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- PROTOTYPE (prototype/wait-states-final): still frames of production vs the final wait
+     design, captured by capture.ts from the real app on the fixtures bridge. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>portkey wait states — production vs final</title>
+<style>
+  :root { --bg:#101010; --fg:#FFFFFF; --muted:#A0A0A0; --dim:#505050; --surface:#1C1C1C; --peach:#FFC799; --mint:#99FFE4; --guide:#7AA2FF; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  main { max-width: 1420px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
+  .summary { background: var(--surface); border-radius: 12px; padding: 14px 18px; margin-bottom: 36px; }
+  .summary h2 { font-size: 13px; color: var(--muted); font-weight: 400; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .06em; }
+  .summary ul { margin: 0; padding-left: 18px; }
+  .summary li { margin: 3px 0; }
+  section { margin-bottom: 48px; }
+  section h2 { font-size: 16px; margin: 0 0 2px; }
+  .src { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  .grid { display: grid; gap: 10px 12px; overflow-x: auto; padding-bottom: 6px; }
+  .rowlabel { align-self: center; color: var(--muted); font-size: 12px; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
+  .rowlabel.final { color: var(--fg); }
+  .tlabel { color: var(--muted); font-size: 12px; text-align: center; }
+  .cell { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid #2A2A2A; background-repeat: no-repeat; }
+  .cell.final { border-color: #3A3A3A; }
+  .hl { position: absolute; border: 2px solid var(--guide); border-radius: 7px; pointer-events: none; }
+  .badge { position: absolute; width: 20px; height: 20px; border-radius: 10px; background: var(--guide); color: #101010; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  ol.notes { margin: 12px 0 0; padding: 0; list-style: none; max-width: 860px; }
+  ol.notes li { display: flex; gap: 10px; margin: 6px 0; }
+  ol.notes li .n { flex: none; width: 20px; height: 20px; border-radius: 10px; background: var(--guide); color: #101010; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .same { color: var(--muted); }
+  .note-box { border-left: 2px solid var(--dim); padding: 4px 12px; color: var(--muted); max-width: 860px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>portkey wait states — production vs final</h1>
+  <p class="lede">Still frames from the real app (fixtures bridge, iPhone width 390px), production on the top row and the final design below, at the same moments after each trigger. Blue outlines mark where the change is; numbers match the notes under each strip. The network is simulated: requests are held, as on a dead Tailscale tunnel.</p>
+
+  <div class="summary">
+    <h2>What changes</h2>
+    <ul>
+      <li>The status stays production's loud peach pill, but appears at <b>1.5s</b>, not 0.4s, and doesn't pulse.</li>
+      <li>It says <b>offline</b> once there's evidence (a request with no response, or the stream down 12s), not "syncing…" forever.</li>
+      <li>The same pill on <b>Home</b>, beside "portkey", with how old the list is: "offline · as of 03:14".</li>
+      <li>While the pill shows, the context % steps aside so the session name stays readable.</li>
+      <li>Sends: "sending" from <b>1.5s</b> (was 5s), a counter from 12s, and the bubble goes solid once the bridge confirms it.</li>
+      <li>"loading" stands still, and says "not loaded — no connection" when the link is dead. The red bottom banner goes.</li>
+    </ul>
+  </div>
+
+  <div id="sections"></div>
+
+  <section>
+    <h2>Unchanged, or not in the frames</h2>
+    <div class="note-box">A send that gets no answer still gives up at 30s and puts the text back in the box; a late delivery after that stays as it is (your call in the guided session).</div>
+    <div class="note-box">Production's red bottom banner ("reconnecting…" / "no response (network)") appears when the stream errors or the session list fails to load. The simulator holds connections instead of dropping them, so it never fires here. The final design removes it; the pill carries the state.</div>
+  </section>
+</main>
+<script type="module">
+const S = [
+  {
+    id: "stale", title: "Reopening a thread you'd read, right after the link dies",
+    src: "Your iPhone, Nov 30 12:45: an open on a cached thread took 34s to confirm.",
+    frames: ["stale-{v}-1", "stale-{v}-2", "stale-{v}-3"], crop: [640, 844],
+    hl: [".navtitle .syncing", ".navtitle"],
+    notes: [
+      { n: 1, at: "F-1", sel: ".navtitle", text: "Production flags the thread at 0.4s, so most opens would flash it (the iPhone's median open is 0.56s). Final stays quiet until 1.5s." },
+      { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Same loud peach pill, without the pulsing dot. The 62% steps aside so the name keeps a place (\"Docs …\"); production squeezes it off the row entirely at this width." },
+      { n: 3, at: "F-3", sel: ".navtitle .syncing", text: "At 14s production still says \"syncing…\"; it never concludes. Final says \"offline\" once a request has died." },
+    ],
+  },
+  {
+    id: "home", title: "Coming back to the app on Home during an outage",
+    src: "Your iPhone, Nov 30 12:35: a resume abandoned at 38s and a launch at 45s, with nothing reaching the VM.",
+    frames: ["home-{v}-1", "home-{v}-2", "home-{v}-3"], crop: [0, 230],
+    hl: [".listhead h1"],
+    notes: [
+      { n: 1, at: "0-3", sel: ".listhead h1", text: "Production shows nothing on Home: the list looks current at 14s." },
+      { n: 2, at: "F-2", sel: ".listhead h1", text: "Final: the same pill beside \"portkey\", \"syncing\" from 1.5s…" },
+      { n: 3, at: "F-3", sel: ".listhead h1", text: "…then \"offline · as of 03:14\": how old the list you're looking at is." },
+    ],
+  },
+  {
+    id: "sendoff", title: "Sending with the link down",
+    src: "The 12:35 outage: a send timed out at 30s.",
+    frames: ["sendoff-{v}-1", "sendoff-{v}-2", "sendoff-{v}-3", "sendoff-{v}-4"], crop: [430, 844],
+    hl: [".bubble.user.pending", ".navtitle .syncing"],
+    notes: [
+      { n: 1, at: "F-1", sel: ".bubble.user.pending", text: "Both fade the bubble the moment you tap send." },
+      { n: 2, at: "F-2", sel: ".bubble.user.pending", text: "Final says \"sending\" from 1.5s; production stays silent until 5s." },
+      { n: 3, at: "F-4", sel: ".bubble.user.pending", text: "From 12s final counts (\"sending · 0:13\") and the title says offline. At 30s both give up and put the text back in the box, unchanged." },
+    ],
+  },
+  {
+    id: "sendslow", title: "Sending on a slow link (4s per request)",
+    src: "Your iPhone, Nov 30 23:04: a send took 11.6s to show, though the bridge had typed it at 0.45s.",
+    frames: ["sendslow-{v}-1", "sendslow-{v}-2", "sendslow-{v}-3"], crop: [430, 844],
+    hl: [".bubble.user.pending", { sel: ".bubble.user", text: "retry budget" }],
+    notes: [
+      { n: 1, at: "F-1", sel: ".bubble.user.pending", text: "2s: not confirmed yet. Both faded; final also says \"sending\"." },
+      { n: 2, at: "F-2", sel: ".bubble.user", text: "4.8s: the bridge confirmed it reached the Mac. Final goes solid; production stays faded until the thread shows it." },
+      { n: 3, at: "F-3", sel: ".bubble.user", text: "8s: in the thread on both." },
+    ],
+  },
+  {
+    id: "open", title: "Opening a session never loaded on this phone",
+    src: "Slow link (10s per request) for the first two frames, a dead one for the last.",
+    frames: ["openslow-{v}-1", "openslow-{v}-2", "opendown-{v}-1"], crop: [640, 844],
+    hl: [".typing", ".navtitle .syncing"],
+    notes: [
+      { n: 1, at: "F-1", sel: ".typing", text: "Production's \"loading\" has moving dots; final's stands still." },
+      { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Final adds \"syncing\" from 1.5s." },
+      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\"; final says \"not loaded — no connection\", and \"offline\" in the title." },
+    ],
+  },
+];
+
+const M = await (await fetch("shots/manifest.json")).json();
+const SCALE = 0.8, W = 390 * SCALE;
+const match = (b, h) => (typeof h === "string" ? b.sel === h : b.sel === h.sel && b.text.includes(h.text));
+const root = document.getElementById("sections");
+for (const s of S) {
+  const sec = document.createElement("section");
+  const [y0, y1] = s.crop, H = (y1 - y0) * SCALE;
+  let html = `<h2>${s.title}</h2><div class="src">${s.src}</div><div class="grid" style="grid-template-columns: 18px repeat(${s.frames.length}, ${W}px)"><div></div>`;
+  for (const f of s.frames) html += `<div class="tlabel">${M[f.replace("{v}", "F")]?.t ?? "?"}s</div>`;
+  for (const v of ["0", "F"]) {
+    html += `<div class="rowlabel ${v === "F" ? "final" : ""}">${v === "F" ? "final" : "production"}</div>`;
+    s.frames.forEach((f, i) => {
+      const key = f.replace("{v}", v), shot = M[key];
+      let inner = "";
+      const seen = new Set();
+      for (const b of shot?.boxes || []) {
+        const h = s.hl.find((h) => match(b, h));
+        if (!h || b.y + b.h < y0 || b.y > y1) continue;
+        // the title row only when its pill isn't there to outline instead
+        if (b.sel === ".navtitle" && (shot.boxes.some((o) => o.sel === ".navtitle .syncing") || !s.notes.some((n) => n.sel === ".navtitle"))) continue;
+        const k = `${Math.round(b.x)},${Math.round(b.y)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        inner += `<div class="hl" style="left:${(b.x - 3) * SCALE}px;top:${(b.y - y0 - 3) * SCALE}px;width:${(b.w + 6) * SCALE}px;height:${(b.h + 6) * SCALE}px"></div>`;
+      }
+      for (const n of s.notes.filter((n) => n.at === `${v}-${i + 1}`)) {
+        const b = [...(shot?.boxes || [])].reverse().find((b) => b.sel === n.sel && b.y >= y0 - 10 && b.y < y1);
+        const x = b ? Math.min(W - 22, Math.max(2, (b.x + b.w) * SCALE - 8)) : W - 24;
+        const y = b ? Math.max(2, (b.y - y0) * SCALE - 12) : 4;
+        inner += `<div class="badge" style="left:${x}px;top:${y}px">${n.n}</div>`;
+      }
+      html += `<div class="cell ${v === "F" ? "final" : ""}" style="width:${W}px;height:${H}px;background-image:url(shots/${key}.png);background-size:${W}px auto;background-position:0 ${-y0 * SCALE}px">${inner}</div>`;
+    });
+  }
+  html += `</div><ol class="notes">${s.notes.map((n) => `<li><span class="n">${n.n}</span><span>${n.text}</span></li>`).join("")}</ol>`;
+  sec.innerHTML = html;
+  root.appendChild(sec);
+}
+</script>
+</body>
+</html>

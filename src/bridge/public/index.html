@@ -1010,6 +1010,14 @@
       /* one word in the dock's title row (no room for more at 390px); while it shows, the context % steps aside */
       .pc-title { flex: none; font-family: var(--mono); font-size: 12px; font-weight: 400; white-space: nowrap; margin-left: 4px; }
       .navtitle:has(.pc-title) .navctx { display: none; }
+      /* variant F: production's pill, appearing at 1.5s (JS) with no fade-in or pulse */
+      .syncing.pc-pill {
+        flex: none; color: var(--peach); background: var(--peach-tint); border: 1px solid rgba(255, 199, 153, 0.45);
+        border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; font-family: var(--mono);
+        white-space: nowrap; animation: none; letter-spacing: 0;
+      }
+      /* at 390px the pill plus the % squeeze the session name to nothing (production does) */
+      .navtitle:has(.pc-pill) .navctx { display: none; }
       .pc-muted { color: var(--muted); }
       .pc-strong { color: var(--fg); }
       .pc-line { margin: 0 4px 8px; padding: 0 10px; font-family: var(--mono); font-size: 12px; line-height: 18px; }

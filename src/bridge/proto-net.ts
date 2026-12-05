@@ -44,6 +44,10 @@ export const streamHeld = () => state.mode === "down";
 // Sent texts that have landed in the fixture thread, per session.
 const echoed = new Map<string, { role: "user"; at: string; content: { type: "text"; text: string }[] }[]>();
 
+export function resetEchoes(): void {
+  echoed.clear();
+}
+
 export function echoTurns(sessionId: string) {
   return echoed.get(sessionId) ?? [];
 }

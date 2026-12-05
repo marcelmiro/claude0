@@ -112,7 +112,7 @@ import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
 import { fixtureData } from "./fixtures";
-import { gate, setNet, netState, scheduleEcho, echoTurns, type NetMode } from "./proto-net"; // PROTOTYPE
+import { gate, setNet, netState, scheduleEcho, echoTurns, resetEchoes, type NetMode } from "./proto-net"; // PROTOTYPE
 import { flushHeldFrames } from "./stream"; // PROTOTYPE
 import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
 import { probe } from "../core/doctor";
@@ -1378,6 +1378,10 @@ async function route(req: Request): Promise<Response> {
         if (netState().mode !== "down") flushHeldFrames();
       }
       return json(netState());
+    }
+    if (path === "/__proto/reset" && method === "POST") {
+      resetEchoes();
+      return json({ ok: true });
     }
     if (path === "/__proto/answer" && method === "POST") {
       console.error(`proto-answer: ${JSON.stringify(await req.json().catch(() => ({})))}`);

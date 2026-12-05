@@ -179,6 +179,8 @@ document.addEventListener("visibilitychange", () => {
 // the composer's placeholder on a session, a line on Home's bottom edge. Both share the rule: nothing for the first 1.5s, then
 // "syncing", then "offline · as of HH:MM" once a request has died (12s timeout) or the
 // stream has been down 12s; sends say "sending" from 1.5s and tick from 12s. Switch with the ◐ tab.
+const PROTO_SHOTS = new URLSearchParams(location.search).get("v");
+if (PROTO_SHOTS) localStorage.setItem("proto-variant", PROTO_SHOTS);
 const PROTO_VARIANT = signal(localStorage.getItem("proto-variant") || "A");
 let protoTxSince = 0; // the open thread went unconfirmed at (0 = confirmed)
 const protoTxAt = new Map(); // session id → last confirmed at
@@ -217,12 +219,25 @@ function ProtoConnText({ state, short }) {
   return html`<span class="pc-strong">offline</span>${state.asOf && !short ? html`<span class="pc-muted"> · as of ${hhmm(state.asOf)}</span>` : null}`;
 }
 // Variant A: the word in the title row (just the word in the session dock — no room).
+// Variant F (final, from the guided session): A's place and rules in production's loud
+// peach pill, without the pulsing dot.
 function ProtoTitleStatus({ short }) {
-  useTick(PROTO_VARIANT.value === "A");
-  if (PROTO_VARIANT.value !== "A") return null;
+  const v = PROTO_VARIANT.value;
+  useTick(v === "A" || v === "F");
+  if (v !== "A" && v !== "F") return null;
   const st = protoConnState();
-  return st ? html`<span class="pc-title"><${ProtoConnText} state=${st} short=${short} /></span>` : null;
+  if (!st) return null;
+  if (v === "F") {
+    const text = st === "syncing" ? "syncing" : `offline${st.asOf && !short ? ` · as of ${hhmm(st.asOf)}` : ""}`;
+    return html`<span class="syncing pc-pill">${text}</span>`;
+  }
+  return html`<span class="pc-title"><${ProtoConnText} state=${st} short=${short} /></span>`;
 }
+// Board captures: `?v=` picks the variant at load (no on-screen controls in the shots);
+// "r" outside a text field runs the foreground resume.
+document.addEventListener("keydown", (e) => {
+  if (e.key === "r" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) resync();
+});
 // Variant B on a session: the composer's placeholder carries it — where you'd act on it,
 // gone the moment you type, no layout of its own.
 function useProtoPlaceholder() {
@@ -6793,7 +6808,7 @@ function App() {
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   const banner = PROTO_VARIANT.value !== "0" ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
-  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${!selectedId.value && html`<${ProtoBottomLine} />`}<${ProtoBar} /><${ProtoGuide} /><${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
+  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}${!selectedId.value && html`<${ProtoBottomLine} />`}${!PROTO_SHOTS && html`<${ProtoBar} /><${ProtoGuide} />`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
 // A brief centered "✓ copied" pill, shown on any successful clipboard write.
