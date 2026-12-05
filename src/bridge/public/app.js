@@ -89,8 +89,10 @@ window.fetch = (input, init = {}) => {
         return r;
       },
       (error) => {
-        // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too
-        if (traced({ error })) linkDeadSince.value ||= Date.now();
+        // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
+        // A request from before the last foreground rejects just after resync cleared the
+        // evidence; it says nothing about the link now.
+        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
@@ -272,7 +274,7 @@ const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effo
 const loadingAuth = signal(true); // boot-time auth check + initial session load
 const attachments = signal([]); // staged in the composer: {kind: "image"|"file", blob, url, name}
 const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after}
-const connected = signal(true); // SSE stream health — false shows a "reconnecting" banner
+const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
 const showAgents = signal(false); // subagent-list sheet open over the detail
 const openSubagent = signal(null); // drilled-in agent {agentId, description, agentType, siblings:[]} | null
 const subTranscript = signal(null); // the open subagent's conversation {turns} | null
@@ -555,7 +557,12 @@ const listStale = signal(false);
 // Home's own unconfirmed span (a cold launch painting the saved list, a foreground) and
 // when the list was last confirmed — persisted, so "offline · 10m ago" survives a relaunch.
 let listUnconfirmedSince = 0;
-let listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
+let listConfirmedAt = 0;
+try {
+  listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
+} catch {
+  /* storage blocked — the offline pill just omits the age */
+}
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
@@ -6233,7 +6240,7 @@ function ChangesCard() {
       } catch {
         // Unreachable bridge (the normal state on a train). Keep the last known list rather
         // than replacing it with an empty one — an empty list HIDES the card, which reads as
-        // "the agent changed nothing". The global offline banner already says why it's stale.
+        // "the agent changed nothing". The title row's connection pill already says why it's stale.
       }
     })();
     return () => (stale = true);
