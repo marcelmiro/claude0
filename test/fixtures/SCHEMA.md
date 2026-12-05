@@ -50,6 +50,9 @@ printing to stdout:
   end-to-end: detached + a remotely-written `allow` ran the tool; attached gave an
   instant desk prompt. This also arbitrates the desk/phone double-approval race —
   only one surface is ever live for a given prompt.
+  Superseded in production: an attached client is no longer presence (a persistent
+  SSH/mosh attach is the VM's steady state); presence is a client keystroke within
+  a window (ADR 14, `PRESENCE_CHECK_SNIPPET` in `src/cli.ts`).
 
 > Tested in a **project-scoped** `.claude/settings.json` under a throwaway dir
 > (since removed), confirmed to fire **only** for sessions in that dir — never the
@@ -122,7 +125,7 @@ transcript. The transcript is authoritative only for *resolved* history.
 
 **Capture mode matters.** `viewport/running.txt` is a raw `capture-pane -e`
 (ANSI) capture — correct for preview-pane/SGR tests. `detectStatus` expects
-**ANSI-stripped** input (production strips it in `sessions.ts:389-392` before
+**ANSI-stripped** input (production strips it in `buildActiveSession`, `sessions.ts`, before
 calling); fed the raw `-e` text it falls through to `ready` because the spinner
 line is prefixed by escape sequences and fails the `^[spinner]` anchor.
 `viewport/running.plain.txt` is the stripped form used for status tests.
