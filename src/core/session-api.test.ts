@@ -1,5 +1,5 @@
 /**
- * Coverage for the Impl 2.5 handoff surface (`session-api.ts`).
+ * Coverage for the session handoff surface (`session-api.ts`).
  *
  * Hermetic, repo style: pure fns asserted directly + temp-HOME real-fs (no
  * `mock.module`). `../../test/helpers/home` MUST stay the first import — it redirects

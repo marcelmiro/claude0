@@ -1,5 +1,5 @@
 /**
- * Change-notify primitive over the hook events dir (Impl 2.5).
+ * Change-notify primitive over the hook events dir.
  *
  * `watchEvents(cb)` debounces `fs.watch(EVENTS_DIR)` PER sessionId and calls
  * `cb(sessionId)` so the SSE bridge pushes a TARGETED update instead of

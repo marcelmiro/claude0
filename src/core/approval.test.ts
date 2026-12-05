@@ -1,5 +1,5 @@
 /**
- * Approval IPC round-trip (Inc6/Inc7). Pins the fs contract that the blocking
+ * Approval IPC round-trip. Pins the fs contract that the blocking
  * `pretooluse.sh` relies on: decision-file writes, pending enrichment from the
  * logged PreToolUse event, and dead-session reaping.
  *

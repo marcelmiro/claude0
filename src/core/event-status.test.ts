@@ -1,11 +1,5 @@
 /**
- * Contract A — event-sourced status truth table.
- *
- * RED ON PURPOSE: this imports `./event-status`, which Impl #2 creates. Until
- * then the import fails and this file alone goes red ("Unhandled error between
- * tests"); the rest of the suite still runs. DO NOT create `event-status.ts`
- * here to make it pass — its absence is the deliverable, and these failing
- * assertions ARE Impl #2's executable spec.
+ * Event-sourced status truth table.
  *
  * This file pins event-status.ts's contract, so the interface is specified here:
  * a pure function

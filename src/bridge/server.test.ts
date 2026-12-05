@@ -49,6 +49,13 @@ test("the guard refuses a foreign Host and cross-origin browser requests; the sh
   expect(await status("/", { host: "evil.example:8473", "sec-fetch-site": "cross-site" })).toBe(200);
 });
 
+test("/checkout names the checkout this bridge loaded and its HEAD", async () => {
+  const body = (await (await get("/checkout")).json()) as { dir: string; head: string | null };
+  const repo = `${import.meta.dir}/../..`;
+  expect(body.dir).toBe(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"]).stdout.toString().trim());
+  expect(body.head).toBe(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.toString().trim());
+});
+
 test("the app shell refuses to be framed — a framed app passes the guard as same-origin", async () => {
   for (const path of ["/", "/app.js"]) {
     const res = await fetch(`${base}${path}`);

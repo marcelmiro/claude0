@@ -1,5 +1,5 @@
 /**
- * Claude0 Bridge (Impl #3) — a thin HTTP/SSE transport over the headless `core/` API
+ * Claude0 Bridge — a thin HTTP/SSE transport over the headless `core/` API
  * so an iPhone (over Tailscale) can see sessions, read transcripts, approve tools,
  * answer questions, and send messages. Adds NO Claude-wrapping logic: every route
  * delegates to an existing `core/` function. Headless like `monitor.ts` — imports
@@ -23,7 +23,7 @@ import {
   watch,
   type FSWatcher,
 } from "node:fs";
-import { relative } from "node:path";
+import { relative, resolve } from "node:path";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
 import {
   getTranscript,
@@ -61,7 +61,7 @@ import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals, type B
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
 import { homedir } from "os";
-import { discoverRepos, getBaseRepoPath } from "../core/git";
+import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
 import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
@@ -1368,6 +1368,8 @@ async function route(req: Request): Promise<Response> {
   const verdict = await guard(req);
   if (verdict !== "ok") return json({ ok: false, reason: verdict }, 403);
 
+  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
+
   // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
   if (FIXTURES) {
     const fixture = fixtureData(method, path, url.searchParams);
@@ -2087,6 +2089,11 @@ export function isAllowedHost(host: string): boolean {
   if (host === "localhost" || host === "::1" || host === "[::1]") return true;
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
+
+// The checkout this process loaded and its HEAD at startup, for `GET /checkout`: the live
+// bridge may run a worktree through a systemd drop-in (docs/portkey.md § Which checkout).
+const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
+const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
 
 /** Returns the server so tests can bind port 0 and stop it; `claude0 bridge` ignores it. */
 export function startBridge(): ReturnType<typeof Bun.serve> {

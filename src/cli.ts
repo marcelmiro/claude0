@@ -539,7 +539,7 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
 fi
 `;
 
-// Shared event logger (Inc3). Appends the raw hook payload, one JSON object per
+// Shared event logger. Appends the raw hook payload, one JSON object per
 // line, to events/<session_id>.jsonl. Newlines in the stdin payload are collapsed
 // to spaces so each event is exactly one line — JSON escapes real newlines inside
 // strings (\\n), so this only flattens pretty-print formatting, never string
@@ -602,8 +602,8 @@ const EVENT_HOOK_SCRIPT = `#!/bin/bash
 ${LOG_EVENT_SNIPPET}
 `;
 
-// PreToolUse handler. Logs the event (ADR-3b: always before the decision), then
-// attach-aware approval (Inc6, A6): user present at the desk → exit neutral so the
+// PreToolUse handler. Logs the event (always before the decision), then
+// attach-aware approval (A6, test/fixtures/SCHEMA.md): user present at the desk → exit neutral so the
 // desk TUI prompt appears instantly (no added lag); away AND a phone watching →
 // write pending/<id>.json and block-poll decisions/<id>.json every 500ms up to the
 // 600s hook timeout, emitting the permission decision (or neutral fallthrough on
@@ -662,7 +662,7 @@ case "\$MT" in ''|*[!0-9]*) MT=0 ;; esac
 if [ "\$MT" = 0 ] || [ \$(( \$(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
 
 # Phone watching → register the pending approval and block-poll for a decision.
-# ADR-3 fix: don't block on calls Claude would auto-approve anyway, or a detached
+# Don't block on calls Claude would auto-approve anyway, or a detached
 # (autonomous/subagent-heavy) session stalls up to 600s per call. bypassPermissions
 # never prompts; auto mode's classifier approves on its own (and a remote deny just
 # terminates the turn, so a phone hold buys nothing); read-only tools never prompt
@@ -762,8 +762,8 @@ export const HOOK_SCRIPTS = [
 
 const FILE_HOOK_SCRIPTS = [] as const;
 
-/** Which hook script handles each Claude Code event. PreToolUse blocks (Inc6). */
-const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
+/** Which hook script handles each Claude Code event. PreToolUse blocks for the phone approval hold. */
+export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
   { event: "SessionStart", script: "session-start.sh" },
   { event: "UserPromptSubmit", script: "event.sh" },
   { event: "PostToolUse", script: "event.sh" },
