@@ -61,7 +61,7 @@ import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals, type B
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
 import { homedir } from "os";
-import { discoverRepos, getBaseRepoPath } from "../core/git";
+import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
 import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
@@ -2093,14 +2093,7 @@ export function isAllowedHost(host: string): boolean {
 // The checkout this process loaded and its HEAD at startup, for `GET /checkout`: the live
 // bridge may run a worktree through a systemd drop-in (docs/portkey.md § Which checkout).
 const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
-const CHECKOUT_HEAD = (() => {
-  try {
-    const r = Bun.spawnSync(["git", "-C", CHECKOUT_DIR, "rev-parse", "--short", "HEAD"]);
-    return r.exitCode === 0 ? r.stdout.toString().trim() : null;
-  } catch {
-    return null;
-  }
-})();
+const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
 
 /** Returns the server so tests can bind port 0 and stop it; `claude0 bridge` ignores it. */
 export function startBridge(): ReturnType<typeof Bun.serve> {
