@@ -2053,6 +2053,8 @@ function List() {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && listScrollTop > 0) el.scrollTop = listScrollTop; // browser clamps a too-large offset
+    // A clamp to 0 (the list shrank while away) fires no scroll event to correct the seed.
+    if (el) setCompact(el.scrollTop > COMPACT_HEAD_AT);
   }, []);
   // Inbox (ADR 0013): rows arrive pre-ordered and pre-sectioned from the server
   // (`inbox.section` per row, payload order = the store's sort) — the client groups
@@ -6737,6 +6739,8 @@ function resync() {
   listUnconfirmedSince ||= Date.now();
   if (selectedId.value) threadUnconfirmedSince ||= Date.now();
   // Offline evidence from before or during the hide is stale: the link gets re-judged from now.
+  // foregroundAt too: a page-cache restore may bring pageshow without a visibilitychange.
+  foregroundAt = Date.now();
   linkDeadSince.value = 0;
   streamLostAt = 0;
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
