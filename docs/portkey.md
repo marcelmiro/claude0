@@ -24,8 +24,8 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 - A module's `let` can only be assigned inside that module, so a writer elsewhere calls
   the owner's function (`markUnconfirmed`, `paintSavedSessions`, `noteForeground`).
 - A signal one module owns lives in that module; `state.js` holds only shared ones.
-- A new module needs an entry in the server's `STATIC` map (`sw.test.ts` fails without
-  it), in `SHELL_PATHS` in `sw.js`, and a `modulepreload` link in `index.html`.
+- A new module needs an entry in the server's `STATIC` map, in `SHELL_PATHS` in `sw.js`,
+  and a `modulepreload` link in `index.html`; `sw.test.ts` fails without any of them.
 
 ## Thread rendering
 

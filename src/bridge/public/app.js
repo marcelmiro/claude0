@@ -67,7 +67,11 @@ function boot() {
 // common interaction — reopen after minutes — used to boot from a blank spinner. Paint
 // the last-persisted list immediately and let the auth probe below reconcile: a fresh
 // snapshot replaces it in place, and a 403 flips authed → the unavailable screen.
-if (paintSavedSessions()) boot();
+try {
+  if (paintSavedSessions()) boot();
+} catch {
+  /* the saved list failed to render — the probe below still boots and replaces it */
+}
 
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the
 // cached list painted first.

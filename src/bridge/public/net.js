@@ -46,8 +46,8 @@ export const NO_RESPONSE = "no response (network)";
 export const linkDeadSince = signal(0);
 export let apiInFlight = 0; // gates transcript images (pumpImages) until the app's own requests settle
 export let apiSettledAt = 0;
-let settleListener = () => {}; // the transcript image loader's pump (onRequestSettled)
-export const onRequestSettled = (fn) => (settleListener = fn);
+const settleListeners = new Set(); // e.g. the transcript image loader's pump
+export const onRequestSettled = (fn) => settleListeners.add(fn);
 window.fetch = (input, init = {}) => {
   const headers = new Headers(init.headers || {});
   headers.set("x-claude0-device", DEVICE_ID);
@@ -78,7 +78,7 @@ window.fetch = (input, init = {}) => {
     .finally(() => {
       apiInFlight--;
       apiSettledAt = Date.now();
-      settleListener();
+      for (const fn of settleListeners) fn();
     });
 };
 

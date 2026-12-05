@@ -387,6 +387,26 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map", async () => {
   }
 });
 
+// Every path the page's modules import, as the browser requests it: public/ and shared/ are
+// both served at the root, so "./x.js" in either is "/x.js".
+async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }> {
+  const local = new Set<string>();
+  const all = new Set<string>();
+  for (const dir of [import.meta.dir, `${import.meta.dir}/../../shared`]) {
+    for (const file of new Bun.Glob("*.js").scanSync(dir)) {
+      if (file === "sw.js") continue;
+      const src = await Bun.file(`${dir}/${file}`).text();
+      for (const m of src.matchAll(/^(?:import|export) [^;]* from "(\.?\/[^"]+)";|^import "(\.?\/[^"]+)";/gm)) {
+        const spec = (m[1] ?? m[2])!;
+        const path = spec.replace(/^\.\//, "/");
+        all.add(path);
+        if (dir === import.meta.dir && spec.startsWith("./")) local.add(path);
+      }
+    }
+  }
+  return { local, all };
+}
+
 // The server 404s any path missing from STATIC, so a new module the page imports but the
 // map lacks would break the app on load.
 test("every module the page imports is in the server's STATIC allow-map", async () => {
@@ -394,13 +414,19 @@ test("every module the page imports is in the server's STATIC allow-map", async 
   const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map(
     (m) => m[1]!,
   );
-  const imported = new Set<string>();
-  for (const file of new Bun.Glob("*.js").scanSync(import.meta.dir)) {
-    if (file === "sw.js") continue;
-    const src = await Bun.file(`${import.meta.dir}/${file}`).text();
-    for (const m of src.matchAll(/^import [^;]* from "(\.?\/[^"]+)";/gm)) imported.add(m[1]!.replace(/^\.\//, "/"));
-  }
+  const { all } = await importedPaths();
 
-  expect(imported.size).toBeGreaterThan(20); // regex actually found the imports
-  for (const p of imported) expect(staticPaths).toContain(p);
+  expect(all.size).toBeGreaterThan(20); // regex actually found the imports
+  for (const p of all) expect(staticPaths).toContain(p);
+});
+
+// Without a preload, the browser finds each module only after parsing its importer: one
+// serial round-trip per import depth on a cold open.
+test("every portkey module has a modulepreload link", async () => {
+  const page = await Bun.file(`${import.meta.dir}/index.html`).text();
+  const preloads = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]!);
+  const { local } = await importedPaths();
+
+  expect(local.size).toBeGreaterThan(20);
+  for (const p of local) expect(preloads).toContain(p);
 });

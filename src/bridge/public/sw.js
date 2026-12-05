@@ -91,7 +91,7 @@ self.addEventListener("activate", (event) =>
 const NET_TIMEOUT_MS = self.__shellTimeoutMs || 3500;
 
 // One page load = one shell version: the CSS is inline in index.html and the markup
-// lives in app.js, so a cached page paired with a fresh app.js renders unstyled
+// lives in the JS modules, so a cached page paired with a fresh app.js renders unstyled
 // (ADR 0021). The navigation's outcome pins its page's assets: a page answered from
 // the cache gets cached assets, and only requests answered live write the cache.
 // Keyed by client id; the last navigation stands in where a browser omits the ids.
