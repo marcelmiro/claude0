@@ -32,7 +32,7 @@ JSONL transcript for content, and `~/.claude/sessions/<pid>.json` for status.
 Capture the pane, verify what's on screen matches what we expect, and abort on mismatch. UI
 drift then fails closed rather than taking a wrong action.
 
-**Do not leave Camp 1 to fix the write path.** The only structural escape is the SDK, which
+**Do not leave the interactive session (hooks + JSONL) to fix the write path.** The only structural escape is the SDK, which
 gives up the interactive session, and that trade is refused.
 
 ### Adopted from the survey

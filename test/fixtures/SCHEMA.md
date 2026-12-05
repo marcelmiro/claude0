@@ -1,4 +1,4 @@
-# Claude Code wrapping — pinned schema (Gate A evidence)
+# Claude Code wrapping — pinned schema
 
 > Captured live on macOS, **Claude Code v2.1.191**, tmux 3.6b, bun 1.3.14
 > (2026-06-25) by driving a throwaway session through real scenarios with a
@@ -76,7 +76,7 @@ either a string or an array of blocks:
 A parser **must tolerate unknown top-level `type`s and unknown keys** — the meta
 record set varies by version.
 
-**A4 — AskUserQuestion shape (⚠️ CORRECTED — plan assumed wrong shape).** The
+**A4 — AskUserQuestion shape.** The
 options are **not** `{ question, options }`. Real `tool_use.input` (and, by the
 same path, the pending-state `PreToolUse.tool_input`):
 

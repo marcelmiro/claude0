@@ -59,7 +59,8 @@ drives the real app on the fixtures bridge through the `inspect-ui` Chrome, take
 each screenshot at its moment, and records the outlined elements' boxes so the
 page can draw them.
 
-Reference: `proto-board/` on the `prototype/wait-states-final` branch (PR #21).
+Reference: `proto-board/` on the `prototype/wait-states-final` branch (commit
+`f6e9bf1`; PR #21's description links its frames).
 Its `capture.ts` depends on that branch's prototype hooks (a `?v=` variant switch
 and a `/__proto/net` network simulator), so copy the shape, not the script. The
 board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
