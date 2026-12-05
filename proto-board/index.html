@@ -48,7 +48,7 @@
       <li>The same pill on <b>Home</b>, beside "portkey", with how old the list is: "offline · 10m ago".</li>
       <li>While the pill shows, the context % steps aside so the session name stays readable.</li>
       <li>Sends: "sending" from <b>1.5s</b> (was 5s), a counter from <b>10s</b>, and the bubble goes solid once the bridge confirms it.</li>
-      <li>"loading" stands still; when the link is dead it says "it'll load on its own" and the pill says why. The red bottom banner goes.</li>
+      <li>"loading" becomes a still skeleton of the thread, the same whether slow or offline: only the pill talks about the connection. The red bottom banner goes.</li>
     </ul>
   </div>
 
@@ -109,12 +109,12 @@ const S = [
   {
     id: "open", title: "Opening a session never loaded on this phone",
     src: "Slow link (10s per request) for the first two frames, a dead one for the last.",
-    frames: ["openslow-{v}-1", "openslow-{v}-2", "opendown-{v}-1"], crop: [640, 844],
-    hl: [".typing", ".navtitle .syncing"],
+    frames: ["openslow-{v}-1", "openslow-{v}-2", "opendown-{v}-1"], crop: [430, 844],
+    hl: [".typing", ".proto-skel", ".navtitle .syncing"],
     notes: [
-      { n: 1, at: "F-1", sel: ".typing", text: "Production's \"loading\" has moving dots; final's stands still." },
-      { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Final adds \"syncing\" from 1.5s." },
-      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\". Final splits the job: the red pill says what's wrong (\"offline\"), the thread says what happens next (\"it'll load on its own\"). Neither repeats the other." },
+      { n: 1, at: "F-1", sel: ".proto-skel", text: "Production's \"loading\" has moving dots. Final shows the shape of the thread instead: still, no words, from 300ms." },
+      { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "The pill says \"syncing\" from 1.5s; the thread doesn't repeat it." },
+      { n: 3, at: "F-3", sel: ".navtitle .syncing", text: "With the link dead, production keeps saying \"loading\". Final keeps the same skeleton; only the pill changes, to red \"offline\". One place says what's going on." },
     ],
   },
 ];

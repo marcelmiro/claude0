@@ -11,7 +11,7 @@ const puppeteer = require(`${process.env.HOME}/.dotfiles/.claude/skills/inspect-
 const B = "http://127.0.0.5:8484";
 const OUT = `${import.meta.dir}/shots`;
 mkdirSync(OUT, { recursive: true });
-const BOX_SEL = [".navtitle .syncing", ".navtitle", ".listhead h1", ".offline", ".bubble.user", ".bubble.user.pending", ".queuedtag", ".typing"];
+const BOX_SEL = [".navtitle .syncing", ".navtitle", ".listhead h1", ".offline", ".bubble.user", ".bubble.user.pending", ".queuedtag", ".typing", ".proto-skel"];
 
 const net = (body: object) => fetch(`${B}/__proto/net`, { method: "POST", body: JSON.stringify(body) });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -262,8 +262,24 @@ function useProtoPlaceholder() {
 function ProtoEmptyThread() {
   useTick(true);
   const st = protoConnState();
+  if (PROTO_VARIANT.value === "F") return html`<${ProtoSkeleton} />`;
   const gone = st && st.offline;
-  return html`<div class="typing proto-empty">${gone ? (PROTO_VARIANT.value === "F" ? "it'll load on its own" : "not loaded — no connection") : "loading"}</div>`;
+  return html`<div class="typing proto-empty">${gone ? "not loaded — no connection" : "loading"}</div>`;
+}
+// F: the shape of a thread, still, in the thread's own layout. It never talks about the
+// connection (the title pill does), so it stays the same online, slow or offline; shown
+// after 300ms so a fast load never flashes it.
+const PROTO_SKELETON = [["assistant", 72, 2], ["user", 46, 1], ["assistant", 84, 3], ["user", 58, 1]];
+function ProtoSkeleton() {
+  const [on, set] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => set(true), 300);
+    return () => clearTimeout(id);
+  }, []);
+  if (!on) return null;
+  return html`<div class="proto-skel" aria-label="loading">${PROTO_SKELETON.map(
+    ([who, w, lines]) => html`<div class=${`sk ${who}`} style=${`width:${w}%`}>${Array.from({ length: lines }, (_, i) => html`<span style=${`width:${i === lines - 1 && lines > 1 ? 60 : 100}%`}></span>`)}</div>`,
+  )}</div>`;
 }
 // Variant B on Home: one line pinned to the bottom edge.
 function ProtoBottomLine() {
