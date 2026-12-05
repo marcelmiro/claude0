@@ -26,8 +26,11 @@ settings_sum() { sha256sum "$HOME/.claude/settings.json" 2>/dev/null | cut -d' '
 
 up() {
   is_up && die "already up — run: scripts/lab.sh down"
-  [ -e "$LAB" ] && die "$LAB exists — run: scripts/lab.sh down"
+  [ -f "$LAB/.claude0-lab" ] && die "$LAB exists — run: scripts/lab.sh down"
+  [ -e "$LAB" ] && die "$LAB exists and is not a lab dir — set C0LAB_DIR to a new path"
   mkdir -p "$C0DIR/events" "$C0DIR/hooks" "$PROJECT"
+  # down deletes $LAB only when this marker is in it.
+  : >"$LAB/.claude0-lab"
   git -C "$PROJECT" init -q
   # Claude keys a project's transcripts by its real cwd, every non-alphanumeric char a '-'.
   printf '%s\n' "$HOME/.claude/projects/$(cd "$PROJECT" && pwd -P | sed 's/[^A-Za-z0-9]/-/g')" >"$LAB/projects-dir"
@@ -121,6 +124,7 @@ bridge() {
 
 down() {
   local pid pd
+  [ -e "$LAB" ] && [ ! -f "$LAB/.claude0-lab" ] && die "$LAB is not a lab dir (no .claude0-lab) — not deleting it"
   if [ -f "$LAB/bridge.pid" ]; then
     pid="$(cat "$LAB/bridge.pid")"
     # The pid file can outlive its process; only kill a pid that is still our bridge.
