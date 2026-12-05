@@ -12,7 +12,7 @@ browser: [portkey-design-loop.md](portkey-design-loop.md). Home is the inbox:
 | One working indicator: the live tool chip while a tool runs, else the "working…" line with elapsed time | `ToolChip`, `Working` |
 | A compaction is one divider row. In flight (Claude writes nothing to the transcript until it ends): "↻ compacting · m:ss" in mint, standing in for the working line and for a `/compact` sent from here; the bridge's `compacting` is the PreCompact hook edge AND-ed with a running native status, and `compactingSince` is when event.sh logged that edge (`logged_at`). m:ss on tabular digits so the label never reflows; no animation. Landed: "↻ compacted · 82% → 9%" (or "auto-compacted"), the context before → after over the statusline's window size (token counts when there's none); tap for the summary and its details. The parser folds the `/compact` turn(s) into the summary turn and attaches the boundary's `compactMetadata` (`foldCompactCommands`, `core/transcript.ts`): Claude Code writes the command record after the summary, and a queued `/compact` as bare text before it too | `CompactRow`, `CompactingRow`, `compactionInFlight` (`core/hook-events.ts`) |
 | Slash-command turns are a normal user bubble with the `/name` in mono; long-press is copy-only. Queued and sending bubbles of a command render the same way. A queued command's bare-text record (written at dequeue, before its runner record) parses as a command turn too (`core/transcript.ts`) | `Turn`, `commandBody` |
-| An optimistic send bubble is faded and grows a "sending…" tag after ~5s (a delivered `!cmd` shows "running · <elapsed>", a delivered `/command` a plain sent bubble — Claude Code writes both only when they finish); a server-confirmed queue entry is full-strength text in a dashed peach outline with a `◷ queued` tag — they never share a look. A send the bridge saw Claude queue (`queued` on the `/message` answer) takes the queued look itself: one queued during a compaction never reaches `queuedPending`, its enqueue record carrying no text. A queued `!cmd` IS enqueued with text, but without its "!" — `withBangPrefix` (`shared/sync.js`) restores it for commands sent from here so it renders and dedupes as the bash command | `SendingTag`, `.bubble.queued`, the `pendingSends` comment |
+| An optimistic send bubble is faded until the bridge confirms it reached the pane (the `/message` answer, `ackMs`), then full strength until it lands; while unconfirmed it shows "sending" from 1.5s, counting m:ss from 10s (`sendingLabel`, `SendingTag`) (a delivered `!cmd` shows "running · <elapsed>", a delivered `/command` a plain sent bubble — Claude Code writes both only when they finish); a server-confirmed queue entry is full-strength text in a dashed peach outline with a `◷ queued` tag — they never share a look. A send the bridge saw Claude queue (`queued` on the `/message` answer) takes the queued look itself: one queued during a compaction never reaches `queuedPending`, its enqueue record carrying no text. A queued `!cmd` IS enqueued with text, but without its "!" — `withBangPrefix` (`shared/sync.js`) restores it for commands sent from here so it renders and dedupes as the bash command | `SendingTag`, `.bubble.queued`, the `pendingSends` comment |
 | A history image is a thumbnail read back from the JSONL: the transcript payload carries only a byte-free marker with a `ref` (record uuid + block index, `toBlock` in `core/transcript.ts`), and `GET /sessions/:id/image/:ref` decodes that block (`core/transcript-image.ts`). Images load last: a skeleton until the full transcript is in and no API request has been in flight for 400ms, then newest-first, two at a time; an unreadable one falls back to the "🖼 image" chip. Tapping any image (history, a sending message, composer tray) opens it framed and inset over the blurred thread with a × (so a screenshot of portkey itself still reads as a preview), easing in and out. A user turn draws its images first, then 📎 file chips, then the caption, though Claude Code records the text block before the images; an attachment send renders in that same layout, faded as a whole (`.turn.sending`), its file chips under the name the bridge saves them as (`safeUploadName`), until the real turn retires it | `TranscriptImage`, `pumpImages`, `Lightbox`, `pendingImageSends` |
 
 ## New session picker
@@ -266,9 +266,38 @@ missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another top
   keep the domain terms. Their output is matched back against the batch, so a hallucinated
   term can't enter.
 
+## Wait states
+
+One place on each screen speaks about the connection: `ConnPill`, in the session's title
+row and beside "portkey" on Home (Shell, History and the new-session picker keep the
+bottom banner). Home's header scrolls with the list, so once it has left (40px) a pinned
+compact bar takes over with the title, the pill and + (`.compactbar`, the iOS large-title
+pattern): the pill stays on screen however far down the list is. Home's stale bands (a list the bridge computed long ago, docs/sync.md) are
+about the bridge's cache, not the link, and stay. The rules are `connectionState` in
+`shared/wait-state.js`:
+
+- Nothing for the first 1.5s a screen's data is unconfirmed (opened, foregrounded, cold
+  launch painting the saved list, or the stream dropped): a normal open confirms well
+  inside that (wait-trace, 2026-11-30: iPhone median 0.56s, iPad p90 0.44s).
+- Then a peach "syncing" pill, held as long as the link still answers — a slow link is
+  not an outage (iPhone launches took 10-13s with no outage).
+- Red "offline" only on evidence: a request that got no response at all with nothing
+  answered since (`linkDeadSince`, set in the patched `fetch` when a request rejects in a
+  way the network trace records, an iOS timeout rejected as AbortError included; a 5xx is
+  an answer and clears it, as does any stream frame), or the stream down 12s from its
+  first error (`streamLostAt`). A foreground clears both, and a request started before it
+  doesn't count, so time spent hidden never does. Home adds how old the list is
+  ("offline · 10m ago", from `claude0-sessions-at`); the session row has no room for it.
+- While the pill shows, the context % steps aside so the session name keeps its place.
+- A thread with nothing loaded is a still skeleton (`ThreadSkeleton`, after 300ms) — the
+  same slow or offline; it never says anything about the connection.
+
+No motion anywhere: the pill doesn't pulse or fade, the skeleton doesn't shimmer.
+
 ## Network trace
 
-"no response (network)" means a request got no HTTP response at all: it timed out
+"no response (network)" (the bottom banner on screens without a `ConnPill`; Home and a
+session say "offline" in the pill) means a request got no HTTP response at all: it timed out
 (`TimeoutError`, 12s; 30s for slow endpoints) or the connection failed (`TypeError`). That
 is the path between the device and the VM — usually the device's Tailscale tunnel, which
 iOS suspends in the background and which can take minutes to carry traffic again. A dead

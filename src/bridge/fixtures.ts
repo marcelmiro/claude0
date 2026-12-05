@@ -799,15 +799,18 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   // others the composer (and, on a running session, the working indicator) stays visible.
   const tm = path.match(/^\/sessions\/([^/]+)\/transcript$/);
   if (method === "GET" && tm) {
-    if (tm[1] === "fix-dialog") return { ...FIXTURE_TRANSCRIPT, openQuestion: null, dialog: FIXTURE_DIALOG };
-    if (tm[1] === "fix-approval") return { ...FIXTURE_TRANSCRIPT, openQuestion: null, approval: FIXTURE_APPROVAL };
+    // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
+    // at once, so the canned queued prompt stays on the running fixture alone.
+    const tx = FIXTURE_SESSIONS.find((s) => s.id === tm[1])?.status === "running" ? FIXTURE_TRANSCRIPT : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
+    if (tm[1] === "fix-dialog") return { ...tx, openQuestion: null, dialog: FIXTURE_DIALOG };
+    if (tm[1] === "fix-approval") return { ...tx, openQuestion: null, approval: FIXTURE_APPROVAL };
     // A typed draft, a stash-only box and a shell-mode command at the Mac (the composer's macDraft note).
     if (tm[1] === "push-retry") {
-      return { ...FIXTURE_TRANSCRIPT, openQuestion: null, macDraft: { text: "skip #1. how would you do #2? and keep the retry budget per device, not global", stashed: false, shell: false, cuttable: true } };
+      return { ...tx, openQuestion: null, macDraft: { text: "skip #1. how would you do #2? and keep the retry budget per device, not global", stashed: false, shell: false, cuttable: true } };
     }
-    if (tm[1] === "docs-pass") return { ...FIXTURE_TRANSCRIPT, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, cuttable: true } };
-    if (tm[1] === "api-refactor") return { ...FIXTURE_TRANSCRIPT, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, cuttable: true } };
-    return tm[1] === "fix-auth" ? FIXTURE_TRANSCRIPT : { ...FIXTURE_TRANSCRIPT, openQuestion: null };
+    if (tm[1] === "docs-pass") return { ...tx, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, cuttable: true } };
+    if (tm[1] === "api-refactor") return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, cuttable: true } };
+    return tm[1] === "fix-auth" ? tx : { ...tx, openQuestion: null };
   }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;

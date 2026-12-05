@@ -25,6 +25,7 @@ const SHELL_PATHS = [
   "/reconnect.js",
   "/net-trace.js",
   "/mac-draft.js",
+  "/wait-state.js",
   "/message-text.js",
   "/manifest.json",
   "/icon-512.png",
@@ -57,7 +58,7 @@ self.addEventListener("activate", (event) =>
 
 // How long the network gets before the cached shell answers instead. Short on
 // purpose: past this the tunnel is either dead or slow enough that a cached
-// paint + the app's own reconnect banner beat a blank screen. Overridable so
+// paint + the app's own connection pill beat a blank screen. Overridable so
 // tests don't sleep through the real timer.
 const NET_TIMEOUT_MS = self.__shellTimeoutMs || 3500;
 
