@@ -263,7 +263,7 @@ function ProtoEmptyThread() {
   useTick(true);
   const st = protoConnState();
   const gone = st && st.offline;
-  return html`<div class="typing proto-empty">${gone ? (PROTO_VARIANT.value === "F" ? "not loaded" : "not loaded — no connection") : "loading"}</div>`;
+  return html`<div class="typing proto-empty">${gone ? (PROTO_VARIANT.value === "F" ? "it'll load on its own" : "not loaded — no connection") : "loading"}</div>`;
 }
 // Variant B on Home: one line pinned to the bottom edge.
 function ProtoBottomLine() {

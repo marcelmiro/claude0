@@ -48,7 +48,7 @@
       <li>The same pill on <b>Home</b>, beside "portkey", with how old the list is: "offline · 10m ago".</li>
       <li>While the pill shows, the context % steps aside so the session name stays readable.</li>
       <li>Sends: "sending" from <b>1.5s</b> (was 5s), a counter from <b>10s</b>, and the bubble goes solid once the bridge confirms it.</li>
-      <li>"loading" stands still and becomes "not loaded" when the link is dead; the pill alone says why. The red bottom banner goes.</li>
+      <li>"loading" stands still; when the link is dead it says "it'll load on its own" and the pill says why. The red bottom banner goes.</li>
     </ul>
   </div>
 
@@ -103,7 +103,7 @@ const S = [
     notes: [
       { n: 1, at: "F-1", sel: ".bubble.user.pending", text: "2s: not confirmed yet. Both faded; final also says \"sending\"." },
       { n: 2, at: "F-2", sel: ".bubble.user", text: "4.8s: the bridge confirmed it reached the Mac. Final goes solid; production stays faded until the thread shows it." },
-      { n: 3, at: "F-3", sel: ".bubble.user", text: "8s: in the thread on both." },
+      { n: 3, at: "F-3", sel: ".bubble.user", text: "8s: in the thread on both, in the spot it already held: nothing below it moves." },
     ],
   },
   {
@@ -114,7 +114,7 @@ const S = [
     notes: [
       { n: 1, at: "F-1", sel: ".typing", text: "Production's \"loading\" has moving dots; final's stands still." },
       { n: 2, at: "F-2", sel: ".navtitle .syncing", text: "Final adds \"syncing\" from 1.5s." },
-      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\". Final splits the job: the thread says what's missing (\"not loaded\"), the red pill says why (\"offline\"). Neither repeats the other." },
+      { n: 3, at: "F-3", sel: ".typing", text: "With the link dead, production keeps saying \"loading\". Final splits the job: the red pill says what's wrong (\"offline\"), the thread says what happens next (\"it'll load on its own\"). Neither repeats the other." },
     ],
   },
 ];

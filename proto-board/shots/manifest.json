@@ -306,7 +306,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -314,17 +314,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -341,14 +333,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -375,7 +359,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -383,17 +367,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -410,14 +386,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -444,7 +412,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -452,17 +420,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -479,14 +439,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 60.25
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".queuedtag",
@@ -574,7 +526,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -582,17 +534,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -609,14 +553,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -643,7 +579,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -651,17 +587,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -678,14 +606,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 60.25
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".queuedtag",
@@ -720,7 +640,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -728,17 +648,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -755,14 +667,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 60.25
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".queuedtag",
@@ -850,7 +754,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -858,17 +762,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -885,14 +781,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -919,7 +807,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -927,17 +815,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -954,14 +834,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -988,7 +860,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 148.09375,
+    "y": 238.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -996,7 +868,7 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 342.78125,
+    "y": 432.78125,
     "w": 329.390625,
     "h": 63.5
    },
@@ -1004,25 +876,9 @@
     "sel": ".bubble.user",
     "text": "check the retry budget",
     "x": 151.3125,
-    "y": 446.21875,
+    "y": 536.21875,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 495.96875,
-    "w": 329.390625,
-    "h": 82
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 553.46875,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -1049,7 +905,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -1057,17 +913,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -1084,14 +932,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 60.25
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".queuedtag",
@@ -1126,7 +966,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 180.09375,
+    "y": 270.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -1134,17 +974,9 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 374.78125,
+    "y": 464.78125,
     "w": 329.390625,
     "h": 63.5
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 446.28125,
-    "w": 329.390625,
-    "h": 82
    },
    {
     "sel": ".bubble.user",
@@ -1153,14 +985,6 @@
     "y": 536.28125,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 503.78125,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -1187,7 +1011,7 @@
     "sel": ".bubble.user",
     "text": "this is what the login page looks like now",
     "x": 48.609375,
-    "y": 148.09375,
+    "y": 238.09375,
     "w": 329.390625,
     "h": 63.5
    },
@@ -1195,7 +1019,7 @@
     "sel": ".bubble.user",
     "text": "also double-check the cookie's SameSite setting",
     "x": 48.609375,
-    "y": 342.78125,
+    "y": 432.78125,
     "w": 329.390625,
     "h": 63.5
    },
@@ -1203,25 +1027,9 @@
     "sel": ".bubble.user",
     "text": "check the retry budget",
     "x": 151.3125,
-    "y": 446.21875,
+    "y": 536.21875,
     "w": 226.6875,
     "h": 41.75
-   },
-   {
-    "sel": ".bubble.user",
-    "text": "and update the README auth section once that lands\nQUEUED",
-    "x": 48.609375,
-    "y": 495.96875,
-    "w": 329.390625,
-    "h": 82
-   },
-   {
-    "sel": ".queuedtag",
-    "text": "QUEUED",
-    "x": 62.609375,
-    "y": 553.46875,
-    "w": 301.390625,
-    "h": 14.5
    },
    {
     "sel": ".typing",
@@ -1367,10 +1175,10 @@
    },
    {
     "sel": ".typing",
-    "text": "not loaded",
+    "text": "it'll load on its own",
     "x": 12,
     "y": 720.765625,
-    "w": 86.28125,
+    "w": 172.375,
     "h": 30.84375
    }
   ]

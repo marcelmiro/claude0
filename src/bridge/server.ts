@@ -111,7 +111,7 @@ import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
-import { fixtureData } from "./fixtures";
+import { fixtureData, FIXTURE_SESSIONS } from "./fixtures";
 import { gate, setNet, netState, scheduleEcho, echoTurns, resetEchoes, type NetMode } from "./proto-net"; // PROTOTYPE
 import { flushHeldFrames } from "./stream"; // PROTOTYPE
 import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
@@ -1343,8 +1343,13 @@ export function applyTail(payload: Record<string, unknown>, tailParam: string | 
 
 // PROTOTYPE: the canned transcript plus whatever sends have echoed into it (proto-net.ts).
 function fixtureTranscript(sessionId: string, params?: URLSearchParams): Record<string, unknown> | undefined {
-  const base = fixtureData("GET", `/sessions/${sessionId}/transcript`, params) as Record<string, unknown> | undefined;
-  if (!base) return undefined;
+  const raw = fixtureData("GET", `/sessions/${sessionId}/transcript`, params) as Record<string, unknown> | undefined;
+  if (!raw) return undefined;
+  // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
+  // at once. The shared canned transcript carries a queued prompt on every session, which
+  // made a send to an idle session land above an older queued one.
+  const running = FIXTURE_SESSIONS.find((s) => s.id === sessionId)?.status === "running";
+  const base = running ? raw : { ...raw, queuedPending: undefined };
   const extra = echoTurns(sessionId);
   if (!extra.length) return base;
   return { ...base, turns: [...(base.turns as unknown[]), ...extra], rev: `fx-${extra.length}` };
