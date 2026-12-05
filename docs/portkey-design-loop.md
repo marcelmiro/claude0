@@ -47,6 +47,23 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    `no-cache`, no bridge restart). Server-side changes need the playground
    bridge process restarted.
 
+## Comparison board
+
+For a change that plays out over time (waits, transitions, sends), show the owner
+production and the candidate side by side as stills, not as two live prototypes to
+toggle between. One static page, one section per scenario: production on the top
+row, the candidate below, each column the same moment after the trigger (e.g. 0.7s,
+3s, 14s), blue outlines on what changed with numbered notes under the strip, a
+"What changes" summary on top and an "Unchanged" section at the bottom. A script
+drives the real app on the fixtures bridge through the `inspect-ui` Chrome, takes
+each screenshot at its moment, and records the outlined elements' boxes so the
+page can draw them.
+
+Reference: `proto-board/` on the `prototype/wait-states-final` branch (PR #21).
+Its `capture.ts` depends on that branch's prototype hooks (a `?v=` variant switch
+and a `/__proto/net` network simulator), so copy the shape, not the script. The
+board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
+
 ## Gotchas
 
 - Bind the playground to `127.0.0.2` (loopback /8 passes the bridge's fail-closed

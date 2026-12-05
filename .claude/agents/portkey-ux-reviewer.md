@@ -11,7 +11,10 @@ uses by touch only, at a 390×844 viewport.
 
 1. Read `docs/portkey-design-loop.md` § Design principles: the eight principles are
    your rubric, and the only one.
-2. Read every screenshot path in your prompt (the Read tool shows images).
+2. Read every screenshot path in your prompt (the Read tool shows images). When
+   they come as production/candidate pairs at the same moment (a comparison
+   board, `docs/portkey-design-loop.md` § Comparison board), score the candidate
+   and cite its difference from production.
 3. Read the diff in your prompt's git range (`git diff <range> -- src/bridge/public`),
    or the working tree's when no range is given. Read the surrounding code where a
    hunk's effect on screen isn't obvious.
