@@ -32,3 +32,11 @@ elapsed time: a slow link that still answers stays "syncing".
 
 Colours: muted = waiting, white = offline (a fact, not your failure), red stays for an
 action of yours that failed, mint for Claude running, peach for needs-you.
+
+## Verdict (guided session on the iPhone, 2026-12-05)
+
+- Stale thread: neither A nor B — both too quiet. Unconfirmed thread stays loud, like production.
+- Sending (1.5s "sending", counter from 12s): enough. Faded → full strength on ack: read as delivered.
+- Late delivery of a send the phone gave up on: fine as it is.
+- Static "loading" with no dots: alive enough.
+- Home: status beside the "portkey" title (A), not a bottom line.
