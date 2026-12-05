@@ -609,7 +609,7 @@ export function withScreenTotals(tasks: BackgroundTask[], capture: string): Back
   });
 }
 
-/** No agent finishing for this long reads as stalled. The phone's `WORKFLOW_QUIET_MS` (`bridge/public/app.js`) mirrors it. */
+/** No agent finishing for this long reads as stalled. The phone's `WORKFLOW_QUIET_MS` (`bridge/public/agents.js`) mirrors it. */
 export const WORKFLOW_STALL_MS = 15 * 60_000;
 
 /** What a session's Home row says about its background work: the one task that matters most. */

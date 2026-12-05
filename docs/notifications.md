@@ -49,14 +49,14 @@ blocked on a prompt stays a candidate after its ⚡ clears — looking at it doe
 |---|---|
 | Source marker written on portkey actions, read at dispatch; the `text` vs `prompt_id` anchors | `markPortkeySource`, `sourceForSession` (`core/input-source.ts`) |
 | Harness-injected turns (task notifications, agent/teammate hand-backs, peer-session messages) must not shadow the marker | `INJECTED_PROMPT` (`core/input-source.ts`) |
-| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream | `app.js` (`DEVICE_ID`) |
+| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream | `net.js` (`DEVICE_ID`) |
 
 ## Suppression and retry
 
 | Concern | Where |
 |---|---|
 | A device is watching while `consumers/<deviceId>` is ≤40s old (SSE connect + 15s heartbeat; unlinked by the goodbye) | `deviceConnected` (`core/notifications.ts`) |
-| Goodbye: close the stream first, then beacon | `sendGoodbye` (`app.js`) |
+| Goodbye: close the stream first, then beacon | `sendGoodbye` (`stream.js`) |
 | One push per attention episode (`phonePushed`), retried until sent | `dispatchAttentionPushes` docblock |
 | The aggregate `bridge-consumer` marker, read by both PreToolUse holds (approval + question) | `CONSUMER_FRESH_S` (`cli.ts`) |
 
@@ -72,7 +72,7 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 | Send, 3s abort, prune on 401/403/404/410 | `sendWebPush` (`core/web-push.ts`) |
 | VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither | `resolveVapidContact` (`core/web-push.ts`) |
 | Crypto pinned by the RFC 8291 §5 test vector | `core/web-push.test.ts` |
-| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch | `initPush` (`app.js`) |
+| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch | `initPush` (`push.js`) |
 | Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and badge | `push` handler (`sw.js`) |
 | Cold-launch tap: stash, `postMessage open-session`, else `openWindow` | `notificationclick` handler (`sw.js`) |
 
@@ -80,7 +80,7 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 
 The iOS facts that shape this (cold-only `notificationclick`, stale CacheStorage on a warm
 resume, the shade as the one surviving signal) are in `shared/tap-target.js` and above
-`takePushedRecord` (`app.js`). Order in `followNotificationTap`, load-bearing:
+`takePushedRecord` (`push.js`). Order in `followNotificationTap`, load-bearing:
 
 1. Take the cold-launch stash (exact when present).
 2. Take the bridge's ledger (`GET /push/recent`, delete-on-read; written by

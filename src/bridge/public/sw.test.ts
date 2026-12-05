@@ -386,3 +386,21 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map", async () => {
     expect(shellPaths).toContain(p);
   }
 });
+
+// The server 404s any path missing from STATIC, so a new module the page imports but the
+// map lacks would break the app on load.
+test("every module the page imports is in the server's STATIC allow-map", async () => {
+  const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
+  const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map(
+    (m) => m[1]!,
+  );
+  const imported = new Set<string>();
+  for (const file of new Bun.Glob("*.js").scanSync(import.meta.dir)) {
+    if (file === "sw.js") continue;
+    const src = await Bun.file(`${import.meta.dir}/${file}`).text();
+    for (const m of src.matchAll(/^import [^;]* from "(\.?\/[^"]+)";/gm)) imported.add(m[1]!.replace(/^\.\//, "/"));
+  }
+
+  expect(imported.size).toBeGreaterThan(20); // regex actually found the imports
+  for (const p of imported) expect(staticPaths).toContain(p);
+});
