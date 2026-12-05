@@ -12,7 +12,7 @@
  * SCOPE (A3): pending interactions are NOT in the transcript — a tool awaiting
  * approval or an unanswered question has no record until resolved. Pending
  * `{pending, tool, input}` / pending-question data is sourced from the PreToolUse
- * hook's event log (event-status.ts), not here. This file covers resolved history only.
+ * hook's event log (`hook-events.ts`), not here. This file covers resolved history only.
  */
 
 import { describe, test, expect } from "bun:test";

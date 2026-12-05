@@ -11,7 +11,7 @@
  * wrappers over tmux; per repo convention (cf. `tmux.test.ts` covering only the pure
  * `questionAnswerKeys`, not `answerQuestion`) their gate logic is covered by the pure
  * predicate/resolver tests plus the hermetic no-pane short-circuit. The status/question
- * happy paths past a live pane are the plan's manual live checks.
+ * happy paths past a live pane are checked by hand against a live pane.
  */
 
 import "../../test/helpers/home";

@@ -545,7 +545,7 @@ fi
 // strings (\\n), so this only flattens pretty-print formatting, never string
 // contents. At 200 lines the log rotates to <session_id>.jsonl.old (readEvents reads
 // both), so readers never see a torn file; the common path stays a bare append
-// (~5ms, A7).
+// (~5ms measured).
 const LOG_EVENT_SNIPPET = `INPUT=$(cat)
 # Whitespace-tolerant (handles compact AND pretty-printed payloads); cut -f4 yields
 # the value either way. session-start.sh keeps its proven compact-only pattern.
