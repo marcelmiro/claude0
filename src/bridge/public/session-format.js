@@ -132,7 +132,7 @@ export function activityAt(s) {
 
 // Concise "time since last activity" — the list column the Mac shows as token %
 // (which says nothing about recency). Reading `tick` makes every age re-render on the
-// clock below, not only when a refetch replaces the session list.
+// clock in stream.js, not only when a refetch replaces the session list.
 export function formatAge(iso) {
   return formatTimeAgo(iso, { now: tick.value, verbose: true });
 }

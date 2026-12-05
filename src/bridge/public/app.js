@@ -70,7 +70,7 @@ function boot() {
 try {
   if (paintSavedSessions()) boot();
 } catch {
-  /* the saved list failed to render — the probe below still boots and replaces it */
+  /* the first render threw on the saved list: the probe below still runs and persists a fresh one */
 }
 
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the
