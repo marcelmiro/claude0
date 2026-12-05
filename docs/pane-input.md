@@ -49,8 +49,8 @@ composer renders it as a note; it refreshes with the payload, not
 on each Mac-side keystroke. "use" copies the draft into the composer (not offered for a
 shell draft, a draft too tall to cut (`cuttable`), or one holding a `[Pasted text #N]`/
 `[Image #N]` placeholder, whose content the capture doesn't have); the note then says the send replaces the Mac draft, by the
-same `replacesDraft` rule the send applies. The capture flattens the draft's line breaks
-to spaces — a wrapped row and a real newline render alike.
+same `replacesDraft` rule the send applies. The capture can't mark a wrapped row, so
+`draftText` tells a typed newline from a wrap by row width; its docblock has the rule.
 
 ## Where keys go wrong
 

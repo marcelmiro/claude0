@@ -2328,17 +2328,34 @@ export function inputPending(capture: string): boolean {
 }
 
 /**
- * The live input box's full text: its `❯` row plus wrapped/continuation rows down to the
- * bottom rule, whitespace-collapsed. Only meaningful when `inputPending` is true.
+ * The live input box's full text: its `❯` row plus continuation rows down to the bottom
+ * rule, typed newlines kept. Only meaningful when `inputPending` is true.
+ *
+ * The capture can't mark a wrap, so it's inferred: Claude wraps the input at the top rule's
+ * width minus 4 (the 2-col prompt, a 2-col margin), between words, and mid-word only for a
+ * word wider than what's left of the row. So when the next row's first word would have fit
+ * on this row, this row ended on a typed newline. A full row ending mid-word (a long URL)
+ * joins with no space — as, wrongly, does a full row ending on a word boundary before a
+ * row-wide word.
  */
 export function draftText(capture: string): string {
   const lines = capture.split("\n");
   const i = inputBoxRow(lines);
   const m = lines[i]?.match(/^❯\s?(.*)$/);
   if (!m) return "";
-  const rows = [m[1]!];
-  for (let j = i + 1; j < lines.length && !BOTTOM_RULE.test(lines[j]!); j++) rows.push(lines[j]!);
-  return norm(rows.join(" "));
+  const width = Bun.stringWidth;
+  const cols = width(lines[i - 1]!.trimEnd()) - 4;
+  let prev = m[1]!.trimEnd();
+  let text = prev;
+  for (let j = i + 1; j < lines.length && !BOTTOM_RULE.test(lines[j]!); j++) {
+    const row = lines[j]!.replace(/^ {2}/, "").trimEnd();
+    const head = width(row.match(/^\S*/)![0]);
+    if (width(prev) + 1 + head <= cols) text += "\n";
+    else if (width(prev) < cols || width(prev.match(/\S*$/)![0]) + head <= cols) text += " ";
+    text += row;
+    prev = row;
+  }
+  return text.trim();
 }
 
 /** Below this many non-space chars a draft is too generic to call a leftover. */
