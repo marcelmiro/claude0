@@ -1,0 +1,55 @@
+// Transient feedback: the error/notice flash above the composer, the copied pill and
+// the success notice.
+import { copied, flash, flashKind, flashUndo, notice } from "./state.js";
+
+// Transient FAILURE feedback that auto-hides after 5s. Successes are silent (a "✓ sent"
+// toast was just noise); only errors surface, so a silently-failed action isn't invisible.
+let flashTimer = null;
+export function flashError(msg) {
+  flashKind.value = "";
+  flashUndo.value = null;
+  flash.value = msg;
+  clearTimeout(flashTimer);
+  if (msg) flashTimer = setTimeout(() => (flash.value = ""), 5000);
+}
+
+// One exception to "successes are silent": restore-on-interrupt. The message silently
+// moving from the thread to the composer is easy to miss (iOS blocks the keyboard raise),
+// so it gets a neutral, non-error toast in the same slot above the input box.
+export function flashNotice(msg, undo = null) {
+  flashKind.value = "notice";
+  flash.value = msg;
+  flashUndo.value = undo;
+  clearTimeout(flashTimer);
+  if (msg) flashTimer = setTimeout(() => ((flash.value = ""), (flashUndo.value = null)), 5000);
+}
+
+// Copy success IS worth a toast (unlike sends): the clipboard is invisible, so silent
+// success leaves you unsure it worked. A brief centered "✓ copied" pill, auto-hidden.
+let copiedTimer = null;
+export function flashCopied() {
+  copied.value = true;
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => (copied.value = false), 1100);
+}
+
+// A longer-lived success notice (vs the 1.1s copied pill) — used to surface Claude's own
+// model/effort confirmation line verbatim, including the scope it reports (global vs session).
+let noticeTimer = null;
+export function notify(msg) {
+  notice.value = msg;
+  clearTimeout(noticeTimer);
+  if (msg) noticeTimer = setTimeout(() => (notice.value = ""), 4500);
+}
+
+// Rejection reasons worth words over the raw code.
+const REASON_TEXT = {
+  "no-input-box": "a dialog is open on the terminal",
+  "stale-dialog": "the dialog changed — try again",
+  "no-dialog": "the dialog is already gone",
+  "stash-occupied": "a stashed draft is waiting at the Mac (Ctrl+S) — resolve it there first",
+  "dictation-unavailable": "dictation isn't set up on the host",
+  "transcribe-failed": "transcription failed — try again",
+  "no-audio": "the recording came out empty",
+};
+export const reasonText = (data, status) => REASON_TEXT[data.reason] || data.reason || status;

@@ -1,0 +1,119 @@
+// App-wide signals and session-scoped state that more than one module reads or writes.
+// State with a single owner lives in that module instead.
+import { signal } from "@preact/signals";
+
+export const authed = signal(false);
+export const sessions = signal([]);
+export const selectedId = signal(null);
+export const transcript = signal(null);
+export const error = signal("");
+export const showHistory = signal(false); // History screen (the windowless archive) open
+
+export const historySession = signal(null); // session-shaped stand-in for a History row absent from sessions.value (>24h)
+export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
+export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
+export const flashUndo = signal(null); // () => void — an Undo on the current notice (Clear draft)
+export const copied = signal(false); // transient "✓ copied" pill (clipboard success needs visible feedback)
+// Optimistic user bubbles awaiting transcript catch-up: { text, after, queued?, deliveredAt? }.
+// `after` is the held thread's newest turn time at tap (`newestTurnAt`, shared/sync.js) — only
+// a user turn stamped after it retires the bubble. `queued`: the bridge saw Claude queue it —
+// needed because a message queued during a compaction never reaches `queuedPending` (its
+// enqueue record carries no text). `deliveredAt` marks a `!cmd` or `/command` the bridge
+// typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
+// over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
+// plain — never "sending". An unqueued /compact renders as the live CompactingRow instead.
+export const pendingSends = signal([]);
+// `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
+// queue without its "!", so this is how its queue entry is told apart from a prompt.
+export const sentBangs = new Set();
+// When each text (`bangKey`) was sent from here — orders queued and optimistic bubbles.
+export const sendOrder = new Map();
+export const showNewSession = signal(false); // repo picker for launching a new session
+export const showShell = signal(false); // shell sheet: run one command on the host, read its output
+
+export const launching = signal(""); // repo name while waiting for a just-launched session to register
+// The picker's in-flight or failed launch: { path, error? } — the row it came from shows it.
+export const pickerLaunch = signal(null);
+// A picker launch that finished after the picker was left: { label, repo, sessionId?, error? } —
+// Home offers "open" (never yanks you off another screen) or "retry".
+export const launchNotice = signal(null);
+export const restoring = signal(false); // true while a /restore request is in flight (blocks the button)
+export const menuText = signal(null); // long-pressed user message → action sheet (null = closed)
+export const sessionMenu = signal(null); // long-pressed session ROW → session action sheet (null = closed)
+export const configSheet = signal(false); // /model, /effort or the session sheet → combined model+effort picker
+export const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effort confirmation line
+export const loadingAuth = signal(true); // boot-time auth check + initial session load
+export const attachments = signal([]); // staged in the composer: {kind: "image"|"file", blob, url, name}
+export const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after}
+export const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
+export const showAgents = signal(false); // subagent-list sheet open over the detail
+export const openSubagent = signal(null); // drilled-in agent {agentId, description, agentType, siblings:[]} | null
+export const subTranscript = signal(null); // the open subagent's conversation {turns} | null
+export const diffView = signal(null); // {path} → single-file diff pushed over the detail (null = closed)
+export const filesView = signal(false); // full changed-files list pushed over the detail
+// Clock driving the relative-age labels. Ages used to recompute only when a refetch
+// replaced `sessions`, so on a quiet list a row sat at "2m" for an hour. Ticking a
+// signal re-renders them on their own; paused while hidden and resynced on resume.
+export const tick = signal(Date.now());
+// The daemon's inbox snapshot is older than 10s (or absent) — sections render from the
+// last known state with a banner. Server-computed.
+export const inboxStale = signal(false);
+export const dictationAvailable = signal(false); // host has an OpenAI key → a tap on the composer button dictates
+export const skillPins = signal([]); // config ui.composerSkills (GET /composer, which applies the default)
+
+// A wrapped `{sessions, inboxStale}` payload has been applied this page-life — gates the
+// "inbox zero" empty state, so a stale pre-inbox localStorage hydration never shows it.
+export const inboxAware = signal(false);
+
+// Optimistic rewind view: {keepTurns, rev} while a rewind is committed on-pane but not yet
+// written to the JSONL (Claude's /rewind is an in-memory checkpoint until the next send, so
+// the transcript still returns the abandoned branch). We truncate the displayed thread to
+// `keepTurns` and hold it until the file's `rev` changes (the resend's append). null = off.
+export const rewindFloor = signal(null);
+// One-shot composer autofill: {text, sessionId}. Set on a successful rewind to drop the
+// rewound message back into the box (TUI parity); the Composer consumes and clears it.
+// `keepDraft: true` makes the fill yield to text already in the box instead of clobbering it.
+export const composerPrefill = signal(null);
+
+export const interruptRestore = signal(null); // {sessionId, text, after, settleAt, until, seen?} | null
+// Interrupted prompts hidden from the thread once their text was restored to the composer:
+// [{sessionId, index, text, at}]. Claude Code never deletes the turn from the JSONL — the
+// revert only materializes as branch abandonment at the NEXT send, and sometimes not even
+// then — so without this the thread keeps showing the very message the user is re-editing.
+// Entries are index+text+timestamp guarded at render: if that index no longer holds the
+// exact reverted record, the entry is inert (never hides an unrelated turn). The timestamp
+// is what separates an unchanged resend — same parent, so same index and text — from the
+// reverted prompt it replaces. This covers ONLY the reverted bare-leaf shape (prompt
+// dangling at the tip, no interrupt marker) — indistinguishable from a just-sent message
+// by structure alone, so it needs this moment-of-interrupt knowledge. It self-heals: the
+// next send forks the branch and the turn drops out server-side. Marker-shaped interrupts
+// are never hidden — the Mac TUI keeps those messages in the conversation, and portkey
+// mirrors the TUI.
+export const hiddenInterrupts = signal([]);
+// Optimistic "Chat about this": holds the sessionId whose open question we just declined,
+// so the dock flips to the composer instantly (before the hook's deny resolves and the
+// transcript poll drops openQuestions). Cleared on reconcile (poll shows no question), on
+// failure, or by the post-settle verify timer in QuestionCard. null = off.
+export const clarifying = signal(null);
+// Optimistic approve: the sessionId whose blocking APPROVAL card was just decided.
+// Hides the card the instant the choice is tapped — before the POST round-trip and the
+// transcript catch-up — mirroring `clarifying`. Cleared on reconcile (the refetched
+// transcript no longer carries the card), on failure, or by a safety timeout. null = off.
+export const deciding = signal(null);
+// Optimistic ANSWER for a question specifically: {id, toolUseId} of the question card
+// that was just tapped. Separate from `deciding` (which stays sessionId-shaped for
+// approvals) because a question needs identity: the card only stays hidden while the
+// SAME question is open — a different toolUseId in the payload means a new question
+// arrived and its card must show. Cleared on reconcile, on failure, or by the
+// post-settle verify timer in QuestionCard. null = off.
+export const decidingQuestion = signal(null);
+// Optimistic dialog answer: {id, sig} of the dialog card just tapped. Pinned to the
+// dialog's content like decidingQuestion to its toolUseId: a pick in one dialog can open
+// the next at once (a /model pick → the switch confirm), whose card must show. null = off.
+export const decidingDialog = signal(null);
+
+// Whether the open thread has been confirmed current since it was opened or the app
+// foregrounded — until then it may be a cached copy (the title pill says so, `ConnPill`).
+export const transcriptFresh = signal(false);
+
+export const lightbox = signal(null); // src of the image shown full-screen, or null

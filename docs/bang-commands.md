@@ -8,11 +8,11 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 | Concern | Where |
 |---|---|
 | The two JSONL records (input, then stdout+stderr), folded into one turn | the `BASH_INPUT` comment in `core/transcript.ts`; `foldBashTurns` |
-| Bash turns are rewind checkpoints, slash-command turns aren't | the comment above `isPromptTurn` (`bridge/public/app.js`) |
-| The optimistic bubble retires on `"!"` + the trimmed command | `bangKey` (`app.js`) |
-| An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`app.js`) |
-| Composer bash mode: a `!` opening an empty draft, typed or pasted | the composer's `onInput` (`app.js`, `pasteWasEmpty`) |
-| The send: `"!"` + the trimmed field text | the composer's `send` (`app.js`) |
+| Bash turns are rewind checkpoints, slash-command turns aren't | the comment above `isPromptTurn` (`bridge/public/transcript.js`) |
+| The optimistic bubble retires on `"!"` + the trimmed command | `bangKey` (`transcript.js`) |
+| An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
+| Composer bash mode: a `!` opening an empty draft, typed or pasted | the composer's `onInput` (`composer.js`, `pasteWasEmpty`) |
+| The send: `"!"` + the trimmed field text | the composer's `send` (`composer.js`) |
 
 ## Claude Code facts the code doesn't record (CC ~2.1.230 unless noted)
 

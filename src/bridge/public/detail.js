@@ -1,0 +1,551 @@
+// A session's screen: its header, thread, cards and composer.
+import { useRef, useEffect, useState } from "preact/hooks";
+import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
+import { stripAttachmentPrefix } from "/message-text.js";
+import { html } from "./markup.js";
+import { clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript } from "./state.js";
+import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
+import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
+import { back, gotoNextAttention, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import { lastTranscriptPushAt, streamLive } from "./stream.js";
+import { restoreSession } from "./actions.js";
+import { lpProps, lpStartCopyOnly } from "./press.js";
+import { useSwipeBack } from "./swipe-back.js";
+import { CompactingRow, fmtGap, isToolOnlyTurn, RunningTool, ToolBurst, Turn, Working } from "./turn.js";
+import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
+import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
+import { Composer } from "./composer.js";
+import { ChangesCard } from "./files.js";
+import { bgParts, workflowStalled } from "./agents.js";
+
+export function Detail() {
+  const t = transcript.value;
+  // A History row older than discovery's 24h sweep has no sessions.value entry — the
+  // stand-in from openHistoryRow carries its header metadata + restore state instead.
+  const session =
+    sessions.value.find((s) => s.id === selectedId.value) ||
+    (historySession.value && historySession.value.id === selectedId.value ? historySession.value : null);
+  const status = session ? session.status : "";
+  const turns = t ? t.turns : []; // full active branch — upCount/canCode compute over THIS
+  // Optimistic rewind: show only the turns before the rewound message until the resend lands
+  // (see rewindFloor). upCount/canCode still derive from the FULL branch (Claude's picker is
+  // un-rewound until the resend), so a second rewind mid-window still targets correctly.
+  const floor = rewindFloor.value;
+  const keepTurns = floor ? floor.keepTurns : turns.length;
+  const displayTurns = floor ? turns.slice(0, keepTurns) : turns;
+  // User turns in the DISPLAYED thread, by text (landedSends). Used to suppress optimistic
+  // bubbles whose message has landed since it was sent — a
+  // render-time guard so a just-sent message never shows twice (the SSE only watches hook
+  // events, so the pendingSends cleanup in refreshTranscript can lag the fetch). Scoped to
+  // displayTurns so a rewound-then-resent message still shows as a pending bubble.
+  // Messages still sitting in Claude's input queue — sent mid-turn, not yet consumed.
+  // Gated on a running/waiting status: on an idle session a surviving entry is a stale
+  // leftover (interrupt/popAll edge), not something about to run.
+  const queued =
+    t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
+  const landed = landedSends(displayTurns);
+  // Queue entries count as landed too: the outlined queued bubble renders them, so the
+  // optimistic copy of the same text must stand down.
+  const queuedTexts = new Set(queued.map(sendKey));
+  const hasLanded = (key, after) => queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
+  // A compaction in flight renders as one live divider row (CompactingRow), standing in
+  // for both the /compact sent from here (until its summary lands) and the bridge's
+  // `compacting`. A summary newer than the PreCompact means it already landed.
+  const pendingCompact = pendingSends.value.find(
+    (p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after),
+  );
+  const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
+  const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at)));
+  const compactingLive =
+    !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
+  const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
+  const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
+  // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
+  // card so the dock flips immediately, before the server resolves and the poll catches up.
+  const optimisticHide =
+    clarifying.value === selectedId.value ||
+    deciding.value === selectedId.value ||
+    (decidingQuestion.value && decidingQuestion.value.id === selectedId.value);
+  const questions = optimisticHide ? null : rawQuestions;
+  const approval = optimisticHide ? null : t && t.approval;
+  const dd = decidingDialog.value;
+  const dialog =
+    optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog))
+      ? null
+      : t.dialog;
+  // While blocked on a question/approval/dialog, the structured answer UI takes the dock —
+  // otherwise it's the free-text composer (this is the "replace the message box with
+  // the question/answers" behavior).
+  const blocked = questions || approval || dialog;
+  // The in-flight tool's own chip renders live once its tool_use record is in the thread;
+  // until then a stand-in chip (RunningTool) holds its place at the bottom.
+  const liveInThread =
+    !!(t && t.pendingTool) &&
+    displayTurns.some((turn) =>
+      (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool.toolUseId),
+    );
+  // An archived session has no live pane: sends/answers would fail with `no-pane`. When it's
+  // not actually blocked (discovery can mislabel a live blocked session as archived — those
+  // stay answerable), lock the composer and show a standing notice instead of a dead end.
+  const archived = status === "archived" && !blocked;
+
+  // Swipe-right-to-go-back translates the whole Detail screen (rootRef) back to the list.
+  const { rootRef } = useSwipeBack(back);
+  const scrollRef = useRef(null); // the thread is the ONLY scroll region (app-shell layout)
+  const follow = useRef(true); // auto-scroll only while the user is near the bottom
+  const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
+  const lastId = useRef(null);
+
+  // Attention-jump button: count of OTHER blocked sessions (the queue minus this one).
+  const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
+
+  // Background work — agents the session fanned out to plus background scripts it is
+  // waiting on (run_in_background Bash, no completion notification yet). Both are the
+  // same harness machinery (tasks + task-notification) and share one surface: the
+  // navbar pill (glance) → the AgentList sheet (labels). A script wait is the case
+  // where status honestly reads "ready" while work is in flight — the mint pill is
+  // the in-detail tell, same affordance as running agents.
+  // Every slot counts live items of one kind (🧩 workflows, 🤖 agents, ⏳ waits, ◉ services:
+  // a service hands the turn back, so it isn't a ⏳). With nothing live the pill is a bare
+  // entry point to the finished list: an all-time total is noise.
+  const bgp = bgParts(t);
+  const agents = bgp.agents;
+  const runningAgents = agents.filter((a) => a.status === "running").length;
+  const workflowsLive = bgp.workflows;
+  const waits = bgp.scripts.filter((sc) => !sc.service).length;
+  const services = bgp.scripts.length - waits;
+  const activeWork = runningAgents + workflowsLive.length + bgp.scripts.length;
+  const shownLive = activeWork;
+  const workflowsStalled = workflowsLive.filter((wf) => workflowStalled(wf.progress, tick.value)).length;
+  const pillLabel =
+    shownLive > 0
+      ? [
+          workflowsLive.length > 0 &&
+            `${plural(workflowsLive.length, "workflow")} running${workflowsStalled > 0 ? `, ${workflowsStalled} stalled` : ""}`,
+          runningAgents > 0 && `${plural(runningAgents, "agent")} running`,
+          waits > 0 && `${plural(waits, "wait")} running`,
+          services > 0 && `${plural(services, "service")} up`,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : "nothing running";
+
+  // 15s safety poll while any background work is live — covers agent hard-kills (which
+  // fire no SubagentStop hook) and a script wake that produces no immediate hook edge.
+  // SSE stays the instant primary path; this stops the moment everything is done.
+  useEffect(() => {
+    if (activeWork === 0) return;
+    const iv = setInterval(() => {
+      refreshTranscript();
+      if (openSubagent.value) refreshSubagent();
+    }, 15000);
+    return () => clearInterval(iv);
+  }, [activeWork]);
+
+  // Self-heal on status change. The thread's last refresh for a turn rides on the single
+  // Stop-event broadcast — if that response is lost (dropped socket moment, failed fetch,
+  // out-of-order overwrite) nothing refetches and the thread freezes until remount. The
+  // session's list status keeps updating regardless (the id-less broadcasts refresh the
+  // list unconditionally), so a status flip is the one signal that always arrives: use it
+  // to refetch the open transcript.
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    if (prevStatus.current === status) return;
+    prevStatus.current = status;
+    refreshTranscriptSoon();
+  }, [status]);
+
+  // 2.5s poll while a send is in flight (optimistic bubble up) or a message sits in
+  // Claude's queue. Both states advance WITHOUT any hook event — a mid-turn send fires
+  // no UserPromptSubmit when enqueued, and its consumption (queue remove + attachment)
+  // is a bare transcript append — so the SSE never wakes and the thread would sit on
+  // the optimistic/queued bubble until the next unrelated event or a remount. Stops
+  // the moment nothing is pending or queued.
+  // A pending restore-on-interrupt polls too: the post-interrupt branch rewrite (the turn
+  // dropping off) is a bare transcript change with no hook event, so SSE alone may never
+  // deliver the refetch that resolves it.
+  const sendsInFlight = pendingSends.value.length + pendingImageSends.value.length;
+  const queuedCount = (t && t.queuedPending && t.queuedPending.length) || 0;
+  const restorePending = !!(interruptRestore.value && interruptRestore.value.sessionId === selectedId.value);
+  // With the stream live the JSONL watcher pushes those bare appends too, and a poll
+  // would re-download the whole changed thread — so it only runs while pushes are quiet.
+  useEffect(() => {
+    if (sendsInFlight === 0 && queuedCount === 0 && !restorePending) return;
+    const iv = setInterval(() => {
+      if (streamLive() && Date.now() - lastTranscriptPushAt < 10_000) return;
+      refreshTranscript();
+    }, 2500);
+    return () => clearInterval(iv);
+  }, [sendsInFlight > 0, queuedCount > 0, restorePending]);
+
+  // Track whether we're pinned to the bottom of the thread. The 80px slack keeps auto-follow
+  // alive through small jitters; the floating controls (down button + prompt-nav pill) appear
+  // the moment we're off the bottom by that same slack — so "not at bottom" ⇒ buttons shown.
+  function syncFloat() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    follow.current = atBottom;
+    setShowJump(!atBottom);
+  }
+
+  // Tap the floating button: smooth-scroll to the newest message. Don't pre-arm follow or
+  // force a state change here — the post-render effect snaps `scrollTop = scrollHeight`
+  // instantly whenever follow is true, which races this smooth scroll and causes the
+  // flicker. syncFloat re-arms follow and fades the button out on its own as we land.
+  function jumpToBottom() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
+
+  // Prev/next-prompt navigation: scroll to the user message just above (dir -1) or below
+  // (dir +1) the current viewport top. Offsets are measured live from the DOM so they stay
+  // correct as bubbles grow/shrink. At the ends it clamps — first prompt / thread bottom.
+  function jumpPrompt(dir) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const cTop = el.getBoundingClientRect().top;
+    const tops = [...el.querySelectorAll(".bubble.user:not(.pending, .sending .bubble)")].map(
+      (b) => el.scrollTop + b.getBoundingClientRect().top - cTop,
+    );
+    if (!tops.length) return;
+    // A jumped prompt lands `pad + GAP` below the container top. The app shell clears
+    // the status-bar safe area, so the prompt never butts against the top edge. The
+    // prompt currently in focus therefore sits at offset `scrollTop + pad + GAP` — compare
+    // next/prev against THAT line, not raw scrollTop, or the focused prompt reads as "below
+    // us" and the next-search keeps re-selecting it (the stuck-button bug).
+    const GAP = 12;
+    const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
+    const ref = el.scrollTop + pad + GAP;
+    let target;
+    if (dir < 0) {
+      const prev = tops.filter((y) => y < ref - 4);
+      target = prev.length ? prev[prev.length - 1] : tops[0];
+    } else {
+      const next = tops.find((y) => y > ref + 4);
+      target = next != null ? next : el.scrollHeight;
+    }
+    el.scrollTo({ top: Math.max(0, target - pad - GAP), behavior: "smooth" });
+  }
+
+  // After each render: re-pin to the newest output (forced on session switch) unless the
+  // user has scrolled up to read history.
+  const prevPaint = useRef({ partial: false, scrollHeight: 0 }); // last render's tail-slice state
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (lastId.current !== selectedId.value) {
+      lastId.current = selectedId.value;
+      follow.current = true;
+    }
+    if (follow.current) el.scrollTop = el.scrollHeight;
+    else if (prevPaint.current.partial && t && !t.partial) {
+      // The full branch just replaced a tail slice, prepending history above the
+      // viewport — offset by the height delta so the turn being read doesn't move.
+      el.scrollTop += el.scrollHeight - prevPaint.current.scrollHeight;
+    }
+    prevPaint.current = { partial: !!(t && t.partial), scrollHeight: el.scrollHeight };
+    // Recompute button visibility after the DOM settles (new content can push us off the
+    // bottom without firing a scroll event), so the controls don't lag behind streaming.
+    syncFloat();
+  });
+
+  const usage = t && t.usage;
+  const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
+  // Statusline (scraped from the pane) is `<tokens>/<size> (N%) • branch • model • thinking`;
+  // only the bare context percent shows, by the title — the token counts behind it drive the
+  // color. The pane's own numbers win over `usage`: they're what the session actually reports.
+  // The branch lives on the changes card. Mode shows only when it isn't auto: sessions run in
+  // auto, so any other mode is the anomaly worth seeing.
+  const slParts = t && t.statusline ? t.statusline.split(" • ").map((s) => s.trim()) : [];
+  const slPercent = slParts[0] && slParts[0].match(/\((\d+)%\)/);
+  const percent = slPercent ? Number(slPercent[1]) : usage ? usage.percent : null;
+  const tokens = slPercent ? parseTokenCount(slParts[0]) : usage ? usage.tokens : null;
+  return html`
+    <div
+      class="screen detail"
+      ref=${rootRef}
+    >
+      <div class="scroll thread" ref=${scrollRef} onScroll=${syncFloat}>
+        ${!t && html`<${ThreadSkeleton} />`}
+        ${t &&
+        t.partial &&
+        html`<div class="tail-loading">loading earlier messages…</div>`}
+        <!-- The turn list gets its own parent: as a bare array beside the queued/pending
+             arrays and the working line, Preact inserted the turns added when the full
+             branch replaced the partial tail AFTER those siblings, stranding them mid-thread. -->
+        <div class="turnlist">${(() => {
+          // Per user turn: upCount = Up-presses to reach it in the /rewind picker (0 = not a
+          // checkpoint, so no rewind offered); canCode = whether any file-editing tool ran
+          // after it (offer code-restore only when there's code to restore — Bash edits aren't
+          // checkpointed, matching Claude). Both derive from the FULL branch (Claude's picker
+          // is un-rewound until the resend), so a second rewind mid-window still targets right.
+          const n = turns.length;
+          const editAfter = new Array(n).fill(false);
+          let sawEdit = false;
+          for (let i = n - 1; i >= 0; i--) {
+            editAfter[i] = sawEdit;
+            if ((turns[i].content || []).some((b) => b.type === "tool_use" && EDIT_TOOLS.has(b.name))) {
+              sawEdit = true;
+            }
+          }
+          const upByIndex = upCountByIndex(turns);
+          // Reverted prompts (bare-leaf interrupt — see the restore-on-interrupt block):
+          // entries recorded at interrupt time, index+text+timestamp guarded — inert once
+          // the branch moves past that record. Marker-shaped interrupts are NOT hidden: the
+          // Mac TUI keeps those in the conversation, so portkey mirrors it.
+          const hiddenIdx = new Set();
+          for (const h of hiddenInterrupts.value) {
+            if (h.sessionId !== selectedId.value) continue;
+            const ht = turns[h.index];
+            const matches =
+              ht &&
+              ht.at === h.at &&
+              isPromptTurn(ht) &&
+              (ht.content || []).some((b) => b.type === "text" && (b.text || "").trim() === h.text);
+            if (matches) hiddenIdx.add(h.index);
+          }
+          // A /compact queued behind a running turn is written as bare text before the
+          // compaction starts; while it runs, the live row stands for it.
+          const lastTurn = turns[keepTurns - 1];
+          if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
+          // Time-gap labels: one before the first stamped turn and wherever the thread
+          // pauses for more than 5 minutes — the chat convention, so a session reopened
+          // an hour later says when things happened without stamping every bubble.
+          const GAP_MS = 5 * 60_000;
+          const lastPrompt = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
+          const visible = (i) => i < keepTurns && !hiddenIdx.has(i);
+          const out = [];
+          let prevAt = null;
+          for (let i = 0; i < turns.length; i++) {
+            if (i >= keepTurns) break; // truncated by an optimistic rewind
+            if (hiddenIdx.has(i)) continue; // restored to the composer by an interrupt
+            const turn = turns[i];
+            const at = turn.at ? Date.parse(turn.at) : NaN;
+            if (!Number.isNaN(at) && (prevAt === null || at - prevAt > GAP_MS)) {
+              out.push(html`<div class="timegap" key=${`g${i}`}>${fmtGap(at)}</div>`);
+            }
+            if (isToolOnlyTurn(turn)) {
+              let j = i;
+              while (visible(j + 1) && isToolOnlyTurn(turns[j + 1])) j++;
+              if (j - i >= 2) {
+                const lastAt = turns[j].at ? Date.parse(turns[j].at) : NaN;
+                const stale = !Number.isNaN(lastPrompt) && !Number.isNaN(lastAt) && lastAt < lastPrompt;
+                out.push(html`<${ToolBurst} key=${`b${i}`} turns=${turns.slice(i, j + 1)} collapsed=${stale} />`);
+                if (!Number.isNaN(lastAt)) prevAt = lastAt;
+                i = j;
+                continue;
+              }
+            }
+            if (!Number.isNaN(at)) prevAt = at;
+            // While the copy is a tail slice, offer no rewind: the floor it would set is
+            // an absolute index, wrong the moment the full branch replaces the slice.
+            const up = t.partial ? 0 : upByIndex.get(i) || 0;
+            out.push(html`<${Turn} key=${i} turn=${turn} upCount=${up} canCode=${editAfter[i]} />`);
+          }
+          return out;
+        })()}</div>
+        ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
+        ${[
+          // Queue entries and optimistic sends in one list, in the order they were sent from
+          // here (`sendOrder`): during a compaction a prompt stays an optimistic bubble while a
+          // `!cmd` sent after it reaches the server queue, and two separate lists showed them
+          // in the wrong order. Entries sent from elsewhere sort first.
+          ...queued.map((text, i) => ({ at: sendOrder.get(bangKey(text)) || 0, el:
+          text.trim().startsWith("!")
+            ? html`<div
+                class="bang-cmd queued"
+                key=${`q${i}`}
+                ...${lpProps(lpStartCopyOnly(text))}
+              >
+                <span class="glyph">!</span>${text.trim().slice(1)}
+                <div class="queuedtag">queued</div>
+              </div>`
+            : html`<div
+                class="bubble user queued"
+                key=${`q${i}`}
+                ...${lpProps(lpStartCopyOnly(text))}
+              >
+                ${isSlashCommand(text) ? commandBody(text) : text}
+                <div class="queuedtag">queued</div>
+              </div>` })),
+          ...pendingSends.value
+          .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
+          .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
+            // A `!cmd` echo renders as the bash command bubble (no output yet) so the
+            // optimistic bubble matches the folded turn it retires into.
+            // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
+            // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
+            // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
+            text.trim().startsWith("!")
+              ? html`<div
+                  class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
+                  key=${`p${i}`}
+                  ...${lpProps(lpStartCopyOnly(text))}
+                >
+                  <span class="glyph">!</span>${text.trim().slice(1)}
+                  ${queued
+                    ? html`<div class="queuedtag">queued</div>`
+                    : deliveredAt
+                      ? html`<${RunningTag} since=${deliveredAt} />`
+                      : html`<${SendingTag} since=${sentAt} />`}
+                </div>`
+              : html`<div
+                  class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
+                  key=${`p${i}`}
+                  ...${lpProps(lpStartCopyOnly(text))}
+                >${isSlashCommand(text) ? commandBody(text) : text}${queued
+                  ? html`<div class="queuedtag">queued</div>`
+                  : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`}</div>` })),
+        ].sort((x, y) => x.at - y.at).map((x) => x.el)}
+        ${pendingImageSends.value
+          .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
+          .map(
+            // Laid out like the landed turn (Turn), faded as a whole: the caption is the same
+            // stripped text the landing match uses, the file names the bridge saves under.
+            (entry, i) => {
+              const caption = stripAttachmentPrefix(entry.text).trim();
+              return html`<div class="turn sending" key=${`pi${i}`}>
+              ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = u)} /></div>`)}
+              ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
+              ${caption
+                ? html`<div class="bubble user" ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}<${SendingTag} /></div>`
+                : html`<${SendingTag} />`}
+            </div>`;
+            },
+          )}
+        ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+        ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
+        ${!archived && html`<${ChangesCard} />`}
+      </div>
+      <div class="dock">
+        <div class="dockbtns">
+          ${displayTurns.filter(isPromptTurn).length >= 2 &&
+          html`<div class=${`promptnav${showJump ? " show" : ""}`}>
+            <button onClick=${() => jumpPrompt(-1)} aria-label="Previous prompt">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 15l6-6 6 6" />
+              </svg>
+            </button>
+            <button onClick=${() => jumpPrompt(1)} aria-label="Next prompt">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+          </div>`}
+          <button
+            class=${`scrollbtn${showJump ? " show" : ""}`}
+            onClick=${jumpToBottom}
+            aria-label="Scroll to latest"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+        </div>
+        <div class=${"dock-inner" + (blocked ? " card" : "")}>
+          ${archived
+            ? session && (session.restorable === "yes" || session.restorable === "relocated")
+              ? html`<div class="flash archived restore-row">
+                  <button
+                    class="primary restore-btn"
+                    disabled=${restoring.value}
+                    onClick=${restoreSession}
+                  >
+                    ${restoring.value
+                      ? "Restoring…"
+                      : session.restorable === "relocated"
+                        ? `⟲ Restore in ${session.repo}`
+                        : "⟲ Restore session"}
+                  </button>
+                  ${session.restorable === "relocated" &&
+                  !flash.value &&
+                  html`<span class="restore-note">worktree gone — resumes in the base repo</span>`}
+                  ${flash.value && html`<span class="restore-err">${flash.value}</span>`}
+                </div>`
+              : session && session.restorable === "no"
+                ? html`<div class="flash archived">Repo folder is gone — readable, but nowhere to restore.</div>`
+                : html`<div class="flash archived">Archived — resume from your Mac to continue this session.</div>`
+            : flash.value &&
+              html`<div class=${"flash" + (flashKind.value ? ` ${flashKind.value}` : "")}>
+                ${flash.value}
+                ${flashKind.value === "notice" && flashUndo.value &&
+                html`<button
+                  class="flashundo"
+                  onClick=${() => {
+                    const undo = flashUndo.value;
+                    flash.value = "";
+                    flashUndo.value = null;
+                    undo();
+                  }}
+                >Undo</button>`}
+              </div>`}
+          <div class="navbar">
+            <button class="iconbtn" onClick=${back} aria-label="Back to sessions">‹</button>
+            <div class="navtitle">
+              ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
+              <span class="navname">${session ? listTitle(session) : "session"}</span>
+              ${percent != null &&
+              html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+                >${percent}%</span
+              >`}
+              ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
+              <${ConnPill} />
+            </div>
+            ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
+            html`<button
+              class="agentspill${shownLive > 0 ? "" : " archive"}"
+              onClick=${() => (showAgents.value = true)}
+              aria-label=${`Background work: ${pillLabel}`}
+              aria-haspopup="dialog"
+              aria-expanded=${showAgents.value}
+            >
+              ${shownLive > 0
+                ? html`${workflowsLive.length > 0 &&
+                    html`<span class="slot">🧩<span class="run${workflowsStalled > 0 ? " stalled" : ""}">${workflowsLive.length}</span></span>`}${runningAgents > 0 &&
+                    html`<span class="slot">🤖<span class="run">${runningAgents}</span></span>`}${waits > 0 &&
+                    html`<span class="slot">⏳<span class="run">${waits}</span></span>`}${services > 0 &&
+                    html`<span class="slot">◉<span class="run">${services}</span></span>`}`
+                : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`}<span class="more" aria-hidden="true">+</span>
+            </button>`}
+            ${session &&
+            html`<button
+              class="iconbtn morebtn"
+              onClick=${() => (sessionMenu.value = session)}
+              aria-label="Session actions"
+            >
+              ⋯
+            </button>`}
+            ${otherAttention > 0 &&
+            html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
+              ⚡ ${otherAttention} ›
+            </button>`}
+          </div>
+          ${questions
+            ? html`<${QuestionCard} questions=${questions} toolUseId=${t.pendingTool && t.pendingTool.toolUseId} />`
+            : approval
+              ? html`<${ApprovalCard} approval=${approval} />`
+              : dialog
+                ? html`<${DialogCard} dialog=${dialog} />`
+                : html`<${Composer} disabled=${archived} status=${status} />`}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Background-work sheet — everything the session runs beside the main conversation, in one
+// list. In-flight work first: workflows (one row each with its progress; their own
+// agents never get rows), background scripts (they explain a session that reads "ready"
+// while mid-work, and have no other surface — no conversation behind a shell loop), then
+// running agents. Then work that finished SINCE YOUR LAST PROMPT (fresh reports — likely
+// why the sheet was opened), then everything older collapsed behind one "earlier" row:
+// fan-out-heavy sessions pile up dozens of stale rows, but finished reports must stay
+// reachable — the drill-in is the only place a phone user can read them (tool_results are
+// stripped from the thread). Running rows show elapsed time on the right, finished ones
+// time since.
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

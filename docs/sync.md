@@ -5,7 +5,7 @@ transcript subscriptions, opening a session, and the fallbacks. The behavior bel
 spec; the named docblocks carry the implementation detail. Decision:
 [ADR 18](adr/0018-versioned-state-push.md). Code: `bridge/stream.ts` (protocol,
 subscriptions), `bridge/server.ts` (payload composition, watchers, consumer markers),
-`shared/sync.js`, `bridge/public/app.js`.
+`shared/sync.js`, `bridge/public/data.js`, `bridge/public/stream.js`.
 
 ## Push paths
 
@@ -35,8 +35,8 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
 |---|---|
 | Optimistic status overlays retire on confirmation or expiry, never contradiction | `overlayResolved` (`shared/sync.js`) |
 | An optimistic send bubble retires only on a user turn stamped after the newest turn held at tap — never on an older identical message | `newestTurnAt`, `landedSends` (`shared/sync.js`) |
-| Tail-first paint (`?tail=40`, `partial`, no `rev`) | `applyTail` (`bridge/server.ts`), `fetchTailPaint` (`app.js`) |
-| Stream liveness (`streamLive`: OPEN + heard within 20s) and the zombie-socket watchdog | `app.js`, comments above `streamLive` and the watchdog interval |
+| Tail-first paint (`?tail=40`, `partial`, no `rev`) | `applyTail` (`bridge/server.ts`), `fetchTailPaint` (`data.js`) |
+| Stream liveness (`streamLive`: OPEN + heard within 20s) and the zombie-socket watchdog | `stream.js`, comments above `streamLive` and the watchdog interval |
 
 Order when opening a session: the tail GET races ahead for an uncached session; the full
 GET brings the thread current (`?rev=` short-circuits to `unchanged`); then the client
@@ -65,8 +65,8 @@ across server and client:
 
 | Field | Meaning | Where |
 |---|---|---|
-| `turn.at` | JSONL record timestamp, verbatim: time-gap labels (first stamped turn, then any pause > 5 min) and the live chip's elapsed timer | `app.js` thread render (`GAP_MS`) |
+| `turn.at` | JSONL record timestamp, verbatim: time-gap labels (first stamped turn, then any pause > 5 min) and the live chip's elapsed timer | `detail.js` thread render (`GAP_MS`) |
 | `tool_use.result` | `{ ok, head, lines }` summary of the matching `tool_result`; absent on the live chip | `slimTurns` docblock |
 | `tool_use.input` | `TOOL_ARG_FIELDS`, capped at `TOOL_ARG_CAP` except `UNCAPPED_FIELDS` (`file_path`, `notebook_path`), which the chip shows as display paths | `core/session-api.ts` |
 | `tool_use.qa` | answered `AskUserQuestion` as `[{ q, a }]`; rendered as an exchange, excluded from burst tallies | `parseQuestionAnswers` |
-| `cwd` | newest record's cwd; chips show paths relative to it, else `/Users/<name>/` → `~/` | `relPath` (`app.js`) |
+| `cwd` | newest record's cwd; chips show paths relative to it, else `/Users/<name>/` → `~/` | `relPath` (`turn.js`) |

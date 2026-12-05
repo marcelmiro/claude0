@@ -1,0 +1,22 @@
+// The browser side: portkey's modules and the shared files it loads unbuilt, checked as
+// JavaScript against DOM types. Not strict: the files carry no annotations, so strict mode
+// only adds implicit-`any` reports. The preact, @preact/signals, htm and marked
+// devDependencies are here for their types; the browser loads the copies in public/vendor/.
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    // `/sync.js` and the rest: the bridge serves src/shared/ files at the root.
+    "paths": { "/*": ["./src/shared/*"] }
+  },
+  "include": ["src/bridge/public/**/*.js", "src/shared/**/*.js"],
+  // A service worker needs the WebWorker lib, which conflicts with DOM; sw.test.ts covers it.
+  "exclude": ["src/bridge/public/sw.js", "src/bridge/public/vendor"]
+}

@@ -35,6 +35,7 @@ const MARKERS = new Set([" ", "+", "-", "\\"]);
  * @returns {{t: "hunk"|"add"|"del"|"ctx", s: string}[]}
  */
 export function parseDiffLines(patch) {
+  /** @type {{t: "hunk"|"add"|"del"|"ctx", s: string}[]} */
   const out = [];
   let inHunk = false;
   for (const raw of String(patch ?? "").split("\n")) {
