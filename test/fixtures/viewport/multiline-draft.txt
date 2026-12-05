@@ -1,0 +1,13 @@
+[39m                                             [38;5;246mctrl+g to edit in Nvim
+[38;5;244m─────────────────────────────────────────────────────────────────────
+[39m❯ first line short
+  second line that is long enough that it wraps around the edge of 
+  the box, then a few more words                                     
+
+    indented after a blank                                           
+  see                           
+  https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/end ok[7m 
+[0m[38;5;244m─────────────────────────────────────────────────────────────────────
+[39m  [32m0/1M (0%)[38;5;246m •  • Opus 5.5 (high)
+[39m  [38;5;220m⏵⏵ auto mode on[38;5;246m (shift+tab to cycle)

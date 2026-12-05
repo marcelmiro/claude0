@@ -1,6 +1,6 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { audioExt, buildContext, corrections, guardCleanup, mergeCorrections, rememberDictation, takeDictation } from "./dictation";
+import { audioExt, buildContext, corrections, guardCleanup, mergeCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
 import type { TranscriptTurn } from "../types";
 
 const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array(12).fill(0)].slice(0, 12));
@@ -127,5 +127,24 @@ describe("pending dictations", () => {
     const old = rememberDictation({ sessionId: "s1", raw: "old", ctx, mic: "" }, 0);
     rememberDictation({ sessionId: "s1", raw: "new", ctx, mic: "" }, 11 * 60 * 1000);
     expect(takeDictation(old)).toBeNull();
+  });
+});
+
+describe("transcribe", () => {
+  test("pins the language to English: a two-word take once came back as Vietnamese", async () => {
+    const real = globalThis.fetch;
+    let sent: FormData | null = null;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      sent = init.body as FormData;
+      return new Response(JSON.stringify({ text: "Deploy now." }));
+    }) as typeof fetch;
+    try {
+      const audio = new Blob([new Uint8Array([0, 0, 0, 0x18, ...new TextEncoder().encode("ftypmp42")])]);
+      const ctx = buildContext({ skills: [], turns: [], personal: [] });
+      expect(await transcribe(audio, ctx, "k")).toEqual({ text: "Deploy now." });
+      expect(sent!.get("language")).toBe("en");
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

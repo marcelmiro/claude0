@@ -574,20 +574,23 @@ const LONG_PROMPT =
   "- shape graph is horizontal rather than vertical, which makes it smaller and harder to read.\n" +
   "- when you say things like \"nothing is edited in place\" it's hard for a reader";
 
-test("draftText: joins the wrapped rows of a multi-row input up to the bottom rule", () => {
-  const cap = [
-    "⏺ earlier reply",
-    RULE,
-    "❯ - i'd remove the last pain from the table or refine it because it looks like a",
-    "  fillter right now - shape graph is horizontal",
-    "  rather than vertical",
-    RULE,
-    "  62.5k/1000k (6%) • main",
-    NOTIF_ROW,
-  ].join("\n");
-  expect(draftText(cap)).toBe(
-    "- i'd remove the last pain from the table or refine it because it looks like a fillter right now - shape graph is horizontal rather than vertical",
+test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap with no space", () => {
+  // Real 69-col capture: typed newlines (one blank, one before an indented line), a word
+  // wrap, and a URL wider than a row.
+  const typed = flattenStyled(fixture("viewport/multiline-draft.txt"), true);
+  expect(draftText(typed)).toBe(
+    "first line short\n" +
+      "second line that is long enough that it wraps around the edge of the box, then a few more words\n" +
+      "\n" +
+      "  indented after a blank\n" +
+      "see https://example.com/" + "a".repeat(103) + "/end ok",
   );
+});
+
+test("draftText: a row filled exactly to a word boundary is a wrap, not a mid-word split", () => {
+  // RULE is 40 cols, so rows hold 36.
+  const full = "word ".repeat(7) + "w"; // 36 cols
+  expect(draftText([RULE, `❯ ${full}`, "  next", RULE].join("\n"))).toBe(`${full} next`);
 });
 
 test("isSubmittedText: a rewound prompt (whole, or a prefix left by a partial kill) is a leftover", () => {
@@ -1459,7 +1462,7 @@ test("parseDialog: an echoed prompt is never a text-only notice's cursor", () =>
 
 test("inputBoxRow: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {
   expect(inputBoxRow(["── History 2/3 " + "─".repeat(30), "❯ recalled", RULE])).toBe(1);
-  expect(draftText([RULE, "❯ hi", "  ────── x", "  more", RULE].join("\n"))).toBe("hi ────── x more");
+  expect(draftText([RULE, "❯ hi", "  ────── x", "  more", RULE].join("\n"))).toBe("hi\n────── x\nmore");
 });
 
 test("commandConfirmation: another command's echo that merely starts the same doesn't count", () => {
@@ -1547,7 +1550,7 @@ test("stashPresent: the marker shares the slot above the box with other hints", 
 
 test("parseMacDraft: a typed draft, a stash, both, or nothing", () => {
   expect(parseMacDraft(fixture("viewport/input-cursor-top.txt"))).toEqual({
-    text: "row one text row two text row three text",
+    text: "row one text\nrow two text\nrow three text",
     stashed: false,
     shell: false,
     cuttable: true,

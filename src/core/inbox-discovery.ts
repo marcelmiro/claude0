@@ -17,7 +17,7 @@ import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
 import { detectScriptWaits } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
-import { pendingToolCall } from "./hook-events";
+import { pendingToolCall, typedPromptAfter } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore } from "./inbox-store";
@@ -90,12 +90,20 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // released by the cap: the turn ended when the wait began, so Needs You ages from then
     if (statusChanged && waitSince !== undefined && eff === "ready") since = waitSince;
     let promptAt: number | null = null;
-    if (eff === "running" && (!p || (statusChanged && p.real?.status !== "running"))) {
+    if (eff === "running" && statusChanged && p?.real?.status === "waiting" && p.runFrom !== undefined) {
+      since = p.runFrom; // an approval or an answer resumes the run it paused
+    } else if (eff === "running" && (!p || (statusChanged && p.real?.status !== "running"))) {
       try {
         const path = await resolveTranscriptPath(s.id);
         promptAt = path ? await readLastPromptAt(path) : null;
-        if (promptAt) since = promptAt;
+        if (promptAt && promptStartedRun(p?.real?.status, p?.since, promptAt)) since = promptAt;
       } catch {}
+    }
+    // A prompt typed within what reads as one running stretch still restarts its age: an
+    // idle stretch the status sources missed once aged a fresh run from 3.7 days back.
+    if (p && eff === "running" && !statusChanged) {
+      const typed = typedPromptAfter(s.id, since);
+      if (typed !== null && typed > since) since = typed;
     }
     // an open AskUserQuestion outranks the coarse status read — same hook-log
     // source as the bridge's pendingKind, so the two inboxes agree on the
@@ -127,6 +135,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       // transition, or the transcript's last record for scripts already
       // waiting at startup
       scriptSince: undefined, // filled below while a wait is live
+      runFrom: eff === "running" ? since : eff === "waiting" ? p?.runFrom : undefined,
       fromSnooze: p?.fromSnooze,
       unread: state.sessions[s.tmuxPane.paneId]?.needsAttention || undefined,
       real: {
@@ -149,12 +158,13 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
       store.replyObserved(s.id, now);
     }
-    // An OBSERVED transition into ready/waiting goes to the event log to keep
-    // a history of when sessions handed back.
-    // (It once also gated Needs You admission; every prompt-sitter files
-    // there now, so the event is record-keeping only.)
-    if (p && statusChanged && (eff === "waiting" || (eff === "ready" && p.real?.status === "running"))) {
-      store.transition(s.id, now, p.real?.status ?? null, eff);
+    // Every OBSERVED status edge goes to the event log with the source that called it,
+    // so a row stuck in one state shows which source held it. Record-keeping only.
+    if (p && statusChanged) {
+      // a script-wait hold starting, or ending (the script finished, or the cap released it)
+      const scriptEdge = eff !== s.status || (p.real?.status === "running" && p.scriptSince !== undefined);
+      const source = scriptEdge ? "script-wait" : (s.statusSource ?? "unknown");
+      store.transition(s.id, now, p.real?.status ?? null, eff, source);
     }
     row.pr = p?.pr; // carried; refreshed below on its own cadence
     row.workScan = p?.workScan;
@@ -299,6 +309,19 @@ export function replyEdge(
   if (status !== "running" || prevStatus === "running") return false;
   if (prevStatus === undefined || prevStatus === "waiting") return true;
   return inputAt !== null && prevSince !== undefined && inputAt > prevSince - 1_000;
+}
+
+/**
+ * Whether the last typed prompt started the run just observed, so Running may age from it.
+ * From `ready` it must postdate the ready stretch: a run a skill command, a `!` command, a
+ * peer message or a task notification started leaves an older prompt behind, and so does
+ * the prompt record landing after the pass (the status file flips first). Same 1s slack as
+ * `replyEdge`. From `waiting` (a run whose start discovery never saw — otherwise the run's
+ * carried `runFrom` anchors it) the run is the prompt's. Pure; unit-tested.
+ */
+export function promptStartedRun(prevStatus: string | undefined, prevSince: number | undefined, promptAt: number): boolean {
+  if (prevStatus === "waiting" || prevSince === undefined) return true;
+  return promptAt > prevSince - 1_000;
 }
 
 export function isWakePromptRun(d: DispositionRow | undefined): boolean {

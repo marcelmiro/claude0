@@ -6,6 +6,7 @@
  */
 
 import { TICKET_ID_SOURCE } from "../core/git";
+import { formatTimeAgo } from "../shared/time-ago";
 
 // Vesper palette (CLAUDE.md)
 export const C = {
@@ -75,13 +76,9 @@ export function truncate(s: string, w: number): string {
   return out + ellipsis;
 }
 
-export function fmtAge(ms: number): string {
-  const m = Math.floor(ms / 60_000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+// Row ages use portkey's labels (rounded, week/month tiers), so one session reads one age on both surfaces.
+export function fmtAge(at: number, now: number): string {
+  return formatTimeAgo(at, { now });
 }
 
 // Wake display on rows: RELATIVE ("in how long"), matching the age style —

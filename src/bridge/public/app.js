@@ -25,6 +25,8 @@ import { burstAction, withTimeout } from "/reconnect.js";
 import { fetchFailure, streamGap, appendCapped, waitEntry } from "/net-trace.js";
 // Whether a send replaces the Mac draft — the same rule the send pre-flight applies.
 import { replacesDraft } from "/mac-draft.js";
+// What the screen says while it waits on the network, covered by shared/wait-state.test.ts.
+import { connectionState, offlineLabel, sendingLabel, QUIET_MS } from "/wait-state.js";
 
 const html = htm.bind(h);
 
@@ -61,6 +63,10 @@ const rawFetch = window.fetch.bind(window);
 // A rejected request got no HTTP response at all — the tunnel, not the bridge (a dead
 // bridge behind Tailscale serve answers 502).
 const NO_RESPONSE = "no response (network)";
+// When a request last got no response at all, with nothing answered since (0 = the link
+// works): the evidence the "offline" pill needs (shared/wait-state.js). Cleared by any
+// answered request or stream frame.
+const linkDeadSince = signal(0);
 let apiInFlight = 0; // gates transcript images (pumpImages) until the app's own requests settle
 let apiSettledAt = 0;
 window.fetch = (input, init = {}) => {
@@ -68,18 +74,25 @@ window.fetch = (input, init = {}) => {
   headers.set("x-claude0-device", DEVICE_ID);
   const startedAt = Date.now();
   const opts = withTimeout({ ...init, headers }, API_TIMEOUT_MS);
-  const traced = (extra) =>
-    traceNet(fetchFailure({ url: typeof input === "string" ? input : input.url, method: init.method || "GET", startedAt, now: Date.now(), signal: opts.signal, ...extra, ...pageContext() }));
+  const traced = (extra) => {
+    const failure = fetchFailure({ url: typeof input === "string" ? input : input.url, method: init.method || "GET", startedAt, now: Date.now(), signal: opts.signal, ...extra, ...pageContext() });
+    traceNet(failure);
+    return failure;
+  };
   apiInFlight++;
   return rawFetch(input, opts)
     .then(
       (r) => {
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
+        linkDeadSince.value = 0;
         return r;
       },
       (error) => {
-        traced({ error });
+        // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
+        // A request from before the last foreground rejects just after resync cleared the
+        // evidence; it says nothing about the link now.
+        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
@@ -235,7 +248,7 @@ const copied = signal(false); // transient "✓ copied" pill (clipboard success 
 // enqueue record carries no text). `deliveredAt` marks a `!cmd` or `/command` the bridge
 // typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
 // over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
-// plain — never "sending…". An unqueued /compact renders as the live CompactingRow instead.
+// plain — never "sending". An unqueued /compact renders as the live CompactingRow instead.
 const pendingSends = signal([]);
 // `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
 // queue without its "!", so this is how its queue entry is told apart from a prompt.
@@ -261,7 +274,7 @@ const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effo
 const loadingAuth = signal(true); // boot-time auth check + initial session load
 const attachments = signal([]); // staged in the composer: {kind: "image"|"file", blob, url, name}
 const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after}
-const connected = signal(true); // SSE stream health — false shows a "reconnecting" banner
+const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
 const showAgents = signal(false); // subagent-list sheet open over the detail
 const openSubagent = signal(null); // drilled-in agent {agentId, description, agentType, siblings:[]} | null
 const subTranscript = signal(null); // the open subagent's conversation {turns} | null
@@ -431,8 +444,9 @@ function boundedSet(map, key, value, max = 20) {
 }
 const transcriptCache = new Map(); // sessionId → last /transcript payload (open() paints it)
 // Whether the open thread has been confirmed current since it was opened or the app
-// foregrounded — until then it may be a cached copy, shown with a "syncing…" label.
+// foregrounded — until then it may be a cached copy (the title pill says so, `ConnPill`).
 const transcriptFresh = signal(false);
+let threadUnconfirmedSince = 0; // when transcriptFresh last went false (0 = confirmed)
 
 // Transcript images load last: an image block renders as a skeleton until the open thread
 // holds its full (not tail-sliced) transcript and no API request has been in flight for
@@ -540,6 +554,15 @@ let listAppliedSeq = 0;
 // itself was old at push time (server served a stale cache), the list shows a
 // non-blocking "syncing" band instead of silently presenting old state as current.
 const listStale = signal(false);
+// Home's own unconfirmed span (a cold launch painting the saved list, a foreground) and
+// when the list was last confirmed — persisted, so "offline · 10m ago" survives a relaunch.
+let listUnconfirmedSince = 0;
+let listConfirmedAt = 0;
+try {
+  listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
+} catch {
+  /* storage blocked — the offline pill just omits the age */
+}
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
@@ -566,10 +589,13 @@ function applySessions(data) {
   if (selectedId.value) markRead(selectedId.value);
   authed.value = true;
   if (error.value === NO_RESPONSE) error.value = ""; // recovered — drop the banner
+  listUnconfirmedSince = 0;
+  listConfirmedAt = Date.now();
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
     localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    localStorage.setItem("claude0-sessions-at", String(Date.now()));
   } catch {
     /* private mode / quota — persistence is best-effort */
   }
@@ -685,6 +711,7 @@ function applyTranscript(id, data) {
   transcript.value = data;
   transcriptFresh.value = true;
   if (id === selectedId.value) {
+    threadUnconfirmedSince = 0;
     if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
       endWait("open");
@@ -841,6 +868,9 @@ const stampStream = () => (lastStreamActivity = Date.now());
 let lastOpenAt = 0;
 // When the stream last stopped working (0 = up): the start of a gap the trace records.
 let streamDownAt = 0;
+// When the stream first errored since it last opened or the app foregrounded (0 = none).
+// Unlike streamDownAt, neither the hide nor the time hidden counts toward the pill's 12s.
+let streamLostAt = 0;
 
 // Tell the bridge which session this device has open (null = none). The server
 // answers with a forced transcript snapshot over the stream and keeps pushing
@@ -913,6 +943,7 @@ function connectStream() {
     lastOpenAt = Date.now();
     if (streamDownAt) traceNet(streamGap({ downAt: streamDownAt, now: lastOpenAt, foregroundAt }));
     streamDownAt = 0;
+    streamLostAt = 0;
     connected.value = true;
     if (selectedId.value) subscribeFresh(selectedId.value);
     if (openSubagent.value) refreshSubagent();
@@ -920,16 +951,21 @@ function connectStream() {
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
   // so this listener exists only to stamp liveness for the watchdog.
-  es.addEventListener("ping", stampStream);
+  es.addEventListener("ping", () => {
+    stampStream();
+    linkDeadSince.value = 0; // a frame arrived — the link works
+  });
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
     if (!es || es.readyState !== 1) {
+      streamLostAt ||= Date.now();
       connected.value = false;
       streamDownAt ||= Date.now();
     }
   };
   es.onmessage = (ev) => {
     stampStream();
+    linkDeadSince.value = 0;
     let msg;
     try {
       msg = JSON.parse(ev.data);
@@ -1251,6 +1287,7 @@ function open(id) {
   filesView.value = false;
   clearAttachments();
   transcriptFresh.value = false;
+  threadUnconfirmedSince = Date.now();
   // No cached copy → the screen would sit on "loading…" until a full payload crosses
   // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
   // full fetch so its lower seq can never clobber the full copy).
@@ -1368,6 +1405,7 @@ function markRead(id) {
 function back() {
   endWait("open", "left");
   endWait("resume", "left");
+  threadUnconfirmedSince = 0;
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
   openSubscription(null); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
@@ -2000,6 +2038,8 @@ function Unavailable() {
 // Last-known scroll offset of the session list, recorded as the user scrolls and
 // re-applied when the list re-mounts. Not persisted: it lives for the page's life only.
 let listScrollTop = 0;
+// Past this offset Home's big header has mostly left; the pinned compact bar takes over.
+const COMPACT_HEAD_AT = 40;
 
 function List() {
   const all = sessions.value;
@@ -2008,10 +2048,13 @@ function List() {
   // between visits, so an approximate position beats chasing a moved row. Module-level on
   // purpose — a fresh app launch starts at the top, where attention-first sorting belongs.
   const scrollRef = useRef(null);
+  const [compact, setCompact] = useState(listScrollTop > COMPACT_HEAD_AT);
   // Layout effect: apply before paint, so the list never flashes a top-of-list frame.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && listScrollTop > 0) el.scrollTop = listScrollTop; // browser clamps a too-large offset
+    // A clamp to 0 (the list shrank while away) fires no scroll event to correct the seed.
+    if (el) setCompact(el.scrollTop > COMPACT_HEAD_AT);
   }, []);
   // Inbox (ADR 0013): rows arrive pre-ordered and pre-sectioned from the server
   // (`inbox.section` per row, payload order = the store's sort) — the client groups
@@ -2117,11 +2160,23 @@ function List() {
         <span class="age">${formatTimeAgo(new Date(ib.since).toISOString(), { now: tick.value })}</span>
       </button>`;
   };
+  const newBtnClass = "newbtn" + (pickerLaunch.value && !pickerLaunch.value.error ? " pending" : "");
   return html`
     <div class="screen">
-      <div class="scroll" ref=${scrollRef} onScroll=${(e) => (listScrollTop = e.currentTarget.scrollTop)}>
+      <div
+        class="scroll"
+        ref=${scrollRef}
+        onScroll=${(e) => {
+          listScrollTop = e.currentTarget.scrollTop;
+          setCompact(listScrollTop > COMPACT_HEAD_AT);
+        }}
+      >
+        <div class=${"compactbar" + (compact ? " on" : "")}>
+          <span class="compacttitle">portkey<${ConnPill} list=${true} /></span>
+          <button class=${newBtnClass} onClick=${openNewSession} aria-label="New session">+</button>
+        </div>
         <div class="listhead">
-          <h1>portkey</h1>
+          <h1>portkey<${ConnPill} list=${true} /></h1>
           ${pushEligible.value &&
           html`<button class="bellbtn" onClick=${enablePush} aria-label="Enable notifications">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -2145,7 +2200,7 @@ function List() {
             </svg>
           </button>
           <button
-            class=${"newbtn" + (pickerLaunch.value && !pickerLaunch.value.error ? " pending" : "")}
+            class=${newBtnClass}
             onClick=${openNewSession}
             aria-label="New session"
             aria-description=${pickerLaunch.value && !pickerLaunch.value.error ? `launching ${pickerLaunch.value.label}` : undefined}
@@ -3513,16 +3568,58 @@ function Working({ since }) {
   </div>`;
 }
 
-// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
-// appears only after the send has lingered — on the happy path the send retires into the
-// real turn within a second or two and the tag never shows; past the delay it disambiguates "slow to land" from "already landed".
-function SendingTag() {
+// The one place a screen talks about the connection (docs/portkey.md § Wait states): a peach
+// "syncing" pill once the shown data has been unconfirmed for 1.5s, a red "offline" one on
+// evidence the link is down (`connectionState`). `list`: Home's, which adds how old the
+// list is; the session title row has no room for it.
+function ConnPill({ list }) {
+  useTick(true);
+  const now = Date.now();
+  const state = connectionState({
+    now,
+    unconfirmedSince: list ? listUnconfirmedSince : threadUnconfirmedSince,
+    deadSince: linkDeadSince.value,
+    streamDownSince: connected.value ? 0 : streamLostAt,
+  });
+  if (!state) return null;
+  if (state === "syncing") return html`<span class="connpill">syncing</span>`;
+  return html`<span class="connpill down">${list ? offlineLabel(listConfirmedAt, now) : "offline"}</span>`;
+}
+
+// A thread with nothing to show yet: its shape, still, in the thread's own layout — never
+// words about the connection (ConnPill has those), so it reads the same slow or offline.
+// Held back 300ms so a fast load never flashes it.
+const THREAD_SKELETON = [["assistant", 72, 2], ["user", 46, 1], ["assistant", 84, 3], ["user", 58, 1]];
+function ThreadSkeleton() {
   const [on, set] = useState(false);
   useEffect(() => {
-    const id = setTimeout(() => set(true), 5000);
+    const id = setTimeout(() => set(true), 300);
     return () => clearTimeout(id);
   }, []);
-  return on ? html`<div class="queuedtag">sending…</div>` : null;
+  if (!on) return null;
+  return html`<div class="thread-skeleton" role="status" aria-label="loading">${THREAD_SKELETON.map(
+    ([who, width, lines], i) =>
+      html`<div class=${`sk ${who}`} style=${`width:${width}%`} key=${i}>${Array.from(
+        { length: lines },
+        (_, l) => html`<span style=${`width:${l === lines - 1 && lines > 1 ? 60 : 100}%`} key=${l}></span>`,
+      )}</div>`,
+  )}</div>`;
+}
+
+// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
+// appears only after the send has lingered (`sendingLabel`) — on the happy path the bridge
+// confirms within a second and the tag never shows. `since`: when it was sent (mount time
+// when the caller has none).
+function SendingTag({ since }) {
+  const [mounted] = useState(() => Date.now());
+  const t0 = since || mounted;
+  const [, bump] = useState(0);
+  const label = sendingLabel(Date.now() - t0);
+  useEffect(() => {
+    const id = setTimeout(() => bump((n) => n + 1), label ? 1000 : Math.max(0, t0 + QUIET_MS - Date.now()));
+    return () => clearTimeout(id);
+  });
+  return label ? html`<div class="queuedtag">${label}</div>` : null;
 }
 
 function RunningTag({ since }) {
@@ -3559,6 +3656,13 @@ function dtrace(step, extra = {}) {
 // is granted, so the first take may acquire the default and then switch.
 const MIC_AUDIO = { echoCancellation: true, noiseSuppression: true };
 const BUILT_IN_MIC = /iphone|ipad|built-in|internal/i;
+/** What a mic failure looked like on the device, for the trace. */
+async function micState() {
+  const track = mic.stream && mic.stream.getAudioTracks()[0];
+  const permission = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "n/a");
+  const inputs = await navigator.mediaDevices.enumerateDevices().then((ds) => ds.filter((x) => x.kind === "audioinput").map((x) => x.label), () => []);
+  return { permission, visible: document.visibilityState, kept: track ? `${track.label}: ${track.readyState}${track.muted ? ", muted" : ""}` : "none", inputs };
+}
 async function ensureMic() {
   let track = mic.stream && mic.stream.getAudioTracks()[0];
   // iOS can mute the kept stream (seen after the app sat in the background) and leave it
@@ -3572,6 +3676,8 @@ async function ensureMic() {
   }
   const inputs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "audioinput");
   const builtIn = inputs.find((d) => BUILT_IN_MIC.test(d.label));
+  // An earbud take with no built-in mic listed to switch to (2 Galaxy Buds takes so far).
+  if (!builtIn && !BUILT_IN_MIC.test(track.label)) dtrace("no-built-in-mic", { using: track.label, inputs: inputs.map((d) => d.label) });
   if (!builtIn || track.getSettings().deviceId === builtIn.deviceId) return;
   try {
     const switched = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_AUDIO, deviceId: { exact: builtIn.deviceId } } });
@@ -4084,22 +4190,25 @@ function Composer({ disabled, status }) {
     if (d.phase === "recording") return finishDictation();
     if (d.phase !== "idle") return; // still acquiring the mic, or transcribing
     unlockMeter();
-    d.releaseWake = holdScreenAwake();
     d.phase = "arming";
     d.sid = selectedId.value; // the take belongs to the session it was started in
     const warm = setTimeout(() => setDictFace("warm"), 150); // only if acquiring the mic takes a moment
     try {
       await ensureMic();
     } catch (err) {
-      d.releaseWake();
       d.phase = "idle";
       setDictFace("idle");
-      dtrace("mic-error", { error: String(err && err.message) });
+      micState().then((state) => dtrace("mic-error", { name: err && err.name, error: String(err && err.message), ...state }));
+      // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
+      if (err && err.name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${err.message || err}`);
     } finally {
       clearTimeout(warm);
     }
-    if (d.phase !== "arming") return d.releaseWake(); // the thread was left while the mic was starting
+    if (d.phase !== "arming") return; // the thread was left while the mic was starting
+    // Only once the mic is ours: requested ahead of it in the same tap, every one of the first
+    // wake locks was followed by iOS refusing the mic, which then stayed refused until a relaunch.
+    d.releaseWake = holdScreenAwake();
     const track = mic.stream.getAudioTracks()[0];
     // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was
     // captured rather than show red over a mic that hears nothing.
@@ -4272,7 +4381,10 @@ function Composer({ disabled, status }) {
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
-      if (ok) entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+      if (ok) {
+        entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+        pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
+      }
       // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
       // and the session is still running.
       const ir = interruptRestore.value;
@@ -5217,7 +5329,7 @@ function Detail() {
       ref=${rootRef}
     >
       <div class="scroll thread" ref=${scrollRef} onScroll=${syncFloat}>
-        ${!t && html`<div class="typing">loading<span class="dots"></span></div>`}
+        ${!t && html`<${ThreadSkeleton} />`}
         ${t &&
         t.partial &&
         html`<div class="tail-loading">loading earlier messages…</div>`}
@@ -5321,11 +5433,12 @@ function Detail() {
               </div>` })),
           ...pendingSends.value
           .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
-          .map(({ text, queued, deliveredAt }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
+          .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
             // A `!cmd` echo renders as the bash command bubble (no output yet) so the
             // optimistic bubble matches the folded turn it retires into.
             // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
             // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
+            // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
             text.trim().startsWith("!")
               ? html`<div
                   class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
@@ -5337,15 +5450,15 @@ function Detail() {
                     ? html`<div class="queuedtag">queued</div>`
                     : deliveredAt
                       ? html`<${RunningTag} since=${deliveredAt} />`
-                      : html`<${SendingTag} />`}
+                      : html`<${SendingTag} since=${sentAt} />`}
                 </div>`
               : html`<div
-                  class=${`bubble user ${queued ? "queued" : deliveredAt ? "" : "pending"}`}
+                  class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
                   key=${`p${i}`}
                   ...${lpProps(lpStartCopyOnly(text))}
                 >${isSlashCommand(text) ? commandBody(text) : text}${queued
                   ? html`<div class="queuedtag">queued</div>`
-                  : !deliveredAt && html`<${SendingTag} />`}</div>` })),
+                  : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`}</div>` })),
         ].sort((x, y) => x.at - y.at).map((x) => x.el)}
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
@@ -5442,8 +5555,7 @@ function Detail() {
                 >${percent}%</span
               >`}
               ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-              ${t && !transcriptFresh.value &&
-              html`<span class="syncing"><span class="livedot">⦿</span> syncing…</span>`}
+              <${ConnPill} />
             </div>
             ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
             html`<button
@@ -6157,7 +6269,7 @@ function ChangesCard() {
       } catch {
         // Unreachable bridge (the normal state on a train). Keep the last known list rather
         // than replacing it with an empty one — an empty list HIDES the card, which reads as
-        // "the agent changed nothing". The global offline banner already says why it's stale.
+        // "the agent changed nothing". The title row's connection pill already says why it's stale.
       }
     })();
     return () => (stale = true);
@@ -6479,7 +6591,9 @@ function App() {
         : html`<${List} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
-  const banner = error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
+  // Home and a session say it in their ConnPill; the screens without one keep the banner.
+  const pillOnScreen = !showShell.value && !showNewSession.value && (!!selectedId.value || !showHistory.value);
+  const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   return html`${screen}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
@@ -6634,6 +6748,13 @@ function resync() {
   startWait("resume", { away: hiddenAt ? Date.now() - hiddenAt : null, screen: selectedId.value ? "session" : "home" });
   tick.value = Date.now(); // ages froze while the tab was hidden — catch them up first
   transcriptFresh.value = false; // pushes stopped while hidden — unconfirmed until re-synced
+  listUnconfirmedSince ||= Date.now();
+  if (selectedId.value) threadUnconfirmedSince ||= Date.now();
+  // Offline evidence from before or during the hide is stale: the link gets re-judged from now.
+  // foregroundAt too: a page-cache restore may bring pageshow without a visibilitychange.
+  foregroundAt = Date.now();
+  linkDeadSince.value = 0;
+  streamLostAt = 0;
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
   startBurst();
   // Foregrounding is ONE action now: rebuild the stream. The server's on-connect
@@ -6809,6 +6930,7 @@ try {
     rawSessions = saved; // overlays re-derive from the raw list — keep it in step
     sessions.value = saved;
     authed.value = true;
+    listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
     boot();
   }
 } catch {
