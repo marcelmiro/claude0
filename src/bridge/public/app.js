@@ -3559,6 +3559,13 @@ function dtrace(step, extra = {}) {
 // is granted, so the first take may acquire the default and then switch.
 const MIC_AUDIO = { echoCancellation: true, noiseSuppression: true };
 const BUILT_IN_MIC = /iphone|ipad|built-in|internal/i;
+/** What a mic failure looked like on the device, for the trace. */
+async function micState() {
+  const track = mic.stream && mic.stream.getAudioTracks()[0];
+  const permission = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "n/a");
+  const inputs = await navigator.mediaDevices.enumerateDevices().then((ds) => ds.filter((x) => x.kind === "audioinput").map((x) => x.label), () => []);
+  return { permission, visible: document.visibilityState, kept: track ? `${track.label}: ${track.readyState}${track.muted ? ", muted" : ""}` : "none", inputs };
+}
 async function ensureMic() {
   let track = mic.stream && mic.stream.getAudioTracks()[0];
   // iOS can mute the kept stream (seen after the app sat in the background) and leave it
@@ -3572,6 +3579,8 @@ async function ensureMic() {
   }
   const inputs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "audioinput");
   const builtIn = inputs.find((d) => BUILT_IN_MIC.test(d.label));
+  // An earbud take with no built-in mic listed to switch to (2 Galaxy Buds takes so far).
+  if (!builtIn && !BUILT_IN_MIC.test(track.label)) dtrace("no-built-in-mic", { using: track.label, inputs: inputs.map((d) => d.label) });
   if (!builtIn || track.getSettings().deviceId === builtIn.deviceId) return;
   try {
     const switched = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_AUDIO, deviceId: { exact: builtIn.deviceId } } });
@@ -4084,22 +4093,25 @@ function Composer({ disabled, status }) {
     if (d.phase === "recording") return finishDictation();
     if (d.phase !== "idle") return; // still acquiring the mic, or transcribing
     unlockMeter();
-    d.releaseWake = holdScreenAwake();
     d.phase = "arming";
     d.sid = selectedId.value; // the take belongs to the session it was started in
     const warm = setTimeout(() => setDictFace("warm"), 150); // only if acquiring the mic takes a moment
     try {
       await ensureMic();
     } catch (err) {
-      d.releaseWake();
       d.phase = "idle";
       setDictFace("idle");
-      dtrace("mic-error", { error: String(err && err.message) });
+      micState().then((state) => dtrace("mic-error", { name: err && err.name, error: String(err && err.message), ...state }));
+      // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
+      if (err && err.name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${err.message || err}`);
     } finally {
       clearTimeout(warm);
     }
-    if (d.phase !== "arming") return d.releaseWake(); // the thread was left while the mic was starting
+    if (d.phase !== "arming") return; // the thread was left while the mic was starting
+    // Only once the mic is ours: requested ahead of it in the same tap, every one of the first
+    // wake locks was followed by iOS refusing the mic, which then stayed refused until a relaunch.
+    d.releaseWake = holdScreenAwake();
     const track = mic.stream.getAudioTracks()[0];
     // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was
     // captured rather than show red over a mic that hears nothing.

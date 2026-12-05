@@ -143,15 +143,22 @@ Order of one dictation:
    in streaks of takes until a reload (peak 0 on 42 of 82 takes). A take the meter heard
    nothing of logs `dictation-trace: meter-silent`.
    A live mic doesn't hold off iOS auto-lock, since only touches reset it, so the tap takes a
-   screen wake lock until the take ends (`holdScreenAwake`). It's requested before the mic
-   await, inside the gesture. A refused one logs `dictation-trace: wake-lock-failed`.
+   screen wake lock until the take ends (`holdScreenAwake`). It's requested only once the mic
+   is acquired. Requested first in the same tap, both of the first wake locks were followed
+   by iOS refusing the mic (`NotAllowedError`), and refusals then ran at ~1 in 8 takes,
+   lasting until a relaunch: 8 taps over 31 minutes on 11-29. None of the 115 taps on 11-19
+   and 11-20, before the wake lock, had one. A refused wake lock logs `dictation-trace: wake-lock-failed`;
+   a refused mic logs `mic-error` with the permission state, visibility, the kept track and
+   the listed inputs (`micState`), and its flash says to reopen Portkey.
 
    Only rare failures go to `dictation-trace:` (`dtrace`): mic errors, a failed switch to
-   the built-in mic, an empty recording, retries, a silent meter, a refused wake lock, and the composer menu
-   rescue. The per-step trace that found the muted-mic bug was removed once 97 takes after
+   the built-in mic, a take on a non-built-in mic with none listed to switch to
+   (`no-built-in-mic`), an empty recording, retries, a silent meter, a refused wake lock,
+   and the composer menu rescue. The per-step trace that found the muted-mic bug was removed once 97 takes after
    109 iOS mutes and ends of the kept stream all recorded.
 3. **Transcribe.** `POST /sessions/:id/dictate` (multipart `audio`) sends the recording to
-   OpenAI `gpt-transcribe` with a vocabulary hint, and returns the raw text in about 1s. A
+   OpenAI `gpt-transcribe` with a vocabulary hint and the language pinned to English (a
+   two-word "Deploy now." once came back as Vietnamese), and returns the raw text in about 1s. A
    5xx is retried with the same recording, up to 3 attempts. No response at all (offline, a
    tailnet blip) keeps retrying for 5 minutes, backing off to 15s, with a "No connection —
    the recording is kept and retried" notice after the third failure. Before that, a 4s
@@ -192,7 +199,8 @@ Order of one dictation:
    The prompt turns the dictation into the message as you'd have typed it. It removes
    fillers and false starts, turns spoken lists into numbered lists, and writes spoken
    symbols as typed (`claude -p`, UI/UX, "iff"), and writes a number that points at something
-   (a list item, PR, code) in digits ("do 1 and 2"); counts in prose stay words. It fixes
+   (a list item, PR, code) in digits ("do 1 and 2"); counts in prose stay words. Digits are
+   joined only when read out as one code ("2104"): "Two, one, two, three." came out "2123". It fixes
    mis-heard terms and leaves every other word as said. That target came from your hand
    edits of real dictations. A looser prompt polished fluent sentences and doubled word
    error against typed prompts. A list item keeps the number you said for it: numbered by
