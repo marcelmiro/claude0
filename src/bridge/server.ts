@@ -128,6 +128,35 @@ const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 const STATIC: Record<string, string> = {
   "/": "index.html",
   "/app.js": "app.js",
+  // The modules app.js imports (docs/portkey.md § Modules).
+  "/markup.js": "markup.js",
+  "/state.js": "state.js",
+  "/repos.js": "repos.js",
+  "/transcript.js": "transcript.js",
+  "/net.js": "net.js",
+  "/feedback.js": "feedback.js",
+  "/session-format.js": "session-format.js",
+  "/data.js": "data.js",
+  "/push.js": "push.js",
+  "/stream.js": "stream.js",
+  "/actions.js": "actions.js",
+  "/clipboard.js": "clipboard.js",
+  "/press.js": "press.js",
+  "/images.js": "images.js",
+  "/swipe-back.js": "swipe-back.js",
+  "/turn.js": "turn.js",
+  "/waiting.js": "waiting.js",
+  "/cards.js": "cards.js",
+  "/dictation.js": "dictation.js",
+  "/composer.js": "composer.js",
+  "/files.js": "files.js",
+  "/sheets.js": "sheets.js",
+  "/agents.js": "agents.js",
+  "/shell.js": "shell.js",
+  "/history.js": "history.js",
+  "/new-session.js": "new-session.js",
+  "/list.js": "list.js",
+  "/detail.js": "detail.js",
   "/sw.js": "sw.js",
   // Shared with the TUI (core/status.ts imports the same file) — served unbuilt.
   "/time-ago.js": "../../shared/time-ago.js",
@@ -1602,7 +1631,7 @@ async function route(req: Request): Promise<Response> {
     return json({ ok: true });
   }
 
-  // Rare on-device failures from dictation and the composer button (`dtrace` in app.js).
+  // Rare on-device failures from dictation and the composer button (`dtrace` in dictation.js).
   if (method === "POST" && path === "/dictation/trace") {
     console.error(`dictation-trace: ${(await req.text().catch(() => "")).slice(0, 1000)}`);
     return json({ ok: true });

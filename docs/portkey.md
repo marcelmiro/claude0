@@ -4,9 +4,32 @@ Mechanism notes for the phone client (`src/bridge/public/`). Driving it in a rea
 browser: [portkey-design-loop.md](portkey-design-loop.md). Home is the inbox:
 [inbox.md](inbox.md). The offline app shell: [ADR 21](adr/0021-offline-app-shell.md).
 
+## Modules
+
+Unbuilt ES modules, typechecked as JS by `tsconfig.web.json`. Each file opens with what it
+owns. Listed in import order, lowest first: a module imports only modules listed before it
+(`modules.test.ts` fails on an import cycle).
+
+| Layer | Modules |
+|---|---|
+| Foundations | `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
+| Network | `net.js` (patched fetch, net trace, wait timings), `feedback.js` (flash, toasts) |
+| Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye) |
+| Verbs | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy) |
+| Views | `images.js`, `turn.js`, `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js` |
+| Entry | `app.js` (`App`, toasts, boot) |
+
+- A call that would point up a layer is inverted instead: `net.js` runs the image pump
+  through `onRequestSettled`, which `images.js` registers.
+- A module's `let` can only be assigned inside that module, so a writer elsewhere calls
+  the owner's function (`markUnconfirmed`, `paintSavedSessions`, `noteForeground`).
+- A signal one module owns lives in that module; `state.js` holds only shared ones.
+- A new module needs an entry in the server's `STATIC` map, in `SHELL_PATHS` in `sw.js`,
+  and a `modulepreload` link in `index.html`; `sw.test.ts` fails without any of them.
+
 ## Thread rendering
 
-| Behavior | Where (`app.js`) |
+| Behavior | Where (`src/bridge/public/`) |
 |---|---|
 | A run of 3+ tool-only records is one burst: expanded if it's work since the last prompt (`lastPromptAt`), else a one-line tally that expands on tap | `ToolBurst`, `isToolOnlyTurn` |
 | One working indicator: the live tool chip while a tool runs, else the "working…" line with elapsed time | `ToolChip`, `Working` |
@@ -319,7 +342,7 @@ nothing from the device reached the VM. Failures with no such gap point at the b
 ## Load timing
 
 Every wait the user sits through rides the same queue as a `kind: "wait"` entry
-(`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `app.js`), and
+(`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `net.js`), and
 the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
 
 | `what` | starts | ends `ok` | extra |

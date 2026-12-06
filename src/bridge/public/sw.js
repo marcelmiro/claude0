@@ -16,6 +16,34 @@ const SHELL_CACHE = "claude0-shell-v2";
 // the two against drifting). "/" is handled via request.mode === "navigate".
 const SHELL_PATHS = [
   "/app.js",
+  "/markup.js",
+  "/state.js",
+  "/repos.js",
+  "/transcript.js",
+  "/net.js",
+  "/feedback.js",
+  "/session-format.js",
+  "/data.js",
+  "/push.js",
+  "/stream.js",
+  "/actions.js",
+  "/clipboard.js",
+  "/press.js",
+  "/images.js",
+  "/swipe-back.js",
+  "/turn.js",
+  "/waiting.js",
+  "/cards.js",
+  "/dictation.js",
+  "/composer.js",
+  "/files.js",
+  "/sheets.js",
+  "/agents.js",
+  "/shell.js",
+  "/history.js",
+  "/new-session.js",
+  "/list.js",
+  "/detail.js",
   "/time-ago.js",
   "/diff-lines.js",
   "/tap-target.js",
@@ -63,7 +91,7 @@ self.addEventListener("activate", (event) =>
 const NET_TIMEOUT_MS = self.__shellTimeoutMs || 3500;
 
 // One page load = one shell version: the CSS is inline in index.html and the markup
-// lives in app.js, so a cached page paired with a fresh app.js renders unstyled
+// lives in the JS modules, so a cached page paired with a fresh app.js renders unstyled
 // (ADR 0021). The navigation's outcome pins its page's assets: a page answered from
 // the cache gets cached assets, and only requests answered live write the cache.
 // Keyed by client id; the last navigation stands in where a browser omits the ids.

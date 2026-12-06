@@ -1,0 +1,631 @@
+// The client's copy of server state: the session list with its optimistic status
+// overlays, the open session's transcript and subscription, read clears, and switching
+// which session is open.
+import { signal } from "@preact/signals";
+import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPrefix } from "/sync.js";
+import { stripAttachmentPrefix } from "/message-text.js";
+import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, subTranscript, transcript, transcriptFresh } from "./state.js";
+import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
+import { endWait, markWait, NO_RESPONSE, sendWait, startWait } from "./net.js";
+import { flashNotice } from "./feedback.js";
+import { activityAt, attentionSessions } from "./session-format.js";
+
+// Last-fetched payloads per session, so re-opening a session paints instantly
+// (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
+// hopping between sessions doesn't grow memory unchecked.
+export function boundedSet(map, key, value, max = 20) {
+  map.delete(key); // re-insert → newest position
+  map.set(key, value);
+  if (map.size > max) map.delete(map.keys().next().value);
+}
+const transcriptCache = new Map(); // sessionId → last /transcript payload (open() paints it)
+
+export let threadUnconfirmedSince = 0; // when transcriptFresh last went false (0 = confirmed)
+
+function cacheTranscript(id, data) {
+  if (data && data.partial) return; // a tail slice must never become a later open's instant paint
+  boundedSet(transcriptCache, id, data);
+}
+
+// --- optimistic status overlays (versioned state push) -----------------------
+// A verb whose effect the server hasn't observed yet gets a client-side status
+// overlay instead of trusting the next payload: send/approve/answer → `running`,
+// interrupt → `ready`. Overlays are applied over every incoming sessions payload
+// (never by mutating a payload in place), so a snapshot computed BEFORE the verb
+// landed can't clobber them backwards; they retire on confirmation or expiry
+// (`overlayResolved` in shared/sync.js), never on contradiction.
+const statusOverlays = new Map(); // sid → {status: "running"|"ready", until}
+let rawSessions = null; // the last server-truth list, before overlays
+
+function overlaidSessions() {
+  const base = rawSessions || [];
+  if (statusOverlays.size === 0) return base;
+  const now = Date.now();
+  return base.map((s) => {
+    const o = statusOverlays.get(s.id);
+    if (!o) return s;
+    if (overlayResolved(o, s.status, now)) {
+      statusOverlays.delete(s.id);
+      return s;
+    }
+    return { ...s, status: o.status };
+  });
+}
+
+export function setStatusOverlay(sid, status, ms = 10000) {
+  statusOverlays.set(sid, { status, until: Date.now() + ms });
+  sessions.value = overlaidSessions();
+  // Re-derive at expiry so the true status resurfaces even with no new payload.
+  setTimeout(() => {
+    if (statusOverlays.has(sid)) sessions.value = overlaidSessions();
+  }, ms + 100);
+}
+
+export function clearStatusOverlay(sid) {
+  if (statusOverlays.delete(sid)) sessions.value = overlaidSessions();
+}
+
+// Order list responses by request sequence, same as the transcript path: concurrent
+// refreshes (SSE pushes + fallback GETs) can resolve out of order, and a slow stale
+// response landing last would overwrite a fresher list until the next push.
+let listReqSeq = 0;
+let listAppliedSeq = 0;
+// The server's `computedAt` on the last applied sessions push — when the payload
+// itself was old at push time (server served a stale cache), the list shows a
+// non-blocking "syncing" band instead of silently presenting old state as current.
+export const listStale = signal(false);
+// Home's own unconfirmed span (a cold launch painting the saved list, a foreground) and
+// when the list was last confirmed — persisted, so "offline · 10m ago" survives a relaunch.
+export let listUnconfirmedSince = 0;
+export let listConfirmedAt = 0;
+try {
+  listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
+} catch {
+  /* storage blocked — the offline pill just omits the age */
+}
+
+// Pushes stopped while hidden: the list and the open thread are unconfirmed until re-synced.
+export function markUnconfirmed() {
+  transcriptFresh.value = false;
+  listUnconfirmedSince ||= Date.now();
+  if (selectedId.value) threadUnconfirmedSince ||= Date.now();
+}
+
+// Apply one /sessions payload (from a stream push or a fallback GET) to the app's
+// state. Returns false on a malformed payload (never poison the render with it).
+function applySessions(data) {
+  // Payload is `{sessions, inboxStale}`; a bare array (older server) still parses.
+  const list = Array.isArray(data) ? data : data && Array.isArray(data.sessions) ? data.sessions : null;
+  if (!list) return false;
+  rawSessions = list;
+  // Prune overlays whose session left the list entirely (killed/archived mid-action) —
+  // overlaidSessions only retires entries it visits, so these would otherwise linger.
+  for (const id of statusOverlays.keys()) {
+    if (!list.some((s) => s.id === id)) statusOverlays.delete(id);
+  }
+  sessions.value = overlaidSessions();
+  endWait("boot");
+  if (!selectedId.value) endWait("resume");
+  inboxStale.value = !Array.isArray(data) && !!data.inboxStale;
+  if (!Array.isArray(data)) inboxAware.value = true;
+  followClearedSession(); // /clear or /compact on the open session → follow to its successor
+  // Re-arm the read clear for the open session on every payload (idempotent while a
+  // timer is pending): the one hook both stream pushes and GET fallbacks pass through,
+  // so a session that turns unread while its detail is showing — or whose row was
+  // stale at open() — still gets its ⚡ consumed.
+  if (selectedId.value) markRead(selectedId.value);
+  authed.value = true;
+  if (error.value === NO_RESPONSE) error.value = ""; // recovered — drop the banner
+  listUnconfirmedSince = 0;
+  listConfirmedAt = Date.now();
+  // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
+  // from this so reopening paints the list instantly instead of a spinner.
+  try {
+    localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    localStorage.setItem("claude0-sessions-at", String(Date.now()));
+  } catch {
+    /* private mode / quota — persistence is best-effort */
+  }
+  return true;
+}
+
+// Boot's instant paint: the list applySessions last persisted. True when one was painted.
+export function paintSavedSessions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("claude0-sessions") || "null");
+    if (Array.isArray(saved) && saved.length) {
+      rawSessions = saved; // overlays re-derive from the raw list — keep it in step
+      sessions.value = saved;
+      authed.value = true;
+      listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
+      return true;
+    }
+  } catch {
+    /* corrupt/absent snapshot — normal spinner boot */
+  }
+  return false;
+}
+
+export async function refreshSessions() {
+  const seq = ++listReqSeq;
+  try {
+    const r = await fetch("/sessions");
+    if (r.status === 403) {
+      // request-guard.ts refused this page (wrong host, or not the tailnet owner)
+      error.value = `bridge refused this page (${(await r.json().catch(() => ({}))).reason ?? "forbidden"})`;
+      return (authed.value = false);
+    }
+    if (!r.ok) return;
+    const data = await r.json();
+    if (seq < listAppliedSeq) return; // a newer response already applied — never regress
+    if (!applySessions(data)) return;
+    listAppliedSeq = seq;
+    listStale.value = false; // a direct GET is fresh-enough by construction (bounded staleness)
+  } catch {
+    error.value = NO_RESPONSE;
+  }
+}
+
+// A sessions push from the stream. False on a malformed payload.
+export function applySessionsPush(msg) {
+  // A push is by definition the newest state — supersede any in-flight GET.
+  listAppliedSeq = ++listReqSeq;
+  if (!applySessions(msg.payload)) return false;
+  // The payload was already old when pushed (server served a stale cache) →
+  // surface it honestly instead of presenting old state as current.
+  listStale.value = !!msg.computedAt && Date.now() - msg.computedAt > 30_000;
+  return true;
+}
+
+// Volatile transcript fields — everything that can change while the JSONL doesn't (hook
+// events, pane scrape, per-agent files, runner liveness, workflow run dirs). On an
+// `unchanged` response these are replaced wholesale from the fresh payload; the
+// file-derived bulk (turns, usage, lastPromptAt, rev) is kept from the copy we already hold.
+const VOLATILE_FIELDS = [
+  "approval",
+  "dialog",
+  "pendingTool",
+  "openQuestion",
+  "openQuestions",
+  "subagents",
+  "pendingScripts",
+  "statusline",
+  "macDraft",
+  "mode",
+  "model",
+  "effort",
+  "compacting",
+  "compactingSince",
+];
+
+// Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,
+// polls, post-action refreshes) and a slow full response can land after — and would
+// silently overwrite — a fresher one. That overwrite is terminal once a turn ends (no
+// further hook event fires for the session, so nothing refetches), so order responses
+// by request sequence and never apply one older than the last applied.
+let txReqSeq = 0;
+let txAppliedSeq = 0;
+
+export async function refreshTranscript() {
+  const id = selectedId.value;
+  if (!id) return;
+  const seq = ++txReqSeq;
+  // Offer the held transcript revision so an unchanged transcript comes back as a tiny
+  // volatile-fields-only response instead of the full turn list.
+  const heldRev = transcript.value && transcript.value.rev;
+  const q = heldRev ? `?rev=${encodeURIComponent(heldRev)}` : "";
+  try {
+    const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript${q}`);
+    if (!r.ok) return;
+    let data = await r.json();
+    if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
+    if (data.unchanged) {
+      const held = transcript.value;
+      if (!held || held.rev !== data.rev) return; // held copy moved on — next poll refetches full
+      const merged = { ...held };
+      for (const k of VOLATILE_FIELDS) {
+        if (k in data) merged[k] = data[k];
+        else delete merged[k]; // omitted volatile field = cleared (e.g. question resolved)
+      }
+      data = merged;
+    }
+    if (seq < txAppliedSeq) return; // a newer response already applied — never regress
+    txAppliedSeq = seq;
+    applyTranscript(id, data);
+  } catch {
+    /* keep last-known */
+  }
+}
+
+// Tail-first paint for a session we hold no copy of: a tiny `?tail=` GET renders the
+// newest turns near-instantly while the full branch (subscribe snapshot / fallback GET,
+// both racing behind it) fills the thread in. The response is marked `partial` and
+// carries no `rev`, so it can never satisfy the rev short-circuit or be cached; the
+// seq guard keeps it from overwriting a full copy that landed first, and the
+// stale-session check keeps it from painting into a different session after a switch.
+const TAIL_TURNS = 40;
+async function fetchTailPaint(id) {
+  const seq = ++txReqSeq;
+  try {
+    const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript?tail=${TAIL_TURNS}`);
+    if (!r.ok) return;
+    const data = await r.json();
+    if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
+    if (seq < txAppliedSeq) return; // a full copy already landed — never regress to a partial
+    txAppliedSeq = seq;
+    applyTranscript(id, data);
+  } catch {
+    /* the racing full fetch covers it */
+  }
+}
+
+// Apply one complete transcript payload (from a fallback GET or a stream push) and
+// reconcile every optimistic transient against it. The payload is always the full
+// active conversation branch — replace, never merge (a rewind can shrink it).
+function applyTranscript(id, data) {
+  transcript.value = data;
+  transcriptFresh.value = true;
+  if (id === selectedId.value) {
+    threadUnconfirmedSince = 0;
+    if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
+    else {
+      endWait("open");
+      endWait("resume");
+    }
+  }
+  cacheTranscript(id, data);
+  // Retire the optimistic approve/answer flip once the card is actually gone from the
+  // refetched transcript (the decision resolved server-side).
+  if (deciding.value === id && !(data.approval || data.openQuestions || data.openQuestion)) {
+    deciding.value = null;
+  }
+  // Retire the optimistic answer once ITS question left the payload — either resolved
+  // (no question) or replaced (different toolUseId, whose card must show immediately).
+  const dd = decidingDialog.value;
+  if (dd && dd.id === id && !(data.dialog && dialogSig(data.dialog) === dd.sig)) decidingDialog.value = null;
+  const dq = decidingQuestion.value;
+  if (dq && dq.id === id) {
+    const openId = data.pendingTool && data.pendingTool.toolUseId;
+    const sameStillOpen = (data.openQuestions || data.openQuestion) && openId === dq.toolUseId;
+    if (!sameStillOpen) decidingQuestion.value = null;
+  }
+  // Retire the optimistic rewind view once the transcript file actually changed on disk
+  // (the resend's append bumps `rev` even for a byte-identical resend) — the real active
+  // branch is now the truncated one, so stop overriding it.
+  if (rewindFloor.value && data.rev !== rewindFloor.value.rev) rewindFloor.value = null;
+  // Retire the optimistic "Chat about this" flip once the declined question is actually
+  // gone from the transcript (the deny resolved → PostToolUse cleared openQuestions).
+  if (clarifying.value === id && !(data.openQuestions || data.openQuestion)) clarifying.value = null;
+  // Resolve a pending restore-on-interrupt — mirroring the Mac TUI exactly (verified by
+  // driving a live claude pane through timed interrupts and reading both the pane and
+  // the JSONL). Claude Code REVERTS a prompt (moves the text back into its input box,
+  // never draws it) only when nothing of the reply was drawn yet, and that state has one
+  // JSONL signature: the prompt is the branch tip, childless — a bare leaf, NO interrupt
+  // marker. Every marker means Claude Code KEPT the message in the conversation (with an
+  // "Interrupted" line), so portkey keeps it too and restores nothing. The bare leaf
+  // stays the served branch tip until the next send forks past it, hence the transient
+  // hide; `gone` covers the post-fork state where the turn already fell off the branch.
+  const ir = interruptRestore.value;
+  if (ir && ir.sessionId === id) {
+    const txt = ir.text.trim();
+    const turns = transcript.value.turns || [];
+    const last = turns[turns.length - 1];
+    const reverted =
+      last &&
+      isPromptTurn(last) &&
+      (last.content || []).some((b) => b.type === "text" && (b.text || "").trim() === txt);
+    const present =
+      sendLanded(landedSends(turns), txt, ir.after) ||
+      (transcript.value.queuedPending || []).some((q) => q.trim() === txt);
+    if (present) ir.seen = true;
+    // A Stop tapped right after Send can beat the prompt into the JSONL; "absent" then
+    // means not-yet-written, and resolving it as gone skips the hide and the pane clear
+    // the bare leaf gets moments later. Absent counts once it was seen, or after the grace.
+    const gone = !present && (ir.seen || Date.now() > ir.settleAt);
+    if (reverted || gone) {
+      if (reverted) {
+        hiddenInterrupts.value = [
+          ...hiddenInterrupts.value,
+          { sessionId: id, index: turns.length - 1, text: txt, at: last.at },
+        ];
+        // The revert parked the same text in the Mac pane's input box. Clear it (the
+        // text now lives in this composer): a lingering occupied input silently flips
+        // every future pre-stream interrupt from revert to keep, and feeds the next
+        // send's draft guard a phantom draft. Recoverable at the Mac via C-y.
+        fetch(`/sessions/${encodeURIComponent(id)}/clear-input`, { method: "POST" }).catch(() => {});
+      }
+      composerPrefill.value = { text: ir.text, sessionId: id, keepDraft: true };
+      pendingSends.value = pendingSends.value.filter((p) => p.text !== ir.text);
+      interruptRestore.value = null;
+      // iOS won't raise the keyboard from a programmatic focus this long after the Stop
+      // tap, so announce the restore where the user is looking.
+      flashNotice("interrupted — message returned to the input box");
+    } else if (Date.now() > ir.until) {
+      interruptRestore.value = null; // Claude kept the message (marker shape) — mirror it
+    }
+  }
+  // Drop optimistic bubbles that have now materialized as real user turns — or as
+  // server-confirmed queue entries (the outlined queued bubble takes over from there).
+  if (pendingSends.value.length || pendingImageSends.value.length) {
+    const landed = landedSends(transcript.value.turns);
+    const queued = new Set(withBangPrefix(transcript.value.queuedPending || [], sentBangs).map(sendKey));
+    const remaining = pendingSends.value.filter(
+      (p) => !queued.has(sendKey(bangKey(p.text))) && !sendLanded(landed, bangKey(p.text), p.after),
+    );
+    if (remaining.length !== pendingSends.value.length) {
+      for (const p of pendingSends.value) if (!remaining.includes(p)) sendWait(p, queued.has(sendKey(bangKey(p.text))) ? "queued" : "ok");
+      pendingSends.value = remaining;
+    }
+    // Same for optimistic image bubbles, matched on the prefix-stripped caption (an
+    // image-only send has caption "" and the transcript text is just "[Image #N]" → "").
+    const keep = [];
+    for (const e of pendingImageSends.value) {
+      if (sendLanded(landed, stripAttachmentPrefix(e.text).trim(), e.after)) e.urls.forEach(URL.revokeObjectURL);
+      else keep.push(e);
+    }
+    if (keep.length !== pendingImageSends.value.length) pendingImageSends.value = keep;
+  }
+}
+
+// A transcript push from the stream for the open session.
+export function applyTranscriptPush(msg) {
+  const r = applyTranscriptEvent(transcript.value, msg);
+  if ("needsFetch" in r) return refreshTranscript(); // append base lost — fall back to a full GET
+  txAppliedSeq = ++txReqSeq; // pushes supersede in-flight GETs
+  applyTranscript(msg.sessionId, r.data);
+  if (openSubagent.value) refreshSubagent();
+}
+
+// Fetch the open subagent's conversation (same {turns} shape as /transcript, rendered
+// through the existing Turn). Drops a stale response if the user switched agent/session
+// mid-flight; a 404 (file vanished) flashes "transcript unavailable" without crashing.
+export async function refreshSubagent() {
+  const o = openSubagent.value;
+  const id = selectedId.value;
+  if (!o || !id) return;
+  try {
+    const r = await fetch(`/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(o.agentId)}`);
+    // Shown inside the drill-in: a flash would sit behind it. A refresh keeps last-known.
+    if (!r.ok) {
+      if (!subTranscript.value && openSubagent.value?.agentId === o.agentId) subTranscript.value = { turns: [], unavailable: true };
+      return;
+    }
+    const data = await r.json();
+    if (openSubagent.value?.agentId !== o.agentId || id !== selectedId.value) return;
+    subTranscript.value = data;
+  } catch {
+    /* keep last-known */
+  }
+}
+
+// Coalesce refetch bursts: an action's eager refresh and the SSE broadcast it triggers
+// land within a few hundred ms, and each fired a full /sessions + /transcript pair. The
+// leading call runs immediately; calls inside the window collapse into one trailing run.
+// Sites that must await a guaranteed-fresh result (connect, boot) call the raw functions.
+function coalesce(fn, ms = 300) {
+  let last = 0;
+  let timer = null;
+  return () => {
+    const now = Date.now();
+    if (now - last >= ms) {
+      last = now;
+      fn();
+    } else if (!timer) {
+      timer = setTimeout(() => {
+        timer = null;
+        last = Date.now();
+        fn();
+      }, ms - (now - last));
+    }
+  };
+}
+export const refreshSessionsSoon = coalesce(refreshSessions);
+export const refreshTranscriptSoon = coalesce(refreshTranscript);
+
+// Tell the bridge which session this device has open (null = none). The server
+// answers with a forced transcript snapshot over the stream and keeps pushing
+// append/snapshot deltas (JSONL watcher + hook events) until unsubscribed.
+// Serialized through a promise chain: the server keeps ONE subscription per
+// device, last-request-wins, so two parallel POSTs from a rapid A→B switch
+// could land out of order and leave the server pushing A while B is on screen.
+/** @type {Promise<unknown>} */
+let openSubChain = Promise.resolve();
+const postSubscription = (sessionId, rev = null) =>
+  fetch("/stream/open", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sessionId, rev }),
+  }).catch(() => {
+    /* the fallback GET path still keeps the thread alive */
+  });
+function openSubscription(sessionId) {
+  openSubChain = openSubChain.then(() => postSubscription(sessionId));
+}
+// Bring the open thread current, then subscribe declaring the rev now held. The GET is
+// the bulk path (gzipped; a tiny `unchanged` when the held copy is current), so the
+// subscribe answers with a zero-turn append instead of re-shipping the whole thread
+// uncompressed. A step superseded by a later open/back is skipped.
+export function subscribeFresh(id) {
+  openSubChain = openSubChain.then(async () => {
+    if (selectedId.value !== id) return;
+    await refreshTranscript();
+    if (selectedId.value !== id) return;
+    await postSubscription(id, (transcript.value && transcript.value.rev) || null);
+  });
+}
+
+// Drop all staged + in-flight image object URLs (free memory) when leaving a session.
+function clearAttachments() {
+  for (const a of attachments.value) URL.revokeObjectURL(a.url);
+  for (const e of pendingImageSends.value) e.urls.forEach(URL.revokeObjectURL);
+  attachments.value = [];
+  pendingImageSends.value = [];
+}
+
+export function open(id) {
+  if (launchNotice.value?.sessionId === id) launchNotice.value = null;
+  // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
+  if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);
+  selectedId.value = id;
+  // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
+  // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
+  endWait("resume", "left");
+  startWait("open", { cached: transcriptCache.has(id) });
+  for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
+  pendingSends.value = [];
+  transcript.value = transcriptCache.get(id) ?? null;
+  flash.value = ""; // drop any stale error from the previously-open session
+  rewindFloor.value = null; // never carry an optimistic rewind across sessions
+  composerPrefill.value = null;
+  closeAgents(); // drop any agent list/drill-in from the previously-open session
+  diffView.value = null; // drop any diff / changed-files view from the previous session
+  filesView.value = false;
+  clearAttachments();
+  transcriptFresh.value = false;
+  threadUnconfirmedSince = Date.now();
+  // No cached copy → the screen would sit on "loading…" until a full payload crosses
+  // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
+  // full fetch so its lower seq can never clobber the full copy).
+  if (!transcript.value) fetchTailPaint(id);
+  subscribeFresh(id);
+  markRead(id);
+}
+
+// Auto-follow /clear and /compact: both retire the open session's id and mint a NEW one on
+// the SAME tmux pane, so the phone would otherwise strand on the now-archived old id (empty,
+// restore-only). We track the open session's pane while it's live; when it flips to archived
+// (or drops from the active list) and a DIFFERENT live session now holds that pane, that's
+// the successor — open it. A real kill leaves the pane empty (no successor), so the restore
+// bar still shows. Called after every sessions refresh; stateless beyond the remembered pane.
+let openSessionPane = null; // { id, paneId } of the currently-open session while it was live
+function followClearedSession() {
+  const id = selectedId.value;
+  if (!id) {
+    openSessionPane = null;
+    return;
+  }
+  const cur = sessions.value.find((s) => s.id === id);
+  if (cur && cur.paneId && cur.status !== "archived") {
+    openSessionPane = { id, paneId: cur.paneId }; // still live — remember its pane
+    return;
+  }
+  // The open session is archived/gone. Follow to a live session on the same pane, if any.
+  if (!openSessionPane || openSessionPane.id !== id) return;
+  const succ = sessions.value.find(
+    (s) => s.paneId === openSessionPane.paneId && s.id !== id && s.status !== "archived",
+  );
+  if (succ) open(succ.id);
+}
+
+// Drill into one subagent: stash the row (+ siblings, for the footer prev/next nav),
+// close the list sheet, then fetch its conversation.
+export function openAgent(agent, siblings) {
+  openSubagent.value = {
+    agentId: agent.agentId,
+    description: agent.description,
+    agentType: agent.agentType,
+    siblings,
+  };
+  showAgents.value = false;
+  subTranscript.value = null;
+  refreshSubagent();
+}
+
+// Clear the agent list sheet + any open drill-in (back to the session detail).
+function closeAgents() {
+  showAgents.value = false;
+  openSubagent.value = null;
+  subTranscript.value = null;
+}
+
+// Back chevron from a drill-in → return to the session detail (the list sheet is already
+// dismissed once you've drilled in).
+export function closeSubagent() {
+  openSubagent.value = null;
+  subTranscript.value = null;
+  // Back on the detail: hand focus to the pill the drill-in was reached from.
+  const pill = /** @type {HTMLElement | null} */ (document.querySelector(".agentspill"));
+  if (pill) pill.focus();
+}
+
+// Reading a session clears its unread glow — but only after a 3s grace period, never
+// instantly. The delay closes a race: the monitor sets ⚡ once, on the running→ready
+// transition, so if Claude finishes right as you open (or glance and leave), an
+// immediate read would clobber that fresh ⚡ before it reaches the phone and you'd miss
+// the completion. We clear only if the session is still unread with the SAME last-turn
+// timestamp we saw at arm time — a turn completing within the window advances it, so
+// its ⚡ survives (`activityAt`, not `modified`: the transcript mtime moves on
+// bookkeeping writes with no conversation behind them, which would abort real clears).
+// Arming is idempotent: a pending timer is never reset, so the steady refresh stream
+// can't starve the clear. Every applied payload re-arms for the open session, which
+// (1) catches a session that turns unread while its detail is already showing and
+// (2) retries a clear the bridge dropped (transient pane-resolution failure). Timers
+// are cancelled on selection change and on page hide — a clear fires only while that
+// session's detail is open and the page visible. Clears locally + on the bridge
+// (which writes needsAttention:false to state.json so the Mac's ⚡ clears too).
+const readTimers = new Map();
+export function cancelReadTimer(id) {
+  const t = readTimers.get(id);
+  if (t !== undefined) {
+    clearTimeout(t);
+    readTimers.delete(id);
+  }
+}
+export function cancelReadTimers() {
+  for (const t of readTimers.values()) clearTimeout(t);
+  readTimers.clear();
+}
+export function markRead(id) {
+  const s = sessions.value.find((x) => x.id === id);
+  if (!s || !s.unread || readTimers.has(id)) return;
+  const seen = activityAt(s);
+  readTimers.set(
+    id,
+    setTimeout(() => {
+      readTimers.delete(id);
+      const cur = sessions.value.find((x) => x.id === id);
+      if (!cur || !cur.unread) return;
+      if (activityAt(cur) !== seen) {
+        // A fresh turn arrived mid-grace: keep its ⚡, but restart the grace if the
+        // user is still looking at this session — the stream may stay quiet after the
+        // turn's own payloads, so waiting for the next one could strand the clear.
+        if (selectedId.value === id && document.visibilityState === "visible") markRead(id);
+        return;
+      }
+      // Clear in the raw list too — overlays re-derive from it, and a re-derive from a
+      // copy still flagged unread would resurrect the glow until the server's own clear.
+      if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false } : x));
+      sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false } : x));
+      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
+    }, 3000),
+  );
+}
+
+export function back() {
+  endWait("open", "left");
+  endWait("resume", "left");
+  threadUnconfirmedSince = 0;
+  if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
+  openSubscription(null); // tear down the transcript push + its server-side watcher
+  for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
+  pendingSends.value = [];
+  selectedId.value = null;
+  transcript.value = null;
+  historySession.value = null; // the stand-in belongs to the closed detail only
+  rewindFloor.value = null;
+  composerPrefill.value = null;
+  closeAgents();
+  clearAttachments();
+}
+
+// Triage forward: jump to the next session needing attention (cycling past the
+// current one); if none remain, fall back to the list. This — not linear up/down — is
+// how you work a queue of blocked sessions from the phone.
+export function gotoNextAttention() {
+  const queue = attentionSessions();
+  const others = queue.filter((s) => s.id !== selectedId.value);
+  if (others.length === 0) return back();
+  const cur = queue.findIndex((s) => s.id === selectedId.value);
+  const next = cur >= 0 ? queue[(cur + 1) % queue.length] : queue[0];
+  open(next.id);
+}

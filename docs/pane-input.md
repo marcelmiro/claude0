@@ -94,7 +94,7 @@ whether the input box was occupied:
   the thread. A resume writes no transcript line and logs no hook event, so an open phone
   only refetches on its next poll or push.
 - Portkey's Stop arms no revert-restore and no "ready" overlay while `queuedPending` is
-  non-empty (`onStop`, `app.js`). The queue auto-submits, so nothing comes back. The
+  non-empty (`onStop`, `composer.js`). The queue auto-submits, so nothing comes back. The
   phone's copy of the queue lags a just-sent message, and Claude flushes the queue entry a
   beat after taking it. So a text `/message` sent while Claude is busy answers `queued` only once
   that entry is in the transcript (`userEnqueueAfter`), and the client disarms on that answer.
@@ -112,9 +112,9 @@ whether the input box was occupied:
   (`userEnqueueAfter`). A cancel with nothing queued writes no dequeue.
 - `/rewind` lists every sent prompt, including several submitted together with no reply
   in between and back-to-back `!cmd` turns. It never lists a prompt followed only by an
-  interrupt marker before the next prompt (`promptCheckpointIndices`, `app.js`).
+  interrupt marker before the next prompt (`promptCheckpointIndices`, `transcript.js`).
 - On a revert the client prefills the composer, hides the bare leaf (`hiddenInterrupts`,
-  `app.js`), and calls `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`).
+  `state.js`), and calls `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`).
   A Stop right after Send can beat the prompt into the JSONL, so "the text is absent"
   resolves the restore only once the text was seen or a 3s grace passed. Otherwise it
   would skip the hide and the clear.

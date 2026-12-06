@@ -14,8 +14,9 @@ This file is the map. Vocabulary lives in [GLOSSARY.md](GLOSSARY.md).
 
 ```sh
 bun run status            # Tmux status-right monitor
+bun run check             # Before calling it done: typecheck, then bun test
 bun test                  # Run tests (bun:test)
-bun run typecheck         # tsc --noEmit (bun runs no type checks itself)
+bun run typecheck         # tsc on the TS, then on portkey's JS (tsconfig.web.json); bun runs none itself, the pre-commit hook does
 bun run bin/claude0.ts <cmd>   # Test any subcommand without installing (e.g. `list`)
 ```
 
@@ -44,6 +45,7 @@ These are routine, durably-authorized actions — **do them yourself, don't just
 - **config.json holds user-taste knobs only** (abbreviations, keys, roots, notification prefs, snooze presets). Internal timings, TTLs, and heuristics stay hardcoded — being tunable isn't qualification ([ADR 20](docs/adr/0020-config-defaults-live-in-code-setup-materializes.md)).
 - **Intertwine only with tmux and mosh.** Any terminal (Ghostty), notifier, or host tool is a configurable default, never a hard dependency ([ADR 19](docs/adr/0019-presence-is-client-activity-everywhere.md)/[23](docs/adr/0023-dotfiles-independence.md)).
 - Multiple agents (and the user) often work uncommitted in this same checkout on `main` — before diagnosing a test failure or "fixing" an unfamiliar diff, check it isn't someone's live work; re-run first.
+- A pre-commit typecheck that fails only in files you didn't stage is another session's in-progress work in this shared checkout: confirm none of the errors name your staged files, commit with `--no-verify`, and tell the user which files failed.
 - **Vibe mode**: single-dev repo — work directly in this base checkout on `main`, commit and push to `main` when asked, no Linear, no plan docs. Exception: if `git status` shows uncommitted changes in files your task will touch, create a worktree per the global rule.
 - **No Codex**: the Codex GitHub connector isn't installed for this repo — `pr-triage` skips the Codex trigger and confirm (record `confirm=unavailable`); review is Claude-only, so say so in the handback.
 - All shell/IO in try/catch returning empty defaults — never crash the daemon or the bridge.
@@ -91,7 +93,7 @@ Processes & caches:
 | Web Push, per-device routing, tap attribution | [24](docs/adr/0024-web-push-replaces-ntfy.md), [10](docs/adr/0010-notification-taps-attributed-server-side.md) | [notifications](docs/notifications.md) | `core/web-push.ts`, `shared/tap-target.js` |
 | SSE sync — versioned state push, not doorbells; status overlays | [18](docs/adr/0018-versioned-state-push.md) | [sync](docs/sync.md) | `bridge/stream.ts`, `shared/sync.js` |
 | Changed-files viewer, baseline, pushed-vs-unpushed tiers, PR link | [1](docs/adr/0001-changed-files-is-a-glance-surface.md), [2](docs/adr/0002-changed-files-baseline.md), [11](docs/adr/0011-pushed-vs-unpushed-is-a-tier-chain.md), [5](docs/adr/0005-link-out-to-the-pull-request.md) | [changed-files](docs/changed-files.md) | `core/repo-files.ts`, `shared/diff-lines.js`, `core/pull-request.ts`, `core/edit-dir.ts` |
-| Stop/interrupt revert mirroring, draft stash/discard, input pre-flight | [9](docs/adr/0009-interrupt-revert-mirroring.md) | [pane-input](docs/pane-input.md) | `core/session-api.ts`, `bridge/public/app.js` |
+| Stop/interrupt revert mirroring, draft stash/discard, input pre-flight | [9](docs/adr/0009-interrupt-revert-mirroring.md) | [pane-input](docs/pane-input.md) | `core/session-api.ts`, `bridge/public/composer.js`, `bridge/public/data.js` |
 | Bash `!` commands, composer bash mode, shell-mode guard | [12](docs/adr/0012-bang-commands.md) | [bang-commands](docs/bang-commands.md) | `core/transcript.ts`, `core/session-api.ts` |
 | AskUserQuestion hold, "Chat about this" | [8](docs/adr/0008-question-hold-not-send-keys.md) | [questions-and-dialogs](docs/questions-and-dialogs.md) | `core/tmux.ts` |
 | Dialogs covering the input box (model-switch confirm, pickers): detection, card, answering | [31](docs/adr/0031-dialogs-covering-the-input-box.md) | [questions-and-dialogs](docs/questions-and-dialogs.md) | `core/session-api.ts`, `bridge/server.ts` |
@@ -107,6 +109,6 @@ Processes & caches:
 | Search: conversation prose through an FTS5 index | [36](docs/adr/0036-search-matches-prose-through-an-fts5-index.md) | [search](docs/search.md) | `core/search.ts`, `core/search-index.ts` |
 | Transcript stitching across project dirs, compact-link recovery | [29](docs/adr/0029-transcripts-span-project-dirs.md) |  | `core/last-turn.ts`, `core/transcript.ts`, `core/session-api.ts` |
 | Portkey shell (one-shot host command runner) | [30](docs/adr/0030-portkey-shell-is-a-one-shot-runner.md) | | `core/shell-run.ts`, `bridge/server.ts` |
-| Portkey dictation: in-app recording, OpenAI transcription, `claude -p` cleanup, personal vocabulary | [37](docs/adr/0037-dictation-records-in-the-app-and-transcribes-on-the-host.md) | [portkey](docs/portkey.md) (Dictation) | `core/dictation.ts`, `core/dictation-vocab.ts`, `bridge/public/app.js` |
+| Portkey dictation: in-app recording, OpenAI transcription, `claude -p` cleanup, personal vocabulary | [37](docs/adr/0037-dictation-records-in-the-app-and-transcribes-on-the-host.md) | [portkey](docs/portkey.md) (Dictation) | `core/dictation.ts`, `core/dictation-vocab.ts`, `bridge/public/dictation.js` |
 | Portkey served on its own port, not the host's bare URL | [32](docs/adr/0032-portkey-serves-on-its-own-port.md) | | `core/provision.ts`, `core/doctor.ts` |
 | Bridge access control: no token — bind address or the tailnet owner, same-origin only | [33](docs/adr/0033-bridge-access-is-identity-not-a-token.md) | | `bridge/request-guard.ts`, `bridge/server.ts` |

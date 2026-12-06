@@ -22,9 +22,9 @@ far it has travelled. `/diff` then serves one file's patch for a row the list re
 | Baseline and its fallbacks (dangling `origin/HEAD`, unborn or detached HEAD, never pushed) | `baseRef`, `syncTiers` (`core/repo-files.ts`) |
 | 1s shared cache, why it exists | `CHANGES_TTL` comment (`bridge/server.ts`) |
 | `/diff` honours only a `from`/`to` pair the cached chain published | comment above the tier lookup in the `/diff` route (`bridge/server.ts`) |
-| Rename old path: the caller's `orig` wins, the cached list is the fallback, scoped to the tier | same route; the file list passes `orig` (`FilesView`, `app.js`) |
+| Rename old path: the caller's `orig` wins, the cached list is the fallback, scoped to the tier | same route; the file list passes `orig` (`FilesView`, `files.js`) |
 | Ref-to-ref tiers → `rangeDiff`; the uncommitted tier → `fileDiff` with a start-ref override (it still needs the untracked fallback and the NFD/NFC retry) | `/diff` route, `core/repo-files.ts` |
-| `● N not pushed` is the distinct union of the two un-landed tiers | `syncTiers` (`unpushedCount`), `syncChip` (`app.js`) |
+| `● N not pushed` is the distinct union of the two un-landed tiers | `syncTiers` (`unpushedCount`), `syncChip` (`files.js`) |
 | PR states | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); 60s `PR_TTL` (`bridge/server.ts`) |
 
 **Untracked files are counted in-process** (`untrackedNumstat`), one streamed read at a time.
@@ -41,12 +41,12 @@ pull requests found" falls through to `no-pr` (pushed) or `local-only` (never pu
 
 | Concern | Where |
 |---|---|
-| Thread strip: totals and PR state only, no file preview | comment above the strip component (`app.js`) |
+| Thread strip: totals and PR state only, no file preview | comment above the strip component (`files.js`) |
 | Strip styled as an unfilled, full-width bordered box, so it can't read as an assistant bubble | `.changes-card` (`index.html`) |
-| The strip is the detail screen's only branch label: the branch heads it (namespace dropped, base shown only when it isn't main: `stripBaseline`; the file list's header keeps the full baseline), and with no changed files it stays as the branch plus "No changes" | `ChangesCard` (`app.js`) |
-| File-list header states the baseline and no total (summing tiers double-counts) | comment in the list header (`FilesView`, `app.js`) |
-| PR row on top of the list; nothing for `none` | `PrRow` (`app.js`) |
+| The strip is the detail screen's only branch label: the branch heads it (namespace dropped, base shown only when it isn't main: `stripBaseline`; the file list's header keeps the full baseline), and with no changed files it stays as the branch plus "No changes" | `ChangesCard` (`files.js`) |
+| File-list header states the baseline and no total (summing tiers double-counts) | comment in the list header (`FilesView`, `files.js`) |
+| PR row on top of the list; nothing for `none` | `PrRow` (`files.js`) |
 | Per-file diff re-indented for phone width (display only) | `narrowIndent` (`shared/diff-lines.js`) |
-| Edit/Write/Read chips: filename bright, directory dim; they open no diff | tool-chip rendering (`isEdit`, `app.js`); ADR 1 |
+| Edit/Write/Read chips: filename bright, directory dim; they open no diff | tool-chip rendering (`isEdit`, `turn.js`); ADR 1 |
 | Sidebar PR chip and branch label: which checkout and which PR (the chip keeps the session's last PR after its worktree's cleanup; the label goes back to the pane's branch), refresh budget (≤5 rows/tick, 60s) | comment above the PR refresh in `core/inbox-discovery.ts`, `core/edit-dir.ts` header |
 | Sidebar chip colors (`#N`; open white, draft dim, merged purple, closed red) | `PR_CHIP_COLOR` and the comment above it (`sidebar/rows.ts`) |
