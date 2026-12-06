@@ -53,7 +53,7 @@ case "$mode" in
       exit 127
     }
     mosh --predict=always \
-      --server='env MOSH_SERVER_NETWORK_TMOUT=2592000 mosh-server' \
+      --server='env MOSH_SERVER_NETWORK_TMOUT=86400 mosh-server' \
       "$host" -- tmux new-session -A -s "$session"
     ;;
 esac

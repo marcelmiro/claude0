@@ -70,7 +70,7 @@ test("setup installs Claude0-owned terminal fragments and imports them idempoten
   expect(readlinkSync(`${TEST_HOME}/.local/bin/claude0`)).toBe(`${import.meta.dir}/../bin/claude0.ts`);
   expect(readlinkSync(`${TEST_HOME}/.local/bin/c0`)).toBe(`${import.meta.dir}/../bin/claude0.ts`);
   expect(readFileSync(`${configDir}/terminal-launcher`, "utf8")).toContain(
-    "MOSH_SERVER_NETWORK_TMOUT=2592000",
+    "MOSH_SERVER_NETWORK_TMOUT=86400",
   );
   const zshrc = readFileSync(`${TEST_HOME}/.zshrc`, "utf8");
   const tmux = readFileSync(`${TEST_HOME}/.tmux.conf`, "utf8");
