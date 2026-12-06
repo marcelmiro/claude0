@@ -1521,7 +1521,9 @@
          inset made it either top-heavy as padding or floating as margin). */
       .offline { flex: none; background: var(--red-banner); color: var(--red); font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
       /* A newer shell build is ready (update.js) — same in-flow bottom slot as .offline, tappable. */
-      .update-banner { flex: none; border: none; background: var(--peach-tint); color: var(--peach); font: inherit; font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
+      .update-banner { flex: none; border: none; background: var(--peach-tint); color: var(--peach); font: inherit; font-size: 12px; font-weight: 600; text-align: center;
+        /* The bottom slot reaches the screen edge: keep a 44px tap target above the home indicator. */
+        min-height: calc(44px + var(--safe-bottom)); padding: 6px 8px calc(6px + var(--safe-bottom)); }
 
       /* "✓ copied" pill — centered, above everything, fades in then auto-hides (JS-driven) */
       .copied-toast {
