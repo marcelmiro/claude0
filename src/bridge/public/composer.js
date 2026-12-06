@@ -1208,10 +1208,10 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
 
 // The Mac's unsent draft, one row above the composer: tag, the draft on one line, "use" at
 // the thumb. Tapping the row opens the whole draft in place. A send leaves it stashed at the
-// Mac (prepareInput), so the row offers nothing but "use". A pasted block or image reads as
-// its placeholder in the capture — copying it would send the placeholder, not the content —
-// and a draft too tall to cut would stay stashed after sending its copy: both are "Mac only".
-// A shell draft can't share the composer with typed prose, nor prose with a typed bash
+// Mac (prepareInput), so the row offers nothing but "use" — or "Mac only" where the bridge
+// says a copy can't stand in for the draft (`macOnly`: a paste/image placeholder, a wrapped
+// shell command, a draft too tall to cut). A used copy hides the row until the composer is
+// emptied or the Mac draft changes (`claude0-mac-used`). A shell draft can't share the composer with typed prose, nor prose with a typed bash
 // command (the merge would leave bash mode): there "use" waits for an empty composer.
 function MacDraftRow({ draft, typed, bash, onUse }) {
   const [open, setOpen] = useState(false);

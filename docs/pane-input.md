@@ -28,9 +28,9 @@ Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send s
 - `discard` — cut with `killInput`, never restored; Ctrl+Y at the Mac recovers it. Three
   cases: a leftover of an already-submitted prompt (Claude itself puts text back on
   `/rewind` and on a pre-stream interrupt); for a message send, the draft portkey's "use"
-  copied (`usedDraft`) while the message still carries it — a shell draft too, cut off its
-  one-row `!` prompt with C-e C-u, since `killInput` can't see shell mode; and a plain draft
-  on top of a held stash (below).
+  copied (`usedDraft`) while the message still carries it; and a plain draft on top of a
+  held stash (below). A used shell draft is cut earlier, in step 4 — C-e C-u empties its
+  one-row `!` prompt, since `killInput` can't see shell mode — so step 5 then sees `none`.
 - `stash` — a real Mac-side draft, set aside with Claude's own Ctrl+S (`stashInput`), shell
   drafts included. A failed stash aborts the send with `draft-stash-failed`.
 
@@ -71,14 +71,13 @@ text sits on a shell-mode prompt — read from one styled capture with no keys s
 session's hook events push between the typed text and Claude clearing the box after Enter,
 and that capture would show the phone's own message as a Mac draft. It refreshes with the
 payload, not on each Mac-side keystroke. The composer renders it as one row
-(`MacDraftRow`); a stash alone shows nothing. "use" copies the draft above anything typed
-and hides the row for that text until the composer is emptied or the Mac draft changes
-(`claude0-mac-used`); a send then carries it as `usedDraft`. "Mac only" replaces "use" for a
-draft too tall to cut or one holding a `[Pasted text #N]`/`[Image #N]`
-placeholder, whose content the capture doesn't have (`MacDraft.macOnly`), and for a shell
-draft taller than one row (`shellModeInput` reads only the `!` row, so a copy would run the
-command truncated); a shell draft's "use" waits for an
-empty composer. The capture can't mark a wrapped row, so `draftText` tells a typed newline
+(`MacDraftRow`; its docblock has when "use" shows); a stash alone shows nothing. "use"
+marks the copied text (`claude0-mac-used`) and a send carries it as `usedDraft`, so
+`prepareInput` cuts the Mac's copy rather than stashing it. Whether the phone may copy a
+draft at all is the bridge's call (`MacDraft.macOnly`, "Mac only" on the row): the capture
+holds a paste or image only as its placeholder and a shell draft only as its `!` row, and
+a copy the cut couldn't take whole would stay stashed after it was sent. The capture can't
+mark a wrapped row, so `draftText` tells a typed newline
 from a wrap by row width; its docblock has the rule.
 
 ## Where keys go wrong
