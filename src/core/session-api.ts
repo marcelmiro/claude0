@@ -1591,11 +1591,17 @@ const KILL_STEPS = 12;
  * cost a second C-u, so a box taller than half the kill budget may be left half-cut.
  */
 export function fitsKillInput(lines: string[]): boolean {
+  const rows = inputBoxRows(lines);
+  return rows > 0 && rows * 2 <= KILL_STEPS;
+}
+
+/** How many rows the live input box spans (0 when no box is on screen). */
+function inputBoxRows(lines: string[]): number {
   const top = inputBoxRow(lines);
-  if (top === -1) return false;
+  if (top === -1) return 0;
   let rows = 1;
   while (top + rows < lines.length && !BOTTOM_RULE.test(lines[top + rows]!)) rows++;
-  return rows * 2 <= KILL_STEPS;
+  return rows;
 }
 
 async function killInput(paneId: string): Promise<boolean> {
@@ -1665,10 +1671,13 @@ const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
 
 /**
  * A draft too tall to cut (`fitsKillInput`) or holding a paste/image placeholder: the capture
- * has only the placeholder, so a copy would send that rather than the content.
+ * has only the placeholder, so a copy would send that rather than the content. A shell draft
+ * must fit one row: `shellModeInput` reads only the `!` row, so a copy of a wrapped command
+ * would run it truncated, and C-u cuts only the cursor's row.
  */
-function macOnly(plain: string, draft: string): boolean {
-  return !fitsKillInput(plain.split("\n")) || PLACEHOLDER.test(draft);
+function macOnly(plain: string, draft: string, shell: boolean): boolean {
+  const lines = plain.split("\n");
+  return (shell ? inputBoxRows(lines) !== 1 : !fitsKillInput(lines)) || PLACEHOLDER.test(draft);
 }
 
 /**
@@ -1684,7 +1693,7 @@ export function parseMacDraft(styled: string): MacDraft | null {
   const shell = shellModeInput(plain);
   const text = shell ? shell.text : inputPending(typed) ? draftText(typed) : "";
   // An empty shell prompt is no draft: a send leaves it with Backspace and goes through.
-  return text || stashed ? { text, stashed, shell: !!shell?.text, macOnly: macOnly(plain, text) } : null;
+  return text || stashed ? { text, stashed, shell: !!shell?.text, macOnly: macOnly(plain, text, !!shell?.text) } : null;
 }
 
 /**
@@ -1826,7 +1835,7 @@ async function prepareInput(
     // the one-row `!` prompt and C-y recovers it (lab, 2.1.337); the Backspace below then
     // leaves shell mode. Any other shell draft is stashed: Ctrl+S leaves shell mode too —
     // but never over a held stash, which Ctrl+S destroys.
-    if (shell.text && isUsedDraft(shell.text, outgoing, usedDraft)) {
+    if (shell.text && !macOnly(flattenStyled(styled, false), shell.text, true) && isUsedDraft(shell.text, outgoing, usedDraft)) {
       await sendKey(paneId, "C-e");
       await Bun.sleep(KEY_GAP);
       await sendKey(paneId, "C-u");
@@ -1863,7 +1872,7 @@ async function prepareInput(
   // without a yank leaves the stash intact (lab-verified), and C-y recovers the draft —
   // unless the cut can't take it whole or it holds a paste/image the cut text only names.
   if (held) {
-    if (macOnly(plain, draft)) return { ok: false, reason: "stash-occupied" };
+    if (macOnly(plain, draft, false)) return { ok: false, reason: "stash-occupied" };
     return { ok: true, draft: "discard", held };
   }
   return { ok: true, draft: "stash", held: true };

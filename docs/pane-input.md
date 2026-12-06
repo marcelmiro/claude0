@@ -19,7 +19,7 @@ order matters — each step clears a widget that would swallow the next step's k
 | 1 | A framed input box is on screen (none ⇒ a dialog is up) | `inputBoxRow` | `no-input-box` |
 | 2 | Hand focus back from the agent list / footer task item | `releaseAgentList` (`agentListFocused`, `footerFocused`) | `agent-list-focused` |
 | 3 | Dismiss background-task notification rows | `clearNotificationRows` | `notification-clear-failed` |
-| 4 | Leave an empty shell mode; stash a typed one | `shellModeInput` | `stash-occupied`, `shell-clear-failed` |
+| 4 | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput` | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
 | 5 | Classify the input, ghost text dropped | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied` |
 
 Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send step:
@@ -75,7 +75,9 @@ payload, not on each Mac-side keystroke. The composer renders it as one row
 and hides the row for that text until the composer is emptied or the Mac draft changes
 (`claude0-mac-used`); a send then carries it as `usedDraft`. "Mac only" replaces "use" for a
 draft too tall to cut or one holding a `[Pasted text #N]`/`[Image #N]`
-placeholder, whose content the capture doesn't have (`MacDraft.macOnly`); a shell draft's "use" waits for an
+placeholder, whose content the capture doesn't have (`MacDraft.macOnly`), and for a shell
+draft taller than one row (`shellModeInput` reads only the `!` row, so a copy would run the
+command truncated); a shell draft's "use" waits for an
 empty composer. The capture can't mark a wrapped row, so `draftText` tells a typed newline
 from a wrap by row width; its docblock has the rule.
 

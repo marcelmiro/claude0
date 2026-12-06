@@ -1610,4 +1610,6 @@ test("parseMacDraft: a command typed on a shell-mode prompt is a shell draft; an
   expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({ text: "", stashed: true, shell: false, macOnly: false });
   // A dim-rendered prompt glyph still frames the box (the send pre-flight checks the plain view too).
   expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
+  // A wrapped command reads as its `!` row alone: a copy would run it truncated, so Mac only.
+  expect(parseMacDraft([RULE, "! rm -rf /tmp/build/cache/some/long", "/path", RULE, hint].join("\n"))?.macOnly).toBe(true);
 });
