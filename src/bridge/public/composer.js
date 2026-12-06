@@ -66,6 +66,12 @@ function readMacUsed() {
     return {};
   }
 }
+// The bridge's line breaks in a draft are inferred from the pane's width (draftText), so a
+// resized pane re-reads the same draft differently: compare it whitespace-free, as the
+// bridge does (sameText in core/session-api.ts).
+function sameDraftText(a, b) {
+  return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+}
 function setMacUsed(sid, text) {
   if (!sid) return;
   try {
@@ -148,6 +154,15 @@ export function Composer({ disabled, status }) {
   function markMacUsed(text) {
     setMacUsed(selectedId.value, text);
     bumpMacUsed((n) => n + 1);
+  }
+  // A marker a successful send already carried never rides another: the bridge would cut a
+  // later Mac draft with the same text from any message containing it. It still hides the row
+  // until the Mac box stops showing that draft — clearing it on the send's reply would flash
+  // the just-cut draft until the stream pushes the emptied box. A failed send keeps it live:
+  // the restored composer still holds the copy.
+  const sentMacUsed = useRef({}); // sid → the marker a successful send carried
+  function retireMacUsed(sid, usedDraft) {
+    if (usedDraft) sentMacUsed.current[sid] = usedDraft;
   }
   // Flip the composer's bash mode (remounting the keyed textarea). Two iOS traps live
   // here, both around the keyboard's above-keyboard pan of the page:
@@ -614,7 +629,8 @@ export function Composer({ disabled, status }) {
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
     // Read at send time: the Return-twice submit runs a `send` bound when bash mode last flipped.
-    const usedDraft = readMacUsed()[sid] || undefined;
+    const marker = readMacUsed()[sid];
+    const usedDraft = marker && sentMacUsed.current[sid] !== marker ? marker : undefined;
     const dictated = dictations.current;
     dictations.current = [];
     el.value = "";
@@ -653,6 +669,7 @@ export function Composer({ disabled, status }) {
         pendingSends.value = pendingSends.value.map((p) => (p === entry ? { ...p, ...delivered } : p));
       }
       if (ok) logDictations(sid, text, dictated);
+      if (ok) retireMacUsed(sid, usedDraft);
       if (!ok) {
         clearStatusOverlay(sid); // never reached the pane — no turn is starting
         pendingSends.value = pendingSends.value.filter((p) => p !== entry);
@@ -681,6 +698,7 @@ export function Composer({ disabled, status }) {
     // the message, or the restored draft invites a second, duplicate send.
     const ok = await actionForm(`/sessions/${encodeURIComponent(sid)}/message`, fd, files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined);
     if (ok) logDictations(sid, text, dictated);
+    if (ok) retireMacUsed(sid, usedDraft);
     if (!ok) {
       clearStatusOverlay(sid); // never reached the pane — no turn is starting
       // Restore so nothing is silently lost; keep the URLs alive for the retry.
@@ -865,12 +883,16 @@ export function Composer({ disabled, status }) {
     composerPrefill.value = null;
   }, [composerPrefill.value]);
   const macDraft = transcript.value && transcript.value.macDraft;
-  // The used marker lasts until the Mac box shows a different draft. No draft at all doesn't
-  // end it: a dialog over the box or a failed capture reads as none for a refresh. A marker
-  // left behind by a cut draft is inert — the bridge cuts only a box holding the same text.
+  // The used marker lasts until the Mac box shows a different draft. No draft at all ends it
+  // only once a send carried it (retireMacUsed): before that, a dialog over the box or a
+  // failed capture reads as none for a refresh.
   const macText = macDraft && macDraft.text;
   useEffect(() => {
-    if (macUsed && macText && macText !== macUsed) markMacUsed("");
+    if (!macUsed) return;
+    const sid = selectedId.value;
+    if (macText ? sameDraftText(macText, macUsed) : sentMacUsed.current[sid] !== macUsed) return;
+    delete sentMacUsed.current[sid];
+    markMacUsed("");
   }, [macText, macUsed]);
   // "use": the Mac draft goes above anything typed, as its own paragraph.
   function useMacDraft() {
@@ -878,6 +900,7 @@ export function Composer({ disabled, status }) {
     const typed = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
     const draft = (macDraft.shell ? "!" : "") + macDraft.text;
     setComposerText(typed.trim() ? draft + "\n\n" + typed : draft, { focus: true });
+    delete sentMacUsed.current[selectedId.value]; // a fresh copy rides the next send again
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
   }
@@ -899,7 +922,7 @@ export function Composer({ disabled, status }) {
       </div>`}
       <${MacDraftRow}
         key=${selectedId.value}
-        draft=${macDraft && macDraft.text !== macUsed ? macDraft : null}
+        draft=${macDraft && !(macUsed && sameDraftText(macDraft.text, macUsed)) ? macDraft : null}
         typed=${hasText}
         bash=${bashMode}
         onUse=${useMacDraft}
