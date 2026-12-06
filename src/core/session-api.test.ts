@@ -555,6 +555,14 @@ test("buildSendPlan: a draft only prepends the stash — the body is exactly the
   }
 });
 
+test("buildSendPlan: with a stash held, the image submit knows the box will refill with it", () => {
+  // Claude pops a held stash into the box on submit; a retry Enter there would send the Mac's draft.
+  expect(buildSendPlan("what is this", ["/u/a.png"], "stash", true).at(-1)).toEqual({ kind: "submit", held: true });
+  expect(buildSendPlan("", ["/u/a.png"], "none", true).at(-1)).toEqual({ kind: "submit", held: true });
+  expect(buildSendPlan("", ["/u/a.png"], "none").at(-1)).toEqual({ kind: "submit" });
+  expect(buildSendPlan("hello", [], "stash", true)).toEqual([{ kind: "stash" }, { kind: "text", text: "hello" }]);
+});
+
 test("buildSendPlan: a submitted-prompt leftover is discarded — cut first, never restored", () => {
   expect(buildSendPlan("hello", [], "discard")).toEqual([{ kind: "discard" }, { kind: "text", text: "hello" }]);
   expect(buildSendPlan("", ["/u/a.png"], "discard")).toEqual([
@@ -1553,12 +1561,12 @@ test("parseMacDraft: a typed draft, a stash, both, or nothing", () => {
     text: "row one text\nrow two text\nrow three text",
     stashed: false,
     shell: false,
-    cuttable: true,
+    macOnly: false,
   });
-  expect(parseMacDraft(fixture("viewport/stash-marker.txt"))).toEqual({ text: "", stashed: true, shell: false, cuttable: true });
+  expect(parseMacDraft(fixture("viewport/stash-marker.txt"))).toEqual({ text: "", stashed: true, shell: false, macOnly: false });
   const both = fixture("viewport/stash-marker-draft.txt").replace("❯\u00a0\x1b[7m", "❯\u00a0typed at the Mac\x1b[7m");
   expect(both).toContain("typed at the Mac");
-  expect(parseMacDraft(both)).toEqual({ text: "typed at the Mac", stashed: true, shell: false, cuttable: true });
+  expect(parseMacDraft(both)).toEqual({ text: "typed at the Mac", stashed: true, shell: false, macOnly: false });
   // Ghost text (a dim placeholder under the cursor cell) is an empty box.
   const ghost = "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m";
   expect(parseMacDraft([RULE, ghost, RULE].join("\n"))).toBeNull();
@@ -1587,12 +1595,21 @@ test("isOutgoingEcho: the box mid-send holds a prefix of the message, after any 
   expect(isOutgoingEcho({ text: "ls", shell: true }, "!git status")).toBe(false);
 });
 
+test("parseMacDraft: a draft holding a paste placeholder is Mac only (the capture lacks its content)", () => {
+  const box = (text: string) => [RULE, `❯ ${text}`, RULE].join("\n");
+  expect(parseMacDraft(box("see [Pasted text #1 +48 lines] why"))?.macOnly).toBe(true);
+  expect(parseMacDraft(box("see [Image #2] why"))?.macOnly).toBe(true);
+  expect(parseMacDraft(box("see why"))?.macOnly).toBe(false);
+});
+
 test("parseMacDraft: a command typed on a shell-mode prompt is a shell draft; an empty one is nothing", () => {
   const hint = "  \x1b[2m! for shell mode\x1b[0m";
-  expect(parseMacDraft([RULE, "! git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, cuttable: true });
+  expect(parseMacDraft([RULE, "! git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
   expect(parseMacDraft([RULE, "! ", RULE, hint].join("\n"))).toBeNull();
   // With a stash held, an empty shell prompt reads as the stash alone (a send goes through).
-  expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({ text: "", stashed: true, shell: false, cuttable: true });
+  expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({ text: "", stashed: true, shell: false, macOnly: false });
   // A dim-rendered prompt glyph still frames the box (the send pre-flight checks the plain view too).
-  expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, cuttable: true });
+  expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
+  // A wrapped command reads as its `!` row alone: a copy would run it truncated, so Mac only.
+  expect(parseMacDraft([RULE, "! rm -rf /tmp/build/cache/some/long", "/path", RULE, hint].join("\n"))?.macOnly).toBe(true);
 });

@@ -804,12 +804,16 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
     const tx = FIXTURE_SESSIONS.find((s) => s.id === tm[1])?.status === "running" ? FIXTURE_TRANSCRIPT : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
     if (tm[1] === "fix-dialog") return { ...tx, openQuestion: null, dialog: FIXTURE_DIALOG };
     if (tm[1] === "fix-approval") return { ...tx, openQuestion: null, approval: FIXTURE_APPROVAL };
-    // A typed draft, a stash-only box and a shell-mode command at the Mac (the composer's macDraft note).
+    // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
+    // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
     if (tm[1] === "push-retry") {
-      return { ...tx, openQuestion: null, macDraft: { text: "skip #1. how would you do #2? and keep the retry budget per device, not global", stashed: false, shell: false, cuttable: true } };
+      return { ...tx, openQuestion: null, macDraft: { text: "skip #1. how would you do #2? and keep the retry budget per device, not global", stashed: false, shell: false, macOnly: false } };
     }
-    if (tm[1] === "docs-pass") return { ...tx, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, cuttable: true } };
-    if (tm[1] === "api-refactor") return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, cuttable: true } };
+    if (tm[1] === "ingest") {
+      return { ...tx, openQuestion: null, macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true } };
+    }
+    if (tm[1] === "docs-pass") return { ...tx, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, macOnly: false } };
+    if (tm[1] === "api-refactor") return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false } };
     return tm[1] === "fix-auth" ? tx : { ...tx, openQuestion: null };
   }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;

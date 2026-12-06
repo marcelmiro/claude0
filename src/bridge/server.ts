@@ -177,8 +177,6 @@ const STATIC: Record<string, string> = {
   "/reconnect.js": "../../shared/reconnect.js",
   // Network failure trace entries, shared with its test suite — served unbuilt.
   "/net-trace.js": "../../shared/net-trace.js",
-  // Whether a send replaces the Mac draft, shared with the send pre-flight — served unbuilt.
-  "/mac-draft.js": "../../shared/mac-draft.js",
   // What the screen says while it waits on the network, shared with its test suite — served unbuilt.
   "/wait-state.js": "../../shared/wait-state.js",
   // Attachment refs + skill insertion: built by the bridge, read back by the phone — served unbuilt.
@@ -352,6 +350,10 @@ async function staticResponse(rel: string): Promise<Response> {
 }
 
 function sendResult(r: SendResult): Response {
+  // How often a Mac draft or stash still blocks the phone, and how often a send leaves it in the box.
+  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.restashFailed) {
+    console.log(`mac-draft: ${r.restashFailed ? "restash-failed" : `refused ${r.reason}`}`);
+  }
   return json(r, r.ok ? 200 : 409);
 }
 
@@ -1869,15 +1871,17 @@ async function route(req: Request): Promise<Response> {
       for (const f of docs) docPaths.push(await saveUploadedFile(await f.arrayBuffer(), f.name));
       pruneOldUploads();
       const message = withFileRefs(text, docPaths);
-      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths), false);
+      const used = form.get("usedDraft");
+      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), false);
       // Image-only (empty text) can't text-match; fall back to the turn's prompt_id anchor.
       if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: message.trim() ? message : undefined });
       return sendResult(r);
     }
-    const body = (await req.json().catch(() => ({}))) as { text?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { text?: unknown; usedDraft?: unknown };
     const text = body.text;
     if (typeof text !== "string") return json({ ok: false, reason: "bad-text" }, 400);
-    const r = await sendTracked(id, () => sendMessage(id, text));
+    const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
+    const r = await sendTracked(id, () => sendMessage(id, text, [], used));
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
     return sendResult(r);
   }
