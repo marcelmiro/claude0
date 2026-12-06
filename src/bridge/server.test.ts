@@ -121,6 +121,22 @@ test("/sw.js is served no-cache (a stale service worker would render old payload
   expect(res.headers.get("content-type")).toContain("javascript");
 });
 
+// The worker installs a shell only when every file carries the build its own script was
+// stamped with (sw.js install), and the page compares its stamped build to the worker's.
+test("every shell file carries one build id, stamped into sw.js and the page", async () => {
+  const builds = new Set<string | null>();
+  for (const path of ["/", "/app.js", "/update.js", "/sync.js", "/vendor/preact.mjs", "/icon-512.png"]) {
+    const res = await get(path);
+    expect(res.status).toBe(200);
+    builds.add(res.headers.get("x-claude0-build"));
+  }
+  expect(builds.size).toBe(1);
+  const build = [...builds][0]!;
+  expect(build).toMatch(/^[0-9a-f]{16}$/);
+  expect(await (await get("/sw.js")).text()).toContain(`const BUILD = "${build}";`);
+  expect(await (await get("/")).text()).toContain(`<meta name="claude0-build" content="${build}" />`);
+});
+
 // --- versioned state push (stream.ts protocol over a live server) -------------
 
 // Read SSE frames from /stream until `pred` matches one parsed `data:` event (or

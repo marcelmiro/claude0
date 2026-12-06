@@ -9,6 +9,8 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#101010" />
     <title>portkey</title>
+    <!-- The shell build this page belongs to, stamped by the bridge (update.js, ADR 38). -->
+    <meta name="claude0-build" content="__BUILD__" />
     <!-- PWA / iOS home-screen install -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -98,6 +100,7 @@
     <link rel="modulepreload" href="/session-format.js" />
     <link rel="modulepreload" href="/data.js" />
     <link rel="modulepreload" href="/push.js" />
+    <link rel="modulepreload" href="/update.js" />
     <link rel="modulepreload" href="/stream.js" />
     <link rel="modulepreload" href="/actions.js" />
     <link rel="modulepreload" href="/clipboard.js" />
@@ -1517,6 +1520,8 @@
          Flush to the bottom edge with symmetric text-tight padding (no safe-area inset — the
          inset made it either top-heavy as padding or floating as margin). */
       .offline { flex: none; background: var(--red-banner); color: var(--red); font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
+      /* A newer shell build is ready (update.js) — same in-flow bottom slot as .offline, tappable. */
+      .update-banner { flex: none; border: none; background: var(--peach-tint); color: var(--peach); font: inherit; font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
 
       /* "✓ copied" pill — centered, above everything, fades in then auto-hides (JS-driven) */
       .copied-toast {
