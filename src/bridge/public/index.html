@@ -1828,11 +1828,27 @@
          app.js + vendor modules finish loading (slow over Tailscale). Preact's render()
          replaces #app's contents on boot, so this is wiped the moment the app mounts. -->
     <div id="app">
-      <div class="center">
+      <div class="center" data-boot>
         <div class="spinner"></div>
         <div class="loadtext">connecting</div>
       </div>
     </div>
+    <!-- A build whose modules fail to load never runs update.js, and the worker keeps serving
+         it (ADR 38). While the boot spinner still owns #app, ask for a newer worker and
+         reload into it once it takes over, so deploying the fix is enough to recover. -->
+    <script>
+      if ("serviceWorker" in navigator) {
+        const unmounted = () => !!document.querySelector("#app > [data-boot]");
+        const checkForFix = () => {
+          if (!document.hidden && unmounted()) {
+            navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+          }
+        };
+        addEventListener("load", checkForFix);
+        document.addEventListener("visibilitychange", checkForFix);
+        navigator.serviceWorker.addEventListener("controllerchange", () => unmounted() && location.reload());
+      }
+    </script>
     <!-- iOS Safari (in-browser) ignores user-scalable=no, so kill pinch-zoom directly:
          its gesture* events fire only for multi-touch zoom. Standalone PWA already
          blocks zoom from the viewport meta; this covers the browser tab case. -->
