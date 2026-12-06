@@ -1,6 +1,6 @@
 /**
- * The service worker's remaining job: show the notification, and — on a COLD launch only —
- * stash the tapped session for the booting page.
+ * The service worker: show the notification, on a COLD launch only stash the tapped session
+ * for the booting page, and serve the app shell cache-first from its own build (ADR 38).
  *
  * iOS dispatches `notificationclick` ONLY when the PWA is force-quit, so nothing here runs
  * on a warm tap. That case is attributed server-side instead (see the recent-push ledger in
@@ -16,6 +16,7 @@ const ORIGIN = "https://pk.test";
 
 function makeScope() {
   const listeners = new Map<string, ((ev: unknown) => void)[]>();
+  let skips = 0;
   const shown: { title: string; tag: string; data: unknown; close(): void }[] = [];
   const posted: unknown[] = [];
   const opened: string[] = [];
@@ -58,7 +59,9 @@ function makeScope() {
     addEventListener(t: string, fn: (ev: unknown) => void) {
       listeners.set(t, [...(listeners.get(t) ?? []), fn]);
     },
-    skipWaiting() {},
+    skipWaiting() {
+      skips++;
+    },
     location: { origin: ORIGIN },
     registration: {
       async showNotification(title: string, o: { tag: string; data: unknown }) {
@@ -130,14 +133,18 @@ function makeScope() {
     return responded === undefined ? undefined : await responded;
   }
 
-  return { scope, store, cacheFor, shown, posted, opened, dispatch, dispatchFetch, setWindows };
+  // Run every listener for `type` with a hand-built event (install's rejection, message ports).
+  const fire = (type: string, ev: unknown) => {
+    for (const fn of listeners.get(type) ?? []) fn(ev);
+  };
+
+  return { scope, store, cacheFor, shown, posted, opened, dispatch, dispatchFetch, setWindows, fire, skipped: () => skips };
 }
 
-async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response>; shellTimeoutMs?: number } = {}) {
+async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } = {}) {
   const h = makeScope();
-  // Shrink the shell network-race timer so hung-network tests don't sleep 3.5s.
-  (h.scope as Record<string, unknown>).__shellTimeoutMs = opts.shellTimeoutMs ?? 20;
-  const src = await Bun.file(SW_PATH).text();
+  // Stamped as the bridge does on every serve (`shellBuild`, server.ts).
+  const src = (await Bun.file(SW_PATH).text()).replaceAll("__BUILD__", "b1");
   // sw.js is a classic worker — no imports — so evaluating it with `self` bound is faithful.
   // An ESM `import` here would be a parse error on device and silently leave the OLD worker
   // active, so this doubles as a guard against that regression.
@@ -243,98 +250,74 @@ test("stashes even when a window already exists and the message may be dropped",
   expect(h.opened).toEqual([]);
 });
 
-// --- app-shell fetch handler (network-first, cached fallback — ADR 0021) ---
+// --- app shell: cache-first from the worker's own build (ADR 38) ---
 
-const SHELL = "claude0-shell-v2";
+const BUILD = "b1";
+const SHELL = `claude0-shell-${BUILD}`;
 const get = (path: string, mode = "no-cors") => ({ method: "GET", url: `${ORIGIN}${path}`, mode });
 const hang = () => new Promise<Response>(() => {});
+const SHELL_COUNT = async () =>
+  1 + [...(await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"\//g)].length;
 
-test("a shell asset served from the network lands in the shell cache", async () => {
-  const h = await loadWorker({ fetch: async () => new Response("fresh app js") });
-  const res = await h.dispatchFetch(get("/app.js"));
+// What the bridge serves at install time: every path, tagged with the build it belongs to.
+const served = (build = BUILD, override: Record<string, () => Promise<Response>> = {}) => async (req: unknown) => {
+  const path = typeof req === "string" ? req : new URL((req as { url: string }).url).pathname;
+  if (override[path]) return override[path]!();
+  return new Response(`${path} @ ${build}`, { headers: { "x-claude0-build": build } });
+};
 
-  expect(await res!.text()).toBe("fresh app js");
-  // The cache write rides the network promise — give the microtask a beat.
-  await Bun.sleep(1);
-  expect(h.cacheFor(SHELL).get("/app.js")).toBe("fresh app js");
+// Install outcome: resolved, or the rejection the browser would see (the worker stays old).
+async function install(h: Awaited<ReturnType<typeof loadWorker>>) {
+  let done: Promise<unknown> = Promise.resolve();
+  const ev = { waitUntil: (p: Promise<unknown>) => (done = p) };
+  h.fire("install", ev);
+  return done.then(
+    () => "installed",
+    (e: Error) => e.message,
+  );
+}
+
+test("install downloads the whole shell of its build into its own cache, then takes over", async () => {
+  const h = await loadWorker({ fetch: served() });
+  expect(await install(h)).toBe("installed");
+
+  const cache = h.cacheFor(SHELL);
+  expect(cache.size).toBe(await SHELL_COUNT());
+  expect(cache.get("/")).toBe("/ @ b1");
+  expect(cache.get("/app.js")).toBe("/app.js @ b1");
+  expect(h.skipped()).toBe(1);
 });
 
-test("a network hung past the race timer serves the cached copy", async () => {
+test("install fails, keeping the old worker, when a file is from another build", async () => {
+  // A deploy landing mid-download: mixing it in would leave a cache of two versions.
+  const h = await loadWorker({ fetch: served(BUILD, { "/app.js": async () => new Response("new", { headers: { "x-claude0-build": "b2" } }) }) });
+  expect(await install(h)).toBe("incomplete shell download");
+  expect(h.cacheFor(SHELL).size).toBe(0);
+  expect(h.skipped()).toBe(0);
+});
+
+test("install fails when any file fails to download", async () => {
+  const notFound = await loadWorker({ fetch: served(BUILD, { "/sync.js": async () => new Response("", { status: 404 }) }) });
+  expect(await install(notFound)).toBe("incomplete shell download");
+  const dead = await loadWorker({ fetch: served(BUILD, { "/sync.js": async () => Promise.reject(new Error("tunnel dead")) }) });
+  expect(await install(dead)).toBe("tunnel dead");
+  expect(dead.cacheFor(SHELL).size).toBe(0);
+});
+
+test("a launch is answered from the cache without waiting on the network", async () => {
   const h = await loadWorker({ fetch: hang });
-  h.cacheFor(SHELL).set("/app.js", "cached app js");
+  h.cacheFor(SHELL).set("/", "index b1");
+  h.cacheFor(SHELL).set("/app.js", "app js b1");
 
-  const res = await h.dispatchFetch(get("/app.js"));
-  expect(await res!.text()).toBe("cached app js");
+  expect(await (await h.dispatchFetch(get("/?s=abc", "navigate")))!.text()).toBe("index b1");
+  expect(await (await h.dispatchFetch(get("/app.js")))!.text()).toBe("app js b1");
 });
 
-test("a navigation with a dead network falls back to the cached shell page", async () => {
-  const h = await loadWorker({ fetch: async () => Promise.reject(new Error("tunnel dead")) });
-  h.cacheFor(SHELL).set("/", "<html>shell</html>");
-
-  const res = await h.dispatchFetch(get("/anything", "navigate"));
-  expect(await res!.text()).toBe("<html>shell</html>");
-});
-
-// One page load = one shell version. Every request races on its own, so after a tunnel
-// wake a cached index.html (whose inline CSS predates the current markup) could pair with
-// a fresh app.js — the new-session picker rendered unstyled.
-const fetchByPath = (byPath: Record<string, () => Promise<Response>>) => async (req: unknown) =>
-  byPath[new URL((req as { url: string }).url).pathname]!();
-
-test("a page answered from the cache gets the cached shell, even when the network is up", async () => {
-  const h = await loadWorker({ fetch: fetchByPath({ "/": hang, "/app.js": async () => new Response("app js v2") }) });
-  h.cacheFor(SHELL).set("/", "index v1");
-  h.cacheFor(SHELL).set("/app.js", "app js v1");
-
-  const page = await h.dispatchFetch(get("/", "navigate"), { resultingClientId: "p1" });
-  const js = await h.dispatchFetch(get("/app.js"), { clientId: "p1" });
-  expect(await page!.text()).toBe("index v1");
-  expect(await js!.text()).toBe("app js v1");
-});
-
-test("without client ids, the last navigation decides (single-window PWA)", async () => {
-  const h = await loadWorker({ fetch: fetchByPath({ "/": hang, "/app.js": async () => new Response("app js v2") }) });
-  h.cacheFor(SHELL).set("/", "index v1");
-  h.cacheFor(SHELL).set("/app.js", "app js v1");
-
-  await h.dispatchFetch(get("/", "navigate"));
-  const js = await h.dispatchFetch(get("/app.js"), { clientId: "unknown" });
-  expect(await js!.text()).toBe("app js v1");
-});
-
-test("a page answered from the network keeps network-first assets", async () => {
-  const h = await loadWorker({ fetch: async () => new Response("v2") });
-  h.cacheFor(SHELL).set("/", "index v1");
-  h.cacheFor(SHELL).set("/app.js", "app js v1");
-
-  await h.dispatchFetch(get("/", "navigate"), { resultingClientId: "p1" });
-  const js = await h.dispatchFetch(get("/app.js"), { clientId: "p1" });
-  expect(await js!.text()).toBe("v2");
-});
-
-test("a cached page falls back to the network for an asset the cache lacks", async () => {
-  const h = await loadWorker({ fetch: fetchByPath({ "/": hang, "/app.js": async () => new Response("app js v2") }) });
-  h.cacheFor(SHELL).set("/", "index v1");
-
-  await h.dispatchFetch(get("/", "navigate"), { resultingClientId: "p1" });
-  const js = await h.dispatchFetch(get("/app.js"), { clientId: "p1" });
-  expect(await js!.text()).toBe("app js v2");
-});
-
-test("a late network page never overwrites the cache it lost to", async () => {
-  // Writing the late index v2 next to the cached app js v1 would leave the cache itself
-  // mixed for the next offline launch.
-  let resolveIndex!: (r: Response) => void;
-  const h = await loadWorker({
-    fetch: fetchByPath({ "/": () => new Promise<Response>((r) => (resolveIndex = r)) }),
-  });
-  h.cacheFor(SHELL).set("/", "index v1");
-
-  const page = await h.dispatchFetch(get("/", "navigate"), { resultingClientId: "p1" });
-  expect(await page!.text()).toBe("index v1");
-  resolveIndex(new Response("index v2"));
-  await Bun.sleep(5);
-  expect(h.cacheFor(SHELL).get("/")).toBe("index v1");
+test("a file the cache lacks comes from the network and is not cached", async () => {
+  const h = await loadWorker({ fetch: async () => new Response("from network") });
+  expect(await (await h.dispatchFetch(get("/app.js")))!.text()).toBe("from network");
+  await Bun.sleep(1);
+  expect(h.cacheFor(SHELL).has("/app.js")).toBe(false);
 });
 
 test("API paths are never intercepted", async () => {
@@ -346,24 +329,26 @@ test("API paths are never intercepted", async () => {
   expect(await h.dispatchFetch({ method: "GET", url: "https://other.test/app.js", mode: "no-cors" })).toBeUndefined();
 });
 
-test("non-200 responses are served but never cached", async () => {
-  const h = await loadWorker({ fetch: async () => new Response("nope", { status: 404 }) });
-  const res = await h.dispatchFetch(get("/app.js"));
-
-  expect(res!.status).toBe(404);
-  await Bun.sleep(1);
-  expect(h.cacheFor(SHELL).has("/app.js")).toBe(false);
-});
-
-test("activate prunes old shell caches but keeps the tap-stash", async () => {
+test("activate prunes other builds' shells but keeps the tap-stash", async () => {
   const h = await loadWorker();
-  h.cacheFor("claude0-shell-v0").set("/app.js", "ancient");
+  h.cacheFor("claude0-shell-b0").set("/app.js", "older build");
+  h.cacheFor("claude0-shell-v2").set("/app.js", "network-first era");
+  h.cacheFor(SHELL).set("/app.js", "current");
   h.store.set("pending", "{}");
   await h.dispatch("activate", {});
 
   const names = await h.scope.caches.keys();
-  expect(names).not.toContain("claude0-shell-v0");
+  expect(names).not.toContain("claude0-shell-b0");
+  expect(names).not.toContain("claude0-shell-v2");
+  expect(names).toContain(SHELL);
   expect(names).toContain("claude0-nav");
+});
+
+test("the worker tells the page its build", async () => {
+  const h = await loadWorker();
+  const replies: unknown[] = [];
+  h.fire("message", { data: { type: "claude0-build" }, ports: [{ postMessage: (m: unknown) => replies.push(m) }] });
+  expect(replies).toEqual([{ build: BUILD }]);
 });
 
 // The sw.js allowlist can't share a constant with the server's STATIC map (classic

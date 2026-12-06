@@ -6,6 +6,7 @@ import { selectedId, sessions } from "./state.js";
 import { DEVICE_ID } from "./net.js";
 import { flashError } from "./feedback.js";
 import { markRead, open } from "./data.js";
+import { watchShellUpdates } from "./update.js";
 
 // The bell shows only in the true first-run case (permission not yet asked); once
 // granted, a lost/pruned subscription silently self-heals on every launch.
@@ -49,6 +50,7 @@ export async function initPush() {
     // worker active on iOS, and a stale push handler is invisible until someone
     // digs into why notifications stopped behaving.
     reg.update().catch(() => {});
+    watchShellUpdates(reg);
     navigator.serviceWorker.addEventListener("message", (e) => {
       const msg = e.data || {};
       if (msg.type === "open-session" && msg.sessionId) open(msg.sessionId);

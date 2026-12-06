@@ -18,6 +18,7 @@ import { History } from "./history.js";
 import { NewSession } from "./new-session.js";
 import { List, Spinner, Unavailable } from "./list.js";
 import { Detail } from "./detail.js";
+import { applyUpdate, updateReady } from "./update.js";
 
 function App() {
   if (loadingAuth.value) return html`<${Spinner} />`;
@@ -36,7 +37,9 @@ function App() {
   // Home and a session say it in their ConnPill; the screens without one keep the banner.
   const pillOnScreen = !showShell.value && !showNewSession.value && (!!selectedId.value || !showHistory.value);
   const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
-  return html`${screen}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
+  // A newer shell build is active in the worker (update.js): the reload paints it from the cache.
+  const update = updateReady.value && html`<button class="update-banner" onClick=${applyUpdate}>Portkey updated · tap to reload</button>`;
+  return html`${screen}${update}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
 function NoticeToast() {

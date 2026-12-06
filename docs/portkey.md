@@ -2,7 +2,7 @@
 
 Mechanism notes for the phone client (`src/bridge/public/`). Driving it in a real
 browser: [portkey-design-loop.md](portkey-design-loop.md). Home is the inbox:
-[inbox.md](inbox.md). The offline app shell: [ADR 21](adr/0021-offline-app-shell.md).
+[inbox.md](inbox.md). The app shell and its updates: [ADR 38](adr/0038-portkey-shell-is-cache-first-with-explicit-updates.md) (cache-first) and [ADR 21](adr/0021-offline-app-shell.md) (fetch timeouts, resync).
 
 ## Modules
 
@@ -361,6 +361,25 @@ gave up on shows up as `left`/`hidden` with a large `ms`, not as nothing.
 journalctl --user -u claude0-bridge -o cat --since -3d | sed -n 's/^wait-trace: //p' |
   jq -r '.entry | [.at, .what, .outcome, .ms, (.marks // {} | tostring), .sinceForegroundMs] | @tsv'
 ```
+
+## App shell and updates
+
+Only the installed app has a service worker (`initPush` registers it), so a browser tab,
+the fixtures bridge included, always loads live code. In the installed app:
+
+| Step | Where |
+|---|---|
+| Build id: hash of the `STATIC` files but `sw.js`, re-derived on any mtime/size change | `shellBuild` (`server.ts`) |
+| Stamped into `sw.js` (`BUILD`) and `index.html` (`meta[name=claude0-build]`); `x-claude0-build` on every shell file | `staticResponse` (`server.ts`) |
+| Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds | `install`/`activate` (`sw.js`) |
+| Every launch and shell file from that cache; the network only for a file it lacks | `fetch` (`sw.js`) |
+| Page build vs worker build → "Portkey updated · tap to reload" | `watchShellUpdates` (`update.js`) |
+| A build that never mounts (broken JS) checks for a newer worker and reloads into it | inline script after `#app` (`index.html`) |
+
+Which build the phone runs: the bridge's current one is `curl -s 127.0.0.1:8473/sw.js |
+grep BUILD`; the page's is its `claude0-build` meta. A banner that never comes after a
+deploy means the install keeps failing, usually a shell file changing while it downloads;
+the next return to the app retries.
 
 ## iOS status bar (installed PWA, iOS 27)
 

@@ -9,6 +9,8 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#101010" />
     <title>portkey</title>
+    <!-- The shell build this page belongs to, stamped by the bridge (update.js, ADR 38). -->
+    <meta name="claude0-build" content="__BUILD__" />
     <!-- PWA / iOS home-screen install -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -98,6 +100,7 @@
     <link rel="modulepreload" href="/session-format.js" />
     <link rel="modulepreload" href="/data.js" />
     <link rel="modulepreload" href="/push.js" />
+    <link rel="modulepreload" href="/update.js" />
     <link rel="modulepreload" href="/stream.js" />
     <link rel="modulepreload" href="/actions.js" />
     <link rel="modulepreload" href="/clipboard.js" />
@@ -1517,6 +1520,26 @@
          Flush to the bottom edge with symmetric text-tight padding (no safe-area inset — the
          inset made it either top-heavy as padding or floating as margin). */
       .offline { flex: none; background: var(--red-banner); color: var(--red); font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
+      /* A newer shell build is ready (update.js): a tappable pill where the copied/notice toasts sit. */
+      .update-banner {
+        position: fixed;
+        left: 50%;
+        bottom: calc(72px + var(--safe-bottom));
+        transform: translateX(-50%);
+        z-index: 40;
+        min-height: 44px; /* thumb-sized tap target */
+        padding: 0 18px;
+        border: 1px solid var(--peach); /* the list's answer/respond/approve chip style */
+        border-radius: 999px;
+        /* opaque: it floats over content, so the tint is layered on a solid surface */
+        background: linear-gradient(var(--peach-tint), var(--peach-tint)), var(--sheet-bg);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+        color: var(--peach);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
 
       /* "✓ copied" pill — centered, above everything, fades in then auto-hides (JS-driven) */
       .copied-toast {
@@ -1823,11 +1846,27 @@
          app.js + vendor modules finish loading (slow over Tailscale). Preact's render()
          replaces #app's contents on boot, so this is wiped the moment the app mounts. -->
     <div id="app">
-      <div class="center">
+      <div class="center" data-boot>
         <div class="spinner"></div>
         <div class="loadtext">connecting</div>
       </div>
     </div>
+    <!-- A build whose modules fail to load never runs update.js, and the worker keeps serving
+         it (ADR 38). While the boot spinner still owns #app, ask for a newer worker and
+         reload into it once it takes over, so deploying the fix is enough to recover. -->
+    <script>
+      if ("serviceWorker" in navigator) {
+        const unmounted = () => !!document.querySelector("#app > [data-boot]");
+        const checkForFix = () => {
+          if (!document.hidden && unmounted()) {
+            navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+          }
+        };
+        addEventListener("load", checkForFix);
+        document.addEventListener("visibilitychange", checkForFix);
+        navigator.serviceWorker.addEventListener("controllerchange", () => unmounted() && location.reload());
+      }
+    </script>
     <!-- iOS Safari (in-browser) ignores user-scalable=no, so kill pinch-zoom directly:
          its gesture* events fire only for multi-touch zoom. Standalone PWA already
          blocks zoom from the viewport meta; this covers the browser tab case. -->

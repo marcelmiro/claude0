@@ -121,10 +121,9 @@ The knob is an unsupported debug interface. After a tailscale upgrade, confirm
 `only-tcp-443` nodeAttr on a tagged device; it is undocumented, and untried
 because tagging a device detaches it from its user.
 
-Stalls also explain stale portkey code after a deploy: the shell cache serves
-the cached shell whenever the network is slower than `NET_TIMEOUT_MS`
-([ADR 21](../docs/adr/0021-offline-app-shell.md)); the fresh copy only lands
-for the next launch.
+After a deploy the phone keeps running the previous portkey build until the
+update installs in the background and the "Portkey updated" banner is tapped
+([ADR 38](../docs/adr/0038-portkey-shell-is-cache-first-with-explicit-updates.md)).
 
 ## Personal AWS ops (not part of setup)
 

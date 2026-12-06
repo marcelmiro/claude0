@@ -1,7 +1,7 @@
 # 21. Portkey caches its app shell, network-first
 
 Date: 2026-08-23
-Status: accepted (partially reverses the sw.js "no caching" stance); amended 2026-11-17 — one page load gets one shell version
+Status: accepted (partially reverses the sw.js "no caching" stance); amended 2026-11-17 — one page load gets one shell version; the network-first shell superseded by [ADR 38](0038-portkey-shell-is-cache-first-with-explicit-updates.md) 2026-12-06 (cache-first, per-build caches) — the API fetch timeouts and resync burst stand
 
 ## Context
 

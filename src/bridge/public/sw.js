@@ -1,14 +1,13 @@
-// Service worker: Web Push receiver, notification click routing, and a
-// network-first app-shell fallback. Data endpoints stay uncached; the shell
-// cache exists because the phone's Tailscale tunnel can black-hole traffic for
-// many seconds right after wake, and with no fallback an app open white-screens
-// for the whole navigation timeout (ADR 0021). A reachable bridge always wins —
-// the cache only answers when the network is dead or slower than the race timer.
-// skipWaiting/claim so an updated worker takes over on next launch instead of
-// iOS's lazy default (otherwise stale push handlers linger for days).
+// Service worker: Web Push receiver, notification click routing, and the app shell,
+// served cache-first (ADR 38): a launch never waits on the tunnel. Data endpoints stay
+// uncached. Each shell build is its own cache, installed whole; the page offers the
+// reload once a newer build is active (update.js).
 
 const NAV_CACHE = "claude0-nav";
-const SHELL_CACHE = "claude0-shell-v2";
+// Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change is
+// also a byte change to this script — that is what makes the browser install a new worker.
+const BUILD = "__BUILD__";
+const SHELL_CACHE = `claude0-shell-${BUILD}`;
 
 // Everything the shell needs to paint offline: the module graph under app.js
 // plus manifest/icons. Mirrors the server's STATIC allow-map (sw.js is a
@@ -25,6 +24,7 @@ const SHELL_PATHS = [
   "/session-format.js",
   "/data.js",
   "/push.js",
+  "/update.js",
   "/stream.js",
   "/actions.js",
   "/clipboard.js",
@@ -66,7 +66,31 @@ const SHELL_PATHS = [
   "/vendor/marked.mjs",
 ];
 
-self.addEventListener("install", () => self.skipWaiting());
+// Install = download the whole shell of THIS build, or fail and keep the old worker: any
+// non-200 or a file from another build (a deploy landing mid-download) rejects it, and
+// the next update check retries. Activating at once is safe because a loaded page never
+// fetches shell files again (no lazy imports), and the old page keeps running from memory.
+self.addEventListener("install", (event) =>
+  event.waitUntil(
+    (async () => {
+      const paths = ["/", ...SHELL_PATHS];
+      const responses = await Promise.all(paths.map((p) => fetch(p, { cache: "no-store" })));
+      if (responses.some((r) => r.status !== 200 || r.headers.get("x-claude0-build") !== BUILD)) {
+        throw new Error("incomplete shell download");
+      }
+      const cache = await caches.open(SHELL_CACHE);
+      await Promise.all(paths.map((p, i) => cache.put(p, responses[i])));
+      await self.skipWaiting();
+    })(),
+  ),
+);
+
+// The page asks which build is active to tell whether it is running an older one.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "claude0-build") return;
+  event.ports[0]?.postMessage({ build: BUILD });
+});
+
 self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
@@ -84,28 +108,9 @@ self.addEventListener("activate", (event) =>
   ),
 );
 
-// How long the network gets before the cached shell answers instead. Short on
-// purpose: past this the tunnel is either dead or slow enough that a cached
-// paint + the app's own connection pill beat a blank screen. Overridable so
-// tests don't sleep through the real timer.
-const NET_TIMEOUT_MS = self.__shellTimeoutMs || 3500;
-
-// One page load = one shell version: the CSS is inline in index.html and the markup
-// lives in the JS modules, so a cached page paired with a fresh app.js renders unstyled
-// (ADR 0021). The navigation's outcome pins its page's assets: a page answered from
-// the cache gets cached assets, and only requests answered live write the cache.
-// Keyed by client id; the last navigation stands in where a browser omits the ids.
-const pageFromCache = new Map();
-let lastNavFromCache = false;
-
-async function cachedShell(key) {
-  try {
-    return await (await caches.open(SHELL_CACHE)).match(key);
-  } catch {
-    return undefined; // cache unavailable — the caller falls back to the network
-  }
-}
-
+// Cache-first from this worker's own build: every file a page loads comes from one
+// installed shell, so a page is never a mix of versions. The network only answers for a
+// file the cache lacks (a failed cache read), and never writes the cache.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -114,41 +119,15 @@ self.addEventListener("fetch", (event) => {
   const isNav = req.mode === "navigate";
   if (!isNav && !SHELL_PATHS.includes(url.pathname)) return; // API, /stream: untouched
   const cacheKey = isNav ? "/" : url.pathname;
-
-  if (!isNav && (pageFromCache.get(event.clientId) ?? lastNavFromCache)) {
-    event.respondWith((async () => (await cachedShell(cacheKey)) || fetch(req))());
-    return;
-  }
-
-  // Network-first: fetch always starts; the race below decides who answers, and the
-  // network's 200 is cached only if it is what this request was answered with
-  // (waitUntil keeps the worker alive for that write).
-  const network = fetch(req).then((res) => ({ res, copy: res.status === 200 ? res.clone() : null }));
-  let answeredLive;
-  const decided = new Promise((resolve) => (answeredLive = resolve));
-  event.waitUntil(
-    Promise.all([network, decided])
-      .then(async ([{ copy }, live]) => {
-        if (live && copy) await (await caches.open(SHELL_CACHE)).put(cacheKey, copy);
-      })
-      .catch(() => {}),
-  );
-
   event.respondWith(
     (async () => {
-      const winner = await Promise.race([
-        network.catch(() => null), // network error → try cache
-        new Promise((resolve) => setTimeout(() => resolve("timeout"), NET_TIMEOUT_MS)),
-      ]);
-      const cached = winner && winner !== "timeout" ? undefined : await cachedShell(cacheKey);
-      if (isNav) {
-        lastNavFromCache = !!cached;
-        if (event.resultingClientId) pageFromCache.set(event.resultingClientId, !!cached);
+      try {
+        const cached = await (await caches.open(SHELL_CACHE)).match(cacheKey);
+        if (cached) return cached;
+      } catch {
+        /* cache unavailable — the network answers */
       }
-      answeredLive(!cached);
-      if (cached) return cached;
-      // no fallback: surface whatever the network does, as before
-      return network.then(({ res }) => res);
+      return fetch(req);
     })(),
   );
 });

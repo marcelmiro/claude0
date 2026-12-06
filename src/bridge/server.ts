@@ -14,6 +14,7 @@
 import {
   existsSync,
   readdirSync,
+  readFileSync,
   statSync,
   rmSync,
   openSync,
@@ -138,6 +139,7 @@ const STATIC: Record<string, string> = {
   "/session-format.js": "session-format.js",
   "/data.js": "data.js",
   "/push.js": "push.js",
+  "/update.js": "update.js",
   "/stream.js": "stream.js",
   "/actions.js": "actions.js",
   "/clipboard.js": "clipboard.js",
@@ -295,7 +297,31 @@ export async function gzipJson(req: Request, res: Response): Promise<Response> {
   return new Response(Bun.gzipSync(new Uint8Array(body)), { status: res.status, headers });
 }
 
-function staticResponse(rel: string): Response {
+// The shell's build id (ADR 38): a hash of every shell file. public/ is served from disk
+// with no bridge restart, so it is re-derived when any file's mtime or size changes,
+// checked at most once a second. sw.js is outside the hash — it carries the id instead.
+const SHELL_FILES = [...new Set(Object.values(STATIC))].filter((rel) => rel !== "sw.js");
+let buildMemo = { key: "", id: "", checkedAt: 0 };
+function shellBuild(): string {
+  const now = Date.now();
+  if (buildMemo.id && now - buildMemo.checkedAt < 1000) return buildMemo.id;
+  try {
+    const key = SHELL_FILES.map((rel) => {
+      const st = statSync(`${PUBLIC_DIR}/${rel}`);
+      return `${st.mtimeMs}:${st.size}`;
+    }).join(",");
+    if (key !== buildMemo.key) {
+      const hash = new Bun.CryptoHasher("sha256");
+      for (const rel of SHELL_FILES) hash.update(rel).update(readFileSync(`${PUBLIC_DIR}/${rel}`));
+      buildMemo = { key, id: hash.digest("hex").slice(0, 16), checkedAt: now };
+    } else buildMemo.checkedAt = now;
+  } catch {
+    /* a shell file vanished mid-edit: keep the last id; its own request 404s */
+  }
+  return buildMemo.id;
+}
+
+async function staticResponse(rel: string): Promise<Response> {
   const type = rel.endsWith(".html")
     ? "text/html;charset=utf-8"
     : rel.endsWith(".mjs") || rel.endsWith(".js")
@@ -310,10 +336,15 @@ function staticResponse(rel: string): Response {
   const cache = rel.startsWith("vendor/") ? "public, max-age=86400" : "no-cache";
   // No framing: a framed app's own fetches are same-origin and Serve attaches the owner's
   // identity, so request-guard can't tell a page on another site steering it (ADR 33).
-  return new Response(Bun.file(`${PUBLIC_DIR}/${rel}`), {
+  // The worker installs a shell only when every file carries its own build (sw.js install).
+  const build = shellBuild();
+  const file = Bun.file(`${PUBLIC_DIR}/${rel}`);
+  const body = rel === "index.html" || rel === "sw.js" ? (await file.text()).replaceAll("__BUILD__", build) : file;
+  return new Response(body, {
     headers: {
       "content-type": type,
       "cache-control": cache,
+      "x-claude0-build": build,
       "content-security-policy": "frame-ancestors 'none'",
       "x-frame-options": "DENY",
     },
@@ -1391,7 +1422,7 @@ async function route(req: Request): Promise<Response> {
   const method = req.method;
 
   // --- Public: static shell (carries no secret/data) ---
-  if (method === "GET" && path in STATIC) return staticResponse(STATIC[path]!);
+  if (method === "GET" && path in STATIC) return await staticResponse(STATIC[path]!);
 
   // --- Everything below is protected (request-guard.ts) ---
   const verdict = await guard(req);
