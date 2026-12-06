@@ -1520,10 +1520,26 @@
          Flush to the bottom edge with symmetric text-tight padding (no safe-area inset — the
          inset made it either top-heavy as padding or floating as margin). */
       .offline { flex: none; background: var(--red-banner); color: var(--red); font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
-      /* A newer shell build is ready (update.js) — same in-flow bottom slot as .offline, tappable. */
-      .update-banner { flex: none; border: none; background: var(--peach-tint); color: var(--peach); font: inherit; font-size: 12px; font-weight: 600; text-align: center;
-        /* The bottom slot reaches the screen edge: keep a 44px tap target above the home indicator. */
-        min-height: calc(44px + var(--safe-bottom)); padding: 6px 8px calc(6px + var(--safe-bottom)); }
+      /* A newer shell build is ready (update.js): a tappable pill where the copied/notice toasts sit. */
+      .update-banner {
+        position: fixed;
+        left: 50%;
+        bottom: calc(72px + var(--safe-bottom));
+        transform: translateX(-50%);
+        z-index: 40;
+        min-height: 44px; /* thumb-sized tap target */
+        padding: 0 18px;
+        border: 1px solid var(--peach); /* the list's answer/respond/approve chip style */
+        border-radius: 999px;
+        /* opaque: it floats over content, so the tint is layered on a solid surface */
+        background: linear-gradient(var(--peach-tint), var(--peach-tint)), var(--sheet-bg);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+        color: var(--peach);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
 
       /* "✓ copied" pill — centered, above everything, fades in then auto-hides (JS-driven) */
       .copied-toast {
