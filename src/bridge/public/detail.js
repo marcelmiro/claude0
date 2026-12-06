@@ -15,6 +15,7 @@ import { CompactingRow, fmtGap, isToolOnlyTurn, RunningTool, ToolBurst, Turn, Wo
 import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
+import { ProtoThreadDraft } from "./proto-mac-draft.js"; // PROTOTYPE
 import { ChangesCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
@@ -417,6 +418,7 @@ export function Detail() {
           )}
         ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
+        <${ProtoThreadDraft} />
         ${!archived && html`<${ChangesCard} />`}
       </div>
       <div class="dock">

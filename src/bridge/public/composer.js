@@ -3,6 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { replacesDraft } from "/mac-draft.js";
+import { ProtoBar, ProtoMacDraft } from "./proto-mac-draft.js"; // PROTOTYPE
 import { html } from "./markup.js";
 import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
@@ -861,14 +862,8 @@ export function Composer({ disabled, status }) {
           </div>`,
         )}
       </div>`}
-      <${MacDraftNote}
-        draft=${macDraft}
-        replaces=${replacesMac}
-        onUse=${hasText ? null : () => {
-          setComposerText(macDraft.text);
-          if (ref.current) ref.current.focus();
-        }}
-      />
+      <${ProtoBar} />
+      <${ProtoMacDraft} />
       ${attachments.value.length > 0 &&
       html`<div class="thumbs">
         ${attachments.value.map((a) =>

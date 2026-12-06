@@ -138,6 +138,7 @@ const STATIC: Record<string, string> = {
   "/feedback.js": "feedback.js",
   "/session-format.js": "session-format.js",
   "/data.js": "data.js",
+  "/proto-mac-draft.js": "proto-mac-draft.js", // PROTOTYPE
   "/push.js": "push.js",
   "/update.js": "update.js",
   "/stream.js": "stream.js",

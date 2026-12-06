@@ -1045,6 +1045,28 @@
       .cbarmed svg { width: 19px; height: 19px; }
       /* staged-attachment thumbnails above the textarea */
       .thumbs { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 4px 8px; }
+      /* PROTOTYPE mac-draft variants (prototype/mac-draft-note) */
+      .pmd-bar { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); z-index: 999; display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; background: #2a5bd7; color: #fff; border-radius: 12px; font: 11px/1.2 var(--mono); box-shadow: 0 4px 14px rgba(0,0,0,.5); white-space: nowrap; }
+      .pmd-bar div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .pmd-bar button { background: none; border: 0; color: #fff; font: inherit; font-size: 16px; padding: 2px 8px; }
+      .pmd-use { position: relative; flex: none; background: none; border: 1px solid var(--dim); border-radius: 8px; color: var(--fg); font: inherit; font-size: 13px; padding: 8px 14px; }
+      .pmd-use::after, .pmd-d-use::after { content: ""; position: absolute; inset: -5px -6px; }
+      .pmd-tag { flex: none; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+      .pmd-why { flex: none; font-size: 12px; color: var(--dim-text); text-transform: none; letter-spacing: 0; }
+      .pmd-bang { color: var(--peach); font-weight: 700; }
+      .pmd-b { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 4px 8px; font-size: 13px; line-height: 1.35; }
+      .pmd-b.open { align-items: flex-end; }
+      .pmd-b.open .pmd-tag { align-self: flex-start; padding-top: 7px; }
+      .pmd-b-text { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 0; }
+      .pmd-b.open .pmd-b-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6lh; overflow-y: auto; }
+      .pmd-d { width: 90%; margin-left: auto; border-bottom-right-radius: 5px; background: transparent; border: 1px solid var(--dim); color: var(--muted); padding: 10px 14px; }
+      .bang-cmd.pmd-d:active { transform: none; }
+      .pmd-d-body { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+      .pmd-d-body.open { display: block; }
+      .pmd-d-more { padding: 4px 0 2px; }
+      .pmd-d-tag { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+      .pmd-d-label { margin-left: auto; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim-text); }
+      .pmd-d-use { position: relative; flex: none; white-space: nowrap; background: none; border: 1px solid var(--dim); border-radius: 8px; color: var(--fg); font: inherit; font-size: 13px; padding: 7px 16px; }
       .macdraft { display: flex; gap: 10px; align-items: center; margin: 0 4px 8px; padding: 6px 10px; border-left: 2px solid var(--dim); font-size: 13px; line-height: 1.35; }
       .macdraft-body { flex: 1; min-width: 0; }
       .macdraft-use { flex: none; background: none; border: 1px solid var(--dim); border-radius: 8px; color: var(--fg); font: inherit; font-size: 13px; padding: 6px 12px; }
