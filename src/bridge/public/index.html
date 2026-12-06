@@ -1743,8 +1743,9 @@
       .changes-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .changes-card:active { background: var(--hover); }
       /* no changes: the branch line and a quiet note, in the card's own mono scale */
-      .changes-card.empty { display: flex; align-items: baseline; gap: 8px; cursor: default; font-family: var(--mono); font-size: 11px; }
-      .changes-card.empty:active { background: none; }
+      .changes-card.empty { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 11px; }
+      .changes-card.empty:not([role="button"]) { cursor: default; }
+      .changes-card.empty:not([role="button"]):active { background: none; }
       .changes-card.empty .cc-base { flex: 0 1 auto; font-size: 11px; color: var(--muted); }
       .changes-card.empty .cc-count { flex: none; margin-left: auto; color: var(--dim-text); }
       /* the branch, as the card's title: the dock shows none, so this is its one home */
@@ -1755,6 +1756,7 @@
       /* Second line: PR state + the PR's own LOC, then the baseline the changed-files totals
          are measured against — "branch vs base", not "what this session did". */
       .cc-meta { display: flex; align-items: center; gap: 7px; margin-top: 6px; min-width: 0; }
+      .cc-untracked { font-family: var(--mono); font-size: 10.5px; color: var(--dim-text); white-space: nowrap; }
       .cc-base { font-family: var(--mono); font-size: 10.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .diffbar { display: inline-flex; gap: 2px; align-items: center; }
       .db { width: 7px; height: 7px; border-radius: 2px; }

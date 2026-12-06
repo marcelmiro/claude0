@@ -121,11 +121,22 @@ export function ChangesCard() {
     return () => (stale = true);
   }, [sid, rev, online]);
   const pr = usePullRequest(sid);
-  const files = (data && data.files) || [];
   const branchLine = stripBaseline(data);
+  // On the default branch there's no branch work to measure, and a shared base checkout's
+  // untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so the card counts
+  // them apart. A feature branch keeps them: there they're new work not yet committed (ADR 2).
+  const onDefault = !!data && (!data.base || data.base === data.branch);
+  const all = (data && data.files) || [];
+  const untracked = onDefault ? all.filter((f) => f.untracked).length : 0;
+  const files = untracked ? all.filter((f) => !f.untracked) : all;
+  const openList = () => (filesView.value = true);
   // No changes: the card stays as the branch's home (the dock shows no branch).
   if (files.length === 0)
-    return branchLine ? html`<div class="changes-card empty"><span class="cc-base">${branchLine}</span><span class="cc-count">No changes</span></div>` : null;
+    return branchLine
+      ? html`<div class="changes-card empty" role=${untracked ? "button" : undefined} onClick=${untracked ? openList : undefined}>
+          <span class="cc-base">${branchLine}</span><span class="cc-count">${untracked ? `${untracked} untracked` : "No changes"}</span>
+        </div>`
+      : null;
   const totAdd = files.reduce((s, f) => s + f.add, 0);
   const totDel = files.reduce((s, f) => s + f.del, 0);
   // The PR chip is display-only here — the strip has ONE action (open the list), and the link
@@ -135,12 +146,19 @@ export function ChangesCard() {
   // Un-landed work takes the PR's LOC slot: the reason the PR's numbers disagree with the
   // totals right above them beats restating the PR's own delta. A delta equal to those totals
   // says nothing new, so it's left out.
-  const chip = syncChip(data);
+  const chip = syncChip(
+    untracked && data.tiers
+      ? {
+          ...data,
+          unpushedCount: new Set(data.tiers.filter((t) => t.key !== "pushed").flatMap((t) => t.files).filter((f) => !f.untracked).map((f) => f.path)).size,
+        }
+      : data,
+  );
   // A <div role=button>, NOT a <button>: WebKit (iOS Safari) refuses to render block/flex
   // children inside a <button>, collapsing it to an empty padded box. A div renders its block
   // children everywhere and still takes the click.
   return html`
-    <div class="changes-card" role="button" tabindex="0" onClick=${() => (filesView.value = true)}>
+    <div class="changes-card" role="button" tabindex="0" onClick=${openList}>
       ${branchLine && html`<div class="cc-branch">${branchLine}</div>`}
       <div class="cc-main">
         <span class="cc-count">${files.length} file${files.length === 1 ? "" : "s"}</span>
@@ -149,7 +167,7 @@ export function ChangesCard() {
         ${diffBar(totAdd, totDel)}
         <span class="cc-chev">→</span>
       </div>
-      ${(prState || chip) &&
+      ${(prState || chip || untracked > 0) &&
       html`<div class="cc-meta">
         ${prState &&
         html`<span class=${"pr-chip " + PR_TONE[prState.state]}>${prState.state} #${prState.number}</span>${chip ||
@@ -157,6 +175,7 @@ export function ChangesCard() {
           ? ""
           : prLoc(prState)}`}
         ${chip && html`<span class="sync-chip"><span class="sync-dot"></span>${chip}</span>`}
+        ${untracked > 0 && html`<span class="cc-untracked">${untracked} untracked</span>`}
       </div>`}
     </div>
   `;

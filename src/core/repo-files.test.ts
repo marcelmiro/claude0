@@ -154,6 +154,8 @@ test("baseRef picks the default branch; changedFiles shows committed + uncommitt
   expect(byPath["untracked.txt"]).toBe("A");
   expect(byPath["base.txt"]).toBe("M");
   expect(byPath["keep.txt"]).toBe("M");
+  // Only the file git doesn't know is flagged untracked; the committed new file is not.
+  expect(files.filter((f) => f.untracked).map((f) => f.path)).toEqual(["untracked.txt"]);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -466,7 +468,7 @@ test("syncTiers: an untracked file is uncommitted-only, status A", async () => {
   const sync = await tiersOf(root);
   expect(sync.tiers.map((t) => t.key)).toEqual(["uncommitted"]);
   expect(tierByKey(sync, "uncommitted")!.files).toEqual([
-    { path: "untracked.txt", status: "A", add: 1, del: 0, binary: false },
+    { path: "untracked.txt", status: "A", untracked: true, add: 1, del: 0, binary: false },
   ]);
   clean();
 });

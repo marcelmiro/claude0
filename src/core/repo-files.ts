@@ -330,6 +330,7 @@ export interface ChangedFile {
   add: number;
   del: number;
   binary: boolean;
+  untracked?: true; // not in git at all: on the default branch the phone card counts these apart
 }
 
 /**
@@ -411,7 +412,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
     // single DIRECTORY token, `sub/`. It has no basename to render and no diff to open,
     // so it would show as a nameless row that opens to nothing.
     if (path.endsWith("/")) continue;
-    map.set(path, { path, status: "A", ...(await untrackedNumstat(`${root}/${path}`)) });
+    map.set(path, { path, status: "A", untracked: true, ...(await untrackedNumstat(`${root}/${path}`)) });
   }
   return [...map.values()];
 }
