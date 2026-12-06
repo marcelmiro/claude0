@@ -1,7 +1,7 @@
 # 12. Portkey `!` bash commands: one folded turn, a composer bash mode, and a shell-mode send guard
 
 Date: 2026-07-31
-Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode); amended 2026-12-06 (a typed shell draft is stashed with Ctrl+S, not refused)
+Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode); amended 2026-12-06 (a typed shell draft is stashed with Ctrl+S, or cut when the phone sends its "use" copy; refused only over a held stash)
 
 How bangs are recorded, parsed, rendered and typed: [docs/bang-commands.md](../bang-commands.md).
 
@@ -38,12 +38,14 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
   guard can't see shell mode, so a plain message would be typed into a prompt that runs it
   as bash. An empty shell prompt (the queued-bang leftover, including one our own send
   created) is cleared and re-verified before sending. A shell prompt holding text is stashed
-  with Ctrl+S, which also leaves shell mode (lab, 2.1.337), like any Mac draft.
+  with Ctrl+S, which also leaves shell mode (lab, 2.1.337), like any Mac draft — or cut, when
+  the message is portkey's "use" copy of it, so the command can't pop back to run twice. Over
+  a held stash, which Ctrl+S would destroy, any other shell draft refuses `stash-occupied`.
 
 ## Consequences
 
 - A command being typed at the Mac's shell prompt is stashed by a phone send and comes back
-  with Ctrl+S at the desk.
+  with Ctrl+S at the desk; one the phone sent as its own copy is cut (C-y recovers it).
 - The thread's checkpoint count is tied to Claude's picker. If the picker's listing rules
   change, rewind's `upCount` has to change with them.
 

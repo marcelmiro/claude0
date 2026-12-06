@@ -28,8 +28,9 @@ Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send s
 - `discard` — cut with `killInput`, never restored; Ctrl+Y at the Mac recovers it. Three
   cases: a leftover of an already-submitted prompt (Claude itself puts text back on
   `/rewind` and on a pre-stream interrupt); for a message send, the draft portkey's "use"
-  copied (`usedDraft`) while the message still carries it; and a plain draft on top of a
-  held stash (below).
+  copied (`usedDraft`) while the message still carries it — a shell draft too, cut off its
+  one-row `!` prompt with C-e C-u, since `killInput` can't see shell mode; and a plain draft
+  on top of a held stash (below).
 - `stash` — a real Mac-side draft, set aside with Claude's own Ctrl+S (`stashInput`), shell
   drafts included. A failed stash aborts the send with `draft-stash-failed`.
 
@@ -42,7 +43,8 @@ Enter — a retry Enter there sent the Mac's draft as a second message.
 
 Ctrl+S never runs over a held stash: it destroys the older stash. So a draft on top of one
 is cut instead, when `killInput` can take it whole and it holds no paste or image
-placeholder; otherwise the send refuses with `stash-occupied`.
+placeholder; otherwise the send refuses with `stash-occupied`. A shell draft on top of one
+refuses too, unless it is the used copy (cut as above).
 
 Rewind is stricter than send: it discards a leftover but refuses a real draft with
 `draft-present`, and refuses `stash-occupied` even without one, because the rewound prompt

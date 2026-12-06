@@ -1820,10 +1820,20 @@ async function prepareInput(
   // plain send typed into it would execute as bash.
   const shell = shellModeInput(flattenStyled(styled, false));
   if (shell) {
-    // Text on the shell prompt is a Mac-side command mid-composition. Ctrl+S stashes it like
-    // any draft and leaves shell mode (lab, 2.1.337) — but never over a held stash, which
-    // Ctrl+S destroys, and a shell draft can't be cut (killInput is blind to shell mode).
-    if (shell.text) {
+    // Text on the shell prompt is a Mac-side command mid-composition. One the phone copied
+    // with "use" and still sends is cut like a plain used draft — a stashed copy would pop
+    // back one Enter from running twice. killInput is blind to shell mode, but C-e C-u empties
+    // the one-row `!` prompt and C-y recovers it (lab, 2.1.337); the Backspace below then
+    // leaves shell mode. Any other shell draft is stashed: Ctrl+S leaves shell mode too —
+    // but never over a held stash, which Ctrl+S destroys.
+    if (shell.text && isUsedDraft(shell.text, outgoing, usedDraft)) {
+      await sendKey(paneId, "C-e");
+      await Bun.sleep(KEY_GAP);
+      await sendKey(paneId, "C-u");
+      await Bun.sleep(KEY_GAP);
+      styled = await capturePane(paneId, { escapes: true });
+      if (shellModeInput(flattenStyled(styled, false))?.text !== "") return { ok: false, reason: "draft-clear-failed" };
+    } else if (shell.text) {
       if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
       return { ok: true, draft: "stash", held: true };
     }
@@ -1843,7 +1853,7 @@ async function prepareInput(
   // A draft the phone copied with "use" (`usedDraft`, the text portkey showed) is cut rather
   // than stashed when the message still carries it — stashing would keep a copy of what was
   // just sent. C-y recovers it. A copy edited out of the message keeps the draft stashed.
-  if (outgoing !== undefined && usedDraft !== undefined && cuttable && sameText(draft, usedDraft) && whitespaceFree(outgoing).includes(whitespaceFree(usedDraft))) {
+  if (cuttable && isUsedDraft(draft, outgoing, usedDraft)) {
     return { ok: true, draft: "discard", held };
   }
   const prompts = await submittedPrompts(sessionId);
@@ -1857,6 +1867,11 @@ async function prepareInput(
     return { ok: true, draft: "discard", held };
   }
   return { ok: true, draft: "stash", held: true };
+}
+
+/** Whether `draft` is the one the phone copied with "use" (`usedDraft`) and the outgoing message still carries it. */
+function isUsedDraft(draft: string, outgoing: string | undefined, usedDraft: string | undefined): boolean {
+  return outgoing !== undefined && usedDraft !== undefined && sameText(draft, usedDraft) && whitespaceFree(outgoing).includes(whitespaceFree(usedDraft));
 }
 
 function whitespaceFree(s: string): string {
