@@ -555,6 +555,14 @@ test("buildSendPlan: a draft only prepends the stash — the body is exactly the
   }
 });
 
+test("buildSendPlan: with a stash held, the image submit knows the box will refill with it", () => {
+  // Claude pops a held stash into the box on submit; a retry Enter there would send the Mac's draft.
+  expect(buildSendPlan("what is this", ["/u/a.png"], "stash", true).at(-1)).toEqual({ kind: "submit", held: true });
+  expect(buildSendPlan("", ["/u/a.png"], "none", true).at(-1)).toEqual({ kind: "submit", held: true });
+  expect(buildSendPlan("", ["/u/a.png"], "none").at(-1)).toEqual({ kind: "submit" });
+  expect(buildSendPlan("hello", [], "stash", true)).toEqual([{ kind: "stash" }, { kind: "text", text: "hello" }]);
+});
+
 test("buildSendPlan: a submitted-prompt leftover is discarded — cut first, never restored", () => {
   expect(buildSendPlan("hello", [], "discard")).toEqual([{ kind: "discard" }, { kind: "text", text: "hello" }]);
   expect(buildSendPlan("", ["/u/a.png"], "discard")).toEqual([

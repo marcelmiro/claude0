@@ -16,7 +16,6 @@ import { homedir } from "os";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
 import { isTeammateDelivery, lastAssistantMessage, parseActiveBranch, parseTranscript } from "./transcript";
 import { eventsNewestFirst, pendingToolCall } from "./hook-events";
-import { replacesDraft } from "../shared/mac-draft.js";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
 import {
@@ -217,12 +216,14 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
 export type SendResult = {
   ok: boolean;
-  reason?: "no-pane" | "no-question" | "stale-question" | "not-presented" | "not-held" | "no-prompt" | "no-session" | "rewind-unavailable" | "rewind-mismatch" | "rewind-mode" | "bad-image" | "bad-selection" | "no-confirm" | "no-repo" | "no-transcript" | "resume-failed" | "not-found" | "shell-draft" | "shell-clear-failed" | "draft-stash-failed" | "clear-failed" | "notification-clear-failed" | "agent-list-focused" | "draft-present" | "draft-clear-failed" | "no-input-box" | "no-dialog" | "stale-dialog" | "stash-occupied";
+  reason?: "no-pane" | "no-question" | "stale-question" | "not-presented" | "not-held" | "no-prompt" | "no-session" | "rewind-unavailable" | "rewind-mismatch" | "rewind-mode" | "bad-image" | "bad-selection" | "no-confirm" | "no-repo" | "no-transcript" | "resume-failed" | "not-found" | "shell-clear-failed" | "draft-stash-failed" | "clear-failed" | "notification-clear-failed" | "agent-list-focused" | "draft-present" | "draft-clear-failed" | "no-input-box" | "no-dialog" | "stale-dialog" | "stash-occupied";
   /** Fresh session id, set by createSession to the dictated id. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
    *  `/interrupt`: Claude's queue held messages at the Escape (`queuedAtEscape`). */
   queued?: boolean;
+  /** A held stash popped back into the box after the submit and couldn't be stashed again. */
+  restashFailed?: boolean;
 };
 
 /**
@@ -1522,7 +1523,7 @@ export type SendStep =
   | { kind: "text"; text: string } // text-only: the proven coalescing-safe literal+Enter
   | { kind: "paste"; text: string } // bracketed-paste an image path → [Image #N]
   | { kind: "literal"; text: string } // type caption text literally
-  | { kind: "submit" }; // verify-retry Enter after image paste(s)
+  | { kind: "submit"; held?: boolean }; // verify-retry Enter after image paste(s); `held`: a stash pops into the box on submit
 
 /**
  * Pure builder for the complete tmux interaction of a send (extracted for testability,
@@ -1547,12 +1548,13 @@ export function buildSendPlan(
   text: string,
   imagePaths: string[],
   draft: DraftAction,
+  held = false,
 ): SendStep[] {
   const body: SendStep[] =
     imagePaths.length === 0
       ? [{ kind: "text", text }]
       : composeMessageSteps(text, imagePaths).map((s): SendStep =>
-          s.kind === "enter" ? { kind: "submit" } : s,
+          s.kind === "enter" ? (held ? { kind: "submit", held } : { kind: "submit" }) : s,
         );
   if (draft === "discard") return [{ kind: "discard" }, ...body];
   return draft === "stash" ? [{ kind: "stash" }, ...body] : body;
@@ -1622,8 +1624,10 @@ async function killInput(paneId: string): Promise<boolean> {
  * Stash the pane's draft with Claude's own Ctrl+S (`chat:stash`): the whole input from any
  * cursor position, pasted images included, and Claude puts it back into the input after the
  * next submit — a message, a slash command, a send queued mid-turn (lab-verified). The stash
- * has one slot, so callers check `stashPresent` first: a second Ctrl+S pushes the first
- * stash out to the kill ring. Returns whether the box emptied under the stash marker.
+ * has one slot, so callers check `stashPresent` first: a second Ctrl+S destroys the first
+ * stash — no Ctrl+Y or Meta+Y brings it back (2.1.337 lab). Ctrl+S on an EMPTY box pops the
+ * stash instead. A shell-mode draft stashes too, leaving shell mode. Returns whether the box
+ * emptied under the stash marker.
  */
 async function stashInput(paneId: string): Promise<boolean> {
   await sendKey(paneId, "C-s");
@@ -1649,7 +1653,7 @@ export function stashPresent(capture: string): boolean {
 
 /**
  * What the pane's input box holds for the phone to see: a draft's text ("" for none), Claude's
- * stash, whether the text sits on a shell-mode prompt (a send refuses it with `shell-draft`),
+ * stash, whether the text sits on a shell-mode prompt (portkey's "use" puts it in bash mode),
  * and whether a send carrying it whole can cut it (`fitsKillInput`) rather than stash it.
  */
 export type MacDraft = { text: string; stashed: boolean; shell: boolean; cuttable: boolean };
@@ -1702,7 +1706,7 @@ const OUTGOING_GRACE_MS = 2000;
  * `[Image #N]`/`[Pasted text #N …]` placeholders the send's pastes and a long typed
  * message turn into, compared whitespace-free since the capture flattens line breaks.
  * A `!cmd` send puts the pane in shell mode, whose draft reads without the `!`; a real
- * shell draft can't be up mid-send, since prepareInput refuses one before any key.
+ * shell draft can't be up mid-send, since prepareInput stashes one before any key.
  */
 export function isOutgoingEcho(draft: Pick<MacDraft, "text" | "shell">, message: string): boolean {
   if (draft.shell) message = message.replace(/^!/, "");
@@ -1759,11 +1763,15 @@ async function runSendStep(paneId: string, step: SendStep): Promise<boolean> {
       // The Enter after an image paste is dropped if the TUI is still ingesting the pasted
       // image (base64-embedded at paste time) — reliably so on a session's first message
       // right after boot. Settle, press Enter, confirm the input cleared; resend if pending.
+      // With a stash held, the box refills with it on submit: the marker going away is the
+      // submit taking, and a retry Enter would send the Mac's draft as a second message.
       await Bun.sleep(KEY_GAP);
       for (let i = 0; i < 4; i++) {
         await sendKey(paneId, "Enter");
         await Bun.sleep(450);
-        if (!inputPending(await captureTyped(paneId))) break;
+        const styled = await capturePane(paneId, { escapes: true });
+        if (step.held && !stashPresent(flattenStyled(styled, false))) break;
+        if (!inputPending(flattenStyled(styled, true))) break;
       }
       return true;
   }
@@ -1779,7 +1787,8 @@ async function prepareInput(
   sessionId: string,
   paneId: string,
   outgoing?: string,
-): Promise<{ ok: true; draft: DraftAction } | { ok: false; reason: SendResult["reason"] }> {
+  usedDraft?: string,
+): Promise<{ ok: true; draft: DraftAction; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   // A dialog REPLACES the input box (model-switch confirm, /model picker, permission
   // prompt). Every key below would land in it: Up/Down move its cursor, a digit in the
   // message picks an option, Enter confirms. Refuse before sending anything.
@@ -1797,10 +1806,13 @@ async function prepareInput(
   // plain send typed into it would execute as bash.
   const shell = shellModeInput(flattenStyled(styled, false));
   if (shell) {
-    // Text on the shell prompt is a Mac-side command mid-composition. The kill-ring
-    // choreography is unverified in shell mode and its failure mode is silent draft
-    // loss — abort loudly and leave the draft untouched.
-    if (shell.text) return { ok: false, reason: "shell-draft" };
+    // Text on the shell prompt is a Mac-side command mid-composition. Ctrl+S stashes it like
+    // any draft and leaves shell mode (lab, 2.1.337) — but never over a held stash, which
+    // Ctrl+S destroys, and a shell draft can't be cut (killInput is blind to shell mode).
+    if (shell.text) {
+      if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
+      return { ok: true, draft: "stash", held: false };
+    }
     // Empty shell prompt: Backspace exits shell mode (lab-verified). Require the shell
     // prompt to actually be gone before typing — never send into an unknown state.
     await sendKey(paneId, "BSpace");
@@ -1808,22 +1820,60 @@ async function prepareInput(
     styled = await capturePane(paneId, { escapes: true });
     if (shellModeInput(flattenStyled(styled, false))) return { ok: false, reason: "shell-clear-failed" };
   }
+  const plain = flattenStyled(styled, false);
+  const held = stashPresent(plain);
   const typed = flattenStyled(styled, true);
-  if (!inputPending(typed)) return { ok: true, draft: "none" };
+  if (!inputPending(typed)) return { ok: true, draft: "none", held };
   const draft = draftText(typed);
-  // A message carrying the whole draft (portkey's "use" copies it into the composer) is cut
-  // rather than stashed — a stash would put it back after the submit. C-y recovers it. A
-  // draft too tall for killInput's bounded walk keeps riding the stash.
-  if (outgoing !== undefined && replacesDraft(draft, outgoing) && fitsKillInput(flattenStyled(styled, false).split("\n"))) {
-    return { ok: true, draft: "discard" };
+  const cuttable = fitsKillInput(plain.split("\n"));
+  // A draft the phone copied with "use" (`usedDraft`, the text portkey showed) is cut rather
+  // than stashed when the message still carries it — stashing would keep a copy of what was
+  // just sent. C-y recovers it. A copy edited out of the message keeps the draft stashed.
+  if (outgoing !== undefined && usedDraft !== undefined && cuttable && sameText(draft, usedDraft) && whitespaceFree(outgoing).includes(whitespaceFree(usedDraft))) {
+    return { ok: true, draft: "discard", held };
   }
   const prompts = await submittedPrompts(sessionId);
-  if (isSubmittedText(draft, prompts)) return { ok: true, draft: "discard" };
-  // Claude's stash has one slot: stashing this draft would push the user's own stash out to
-  // the kill ring. (Cutting it and yanking it back with C-y glued it to the stash Claude pops;
-  // the discards above cut without a yank, which leaves a held stash intact — lab-verified.)
-  if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
-  return { ok: true, draft: "stash" };
+  if (isSubmittedText(draft, prompts)) return { ok: true, draft: "discard", held };
+  // Claude's stash has one slot, and Ctrl+S over a held stash destroys it (2.1.337 lab: no
+  // Ctrl+Y or Meta+Y brings it back). So a draft on top of one is cut instead — a cut
+  // without a yank leaves the stash intact (lab-verified), and C-y recovers the draft —
+  // unless the cut can't take it whole or it holds a paste/image the cut text only names.
+  if (held) {
+    if (!cuttable || PLACEHOLDER.test(draft)) return { ok: false, reason: "stash-occupied" };
+    return { ok: true, draft: "discard", held };
+  }
+  return { ok: true, draft: "stash", held };
+}
+
+const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
+
+function whitespaceFree(s: string): string {
+  return s.replace(/\s+/g, "");
+}
+
+/** Whether two captures of the input box hold the same text (line breaks are inferred, so ignored). */
+function sameText(a: string, b: string): boolean {
+  const x = whitespaceFree(a);
+  return x.length > 0 && x === whitespaceFree(b);
+}
+
+/**
+ * After a submit with a stash held: Claude pops the stash back into the box within ~150ms of
+ * any submit, an enqueue mid-turn included (2.1.337 lab), so put it back with Ctrl+S — a
+ * phone send leaves the Mac's draft stashed, not in the box. Only once the marker is gone and
+ * the box holds text: Ctrl+S while a stash is still held would destroy it. A dialog over the
+ * box gets no key. False when a pop was seen and the re-stash failed (the draft stays in the box).
+ */
+async function restashAfterSubmit(paneId: string): Promise<boolean> {
+  for (let i = 0; i < 8; i++) {
+    await Bun.sleep(50);
+    const styled = await capturePane(paneId, { escapes: true });
+    const plain = flattenStyled(styled, false);
+    if (inputBoxRow(plain.split("\n")) === -1) return true;
+    if (stashPresent(plain)) continue;
+    if (inputPending(flattenStyled(styled, true)) || shellModeInput(plain)?.text) return stashInput(paneId);
+  }
+  return true;
 }
 
 /**
@@ -1839,19 +1889,22 @@ export async function sendMessage(
   sessionId: string,
   text: string,
   imagePaths: string[] = [],
+  usedDraft?: string,
 ): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  const input = await prepareInput(sessionId, paneId, text);
+  const input = await prepareInput(sessionId, paneId, text, usedDraft);
   if (!input.ok) return input;
+  const held = input.draft === "stash" || input.held;
   inFlightSends.set(paneId, { text, until: Infinity });
   try {
-    for (const step of buildSendPlan(text, imagePaths, input.draft)) {
+    for (const step of buildSendPlan(text, imagePaths, input.draft, held)) {
       // A failed stash aborts BEFORE the message is typed: proceeding would splice it into
       // the remnant draft and submit both as one turn. The phone surfaces the failure and
       // the partially-killed draft stays recoverable at the Mac (C-y).
       if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
     }
+    if (held && !(await restashAfterSubmit(paneId))) return { ok: true, restashFailed: true };
     return { ok: true };
   } finally {
     inFlightSends.set(paneId, { text, until: Date.now() + OUTGOING_GRACE_MS });
@@ -1905,10 +1958,23 @@ export async function setSessionModelEffort(
   if (!input.ok) return input;
   const command = `/${kind} ${value}`;
   const staleToast = toastConfirmation(await capturePane(paneId));
-  for (const step of buildSendPlan(command, [], input.draft)) {
+  const held = input.draft === "stash" || input.held;
+  for (const step of buildSendPlan(command, [], input.draft, held)) {
     // Same abort-on-failed-stash as sendMessage: never type into a remnant draft.
     if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
   }
+  const result = await awaitModelEffortConfirmation(paneId, kind, command, staleToast);
+  // After the confirmation is read: the stash marker shares the toast's row above the box.
+  if (held && !(await restashAfterSubmit(paneId))) return { ...result, restashFailed: true };
+  return result;
+}
+
+async function awaitModelEffortConfirmation(
+  paneId: string,
+  kind: "model" | "effort",
+  command: string,
+  staleToast: string | null,
+): Promise<SendResult & { line?: string; dialog?: boolean }> {
   let accepted = false;
   for (let i = 0; i < 12; i++) {
     const capture = await captureAfter(paneId, 200);

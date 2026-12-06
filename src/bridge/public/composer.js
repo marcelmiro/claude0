@@ -2,7 +2,6 @@
 import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
-import { replacesDraft } from "/mac-draft.js";
 import { html } from "./markup.js";
 import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
@@ -56,6 +55,26 @@ function readDrafts() {
     return {};
   }
 }
+// The Mac draft text "use" copied into each session's composer. The Mac-draft row stays
+// hidden for that text until the user empties the composer or the Mac draft changes, and a
+// send carries it as `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
+const MAC_USED_KEY = "claude0-mac-used";
+function readMacUsed() {
+  try {
+    return JSON.parse(localStorage.getItem(MAC_USED_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+function setMacUsed(sid, text) {
+  if (!sid) return;
+  try {
+    const used = readMacUsed();
+    if (text) used[sid] = text;
+    else delete used[sid];
+    localStorage.setItem(MAC_USED_KEY, JSON.stringify(used));
+  } catch {}
+}
 function saveDraft(sid, text) {
   if (!sid) return;
   try {
@@ -79,7 +98,8 @@ export function Composer({ disabled, status }) {
   const shiftRun = useRef(false); // inside a Shift+Enter run — suppress submit until a keystroke
   const pasteWasEmpty = useRef(false); // pre-paste field emptiness (input's e.data is null for pastes)
   const [hasText, setHasText] = useState(false); // drives the Stop⇄Send toggle; uncontrolled textarea
-  const [replacesMac, setReplacesMac] = useState(false); // the composer's send would replace the Mac draft
+  const [, bumpMacUsed] = useState(0); // re-render after MAC_USED_KEY changes
+  const macUsed = readMacUsed()[selectedId.value] || ""; // read through: the composer outlives a session switch
   const stopArmed = useRef(false); // first Stop tap arms; a second within 3s fires (double-tap confirm)
   const disarmTimer = useRef(null);
   // Bash mode: a typed leading "!" flips the composer into command mode — the "!" lifts
@@ -121,17 +141,13 @@ export function Composer({ disabled, status }) {
   function syncHasText() {
     const el = ref.current;
     setHasText(!!(el && el.value.trim()));
-    syncReplacesMac();
     // In bash mode the "!" lives in the glyph, not the value — persist the full send
     // string so the draft survives a reload as the literal `!cmd` text.
     if (el) saveDraft(selectedId.value, bashRef.current && el.value ? "!" + el.value : el.value);
   }
-  // Compared on the full send string (bash mode's "!" lives in the glyph, not the value).
-  function syncReplacesMac() {
-    const el = ref.current;
-    const md = transcript.value && transcript.value.macDraft;
-    const sendText = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
-    setReplacesMac(!!(md && md.text && !md.shell && md.cuttable && replacesDraft(md.text, sendText)));
+  function markMacUsed(text) {
+    setMacUsed(selectedId.value, text);
+    bumpMacUsed((n) => n + 1);
   }
   // Flip the composer's bash mode (remounting the keyed textarea). Two iOS traps live
   // here, both around the keyboard's above-keyboard pan of the page:
@@ -275,6 +291,7 @@ export function Composer({ disabled, status }) {
   async function onInput(e) {
     grow();
     syncHasText();
+    if (macUsed && ref.current && !ref.current.value.trim()) markMacUsed("");
     disarmStop(); // typing cancels an armed Stop
     const el = ref.current;
     if (!el) return;
@@ -390,18 +407,20 @@ export function Composer({ disabled, status }) {
   function clearDraft() {
     const el = ref.current;
     if (!el) return;
-    const saved = { text: bashRef.current ? "!" + el.value : el.value, items: attachments.value, dictated: dictations.current };
+    const saved = { text: bashRef.current ? "!" + el.value : el.value, items: attachments.value, dictated: dictations.current, macUsed };
     let undone = false;
     attachments.value = [];
     dictations.current = [];
     closeSlash();
     setComposerText("");
+    if (macUsed) markMacUsed("");
     flashNotice("Cleared", () => {
       undone = true;
       if (selectedId.value !== sid) return;
       attachments.value = [...saved.items, ...attachments.value];
       dictations.current = saved.dictated;
       setComposerText(saved.text);
+      if (saved.macUsed) markMacUsed(saved.macUsed);
     });
     setTimeout(() => !undone && saved.items.forEach((a) => URL.revokeObjectURL(a.url)), 5500);
   }
@@ -594,6 +613,7 @@ export function Composer({ disabled, status }) {
     const items = attachments.value;
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
+    const usedDraft = macUsed || undefined;
     const dictated = dictations.current;
     dictations.current = [];
     el.value = "";
@@ -613,7 +633,7 @@ export function Composer({ disabled, status }) {
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
-      const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text }, { pushed: true });
+      const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text, usedDraft }, { pushed: true });
       if (ok) {
         entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
         pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
@@ -648,6 +668,7 @@ export function Composer({ disabled, status }) {
     // chips, caption) that the transcript refresh retires once the real turn lands.
     const fd = new FormData();
     fd.append("text", text);
+    if (usedDraft) fd.append("usedDraft", usedDraft);
     const images = items.filter((it) => it.kind === "image");
     const files = items.filter((it) => it.kind === "file");
     images.forEach((it, i) => fd.append("image", it.blob, `image${i}.jpg`));
@@ -843,8 +864,22 @@ export function Composer({ disabled, status }) {
     composerPrefill.value = null;
   }, [composerPrefill.value]);
   const macDraft = transcript.value && transcript.value.macDraft;
-  // A refreshed Mac draft re-decides "replaces" against what's already typed.
-  useEffect(syncReplacesMac, [macDraft && macDraft.text, macDraft && macDraft.shell, macDraft && macDraft.cuttable]);
+  // The used marker lasts until the Mac box shows a different draft. No draft at all doesn't
+  // end it: a dialog over the box or a failed capture reads as none for a refresh. A marker
+  // left behind by a cut draft is inert — the bridge cuts only a box holding the same text.
+  const macText = macDraft && macDraft.text;
+  useEffect(() => {
+    if (macUsed && macText && macText !== macUsed) markMacUsed("");
+  }, [macText, macUsed]);
+  // "use": the Mac draft goes above anything typed, as its own paragraph.
+  function useMacDraft() {
+    const el = ref.current;
+    const typed = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
+    const draft = (macDraft.shell ? "!" : "") + macDraft.text;
+    setComposerText(typed.trim() ? draft + "\n\n" + typed : draft, { focus: true });
+    markMacUsed(macDraft.text);
+    if (ref.current) ref.current.focus();
+  }
   return html`
     <div class="composerwrap">
       <input ref=${trampRef} class="focustramp" tabindex="-1" aria-hidden="true" autocapitalize="none" autocorrect="off" />
@@ -861,13 +896,12 @@ export function Composer({ disabled, status }) {
           </div>`,
         )}
       </div>`}
-      <${MacDraftNote}
-        draft=${macDraft}
-        replaces=${replacesMac}
-        onUse=${hasText ? null : () => {
-          setComposerText(macDraft.text);
-          if (ref.current) ref.current.focus();
-        }}
+      <${MacDraftRow}
+        key=${selectedId.value}
+        draft=${macDraft && macDraft.text !== macUsed ? macDraft : null}
+        typed=${hasText}
+        bash=${bashMode}
+        onUse=${useMacDraft}
       />
       ${attachments.value.length > 0 &&
       html`<div class="thumbs">
@@ -1171,28 +1205,30 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
   `;
 }
 
-// What sits in the Mac's input box, read at each transcript refresh. A send works around
-// it (prepareInput): a draft is stashed and comes back after the submit; a draft on top of
-// an existing stash refuses the send with stash-occupied, a shell-mode one with shell-draft.
-function MacDraftNote({ draft, replaces, onUse }) {
-  if (!draft) return null;
-  const note = draft.shell
-    ? "shell command at the Mac — clear it there before sending"
-    : !draft.text
-      ? "stashed draft at the Mac — it returns to the box after your next send"
-      : replaces
-        ? "sending replaces the Mac draft" + (draft.stashed ? " — the stashed one returns after" : "")
-        : draft.stashed
-          ? "draft at the Mac, plus a stashed one — clear one there before sending"
-          : "draft at the Mac — sending sets it aside, then puts it back";
-  // A pasted block or image reads as its placeholder in the capture: copying it would send
-  // the placeholder, not the content. A draft the send can't cut would come back after it.
-  const usable = onUse && draft.text && !draft.shell && draft.cuttable && !/\[(Pasted text|Image) #\d+/.test(draft.text);
-  return html`<div class="macdraft">
-    <div class="macdraft-body">
-      ${draft.text && !replaces && html`<div class="macdraft-text">${draft.shell ? "! " + draft.text : draft.text}</div>`}
-      <div class="macdraft-note">${note}</div>
-    </div>
-    ${usable && html`<button class="macdraft-use" onClick=${onUse}>use</button>`}
+// The Mac's unsent draft, one row above the composer: tag, the draft on one line, "use" at
+// the thumb. Tapping the row opens the whole draft in place. A send leaves it stashed at the
+// Mac (prepareInput), so the row offers nothing but "use". A pasted block or image reads as
+// its placeholder in the capture — copying it would send the placeholder, not the content —
+// and a draft too tall to cut would stay stashed after sending its copy: both are "Mac only".
+// A shell draft can't share the composer with typed prose, nor prose with a typed bash
+// command (the merge would leave bash mode): there "use" waits for an empty composer.
+function MacDraftRow({ draft, typed, bash, onUse }) {
+  const [open, setOpen] = useState(false);
+  if (!draft || !draft.text) return null;
+  const macOnly = !draft.cuttable || /\[(Pasted text|Image) #\d+/.test(draft.text);
+  return html`<div class=${"macdraft" + (open ? " open" : "")} onClick=${() => setOpen(!open)}>
+    <span class="macdraft-tag">mac</span>
+    <div class="macdraft-text">${draft.shell ? html`<span class="macdraft-bang">!</span> ${draft.text}` : draft.text}</div>
+    ${macOnly
+      ? html`<span class="macdraft-why">Mac only</span>`
+      : !(typed && (draft.shell || bash)) &&
+        html`<button
+          class="macdraft-use"
+          onClick=${(e) => {
+            e.stopPropagation();
+            setOpen(false);
+            onUse();
+          }}
+        >use</button>`}
   </div>`;
 }

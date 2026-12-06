@@ -34,8 +34,8 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 ## Applying a change (`setSessionModelEffort`)
 
 - Sends the arg-form command (`/model opus[1m]`, `/effort high`) through the guarded send
-  path ([docs/pane-input.md](pane-input.md)); a draft is stashed with Ctrl+S and Claude puts
-  it back once the switch (and any confirm) is accepted.
+  path ([docs/pane-input.md](pane-input.md)); a draft is stashed with Ctrl+S. Claude pops it
+  back after the command, and the bridge stashes it again once the confirmation is read.
 - **Scope, as Claude implements it** (lab, 2.1.284–2.1.286): `/model <arg>` saves the arg
   **verbatim** as the new-session default (`/model default` removes the key); `/effort`
   saves per model under `modelSettings.<model id>.effortLevel` in `~/.claude/settings.json`,

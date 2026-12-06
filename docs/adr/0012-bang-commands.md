@@ -1,7 +1,7 @@
 # 12. Portkey `!` bash commands: one folded turn, a composer bash mode, and a shell-mode send guard
 
 Date: 2026-07-31
-Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode)
+Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode); amended 2026-12-06 (a typed shell draft is stashed with Ctrl+S, not refused)
 
 How bangs are recorded, parsed, rendered and typed: [docs/bang-commands.md](../bang-commands.md).
 
@@ -37,13 +37,13 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
 - **Sends guard against a lingering shell prompt as their own step.** The `❯`-keyed draft
   guard can't see shell mode, so a plain message would be typed into a prompt that runs it
   as bash. An empty shell prompt (the queued-bang leftover, including one our own send
-  created) is cleared and re-verified before sending. A shell prompt holding text aborts
-  with `shell-draft`.
+  created) is cleared and re-verified before sending. A shell prompt holding text is stashed
+  with Ctrl+S, which also leaves shell mode (lab, 2.1.337), like any Mac draft.
 
 ## Consequences
 
-- A command being typed at the Mac's shell prompt blocks phone sends until it's cleared at
-  the desk. Revisit this only if the abort ever actually gets in the way.
+- A command being typed at the Mac's shell prompt is stashed by a phone send and comes back
+  with Ctrl+S at the desk.
 - The thread's checkpoint count is tied to Claude's picker. If the picker's listing rules
   change, rewind's `upCount` has to change with them.
 
@@ -56,6 +56,6 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
 - **Entering bash mode on a mid-draft paste or a restored draft.** The `!` there is content,
   not a command prefix. Paste into an *empty* composer was also rejected at first ("the send
   string is identical either way"), then reversed: the visual signal is a real gain.
-- **Clearing and restoring shell-mode drafts like ordinary drafts.** That has never been
-  verified on a live pane in shell mode, and if it fails the draft is lost silently. The
-  abort is strictly safer.
+- **Clearing and restoring shell-mode drafts like ordinary drafts.** Unverified at the time,
+  so sends aborted instead. Lab-verified on 2.1.337 (2026-12-06): Ctrl+S stashes a shell
+  draft and the pop restores it in shell mode, so sends now stash it.
