@@ -1215,11 +1215,10 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
 function MacDraftRow({ draft, typed, bash, onUse }) {
   const [open, setOpen] = useState(false);
   if (!draft || !draft.text) return null;
-  const macOnly = !draft.cuttable || /\[(Pasted text|Image) #\d+/.test(draft.text);
   return html`<div class=${"macdraft" + (open ? " open" : "")} onClick=${() => setOpen(!open)}>
     <span class="macdraft-tag">mac</span>
     <div class="macdraft-text">${draft.shell ? html`<span class="macdraft-bang">!</span> ${draft.text}` : draft.text}</div>
-    ${macOnly
+    ${draft.macOnly
       ? html`<span class="macdraft-why">Mac only</span>`
       : !(typed && (draft.shell || bash)) &&
         html`<button

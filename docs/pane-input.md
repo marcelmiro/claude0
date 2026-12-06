@@ -72,8 +72,8 @@ payload, not on each Mac-side keystroke. The composer renders it as one row
 (`MacDraftRow`); a stash alone shows nothing. "use" copies the draft above anything typed
 and hides the row for that text until the composer is emptied or the Mac draft changes
 (`claude0-mac-used`); a send then carries it as `usedDraft`. "Mac only" replaces "use" for a
-draft too tall to cut (`cuttable`) or one holding a `[Pasted text #N]`/`[Image #N]`
-placeholder, whose content the capture doesn't have; a shell draft's "use" waits for an
+draft too tall to cut or one holding a `[Pasted text #N]`/`[Image #N]`
+placeholder, whose content the capture doesn't have (`MacDraft.macOnly`); a shell draft's "use" waits for an
 empty composer. The capture can't mark a wrapped row, so `draftText` tells a typed newline
 from a wrap by row width; its docblock has the rule.
 

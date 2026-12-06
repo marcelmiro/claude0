@@ -177,7 +177,6 @@ const STATIC: Record<string, string> = {
   "/reconnect.js": "../../shared/reconnect.js",
   // Network failure trace entries, shared with its test suite — served unbuilt.
   "/net-trace.js": "../../shared/net-trace.js",
-  // Whether a send replaces the Mac draft, shared with the send pre-flight — served unbuilt.
   // What the screen says while it waits on the network, shared with its test suite — served unbuilt.
   "/wait-state.js": "../../shared/wait-state.js",
   // Attachment refs + skill insertion: built by the bridge, read back by the phone — served unbuilt.

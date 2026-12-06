@@ -1635,7 +1635,10 @@ async function stashInput(paneId: string): Promise<boolean> {
     await Bun.sleep(KEY_GAP);
     const styled = await capturePane(paneId, { escapes: true });
     const typed = flattenStyled(styled, true);
-    if (inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed) && stashPresent(flattenStyled(styled, false))) return true;
+    const plain = flattenStyled(styled, false);
+    // A shell draft's stash must also leave shell mode (2.1.337 does): the message typed next
+    // into an empty `! ` prompt would run as bash.
+    if (inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed) && stashPresent(plain) && !shellModeInput(plain)) return true;
   }
   return false;
 }
@@ -1654,9 +1657,19 @@ export function stashPresent(capture: string): boolean {
 /**
  * What the pane's input box holds for the phone to see: a draft's text ("" for none), Claude's
  * stash, whether the text sits on a shell-mode prompt (portkey's "use" puts it in bash mode),
- * and whether a send carrying it whole can cut it (`fitsKillInput`) rather than stash it.
+ * and whether it is `macOnly` — the phone can't send it and have prepareInput cut it.
  */
-export type MacDraft = { text: string; stashed: boolean; shell: boolean; cuttable: boolean };
+export type MacDraft = { text: string; stashed: boolean; shell: boolean; macOnly: boolean };
+
+const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
+
+/**
+ * A draft too tall to cut (`fitsKillInput`) or holding a paste/image placeholder: the capture
+ * has only the placeholder, so a copy would send that rather than the content.
+ */
+function macOnly(plain: string, draft: string): boolean {
+  return !fitsKillInput(plain.split("\n")) || PLACEHOLDER.test(draft);
+}
 
 /**
  * Read a styled (`escapes`) capture the way `prepareInput` does: ghost text is not a draft,
@@ -1671,7 +1684,7 @@ export function parseMacDraft(styled: string): MacDraft | null {
   const shell = shellModeInput(plain);
   const text = shell ? shell.text : inputPending(typed) ? draftText(typed) : "";
   // An empty shell prompt is no draft: a send leaves it with Backspace and goes through.
-  return text || stashed ? { text, stashed, shell: !!shell?.text, cuttable: fitsKillInput(plain.split("\n")) } : null;
+  return text || stashed ? { text, stashed, shell: !!shell?.text, macOnly: macOnly(plain, text) } : null;
 }
 
 /**
@@ -1781,7 +1794,8 @@ async function runSendStep(paneId: string, step: SendStep): Promise<boolean> {
  * Pre-flight for anything that types into the pane's prompt: hand focus back from the
  * agent list, dismiss notification rows, leave an empty shell mode, and classify any
  * text already in the input (`DraftAction`). Fails loud rather than typing into a state
- * it can't clear.
+ * it can't clear. `held`: a stash is held when the box submits — one already there, or the
+ * one this draft becomes — so the box refills with it (`buildSendPlan`, `restashAfterSubmit`).
  */
 async function prepareInput(
   sessionId: string,
@@ -1811,7 +1825,7 @@ async function prepareInput(
     // Ctrl+S destroys, and a shell draft can't be cut (killInput is blind to shell mode).
     if (shell.text) {
       if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
-      return { ok: true, draft: "stash", held: false };
+      return { ok: true, draft: "stash", held: true };
     }
     // Empty shell prompt: Backspace exits shell mode (lab-verified). Require the shell
     // prompt to actually be gone before typing — never send into an unknown state.
@@ -1839,13 +1853,11 @@ async function prepareInput(
   // without a yank leaves the stash intact (lab-verified), and C-y recovers the draft —
   // unless the cut can't take it whole or it holds a paste/image the cut text only names.
   if (held) {
-    if (!cuttable || PLACEHOLDER.test(draft)) return { ok: false, reason: "stash-occupied" };
+    if (macOnly(plain, draft)) return { ok: false, reason: "stash-occupied" };
     return { ok: true, draft: "discard", held };
   }
-  return { ok: true, draft: "stash", held };
+  return { ok: true, draft: "stash", held: true };
 }
-
-const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
 
 function whitespaceFree(s: string): string {
   return s.replace(/\s+/g, "");
@@ -1895,16 +1907,15 @@ export async function sendMessage(
   if (!paneId) return { ok: false, reason: "no-pane" };
   const input = await prepareInput(sessionId, paneId, text, usedDraft);
   if (!input.ok) return input;
-  const held = input.draft === "stash" || input.held;
   inFlightSends.set(paneId, { text, until: Infinity });
   try {
-    for (const step of buildSendPlan(text, imagePaths, input.draft, held)) {
+    for (const step of buildSendPlan(text, imagePaths, input.draft, input.held)) {
       // A failed stash aborts BEFORE the message is typed: proceeding would splice it into
       // the remnant draft and submit both as one turn. The phone surfaces the failure and
       // the partially-killed draft stays recoverable at the Mac (C-y).
       if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
     }
-    if (held && !(await restashAfterSubmit(paneId))) return { ok: true, restashFailed: true };
+    if (input.held && !(await restashAfterSubmit(paneId))) return { ok: true, restashFailed: true };
     return { ok: true };
   } finally {
     inFlightSends.set(paneId, { text, until: Date.now() + OUTGOING_GRACE_MS });
@@ -1958,14 +1969,13 @@ export async function setSessionModelEffort(
   if (!input.ok) return input;
   const command = `/${kind} ${value}`;
   const staleToast = toastConfirmation(await capturePane(paneId));
-  const held = input.draft === "stash" || input.held;
-  for (const step of buildSendPlan(command, [], input.draft, held)) {
+  for (const step of buildSendPlan(command, [], input.draft, input.held)) {
     // Same abort-on-failed-stash as sendMessage: never type into a remnant draft.
     if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
   }
   const result = await awaitModelEffortConfirmation(paneId, kind, command, staleToast);
   // After the confirmation is read: the stash marker shares the toast's row above the box.
-  if (held && !(await restashAfterSubmit(paneId))) return { ...result, restashFailed: true };
+  if (input.held && !(await restashAfterSubmit(paneId))) return { ...result, restashFailed: true };
   return result;
 }
 
