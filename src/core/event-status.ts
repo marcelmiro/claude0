@@ -1,5 +1,5 @@
 /**
- * Event-sourced status derivation (Contract A).
+ * Event-sourced status derivation.
  *
  * Pure function over the raw `HookEvent` history (append order, newest last).
  * Status comes from hook edges, NOT the scraped viewport — so the scroll-up

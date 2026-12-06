@@ -1,5 +1,5 @@
 /**
- * Transcript parsing (Contract B) — resolved conversational history only.
+ * Transcript parsing — resolved conversational history only.
  *
  * Reads a Claude Code JSONL transcript into ordered `TranscriptTurn`s. Generalizes
  * the tail-read in `jsonl-reader.ts`. Per A5, conversational records have a
@@ -11,7 +11,8 @@
  * (→ one text block) or an array of blocks.
  *
  * SCOPE (A3): pending interactions are NOT here — a tool awaiting approval has no
- * record until resolved. Pending data comes from the PreToolUse hook (Contract A).
+ * record until resolved. Pending data comes from the PreToolUse hook's
+ * event log (`hook-events.ts`).
  *
  * Tolerant by contract: unknown keys ignored, a truncated/half-written final line
  * is dropped (per-line try/parse). Forward-compat with claude minor versions.
