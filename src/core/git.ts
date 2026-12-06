@@ -55,6 +55,16 @@ async function inferManagedBaseRepo(repoPath: string): Promise<string | null> {
   return await Bun.file(`${candidate}/.git/HEAD`).exists() ? candidate : null;
 }
 
+/** `dir`'s HEAD as a short sha, or null when `dir` isn't a git checkout. */
+export function shortHead(dir: string): string | null {
+  try {
+    const r = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--short", "HEAD"]);
+    return r.exitCode === 0 ? r.stdout.toString().trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * List all worktrees for a repo via `git worktree list --porcelain`.
  * Returns `{ path, branch, head }` for every working tree, main first (`branch` is the

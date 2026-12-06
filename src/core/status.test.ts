@@ -1,6 +1,5 @@
 /**
- * Characterization test for the scroll-up status bug (Contract C — only this
- * row kept for MVP).
+ * Characterization test for the scroll-up status bug.
  *
  * This PINS the current buggy behavior; it does NOT fix it. When the user
  * scrolls up mid-run, Claude's TUI keeps the `❯` prompt but swaps the spinner
@@ -10,17 +9,15 @@
  * `fixture()` returns RAW file text; `detectStatus` needs ANSI-stripped input,
  * so the `.plain.txt` variants are used.
  *
- * TEMPORARY: these assertions encode buggy output. When Impl #2 makes
- * `event-status` the primary status source, this test must be deleted or
- * inverted (the scroll-up case should become `running`). It is Impl #2's job to
- * do so — do not "fix" it here.
+ * Keep it while `detectStatus` is the per-session fallback for sessions with no
+ * hook event log (hook-events.ts): the scroll-up misread is still live there.
  */
 
 import { test, expect } from "bun:test";
 import { detectStatus, isPermissionPrompt } from "./status";
 import { fixture } from "../../test/helpers/fixture";
 
-test("scroll-up viewport is misread as ready (the bug Impl #2 migrates away from)", () => {
+test("scroll-up viewport is misread as ready (the scraper fallback's known misread)", () => {
   const scrolled = fixture("viewport/running-scrolled-up.plain.txt");
   expect(detectStatus(scrolled, true).status).toBe("ready");
 });

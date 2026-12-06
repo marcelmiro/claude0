@@ -224,7 +224,7 @@ export interface Config {
   };
 }
 
-// --- Hook event log + transcript types (Impl #2 — Camp 1) ---
+// --- Hook event log + transcript types ---
 
 /**
  * Raw Claude Code hook payload, verbatim (snake_case). One JSON object per line
@@ -367,7 +367,7 @@ export interface PendingHold {
   input?: unknown;
 }
 
-/** A tool awaiting approval, surfaced from the blocking PreToolUse hook (Inc6). */
+/** A tool awaiting approval, surfaced from the blocking PreToolUse hook. */
 export interface PendingApproval {
   sessionId: string;
   ts: number;

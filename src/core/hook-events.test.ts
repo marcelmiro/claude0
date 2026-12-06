@@ -1,5 +1,5 @@
 /**
- * I/O coverage for the Inc3/Inc4 event-log reader. The pure edge truth-table is
+ * I/O coverage for the hook event-log reader. The pure edge truth-table is
  * pinned in `event-status.test.ts`; this file pins the fs-touching paths that were
  * only ever checked by hand: the missed-edge backstop (transcript pairing + mtime
  * quiet), append-order/corruption tolerance in `readEvents`, and the

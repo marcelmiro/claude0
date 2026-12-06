@@ -1,10 +1,5 @@
 /**
- * Contract B — transcript parsing (resolved history only).
- *
- * RED ON PURPOSE: this imports `./transcript`, which Impl #2 creates. Until then
- * the import fails and this file alone goes red; the rest of the suite still
- * runs. DO NOT create `transcript.ts` here — its absence is the deliverable and
- * these assertions ARE Impl #2's spec.
+ * Transcript parsing (resolved history only).
  *
  * This file pins transcript.ts's contract:
  *
@@ -17,7 +12,7 @@
  * SCOPE (A3): pending interactions are NOT in the transcript — a tool awaiting
  * approval or an unanswered question has no record until resolved. Pending
  * `{pending, tool, input}` / pending-question data is sourced from the PreToolUse
- * hook (Contract A), not here. Contract B covers resolved history only.
+ * hook's event log (`hook-events.ts`), not here. This file covers resolved history only.
  */
 
 import { describe, test, expect } from "bun:test";

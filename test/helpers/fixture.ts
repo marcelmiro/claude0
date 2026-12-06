@@ -3,7 +3,7 @@
  *
  * Sync (not async) on purpose: `detectStatus` and friends are synchronous and
  * must not be handed a `Promise`. No tmux/claude dependency — fixtures are the
- * pinned Gate A captures under `test/fixtures/`.
+ * pinned live captures under `test/fixtures/`.
  */
 
 import { readFileSync } from "node:fs";

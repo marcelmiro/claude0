@@ -2,7 +2,7 @@
  * Integration coverage for the generated `pretooluse.sh` detached-approval branch,
  * exercising the real installed-shape script (written by `setup()`) against a
  * stubbed `tmux` on PATH. Not pure — spawns bash — but it's the only thing that
- * pins the ADR-3 fix: an away session must NOT block on calls Claude would
+ * pins the no-needless-hold rule: an away session must NOT block on calls Claude would
  * auto-approve (bypassPermissions/auto modes, read-only tools), or autonomous/
  * subagent-heavy runs stall up to 600s per call — and must not block at all when
  * no phone is watching (no fresh bridge-consumer marker: nobody could answer).
