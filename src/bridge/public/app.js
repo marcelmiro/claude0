@@ -77,8 +77,9 @@ try {
 }
 
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the
-// cached list painted first.
-startWait("boot", { snapshot: authed.value }, Math.round(performance.timeOrigin));
+// cached list painted first. `loadedHidden`: iOS loaded the page in the background, so `ms`
+// includes time nobody was looking — measure those from foreground (sinceForegroundMs).
+startWait("boot", { snapshot: authed.value, ...(document.visibilityState !== "visible" && { loadedHidden: true }) }, Math.round(performance.timeOrigin));
 let bootTimeout;
 refreshRepos();
 refreshSessions()

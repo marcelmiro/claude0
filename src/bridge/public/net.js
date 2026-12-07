@@ -142,11 +142,24 @@ export function markWait(what, step) {
   const w = waits.get(what);
   if (w && !(step in w.marks)) w.marks[step] = Date.now() - w.startedAt;
 }
+// Context learned mid-wait (what a request returned, how big the thread is); first value wins.
+export function noteWait(what, fields) {
+  const w = waits.get(what);
+  if (!w) return;
+  for (const [k, v] of Object.entries(fields)) if (!(k in w.ctx)) w.ctx[k] = v;
+}
 export function endWait(what, outcome = "ok") {
   const w = waits.get(what);
   if (!w) return;
   waits.delete(what);
   traceNet(waitEntry({ what, startedAt: w.startedAt, now: Date.now(), outcome, marks: w.marks, ctx: w.ctx, foregroundAt, online: navigator.onLine }));
+}
+// End once the frame after the current render is on screen, so `ms` counts drawing; a
+// newer wait of the same kind started meanwhile is left alone.
+export function endWaitAfterPaint(what) {
+  const w = waits.get(what);
+  if (!w) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => waits.get(what) === w && endWait(what)));
 }
 // A send from tap to the thread showing it (`outcome` "queued": to Claude's queue showing
 // it instead). `ack`: the bridge had typed it. `queued`: Claude queued it behind a running

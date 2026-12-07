@@ -16,15 +16,20 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
   snapshot (the cached payload) goes, undeduped, to the new connection only, with a fresh
   recompute behind it.
 - **Transcript.** No transcript is pushed on connect: the client re-declares its
-  subscription on every stream open, carrying the rev it holds, and that request decides
-  between a snapshot and a zero-turn append. Mid-turn appends come from the JSONL watcher
-  via `scheduleTranscriptPush`.
+  subscription on every stream open, carrying the rev it holds. A rev the bridge handed out
+  recently (`revKeys`: the last 2 revs of the last 16 sessions, from GETs and pushes) gets
+  an append of what changed since it; an unknown rev (e.g. after a bridge restart) gets
+  a snapshot. Every later push appends from the first changed turn, so a tool result
+  landing on an earlier turn or a rewind re-ships only the changed tail — the stream is
+  never compressed. Mid-turn appends come from the JSONL watcher via
+  `scheduleTranscriptPush`.
 
 | Concern | Where |
 |---|---|
 | Event vocabulary, `seq`/`computedAt` envelope, snapshot vs append | `bridge/stream.ts` header, `deltaTurns` |
-| Held rev → zero-turn append instead of a snapshot | `Sub` type and `pushTranscript` (`bridge/stream.ts`) |
-| Live appends (watch the JSONL's parent dir, debounced 500ms) | `watchSubscription`, `scheduleTranscriptPush` (`bridge/server.ts`) |
+| Held rev → append instead of a snapshot | `Sub` type, `rememberRev`, `pushTranscript` (`bridge/stream.ts`) |
+| Live appends (watch the JSONL's parent dir; earliest deadline wins: watcher 100ms, hook events 0 on top of their 150ms upstream debounce; one compose in flight per session) | `watchSubscription`, `scheduleTranscriptPush`, `pushTranscriptNow` (`bridge/server.ts`) |
+| `push-trace:` log line for any transcript frame ≥ 200KB (kind, fromIndex, bytes, turns — never content) | `pushTranscriptNow` (`bridge/server.ts`) |
 | ⚡ changes (watch the config dir for `state.json`, 3s poll fallback) | the unread sync block in `bridge/server.ts` |
 | Subscription pruned after 60s disconnected; client re-declares on every open | `staleSubscriptions` (`bridge/stream.ts`) |
 | JSON gzip (needs `accept-encoding: gzip`, body ≥ `GZIP_MIN_BYTES`; SSE never compressed) | `gzipJson` (`bridge/server.ts`) |
