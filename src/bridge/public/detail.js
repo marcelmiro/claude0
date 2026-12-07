@@ -294,10 +294,12 @@ export function Detail() {
     const pin = () => {
       if (follow.current) el.scrollTop = el.scrollHeight;
     };
+    // `.turnlist` is `display: contents` (no box of its own), so its turns are watched directly.
+    const list = el.querySelector(":scope > .turnlist");
     const resized = new ResizeObserver(pin);
     const watch = () => {
       resized.disconnect();
-      for (const box of [el, ...el.children]) resized.observe(box);
+      for (const box of [el, ...el.children, ...(list ? list.children : [])]) resized.observe(box, { box: "border-box" });
     };
     const added = new MutationObserver(() => {
       watch();
@@ -305,6 +307,7 @@ export function Detail() {
     });
     watch();
     added.observe(el, { childList: true });
+    if (list) added.observe(list, { childList: true });
     return () => {
       resized.disconnect();
       added.disconnect();
