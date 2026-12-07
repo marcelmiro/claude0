@@ -483,16 +483,47 @@ function clearAttachments() {
   pendingImageSends.value = [];
 }
 
+// The open session survives a relaunch: iOS evicts the backgrounded page often, and the
+// update banner's reload is a relaunch too. Stamped on open and on every hide, so `at` is
+// when you last looked; back clears it.
+const LAST_OPEN_KEY = "claude0-last-open";
+const RESTORE_WINDOW_MS = 10 * 60_000;
+function saveLastOpen() {
+  try {
+    if (selectedId.value) localStorage.setItem(LAST_OPEN_KEY, JSON.stringify({ id: selectedId.value, at: Date.now() }));
+    else localStorage.removeItem(LAST_OPEN_KEY);
+  } catch {
+    /* storage blocked — a relaunch lands on Home */
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveLastOpen();
+});
+window.addEventListener("pagehide", saveLastOpen);
+
+// Boot: reopen the session you left within the window, if the list still has it.
+export function restoreLastOpen() {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_OPEN_KEY) || "null");
+    if (!last || selectedId.value || Date.now() - last.at > RESTORE_WINDOW_MS) return;
+    if (sessions.value.some((s) => s.id === last.id)) open(last.id, { restored: true });
+  } catch {
+    /* unreadable stamp — stay on Home */
+  }
+}
+
 // `tap`: opened from a notification — the wait's sinceForegroundMs is then tap-to-open.
-export function open(id, { tap = false } = {}) {
+// `restored`: reopened at boot by restoreLastOpen.
+export function open(id, { tap = false, restored = false } = {}) {
   if (launchNotice.value?.sessionId === id) launchNotice.value = null;
   // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
   if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);
   selectedId.value = id;
+  saveLastOpen();
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
   // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
   endWait("resume", "left");
-  startWait("open", { cached: transcriptCache.has(id), ...(tap && { tap }) });
+  startWait("open", { cached: transcriptCache.has(id), ...(tap && { tap }), ...(restored && { restored }) });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   transcript.value = transcriptCache.get(id) ?? null;
@@ -637,6 +668,7 @@ export function back() {
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   selectedId.value = null;
+  saveLastOpen();
   transcript.value = null;
   historySession.value = null; // the stand-in belongs to the closed detail only
   rewindFloor.value = null;
