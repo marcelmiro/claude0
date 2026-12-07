@@ -74,7 +74,7 @@ import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, decideApproval } from "../core/approval";
-import { markPortkeySource } from "../core/input-source";
+import { handOverSource, markPortkeySource } from "../core/input-source";
 import {
   CONSUMERS_DIR,
   isValidDeviceId,
@@ -1645,6 +1645,7 @@ async function route(req: Request): Promise<Response> {
     const deviceId = deviceOf(req);
     if (!deviceId) return json({ ok: false, reason: "no-device" }, 400);
     stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
+    if (sid && getSubscription(deviceId)) handOverSource(sid, deviceId);
     void watchSubscription(deviceId, sid);
     if (sid) void pushTranscriptNow(sid);
     return json({ ok: true });

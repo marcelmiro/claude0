@@ -1,7 +1,7 @@
 # 24. Web Push replaces ntfy — pushes route to the device that drove the turn
 
 Date: 2026-07-22
-Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set)
+Status: accepted; amended 2026-10-01 (tier 4 retries off the attention set); amended 2026-12-07 (opening the thread on another device hands it the push)
 
 How attribution, suppression, delivery and the service worker work is in
 [docs/notifications.md](../notifications.md).
@@ -30,6 +30,8 @@ notifications):
 
 - **Device identity.** Each client mints a persistent `deviceId`; source markers record which
   device drove the session, and pushes go only to that device's own subscription.
+  Opening the session's thread on another subscribed device hands the push to that device,
+  until a later send takes it back — attention moved there, like the Mac takeover below.
 - **Per-device liveness** suppresses the push while the originating device is watching live.
   The aggregate `bridge-consumer` file stays — the question-intercept hook reads it.
 - **Mac takeover.** When the monitor sees the terminal focused on a session's pane, it drops

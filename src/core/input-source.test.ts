@@ -12,7 +12,7 @@
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { markPortkeySource, sourceForSession, clearSource, SOURCE_DIR } from "./input-source";
+import { markPortkeySource, sourceForSession, clearSource, handOverSource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import type { HookEvent } from "../types";
 
@@ -168,4 +168,30 @@ test('clearSource drops the marker ⇒ "tui" (Mac takeover mid-turn)', () => {
   clearSource("s9");
   expect(sourceForSession("s9")).toEqual({ source: "tui" });
   clearSource("s9"); // idempotent — already gone
+});
+
+test("handOverSource moves the push target to the device that opened the thread", () => {
+  writeLog("s10", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
+  markPortkeySource("s10", { deviceId: "iphone-1", text: "from phone" });
+  handOverSource("s10", "ipad-1");
+  expect(sourceForSession("s10")).toEqual({ source: "portkey", deviceId: "ipad-1" });
+  // A later send from the first device takes it back.
+  markPortkeySource("s10", { deviceId: "iphone-1", text: "from phone" });
+  expect(sourceForSession("s10")).toEqual({ source: "portkey", deviceId: "iphone-1" });
+});
+
+test("handOverSource never makes a TUI-driven session push", () => {
+  writeLog("s11", [{ hook_event_name: "UserPromptSubmit", prompt: "typed at desk", prompt_id: "p1" }]);
+  handOverSource("s11", "ipad-1"); // no marker
+  expect(sourceForSession("s11")).toEqual({ source: "tui" });
+
+  // A marker shadowed by a newer typed turn stays shadowed: the anchors are kept.
+  writeLog("s12", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
+  markPortkeySource("s12", { deviceId: "iphone-1", text: "from phone" });
+  writeLog("s12", [
+    { hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" },
+    { hook_event_name: "UserPromptSubmit", prompt: "typed at desk", prompt_id: "p2" },
+  ]);
+  handOverSource("s12", "ipad-1");
+  expect(sourceForSession("s12")).toEqual({ source: "tui" });
 });
