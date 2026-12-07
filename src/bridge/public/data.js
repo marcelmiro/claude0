@@ -267,6 +267,7 @@ function applyTranscript(id, data) {
   transcriptFresh.value = true;
   if (id === selectedId.value) {
     threadUnconfirmedSince = 0;
+    markRead(id); // the read grace waits for a confirmed thread (markRead)
     if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
       endWait("open");
@@ -561,8 +562,12 @@ export function closeSubagent() {
 // (1) catches a session that turns unread while its detail is already showing and
 // (2) retries a clear the bridge dropped (transient pane-resolution failure). Timers
 // are cancelled on selection change and on page hide — a clear fires only while that
-// session's detail is open and the page visible. Clears locally + on the bridge
-// (which writes needsAttention:false to state.json so the Mac's ⚡ clears too).
+// session's detail is open and the page visible. The grace only runs while the open
+// thread is a bridge-confirmed copy (`transcriptFresh`; applyTranscript re-arms when
+// one lands): a cached or still-loading thread hasn't shown the unread turn, so
+// offline, opening a session never consumes its ⚡. The glow clears locally only once
+// the bridge accepted the read (it writes needsAttention:false to state.json, so the
+// Mac's ⚡ clears too) — a failed POST leaves it, and the next payload re-arms.
 const readTimers = new Map();
 export function cancelReadTimer(id) {
   const t = readTimers.get(id);
@@ -577,14 +582,14 @@ export function cancelReadTimers() {
 }
 export function markRead(id) {
   const s = sessions.value.find((x) => x.id === id);
-  if (!s || !s.unread || readTimers.has(id)) return;
+  if (!s || !s.unread || readTimers.has(id) || selectedId.value !== id || !transcriptFresh.value) return;
   const seen = activityAt(s);
   readTimers.set(
     id,
-    setTimeout(() => {
+    setTimeout(async () => {
       readTimers.delete(id);
       const cur = sessions.value.find((x) => x.id === id);
-      if (!cur || !cur.unread) return;
+      if (!cur || !cur.unread || selectedId.value !== id || !transcriptFresh.value) return;
       if (activityAt(cur) !== seen) {
         // A fresh turn arrived mid-grace: keep its ⚡, but restart the grace if the
         // user is still looking at this session — the stream may stay quiet after the
@@ -592,11 +597,12 @@ export function markRead(id) {
         if (selectedId.value === id && document.visibilityState === "visible") markRead(id);
         return;
       }
+      const ok = await fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).then((r) => r.ok, () => false);
+      if (!ok) return;
       // Clear in the raw list too — overlays re-derive from it, and a re-derive from a
       // copy still flagged unread would resurrect the glow until the server's own clear.
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false } : x));
-      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
     }, 2000),
   );
 }
