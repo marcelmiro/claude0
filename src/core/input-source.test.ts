@@ -14,6 +14,7 @@ import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { markPortkeySource, sourceForSession, clearSource, handOverSource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
+import { saveSubscription, removeSubscription } from "./web-push";
 import type { HookEvent } from "../types";
 
 beforeEach(() => {
@@ -170,7 +171,11 @@ test('clearSource drops the marker ⇒ "tui" (Mac takeover mid-turn)', () => {
   clearSource("s9"); // idempotent — already gone
 });
 
+const subscribe = (deviceId: string) =>
+  saveSubscription(deviceId, { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
+
 test("handOverSource moves the push target to the device that opened the thread", () => {
+  subscribe("ipad-1");
   writeLog("s10", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
   markPortkeySource("s10", { deviceId: "iphone-1", text: "from phone" });
   handOverSource("s10", "ipad-1");
@@ -180,7 +185,16 @@ test("handOverSource moves the push target to the device that opened the thread"
   expect(sourceForSession("s10")).toEqual({ source: "portkey", deviceId: "iphone-1" });
 });
 
+test("handOverSource skips a device with no push subscription (the push would be lost)", () => {
+  removeSubscription("ipad-1");
+  writeLog("s13", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
+  markPortkeySource("s13", { deviceId: "iphone-1", text: "from phone" });
+  handOverSource("s13", "ipad-1");
+  expect(sourceForSession("s13")).toEqual({ source: "portkey", deviceId: "iphone-1" });
+});
+
 test("handOverSource never makes a TUI-driven session push", () => {
+  subscribe("ipad-1");
   writeLog("s11", [{ hook_event_name: "UserPromptSubmit", prompt: "typed at desk", prompt_id: "p1" }]);
   handOverSource("s11", "ipad-1"); // no marker
   expect(sourceForSession("s11")).toEqual({ source: "tui" });

@@ -451,11 +451,13 @@ export const refreshTranscriptSoon = coalesce(refreshTranscript);
 // could land out of order and leave the server pushing A while B is on screen.
 /** @type {Promise<unknown>} */
 let openSubChain = Promise.resolve();
-const postSubscription = (sessionId, rev = null) =>
+// `handover`: the user opened this thread, so this device takes the session's push
+// (handOverSource). Reconnects and rebases re-post without it — they aren't a look.
+const postSubscription = (sessionId, rev = null, handover = false) =>
   fetch("/stream/open", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId, rev }),
+    body: JSON.stringify({ sessionId, rev, ...(handover && { handover }) }),
   }).catch(() => {
     /* the fallback GET path still keeps the thread alive */
   });
@@ -466,12 +468,12 @@ function openSubscription(sessionId) {
 // the bulk path (gzipped; a tiny `unchanged` when the held copy is current), so the
 // subscribe answers with a zero-turn append instead of re-shipping the whole thread
 // uncompressed. A step superseded by a later open/back is skipped.
-export function subscribeFresh(id) {
+export function subscribeFresh(id, { handover = false } = {}) {
   openSubChain = openSubChain.then(async () => {
     if (selectedId.value !== id) return;
     await refreshTranscript();
     if (selectedId.value !== id) return;
-    await postSubscription(id, (transcript.value && transcript.value.rev) || null);
+    await postSubscription(id, (transcript.value && transcript.value.rev) || null, handover);
   });
 }
 
@@ -540,7 +542,7 @@ export function open(id, { tap = false, restored = false } = {}) {
   // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
   // full fetch so its lower seq can never clobber the full copy).
   if (!transcript.value) fetchTailPaint(id);
-  subscribeFresh(id);
+  subscribeFresh(id, { handover: !restored }); // a relaunch's restore is no fresh look
   markRead(id);
 }
 

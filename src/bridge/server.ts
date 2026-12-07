@@ -1633,7 +1633,7 @@ async function route(req: Request): Promise<Response> {
   // holds the current transcript revision), then append/snapshot deltas as it changes
   // (JSONL watcher + hook events). `sessionId: null` unsubscribes.
   if (method === "POST" && path === "/stream/open") {
-    const body = (await req.json().catch(() => ({}))) as { sessionId?: unknown; rev?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { sessionId?: unknown; rev?: unknown; handover?: unknown };
     const sid = body.sessionId;
     // Shape-check the id like deviceId below: it reaches resolveTranscriptPath's Glob,
     // where metacharacters ("*", "../") would widen the scan past the named session.
@@ -1645,7 +1645,7 @@ async function route(req: Request): Promise<Response> {
     const deviceId = deviceOf(req);
     if (!deviceId) return json({ ok: false, reason: "no-device" }, 400);
     stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
-    if (sid && getSubscription(deviceId)) handOverSource(sid, deviceId);
+    if (sid && body.handover === true) handOverSource(sid, deviceId);
     void watchSubscription(deviceId, sid);
     if (sid) void pushTranscriptNow(sid);
     return json({ ok: true });

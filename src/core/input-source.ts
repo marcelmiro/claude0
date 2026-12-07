@@ -20,6 +20,7 @@
 import { readFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { readEvents } from "./hook-events";
+import { getSubscription } from "./web-push";
 import type { InputSource } from "../types";
 
 export const SOURCE_DIR = `${PATHS.dir}/source`;
@@ -70,12 +71,12 @@ export function markPortkeySource(
 /**
  * Another device opened this session's thread: it becomes the push target. Rewrites
  * only the deviceId of an existing marker, keeping its anchors — opening a thread never
- * makes a TUI-driven session (no marker, or a shadowed one) push. The caller checks the
- * device has a push subscription, so the push can't hand over to a device that can't
- * receive it. Non-fatal on error.
+ * makes a TUI-driven session (no marker, or a shadowed one) push. A device without a
+ * push subscription never takes it: the push would be lost. Non-fatal on error.
  */
 export function handOverSource(sessionId: string, deviceId: string): void {
   try {
+    if (!getSubscription(deviceId)) return;
     const marker = JSON.parse(readFileSync(markerPath(sessionId), "utf8")) as SourceMarker;
     if (marker.deviceId === deviceId) return;
     writeAtomic(markerPath(sessionId), JSON.stringify({ ...marker, deviceId }));

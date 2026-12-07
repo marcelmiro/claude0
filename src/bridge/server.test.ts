@@ -14,7 +14,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
-import { CONSUMERS_DIR, fromB64url } from "../core/web-push";
+import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
+import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { startBridge, applyTail, gzipJson, isAllowedHost } from "./server";
 
 let server: ReturnType<typeof startBridge>;
@@ -208,6 +209,22 @@ test("/stream/open subscribes the device and pushes a transcript snapshot", asyn
   expect(ev!.kind).toBe("snapshot");
   const payload = ev!.payload as { turns: unknown[] };
   expect(Array.isArray(payload.turns)).toBe(true);
+});
+
+test("/stream/open hands the push over only on an explicit open, never a reconnect", async () => {
+  saveSubscription("handover-ipad", { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
+  markPortkeySource("handover-sess", { deviceId: "handover-iphone" });
+  const target = () => JSON.parse(readFileSync(`${SOURCE_DIR}/handover-sess.json`, "utf8")).deviceId;
+  const open = (body: object) =>
+    fetch(`${base}/stream/open`, {
+      method: "POST",
+      headers: { "x-claude0-device": "handover-ipad" },
+      body: JSON.stringify({ sessionId: "handover-sess", ...body }),
+    });
+  await open({}); // a reconnect or rebase re-declaring the subscription
+  expect(target()).toBe("handover-iphone");
+  await open({ handover: true });
+  expect(target()).toBe("handover-ipad");
 });
 
 test("/stream/open validates its body and requires a device", async () => {
