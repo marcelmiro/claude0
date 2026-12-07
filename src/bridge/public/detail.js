@@ -96,6 +96,29 @@ export function Detail() {
   const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
   const lastId = useRef(null);
 
+  // Thread window: a long thread draws only its newest turns (all of them took ~300ms of
+  // frozen main thread at 2,400 turns), and grows upward as the reader nears the top.
+  // `from` is an absolute turn index, set once per session when a full copy shows, so turns
+  // arriving at the bottom never pull turns out from above someone reading history.
+  const win = useRef({ id: null, from: 0 });
+  const [, setWinGrown] = useState(0);
+  if (t && !t.partial && win.current.id !== selectedId.value) {
+    win.current = { id: selectedId.value, from: Math.max(0, keepTurns - THREAD_WINDOW) };
+  }
+  let start = t && !t.partial && win.current.id === selectedId.value ? Math.min(win.current.from, Math.max(0, keepTurns - THREAD_WINDOW)) : 0;
+  while (start > 0 && isToolOnlyTurn(turns[start]) && isToolOnlyTurn(turns[start - 1])) start--; // never split a tool burst
+  // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
+  // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
+  const lastScrollAt = useRef(0);
+  function showEarlier() {
+    const quiet = Date.now() - lastScrollAt.current;
+    if (quiet < SCROLL_SETTLE_MS) return void setTimeout(showEarlier, SCROLL_SETTLE_MS - quiet);
+    const from = Math.max(0, start - THREAD_WINDOW_STEP);
+    if (win.current.id !== selectedId.value || from >= win.current.from) return; // switched away, or a stale retry
+    win.current.from = from;
+    setWinGrown((n) => n + 1);
+  }
+
   // Attention-jump button: count of OTHER blocked sessions (the queue minus this one).
   const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
 
@@ -209,7 +232,7 @@ export function Detail() {
     const tops = [...el.querySelectorAll(".bubble.user:not(.pending, .sending .bubble)")].map(
       (b) => el.scrollTop + b.getBoundingClientRect().top - cTop,
     );
-    if (!tops.length) return;
+    if (!tops.length && start === 0) return;
     // A jumped prompt lands `pad + GAP` below the container top. The app shell clears
     // the status-bar safe area, so the prompt never butts against the top edge. The
     // prompt currently in focus therefore sits at offset `scrollTop + pad + GAP` — compare
@@ -221,7 +244,8 @@ export function Detail() {
     let target;
     if (dir < 0) {
       const prev = tops.filter((y) => y < ref - 4);
-      target = prev.length ? prev[prev.length - 1] : tops[0];
+      // No earlier prompt drawn but the window holds more: go to its top, which grows it.
+      target = prev.length ? prev[prev.length - 1] : start > 0 ? pad + GAP : tops[0];
     } else {
       const next = tops.find((y) => y > ref + 4);
       target = next != null ? next : el.scrollHeight;
@@ -231,7 +255,7 @@ export function Detail() {
 
   // After each render: re-pin to the newest output (forced on session switch) unless the
   // user has scrolled up to read history.
-  const prevPaint = useRef({ partial: false, scrollHeight: 0 }); // last render's tail-slice state
+  const prevPaint = useRef({ partial: false, scrollHeight: 0, start: 0 }); // last render's tail-slice state + window start
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -240,12 +264,12 @@ export function Detail() {
       follow.current = true;
     }
     if (follow.current) el.scrollTop = el.scrollHeight;
-    else if (prevPaint.current.partial && t && !t.partial) {
-      // The full branch just replaced a tail slice, prepending history above the
-      // viewport — offset by the height delta so the turn being read doesn't move.
+    else if ((prevPaint.current.partial && t && !t.partial) || start < prevPaint.current.start) {
+      // The full branch just replaced a tail slice, or the window grew upward, prepending
+      // history above the viewport — offset by the height delta so the turn being read doesn't move.
       el.scrollTop += el.scrollHeight - prevPaint.current.scrollHeight;
     }
-    prevPaint.current = { partial: !!(t && t.partial), scrollHeight: el.scrollHeight };
+    prevPaint.current = { partial: !!(t && t.partial), scrollHeight: el.scrollHeight, start };
     // Recompute button visibility after the DOM settles (new content can push us off the
     // bottom without firing a scroll event), so the controls don't lag behind streaming.
     syncFloat();
@@ -267,11 +291,19 @@ export function Detail() {
       class="screen detail"
       ref=${rootRef}
     >
-      <div class="scroll thread" ref=${scrollRef} onScroll=${syncFloat}>
+      <div
+        class="scroll thread"
+        ref=${scrollRef}
+        onScroll=${() => {
+          lastScrollAt.current = Date.now();
+          syncFloat();
+        }}
+      >
         ${!t && html`<${ThreadSkeleton} />`}
         ${t &&
         t.partial &&
         html`<div class="tail-loading">loading earlier messages…</div>`}
+        ${start > 0 && html`<${EarlierTurns} root=${scrollRef} onNear=${showEarlier} key=${start} />`}
         <!-- The turn list gets its own parent: as a bare array beside the queued/pending
              arrays and the working line, Preact inserted the turns added when the full
              branch replaced the partial tail AFTER those siblings, stranding them mid-thread. -->
@@ -318,7 +350,7 @@ export function Detail() {
           const visible = (i) => i < keepTurns && !hiddenIdx.has(i);
           const out = [];
           let prevAt = null;
-          for (let i = 0; i < turns.length; i++) {
+          for (let i = start; i < turns.length; i++) {
             if (i >= keepTurns) break; // truncated by an optimistic rewind
             if (hiddenIdx.has(i)) continue; // restored to the composer by an interrupt
             const turn = turns[i];
@@ -549,3 +581,24 @@ export function Detail() {
 // stripped from the thread). Running rows show elapsed time on the right, finished ones
 // time since.
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const THREAD_WINDOW = 100; // turns drawn on open
+const THREAD_WINDOW_STEP = 200; // turns added each time the reader nears the top
+const SCROLL_SETTLE_MS = 150;
+
+// An empty trigger above a windowed thread: grows the window once it comes within ~600px
+// of view, so scrolling up rarely reaches the top of what's drawn. Keyed by the window start — a fresh observer per
+// growth step keeps growing while the reader is still near the top.
+function EarlierTurns({ root, onNear }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!ref.current || !root.current) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && onNear(), {
+      root: root.current,
+      rootMargin: "600px 0px 0px 0px",
+    });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, []);
+  return html`<div class="earlier-turns" ref=${ref}></div>`;
+}
