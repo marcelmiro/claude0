@@ -542,7 +542,10 @@ export function open(id, { tap = false, restored = false } = {}) {
   // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
   // full fetch so its lower seq can never clobber the full copy).
   if (!transcript.value) fetchTailPaint(id);
-  subscribeFresh(id, { handover: !restored }); // a relaunch's restore is no fresh look
+  // A relaunch's restore is no fresh look. A device with notifications revoked keeps its
+  // server-side subscription until a push fails, so it must not take the push.
+  const canReceive = typeof Notification !== "undefined" && Notification.permission === "granted";
+  subscribeFresh(id, { handover: !restored && canReceive });
   markRead(id);
 }
 
