@@ -211,13 +211,19 @@ export function Detail() {
 
   // Track whether we're pinned to the bottom of the thread. The 80px slack keeps auto-follow
   // alive through small jitters; the floating controls (down button + prompt-nav pill) appear
-  // the moment we're off the bottom by that same slack — so "not at bottom" ⇒ buttons shown.
+  // once the reader has scrolled up past that same slack — so "not following" ⇒ buttons shown.
+  const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
   function syncFloat() {
     const el = scrollRef.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    follow.current = atBottom;
-    setShowJump(!atBottom);
+    // Only scrolling UP stops following. Content that grows between a pin and its scroll
+    // event (an image decoding, a card landing) also reads as "off the bottom", and unpinning
+    // on that stranded a session opened from its stale cached copy at the old last message.
+    if (atBottom) follow.current = true;
+    else if (el.scrollTop < lastTop.current) follow.current = false;
+    lastTop.current = el.scrollTop;
+    setShowJump(!follow.current);
   }
 
   // Tap the floating button: smooth-scroll to the newest message. Don't pre-arm follow or
