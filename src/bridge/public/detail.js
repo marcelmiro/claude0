@@ -265,20 +265,9 @@ export function Detail() {
   // user has scrolled up to read history. Must be a layout effect: pinned after paint, each
   // content swap (tail slice, full branch, session switch) shows one frame mid-thread.
   const prevPaint = useRef({ partial: false, scrollHeight: 0, start: 0 }); // last render's tail-slice state + window start
-  const resizeObs = useRef(null);
-  useEffect(() => () => resizeObs.current && resizeObs.current.disconnect(), []);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // Thread content also grows without a Detail render (the changes card's fetch landing,
-    // an image decoding, a tool burst expanding) and shrinks when the dock grows (the
-    // composer's own state); keep the bottom pinned through those too.
-    resizeObs.current ||= new ResizeObserver(() => {
-      const box = scrollRef.current;
-      if (box && follow.current) box.scrollTop = box.scrollHeight;
-    });
-    resizeObs.current.disconnect();
-    for (const box of [el, ...el.children]) resizeObs.current.observe(box);
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       follow.current = true;
@@ -294,6 +283,33 @@ export function Detail() {
     // bottom without firing a scroll event), so the controls don't lag behind streaming.
     syncFloat();
   });
+
+  // The thread also changes size without a Detail render: the changes card's fetch landing
+  // (its first element is a new child, so no observed box resizes), an image decoding, a
+  // burst expanding, the dock growing from the composer's own state. Keep the bottom pinned
+  // through those too.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const pin = () => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    const resized = new ResizeObserver(pin);
+    const watch = () => {
+      resized.disconnect();
+      for (const box of [el, ...el.children]) resized.observe(box);
+    };
+    const added = new MutationObserver(() => {
+      watch();
+      pin();
+    });
+    watch();
+    added.observe(el, { childList: true });
+    return () => {
+      resized.disconnect();
+      added.disconnect();
+    };
+  }, []);
 
   const usage = t && t.usage;
   const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
