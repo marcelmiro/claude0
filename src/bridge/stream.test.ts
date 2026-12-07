@@ -123,7 +123,7 @@ test("pushTranscript reports each device's frame kind and size", () => {
 });
 
 test("a push the device never received makes the next append refetch, not keep a stale turn", () => {
-  // The reviewer's case: r2 (t1 gets its result) goes out while the stream is down, then r3
+  // r2 (t1 gets its result) goes out while the stream is down, then r3
   // (t2 gets its result) appends from index 2 — on the device's r1 copy that would keep t1
   // without its result, tagged r3. The append names its base, so the device refetches.
   const out: string[] = [];
