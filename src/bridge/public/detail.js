@@ -3,7 +3,7 @@ import { useRef, useEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
-import { clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript } from "./state.js";
+import { clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript, transcriptFresh } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
 import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
@@ -98,14 +98,20 @@ export function Detail() {
 
   // Thread window: a long thread draws only its newest turns (all of them took ~300ms of
   // frozen main thread at 2,400 turns), and grows upward as the reader nears the top.
-  // `from` is an absolute turn index, set once per session when a full copy shows, so turns
-  // arriving at the bottom never pull turns out from above someone reading history.
-  const win = useRef({ id: null, from: 0 });
+  // `from` is an absolute turn index, so turns arriving at the bottom never pull turns out
+  // from above someone reading history. It is set when a full copy shows, set again on the
+  // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
+  // the reader already grew it, and clamped for good when a rewind shrinks the branch.
+  const win = useRef({ id: null, from: 0, fresh: false, grown: false });
   const [, setWinGrown] = useState(0);
-  if (t && !t.partial && win.current.id !== selectedId.value) {
-    win.current = { id: selectedId.value, from: Math.max(0, keepTurns - THREAD_WINDOW) };
+  if (t && !t.partial) {
+    const newest = Math.max(0, keepTurns - THREAD_WINDOW);
+    const w = win.current;
+    if (w.id !== selectedId.value) win.current = { id: selectedId.value, from: newest, fresh: transcriptFresh.value, grown: false };
+    else if (!w.fresh && transcriptFresh.value) win.current = { ...w, from: w.grown ? Math.min(w.from, newest) : newest, fresh: true };
+    else if (w.from > newest) w.from = newest;
   }
-  let start = t && !t.partial && win.current.id === selectedId.value ? Math.min(win.current.from, Math.max(0, keepTurns - THREAD_WINDOW)) : 0;
+  let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
   while (start > 0 && isToolOnlyTurn(turns[start]) && isToolOnlyTurn(turns[start - 1])) start--; // never split a tool burst
   // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
   // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
@@ -116,6 +122,7 @@ export function Detail() {
     const from = Math.max(0, start - THREAD_WINDOW_STEP);
     if (win.current.id !== selectedId.value || from >= win.current.from) return; // switched away, or a stale retry
     win.current.from = from;
+    win.current.grown = true;
     setWinGrown((n) => n + 1);
   }
 
