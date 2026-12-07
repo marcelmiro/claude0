@@ -75,6 +75,7 @@ Keep SSE; change what rides it:
   (`kickSessionsPush`), and only a changed payload reaches the wire.
 - Rewind keeps its optimistic thread truncation (`rewindFloor`): Claude's rewind is
   in-memory until the next send, so no replacement push arrives at rewind time. The
-  truncation is safe because every applied payload is a wholesale replacement.
+  truncation is safe because every applied payload is a complete branch: a snapshot, or
+  an append rebuilt on exactly the rev it names.
 - Fixtures mode pushes canned snapshots over the same stream, so the design loop and
   `bun run shoot` keep working.
