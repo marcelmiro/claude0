@@ -36,7 +36,9 @@ and back returns to that screen. The open session also survives a relaunch: `ope
 and every hide stamp it in `localStorage`, and boot reopens it if the stamp is under 10
 minutes old and the list still has the session (`restoreLastOpen` in `data.js`; its `open`
 wait trace carries `restored`). A notification tap or deep link at boot opens after it,
-so the tap wins.
+so the tap wins. Swipe-back belongs to the most recently opened screen still showing; the
+layered views that stay mounted while closed (changed files, diff, subagent) leave the
+swipe stack when they close (`useSwipeBack`).
 
 ## Thread rendering
 

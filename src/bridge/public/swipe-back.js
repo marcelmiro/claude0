@@ -43,6 +43,11 @@ export function useSwipeBack(onBack, deps = []) {
   const drag = useRef(/** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */ ({ x: 0, y: 0, active: false, dx: 0, decided: true }));
 
   useEffect(() => {
+    // Only a rendered screen joins the stack. DiffView, FilesView and SubagentView stay
+    // mounted while closed (rendering nothing); if they registered, a closed one would sit
+    // above Detail — whenever Detail mounted first (a relaunch or tap boot) or one closed
+    // after it opened — and swallow its swipe. `deps` must change when a screen opens.
+    if (!rootRef.current) return;
     const token = {};
     swipeScreens.push(token);
 
