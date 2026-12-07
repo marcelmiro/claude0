@@ -548,7 +548,7 @@ export function closeSubagent() {
   if (pill) pill.focus();
 }
 
-// Reading a session clears its unread glow — but only after a 3s grace period, never
+// Reading a session clears its unread glow — but only after a 2s grace period, never
 // instantly. The delay closes a race: the monitor sets ⚡ once, on the running→ready
 // transition, so if Claude finishes right as you open (or glance and leave), an
 // immediate read would clobber that fresh ⚡ before it reaches the phone and you'd miss
@@ -597,7 +597,7 @@ export function markRead(id) {
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false } : x));
       fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
-    }, 3000),
+    }, 2000),
   );
 }
 

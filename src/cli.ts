@@ -78,7 +78,12 @@ export async function next(): Promise<void> {
   // to pane B, then next call picks A again because its flag was never cleared.
   let activePaneId: string | undefined;
   try {
-    const client = (await Bun.$`tmux list-clients -F '#{client_name}'`.quiet().text()).trim().split("\n")[0];
+    // The most recently active client, as the monitor picks it — list-clients runs in
+    // attach order, so a stale second client would otherwise name the "viewed" pane.
+    const client = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
+      .trim().split("\n").filter(Boolean)
+      .map((line) => line.split(" "))
+      .sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1];
     if (client) {
       activePaneId = (await Bun.$`tmux display-message -c ${client} -p '#{pane_id}'`.quiet().text()).trim();
       const activeSession = state.sessions[activePaneId];
@@ -197,8 +202,8 @@ export async function next(): Promise<void> {
   }
 
   // Clear attention flag in state (if it exists) and save
-  // Use lastUpdatedBy="tui" so the monitor defers to our state
-  // and doesn't overwrite our changes on its next poll
+  // A fresh lastUpdatedAt makes a monitor tick that loaded before this write skip its
+  // save (monitor.ts freshState check) instead of overwriting the clear
   const stateEntry = state.sessions[target.paneId];
   if (stateEntry) {
     stateEntry.needsAttention = false;
