@@ -29,9 +29,11 @@ export function ConnPill({ list }) {
 
 // A thread with nothing to show yet: its shape, still, in the thread's own layout — never
 // words about the connection (ConnPill has those), so it reads the same slow or offline.
-// Held back 300ms so a fast load never flashes it.
-/** @type {[string, number, number][]} */
-const THREAD_SKELETON = [["assistant", 72, 2], ["user", 46, 1], ["assistant", 84, 3], ["user", 58, 1]];
+// Held back 300ms so a fast load never flashes it. The shape is what an opened session
+// almost always shows: the tail of one assistant reply taller than the screen, so a single
+// bubble filling the thread, bottom-aligned, overflow clipped at the top.
+// Line widths in %, paragraph by paragraph — ragged, as wrapped text never fills the bubble.
+const REPLY_TAIL = [[91, 84, 88, 47], [86, 92, 79, 90, 38], [77, 89, 85, 56], [92, 81, 64], [88, 90, 33]];
 export function ThreadSkeleton() {
   const [on, set] = useState(false);
   useEffect(() => {
@@ -39,13 +41,11 @@ export function ThreadSkeleton() {
     return () => clearTimeout(id);
   }, []);
   if (!on) return null;
-  return html`<div class="thread-skeleton" role="status" aria-label="loading">${THREAD_SKELETON.map(
-    ([who, width, lines], i) =>
-      html`<div class=${`sk ${who}`} style=${`width:${width}%`} key=${i}>${Array.from(
-        { length: lines },
-        (_, l) => html`<span style=${`width:${l === lines - 1 && lines > 1 ? 60 : 100}%`} key=${l}></span>`,
-      )}</div>`,
-  )}</div>`;
+  return html`<div class="thread-skeleton" role="status" aria-label="loading">
+    <div class="sk assistant">${[...REPLY_TAIL, ...REPLY_TAIL].map(
+      (para, p) => html`<p key=${p}>${para.map((w, l) => html`<span style=${`width:${w}%`} key=${l}></span>`)}</p>`,
+    )}</div>
+  </div>`;
 }
 
 // Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that

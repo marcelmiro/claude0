@@ -1,5 +1,5 @@
 // A session's screen: its header, thread, cards and composer.
-import { useRef, useEffect, useState } from "preact/hooks";
+import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
@@ -262,9 +262,10 @@ export function Detail() {
   }
 
   // After each render: re-pin to the newest output (forced on session switch) unless the
-  // user has scrolled up to read history.
+  // user has scrolled up to read history. Must be a layout effect: pinned after paint, each
+  // content swap (tail slice, full branch, session switch) shows one frame mid-thread.
   const prevPaint = useRef({ partial: false, scrollHeight: 0, start: 0 }); // last render's tail-slice state + window start
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (lastId.current !== selectedId.value) {
@@ -282,6 +283,42 @@ export function Detail() {
     // bottom without firing a scroll event), so the controls don't lag behind streaming.
     syncFloat();
   });
+
+  // The thread also changes size without a Detail render: the changes card's fetch landing
+  // (its first element is a new child, so no observed box resizes), an image decoding, a
+  // burst expanding, the dock growing from the composer's own state. Keep the bottom pinned
+  // through those too.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Only a height change re-pins: the working row's dots resize its width several times a
+    // second, which would yank back a reader still inside the 80px follow slack.
+    let size = "";
+    const pin = () => {
+      const now = `${el.scrollHeight} ${el.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    // `.turnlist` is `display: contents` (no box of its own), so its turns are watched directly.
+    const list = el.querySelector(":scope > .turnlist");
+    const resized = new ResizeObserver(pin);
+    const watch = () => {
+      resized.disconnect();
+      for (const box of [el, ...el.children, ...(list ? list.children : [])]) resized.observe(box, { box: "border-box" });
+    };
+    const added = new MutationObserver(() => {
+      watch();
+      pin();
+    });
+    watch();
+    added.observe(el, { childList: true });
+    if (list) added.observe(list, { childList: true });
+    return () => {
+      resized.disconnect();
+      added.disconnect();
+    };
+  }, []);
 
   const usage = t && t.usage;
   const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
@@ -457,7 +494,7 @@ export function Detail() {
           )}
         ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
-        ${!archived && html`<${ChangesCard} />`}
+        ${!archived && html`<${ChangesCard} key=${selectedId.value} />`}
       </div>
       <div class="dock">
         <div class="dockbtns">

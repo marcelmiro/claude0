@@ -96,12 +96,9 @@ export function ChangesCard() {
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
   // Paint the last-known list for this session immediately (stale-while-revalidate);
-  // the fetch below replaces it.
+  // the fetch below replaces it. Detail keys the card by session, so a switch remounts it
+  // with the new session's list instead of painting the previous one's for a frame.
   const [data, setData] = useState(() => (sid && changesDataCache.get(sid)) || null);
-  // A session switch must not leave the previous session's files on screen — reset to
-  // the NEW session's cached list (or nothing). Declared before the fetch effect so it
-  // runs first when `sid` changes.
-  useEffect(() => setData((sid && changesDataCache.get(sid)) || null), [sid]);
   useEffect(() => {
     if (!sid) return;
     let stale = false;
