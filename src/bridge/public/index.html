@@ -706,9 +706,9 @@
       .connpill.down { color: var(--red); background: var(--red-tint); border-color: rgba(255, 128, 128, 0.45); }
       /* at 390px the pill plus the context % squeeze the session name off the row */
       .navtitle:has(.connpill) .navctx { display: none; }
-      /* ThreadSkeleton: bubble shapes on the thread's own spacing, no shimmer */
+      /* ThreadSkeleton: one reply tail on the thread's own spacing, no shimmer */
       .thread-skeleton { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; align-self: stretch; margin-top: -6px; /* bleed through .scroll's top padding, as a reply taller than the screen does */ }
-      .thread-skeleton .sk { flex: 1; min-height: 0; overflow: hidden; width: 90%; box-sizing: border-box; border-radius: 0 0 16px 16px; margin-bottom: 8px; padding: 15px 13px; display: flex; flex-direction: column; justify-content: flex-end; gap: 21px; }
+      .thread-skeleton .sk { flex: 1; min-height: 0; overflow: hidden; width: 90%; box-sizing: border-box; border-radius: 0 0 16px 16px; margin-bottom: 8px; padding: 15px var(--bubble-pad-x); display: flex; flex-direction: column; justify-content: flex-end; gap: 21px; }
       .thread-skeleton .sk.assistant { background: var(--surface); border-bottom-left-radius: 5px; margin-right: auto; }
       .thread-skeleton .sk p { margin: 0; display: flex; flex-direction: column; gap: 11.75px; }
       .thread-skeleton .sk span { flex: none; display: block; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.07); }
