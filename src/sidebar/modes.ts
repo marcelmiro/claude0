@@ -31,19 +31,22 @@ export function hitSection(id: string, sessions: InboxSession[], now: number): S
 /**
  * Repos matching every query word (name, branch or directory name). A worktree
  * keeps its base row above it as context, so a match deep in a worktree list
- * still reads as "this repo, that branch".
+ * still reads as "this repo, that branch". Repos whose own row matches come
+ * first; repos matched only through a worktree follow.
  */
 export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (r: RepoRow) =>
     words.every((w) => `${r.name} ${r.branch} ${r.path.split("/").pop() ?? ""}`.toLowerCase().includes(w));
   const out: RepoRow[] = [];
+  const viaWorktree: RepoRow[] = [];
   let base: RepoRow | null = null;
   let group: RepoRow[] = [];
   const flush = () => {
     if (!base) return;
     const wts = group.filter(matches);
-    if (matches(base) || wts.length) out.push(base, ...(words.length ? wts : group));
+    if (matches(base)) out.push(base, ...(words.length ? wts : group));
+    else if (wts.length) viaWorktree.push(base, ...wts);
   };
   for (const r of repos) {
     if (!r.worktree) {
@@ -53,7 +56,7 @@ export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
     } else group.push(r);
   }
   flush();
-  return out;
+  return [...out, ...viaWorktree];
 }
 
 /**

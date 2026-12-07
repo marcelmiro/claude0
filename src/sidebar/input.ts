@@ -66,6 +66,12 @@ export function parseInput(data: string): InputEvent[] {
         }
         continue;
       }
+      // Option+Backspace: ESC DEL (ESC ^H from some terminals) — the word delete ^W does
+      if (data[i + 1] === "\x7f" || data[i + 1] === "\b") {
+        events.push({ type: "key", name: "w", ctrl: true });
+        i += 2;
+        continue;
+      }
       // lone ESC (or ESC + unknown follower): the escape key
       events.push({ type: "key", name: "escape" });
       i++;

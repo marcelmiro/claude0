@@ -143,6 +143,19 @@ describe("new-session mode", () => {
     expect(filterRepos(REPOS, "fts").map((r) => r.path)).toEqual(["/d/claude0", "/d/claude0/.claude/worktrees/fts"]);
   });
 
+  test("repos whose own name matches rank above repos matched only through a worktree", () => {
+    const repos: RepoRow[] = [
+      { name: "maestro", path: "/d/maestro", branch: "main", worktree: false },
+      { name: "maestro", path: "/d/maestro/.claude/worktrees/pulse-fwd", branch: "pulse-fwd", worktree: true },
+      { name: "pulse", path: "/d/pulse", branch: "main", worktree: false },
+    ];
+    expect(filterRepos(repos, "pulse").map((r) => r.path)).toEqual([
+      "/d/pulse",
+      "/d/maestro",
+      "/d/maestro/.claude/worktrees/pulse-fwd",
+    ]);
+  });
+
   test("every word must match", () => {
     expect(filterRepos(REPOS, "throxy main").map((r) => r.path)).toEqual(["/d/throxy"]);
     expect(filterRepos(REPOS, "throxy fts")).toEqual([]);

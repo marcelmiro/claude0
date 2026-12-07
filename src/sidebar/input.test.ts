@@ -18,6 +18,8 @@ describe("parseInput", () => {
   test("line-editing ctrl keys decode by name; other control bytes stay dropped", () => {
     expect(parseInput("\x15")).toEqual([{ type: "key", name: "u", ctrl: true }]);
     expect(parseInput("\x17")).toEqual([{ type: "key", name: "w", ctrl: true }]);
+    // Option+Backspace (ESC DEL, as tmux relays it) deletes a word like ^W — not Escape then Backspace
+    expect(parseInput("\x1b\x7f")).toEqual([{ type: "key", name: "w", ctrl: true }]);
     expect(parseInput("\n")).toEqual([{ type: "key", name: "j", ctrl: true }]); // LF is ^J, not Enter
     expect(parseInput("\x0b")).toEqual([{ type: "key", name: "k", ctrl: true }]);
     expect(parseInput("\x04")).toEqual([{ type: "key", name: "d", ctrl: true }]); // preview half-page
