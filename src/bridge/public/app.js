@@ -6,7 +6,7 @@ import { html } from "./markup.js";
 import { authed, connected, copied, error, loadingAuth, notice, selectedId, showHistory, showNewSession, showShell } from "./state.js";
 import { refreshRepos } from "./repos.js";
 import { NO_RESPONSE, startWait } from "./net.js";
-import { paintSavedSessions, refreshSessions } from "./data.js";
+import { paintSavedSessions, refreshSessions, restoreLastOpen } from "./data.js";
 import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
 import { connectStream } from "./stream.js";
 import { Lightbox } from "./images.js";
@@ -23,19 +23,21 @@ import { applyUpdate, updateReady } from "./update.js";
 function App() {
   if (loadingAuth.value) return html`<${Spinner} />`;
   if (!authed.value) return html`<${Unavailable} />`;
-  const screen = showShell.value
+  // An open session outranks every other screen, so one opened over them (a notification
+  // tap, a relaunch restore) shows at once and back returns to the screen beneath.
+  const screen = selectedId.value
+    ? html`<${Detail} />`
+    : showShell.value
     ? html`<${Shell} />`
     : showNewSession.value
-    ? html`<${NewSession} />`
-    : selectedId.value
-      ? html`<${Detail} />`
+      ? html`<${NewSession} />`
       : showHistory.value
         ? html`<${History} />`
         : html`<${List} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   // Home and a session say it in their ConnPill; the screens without one keep the banner.
-  const pillOnScreen = !showShell.value && !showNewSession.value && (!!selectedId.value || !showHistory.value);
+  const pillOnScreen = !!selectedId.value || (!showShell.value && !showNewSession.value && !showHistory.value);
   const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   // A newer shell build is active in the worker (update.js): the reload paints it from the cache.
   const update = updateReady.value && html`<button class="update-banner" onClick=${applyUpdate}>Portkey updated · tap to reload</button>`;
@@ -71,7 +73,10 @@ function boot() {
 // the last-persisted list immediately and let the auth probe below reconcile: a fresh
 // snapshot replaces it in place, and a 403 flips authed → the unavailable screen.
 try {
-  if (paintSavedSessions()) boot();
+  if (paintSavedSessions()) {
+    restoreLastOpen();
+    boot();
+  }
 } catch {
   /* the first render threw on the saved list: the probe below still runs and persists a fresh one */
 }
@@ -86,6 +91,7 @@ refreshSessions()
   .then(() => {
     clearTimeout(bootTimeout);
     if (authed.value) {
+      restoreLastOpen(); // no saved list painted it above; a deep link or tap below wins
       applyDeepLink();
       followNotificationTap(); // also clears the shade + badge
       connectStream(); // its open fetches the composer button's config (refreshComposerConfig)

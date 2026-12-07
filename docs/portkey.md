@@ -27,6 +27,17 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 - A new module needs an entry in the server's `STATIC` map, in `SHELL_PATHS` in `sw.js`,
   and a `modulepreload` link in `index.html`; `sw.test.ts` fails without any of them.
 
+## Screens and back
+
+There is no router: `App` shows the first set screen signal in a fixed order — the open
+session, Shell, New session, History, Home — and back clears the top one. The open
+session ranks first so one opened over another screen (a notification tap) shows at once,
+and back returns to that screen. The open session also survives a relaunch: `open`, `back`
+and every hide stamp it in `localStorage`, and boot reopens it if the stamp is under 10
+minutes old and the list still has the session (`restoreLastOpen` in `data.js`; its `open`
+wait trace carries `restored`). A notification tap or deep link at boot opens after it,
+so the tap wins.
+
 ## Thread rendering
 
 | Behavior | Where (`src/bridge/public/`) |
