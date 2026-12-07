@@ -291,7 +291,13 @@ export function Detail() {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Only a height change re-pins: the working row's dots resize its width several times a
+    // second, which would yank back a reader still inside the 80px follow slack.
+    let size = "";
     const pin = () => {
+      const now = `${el.scrollHeight} ${el.clientHeight}`;
+      if (now === size) return;
+      size = now;
       if (follow.current) el.scrollTop = el.scrollHeight;
     };
     // `.turnlist` is `display: contents` (no box of its own), so its turns are watched directly.
