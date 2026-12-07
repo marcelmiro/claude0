@@ -1,6 +1,8 @@
 export function applyTranscriptEvent(
-  held: { turns?: unknown[] } | null,
-  ev: { kind: string; payload: Record<string, unknown>; fromIndex?: number; newTurns?: unknown[] },
+  held: { turns?: unknown[]; rev?: unknown } | null,
+  ev:
+    | { kind: "snapshot"; payload: Record<string, unknown> }
+    | { kind: "append"; payload: Record<string, unknown>; baseRev: string | null; fromIndex: number; newTurns: unknown[] },
 ): { data: Record<string, unknown> } | { needsFetch: true };
 
 export function overlayResolved(

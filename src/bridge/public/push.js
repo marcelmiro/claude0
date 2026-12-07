@@ -53,7 +53,7 @@ export async function initPush() {
     watchShellUpdates(reg);
     navigator.serviceWorker.addEventListener("message", (e) => {
       const msg = e.data || {};
-      if (msg.type === "open-session" && msg.sessionId) open(msg.sessionId);
+      if (msg.type === "open-session" && msg.sessionId) open(msg.sessionId, { tap: true });
     });
     if (!reg.pushManager) return;
     if (Notification.permission === "granted") {
@@ -103,7 +103,7 @@ async function dismissNotifications() {
 export function applyDeepLink() {
   const id = new URLSearchParams(location.search).get("s");
   if (!id) return;
-  if (sessions.value.some((s) => s.id === id)) open(id);
+  if (sessions.value.some((s) => s.id === id)) open(id, { tap: true });
   window.history.replaceState(null, "", location.pathname); // bare `history` is the History-screen signal
 }
 
@@ -171,7 +171,7 @@ export async function followNotificationTap() {
   // ops alert's sentinel or a since-vanished session would open a paneless, sendless
   // detail view. Unknown id ⇒ stay put (the tap still counts as "looking": dismiss).
   const known = id && sessions.value.some((s) => s.id === id);
-  if (known && selectedId.value !== id) open(id);
+  if (known && selectedId.value !== id) open(id, { tap: true });
   else if (known) markRead(id); // already open — still consume the ⚡ this tap answered
   dismissNotifications(); // you're looking now — clear the shade + badge
 }

@@ -6,9 +6,8 @@
 /**
  * Apply one `transcript` stream event over the transcript object the client
  * holds. Returns `{ data }` with the complete new transcript, or
- * `{ needsFetch: true }` when an append can't be applied (nothing held, or the
- * held turn list is shorter than the append's base) — the caller falls back to
- * a full GET. A snapshot always replaces wholesale; an append rebuilds
+ * `{ needsFetch: true }` when an append can't be applied (the held copy isn't the
+ * rev it names as `baseRev`, or is shorter than `fromIndex`) — the caller refetches. A snapshot always replaces wholesale; an append rebuilds
  * `turns` as `held[0..fromIndex) + newTurns` and takes every OTHER field from
  * the event's payload (the server ships the full non-turn state on every push —
  * an omitted field means cleared).
@@ -18,6 +17,9 @@ import { stripAttachmentPrefix } from "./message-text.js";
 export function applyTranscriptEvent(held, ev) {
   if (ev.kind === "snapshot") return { data: ev.payload };
   if (ev.kind !== "append" || typeof ev.fromIndex !== "number") return { needsFetch: true };
+  // The append keeps the held turns before fromIndex, so they must be the copy the bridge
+  // built it on — after a push this device missed or dropped, they aren't.
+  if (((held && held.rev) ?? null) !== ev.baseRev) return { needsFetch: true };
   const base = held && Array.isArray(held.turns) ? held.turns : [];
   // fromIndex 0 rebuilds from nothing — valid even with no held copy.
   if (ev.fromIndex > base.length) return { needsFetch: true };

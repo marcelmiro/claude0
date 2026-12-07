@@ -12,11 +12,13 @@
  * - `sessions`   — the full `/sessions` payload, pushed on connect and whenever
  *                  the recomputed payload differs from the last pushed one.
  * - `transcript` — for a device's ONE subscribed session: `kind:"snapshot"`
- *                  (full payload; on subscribe — unless the device declared it
- *                  already holds the current rev — and on any non-extension change:
- *                  rewind, branch flip, compaction) or `kind:"append"`
- *                  (`fromIndex` + `newTurns`; the previously-pushed turn list is
- *                  a prefix, allowing the last turn to have grown mid-stream).
+ *                  (full payload; only when the bridge doesn't know what the device
+ *                  holds — a first push whose declared rev isn't in `revKeys`) or
+ *                  `kind:"append"` (`fromIndex` + `newTurns`: everything from the
+ *                  first turn that differs from what the device holds — `baseRev`
+ *                  names that copy, and a device holding another refetches — so a tool
+ *                  result landing on an earlier turn, a rewind or a branch flip
+ *                  re-ships only the changed tail).
  *                  The non-turn fields (approval, questions, statusline, usage,
  *                  queuedPending, …) ride EVERY transcript event in `payload` —
  *                  an omitted field means cleared, as explicit protocol.
@@ -33,9 +35,13 @@ type Conn = { deviceId?: string; seq: number };
 /**
  * Per-device transcript subscription + what was last pushed to it. `heldRev` is the
  * transcript revision the device declared it already holds when subscribing: the first push
- * skips the turns when it still matches, consumed by that push.
+ * skips the turns when it still matches, consumed by that push. `lastKeys` starts as that
+ * rev's keys when `revKeys` still has them, so a rev that moved on gets an append too.
+ * `lastRev` is the rev those keys belong to: every append names it as `baseRev`, because the
+ * device keeps its turns before `fromIndex` — a push it never received (stream down) or
+ * dropped (it had switched away) leaves it holding another rev, and it must refetch instead.
  */
-type Sub = { sessionId: string; lastKeys: string[] | null; heldRev: string | null };
+type Sub = { sessionId: string; lastKeys: string[] | null; lastRev: string | null; heldRev: string | null };
 
 const conns = new Map<Controller, Conn>();
 const subs = new Map<string, Sub>();
@@ -114,13 +120,33 @@ export function pushSessions(payload: unknown, computedAt: number, only?: Contro
   for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, `"payload":${json}`);
 }
 
+// Turn keys of the last few revs handed out per session (GET or push), so a subscribe
+// declaring a rev that has since moved on deltas against it instead of re-shipping the
+// whole thread uncompressed. In memory only: a bridge restart forgets them and the next
+// subscribe falls back to a snapshot.
+const REVS_PER_SESSION = 2;
+const REV_SESSIONS = 16;
+const revKeys = new Map<string, { rev: string; keys: string[] }[]>();
+
+/** Remember the turn keys of a payload just handed to a client (pass `keys` when already computed). */
+export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?: unknown }, keys?: string[]): void {
+  if (typeof payload.rev !== "string" || !Array.isArray(payload.turns)) return;
+  const list = (revKeys.get(sessionId) ?? []).filter((e) => e.rev !== payload.rev);
+  list.push({ rev: payload.rev, keys: keys ?? payload.turns.map(turnKey) });
+  if (list.length > REVS_PER_SESSION) list.shift();
+  revKeys.delete(sessionId); // re-insert: Map order is the eviction order
+  revKeys.set(sessionId, list);
+  if (revKeys.size > REV_SESSIONS) revKeys.delete(revKeys.keys().next().value!);
+}
+
 /** Set (or clear, with null) a device's one transcript subscription. */
 export function subscribe(deviceId: string, sessionId: string | null, heldRev: string | null = null): void {
   if (!sessionId) {
     subs.delete(deviceId);
     lastSeen.delete(deviceId); // re-stamped on the device's next connect — never grows
   } else {
-    subs.set(deviceId, { sessionId, lastKeys: null, heldRev });
+    const known = heldRev ? revKeys.get(sessionId)?.find((e) => e.rev === heldRev) : undefined;
+    subs.set(deviceId, { sessionId, lastKeys: known?.keys ?? null, lastRev: known ? heldRev : null, heldRev });
   }
 }
 
@@ -147,11 +173,12 @@ export function turnKey(turn: unknown): string {
 }
 
 /**
- * Append-vs-snapshot decision. `append` when the previously-pushed turn list is
- * a prefix of the new one, allowing the LAST pushed turn to have changed
- * (assistant text streaming into it) or been dropped (a one-turn truncation):
- * the client re-applies from `fromIndex`. Anything else — rewind, branch flip,
- * compaction — is a `snapshot`.
+ * Append-vs-snapshot decision. With the device's held keys known, always an `append`
+ * from the first turn that differs: the client keeps its turns before `fromIndex` and
+ * takes `newTurns` after them, which rebuilds the server's list exactly — tool results
+ * attach to earlier turns (parallel calls are separate turns), so requiring only the
+ * last turn to change sent whole threads, uncompressed, mid-turn. Only an unknown
+ * held state is a `snapshot`.
  */
 export function deltaTurns(
   prevKeys: string[] | null,
@@ -161,8 +188,7 @@ export function deltaTurns(
   let lcp = 0;
   const max = Math.min(prevKeys.length, keys.length);
   while (lcp < max && prevKeys[lcp] === keys[lcp]) lcp++;
-  if (lcp >= prevKeys.length - 1) return { kind: "append", fromIndex: lcp };
-  return { kind: "snapshot" };
+  return { kind: "append", fromIndex: lcp };
 }
 
 /**
@@ -171,33 +197,41 @@ export function deltaTurns(
  * non-turn fields ship whole either way (omitted = cleared). A fresh subscription
  * whose `heldRev` matches the payload's `rev` gets a zero-turn append instead of the
  * snapshot — the device already holds those turns, and on a long session the
- * uncompressed snapshot is ~1.4MB.
+ * uncompressed snapshot is ~1.4MB. Returns what went to each device, for the caller's log.
  */
 export function pushTranscript(
   sessionId: string,
   payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
-): void {
+): { kind: "snapshot" | "append"; fromIndex: number; bytes: number }[] {
   const turns = Array.isArray(payload.turns) ? payload.turns : [];
   let keys: string[] | null = null; // computed once, only if someone is subscribed
   const computedAt = Date.now();
+  const sent: { kind: "snapshot" | "append"; fromIndex: number; bytes: number }[] = [];
   for (const [deviceId, sub] of subs) {
     if (sub.sessionId !== sessionId) continue;
-    keys ??= turns.map(turnKey);
+    if (!keys) {
+      keys = turns.map(turnKey);
+      rememberRev(sessionId, payload, keys);
+    }
     const held = sub.lastKeys === null && sub.heldRev !== null && sub.heldRev === payload.rev;
     const delta = held ? { kind: "append" as const, fromIndex: keys.length } : deltaTurns(sub.lastKeys, keys);
+    const baseRev = held ? sub.heldRev : sub.lastRev;
     sub.lastKeys = keys;
+    sub.lastRev = typeof payload.rev === "string" ? payload.rev : null;
     sub.heldRev = null;
     let bodyJson: string;
     if (delta.kind === "append") {
       const { turns: _t, ...rest } = payload;
       bodyJson =
-        `"sessionId":${JSON.stringify(sessionId)},"kind":"append","fromIndex":${delta.fromIndex},` +
+        `"sessionId":${JSON.stringify(sessionId)},"kind":"append","baseRev":${JSON.stringify(baseRev)},"fromIndex":${delta.fromIndex},` +
         `"newTurns":${JSON.stringify(turns.slice(delta.fromIndex))},"payload":${JSON.stringify(rest)}`;
     } else {
       bodyJson = `"sessionId":${JSON.stringify(sessionId)},"kind":"snapshot","payload":${JSON.stringify(payload)}`;
     }
+    sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(bodyJson) });
     for (const [c, conn] of conns) {
       if (conn.deviceId === deviceId) sendEnvelope(c, conn, "transcript", computedAt, bodyJson);
     }
   }
+  return sent;
 }

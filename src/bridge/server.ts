@@ -1190,32 +1190,55 @@ function kickSessionsPush(sessionId?: string): void {
   if (sessionId) scheduleTranscriptPush(sessionId);
 }
 
-// Debounced per-session transcript pushes: hook events (150ms upstream debounce)
-// and the per-subscription JSONL watcher (500ms) both funnel here; one compose
-// serves every subscribed device with its own append/snapshot delta.
-const txPushTimers = new Map<string, ReturnType<typeof setTimeout>>();
-function scheduleTranscriptPush(sessionId: string, delayMs = 150): void {
+// Per-session transcript pushes: hook events (already debounced 150ms upstream, in
+// watchEvents) and the per-subscription JSONL watcher (100ms, about Claude's gap between
+// a burst's records) both funnel here; one compose serves every subscribed device with
+// its own delta. Earliest deadline wins: a later event never postpones a pending push,
+// so no push waits longer than its own delay, however busy the session's writes are.
+const txPushTimers = new Map<string, { due: number; timer: ReturnType<typeof setTimeout> }>();
+function scheduleTranscriptPush(sessionId: string, delayMs = 0): void {
   if (!stream.hasSubscribers(sessionId)) return;
-  const existing = txPushTimers.get(sessionId);
-  if (existing) clearTimeout(existing);
-  txPushTimers.set(
-    sessionId,
-    setTimeout(() => {
-      txPushTimers.delete(sessionId);
-      void pushTranscriptNow(sessionId);
-    }, delayMs),
-  );
+  const due = Date.now() + delayMs;
+  const pending = txPushTimers.get(sessionId);
+  if (pending && pending.due <= due) return;
+  if (pending) clearTimeout(pending.timer);
+  const timer = setTimeout(() => {
+    txPushTimers.delete(sessionId);
+    void pushTranscriptNow(sessionId);
+  }, delayMs);
+  txPushTimers.set(sessionId, { due, timer });
 }
 
+// One compose in flight per session: a compose of a long transcript (~150–250ms on a
+// 60MB JSONL) outlasts the push delays, and two overlapping ones could finish out of
+// order and push an older thread over a newer one. A push asked for mid-compose runs
+// once, after it. Value = whether a re-run was asked for.
+const txComposing = new Map<string, boolean>();
+const PUSH_TRACE_BYTES = 200_000;
 async function pushTranscriptNow(sessionId: string): Promise<void> {
   if (!stream.hasSubscribers(sessionId)) return;
+  if (txComposing.has(sessionId)) {
+    txComposing.set(sessionId, true);
+    return;
+  }
+  txComposing.set(sessionId, false);
   try {
     const payload = FIXTURES
       ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as Record<string, unknown>)
       : await composeTranscriptPayload(sessionId);
-    if (payload) stream.pushTranscript(sessionId, payload as { turns?: unknown[]; rev?: unknown } & Record<string, unknown>);
+    if (payload) {
+      const turns = Array.isArray(payload.turns) ? payload.turns.length : 0;
+      for (const f of stream.pushTranscript(sessionId, payload as { turns?: unknown[]; rev?: unknown } & Record<string, unknown>)) {
+        // A big frame on the never-compressed stream — sizes and counts only, never content.
+        if (f.bytes >= PUSH_TRACE_BYTES) console.error(`push-trace: ${JSON.stringify({ ...f, turns })}`);
+      }
+    }
   } catch {
     // compose failed this pass — the next change (or the client's fallback GET) covers it
+  } finally {
+    const again = txComposing.get(sessionId);
+    txComposing.delete(sessionId);
+    if (again) void pushTranscriptNow(sessionId);
   }
 }
 
@@ -1248,7 +1271,7 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
     const dir = path.slice(0, cut);
     const base = path.slice(cut + 1);
     const w = watch(dir, (_event, filename) => {
-      if (filename === base) scheduleTranscriptPush(sessionId, 500);
+      if (filename === base) scheduleTranscriptPush(sessionId, 100);
     });
     // A newer call superseded this one while the path resolved — never leak a watcher.
     if (subWatcherGen.get(deviceId) === gen) subWatchers.set(deviceId, w);
@@ -1587,7 +1610,9 @@ async function route(req: Request): Promise<Response> {
         });
       }
     }
-    return json(applyTail(await composeTranscriptPayload(id), url.searchParams.get("tail")));
+    const payload = applyTail(await composeTranscriptPayload(id), url.searchParams.get("tail"));
+    stream.rememberRev(id, payload); // the subscribe that follows may declare this rev after it moved on
+    return json(payload);
   }
 
   const image = path.match(IMAGE_PATH);

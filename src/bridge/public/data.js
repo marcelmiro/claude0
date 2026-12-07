@@ -6,7 +6,7 @@ import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPr
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
-import { endWait, markWait, NO_RESPONSE, sendWait, startWait } from "./net.js";
+import { endWait, endWaitAfterPaint, markWait, noteWait, NO_RESPONSE, sendWait, startWait } from "./net.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions } from "./session-format.js";
 
@@ -219,6 +219,10 @@ export async function refreshTranscript() {
     if (!r.ok) return;
     let data = await r.json();
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
+    // Whether the held copy was current, and what the link carried (compressed bytes).
+    const get = { get: data.unchanged ? "unchanged" : heldRev ? "changed" : "full", getBytes: Number(r.headers.get("content-length")) || null };
+    noteWait("open", get);
+    noteWait("resume", get);
     if (data.unchanged) {
       const held = transcript.value;
       if (!held || held.rev !== data.rev) return; // held copy moved on — next poll refetches full
@@ -270,8 +274,11 @@ function applyTranscript(id, data) {
     markRead(id); // the read grace waits for a confirmed thread (markRead)
     if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
-      endWait("open");
-      endWait("resume");
+      for (const w of ["open", "resume"]) {
+        markWait(w, "applied");
+        noteWait(w, { turns: Array.isArray(data.turns) ? data.turns.length : 0 });
+        endWaitAfterPaint(w);
+      }
     }
   }
   cacheTranscript(id, data);
@@ -369,10 +376,23 @@ function applyTranscript(id, data) {
 }
 
 // A transcript push from the stream for the open session.
+// One re-subscribe at a time: every push until it lands carries the same stale base.
+let rebasing = false;
 export function applyTranscriptPush(msg) {
   const r = applyTranscriptEvent(transcript.value, msg);
-  if ("needsFetch" in r) return refreshTranscript(); // append base lost — fall back to a full GET
+  if ("needsFetch" in r) {
+    // The append was built on a copy this device doesn't hold: fetch the thread and
+    // re-declare the rev now held, so the bridge's next appends build on it.
+    if (rebasing) return;
+    rebasing = true;
+    subscribeFresh(msg.sessionId);
+    openSubChain = openSubChain.finally(() => (rebasing = false));
+    return;
+  }
   txAppliedSeq = ++txReqSeq; // pushes supersede in-flight GETs
+  const push = { push: msg.kind, pushTurns: msg.kind === "append" ? (msg.newTurns || []).length : null };
+  noteWait("open", push);
+  noteWait("resume", push);
   applyTranscript(msg.sessionId, r.data);
   if (openSubagent.value) refreshSubagent();
 }
@@ -463,7 +483,8 @@ function clearAttachments() {
   pendingImageSends.value = [];
 }
 
-export function open(id) {
+// `tap`: opened from a notification — the wait's sinceForegroundMs is then tap-to-open.
+export function open(id, { tap = false } = {}) {
   if (launchNotice.value?.sessionId === id) launchNotice.value = null;
   // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
   if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);
@@ -471,7 +492,7 @@ export function open(id) {
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
   // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
   endWait("resume", "left");
-  startWait("open", { cached: transcriptCache.has(id) });
+  startWait("open", { cached: transcriptCache.has(id), ...(tap && { tap }) });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   transcript.value = transcriptCache.get(id) ?? null;

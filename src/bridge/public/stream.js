@@ -4,7 +4,7 @@ import { burstAction } from "/reconnect.js";
 import { streamGap } from "/net-trace.js";
 import { authed, connected, dictationAvailable, error, loadingAuth, openSubagent, selectedId, skillPins, tick } from "./state.js";
 import { refreshRepos } from "./repos.js";
-import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
+import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
 import { applySessionsPush, applyTranscriptPush, cancelReadTimers, markUnconfirmed, refreshSessions, refreshSubagent, refreshTranscript, subscribeFresh } from "./data.js";
 import { followNotificationTap, initPush } from "./push.js";
 
@@ -62,6 +62,7 @@ export function connectStream() {
   es.onopen = () => {
     stampStream();
     lastOpenAt = Date.now();
+    markWait("resume", "stream"); // splits a resume into reconnect vs. the fetch behind it
     if (streamDownAt) traceNet(streamGap({ downAt: streamDownAt, now: lastOpenAt, foregroundAt }));
     streamDownAt = 0;
     streamLostAt = 0;

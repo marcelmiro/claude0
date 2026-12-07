@@ -1,7 +1,7 @@
 # 18. The bridge pushes versioned state, not doorbells
 
 Date: 2026-08-19
-Status: accepted; amended 2026-10-03 (subscribe declares the held rev)
+Status: accepted; amended 2026-10-03 (subscribe declares the held rev); amended 2026-12-07 (an append starts at the first changed turn, not only the last — a snapshot only when the held state is unknown)
 
 How the stream, subscriptions, the transcript payload and session opening work is in
 [docs/sync.md](../sync.md).
@@ -37,8 +37,10 @@ Keep SSE; change what rides it:
   pushes, never merges heuristically. `sessions` events carry the full `/sessions`
   payload (on connect and on change), so a foregrounding phone paints the current world
   in one round-trip. `transcript` events serve one subscribed session per device as a
-  wholesale `snapshot` or an `append` extension — which makes the rewind chimera
-  structurally impossible.
+  wholesale `snapshot` or an `append` from the first changed turn, naming the rev it was
+  built on — the client keeps its prefix only when it holds that rev (else it refetches)
+  and takes everything after it whole, which makes the rewind chimera structurally
+  impossible.
 - **A subscribing device declares the transcript rev it already holds**; if it is
   still current it gets only the non-turn fields, not a second copy of the thread.
   The SSE stream is never compressed, so on a long session the redundant snapshot
@@ -73,6 +75,7 @@ Keep SSE; change what rides it:
   (`kickSessionsPush`), and only a changed payload reaches the wire.
 - Rewind keeps its optimistic thread truncation (`rewindFloor`): Claude's rewind is
   in-memory until the next send, so no replacement push arrives at rewind time. The
-  truncation is safe because every applied payload is a wholesale replacement.
+  truncation is safe because every applied payload is a complete branch: a snapshot, or
+  an append rebuilt on exactly the rev it names.
 - Fixtures mode pushes canned snapshots over the same stream, so the design loop and
   `bun run shoot` keep working.
