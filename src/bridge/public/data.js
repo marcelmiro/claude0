@@ -376,9 +376,19 @@ function applyTranscript(id, data) {
 }
 
 // A transcript push from the stream for the open session.
+// One re-subscribe at a time: every push until it lands carries the same stale base.
+let rebasing = false;
 export function applyTranscriptPush(msg) {
   const r = applyTranscriptEvent(transcript.value, msg);
-  if ("needsFetch" in r) return refreshTranscript(); // append base lost — fall back to a full GET
+  if ("needsFetch" in r) {
+    // The append was built on a copy this device doesn't hold: fetch the thread and
+    // re-declare the rev now held, so the bridge's next appends build on it.
+    if (rebasing) return;
+    rebasing = true;
+    subscribeFresh(msg.sessionId);
+    openSubChain = openSubChain.finally(() => (rebasing = false));
+    return;
+  }
   txAppliedSeq = ++txReqSeq; // pushes supersede in-flight GETs
   const push = { push: msg.kind, pushTurns: msg.kind === "append" ? (msg.newTurns || []).length : null };
   noteWait("open", push);

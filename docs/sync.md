@@ -21,7 +21,10 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
   an append of what changed since it; an unknown rev (e.g. after a bridge restart) gets
   a snapshot. Every later push appends from the first changed turn, so a tool result
   landing on an earlier turn or a rewind re-ships only the changed tail — the stream is
-  never compressed. Mid-turn appends come from the JSONL watcher via
+  never compressed. An append names the rev it was built on (`baseRev`): the device keeps
+  its turns before `fromIndex`, so one holding another rev (a push it never received, or
+  dropped after switching away) refetches and re-subscribes instead (`applyTranscriptEvent`,
+  `applyTranscriptPush`). Mid-turn appends come from the JSONL watcher via
   `scheduleTranscriptPush`.
 
 | Concern | Where |

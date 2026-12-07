@@ -37,9 +37,10 @@ Keep SSE; change what rides it:
   pushes, never merges heuristically. `sessions` events carry the full `/sessions`
   payload (on connect and on change), so a foregrounding phone paints the current world
   in one round-trip. `transcript` events serve one subscribed session per device as a
-  wholesale `snapshot` or an `append` from the first changed turn — the client keeps
-  only the prefix the bridge knows it holds and takes everything after it whole, which
-  makes the rewind chimera structurally impossible.
+  wholesale `snapshot` or an `append` from the first changed turn, naming the rev it was
+  built on — the client keeps its prefix only when it holds that rev (else it refetches)
+  and takes everything after it whole, which makes the rewind chimera structurally
+  impossible.
 - **A subscribing device declares the transcript rev it already holds**; if it is
   still current it gets only the non-turn fields, not a second copy of the thread.
   The SSE stream is never compressed, so on a long session the redundant snapshot

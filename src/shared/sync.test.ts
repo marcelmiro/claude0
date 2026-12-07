@@ -203,3 +203,17 @@ describe("compaction sends", () => {
     expect(withBangPrefix(undefined, sent)).toEqual([]);
   });
 });
+
+test("an append built on another rev than the held copy's falls back to a fetch", () => {
+  const held = { turns: [turn("a"), turn("b")], rev: "r1" };
+  const ev = { kind: "append", baseRev: "r2", fromIndex: 1, newTurns: [turn("b2")], payload: { rev: "r3" } };
+  expect(applyTranscriptEvent(held, ev)).toEqual({ needsFetch: true });
+  const ok = applyTranscriptEvent(held, { ...ev, baseRev: "r1" });
+  if ("needsFetch" in ok) throw new Error("expected data");
+  expect(ok.data.turns).toEqual([turn("a"), turn("b2")]);
+});
+
+test("a tail slice (no rev) never takes an append with a base", () => {
+  const partial = { turns: [turn("x")], partial: true };
+  expect(applyTranscriptEvent(partial, { kind: "append", baseRev: "r1", fromIndex: 1, newTurns: [], payload: {} })).toEqual({ needsFetch: true });
+});

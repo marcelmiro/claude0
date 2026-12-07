@@ -15,7 +15,8 @@
  *                  (full payload; only when the bridge doesn't know what the device
  *                  holds — a first push whose declared rev isn't in `revKeys`) or
  *                  `kind:"append"` (`fromIndex` + `newTurns`: everything from the
- *                  first turn that differs from what the device holds, so a tool
+ *                  first turn that differs from what the device holds — `baseRev`
+ *                  names that copy, and a device holding another refetches — so a tool
  *                  result landing on an earlier turn, a rewind or a branch flip
  *                  re-ships only the changed tail).
  *                  The non-turn fields (approval, questions, statusline, usage,
@@ -36,8 +37,11 @@ type Conn = { deviceId?: string; seq: number };
  * transcript revision the device declared it already holds when subscribing: the first push
  * skips the turns when it still matches, consumed by that push. `lastKeys` starts as that
  * rev's keys when `revKeys` still has them, so a rev that moved on gets an append too.
+ * `lastRev` is the rev those keys belong to: every append names it as `baseRev`, because the
+ * device keeps its turns before `fromIndex` — a push it never received (stream down) or
+ * dropped (it had switched away) leaves it holding another rev, and it must refetch instead.
  */
-type Sub = { sessionId: string; lastKeys: string[] | null; heldRev: string | null };
+type Sub = { sessionId: string; lastKeys: string[] | null; lastRev: string | null; heldRev: string | null };
 
 const conns = new Map<Controller, Conn>();
 const subs = new Map<string, Sub>();
@@ -142,7 +146,7 @@ export function subscribe(deviceId: string, sessionId: string | null, heldRev: s
     lastSeen.delete(deviceId); // re-stamped on the device's next connect — never grows
   } else {
     const known = heldRev ? revKeys.get(sessionId)?.find((e) => e.rev === heldRev) : undefined;
-    subs.set(deviceId, { sessionId, lastKeys: known?.keys ?? null, heldRev });
+    subs.set(deviceId, { sessionId, lastKeys: known?.keys ?? null, lastRev: known ? heldRev : null, heldRev });
   }
 }
 
@@ -211,13 +215,15 @@ export function pushTranscript(
     }
     const held = sub.lastKeys === null && sub.heldRev !== null && sub.heldRev === payload.rev;
     const delta = held ? { kind: "append" as const, fromIndex: keys.length } : deltaTurns(sub.lastKeys, keys);
+    const baseRev = held ? sub.heldRev : sub.lastRev;
     sub.lastKeys = keys;
+    sub.lastRev = typeof payload.rev === "string" ? payload.rev : null;
     sub.heldRev = null;
     let bodyJson: string;
     if (delta.kind === "append") {
       const { turns: _t, ...rest } = payload;
       bodyJson =
-        `"sessionId":${JSON.stringify(sessionId)},"kind":"append","fromIndex":${delta.fromIndex},` +
+        `"sessionId":${JSON.stringify(sessionId)},"kind":"append","baseRev":${JSON.stringify(baseRev)},"fromIndex":${delta.fromIndex},` +
         `"newTurns":${JSON.stringify(turns.slice(delta.fromIndex))},"payload":${JSON.stringify(rest)}`;
     } else {
       bodyJson = `"sessionId":${JSON.stringify(sessionId)},"kind":"snapshot","payload":${JSON.stringify(payload)}`;

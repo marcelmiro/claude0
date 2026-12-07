@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, turnKey } from "./stream";
+import { applyTranscriptEvent } from "../shared/sync.js";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
 
@@ -118,5 +119,41 @@ test("pushTranscript reports each device's frame kind and size", () => {
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ kind: "snapshot", fromIndex: 0 });
   expect(sent[0]!.bytes).toBeGreaterThan(0);
+  dev.close();
+});
+
+test("a push the device never received makes the next append refetch, not keep a stale turn", () => {
+  // The reviewer's case: r2 (t1 gets its result) goes out while the stream is down, then r3
+  // (t2 gets its result) appends from index 2 — on the device's r1 copy that would keep t1
+  // without its result, tagged r3. The append names its base, so the device refetches.
+  const out: string[] = [];
+  const dec = new TextDecoder();
+  const mk = () => ({ enqueue: (b: Uint8Array) => out.push(dec.decode(b)) }) as unknown as ReadableStreamDefaultController;
+  const frames = () => out.map((f) => JSON.parse(f.replace(/^data: /, "").trim())).filter((f) => f.type === "transcript");
+  const c1 = mk();
+  addClient(c1, "dev-flap");
+  subscribe("dev-flap", "s-flap", null);
+  pushTranscript("s-flap", { rev: "r1", turns: turnsOf("p", "t1", "t2", "t3") });
+  const held = applyTranscriptEvent(null, frames()[0]!);
+  if ("needsFetch" in held) throw new Error("expected the snapshot to apply");
+  removeClient(c1); // stream drops; the subscription survives the grace period
+  pushTranscript("s-flap", { rev: "r2", turns: turnsOf("p", "t1 done", "t2", "t3") });
+  const c2 = mk();
+  addClient(c2, "dev-flap");
+  pushTranscript("s-flap", { rev: "r3", turns: turnsOf("p", "t1 done", "t2 done", "t3") });
+  const f = frames()[1]!;
+  expect(f).toMatchObject({ kind: "append", baseRev: "r2", fromIndex: 2 });
+  expect(applyTranscriptEvent(held.data, f)).toEqual({ needsFetch: true });
+  removeClient(c2);
+  subscribe("dev-flap", null);
+});
+
+test("appends name the rev they were built on: the declared held rev, then each pushed rev", () => {
+  const dev = connect("dev-base");
+  rememberRev("s-base", { rev: "r1", turns: turnsOf("a") });
+  subscribe("dev-base", "s-base", "r1");
+  pushTranscript("s-base", { rev: "r2", turns: turnsOf("a", "b") });
+  pushTranscript("s-base", { rev: "r3", turns: turnsOf("a", "b", "c") });
+  expect(dev.frames().map((f) => f.baseRev)).toEqual(["r1", "r2"]);
   dev.close();
 });

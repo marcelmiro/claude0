@@ -18,6 +18,9 @@ import { stripAttachmentPrefix } from "./message-text.js";
 export function applyTranscriptEvent(held, ev) {
   if (ev.kind === "snapshot") return { data: ev.payload };
   if (ev.kind !== "append" || typeof ev.fromIndex !== "number") return { needsFetch: true };
+  // The append keeps the held turns before fromIndex, so they must be the copy the bridge
+  // built it on — after a push this device missed or dropped, they aren't.
+  if (ev.baseRev !== undefined && ((held && held.rev) ?? null) !== ev.baseRev) return { needsFetch: true };
   const base = held && Array.isArray(held.turns) ? held.turns : [];
   // fromIndex 0 rebuilds from nothing — valid even with no held copy.
   if (ev.fromIndex > base.length) return { needsFetch: true };
