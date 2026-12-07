@@ -191,6 +191,18 @@ for (const status of [401, 403, 404, 410]) {
 
 test("sendWebPush is a no-op without a subscription", async () => {
   const { calls } = stubFetch(201);
-  await sendWebPush("ghost", { title: "t", body: "b", sessionId: "s1" });
+  expect(await sendWebPush("ghost", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
   expect(calls.length).toBe(0);
+});
+
+test("sendWebPush reports delivery: true only when the push service accepts", async () => {
+  saveSubscription("dev-a", SUB);
+  stubFetch(201);
+  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(true);
+  stubFetch(503);
+  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
+  globalThis.fetch = (async () => {
+    throw new Error("network down");
+  }) as unknown as typeof fetch;
+  expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
 });

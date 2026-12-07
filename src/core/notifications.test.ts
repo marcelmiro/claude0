@@ -11,17 +11,38 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { pushLabel, pushAction, deviceConnected, pushPayloadFor, dispatchHeldApprovalPushes, dispatchAttentionPushes } from "./notifications";
-import { CONSUMERS_DIR } from "./web-push";
+import { CONSUMERS_DIR, saveSubscription } from "./web-push";
+import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
 import { markPortkeySource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import type { HookEvent, Session, TransitionEvent } from "../types";
+
+// dev-1 is subscribed and the push service answers `pushStatus` (201 unless a test
+// sets it), so "marked pushed" means a delivery the push service accepted.
+const realFetch = globalThis.fetch;
+let pushStatus = 201;
+let pushPosts = 0;
 
 beforeEach(() => {
   for (const dir of [EVENTS_DIR, CONSUMERS_DIR, PENDING_DIR, SOURCE_DIR]) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
   }
+  rmSync(`${PATHS.dir}/push-subscriptions.json`, { force: true });
+  saveSubscription("dev-1", {
+    endpoint: "https://web.push.apple.com/test",
+    keys: {
+      p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      auth: "BTBZMqHH6r4Tts7J_aSIgg",
+    },
+  });
+  pushStatus = 201;
+  pushPosts = 0;
+  globalThis.fetch = (async () => {
+    pushPosts++;
+    return new Response(null, { status: pushStatus });
+  }) as unknown as typeof fetch;
 });
 
 function mkSession(over: Partial<Session> = {}): Session {
@@ -137,8 +158,7 @@ test("turnComplete payload: title only — iOS adds its own attribution line", (
 // A held approval renders no pane picker, so the status stays `running` and the
 // transition dispatch can't fire. These pin the gating: once per hold, source-device
 // only, suppressed-while-watching re-arms on background. The sidecar write doubles as
-// the observable "push path taken" signal (no subscription exists under temp HOME, so
-// sendWebPush itself no-ops).
+// the observable "push delivered" signal.
 
 function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void {
   mkdirSync(PENDING_DIR, { recursive: true });
@@ -217,8 +237,7 @@ test("no push for desk-driven turns or unknown sessions", async () => {
 });
 
 // --- dispatchAttentionPushes (tier 4 retries off the attention set) --------------
-// The returned key set is the observable "push path taken" signal (no subscription
-// exists under temp HOME, so sendWebPush itself no-ops). The retry is the point: a
+// The returned key set is the observable "push delivered" signal. The retry is the point: a
 // push suppressed while the device still looked connected used to be lost for good,
 // because detectTransitions never fires that edge again.
 
@@ -301,4 +320,28 @@ test("no push without attention, and none for a desk-driven session", async () =
 
 afterEach(() => {
   rmSync(EVENTS_DIR, { recursive: true, force: true });
+  globalThis.fetch = realFetch;
+});
+
+test("a push the push service rejects is NOT marked pushed, and retries next tick", async () => {
+  driveFromPhone("sess-1", "dev-1");
+  const tick = () =>
+    dispatchAttentionPushes([paneSession("%1", "sess-1")], new Set(["%1"]), new Map([["%1", "turnComplete"]]), () => false);
+  pushStatus = 503;
+  expect([...(await tick())]).toEqual([]);
+  pushStatus = 201;
+  expect([...(await tick())]).toEqual(["%1"]);
+  expect(pushPosts).toBe(2);
+});
+
+test("a held-approval push the push service rejects writes no sidecar, and retries next tick", async () => {
+  writeHold("sess-1", "tu_1");
+  driveFromPhone("sess-1", "dev-1");
+  pushStatus = 503;
+  await dispatchHeldApprovalPushes([mkSession()]);
+  expect(existsSync(sidecar("sess-1"))).toBe(false);
+  pushStatus = 201;
+  await dispatchHeldApprovalPushes([mkSession()]);
+  expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
+  expect(pushPosts).toBe(2);
 });

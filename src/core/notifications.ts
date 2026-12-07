@@ -279,12 +279,13 @@ export async function dispatchNotifications(
  * (docs/notifications.md), and then the marker only ages out via the staleness window — and that window is exactly when
  * the user walks away, i.e. the case a phone notification exists for.
  *
- * Returns the pane keys pushed this tick. The monitor persists them as `phonePushed` so one
+ * Returns the pane keys whose push the push service accepted this tick (a failed send
+ * retries next tick). The monitor persists them as `phonePushed` so one
  * attention episode notifies once; anything that clears attention (the session runs again,
  * the pane is focused at the desk, the phone opens it) resets the flag and re-arms the next
  * episode. Sessions with no id are skipped (can't attribute), as are markers without a
  * device (pre-web-push format — self-heals on the next portkey action); no subscription ⇒
- * sendWebPush no-ops.
+ * sendWebPush no-ops and the episode stays unpushed.
  */
 export async function dispatchAttentionPushes(
   sessions: Session[],
@@ -307,8 +308,7 @@ export async function dispatchAttentionPushes(
       classification,
       session,
     };
-    await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache));
-    pushed.add(key);
+    if (await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache))) pushed.add(key);
   }
   return pushed;
 }
@@ -320,8 +320,9 @@ export async function dispatchAttentionPushes(
  * yet nothing told it. Runs every monitor tick over the live `pending/*.json` markers:
  * push once per hold (sidecar remembers the hold's tool_use_id + ts), only to the device that
  * drove the turn, and only while that device isn't watching via SSE. The
- * watching-then-backgrounded case heals itself: the sidecar is only written when a
- * push is actually sent, so backgrounding mid-hold pushes on the next tick.
+ * watching-then-backgrounded case heals itself: the sidecar is only written when the
+ * push service accepted a push, so backgrounding mid-hold, or a failed send, pushes on
+ * the next tick.
  */
 export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?: NameCache): Promise<void> {
   for (const hold of listPendingApprovals()) {
@@ -347,7 +348,7 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
       classification: "blocked",
       session,
     };
-    await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache));
+    if (!(await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache)))) continue;
     try {
       writeFileSync(sidecar, holdKey);
     } catch {

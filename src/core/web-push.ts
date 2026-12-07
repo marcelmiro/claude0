@@ -356,11 +356,14 @@ async function resolveVapidContact(): Promise<string | null> {
  * 401/403 (VAPID mismatch — e.g. a regenerated key) and 404/410 (subscription
  * gone) prune the entry so the device auto-resubscribes on next app open.
  * 3s abort so a slow push service can't stall the monitor tick; errors swallowed.
+ * Resolves true only when the push service accepted the push — callers that
+ * dedupe must spend their once-per-episode flag on true alone, or a failed send
+ * loses the notification.
  */
-export async function sendWebPush(deviceId: string, payload: PushPayload): Promise<void> {
+export async function sendWebPush(deviceId: string, payload: PushPayload): Promise<boolean> {
   try {
     const sub = getSubscription(deviceId);
-    if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return;
+    if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return false;
 
     const body = await encryptPayload(
       new TextEncoder().encode(JSON.stringify(payload)),
@@ -387,10 +390,12 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
       if ([401, 403, 404, 410].includes(res.status)) removeSubscription(deviceId);
       // Ledger the delivery so a later tap can be attributed to this session.
       else if (res.ok && payload.sessionId) recordSentPush(deviceId, payload.sessionId);
+      return res.ok;
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    // Non-fatal — the device misses one push; nothing else depends on it.
+    // Non-fatal — reported as undelivered so a deduping caller retries next tick.
+    return false;
   }
 }
