@@ -1,5 +1,5 @@
 // A session's screen: its header, thread, cards and composer.
-import { useRef, useEffect, useState } from "preact/hooks";
+import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
@@ -262,11 +262,23 @@ export function Detail() {
   }
 
   // After each render: re-pin to the newest output (forced on session switch) unless the
-  // user has scrolled up to read history.
+  // user has scrolled up to read history. Must be a layout effect: pinned after paint, each
+  // content swap (tail slice, full branch, session switch) shows one frame mid-thread.
   const prevPaint = useRef({ partial: false, scrollHeight: 0, start: 0 }); // last render's tail-slice state + window start
-  useEffect(() => {
+  const resizeObs = useRef(null);
+  useEffect(() => () => resizeObs.current && resizeObs.current.disconnect(), []);
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Thread content also grows without a Detail render (the changes card's fetch landing,
+    // an image decoding, a tool burst expanding) and shrinks when the dock grows (the
+    // composer's own state); keep the bottom pinned through those too.
+    resizeObs.current ||= new ResizeObserver(() => {
+      const box = scrollRef.current;
+      if (box && follow.current) box.scrollTop = box.scrollHeight;
+    });
+    resizeObs.current.disconnect();
+    for (const box of [el, ...el.children]) resizeObs.current.observe(box);
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       follow.current = true;
@@ -457,7 +469,7 @@ export function Detail() {
           )}
         ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
-        ${!archived && html`<${ChangesCard} />`}
+        ${!archived && html`<${ChangesCard} key=${selectedId.value} />`}
       </div>
       <div class="dock">
         <div class="dockbtns">
