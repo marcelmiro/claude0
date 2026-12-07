@@ -48,6 +48,7 @@ blocked on a prompt stays a candidate after its ⚡ clears — looking at it doe
 | Concern | Where |
 |---|---|
 | Source marker written on portkey actions, read at dispatch; the `text` vs `prompt_id` anchors | `markPortkeySource`, `sourceForSession` (`core/input-source.ts`) |
+| Opening a session's thread on another device with a push subscription hands the push target to it (`/stream/open` with `handover`, which only `open()` sends, and only with notification permission granted: stream reconnects, rebases and a relaunch's restore re-post without it); it rewrites only the marker's deviceId, so a TUI-driven session never starts pushing | `handOverSource` (`core/input-source.ts`) |
 | Harness-injected turns (task notifications, agent/teammate hand-backs, peer-session messages) must not shadow the marker | `INJECTED_PROMPT` (`core/input-source.ts`) |
 | `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream | `net.js` (`DEVICE_ID`) |
 
