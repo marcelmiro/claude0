@@ -579,6 +579,12 @@ export function Detail() {
               ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
               <${ConnPill} />
             </div>
+            <!-- Right-aligned cluster, most changeable first: an item only moves when something
+                 to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
+            ${otherAttention > 0 &&
+            html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
+              ⚡ ${otherAttention} ›
+            </button>`}
             ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
             html`<button
               class="agentspill${shownLive > 0 ? "" : " archive"}"
@@ -602,10 +608,6 @@ export function Detail() {
               aria-label="Session actions"
             >
               ⋯
-            </button>`}
-            ${otherAttention > 0 &&
-            html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
-              ⚡ ${otherAttention} ›
             </button>`}
           </div>
           ${questions
