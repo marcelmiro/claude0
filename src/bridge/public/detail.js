@@ -101,14 +101,15 @@ export function Detail() {
   // `from` is an absolute turn index, so turns arriving at the bottom never pull turns out
   // from above someone reading history. It is set when a full copy shows, set again on the
   // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
-  // the reader already grew it, and clamped for good when a rewind shrinks the branch.
+  // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
   const win = useRef({ id: null, from: 0, fresh: false, grown: false });
   const [, setWinGrown] = useState(0);
   if (t && !t.partial) {
     const newest = Math.max(0, keepTurns - THREAD_WINDOW);
     const w = win.current;
     if (w.id !== selectedId.value) win.current = { id: selectedId.value, from: newest, fresh: transcriptFresh.value, grown: false };
-    else if (!w.fresh && transcriptFresh.value) win.current = { ...w, from: w.grown ? Math.min(w.from, newest) : newest, fresh: true };
+    // Re-anchoring moves the start later, removing turns above — only safe while pinned to the bottom.
+    else if (!w.fresh && transcriptFresh.value) win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
     else if (w.from > newest) w.from = newest;
   }
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
