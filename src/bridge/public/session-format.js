@@ -3,6 +3,7 @@
 import { formatTimeAgo } from "/time-ago.js";
 import { sessions, tick } from "./state.js";
 import { repos } from "./repos.js";
+import { displaySection } from "/sync.js";
 
 const DOT_COLOR = {
   waiting: "var(--red)",
@@ -75,6 +76,20 @@ function modifiedMs(s) {
   // what the rows read rather than following file-mtime noise.
   const t = activityAt(s) ? new Date(activityAt(s)).getTime() : NaN;
   return Number.isFinite(t) ? t : 0; // unknown recency → oldest → bottom
+}
+
+// Home's inbox sections, top to bottom, as [key, title].
+export const HOME_SECTIONS = [
+  ["needs-you", "needs you"],
+  ["running", "running"],
+  ["parked", "parked"],
+  ["done", "recently done"],
+];
+
+// Home's inbox rows in render order: grouped by displayed section, each keeping the
+// server's order (needs-you oldest-ignored first). Rows without `inbox` aren't on Home.
+export function homeRows(all) {
+  return HOME_SECTIONS.flatMap(([key]) => all.filter((s) => s.inbox && displaySection(s.inbox.section, s.status, s.pendingScripts) === key));
 }
 
 // Order for the attention queue: priority first (blocked, then status rank), then

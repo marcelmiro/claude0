@@ -8,7 +8,7 @@ import { attachments, authed, clarifying, composerPrefill, deciding, decidingDia
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
 import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait } from "./net.js";
 import { flashNotice } from "./feedback.js";
-import { activityAt, attentionSessions } from "./session-format.js";
+import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
 // Last-fetched payloads per session, so re-opening a session paints instantly
 // (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
@@ -585,8 +585,8 @@ function schedulePrefetch() {
   clearTimeout(prefetchTimer);
   if (prefetching || selectedId.value || document.hidden || linkDeadSince.value || listUnconfirmedSince || apiInFlight > 0) return;
   const now = Date.now();
-  const s = attentionSessions()
-    .filter((x) => x.status !== "archived")
+  const s = homeRows(sessions.value)
+    .filter((x) => x.unread)
     .slice(0, PREFETCH_MAX)
     .find(prefetchDue);
   if (!s) return;
