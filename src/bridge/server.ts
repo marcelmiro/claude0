@@ -50,6 +50,7 @@ import {
   decideSessionApproval,
   setSessionModelEffort,
   liveDialog,
+  promptIsFor,
   answerDialog,
   isModelArg,
   isEffortArg,
@@ -1357,13 +1358,16 @@ function resolveApproval(
   };
 }
 
-/** An attached tool approval: a permission prompt on the pane with a pending tool call behind it. */
+/**
+ * An attached tool approval: a permission prompt on the pane asking about the pending tool
+ * call. Any other prompt (a subagent's) goes to the dialog card, read off the pane.
+ */
 function isAttachedApproval(pt: ReturnType<typeof pendingToolCall>, capture: string): boolean {
-  return !!pt && !(pt.name === "AskUserQuestion" && pt.question) && isPermissionPrompt(capture);
+  return !!pt && !(pt.name === "AskUserQuestion" && pt.question) && isPermissionPrompt(capture) && promptIsFor(capture, pt);
 }
 
 // A Claude Code dialog covering the input box (model-switch confirm, a /model picker left
-// open, a permission prompt with no pending tool behind it), when `liveDialog` accepts it
+// open, a permission prompt with no pending tool behind it or raised by a subagent), when `liveDialog` accepts it
 // for Claude's native status and neither a question nor an approval explains it — those
 // have their own cards.
 function resolveDialog(

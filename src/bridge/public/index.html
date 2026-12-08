@@ -1481,6 +1481,10 @@
       .qcard { display: flex; flex-direction: column; max-height: 68dvh; }
       .qtext { margin-bottom: 8px; }
       .qcard .opts { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; margin-top: 0; padding-top: 2px; }
+      /* dialog card: a prompt as tall as the pane (a long command, a file's content) scrolls
+         in its own box, so the options stay on screen */
+      .dialog-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+      .qcard .dialog-opts { flex: none; }
       .opt-head { display: flex; align-items: flex-start; gap: 8px; }
       .opt-check { flex: none; font-size: 16px; line-height: 1; margin-top: 1px; color: var(--dim); }
       .opt.sel { border-color: var(--peach); background: var(--peach-tint); }

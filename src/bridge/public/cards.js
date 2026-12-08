@@ -291,13 +291,17 @@ export function DialogCard({ dialog }) {
     });
     setTimeout(clear, 5000);
   }
-  const [title, ...rest] = dialog.text;
+  // A prompt taller than the pane has its header (the title) off screen.
+  const [title, ...rest] = dialog.clipped ? ["… its top is off the terminal screen", ...dialog.text] : dialog.text;
+  // A permission prompt raised by a subagent lands here with its command among the lines.
+  const risky = rest.some((line) => DESTRUCTIVE.test(line));
   return html`
     <div class="card alert qcard">
-      <div class="who">dialog on the terminal</div>
+      <div class="who ${risky ? "danger" : ""}">dialog on the terminal</div>
       ${title && html`<div class="qtext">${title}</div>`}
-      ${rest.map((line) => html`<div class="opt-desc">${line}</div>`)}
-      <div class="opts">
+      <div class="dialog-body">${rest.map((line) => html`<div class="opt-desc">${line}</div>`)}</div>
+      ${risky && html`<div class="risk-tag">⚠ destructive — review carefully</div>`}
+      <div class="opts dialog-opts">
         ${dialog.options.map(
           (label, i) => html`
             <button class="opt" key=${i} onClick=${() => post({ option: i, label })}>

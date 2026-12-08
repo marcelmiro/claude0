@@ -2067,8 +2067,8 @@ export function isModelSwitchConfirm(dialog: PaneDialog): boolean {
   return dialog.cursor >= 0 && dialog.options[dialog.cursor]!.startsWith("Yes, switch to ");
 }
 
-/** A Claude Code dialog scraped off the pane: prose above its options, the options, and the cursor's option index (-1 when no option is selected). */
-export type PaneDialog = { text: string[]; options: string[]; cursor: number; hint?: string };
+/** A Claude Code dialog scraped off the pane: prose above its options, the options, and the cursor's option index (-1 when no option is selected). `clipped`: its top is off the pane (a permission prompt taller than it). */
+export type PaneDialog = { text: string[]; options: string[]; cursor: number; hint?: string; clipped?: true };
 
 const DIALOG_BORDER = /^\s*▔{3,}/;
 const DIALOG_RULE = /^[─╌]{2,}/; // the input box's own rule is always `─` (TOP_RULE)
@@ -2101,6 +2101,7 @@ export function parseDialog(capture: string): PaneDialog | null {
   let last = lines.length - 1;
   while (last >= 0 && !lines[last]!.trim()) last--;
   let start = -1;
+  let clipped = false;
   for (let i = last; i >= 0 && start < 0; i--) if (DIALOG_BORDER.test(lines[i]!)) start = i + 1;
   if (start < 0) {
     let lowestRule = -1;
@@ -2110,6 +2111,20 @@ export function parseDialog(capture: string): PaneDialog | null {
       if (lines.slice(i + 1, last + 1).some(isCursorRow)) start = i + 1;
     }
     if (start < 0) start = lowestRule;
+    // A permission prompt frames its command or file content in dashed rules below the
+    // header naming the tool and any subagent asking: the dialog starts at its solid top rule.
+    // No top rule on screen: a prompt taller than the pane, its header scrolled off. What's
+    // left of the command may sit above the dashed rule in a `│` gutter.
+    if (start > 0 && lines[start - 1]!.startsWith("╌")) {
+      const top = lines.slice(0, start - 1).findLastIndex((l) => l.startsWith("──"));
+      let gutter = start - 1; // the dashed rule; then up through the gutter rows above it
+      while (gutter > 0 && GUTTER_ROW.test(lines[gutter - 1]!)) gutter--;
+      if (top >= 0) start = top + 1;
+      else {
+        if (gutter < start - 1) start = gutter;
+        clipped = true;
+      }
+    }
   }
   if (start < 0) return null;
   const region = lines.slice(start, last + 1);
@@ -2154,10 +2169,40 @@ export function parseDialog(capture: string): PaneDialog | null {
   const text = region
     .slice(0, first)
     .filter((l) => l.trim() && !DIALOG_RULE.test(l))
-    .map((l) => l.trim())
-    .slice(-10);
+    .map(unGutter);
   if (!text.length && !labels.length) return null;
-  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint };
+  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint, ...(clipped && { clipped: true as const }) };
+}
+
+const GUTTER_ROW = /^\s*│/;
+const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
+
+/**
+ * Whether the permission prompt on the pane asks about `tool`, the session's pending tool
+ * call. The hook log keeps subagents' tools out, so a subagent's prompt is never the
+ * pending tool's — a pending Agent call is the subagent itself, and a main-thread tool can
+ * still be running under the prompt: its header reads "<tool> · from the <type> agent"
+ * (wrapped over two rows on a narrow pane). A prompt taller than the pane has its header
+ * scrolled off, so the command rows framed in dashed rules must all be part of the pending
+ * command, and a pending tool with no command can't be matched. With the header in view
+ * naming no subagent, or no frame (older prompt layouts), nothing on screen contradicts
+ * the pending tool. Anything unreadable fails closed: the dialog card shows the pane.
+ */
+export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
+  const dialog = parseDialog(capture);
+  if (!dialog || tool.name === "Agent" || / · from the [^·]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
+  const lines = capture.split("\n");
+  const cursor = lines.findLastIndex(isCursorRow);
+  const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
+  if (bottom < 0) return true;
+  if (tool.command === undefined) return !dialog.clipped;
+  let top = bottom - 1;
+  while (top >= 0 && !DIALOG_RULE.test(lines[top]!)) top--;
+  const command = norm(tool.command);
+  return lines
+    .slice(top + 1, bottom)
+    .map((l) => norm(unGutter(l)))
+    .every((row) => command.includes(row));
 }
 
 /**
@@ -2645,10 +2690,14 @@ export async function decideAttachedApproval(
   /** Where the pending tool is recorded — a parked job's id differs from the session's. */
   txId: string = sessionId,
 ): Promise<SendResult> {
-  if (toolUseId && toolUseId !== pendingToolCall(txId)?.toolUseId) return { ok: false, reason: "stale-approval" };
+  const pending = pendingToolCall(txId);
+  if (toolUseId && toolUseId !== pending?.toolUseId) return { ok: false, reason: "stale-approval" };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  if (!isPermissionPrompt(await capturePane(paneId))) return { ok: false, reason: "no-prompt" };
+  const capture = await capturePane(paneId);
+  if (!isPermissionPrompt(capture)) return { ok: false, reason: "no-prompt" };
+  // Another prompt over the pending tool (a subagent's): Enter would approve a tool the card never showed.
+  if (pending && !promptIsFor(capture, pending)) return { ok: false, reason: "stale-approval" };
   await sendKey(paneId, decision === "allow" ? "Enter" : "Escape");
   return { ok: true };
 }

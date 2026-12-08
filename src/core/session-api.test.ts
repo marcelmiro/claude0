@@ -65,6 +65,7 @@ import {
   fitsKillInput,
   isOutgoingEcho,
   parseDialog,
+  promptIsFor,
   isModelArg,
   isEffortArg,
   MODEL_ARGS,
@@ -1406,12 +1407,85 @@ test("parseDialog: tool permission prompt", () => {
   expect(d.text).toContain("Do you want to proceed?");
 });
 
-test("parseDialog: permission prompt under the dashed rule an Ask rule overriding auto mode draws", () => {
+test("parseDialog: a prompt taller than the pane keeps the command rows left on screen, gutter stripped", () => {
   const d = parseDialog(fixture("viewport/permission-prompt-ask-rule.plain.txt"))!;
   expect(d.options).toEqual(["Yes", "Yes, and don’t ask again for: python3 -", "No"]);
   expect(d.cursor).toBe(0);
   expect(d.text).toContain("Do you want to proceed?");
-  expect(d.text[0]).toBe("Ask rule Bash(dbq-write *) overrides auto mode for this command.");
+  expect(d.text[0]).toBe('"""');
+  expect(d.text).toContain("Ask rule Bash(dbq-write *) overrides auto mode for this command.");
+  const tall = parseDialog(fixture("viewport/permission-prompt-subagent-tall.plain.txt"))!;
+  expect(tall.text[0]).toBe("echo line 4");
+  expect(tall.text).toContain("rm -rf scratchdir");
+  expect(tall.clipped).toBe(true);
+  expect(parseDialog(fixture("viewport/permission-prompt-main-rule.plain.txt"))!.clipped).toBeUndefined();
+});
+
+test("parseDialog: a permission prompt's text runs from its header through the dashed-framed command", () => {
+  const main = parseDialog(fixture("viewport/permission-prompt-main-rule.plain.txt"))!;
+  expect(main.text).toEqual([
+    "Bash command",
+    "Create empty file lab-main.txt",
+    "touch lab-main.txt",
+    "Rule Bash(touch *) from project local settings overrides auto mode.",
+    "/permissions to let auto mode decide",
+    "Do you want to proceed?",
+  ]);
+  expect(main.options).toEqual(["Yes", "No"]);
+  const write = parseDialog(fixture("viewport/permission-prompt-subagent-write.plain.txt"))!;
+  expect(write.text).toEqual(["Create file · from the general-purpose agent", "notes.md", "1 hi", "Do you want to create notes.md?"]);
+});
+
+test("promptIsFor: the pending tool's prompt only with no subagent header and a matching framed command", () => {
+  const python = { name: "Bash", command: "python3 -c 'import time; time.sleep(90)'" };
+  // The header names the subagent asking, whatever the command.
+  expect(promptIsFor(fixture("viewport/permission-prompt-subagent.plain.txt"), { name: "Bash", command: "touch lab-probe.txt" })).toBe(false);
+  expect(promptIsFor(fixture("viewport/permission-prompt-subagent-write.plain.txt"), { name: "Write" })).toBe(false);
+  // The main thread's own tool still running under a subagent's prompt.
+  expect(promptIsFor(fixture("viewport/permission-prompt-subagent-over-tool.plain.txt"), python)).toBe(false);
+  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch lab-main.txt" })).toBe(true);
+  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch other.txt" })).toBe(false);
+  // Taller than the pane: the header is off screen, so the visible command rows decide.
+  const tall = fixture("viewport/permission-prompt-subagent-tall.plain.txt");
+  expect(promptIsFor(tall, python)).toBe(false);
+  const echoes = Array.from({ length: 34 }, (_, i) => `echo line ${i + 1}`);
+  expect(promptIsFor(tall, { name: "Bash", command: [...echoes, "rm -rf scratchdir"].join("\n") })).toBe(true);
+  const heredoc = [
+    "python3 - <<'EOF'",
+    '"""',
+    `open(B+'cro-registry-update-v3.sql','w').write(sql); print("sql ready", len(sql))`,
+    "EOF",
+    "dbq-write throxy @/home/marcel/dev/throxy/.plans/nacar-l1-sourcing/cro-registry-update-v3.sql",
+  ].join("\n");
+  const askRule = fixture("viewport/permission-prompt-ask-rule.plain.txt");
+  expect(promptIsFor(askRule, { name: "Bash", command: heredoc })).toBe(true);
+  expect(promptIsFor(askRule, python)).toBe(false);
+  // No dashed frame and no subagent header: nothing on screen contradicts the pending tool.
+  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), python)).toBe(true);
+  // A pending Agent call is the subagent itself, never the tool a prompt asks about.
+  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "Agent" })).toBe(false);
+  // Clipped, with no command to compare: nothing on screen ties the prompt to the pending tool.
+  expect(promptIsFor(tall, { name: "Write" })).toBe(false);
+  // The header in view and naming no subagent: the main thread's own prompt, whatever the tool.
+  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Write" })).toBe(true);
+  // A narrow pane wraps the header: the subagent mark spans two rows.
+  const wrapped = fixture("viewport/permission-prompt-subagent.plain.txt").replace(
+    " Bash command · from the general-purpose agent",
+    " Bash command · from the general-purpose\n agent",
+  );
+  expect(promptIsFor(wrapped, { name: "Write" })).toBe(false);
+  // Its header and top rule scrolled off with no `│` gutter left: still clipped, still unmatched.
+  const write = fixture("viewport/permission-prompt-subagent-write.plain.txt").split("\n");
+  const noGutter = write.slice(write.findIndex((l) => l.startsWith("╌"))).join("\n");
+  expect(parseDialog(noGutter)!.clipped).toBe(true);
+  expect(promptIsFor(noGutter, { name: "Write" })).toBe(false);
+  // Agent types can start with a dot or carry a plugin namespace.
+  for (const type of [".plan-reviewer", "plugin:reviewer"]) {
+    const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(" · from the general-purpose agent", ` · from the ${type} agent`);
+    expect(promptIsFor(named, { name: "Write" })).toBe(false);
+  }
+  // No dialog parsed off the pane: nothing to check the pending tool against.
+  expect(promptIsFor(["⏺ ok", RULE, "❯ ", RULE].join("\n"), python)).toBe(false);
 });
 
 test("parseDialog: unnumbered list (trust gate) — the rows aligned with the cursor row", () => {

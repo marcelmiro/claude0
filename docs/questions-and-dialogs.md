@@ -14,10 +14,12 @@ The bridge checks these in order, so each blocked session gets exactly one kind
 (`pendingKind`, `bridge/server.ts`):
 
 1. **Question:** an open AskUserQuestion in the hook event log (`pendingToolCall`).
-2. **Approval:** a pending-file approval, or a permission prompt on the pane with a pending
-   tool call behind it (`isAttachedApproval`).
+2. **Approval:** a pending-file approval, or a permission prompt on the pane asking about the
+   pending tool call (`isAttachedApproval`, `promptIsFor`).
 3. **Dialog:** neither of the above, and `liveDialog` accepts what `parseDialog` reads off
-   the pane (`resolveDialog`).
+   the pane (`resolveDialog`). A subagent's permission prompt always lands here: the
+   approval hook and the event log skip subagents' tools, so the card can only show what
+   the pane shows. Its command gets the approval card's destructive warning.
 
 The Home badge and the conversation's card share these predicates, so a badge never promises
 a card that doesn't render. They differ in when they look. Home evaluates dialogs only for
@@ -39,7 +41,8 @@ dialog still on the pane comes back.
 | Hold release when the user is back at the pane, and why its failure polarity is the opposite of the intercept gate's | `atDeskFocus` (`core/tmux.ts`) |
 | Un-held clarify: the picker's own "Chat about this" digit, pre-flighted, falling back to Escape | `clarifyQuestion`, `chatRowKey` (`core/tmux.ts`) |
 | Un-held answer/clarify scroll a fullscreen pane to its bottom first: a picker that arrives while the user is scrolled up is off-screen, so the pre-flight would refuse it | `scrollToBottom` (`core/tmux.ts`) |
-| Dialog parse: border, options, cursor; an empty region (caught mid-paint) is no dialog | `parseDialog` (`core/session-api.ts`) |
+| Dialog parse: border, options, cursor; an empty region (caught mid-paint) is no dialog. A permission prompt's text runs from its header through the command framed in dashed rules; one taller than the pane keeps its visible `│` gutter rows and is marked `clipped` | `parseDialog` (`core/session-api.ts`) |
+| A permission prompt is the pending tool's only when its header names no subagent and every framed command row is part of the pending command (a clipped prompt over a tool with no command can't be matched); otherwise the approval card would show one tool while Enter approves another, so `/decision` refuses it as `stale-approval` | `promptIsFor` (`core/session-api.ts`), `decideAttachedApproval` |
 | Dialogs over a running turn count only with options (mid-turn Ctrl+O also hides the box) | `liveDialog` (`core/session-api.ts`) |
 | Answering: a label-pinned cursor walk, or Escape to dismiss; either is refused (`stale-dialog`) when the card's dialog text (whitespace-normalized: a resize re-wraps it) isn't the dialog up now, and the card refetches | `POST /sessions/:id/dialog` → `answerDialog`, `staleDialog` |
 | A parked job's dialog isn't surfaced (its native record is `kind: "bg"`) | `core/session-state.ts` |
@@ -65,6 +68,15 @@ dialog still on the pane comes back.
   up is off-screen and only a `Waiting for your answer (ctrl+End) ↓` pill shows. Ctrl+End
   (`scroll:bottom`) brings it back.
 
+- **Permission prompts (2.1.339).** The header names the tool, plus "· from the <type>
+  agent" when a subagent asks. The command or file content sits between dashed `╌` rules.
+  A prompt taller than the pane scrolls its header off and shows the rest of the command
+  in a `│` gutter. A background subagent's prompt can come up while the main thread's own
+  tool is still running, or after its turn has ended (the lab's subagents always ran in
+  the background, even when asked not to).
+
 Scrape shapes are pinned by `test/fixtures/viewport/`: `model-switch-dialog`,
 `model-switch-dialog-running`, `model-picker`, `trust-gate`, `ask-user-question`,
-`permission-prompt`, `transcript-view-running`, `effort-toast-running`.
+`permission-prompt` (and its `-ask-rule`, `-main-rule`, `-subagent`, `-subagent-write`,
+`-subagent-over-tool` and `-subagent-tall` variants), `transcript-view-running`,
+`effort-toast-running`.
