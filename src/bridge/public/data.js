@@ -606,7 +606,7 @@ export function closeSubagent() {
   if (pill) pill.focus();
 }
 
-// Reading a session clears its unread glow — but only after a 2s grace period, never
+// Reading a session clears its unread glow — but only after a 1s grace period, never
 // instantly. The delay closes a race: the monitor sets ⚡ once, on the running→ready
 // transition, so if Claude finishes right as you open (or glance and leave), an
 // immediate read would clobber that fresh ⚡ before it reaches the phone and you'd miss
@@ -622,9 +622,9 @@ export function closeSubagent() {
 // session's detail is open and the page visible. The grace only runs while the open
 // thread is a bridge-confirmed copy (`transcriptFresh`; applyTranscript re-arms when
 // one lands): a cached or still-loading thread hasn't shown the unread turn, so
-// offline, opening a session never consumes its ⚡. The glow clears locally only once
-// the bridge accepted the read (it writes needsAttention:false to state.json, so the
-// Mac's ⚡ clears too) — a failed POST leaves it, and the next payload re-arms.
+// offline, opening a session never consumes its ⚡. Clears locally + on the bridge
+// (which writes needsAttention:false to state.json so the Mac's ⚡ clears too); a
+// failed POST leaves the bridge's flag set, so the next payload restores the glow.
 const readTimers = new Map();
 export function cancelReadTimer(id) {
   const t = readTimers.get(id);
@@ -643,7 +643,7 @@ export function markRead(id) {
   const seen = activityAt(s);
   readTimers.set(
     id,
-    setTimeout(async () => {
+    setTimeout(() => {
       readTimers.delete(id);
       const cur = sessions.value.find((x) => x.id === id);
       if (!cur || !cur.unread || selectedId.value !== id || !transcriptFresh.value) return;
@@ -654,13 +654,12 @@ export function markRead(id) {
         if (selectedId.value === id && document.visibilityState === "visible") markRead(id);
         return;
       }
-      const ok = await fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).then((r) => r.ok, () => false);
-      if (!ok) return;
       // Clear in the raw list too — overlays re-derive from it, and a re-derive from a
       // copy still flagged unread would resurrect the glow until the server's own clear.
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false } : x));
-    }, 2000),
+      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
+    }, 1000),
   );
 }
 
