@@ -1,12 +1,12 @@
 // The client's copy of server state: the session list with its optimistic status
 // overlays, the open session's transcript and subscription, read clears, and switching
 // which session is open.
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
-import { endWait, endWaitAfterPaint, markWait, noteWait, NO_RESPONSE, sendWait, startWait } from "./net.js";
+import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait } from "./net.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions } from "./session-format.js";
 
@@ -206,6 +206,16 @@ const VOLATILE_FIELDS = [
 let txReqSeq = 0;
 let txAppliedSeq = 0;
 
+// The held copy with an `unchanged` response's volatile fields swapped in.
+function withVolatile(held, data) {
+  const merged = { ...held };
+  for (const k of VOLATILE_FIELDS) {
+    if (k in data) merged[k] = data[k];
+    else delete merged[k]; // omitted volatile field = cleared (e.g. question resolved)
+  }
+  return merged;
+}
+
 export async function refreshTranscript() {
   const id = selectedId.value;
   if (!id) return;
@@ -226,12 +236,7 @@ export async function refreshTranscript() {
     if (data.unchanged) {
       const held = transcript.value;
       if (!held || held.rev !== data.rev) return; // held copy moved on — next poll refetches full
-      const merged = { ...held };
-      for (const k of VOLATILE_FIELDS) {
-        if (k in data) merged[k] = data[k];
-        else delete merged[k]; // omitted volatile field = cleared (e.g. question resolved)
-      }
-      data = merged;
+      data = withVolatile(held, data);
     }
     if (seq < txAppliedSeq) return; // a newer response already applied — never regress
     txAppliedSeq = seq;
@@ -525,10 +530,13 @@ export function open(id, { tap = false, restored = false } = {}) {
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
   // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
   endWait("resume", "left");
-  startWait("open", { cached: transcriptCache.has(id), ...(tap && { tap }), ...(restored && { restored }) });
+  abortPrefetch();
+  const row = sessions.value.find((s) => s.id === id);
+  const cached = transcriptCache.get(id);
+  startWait("open", { cached: !!cached, ...(row?.unread && { unread: true }), ...(cached && prefetched.get(id)?.data === cached && { prefetched: true }), ...(tap && { tap }), ...(restored && { restored }) });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  transcript.value = transcriptCache.get(id) ?? null;
+  transcript.value = cached ?? null;
   flash.value = ""; // drop any stale error from the previously-open session
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;
@@ -548,6 +556,83 @@ export function open(id, { tap = false, restored = false } = {}) {
   subscribeFresh(id, { handover: !restored && canReceive });
   markRead(id);
 }
+
+// Unread prefetch (docs/sync.md § Client): on Home, each ⚡ session's thread downloads
+// into the cache, so opening it paints the current thread instead of an old copy or
+// "loading…". One at a time, in Home's order, once the app's own requests have been quiet
+// PREFETCH_QUIET_MS; opening any session aborts it. The ⚡ row's `lastTurn` says whether
+// the cached copy still matches, so an idle session downloads once per new turn; a
+// running one changes every few seconds and the open refetches it anyway, so it is
+// refreshed at most every PREFETCH_RUNNING_MS.
+const PREFETCH_QUIET_MS = 400;
+const PREFETCH_RUNNING_MS = 30_000;
+const prefetched = new Map(); // sessionId → { lastTurn, at, data }: data is the copy cached (null when the fetch failed)
+let prefetching = null; // { id, ctrl } of the prefetch in flight
+let prefetchTimer = 0;
+
+function prefetchDue(s, now) {
+  const p = prefetched.get(s.id);
+  if (!p) return true;
+  if (p.lastTurn === s.lastTurn) return p.data !== null && !transcriptCache.has(s.id); // evicted from the cache
+  return s.status !== "running" || now - p.at >= PREFETCH_RUNNING_MS;
+}
+
+function schedulePrefetch() {
+  clearTimeout(prefetchTimer);
+  if (prefetching || selectedId.value || document.hidden || linkDeadSince.value || apiInFlight > 0) return;
+  const now = Date.now();
+  const s = attentionSessions().find((x) => x.status !== "archived" && prefetchDue(x, now));
+  if (!s) return;
+  const wait = apiSettledAt + PREFETCH_QUIET_MS - now;
+  if (wait > 0) prefetchTimer = setTimeout(schedulePrefetch, wait);
+  else prefetchTranscript(s);
+}
+
+async function prefetchTranscript(s) {
+  const ctrl = new AbortController();
+  prefetching = { id: s.id, ctrl };
+  const entry = { lastTurn: s.lastTurn, at: Date.now(), data: null };
+  prefetched.set(s.id, entry);
+  const held = transcriptCache.get(s.id);
+  const q = held && held.rev ? `?rev=${encodeURIComponent(held.rev)}` : "";
+  try {
+    const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, {
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
+    });
+    if (!r.ok) return;
+    let data = await r.json();
+    if (ctrl.signal.aborted) return;
+    if (data.unchanged) {
+      if (!held || held.rev !== data.rev) return;
+      data = withVolatile(held, data);
+    }
+    cacheTranscript(s.id, data);
+    entry.data = data;
+  } catch {
+    /* failed: retried once its row changes; aborted: abortPrefetch forgot it */
+  } finally {
+    if (prefetching?.ctrl === ctrl) prefetching = null;
+    schedulePrefetch();
+  }
+}
+
+// An open takes the link: drop the prefetch in flight, to be retried back on Home.
+function abortPrefetch() {
+  clearTimeout(prefetchTimer);
+  if (!prefetching) return;
+  prefetched.delete(prefetching.id);
+  prefetching.ctrl.abort();
+  prefetching = null;
+}
+
+effect(() => {
+  // Read up front: schedulePrefetch can return before reading them, and an effect only
+  // re-runs on the signals its last run read.
+  void sessions.value, selectedId.value, linkDeadSince.value;
+  schedulePrefetch();
+});
+onRequestSettled(schedulePrefetch); // the app's own requests went quiet
+document.addEventListener("visibilitychange", schedulePrefetch);
 
 // Auto-follow /clear and /compact: both retire the open session's id and mint a NEW one on
 // the SAME tmux pane, so the phone would otherwise strand on the now-archived old id (empty,
