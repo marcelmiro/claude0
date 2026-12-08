@@ -2180,19 +2180,30 @@ export function liveDialog(status: SessionStatus | null, capture: string): PaneD
  * only work on numbered lists (the trust gate's aren't), and lists wrap, so the walk
  * moves by the exact delta and verifies the landing row.
  */
+/**
+ * Whether a dialog card's tap no longer matches the dialog up now: a different text (`text`, the
+ * card's dialog lines — two prompts can both offer "Yes" first) or, for an option, a different
+ * label at that position.
+ */
+export function staleDialog(dialog: PaneDialog, choice: { option: number; label: string } | "dismiss", text?: string[]): boolean {
+  if (text && text.join("\n") !== dialog.text.join("\n")) return true;
+  return choice !== "dismiss" && (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label);
+}
+
 export async function answerDialog(
   sessionId: string,
   choice: { option: number; label: string } | "dismiss",
+  text?: string[],
 ): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   let dialog = liveDialog(await nativeStatus(sessionId), await capturePane(paneId));
   if (!dialog) return { ok: false, reason: "no-dialog" };
+  if (staleDialog(dialog, choice, text)) return { ok: false, reason: "stale-dialog" };
   if (choice === "dismiss") {
     await sendKey(paneId, "Escape");
     return { ok: true };
   }
-  if (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label) return { ok: false, reason: "stale-dialog" };
   const delta = choice.option - dialog.cursor;
   for (let i = 0; i < Math.abs(delta); i++) {
     await sendKey(paneId, delta > 0 ? "Down" : "Up");

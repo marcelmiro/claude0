@@ -284,7 +284,7 @@ export function DialogCard({ dialog }) {
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
     };
-    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, body).then((ok) => ok || clear());
+    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, { ...body, text: dialog.text }).then((ok) => ok || clear());
     setTimeout(clear, 5000);
   }
   const [title, ...rest] = dialog.text;

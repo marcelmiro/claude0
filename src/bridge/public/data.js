@@ -88,16 +88,31 @@ async function pruneSaved(store) {
   for (const { req } of kept.slice(SAVED_MAX)) await store.delete(req);
 }
 
-async function loadSaved(id) {
-  try {
-    const store = await savedStore();
-    const r = store && (await store.match(savedKey(id)));
-    if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
-    return await r.json();
-  } catch (e) {
-    traceSavedFailure("load", e); // falls back to the tail paint
-    return null;
-  }
+// Capped at SAVED_READ_MS: an open's GET waits on this read in the shared subscription chain,
+// so a storage read that never settled would stall every later open.
+const SAVED_READ_MS = 1000;
+function loadSaved(id) {
+  let timer = 0;
+  const read = (async () => {
+    try {
+      const store = await savedStore();
+      const r = store && (await store.match(savedKey(id)));
+      if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
+      return await r.json();
+    } catch (e) {
+      traceSavedFailure("load", e); // falls back to the tail paint
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  const giveUp = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      traceSavedFailure("load", { name: "TimeoutError" });
+      resolve(null);
+    }, SAVED_READ_MS);
+  });
+  return Promise.race([read, giveUp]);
 }
 
 // An open that found no copy in memory: paint the saved one, as open() paints a cached copy.

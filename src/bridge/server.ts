@@ -1856,11 +1856,13 @@ async function route(req: Request): Promise<Response> {
   // `{dismiss: true}` presses Escape.
   const dialog = path.match(/^\/sessions\/([^/]+)\/dialog$/);
   if (method === "POST" && dialog) {
-    const body = (await req.json().catch(() => ({}))) as { option?: unknown; label?: unknown; dismiss?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { option?: unknown; label?: unknown; dismiss?: unknown; text?: unknown };
     const id = decodeURIComponent(dialog[1]!);
-    if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss"));
+    // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
+    const text = Array.isArray(body.text) && body.text.every((s) => typeof s === "string") ? body.text.map(String) : undefined;
+    if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
     if (!Number.isInteger(body.option) || typeof body.label !== "string") return json({ ok: false, reason: "bad-args" }, 400);
-    return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }));
+    return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }, text));
   }
 
   const rewind = path.match(/^\/sessions\/([^/]+)\/rewind$/);
