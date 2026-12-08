@@ -6,7 +6,7 @@ import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPr
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
-import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait } from "./net.js";
+import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait, traceNet } from "./net.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
@@ -42,7 +42,16 @@ const SAVE_DELAY_MS = 30_000;
 const unsaved = new Map(); // sessionId → newest copy not written yet
 let saveTimer = 0;
 const savedKey = (id) => `/saved-thread/${encodeURIComponent(id)}`;
-const savedStore = () => (typeof caches === "undefined" ? Promise.resolve(null) : caches.open(SAVED_CACHE).catch(() => null));
+// The first storage failure per page life rides the net trace (`kind: "storage"`): without it a
+// quota or a refused store would read exactly like having nothing saved.
+let savedFailureTraced = false;
+function traceSavedFailure(op, error) {
+  if (savedFailureTraced) return;
+  savedFailureTraced = true;
+  traceNet({ kind: "storage", at: new Date().toISOString(), op, error: (error && error.name) || "Error" });
+}
+const savedStore = () =>
+  typeof caches === "undefined" ? Promise.resolve(null) : caches.open(SAVED_CACHE).catch((e) => (traceSavedFailure("open", e), null));
 
 function saveSoon(id, data) {
   unsaved.set(id, data);
@@ -63,8 +72,8 @@ async function flushSaved() {
       await store.put(savedKey(id), new Response(JSON.stringify(data), { headers }));
     }
     await pruneSaved(store);
-  } catch {
-    /* quota or storage blocked — the in-memory cache still works */
+  } catch (e) {
+    traceSavedFailure("save", e); // the in-memory cache still works
   }
 }
 
@@ -85,7 +94,8 @@ async function loadSaved(id) {
     const r = store && (await store.match(savedKey(id)));
     if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
     return await r.json();
-  } catch {
+  } catch (e) {
+    traceSavedFailure("load", e); // falls back to the tail paint
     return null;
   }
 }
@@ -105,7 +115,7 @@ async function restoreSaved(id) {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) flushSaved();
 });
-setTimeout(() => savedStore().then((store) => store && pruneSaved(store)).catch(() => {}), 10_000); // after boot's own work
+setTimeout(() => savedStore().then((store) => store && pruneSaved(store)).catch((e) => traceSavedFailure("prune", e)), 10_000); // after boot's own work
 
 // --- optimistic status overlays (versioned state push) -----------------------
 // A verb whose effect the server hasn't observed yet gets a client-side status

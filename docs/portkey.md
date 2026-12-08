@@ -349,6 +349,8 @@ duration, and whether the page was hidden, how long since it was foregrounded, a
 screen (`visibleMs`). Entries can't be sent while the network is down, so they queue in
 localStorage (`claude0-net-trace`, newest 50) and flush to `POST /net/trace` on the next
 request that gets a non-5xx response (`fetchFailure`, `streamGap`, `shared/net-trace.js`).
+The first saved-thread storage failure per page life is a `kind: "storage"` entry naming the
+operation (`open`/`save`/`load`/`prune`) and the error name (`traceSavedFailure`, `data.js`).
 
 Reading an outage: `journalctl --user -u claude0-bridge | grep net-trace`. The journal time
 is when the network came back; each entry's `at` is when its request started. Then compare
