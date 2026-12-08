@@ -5,7 +5,7 @@ import { keepTurnsForUpCount } from "./transcript.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, notify, reasonText } from "./feedback.js";
 import { listTitle } from "./session-format.js";
-import { cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
 
 // Send an action and report ok/failure to the caller — the bridge gates
@@ -139,7 +139,7 @@ export async function archiveSession() {
   if (!s) return;
   cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
   // If we're viewing the session we just archived, drop back to the list.
-  if (selectedId.value === s.id) selectedId.value = null;
+  if (selectedId.value === s.id) back();
   await action(`/sessions/${encodeURIComponent(s.id)}/archive`, {});
 }
 
@@ -151,7 +151,7 @@ export async function snoozeSession(preset) {
   sessionMenu.value = null;
   if (!s) return;
   cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
-  if (selectedId.value === s.id) selectedId.value = null;
+  if (selectedId.value === s.id) back();
   const data = await actionJson(`/sessions/${encodeURIComponent(s.id)}/snooze`, { preset });
   // Toast the resolved wake — a one-tap disposal is otherwise invisible (the sheet
   // closes and the row files under Parked), so a mis-tapped preset would go unnoticed.
@@ -163,7 +163,7 @@ export async function blockSession(note) {
   sessionMenu.value = null;
   if (!s) return;
   cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
-  if (selectedId.value === s.id) selectedId.value = null;
+  if (selectedId.value === s.id) back();
   await action(`/sessions/${encodeURIComponent(s.id)}/block`, { note });
 }
 

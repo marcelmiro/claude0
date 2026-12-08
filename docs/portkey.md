@@ -32,7 +32,10 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 There is no router: `App` shows the first set screen signal in a fixed order — the open
 session, Shell, New session, History, Home — and back clears the top one. The open
 session ranks first so one opened over another screen (a notification tap) shows at once,
-and back returns to that screen. The open session also survives a relaunch: `open`, `back`
+and back returns to that screen — except History, which is a finder: backing out of a
+live session (opened live, restored, or tapped open over it) skips History to Home, and
+only an archived thread you were reading returns to it. Every exit from a session,
+archive/snooze/block included, goes through `back` (`data.js`). The open session also survives a relaunch: `open`, `back`
 and every hide stamp it in `localStorage`, and boot reopens it if the stamp is under 10
 minutes old and the list still has the session (`restoreLastOpen` in `data.js`; its `open`
 wait trace carries `restored`). A notification tap or deep link at boot opens after it,

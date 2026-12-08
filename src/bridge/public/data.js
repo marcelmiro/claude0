@@ -4,7 +4,7 @@
 import { signal } from "@preact/signals";
 import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
-import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, subTranscript, transcript, transcriptFresh } from "./state.js";
+import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
 import { endWait, endWaitAfterPaint, markWait, noteWait, NO_RESPONSE, sendWait, startWait } from "./net.js";
 import { flashNotice } from "./feedback.js";
@@ -671,6 +671,10 @@ export function back() {
   openSubscription(null); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
+  // History is a finder: once the session you found is live (opened live, restored, or a
+  // tap over History), back skips it to Home. An archived thread you were reading returns.
+  const left = sessions.value.find((s) => s.id === selectedId.value);
+  if (left && left.status !== "archived") showHistory.value = false;
   selectedId.value = null;
   saveLastOpen();
   transcript.value = null;
