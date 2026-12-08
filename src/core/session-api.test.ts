@@ -20,6 +20,7 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node
 import { join } from "node:path";
 import {
   pickPane,
+  staleDialog,
   paneFromCommandLine,
   hasOpenQuestion,
   buildSessionTranscript,
@@ -1612,4 +1613,15 @@ test("parseMacDraft: a command typed on a shell-mode prompt is a shell draft; an
   expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
   // A wrapped command reads as its `!` row alone: a copy would run it truncated, so Mac only.
   expect(parseMacDraft([RULE, "! rm -rf /tmp/build/cache/some/long", "/path", RULE, hint].join("\n"))?.macOnly).toBe(true);
+});
+
+test("staleDialog refuses a tap from a card for another dialog, even when the option label matches", () => {
+  const up = { text: ["Allow this bash command?", "rm -rf build"], options: ["Yes", "No"], cursor: 0 };
+  const cardText = ["Allow this bash command?", "ls"];
+  expect(staleDialog(up, { option: 0, label: "Yes" }, cardText)).toBe(true);
+  expect(staleDialog(up, "dismiss", cardText)).toBe(true);
+  expect(staleDialog(up, { option: 0, label: "Yes" }, up.text)).toBe(false);
+  expect(staleDialog(up, "dismiss", up.text)).toBe(false);
+  expect(staleDialog(up, { option: 1, label: "Yes" }, up.text)).toBe(true); // label moved
+  expect(staleDialog(up, { option: 0, label: "Yes" }, ["Allow this bash", "command?", "rm -rf  build"])).toBe(false); // re-wrapped by a resize
 });

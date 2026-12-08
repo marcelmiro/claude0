@@ -47,7 +47,7 @@ import {
   clearPaneInput,
   resolveSessionPane,
   readPaneStatusline,
-  decideAttachedApproval,
+  decideSessionApproval,
   setSessionModelEffort,
   liveDialog,
   answerDialog,
@@ -73,7 +73,7 @@ import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { withFileRefs } from "../shared/message-text.js";
-import { listPendingApprovals, decideApproval } from "../core/approval";
+import { listPendingApprovals } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
 import {
   CONSUMERS_DIR,
@@ -1822,25 +1822,15 @@ async function route(req: Request): Promise<Response> {
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
   if (method === "POST" && decision) {
-    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
     if (body.decision !== "allow" && body.decision !== "deny") {
       return json({ ok: false, reason: "bad-decision" }, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
+    const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined; // the card's tool
     const id = decodeURIComponent(decision[1]!);
-    // Detached (blocking-hook) approvals resolve via the decision file; an attached
-    // session has no such file, so drive its on-screen prompt with pane keystrokes.
-    // A parked job's hook holds under the JOB's id (the transcript endpoint surfaced
-    // it from there), so the hold — and the decision file it polls — is keyed by
-    // whichever id the approval was recorded under.
     const txId = (await parkedJobSessions()).get(id) ?? id;
-    const blocked = listPendingApprovals().find((a) => a.sessionId === id || a.sessionId === txId);
-    if (blocked) {
-      decideApproval(blocked.sessionId, body.decision, { reason, toolUseId: blocked.tool_use_id });
-      markPortkeySource(id, { deviceId: deviceOf(req) });
-      return json({ ok: true });
-    }
-    const r = await decideAttachedApproval(id, body.decision);
+    const r = await decideSessionApproval(id, txId, body.decision, { reason, toolUseId });
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
   }
@@ -1850,11 +1840,13 @@ async function route(req: Request): Promise<Response> {
   // `{dismiss: true}` presses Escape.
   const dialog = path.match(/^\/sessions\/([^/]+)\/dialog$/);
   if (method === "POST" && dialog) {
-    const body = (await req.json().catch(() => ({}))) as { option?: unknown; label?: unknown; dismiss?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { option?: unknown; label?: unknown; dismiss?: unknown; text?: unknown };
     const id = decodeURIComponent(dialog[1]!);
-    if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss"));
+    // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
+    const text = Array.isArray(body.text) && body.text.every((s) => typeof s === "string") ? body.text.map(String) : undefined;
+    if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
     if (!Number.isInteger(body.option) || typeof body.label !== "string") return json({ ok: false, reason: "bad-args" }, 400);
-    return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }));
+    return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }, text));
   }
 
   const rewind = path.match(/^\/sessions\/([^/]+)\/rewind$/);

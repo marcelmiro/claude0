@@ -349,6 +349,8 @@ duration, and whether the page was hidden, how long since it was foregrounded, a
 screen (`visibleMs`). Entries can't be sent while the network is down, so they queue in
 localStorage (`claude0-net-trace`, newest 50) and flush to `POST /net/trace` on the next
 request that gets a non-5xx response (`fetchFailure`, `streamGap`, `shared/net-trace.js`).
+The first saved-thread storage failure per page life is a `kind: "storage"` entry naming the
+operation (`open`/`save`/`load`/`prune`) and the error name (`traceSavedFailure`, `data.js`).
 
 Reading an outage: `journalctl --user -u claude0-bridge | grep net-trace`. The journal time
 is when the network came back; each entry's `at` is when its request started. Then compare
@@ -366,7 +368,7 @@ the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
 |---|---|---|---|
 | `boot` | navigation start | first session list applied | `snapshot`: the cached list painted first; `loadedHidden`: iOS loaded the page in the background, so `ms` includes unwatched time — measure those from `sinceForegroundMs` |
 | `resume` | back on screen (`resync`) | session list (home), or the full transcript drawn (session) | `away` ms backgrounded, `screen`; mark `stream` = the stream reopened; on a session screen, as `open` below |
-| `open` | tapping a session | full transcript drawn (the frame after it applied) | `cached`; `unread` = the row had ⚡; `prefetched` = the copy painted came from the unread prefetch (`get: unchanged` then means the prefetch was current); `tap` = from a notification (`sinceForegroundMs` is then tap-to-open); mark `paint` = the tail slice landed, `applied` = the full transcript applied (`ms − applied` = drawing); `turns`; `get` = the `?rev` GET's answer (`unchanged` / `changed` / `full`) and `getBytes` (compressed); `push` (`append`/`snapshot`) and `pushTurns` = the first stream push |
+| `open` | tapping a session | full transcript drawn (the frame after it applied) | `cached`; `unread` = the row had ⚡; `prefetched` = the copy painted came from the unread prefetch (`get: unchanged` then means the prefetch was current); `saved` = nothing in memory, so the copy painted was read back from the saved threads; `tap` = from a notification (`sinceForegroundMs` is then tap-to-open); mark `paint` = the tail slice landed, `applied` = the full transcript applied (`ms − applied` = drawing); `turns`; `get` = the `?rev` GET's answer (`unchanged` / `changed` / `full`) and `getBytes` (compressed); `push` (`append`/`snapshot`) and `pushTurns` = the first stream push |
 | `send` | tapping send | the bubble retires into the thread | `sort` prompt/command/bash, `queued`; mark `ack` = bridge typed it; on `left`, `miss` (`sendMiss`) says why it never retired: `landed` null when its text never matched a turn, `near` where the closest landed text parts from it, as codepoints |
 
 `outcome` is `ok`, `queued` (a send retired into Claude's queue), `left` (another screen

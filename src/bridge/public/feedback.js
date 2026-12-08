@@ -46,6 +46,7 @@ export function notify(msg) {
 const REASON_TEXT = {
   "no-input-box": "a dialog is open on the terminal",
   "stale-dialog": "the dialog changed — try again",
+  "stale-approval": "a different tool is waiting now — check it and try again",
   "no-dialog": "the dialog is already gone",
   "stash-occupied": "this would destroy the draft stashed at the Mac — bring it back there first (Ctrl+S)",
   "draft-present": "rewind would replace the draft in the Mac's input box",

@@ -6,7 +6,7 @@ import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPr
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
-import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait } from "./net.js";
+import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait, traceNet } from "./net.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
@@ -25,7 +25,112 @@ export let threadUnconfirmedSince = 0; // when transcriptFresh last went false (
 function cacheTranscript(id, data) {
   if (data && data.partial) return; // a tail slice must never become a later open's instant paint
   boundedSet(transcriptCache, id, data);
+  saveSoon(id, data);
 }
+
+// Saved threads (docs/sync.md § Client): the cache outlives the page. iOS evicts the
+// backgrounded app ~12 times a day, emptying transcriptCache, so copies are also written
+// to the Cache API when the app is hidden (eviction only comes after that) and, as a
+// backstop, SAVE_DELAY_MS after they change — not sooner: a running thread changes every
+// few seconds and each write stringifies it whole. They're read back when an open or a
+// prefetch finds no copy in memory, and deleted SAVED_TTL_MS after they were last saved,
+// keeping the newest SAVED_MAX.
+const SAVED_CACHE = "claude0-transcripts"; // never "claude0-shell-*": sw.js prunes those on update
+const SAVED_TTL_MS = 24 * 3600_000;
+const SAVED_MAX = 20;
+const SAVE_DELAY_MS = 30_000;
+const unsaved = new Map(); // sessionId → newest copy not written yet
+let saveTimer = 0;
+const savedKey = (id) => `/saved-thread/${encodeURIComponent(id)}`;
+// The first storage failure per page life rides the net trace (`kind: "storage"`): without it a
+// quota or a refused store would read exactly like having nothing saved.
+let savedFailureTraced = false;
+function traceSavedFailure(op, error) {
+  if (savedFailureTraced) return;
+  savedFailureTraced = true;
+  traceNet({ kind: "storage", at: new Date().toISOString(), op, error: (error && error.name) || "Error" });
+}
+const savedStore = () =>
+  typeof caches === "undefined" ? Promise.resolve(null) : caches.open(SAVED_CACHE).catch((e) => (traceSavedFailure("open", e), null));
+
+function saveSoon(id, data) {
+  unsaved.set(id, data);
+  saveTimer ||= setTimeout(flushSaved, SAVE_DELAY_MS);
+}
+
+async function flushSaved() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (!unsaved.size) return;
+  const batch = [...unsaved];
+  unsaved.clear();
+  const store = await savedStore();
+  if (!store) return;
+  try {
+    for (const [id, data] of batch) {
+      const headers = { "content-type": "application/json", "x-saved-at": String(Date.now()) };
+      await store.put(savedKey(id), new Response(JSON.stringify(data), { headers }));
+    }
+    await pruneSaved(store);
+  } catch (e) {
+    traceSavedFailure("save", e); // the in-memory cache still works
+  }
+}
+
+async function pruneSaved(store) {
+  const kept = [];
+  for (const req of await store.keys()) {
+    const at = Number((await store.match(req))?.headers.get("x-saved-at")) || 0;
+    if (Date.now() - at > SAVED_TTL_MS) await store.delete(req);
+    else kept.push({ req, at });
+  }
+  kept.sort((a, b) => b.at - a.at);
+  for (const { req } of kept.slice(SAVED_MAX)) await store.delete(req);
+}
+
+// Capped at SAVED_READ_MS: an open's GET waits on this read in the shared subscription chain,
+// so a storage read that never settled would stall every later open.
+const SAVED_READ_MS = 1000;
+function loadSaved(id) {
+  let timer = 0;
+  const read = (async () => {
+    try {
+      const store = await savedStore();
+      const r = store && (await store.match(savedKey(id)));
+      if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
+      return await r.json();
+    } catch (e) {
+      traceSavedFailure("load", e); // falls back to the tail paint
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  const giveUp = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      traceSavedFailure("load", { name: "TimeoutError" });
+      resolve(null);
+    }, SAVED_READ_MS);
+  });
+  return Promise.race([read, giveUp]);
+}
+
+// An open that found no copy in memory: paint the saved one, as open() paints a cached copy.
+async function restoreSaved(id) {
+  const data = await loadSaved(id);
+  if (!data) return false;
+  if (!transcriptCache.has(id)) boundedSet(transcriptCache, id, data);
+  if (id === selectedId.value && !transcript.value) {
+    transcript.value = data;
+    noteWait("open", { saved: true });
+  }
+  return true;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushSaved();
+});
+setTimeout(() => savedStore().then((store) => store && pruneSaved(store)).catch((e) => traceSavedFailure("prune", e)), 10_000); // after boot's own work
 
 // --- optimistic status overlays (versioned state push) -----------------------
 // A verb whose effect the server hasn't observed yet gets a client-side status
@@ -475,8 +580,10 @@ function openSubscription(sessionId) {
 // the bulk path (gzipped; a tiny `unchanged` when the held copy is current), so the
 // subscribe answers with a zero-turn append instead of re-shipping the whole thread
 // uncompressed. A step superseded by a later open/back is skipped.
-export function subscribeFresh(id, { handover = false } = {}) {
+// `saved`: an open's saved-copy read — the GET waits for it, to offer that copy's rev.
+export function subscribeFresh(id, { handover = false, saved = null } = {}) {
   openSubChain = openSubChain.then(async () => {
+    await saved;
     if (selectedId.value !== id) return;
     await refreshTranscript();
     if (selectedId.value !== id) return;
@@ -548,14 +655,18 @@ export function open(id, { tap = false, restored = false } = {}) {
   clearAttachments();
   transcriptFresh.value = false;
   threadUnconfirmedSince = Date.now();
-  // No cached copy → the screen would sit on "loading…" until a full payload crosses
-  // the link. Race a tiny tail slice ahead of it for the first paint (fired before the
-  // full fetch so its lower seq can never clobber the full copy).
-  if (!transcript.value) fetchTailPaint(id);
+  // No copy in memory → try the saved one; with none either, the screen would sit on
+  // "loading…" until a full payload crosses the link, so race a tiny tail slice ahead of it
+  // for the first paint. The tail's `then` is registered on `saved` before subscribeFresh
+  // awaits it, so the tail takes its seq first and can never clobber the full copy.
+  const saved = cached ? null : restoreSaved(id);
+  saved?.then((found) => {
+    if (!found && id === selectedId.value) fetchTailPaint(id);
+  });
   // A relaunch's restore is no fresh look. A device with notifications revoked keeps its
   // server-side subscription until a push fails, so it must not take the push.
   const canReceive = typeof Notification !== "undefined" && Notification.permission === "granted";
-  subscribeFresh(id, { handover: !restored && canReceive });
+  subscribeFresh(id, { handover: !restored && canReceive, saved });
   markRead(id);
 }
 
@@ -600,7 +711,7 @@ async function prefetchTranscript(s) {
   prefetching = { id: s.id, ctrl };
   const entry = { lastTurn: s.lastTurn, ok: false };
   prefetched.set(s.id, entry);
-  const held = transcriptCache.get(s.id);
+  const held = transcriptCache.get(s.id) ?? (await loadSaved(s.id));
   const q = held && held.rev ? `?rev=${encodeURIComponent(held.rev)}` : "";
   const timeout = setTimeout(() => ctrl.abort(new DOMException("prefetch timed out", "TimeoutError")), API_TIMEOUT_MS);
   try {

@@ -43,7 +43,7 @@ import { getLatestUserPrompt } from "./sessions";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows, type BackgroundTask } from "./background-tasks";
-import { decideQuestion, declineQuestion, buildAnswersMap } from "./approval";
+import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
 import { jsonlLines, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
 import type { QuestionAnswer, RestoreState, ToolResultSummary, TranscriptBlock, TranscriptTurn } from "../types";
@@ -216,7 +216,7 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
 export type SendResult = {
   ok: boolean;
-  reason?: "no-pane" | "no-question" | "stale-question" | "not-presented" | "not-held" | "no-prompt" | "no-session" | "rewind-unavailable" | "rewind-mismatch" | "rewind-mode" | "bad-image" | "bad-selection" | "no-confirm" | "no-repo" | "no-transcript" | "resume-failed" | "not-found" | "shell-clear-failed" | "draft-stash-failed" | "clear-failed" | "notification-clear-failed" | "agent-list-focused" | "draft-present" | "draft-clear-failed" | "no-input-box" | "no-dialog" | "stale-dialog" | "stash-occupied";
+  reason?: "no-pane" | "no-question" | "stale-question" | "stale-approval" | "not-presented" | "not-held" | "no-prompt" | "no-session" | "rewind-unavailable" | "rewind-mismatch" | "rewind-mode" | "bad-image" | "bad-selection" | "no-confirm" | "no-repo" | "no-transcript" | "resume-failed" | "not-found" | "shell-clear-failed" | "draft-stash-failed" | "clear-failed" | "notification-clear-failed" | "agent-list-focused" | "draft-present" | "draft-clear-failed" | "no-input-box" | "no-dialog" | "stale-dialog" | "stash-occupied";
   /** Fresh session id, set by createSession to the dictated id. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
@@ -920,7 +920,7 @@ export function pendingToolFields(
 /**
  * One revision string over EVERY file of a session's transcript (a cwd move re-homes the
  * JSONL, so one session can span several — see `resolveTranscriptPaths`). Only the live
- * (newest) file ever grows, so `count:totalSize:maxMtime:liveSince` moves on any append,
+ * (newest) file ever grows, so `count:totalSize:maxMtime:liveSince:epoch` moves on any append,
  * rewind, or file flip; the count term covers the flip instant itself, when a brand-new file
  * could otherwise leave size+mtime looking unchanged. `liveSince` (the live process's start,
  * see `parseActiveBranch`) changes the parsed turns without touching the files, so a resume
@@ -933,8 +933,12 @@ function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: numb
     size += s.size;
     if (s.mtimeMs > mtime) mtime = s.mtimeMs;
   }
-  return `${stats.length}:${size}:${mtime}:${liveSince}`;
+  return `${stats.length}:${size}:${mtime}:${liveSince}:${REV_EPOCH}`;
 }
+// This process's start: a restart (new parser code) moves every rev, so a copy a phone holds
+// or saved re-downloads instead of keeping the old rendering on an `unchanged` reply. Revs
+// are only compared within the bridge process and against copies it handed out.
+const REV_EPOCH = Date.now().toString(36);
 
 /**
  * Stat each path, dropping the ones that vanished between the glob and the stat
@@ -2170,25 +2174,39 @@ export function liveDialog(status: SessionStatus | null, capture: string): PaneD
 }
 
 /**
+ * Whether a dialog card's tap no longer matches the dialog up now: a different text (`text`, the
+ * card's dialog lines — two prompts can both offer "Yes" first) or, for an option, a different
+ * label at that position.
+ */
+export function staleDialog(dialog: PaneDialog, choice: { option: number; label: string } | "dismiss", text?: string[]): boolean {
+  // Whitespace-normalized: a pane resize re-wraps the text without a new dialog.
+  const flat = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ").trim();
+  if (text && flat(text) !== flat(dialog.text)) return true;
+  return choice !== "dismiss" && (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label);
+}
+
+/**
  * Answer the dialog on a session's pane from the phone: pick `option` (pinned to the
- * `label` the phone rendered, so a dialog that changed underneath is never confirmed),
- * or `dismiss` it with Escape. Picks walk the cursor and re-read it before Enter: digits
- * only work on numbered lists (the trust gate's aren't), and lists wrap, so the walk
- * moves by the exact delta and verifies the landing row.
+ * `label` the phone rendered and, with `text`, to the card's dialog — `staleDialog` — so a
+ * dialog that changed underneath is never confirmed), or `dismiss` it with Escape. Picks walk
+ * the cursor and re-read it before Enter: digits only work on numbered lists (the trust
+ * gate's aren't), and lists wrap, so the walk moves by the exact delta and verifies the
+ * landing row.
  */
 export async function answerDialog(
   sessionId: string,
   choice: { option: number; label: string } | "dismiss",
+  text?: string[],
 ): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   let dialog = liveDialog(await nativeStatus(sessionId), await capturePane(paneId));
   if (!dialog) return { ok: false, reason: "no-dialog" };
+  if (staleDialog(dialog, choice, text)) return { ok: false, reason: "stale-dialog" };
   if (choice === "dismiss") {
     await sendKey(paneId, "Escape");
     return { ok: true };
   }
-  if (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label) return { ok: false, reason: "stale-dialog" };
   const delta = choice.option - dialog.cursor;
   for (let i = 0; i < Math.abs(delta); i++) {
     await sendKey(paneId, delta > 0 ? "Down" : "Up");
@@ -2599,10 +2617,35 @@ export async function clarifySessionQuestion(sessionId: string): Promise<SendRes
  * injecting a stray key into the composer (the caller routes here only when no file-pending
  * approval exists, so a race where the desk already answered lands on `no-prompt`).
  */
+/**
+ * Answer a session's pending approval from the phone. A detached (blocking-hook) approval
+ * resolves through its decision file; an attached one is driven on the pane
+ * (`decideAttachedApproval`). A parked job's hook holds under the job's id (`txId`), so the
+ * hold is matched under either id. `toolUseId` is the tool the card showed: both paths answer
+ * whatever prompt is up now, so another pending tool is refused as `stale-approval`.
+ */
+export async function decideSessionApproval(
+  sessionId: string,
+  txId: string,
+  decision: "allow" | "deny",
+  { reason, toolUseId }: { reason?: string; toolUseId?: string } = {},
+): Promise<SendResult> {
+  const blocked = listPendingApprovals().find((a) => a.sessionId === sessionId || a.sessionId === txId);
+  if (!blocked) return decideAttachedApproval(sessionId, decision, toolUseId, txId);
+  if (toolUseId && toolUseId !== blocked.tool_use_id) return { ok: false, reason: "stale-approval" };
+  decideApproval(blocked.sessionId, decision, { reason, toolUseId: blocked.tool_use_id });
+  return { ok: true };
+}
+
 export async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
+  /** The tool the card showed: refused as `stale-approval` when another one is pending now. */
+  toolUseId?: string,
+  /** Where the pending tool is recorded — a parked job's id differs from the session's. */
+  txId: string = sessionId,
 ): Promise<SendResult> {
+  if (toolUseId && toolUseId !== pendingToolCall(txId)?.toolUseId) return { ok: false, reason: "stale-approval" };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   if (!isPermissionPrompt(await capturePane(paneId))) return { ok: false, reason: "no-prompt" };
