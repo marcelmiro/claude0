@@ -1623,4 +1623,5 @@ test("staleDialog refuses a tap from a card for another dialog, even when the op
   expect(staleDialog(up, { option: 0, label: "Yes" }, up.text)).toBe(false);
   expect(staleDialog(up, "dismiss", up.text)).toBe(false);
   expect(staleDialog(up, { option: 1, label: "Yes" }, up.text)).toBe(true); // label moved
+  expect(staleDialog(up, { option: 0, label: "Yes" }, ["Allow this bash", "command?", "rm -rf  build"])).toBe(false); // re-wrapped by a resize
 });

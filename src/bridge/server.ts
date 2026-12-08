@@ -1845,8 +1845,7 @@ async function route(req: Request): Promise<Response> {
       markPortkeySource(id, { deviceId: deviceOf(req) });
       return json({ ok: true });
     }
-    if (toolUseId && toolUseId !== pendingToolCall(txId)?.toolUseId) return sendResult({ ok: false, reason: "stale-approval" });
-    const r = await decideAttachedApproval(id, body.decision);
+    const r = await decideAttachedApproval(id, body.decision, toolUseId, txId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
   }

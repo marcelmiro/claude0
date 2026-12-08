@@ -284,7 +284,11 @@ export function DialogCard({ dialog }) {
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
     };
-    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, { ...body, text: dialog.text }).then((ok) => ok || clear());
+    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, { ...body, text: dialog.text }).then((ok) => {
+      if (ok) return;
+      clear();
+      refreshTranscript(); // a refused card is stale or gone: show the dialog up now
+    });
     setTimeout(clear, 5000);
   }
   const [title, ...rest] = dialog.text;

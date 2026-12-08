@@ -2186,7 +2186,9 @@ export function liveDialog(status: SessionStatus | null, capture: string): PaneD
  * label at that position.
  */
 export function staleDialog(dialog: PaneDialog, choice: { option: number; label: string } | "dismiss", text?: string[]): boolean {
-  if (text && text.join("\n") !== dialog.text.join("\n")) return true;
+  // Whitespace-normalized: a pane resize re-wraps the text without a new dialog.
+  const flat = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ").trim();
+  if (text && flat(text) !== flat(dialog.text)) return true;
   return choice !== "dismiss" && (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label);
 }
 
@@ -2617,7 +2619,12 @@ export async function clarifySessionQuestion(sessionId: string): Promise<SendRes
 export async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
+  /** The tool the card showed: refused as `stale-approval` when another one is pending now. */
+  toolUseId?: string,
+  /** Where the pending tool is recorded — a parked job's id differs from the session's. */
+  txId: string = sessionId,
 ): Promise<SendResult> {
+  if (toolUseId && toolUseId !== pendingToolCall(txId)?.toolUseId) return { ok: false, reason: "stale-approval" };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   if (!isPermissionPrompt(await capturePane(paneId))) return { ok: false, reason: "no-prompt" };

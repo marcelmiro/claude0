@@ -41,7 +41,7 @@ dialog still on the pane comes back.
 | Un-held answer/clarify scroll a fullscreen pane to its bottom first: a picker that arrives while the user is scrolled up is off-screen, so the pre-flight would refuse it | `scrollToBottom` (`core/tmux.ts`) |
 | Dialog parse: border, options, cursor; an empty region (caught mid-paint) is no dialog | `parseDialog` (`core/session-api.ts`) |
 | Dialogs over a running turn count only with options (mid-turn Ctrl+O also hides the box) | `liveDialog` (`core/session-api.ts`) |
-| Answering: a label-pinned cursor walk, or Escape to dismiss | `POST /sessions/:id/dialog` → `answerDialog` |
+| Answering: a label-pinned cursor walk, or Escape to dismiss; either is refused (`stale-dialog`) when the card's dialog text (whitespace-normalized: a resize re-wraps it) isn't the dialog up now, and the card refetches | `POST /sessions/:id/dialog` → `answerDialog`, `staleDialog` |
 | A parked job's dialog isn't surfaced (its native record is `kind: "bg"`) | `core/session-state.ts` |
 | The model switcher accepts its own switch confirm and polls for it; other dialogs go to the card | [model-effort-switcher.md](model-effort-switcher.md) |
 
