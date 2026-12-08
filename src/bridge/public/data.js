@@ -565,22 +565,20 @@ export function open(id, { tap = false, restored = false } = {}) {
 // list has landed and the app's own requests have been quiet PREFETCH_QUIET_MS; opening
 // any session aborts it. PREFETCH_MAX stays under the cache's 20 copies, or each prefetch
 // would evict another prefetched copy and re-download it. The ⚡ row's `lastTurn` says whether
-// the cached copy still matches, so an idle session downloads once per new turn; a
-// running one changes every few seconds and the open refetches it anyway, so it is
-// refreshed at most every PREFETCH_RUNNING_MS.
+// the cached copy still matches, so an idle session downloads once per new turn. A running
+// one changes every few seconds and the open catches it up anyway: it downloads once, then
+// again only after it stops — each download costs the bridge a full transcript compose.
 const PREFETCH_QUIET_MS = 400;
-const PREFETCH_RUNNING_MS = 30_000;
-const PREFETCH_MAX = 8;
-const prefetched = new Map(); // sessionId → { lastTurn, at, ok }: ok = its copy was cached
+const PREFETCH_MAX = 5;
+const prefetched = new Map(); // sessionId → { lastTurn, ok }: ok = its copy was cached
 const prefetchedCopies = new WeakSet(); // cached copies that came from a prefetch, for the open wait-trace
 let prefetching = null; // { id, ctrl } of the prefetch in flight
 let prefetchTimer = 0;
 
-function prefetchDue(s, now) {
+function prefetchDue(s) {
   const p = prefetched.get(s.id);
-  if (!p) return true;
-  if (p.lastTurn === s.lastTurn) return p.ok && !transcriptCache.has(s.id); // evicted from the cache
-  return s.status !== "running" || now - p.at >= PREFETCH_RUNNING_MS;
+  if (!p || (p.ok && !transcriptCache.has(s.id))) return true; // never fetched, or evicted from the cache
+  return p.lastTurn !== s.lastTurn && s.status !== "running";
 }
 
 function schedulePrefetch() {
@@ -590,7 +588,7 @@ function schedulePrefetch() {
   const s = attentionSessions()
     .filter((x) => x.status !== "archived")
     .slice(0, PREFETCH_MAX)
-    .find((x) => prefetchDue(x, now));
+    .find(prefetchDue);
   if (!s) return;
   const wait = Math.max(apiSettledAt, listConfirmedAt) + PREFETCH_QUIET_MS - now; // the boot/resume burst follows the list
   if (wait > 0) prefetchTimer = setTimeout(schedulePrefetch, wait);
@@ -600,7 +598,7 @@ function schedulePrefetch() {
 async function prefetchTranscript(s) {
   const ctrl = new AbortController();
   prefetching = { id: s.id, ctrl };
-  const entry = { lastTurn: s.lastTurn, at: Date.now(), ok: false };
+  const entry = { lastTurn: s.lastTurn, ok: false };
   prefetched.set(s.id, entry);
   const held = transcriptCache.get(s.id);
   const q = held && held.rev ? `?rev=${encodeURIComponent(held.rev)}` : "";
