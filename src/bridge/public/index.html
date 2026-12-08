@@ -1775,7 +1775,7 @@
          width, but UNFILLED — a filled rounded box on --surface is exactly an assistant
          bubble, so the summary read as another turn in the conversation. The outline plus the
          full width is what separates it from a bubble (which is filled and fit-content). */
-      .changes-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .changes-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .changes-card:active { background: var(--hover); }
       /* no changes: the branch line and a quiet note, in the card's own mono scale */
       .changes-card.empty { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 11px; }
@@ -1784,12 +1784,11 @@
       .changes-card.empty .cc-base { flex: 0 1 auto; font-size: 11px; color: var(--muted); }
       .changes-card.empty .cc-count { flex: none; margin-left: auto; color: var(--dim-text); }
       /* the branch, as the card's title: the dock shows none, so this is its one home */
-      .cc-branch { margin-bottom: 6px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cc-branch { margin-bottom: 3px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .cc-main { display: flex; align-items: center; gap: 9px; font-family: var(--mono); font-size: 11.5px; }
       .cc-count { color: var(--fg); }
       .cc-chev { margin-left: auto; color: var(--peach); font-size: 15px; }
-      /* Second line: PR state + the PR's own LOC, then the baseline the changed-files totals
-         are measured against — "branch vs base", not "what this session did". */
+      /* Second line: what hasn't left this machine (sync chip, untracked count). */
       .cc-meta { display: flex; align-items: center; gap: 7px; margin-top: 6px; min-width: 0; }
       .cc-untracked { font-family: var(--mono); font-size: 10.5px; color: var(--dim-text); white-space: nowrap; }
       .cc-base { font-family: var(--mono); font-size: 10.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1798,18 +1797,34 @@
       .db-a { background: var(--addgut); }
       .db-d { background: var(--delgut); }
       .db-o { background: var(--dim); }
-      /* PR exit row at the top of the changed-files list — the link out to GitHub. */
+      /* The measured branch's no-PR state at the top of the changed-files list. */
       .pr-row { display: flex; align-items: center; gap: 9px; padding: 11px 12px; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--fg); text-decoration: none; }
       .pr-inert { opacity: 0.6; }
-      /* One line: only the text cell flexes, so the chip, LOC and arrow always fit. */
       .pr-text { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .pr-loc { flex: none; font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
       .pr-out { flex: none; color: var(--peach); font-size: 15px; }
       .pr-chip { flex: none; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 999px; padding: 2px 7px; }
-      .pr-open { color: var(--addgut); background: rgba(153, 255, 228, 0.12); }
-      .pr-merged { color: #c8a2ff; background: rgba(200, 162, 255, 0.14); }
       .pr-closed { color: var(--delgut); background: rgba(255, 128, 128, 0.12); }
       .pr-draft { color: var(--muted); background: rgba(160, 160, 160, 0.12); }
+      /* The thread's PR card: its own unfilled outline right under the changes card (4px apart,
+         one unit), only its lines tappable. Colour is spent on what needs attention: the number
+         carries the state, repo and title recede, a status word is red only when it's on you. */
+      .pr-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 3px 0; border: 1px solid var(--border); border-radius: 12px; }
+      .changes-card + .pr-card { margin-top: 0; }
+      .prl { display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+      .prl:active { background: var(--hover); }
+      .prl-inert:active { background: none; }
+      .prl-ref { flex: none; }
+      .prl-repo { color: var(--dim-text); }
+      .prl-title { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .prl-cc { color: var(--dim-text); }
+      .prl-st { flex: none; font-size: 10.5px; }
+      .prl-open { color: var(--addgut); }
+      .prl-merged { color: #c8a2ff; }
+      .prl-dim { color: var(--dim-text); }
+      .prl-bad { color: var(--red); }
+      /* the same lines on the changed-files list, as a block above the files */
+      .pr-list { padding: 4px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
+      .pr-list .prl { padding: 8px 12px; }
 
       /* File row: status badge + dimmed dir (truncates) + always-visible filename, LOC right. */
       .fl-badge { flex: none; width: 14px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 600; }

@@ -24,6 +24,8 @@ export type PullRequestInfo =
       url: string;
       /** GitHub's review decision, when it has one: APPROVED / CHANGES_REQUESTED / … */
       reviewDecision?: string;
+      /** A check on the head commit failed (a cancelled run doesn't count — superseded runs cancel). */
+      failing: boolean;
       /** The PR's own LOC delta — the merge-base diff GitHub shows, not the local worktree's. */
       add: number;
       del: number;
@@ -60,7 +62,7 @@ export const repoSlug = async (root: string) => githubSlug(await git(root, ["rem
  */
 async function ghView(slug: string, ref: string): Promise<string | null> {
   try {
-    const r = await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName`
+    const r = await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName,statusCheckRollup`
       .nothrow()
       .quiet();
     if (r.exitCode === 0) return r.stdout.toString().trim();
@@ -69,6 +71,9 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
     return null; // gh not installed
   }
 }
+
+// A CheckRun's `conclusion` or a StatusContext's `state` that means the check failed.
+const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
 function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
   try {
@@ -82,6 +87,7 @@ function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | nu
       additions: number;
       deletions: number;
       headRefName: string;
+      statusCheckRollup?: { conclusion?: string | null; state?: string | null }[];
     };
     const state = pr.isDraft && pr.state === "OPEN" ? "draft" : (pr.state.toLowerCase() as "open" | "merged" | "closed");
     return {
@@ -92,6 +98,7 @@ function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | nu
       url: pr.url,
       add: pr.additions,
       del: pr.deletions,
+      failing: (pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
       ...(pr.reviewDecision ? { reviewDecision: pr.reviewDecision } : {}),
     };
   } catch {
@@ -105,7 +112,11 @@ function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | nu
  */
 export async function pullRequestByNumber(root: string, number: number): Promise<PullRequestInfo> {
   const slug = await repoSlug(root);
-  if (!slug) return { state: "none" };
+  return slug ? pullRequestInRepo(slug, number) : { state: "none" };
+}
+
+/** A PR by `owner/repo` and number — no checkout needed. `none` when it can't be resolved. */
+export async function pullRequestInRepo(slug: string, number: number): Promise<PullRequestInfo> {
   return parsePr((await ghView(slug, String(number))) ?? "") ?? { state: "none" };
 }
 

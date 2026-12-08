@@ -69,7 +69,7 @@ import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
-import { branchPullRequest, type PullRequestInfo } from "../core/pull-request";
+import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -694,15 +694,15 @@ const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(s
 const PR_TTL = 60_000;
 // Keyed by SESSION, with the root resolution inside the compute: repoRootForSession is
 // itself a transcript+git walk, so keying by root would leave it on every warm request.
-// `{ state: "none" }` (no live repo) caches like any other answer and revalidates the
-// same way, so an idle session that comes back live self-corrects within the TTL.
-const cachedSessionPr: (sessionId: string) => Promise<PullRequestInfo | { state: "none" }> = swrCache(
-  PR_TTL,
-  async (sessionId) => {
-    const root = await repoRootForSession(sessionId);
-    return root ? branchPullRequest(root) : { state: "none" };
-  },
-);
+// No live repo still lists the transcript's PRs; it caches like any other answer and
+// revalidates the same way, so an idle session that comes back live self-corrects within the TTL.
+// The transcript scan is incremental and pins worktree PRs, so it lives across refreshes.
+const prScans = new Map<string, PrScan>();
+const cachedSessionPr: (sessionId: string) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
+  const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
+  if (scan) prScans.set(sessionId, scan);
+  return sessionPullRequests(scan, root);
+});
 
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
 // resolved repo dir (30s TTL); the "" key holds the builtin+user fallback used when a
@@ -1816,9 +1816,8 @@ async function route(req: Request): Promise<Response> {
     return json(await fileDiff(root, abs, relPath, orig));
   }
 
-  // The GitHub PR for this session's branch — the changed-files list's exit to the real review
-  // surface. `{ state: "none" }` whenever there's nothing to link (default branch, no GitHub
-  // remote, no gh), and the UI renders nothing for it.
+  // The session's PRs (core/session-prs.ts) — the thread's PR card and the changed-files list's
+  // exits to the real review surface — plus the measured branch's own no-pr / local-only state.
   const pr = path.match(/^\/sessions\/([^/]+)\/pr$/);
   if (method === "GET" && pr) {
     return json(await cachedSessionPr(decodeURIComponent(pr[1]!)));

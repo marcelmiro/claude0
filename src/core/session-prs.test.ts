@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import type { PullRequestInfo } from "./pull-request";
+import { scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
+
+test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
+  expect(worktreeOf("/home/u/dev/api/.claude/worktrees/tf-1959/src/a.ts")).toBe("/home/u/dev/api/.claude/worktrees/tf-1959");
+  expect(worktreeOf("/home/u/dev/web/.claude/worktrees/tf-1960")).toBe("/home/u/dev/web/.claude/worktrees/tf-1960");
+  expect(worktreeOf("/home/u/dev/web/src/a.ts")).toBeNull();
+  expect(worktreeOf("/home/u/dev/web/.claude/worktrees/")).toBeNull();
+});
+
+let dir: string;
+let transcript: string;
+const SID = "11111111-2222-3333-4444-555555555555";
+beforeEach(() => {
+  dir = mkdtempSync(`${tmpdir()}/c0-session-prs-`);
+  mkdirSync(`${dir}/-home-u-dev-repo`);
+  transcript = `${dir}/-home-u-dev-repo/${SID}.jsonl`;
+  writeFileSync(transcript, "");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const edit = (file_path: string) =>
+  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path } }] } }) + "\n";
+const read = (file_path: string) =>
+  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path } }] } }) + "\n";
+const prOp = (url: string, action = "created") =>
+  JSON.stringify({ type: "user", toolUseResult: { gitOperation: { pr: { number: Number(url.split("/").pop()), url, action } } } }) + "\n";
+const say = (text: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }) + "\n";
+
+test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, reads and other actions don't count", async () => {
+  appendFileSync(
+    transcript,
+    prOp("https://github.com/acme/api/pull/1417") +
+      say("see https://github.com/acme/other/pull/9") +
+      prOp("https://github.com/acme/other/pull/10", "viewed") +
+      edit("/home/u/dev/api/.claude/worktrees/tf-1/src/a.ts") +
+      read("/home/u/dev/web/.claude/worktrees/tf-2/src/a.ts") +
+      prOp("https://github.com/acme/web/pull/1818", "edited"),
+  );
+  const first = await scanSessionPrs(SID, undefined, dir);
+  expect(Object.keys(first!.refs).sort()).toEqual(["acme/api#1417", "acme/web#1818"]);
+  expect(Object.keys(first!.worktrees)).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1"]);
+  expect(first!.offset).toBe(Bun.file(transcript).size);
+
+  // only the appended bytes are read; a re-touched PR moves to the front of the recency order
+  appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited"));
+  const second = await scanSessionPrs(SID, first!, dir);
+  expect(second!.refs["acme/api#1417"]!).toBeGreaterThan(second!.refs["acme/web#1818"]!);
+  expect(first!.refs["acme/api#1417"]).toBeLessThan(first!.refs["acme/web#1818"]!); // prev isn't mutated
+});
+
+const bash = (id: string, command: string) =>
+  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } }) + "\n";
+const result = (id: string, text: string) =>
+  JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] } }) + "\n";
+
+test("scanSessionPrs: a push from a worktree claims it, and a gh pr create's printed URL is a ref; status and views don't", async () => {
+  const wt = "/home/u/dev/api/.claude/worktrees/tf-1959";
+  appendFileSync(
+    transcript,
+    bash("t1", `cd ${wt} && git push -q -u origin HEAD 2>&1 | tail -2`) +
+      bash("t2", "cd /home/u/dev/api/.claude/worktrees/tf-9 && git status -sb") +
+      bash("t3", "cd /home/u/dev/api/.claude/worktrees/tf-1948 && gh pr create --repo acme/api --title x --body-file b.md") +
+      bash("t4", "gh pr view 7 -R acme/api") +
+      result("t4", "https://github.com/acme/api/pull/7") +
+      result("t3", "https://github.com/acme/api/pull/1427\n"),
+  );
+  const scan = await scanSessionPrs(SID, undefined, dir);
+  expect(Object.keys(scan!.worktrees).sort()).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1948", wt]);
+  expect(Object.keys(scan!.refs)).toEqual(["acme/api#1427"]);
+  expect(scan!.creates).toEqual([]);
+});
+
+const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: Partial<{ failing: boolean; reviewDecision: string }> = {}) =>
+  ({ state, branch: `b${number}`, number, title: `t${number}`, url: `https://github.com/${slug}/pull/${number}`, add: 0, del: 0, failing: false, ...extra }) as const;
+
+test("sessionPullRequests: the measured PR first, then open, then landed, newest first; live worktree PRs are pinned for after cleanup", async () => {
+  const wt = `${dir}/api/.claude/worktrees/tf-1`;
+  mkdirSync(wt, { recursive: true });
+  const scan: PrScan = { path: transcript, offset: 0, seq: 3, refs: { "acme/api#1416": 1, "acme/api#1417": 2 }, worktrees: { [wt]: 3 }, creates: [] };
+  const byNumber: string[] = [];
+  const lookup: PrLookups = {
+    slugOf: async () => "acme/web",
+    byBranch: async (d): Promise<PullRequestInfo> => (d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open", { failing: true }) : { state: "none" }),
+    byNumber: async (slug, n): Promise<PullRequestInfo> => {
+      byNumber.push(`${slug}#${n}`);
+      return n === 1416 ? found(slug, n, "merged") : n === 1417 ? found(slug, n, "merged", { reviewDecision: "CHANGES_REQUESTED" }) : { state: "none" };
+    },
+  };
+  const r = await sessionPullRequests(scan, "/root", lookup);
+  expect(r.repo).toBe("acme/web");
+  expect(r.prs.map((p) => `${p.repo}#${p.number}:${p.state}`)).toEqual([
+    "acme/web#1818:open",
+    "acme/api#1438:open",
+    "acme/api#1417:merged",
+    "acme/api#1416:merged",
+  ]);
+  expect(r.prs[0]!.here).toBe(true);
+  expect(r.prs[1]!.failing).toBe(true);
+  expect(r.prs[2]!.changesRequested).toBe(true);
+  expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
+
+  // worktree cleaned up: the pinned number still finds it; landed PRs aren't looked up again
+  rmSync(wt, { recursive: true });
+  byNumber.length = 0;
+  lookup.byNumber = async (slug, n) => (byNumber.push(`${slug}#${n}`), n === 1438 ? found(slug, n, "merged") : { state: "none" });
+  const after = await sessionPullRequests(scan, "/root", lookup);
+  expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["1818:open", "1438:merged", "1417:merged", "1416:merged"]);
+  expect(byNumber).toEqual(["acme/api#1438"]);
+});
+
+test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
+  const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
+  const scan: PrScan = { path: transcript, offset: 0, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
+  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
+  expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
+});

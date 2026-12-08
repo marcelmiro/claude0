@@ -1,7 +1,7 @@
 # 5. The phone links out to the pull request rather than growing an in-app reviewer
 
 Date: 2026-07-20
-Status: accepted; amended 2026-09-08 (sidebar PR keyed on the edited checkout)
+Status: accepted; amended 2026-09-08 (sidebar PR keyed on the edited checkout); amended 2026-12-08 (portkey shows the session's PR set in a card under the strip)
 
 How the PR lookup, states and chip work: [docs/changed-files.md](../changed-files.md).
 
@@ -37,10 +37,21 @@ are the ownership signal, reads are not. A pane already inside a worktree is exp
 wins as-is. Once that worktree is removed, the session's own PR (the last one it created or
 edited) stands in, because landed-and-cleaned-up is exactly when the merged chip matters.
 
+**Amended 2026-12-08: a session owns a set of PRs.** Half of the sessions that open a PR open
+several (20 of 45 over 14 days, 4 across repos), and the single row hid an open PR in another
+repo. Portkey now shows every PR the session owns (`core/session-prs.ts`): a PR card directly
+under the changes strip lists the open ones, one compact line each, one tap to GitHub; once none
+is open it says they landed. The changed-files list's top lists them all. The strip keeps its
+one action, so the card is its own box rather than lines inside the strip. Settled through
+on-device prototypes (branch `prototype/multi-pr`, variants A–I). The sidebar chip is unchanged.
+
 ## Rejected
 
 - **A PR card in the thread outranking the changed-files card.** It surfaces state without a tap,
   but competes for the same slot on every session and is loud on the many that have no PR.
+  (The 2026-12-08 card sits *under* the strip and renders nothing without a PR.)
+- **PR lines inside the strip (2026-12-08).** One box, ~11px shorter, but two actions in one
+  card: a tap between lines opened the file list, and links nested in a button fail a11y.
 - **A per-file `↗` deep-linking into the PR's Files-changed tab.** Elegant, and undiscoverable —
   it lives only inside a diff the operator has already opened.
 - **Keying the sidebar PR on the last edit anywhere** — it lands on memory files and scratchpad

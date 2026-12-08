@@ -1,5 +1,5 @@
 // Changed files (docs/changed-files.md): the detail's changes card, the files list, one
-// file's diff, and the pull-request row.
+// file's diff, and the session's pull requests (the PR card and the list's PR lines).
 import { useEffect, useState } from "preact/hooks";
 import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
@@ -9,7 +9,7 @@ import { boundedSet } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
 const changesDataCache = new Map(); // sessionId → last /changes payload (ChangesCard/FilesView)
-const prDataCache = new Map(); // sessionId → last /pr payload (usePullRequest)
+const prDataCache = new Map(); // sessionId → last /pr payload (useSessionPrs)
 
 // Git status letter → color class (A added, M modified, D deleted; else muted).
 const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
@@ -86,7 +86,7 @@ function diffBar(add, del) {
 }
 
 // The changed-files strip at the END of the scrollable thread (not the fixed dock, so it costs
-// no composer viewport). Totals and the PR state only — no file preview: the list is ordered
+// no composer viewport). Totals only — no file preview: the list is ordered
 // latest-modified, so the first three of a 144-file branch are an arbitrary sample that reads
 // as a summary (three test files imply "tests only"). Tapping ANYWHERE opens the full list.
 // Hidden entirely when the session changed nothing. Refetches on each new transcript revision,
@@ -117,7 +117,6 @@ export function ChangesCard() {
     })();
     return () => (stale = true);
   }, [sid, rev, online]);
-  const pr = usePullRequest(sid);
   const branchLine = stripBaseline(data);
   // On the default branch there's no branch work to measure, and a shared base checkout's
   // untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so the card counts
@@ -136,13 +135,8 @@ export function ChangesCard() {
       : null;
   const totAdd = files.reduce((s, f) => s + f.add, 0);
   const totDel = files.reduce((s, f) => s + f.del, 0);
-  // The PR chip is display-only here — the strip has ONE action (open the list), and the link
-  // out to GitHub lives on the list itself. A merged PR showing at glance level is the point:
-  // it says this session's work already landed.
-  const prState = pr && PR_TONE[pr.state] ? pr : null;
-  // Un-landed work takes the PR's LOC slot: the reason the PR's numbers disagree with the
-  // totals right above them beats restating the PR's own delta. A delta equal to those totals
-  // says nothing new, so it's left out.
+  // The strip has ONE action (open the list); the session's PRs are their own card under it
+  // (PrCard), so a near-miss on a PR line never lands here.
   const chip = syncChip(
     untracked && data.tiers
       ? {
@@ -164,13 +158,8 @@ export function ChangesCard() {
         ${diffBar(totAdd, totDel)}
         <span class="cc-chev">→</span>
       </div>
-      ${(prState || chip || untracked > 0) &&
+      ${(chip || untracked > 0) &&
       html`<div class="cc-meta">
-        ${prState &&
-        html`<span class=${"pr-chip " + PR_TONE[prState.state]}>${prState.state} #${prState.number}</span>${chip ||
-        (prState.add === totAdd && prState.del === totDel)
-          ? ""
-          : prLoc(prState)}`}
         ${chip && html`<span class="sync-chip"><span class="sync-dot"></span>${chip}</span>`}
         ${untracked > 0 && html`<span class="cc-untracked">${untracked} untracked</span>`}
       </div>`}
@@ -302,17 +291,10 @@ export function DiffView() {
   `;
 }
 
-// The session branch's GitHub PR, at the top of the changed-files list — the exit from this
-// glance surface to the real review surface (docs/adr/0001). Renders nothing when there's
-// nothing to link (default branch, no GitHub remote, no gh), so it never becomes a dead row on
-// the repos worked directly on main.
-const PR_TONE = { open: "pr-open", draft: "pr-draft", merged: "pr-merged", closed: "pr-closed" };
-// The PR's own LOC delta (GitHub's merge-base diff). Distinct from the changed-files totals,
-// which include uncommitted and untracked work the PR hasn't seen.
-const prLoc = (d) =>
-  html`<span class="pr-loc"><span class="cadd">+${d.add}</span> <span class="cdel">−${d.del}</span></span>`;
-function usePullRequest(sid) {
-  // Same stale-while-revalidate as ChangesCard: last-known PR paints instantly, the
+// The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md § PRs) — the
+// exits from this glance surface to the real review surface (docs/adr/0001, 0005).
+function useSessionPrs(sid) {
+  // Same stale-while-revalidate as ChangesCard: the last-known set paints instantly, the
   // fetch replaces it (the /pr route itself revalidates behind its 60s freshness).
   const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);
   useEffect(() => {
@@ -331,33 +313,76 @@ function usePullRequest(sid) {
     })();
     return () => (stale = true);
   }, [sid]);
-  return d && d.state !== "none" ? d : null;
+  return d && Array.isArray(d.prs) ? d : null;
 }
 
-function PrRow({ sid }) {
-  const d = usePullRequest(sid);
-  if (!d) return null;
-  // Not pushed: no link to give, but say so — otherwise the absence reads as "no PR exists"
-  // when the truth is "this work has never left your Mac".
-  if (d.state === "local-only")
-    return html`<div class="pr-row pr-inert">
-      <span class="pr-chip pr-closed">local</span>
-      <span class="pr-text">${d.branch} isn't pushed yet</span>
-    </div>`;
-  if (d.state === "no-pr")
-    return html`<a class="pr-row" href=${d.compareUrl} target="_blank" rel="noreferrer">
-      <span class="pr-chip pr-draft">no pr</span>
-      <span class="pr-text">Open a pull request for ${d.branch}</span>
-      <span class="pr-out">↗</span>
-    </a>`;
-  // One line: the title truncates, everything else is fixed-width. `reviewDecision` is
-  // deliberately not shown — it would either wrap the row or eat the title.
-  return html`<a class="pr-row" href=${d.url} target="_blank" rel="noreferrer">
-    <span class=${"pr-chip " + PR_TONE[d.state]}>${d.state} #${d.number}</span>
-    <span class="pr-text">${d.title}</span>
-    ${prLoc(d)}
-    <span class="pr-out">↗</span>
+const isOpen = (p) => p.state === "open" || p.state === "draft";
+// The number's colour is the PR's state, so a plain open PR needs no word. A word shows only
+// when it changes the next step (failing checks, changes requested) or names a state the
+// colour alone doesn't (draft, closed, merged). Checks running and approved are left out:
+// both mean "nothing to do yet".
+const NUM_TONE = { open: "prl-open", draft: "prl-dim", merged: "prl-merged", closed: "prl-dim" };
+const prStatus = (p) =>
+  p.state === "merged" ? ["merged", "prl-merged"]
+  : p.state === "closed" ? ["closed", "prl-dim"]
+  : p.state === "draft" ? ["draft", "prl-dim"]
+  : p.failing ? ["failing", "prl-bad"]
+  : p.changesRequested ? ["changes req.", "prl-bad"]
+  : null;
+// Every title opens with its conventional-commit prefix (`feat(scope): `): kept, but dimmed,
+// so the words that tell PRs apart lead.
+const titleParts = (t) => {
+  const m = /^(\w+(?:\([^)]*\))?!?:\s*)(.*)$/.exec(t);
+  return m ? html`<span class="prl-cc">${m[1]}</span>${m[2]}` : t;
+};
+// One line per PR: [repo when it isn't the session's] #N, the title's start, the status word.
+function PrLine({ p, repo }) {
+  const st = prStatus(p);
+  return html`<a class="prl" href=${p.url} target="_blank" rel="noreferrer">
+    <span class="prl-ref">${p.repo !== repo && html`<span class="prl-repo">${p.repo.split("/")[1]} </span>`}<span class=${NUM_TONE[p.state]}>#${p.number}</span></span>
+    <span class="prl-title">${titleParts(p.title)}</span>
+    ${st && html`<span class=${"prl-st " + st[1]}>${st[0]}</span>`}
   </a>`;
+}
+
+// The thread's PR card, right under the changes card. Its own card, not lines inside the
+// strip: the strip keeps its one action, and a tap between PR lines lands on nothing. Open PRs
+// only (the measured branch's first); merged ones show once nothing is open — then they're the
+// news (landed: close the session), on the same card so nothing jumps when the last one merges.
+export function PrCard() {
+  const d = useSessionPrs(selectedId.value);
+  if (!d || !d.prs.length) return null;
+  const open = d.prs.filter(isOpen);
+  const merged = d.prs.filter((p) => p.state === "merged");
+  const shown = open.length ? open : merged.length === 1 ? merged : [];
+  if (!shown.length && !merged.length) return null;
+  return html`<div class="pr-card" aria-label="Pull requests">
+    ${shown.map((p) => html`<${PrLine} p=${p} repo=${d.repo} key=${p.url} />`)}
+    ${!shown.length && html`<div class="prl prl-inert"><span class="prl-merged">all ${merged.length} PRs merged</span></div>`}
+  </div>`;
+}
+
+// Top of the changed-files list: the measured branch's state when it has no PR — not pushed,
+// or pushed without one (a link to GitHub's form) — then every PR, open before landed.
+function ListPrs({ sid }) {
+  const d = useSessionPrs(sid);
+  if (!d) return null;
+  const b = d.branch || {};
+  return html`
+    ${b.state === "local-only" &&
+    // Absence would read as "no PR exists" when the truth is "this work has never left your Mac".
+    html`<div class="pr-row pr-inert">
+      <span class="pr-chip pr-closed">local</span>
+      <span class="pr-text">${b.branch} isn't pushed yet</span>
+    </div>`}
+    ${b.state === "no-pr" &&
+    html`<a class="pr-row" href=${b.compareUrl} target="_blank" rel="noreferrer">
+      <span class="pr-chip pr-draft">no pr</span>
+      <span class="pr-text">Open a pull request for ${b.branch}</span>
+      <span class="pr-out">↗</span>
+    </a>`}
+    ${d.prs.length > 0 && html`<div class="pr-list">${d.prs.map((p) => html`<${PrLine} p=${p} repo=${d.repo} key=${p.url} />`)}</div>`}
+  `;
 }
 
 // Full changed-files list pushed over the detail (the card's "view all" target). Same
@@ -421,7 +446,7 @@ export function FilesView() {
         >
       </div>
       <div class="scroll">
-        <${PrRow} sid=${sid} />
+        <${ListPrs} sid=${sid} />
         ${!data && html`<div class="sub" style="padding:8px">loading…</div>`}
         ${data && data.offline && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
         ${data && data.error && html`<div class="guard">No live repo for this session.</div>`}

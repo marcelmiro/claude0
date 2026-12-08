@@ -623,6 +623,22 @@ export const FIXTURE_REPOS = [
   { name: "wiki", path: "/Users/throxy/dev/wiki", branch: "main", isWorktree: false },
 ];
 
+// A session's PRs (core/session-prs.ts): the measured branch's own PR, one in another repo
+// with failing checks, and a merged one — which the thread card hides while any is open.
+const fxPr = (repo: string, number: number, state: "open" | "merged", title: string, extra: { failing?: boolean; here?: boolean } = {}) => ({
+  repo, number, title, state, url: `https://github.com/${repo}/pull/${number}`,
+  failing: extra.failing ?? false, changesRequested: false, here: extra.here ?? false,
+});
+const FIXTURE_PRS = {
+  repo: "throxy/claude0",
+  branch: { state: "open", branch: "eng-2687-cookie-auth", number: 412, title: "", url: "https://github.com/throxy/claude0/pull/412", add: 387, del: 15, failing: false },
+  prs: [
+    fxPr("throxy/claude0", 412, "open", "feat(bridge): the cookie replaces the token on connect", { here: true }),
+    fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins", { failing: true }),
+    fxPr("throxy/claude0", 405, "merged", "refactor(session-api): helpers move out of sessions.ts"),
+  ],
+};
+
 // Branch-vs-base changed files for the changed-files card/list demo (latest-modified first).
 const FIXTURE_CHANGES = {
   root: "/Users/throxy/dev/claude0",
@@ -817,6 +833,7 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
     return tm[1] === "fix-auth" ? tx : { ...tx, openQuestion: null };
   }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
+  if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
   // Stub the mutating actions so the UI's optimistic flows resolve cleanly in a demo.
   if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS };
