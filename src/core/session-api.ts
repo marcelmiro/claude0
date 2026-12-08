@@ -2181,17 +2181,21 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  * Whether the permission prompt on the pane asks about `tool`, the session's pending tool
  * call. The hook log keeps subagents' tools out, so a subagent's prompt is never the
  * pending tool's — a pending Agent call is the subagent itself, and a main-thread tool can
- * still be running under the prompt: its header reads "<tool> · from the <type> agent". A prompt taller than
- * the pane has its header scrolled off, so the command rows framed in dashed rules must
- * all be part of the pending command. With no frame (older prompt layouts) and no
- * subagent header, nothing on screen contradicts the pending tool.
+ * still be running under the prompt: its header reads "<tool> · from the <type> agent"
+ * (wrapped over two rows on a narrow pane). A prompt taller than the pane has its header
+ * scrolled off, so the command rows framed in dashed rules must all be part of the pending
+ * command, and a pending tool with no command can't be matched. With the header in view
+ * naming no subagent, or no frame (older prompt layouts), nothing on screen contradicts
+ * the pending tool. Anything unreadable fails closed: the dialog card shows the pane.
  */
 export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
-  if (tool.name === "Agent" || / · from the \S+ agent$/.test(parseDialog(capture)?.text[0] ?? "")) return false;
+  const dialog = parseDialog(capture);
+  if (!dialog || tool.name === "Agent" || / · from the [\w\s-]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
   const lines = capture.split("\n");
   const cursor = lines.findLastIndex(isCursorRow);
   const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
-  if (bottom < 0 || tool.command === undefined) return true;
+  if (bottom < 0) return true;
+  if (tool.command === undefined) return !dialog.clipped;
   let top = bottom - 1;
   while (top >= 0 && !DIALOG_RULE.test(lines[top]!)) top--;
   const command = norm(tool.command);

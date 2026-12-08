@@ -1464,6 +1464,18 @@ test("promptIsFor: the pending tool's prompt only with no subagent header and a 
   expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), python)).toBe(true);
   // A pending Agent call is the subagent itself, never the tool a prompt asks about.
   expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "Agent" })).toBe(false);
+  // Clipped, with no command to compare: nothing on screen ties the prompt to the pending tool.
+  expect(promptIsFor(tall, { name: "Write" })).toBe(false);
+  // The header in view and naming no subagent: the main thread's own prompt, whatever the tool.
+  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Write" })).toBe(true);
+  // A narrow pane wraps the header: the subagent mark spans two rows.
+  const wrapped = fixture("viewport/permission-prompt-subagent.plain.txt").replace(
+    " Bash command · from the general-purpose agent",
+    " Bash command · from the general-purpose\n agent",
+  );
+  expect(promptIsFor(wrapped, { name: "Write" })).toBe(false);
+  // No dialog parsed off the pane: nothing to check the pending tool against.
+  expect(promptIsFor(["⏺ ok", RULE, "❯ ", RULE].join("\n"), python)).toBe(false);
 });
 
 test("parseDialog: unnumbered list (trust gate) — the rows aligned with the cursor row", () => {
