@@ -118,6 +118,7 @@ function applySessions(data) {
   if (error.value === NO_RESPONSE) error.value = ""; // recovered — drop the banner
   listUnconfirmedSince = 0;
   listConfirmedAt = Date.now();
+  schedulePrefetch(); // the list is now current: its ⚡ rows can be prefetched
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
@@ -134,10 +135,11 @@ export function paintSavedSessions() {
   try {
     const saved = JSON.parse(localStorage.getItem("claude0-sessions") || "null");
     if (Array.isArray(saved) && saved.length) {
+      // Before the list: effects on it (the unread prefetch) must see it unconfirmed.
+      listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
       rawSessions = saved; // overlays re-derive from the raw list — keep it in step
       sessions.value = saved;
       authed.value = true;
-      listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
       return true;
     }
   } catch {
@@ -533,7 +535,7 @@ export function open(id, { tap = false, restored = false } = {}) {
   abortPrefetch();
   const row = sessions.value.find((s) => s.id === id);
   const cached = transcriptCache.get(id);
-  startWait("open", { cached: !!cached, ...(row?.unread && { unread: true }), ...(cached && prefetched.get(id)?.data === cached && { prefetched: true }), ...(tap && { tap }), ...(restored && { restored }) });
+  startWait("open", { cached: !!cached, ...(row?.unread && { unread: true }), ...(prefetchedCopies.has(cached) && { prefetched: true }), ...(tap && { tap }), ...(restored && { restored }) });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   transcript.value = cached ?? null;
@@ -559,31 +561,38 @@ export function open(id, { tap = false, restored = false } = {}) {
 
 // Unread prefetch (docs/sync.md § Client): on Home, each ⚡ session's thread downloads
 // into the cache, so opening it paints the current thread instead of an old copy or
-// "loading…". One at a time, in Home's order, once the app's own requests have been quiet
-// PREFETCH_QUIET_MS; opening any session aborts it. The ⚡ row's `lastTurn` says whether
+// "loading…". The first PREFETCH_MAX of them, one at a time in Home's order, once a fresh
+// list has landed and the app's own requests have been quiet PREFETCH_QUIET_MS; opening
+// any session aborts it. PREFETCH_MAX stays under the cache's 20 copies, or each prefetch
+// would evict another prefetched copy and re-download it. The ⚡ row's `lastTurn` says whether
 // the cached copy still matches, so an idle session downloads once per new turn; a
 // running one changes every few seconds and the open refetches it anyway, so it is
 // refreshed at most every PREFETCH_RUNNING_MS.
 const PREFETCH_QUIET_MS = 400;
 const PREFETCH_RUNNING_MS = 30_000;
-const prefetched = new Map(); // sessionId → { lastTurn, at, data }: data is the copy cached (null when the fetch failed)
+const PREFETCH_MAX = 8;
+const prefetched = new Map(); // sessionId → { lastTurn, at, ok }: ok = its copy was cached
+const prefetchedCopies = new WeakSet(); // cached copies that came from a prefetch, for the open wait-trace
 let prefetching = null; // { id, ctrl } of the prefetch in flight
 let prefetchTimer = 0;
 
 function prefetchDue(s, now) {
   const p = prefetched.get(s.id);
   if (!p) return true;
-  if (p.lastTurn === s.lastTurn) return p.data !== null && !transcriptCache.has(s.id); // evicted from the cache
+  if (p.lastTurn === s.lastTurn) return p.ok && !transcriptCache.has(s.id); // evicted from the cache
   return s.status !== "running" || now - p.at >= PREFETCH_RUNNING_MS;
 }
 
 function schedulePrefetch() {
   clearTimeout(prefetchTimer);
-  if (prefetching || selectedId.value || document.hidden || linkDeadSince.value || apiInFlight > 0) return;
+  if (prefetching || selectedId.value || document.hidden || linkDeadSince.value || listUnconfirmedSince || apiInFlight > 0) return;
   const now = Date.now();
-  const s = attentionSessions().find((x) => x.status !== "archived" && prefetchDue(x, now));
+  const s = attentionSessions()
+    .filter((x) => x.status !== "archived")
+    .slice(0, PREFETCH_MAX)
+    .find((x) => prefetchDue(x, now));
   if (!s) return;
-  const wait = apiSettledAt + PREFETCH_QUIET_MS - now;
+  const wait = Math.max(apiSettledAt, listConfirmedAt) + PREFETCH_QUIET_MS - now; // the boot/resume burst follows the list
   if (wait > 0) prefetchTimer = setTimeout(schedulePrefetch, wait);
   else prefetchTranscript(s);
 }
@@ -591,14 +600,13 @@ function schedulePrefetch() {
 async function prefetchTranscript(s) {
   const ctrl = new AbortController();
   prefetching = { id: s.id, ctrl };
-  const entry = { lastTurn: s.lastTurn, at: Date.now(), data: null };
+  const entry = { lastTurn: s.lastTurn, at: Date.now(), ok: false };
   prefetched.set(s.id, entry);
   const held = transcriptCache.get(s.id);
   const q = held && held.rev ? `?rev=${encodeURIComponent(held.rev)}` : "";
+  const timeout = setTimeout(() => ctrl.abort(new DOMException("prefetch timed out", "TimeoutError")), API_TIMEOUT_MS);
   try {
-    const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, {
-      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
-    });
+    const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, { signal: ctrl.signal });
     if (!r.ok) return;
     let data = await r.json();
     if (ctrl.signal.aborted) return;
@@ -607,10 +615,12 @@ async function prefetchTranscript(s) {
       data = withVolatile(held, data);
     }
     cacheTranscript(s.id, data);
-    entry.data = data;
+    prefetchedCopies.add(data);
+    entry.ok = true;
   } catch {
     /* failed: retried once its row changes; aborted: abortPrefetch forgot it */
   } finally {
+    clearTimeout(timeout);
     if (prefetching?.ctrl === ctrl) prefetching = null;
     schedulePrefetch();
   }
@@ -632,7 +642,6 @@ effect(() => {
   schedulePrefetch();
 });
 onRequestSettled(schedulePrefetch); // the app's own requests went quiet
-document.addEventListener("visibilitychange", schedulePrefetch);
 
 // Auto-follow /clear and /compact: both retire the open session's id and mint a NEW one on
 // the SAME tmux pane, so the phone would otherwise strand on the now-archived old id (empty,
