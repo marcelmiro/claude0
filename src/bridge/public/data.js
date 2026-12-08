@@ -96,7 +96,7 @@ async function restoreSaved(id) {
   if (!data) return false;
   if (!transcriptCache.has(id)) boundedSet(transcriptCache, id, data);
   if (id === selectedId.value && !transcript.value) {
-    transcript.value = withoutDecisions(data);
+    transcript.value = data;
     noteWait("open", { saved: true });
   }
   return true;
@@ -287,16 +287,6 @@ const VOLATILE_FIELDS = [
 // by request sequence and never apply one older than the last applied.
 let txReqSeq = 0;
 let txAppliedSeq = 0;
-
-// A held copy painted before the bridge confirms it, minus its decision cards: an answer acts
-// on whatever prompt is up NOW (`/decision` presses the pane's live prompt), so a stale card
-// would approve a tool the user never saw. The confirming GET brings them back (withVolatile).
-const DECISION_FIELDS = ["approval", "dialog", "openQuestion", "openQuestions"];
-function withoutDecisions(data) {
-  const out = { ...data };
-  for (const k of DECISION_FIELDS) delete out[k];
-  return out;
-}
 
 // The held copy with an `unchanged` response's volatile fields swapped in.
 function withVolatile(held, data) {
@@ -630,7 +620,7 @@ export function open(id, { tap = false, restored = false } = {}) {
   startWait("open", { cached: !!cached, ...(row?.unread && { unread: true }), ...(prefetchedCopies.has(cached) && { prefetched: true }), ...(tap && { tap }), ...(restored && { restored }) });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  transcript.value = cached ? withoutDecisions(cached) : null;
+  transcript.value = cached ?? null;
   flash.value = ""; // drop any stale error from the previously-open session
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;

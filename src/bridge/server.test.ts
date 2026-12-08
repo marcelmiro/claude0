@@ -16,6 +16,7 @@ import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
+import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, gzipJson, isAllowedHost } from "./server";
 
 let server: ReturnType<typeof startBridge>;
@@ -405,4 +406,23 @@ test("/dictation/outcome logs what was dictated against what was sent", async ()
 test("the bridge binds loopback only — a tailnet bind would take identity headers at face value", () => {
   for (const ok of ["127.0.0.1", "127.0.0.2", "localhost", "::1"]) expect(isAllowedHost(ok)).toBe(true);
   for (const no of ["100.77.206.39", "100.64.0.1", "0.0.0.0", "192.168.1.5", "::"]) expect(isAllowedHost(no)).toBe(false);
+});
+
+test("/decision refuses a card for a different tool than the one waiting now", async () => {
+  const id = "0b9f2c1e-7d4a-4e1b-9c3d-5a6f7e8d9c0b";
+  mkdirSync(PENDING_DIR, { recursive: true });
+  // A live hold (this process's pid) for the tool waiting now.
+  writeFileSync(
+    `${PENDING_DIR}/${id}.json`,
+    JSON.stringify({ sessionId: id, tool: "Bash", tool_use_id: "tu_now", input: { command: "rm -rf build" }, ts: Date.now(), pid: process.pid }),
+  );
+  const stale = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_earlier" });
+  expect(stale.status).toBe(409);
+  expect(((await stale.json()) as { reason?: string }).reason).toBe("stale-approval");
+  expect(existsSync(`${DECISIONS_DIR}/${id}.json`)).toBe(false);
+  const current = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_now" });
+  expect(current.status).toBe(200);
+  expect(JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8")).decision).toBe("allow");
+  rmSync(`${PENDING_DIR}/${id}.json`, { force: true });
+  rmSync(`${DECISIONS_DIR}/${id}.json`, { force: true });
 });

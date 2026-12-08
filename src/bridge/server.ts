@@ -1822,11 +1822,15 @@ async function route(req: Request): Promise<Response> {
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
   if (method === "POST" && decision) {
-    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
     if (body.decision !== "allow" && body.decision !== "deny") {
       return json({ ok: false, reason: "bad-decision" }, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
+    // The tool the card showed. Both paths answer whatever prompt is up NOW, so a card for an
+    // earlier tool (a stale copy, a resume before the refresh) is refused, as /answer refuses
+    // a stale question, instead of approving a tool the user never saw.
+    const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined;
     const id = decodeURIComponent(decision[1]!);
     // Detached (blocking-hook) approvals resolve via the decision file; an attached
     // session has no such file, so drive its on-screen prompt with pane keystrokes.
@@ -1836,10 +1840,12 @@ async function route(req: Request): Promise<Response> {
     const txId = (await parkedJobSessions()).get(id) ?? id;
     const blocked = listPendingApprovals().find((a) => a.sessionId === id || a.sessionId === txId);
     if (blocked) {
+      if (toolUseId && toolUseId !== blocked.tool_use_id) return sendResult({ ok: false, reason: "stale-approval" });
       decideApproval(blocked.sessionId, body.decision, { reason, toolUseId: blocked.tool_use_id });
       markPortkeySource(id, { deviceId: deviceOf(req) });
       return json({ ok: true });
     }
+    if (toolUseId && toolUseId !== pendingToolCall(txId)?.toolUseId) return sendResult({ ok: false, reason: "stale-approval" });
     const r = await decideAttachedApproval(id, body.decision);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);

@@ -247,10 +247,12 @@ export function ApprovalCard({ approval }) {
     // rather than after the server's recompute. (Deny also resumes: Claude continues
     // the turn with the refusal.)
     setStatusOverlay(id, "running");
-    action(`/sessions/${encodeURIComponent(id)}/decision`, { decision }).then((ok) => {
+    // The tool this card shows: the bridge refuses if another one is waiting now.
+    action(`/sessions/${encodeURIComponent(id)}/decision`, { decision, toolUseId: approval.tool_use_id }).then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
         if (deciding.value === id) deciding.value = null;
+        refreshTranscript(); // a refused card is stale or gone: show what is up now
       }
     });
     setTimeout(() => {
