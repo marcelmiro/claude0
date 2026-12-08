@@ -46,6 +46,7 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
 | Tail-first paint (`?tail=40`, `partial`, no `rev`) | `applyTail` (`bridge/server.ts`), `fetchTailPaint` (`data.js`) |
 | Unread prefetch: on Home, each ⚡ session's full transcript downloads into the open-paint cache, the first 5 in Home's order, one at a time after a fresh list and 400ms of quiet; an idle one again per new turn, a running one once and again after it stops; an open aborts it | `schedulePrefetch` (`data.js`) |
 | Saved threads: every cached transcript is also written to the Cache API (`claude0-transcripts`, full threads on the phone's disk) on hide and 30s after it changes, read back when an open or a prefetch finds no copy in memory (iOS evicts the page ~12×/day), deleted a day after it was last saved, newest 20 kept | `restoreSaved`, `flushSaved`, `pruneSaved` (`data.js`) |
+| A held copy (in memory or saved) paints without its approval/question/dialog cards until the bridge confirms it — `/decision` answers whatever prompt is up now, so a stale card would approve an unseen tool; `rev` carries the bridge's start, so a restart (new parser code) re-downloads every held copy | `withoutDecisions` (`data.js`), `combinedRev` (`core/session-api.ts`) |
 | Stream liveness (`streamLive`: OPEN + heard within 20s) and the zombie-socket watchdog | `stream.js`, comments above `streamLive` and the watchdog interval |
 
 Order when opening a session: the tail GET races ahead for an uncached session; the full

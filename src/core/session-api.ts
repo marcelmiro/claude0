@@ -920,7 +920,7 @@ export function pendingToolFields(
 /**
  * One revision string over EVERY file of a session's transcript (a cwd move re-homes the
  * JSONL, so one session can span several — see `resolveTranscriptPaths`). Only the live
- * (newest) file ever grows, so `count:totalSize:maxMtime:liveSince` moves on any append,
+ * (newest) file ever grows, so `count:totalSize:maxMtime:liveSince:epoch` moves on any append,
  * rewind, or file flip; the count term covers the flip instant itself, when a brand-new file
  * could otherwise leave size+mtime looking unchanged. `liveSince` (the live process's start,
  * see `parseActiveBranch`) changes the parsed turns without touching the files, so a resume
@@ -933,8 +933,12 @@ function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: numb
     size += s.size;
     if (s.mtimeMs > mtime) mtime = s.mtimeMs;
   }
-  return `${stats.length}:${size}:${mtime}:${liveSince}`;
+  return `${stats.length}:${size}:${mtime}:${liveSince}:${REV_EPOCH}`;
 }
+// This process's start: a restart (new parser code) moves every rev, so a copy a phone holds
+// or saved re-downloads instead of keeping the old rendering on an `unchanged` reply. Revs
+// are only compared within the bridge process and against copies it handed out.
+const REV_EPOCH = Date.now().toString(36);
 
 /**
  * Stat each path, dropping the ones that vanished between the glob and the stat
