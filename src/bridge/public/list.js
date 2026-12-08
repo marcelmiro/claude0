@@ -3,11 +3,10 @@ import { useRef, useLayoutEffect, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { formatTimeAgo } from "/time-ago.js";
 import { formatWakeIn } from "/wake-format.js";
-import { displaySection } from "/sync.js";
 import { html } from "./markup.js";
 import { error, inboxAware, inboxStale, launching, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { NO_RESPONSE } from "./net.js";
-import { dotStyle, listTitle } from "./session-format.js";
+import { dotStyle, HOME_SECTIONS, homeSection, listTitle } from "./session-format.js";
 import { listStale, open } from "./data.js";
 import { enablePush, pushEligible } from "./push.js";
 import { connect } from "./stream.js";
@@ -74,16 +73,10 @@ export function List() {
   // so a just-sent session files under Running immediately instead of sitting in
   // Needs You until the next snapshot push. Empty sections are omitted; rows
   // without `inbox` (idle panes, History-bound archived) don't show here.
-  const SECTIONS = [
-    ["needs-you", "needs you"],
-    ["running", "running"],
-    ["parked", "parked"],
-    ["done", "recently done"],
-  ];
-  const inboxGroups = SECTIONS.map(([key, title]) => {
+  const inboxGroups = HOME_SECTIONS.map(([key, title]) => {
     // rows keep the server's order within their displayed section: deriveSections owns
     // the sort (needs-you oldest-ignored first), shared with the sidebar
-    const rows = all.filter((s) => s.inbox && displaySection(s.inbox.section, s.status, s.pendingScripts) === key);
+    const rows = all.filter((s) => homeSection(s) === key);
     return { key, title, rows };
   }).filter((g) => g.rows.length > 0);
   const renderInboxRow = (s) => {
