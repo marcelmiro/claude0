@@ -1474,6 +1474,11 @@ test("promptIsFor: the pending tool's prompt only with no subagent header and a 
     " Bash command · from the general-purpose\n agent",
   );
   expect(promptIsFor(wrapped, { name: "Write" })).toBe(false);
+  // Agent types can start with a dot or carry a plugin namespace.
+  for (const type of [".plan-reviewer", "plugin:reviewer"]) {
+    const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(" · from the general-purpose agent", ` · from the ${type} agent`);
+    expect(promptIsFor(named, { name: "Write" })).toBe(false);
+  }
   // No dialog parsed off the pane: nothing to check the pending tool against.
   expect(promptIsFor(["⏺ ok", RULE, "❯ ", RULE].join("\n"), python)).toBe(false);
 });

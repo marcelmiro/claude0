@@ -2190,7 +2190,7 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  */
 export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
   const dialog = parseDialog(capture);
-  if (!dialog || tool.name === "Agent" || / · from the [\w\s-]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
+  if (!dialog || tool.name === "Agent" || / · from the [^·]+? agent\b/.test(norm(dialog.text.join(" ")))) return false;
   const lines = capture.split("\n");
   const cursor = lines.findLastIndex(isCursorRow);
   const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
