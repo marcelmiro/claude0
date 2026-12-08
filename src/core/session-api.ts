@@ -2113,15 +2113,15 @@ export function parseDialog(capture: string): PaneDialog | null {
     if (start < 0) start = lowestRule;
     // A permission prompt frames its command or file content in dashed rules below the
     // header naming the tool and any subagent asking: the dialog starts at its solid top rule.
-    // A prompt taller than the pane has scrolled its header off: what's left of the
-    // command sits above the dashed rule in a `│` gutter.
+    // No top rule on screen: a prompt taller than the pane, its header scrolled off. What's
+    // left of the command may sit above the dashed rule in a `│` gutter.
     if (start > 0 && lines[start - 1]!.startsWith("╌")) {
       const top = lines.slice(0, start - 1).findLastIndex((l) => l.startsWith("──"));
       let gutter = start - 1; // the dashed rule; then up through the gutter rows above it
       while (gutter > 0 && GUTTER_ROW.test(lines[gutter - 1]!)) gutter--;
       if (top >= 0) start = top + 1;
-      else if (gutter < start - 1) {
-        start = gutter;
+      else {
+        if (gutter < start - 1) start = gutter;
         clipped = true;
       }
     }

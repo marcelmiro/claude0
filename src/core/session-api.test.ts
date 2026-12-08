@@ -1474,6 +1474,11 @@ test("promptIsFor: the pending tool's prompt only with no subagent header and a 
     " Bash command · from the general-purpose\n agent",
   );
   expect(promptIsFor(wrapped, { name: "Write" })).toBe(false);
+  // Its header and top rule scrolled off with no `│` gutter left: still clipped, still unmatched.
+  const write = fixture("viewport/permission-prompt-subagent-write.plain.txt").split("\n");
+  const noGutter = write.slice(write.findIndex((l) => l.startsWith("╌"))).join("\n");
+  expect(parseDialog(noGutter)!.clipped).toBe(true);
+  expect(promptIsFor(noGutter, { name: "Write" })).toBe(false);
   // Agent types can start with a dot or carry a plugin namespace.
   for (const type of [".plan-reviewer", "plugin:reviewer"]) {
     const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(" · from the general-purpose agent", ` · from the ${type} agent`);
