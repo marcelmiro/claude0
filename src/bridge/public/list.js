@@ -3,11 +3,10 @@ import { useRef, useLayoutEffect, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { formatTimeAgo } from "/time-ago.js";
 import { formatWakeIn } from "/wake-format.js";
-import { displaySection } from "/sync.js";
 import { html } from "./markup.js";
 import { error, inboxAware, inboxStale, launching, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { NO_RESPONSE } from "./net.js";
-import { dotStyle, HOME_SECTIONS, listTitle } from "./session-format.js";
+import { dotStyle, HOME_SECTIONS, homeSection, listTitle } from "./session-format.js";
 import { listStale, open } from "./data.js";
 import { enablePush, pushEligible } from "./push.js";
 import { connect } from "./stream.js";
@@ -77,7 +76,7 @@ export function List() {
   const inboxGroups = HOME_SECTIONS.map(([key, title]) => {
     // rows keep the server's order within their displayed section: deriveSections owns
     // the sort (needs-you oldest-ignored first), shared with the sidebar
-    const rows = all.filter((s) => s.inbox && displaySection(s.inbox.section, s.status, s.pendingScripts) === key);
+    const rows = all.filter((s) => homeSection(s) === key);
     return { key, title, rows };
   }).filter((g) => g.rows.length > 0);
   const renderInboxRow = (s) => {

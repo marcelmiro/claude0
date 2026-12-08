@@ -86,10 +86,15 @@ export const HOME_SECTIONS = [
   ["done", "recently done"],
 ];
 
+// The Home section a row shows under (null: not on Home — rows without `inbox`).
+export function homeSection(s) {
+  return s.inbox ? displaySection(s.inbox.section, s.status, s.pendingScripts) : null;
+}
+
 // Home's inbox rows in render order: grouped by displayed section, each keeping the
-// server's order (needs-you oldest-ignored first). Rows without `inbox` aren't on Home.
+// server's order (needs-you oldest-ignored first).
 export function homeRows(all) {
-  return HOME_SECTIONS.flatMap(([key]) => all.filter((s) => s.inbox && displaySection(s.inbox.section, s.status, s.pendingScripts) === key));
+  return HOME_SECTIONS.flatMap(([key]) => all.filter((s) => homeSection(s) === key));
 }
 
 // Order for the attention queue: priority first (blocked, then status rank), then
