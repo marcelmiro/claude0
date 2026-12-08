@@ -94,6 +94,7 @@ export function Detail() {
   const scrollRef = useRef(null); // the thread is the ONLY scroll region (app-shell layout)
   const follow = useRef(true); // auto-scroll only while the user is near the bottom
   const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
+  const hideJump = useRef(null); // pending timer that hides it after reaching the bottom
   const lastId = useRef(null);
 
   // Thread window: a long thread draws only its newest turns (all of them took ~300ms of
@@ -211,7 +212,8 @@ export function Detail() {
 
   // Track whether we're pinned to the bottom of the thread. The 80px slack keeps auto-follow
   // alive through small jitters; the floating controls (down button + prompt-nav pill) appear
-  // once the reader has scrolled up past that same slack — so "not following" ⇒ buttons shown.
+  // once the reader has scrolled up past that same slack — so "not following" ⇒ buttons shown —
+  // and linger 3s after following resumes so prev-prompt stays tappable right after scrolling down.
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
   function syncFloat() {
     const el = scrollRef.current;
@@ -223,8 +225,18 @@ export function Detail() {
     if (atBottom) follow.current = true;
     else if (el.scrollTop < lastTop.current) follow.current = false;
     lastTop.current = el.scrollTop;
-    setShowJump(!follow.current);
+    if (!follow.current) {
+      clearTimeout(hideJump.current);
+      hideJump.current = null;
+      setShowJump(true);
+    } else if (showJump && !hideJump.current) {
+      hideJump.current = setTimeout(() => {
+        hideJump.current = null;
+        setShowJump(false);
+      }, 3000);
+    }
   }
+  useEffect(() => () => clearTimeout(hideJump.current), []);
 
   // Tap the floating button: smooth-scroll to the newest message. Don't pre-arm follow or
   // force a state change here — the post-render effect snaps `scrollTop = scrollHeight`
@@ -277,6 +289,9 @@ export function Detail() {
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       follow.current = true;
+      clearTimeout(hideJump.current);
+      hideJump.current = null;
+      setShowJump(false); // a new session opens at the bottom: no lingering controls
     }
     if (follow.current) el.scrollTop = el.scrollHeight;
     else if ((prevPaint.current.partial && t && !t.partial) || start < prevPaint.current.start) {
