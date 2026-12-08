@@ -20,9 +20,14 @@ transitions and the auto-clear are still caught on the next run.
 
 Each monitor tick, transitions (`classifyTransition`: running→waiting and ready→waiting
 are *blocked*, running→ready is *turnComplete*) seed the attention set. Presence decides
-the active pane: when the terminal is focused (a client keystroke within the presence
-window), a transition on the active pane adds no attention, attention on it is cleared,
-and its portkey source marker is dropped (Mac takeover, `clearSource`). Window-name and
+the viewed pane — the active pane, or with the cursor in a window's sidebar the window's
+last-active pane: when the terminal is focused (a client keystroke within the presence
+window), a transition on the viewed pane adds no attention, and attention on it clears
+once it has been viewed for 2s (`READ_DWELL_MS`, `core/viewing.ts`, the same grace portkey
+gives an open thread). The start of the view is kept in `viewing.json`; a tick inside the
+dwell schedules a `refresh-client -S` for its end, so the clear lands at 2s rather than
+on the next status-interval tick. The active pane's portkey source marker is dropped
+(Mac takeover, `clearSource`). Window-name and
 prefix rules are CLAUDE.md's gotchas; ⏳ never feeds a tier
 ([ADR 26](adr/0026-background-work-is-visibility-only.md)).
 

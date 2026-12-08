@@ -19,6 +19,7 @@ import { loadState, saveState, computeAggregate, buildSessionStates, loadPaneSes
 import { detectTransitions, dispatchNotifications, dispatchHeldApprovalPushes, dispatchAttentionPushes, syncWindowPrefix, ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX, stripAllPrefixes, desiredPrefix, buildBaseName, abbreviateRepo, NAME_SEPARATOR } from "./core/notifications";
 import { clearSource } from "./core/input-source";
 import { classifyActivity } from "./core/presence";
+import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
 import { detectScriptWaits } from "./core/script-wait";
 import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
@@ -192,6 +193,10 @@ async function main(): Promise<void> {
   let activeWindow: string | undefined;
   let activeSession: string | undefined;
   let terminalFocused = false;
+  // The pane being read: the active pane, or — with the cursor in the window's sidebar —
+  // the window's last-active pane, the session the sidebar sits beside.
+  let viewedPaneId: string | undefined;
+  let readDwellMet = false;
   try {
     // Most recently active client decides presence AND supplies the viewed window.
     // With 2+ clients attached (desk + a stray phone SSH), an arbitrary pick could
@@ -205,27 +210,47 @@ async function main(): Promise<void> {
     if (client) {
       // client_activity leads the format (window_name may itself contain colons, so it
       // must stay the greedy tail) and rides the same display-message call — no extra fork.
-      const info = (await Bun.$`tmux display-message -c ${client} -p '#{client_activity}:#{pane_id}:#{window_index}:#{session_name}:#{window_name}'`.quiet().text()).trim();
+      const info = (await Bun.$`tmux display-message -c ${client} -p '#{client_activity}:#{pane_id}:#{m:*sidebar-pane*,#{pane_start_command}}:#{window_index}:#{session_name}:#{window_name}'`.quiet().text()).trim();
       const colonIdx0 = info.indexOf(":");
       const colonIdx1 = info.indexOf(":", colonIdx0 + 1);
       const colonIdx2 = info.indexOf(":", colonIdx1 + 1);
       const colonIdx3 = info.indexOf(":", colonIdx2 + 1);
+      const colonIdx4 = info.indexOf(":", colonIdx3 + 1);
       const clientActivity = info.slice(0, colonIdx0);
       activePaneId = info.slice(colonIdx0 + 1, colonIdx1);
-      activeWindow = info.slice(colonIdx1 + 1, colonIdx2);
-      activeSession = info.slice(colonIdx2 + 1, colonIdx3);
-      const activeWindowName = info.slice(colonIdx3 + 1);
+      const inSidebar = info.slice(colonIdx1 + 1, colonIdx2) === "1";
+      activeWindow = info.slice(colonIdx2 + 1, colonIdx3);
+      activeSession = info.slice(colonIdx3 + 1, colonIdx4);
+      const activeWindowName = info.slice(colonIdx4 + 1);
 
       // Presence = this client's last keystroke inside the window. "unknown" maps to
       // focused — a broken probe must not spray attention/pushes at the active pane.
       terminalFocused = classifyActivity([Number(clientActivity)], Date.now()) !== "absent";
 
-      // Only auto-clear ⚡ when the user is actually looking at the terminal
-      if (terminalFocused && activeWindowName?.startsWith(ATTENTION_PREFIX)) {
+      viewedPaneId = activePaneId;
+      if (inSidebar) {
+        // tmux records no last pane in a window never switched within: then its first work pane
+        const panes = (await Bun.$`tmux list-panes -t ${activePaneId} -F '#{pane_last} #{m:*sidebar-pane*,#{pane_start_command}} #{pane_id}'`.quiet().text())
+          .trim().split("\n").map((l) => l.split(" "));
+        viewedPaneId = (panes.find((p) => p[0] === "1") ?? panes.find((p) => p[1] === "0"))?.[2] ?? activePaneId;
+      }
+      const now = Date.now();
+      const viewing = nextViewing(loadViewing(), terminalFocused ? viewedPaneId : undefined, now);
+      saveViewing(viewing);
+      readDwellMet = !!viewing && now - viewing.since >= READ_DWELL_MS;
+      // Ticks come every status-interval (3s), so a dwell that ends between them would
+      // wait for the next one: ask tmux for a status redraw — a fresh tick — right at its end.
+      if (viewing && !readDwellMet && state.sessions[viewing.pane]?.needsAttention) {
+        const wait = ((viewing.since + READ_DWELL_MS - now) / 1000 + 0.1).toFixed(2);
+        Bun.spawn(["sh", "-c", `sleep ${wait}; tmux refresh-client -S -t '${client}'`], { stdio: ["ignore", "ignore", "ignore"] }).unref();
+      }
+
+      // Only auto-clear ⚡ when the user has been looking at the terminal for the dwell
+      if (readDwellMet && activeWindowName?.startsWith(ATTENTION_PREFIX)) {
         const otherPanesHaveAttention = Object.values(state.sessions).some(
           (s) =>
             s.needsAttention &&
-            s.tmuxPane !== activePaneId &&
+            s.tmuxPane !== viewedPaneId &&
             s.tmuxSession === activeSession &&
             String(s.tmuxWindow) === activeWindow,
         );
@@ -316,22 +341,24 @@ async function main(): Promise<void> {
     }
   }
 
-  // Add new attention from transitions. Exclude the active pane only when the
+  // Add new attention from transitions. Exclude the viewed pane only when the
   // terminal is focused — the user is actually looking at it. When unfocused,
-  // the active pane should still get attention + notifications.
+  // the viewed pane should still get attention + notifications.
   const notable = transitions.filter(
-    (e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === activePaneId),
+    (e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId),
   );
   for (const event of notable) {
     needsAttention.add(event.sessionKey);
     attentionTypes.set(event.sessionKey, event.classification as "blocked" | "turnComplete");
   }
 
-  // Clear attention for the specific pane the user is focused on, but only
-  // when the terminal is focused — otherwise the user isn't actually looking
+  // Clear attention for the pane the user has been looking at for the read dwell
+  // (readDwellMet implies the terminal is focused)
+  if (viewedPaneId && readDwellMet) {
+    needsAttention.delete(viewedPaneId);
+    attentionTypes.delete(viewedPaneId);
+  }
   if (activePaneId && terminalFocused) {
-    needsAttention.delete(activePaneId);
-    attentionTypes.delete(activePaneId);
     // Mac takeover: the user is looking at this pane, so the session is theirs at
     // the desk now — drop any portkey source marker so later transitions don't
     // push to a phone. paneSessionMap is the authoritative pane→id source here

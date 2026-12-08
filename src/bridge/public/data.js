@@ -606,8 +606,8 @@ export function closeSubagent() {
   if (pill) pill.focus();
 }
 
-// Reading a session clears its unread glow — but only after a 1s grace period, never
-// instantly. The delay closes a race: the monitor sets ⚡ once, on the running→ready
+// Reading a session clears its unread glow — but only after a 2s grace period (the
+// terminal's READ_DWELL_MS in core/viewing.ts matches it), never instantly. The delay closes a race: the monitor sets ⚡ once, on the running→ready
 // transition, so if Claude finishes right as you open (or glance and leave), an
 // immediate read would clobber that fresh ⚡ before it reaches the phone and you'd miss
 // the completion. We clear only if the session is still unread with the SAME last-turn
@@ -659,7 +659,7 @@ export function markRead(id) {
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false } : x));
       fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
-    }, 1000),
+    }, 2000),
   );
 }
 
