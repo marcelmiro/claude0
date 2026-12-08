@@ -43,7 +43,7 @@ import { getLatestUserPrompt } from "./sessions";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows, type BackgroundTask } from "./background-tasks";
-import { decideQuestion, declineQuestion, buildAnswersMap } from "./approval";
+import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
 import { jsonlLines, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
 import type { QuestionAnswer, RestoreState, ToolResultSummary, TranscriptBlock, TranscriptTurn } from "../types";
@@ -2174,13 +2174,6 @@ export function liveDialog(status: SessionStatus | null, capture: string): PaneD
 }
 
 /**
- * Answer the dialog on a session's pane from the phone: pick `option` (pinned to the
- * `label` the phone rendered, so a dialog that changed underneath is never confirmed),
- * or `dismiss` it with Escape. Picks walk the cursor and re-read it before Enter: digits
- * only work on numbered lists (the trust gate's aren't), and lists wrap, so the walk
- * moves by the exact delta and verifies the landing row.
- */
-/**
  * Whether a dialog card's tap no longer matches the dialog up now: a different text (`text`, the
  * card's dialog lines — two prompts can both offer "Yes" first) or, for an option, a different
  * label at that position.
@@ -2192,6 +2185,14 @@ export function staleDialog(dialog: PaneDialog, choice: { option: number; label:
   return choice !== "dismiss" && (dialog.cursor < 0 || dialog.options[choice.option] !== choice.label);
 }
 
+/**
+ * Answer the dialog on a session's pane from the phone: pick `option` (pinned to the
+ * `label` the phone rendered and, with `text`, to the card's dialog — `staleDialog` — so a
+ * dialog that changed underneath is never confirmed), or `dismiss` it with Escape. Picks walk
+ * the cursor and re-read it before Enter: digits only work on numbered lists (the trust
+ * gate's aren't), and lists wrap, so the walk moves by the exact delta and verifies the
+ * landing row.
+ */
 export async function answerDialog(
   sessionId: string,
   choice: { option: number; label: string } | "dismiss",
@@ -2616,6 +2617,26 @@ export async function clarifySessionQuestion(sessionId: string): Promise<SendRes
  * injecting a stray key into the composer (the caller routes here only when no file-pending
  * approval exists, so a race where the desk already answered lands on `no-prompt`).
  */
+/**
+ * Answer a session's pending approval from the phone. A detached (blocking-hook) approval
+ * resolves through its decision file; an attached one is driven on the pane
+ * (`decideAttachedApproval`). A parked job's hook holds under the job's id (`txId`), so the
+ * hold is matched under either id. `toolUseId` is the tool the card showed: both paths answer
+ * whatever prompt is up now, so another pending tool is refused as `stale-approval`.
+ */
+export async function decideSessionApproval(
+  sessionId: string,
+  txId: string,
+  decision: "allow" | "deny",
+  { reason, toolUseId }: { reason?: string; toolUseId?: string } = {},
+): Promise<SendResult> {
+  const blocked = listPendingApprovals().find((a) => a.sessionId === sessionId || a.sessionId === txId);
+  if (!blocked) return decideAttachedApproval(sessionId, decision, toolUseId, txId);
+  if (toolUseId && toolUseId !== blocked.tool_use_id) return { ok: false, reason: "stale-approval" };
+  decideApproval(blocked.sessionId, decision, { reason, toolUseId: blocked.tool_use_id });
+  return { ok: true };
+}
+
 export async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
