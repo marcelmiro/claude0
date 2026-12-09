@@ -160,7 +160,8 @@ const isDir = async (p: string) => {
 
 /**
  * Resolve the scan into the session's PRs. `root` is the checkout the changes card measures
- * (null when the session has no live repo). Pins every live worktree's PR into `scan.refs`.
+ * (null when the session has no live repo). Pins into `scan.refs` the PR of every live worktree
+ * the session worked in, the measured one included.
  * A ref gh can't resolve (offline, auth) is left out: a line may be missing, never wrong.
  */
 export async function sessionPullRequests(scan: PrScan | null, root: string | null, lookup: PrLookups = LOOKUPS): Promise<SessionPrs> {
@@ -170,8 +171,9 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
   if (isPr(branch)) {
     found.set(hereKey, branch);
-    // Pinned like a worktree's: once the checkout is cleaned up, the number is all that's left.
-    if (scan) order[hereKey] = scan.refs[hereKey] ??= ++scan.seq;
+    // Pinned like a worktree's — once the checkout is cleaned up, the number is all that's left —
+    // but only when the session edited or pushed there: cwd alone doesn't make a PR its own.
+    if (scan && root && scan.worktrees[root] !== undefined) order[hereKey] = scan.refs[hereKey] ??= ++scan.seq;
   }
 
   if (scan) {

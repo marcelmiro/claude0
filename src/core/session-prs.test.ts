@@ -119,7 +119,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   expect(r.prs[1]!.failing).toBe(true);
   expect(r.prs[2]!.changesRequested).toBe(true);
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
-  expect(scan.refs["acme/web#1818"]).toBe(4); // the measured checkout's own PR is pinned too
+  expect(scan.refs["acme/web#1818"]).toBeUndefined(); // cwd alone: the session never worked in /root
 
   // worktree cleaned up: the pinned number still finds it; landed PRs aren't looked up again
   rmSync(wt, { recursive: true });
@@ -128,6 +128,23 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   const after = await sessionPullRequests(scan, "/root", lookup);
   expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["1818:open", "1438:merged", "1417:merged", "1416:merged"]);
   expect(byNumber).toEqual(["acme/api#1438"]);
+});
+
+test("sessionPullRequests: the measured checkout's PR is pinned once the session worked there, so cleanup can't lose it", async () => {
+  const root = `${dir}/web/.claude/worktrees/tf-2`;
+  mkdirSync(root, { recursive: true });
+  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [root]: 1 }, creates: [] };
+  const lookup: PrLookups = {
+    slugOf: async () => "acme/web",
+    byBranch: async (d): Promise<PullRequestInfo> => (d === root ? found("acme/web", 77, "open") : { state: "none" }),
+    byNumber: async (slug, n) => found(slug, n, "merged"),
+  };
+  expect((await sessionPullRequests(scan, root, lookup)).prs.map((p) => p.number)).toEqual([77]);
+  expect(scan.refs["acme/web#77"]).toBe(2);
+  // cleaned up: the card measures the base checkout again (default branch, no PR) and #77 shows merged
+  rmSync(root, { recursive: true });
+  const after = await sessionPullRequests(scan, `${dir}/web`, lookup);
+  expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["77:merged"]);
 });
 
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
