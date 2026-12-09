@@ -1882,7 +1882,10 @@ export function runSidebarRenderer(): void {
   // pass, a phone verb). Wake, never paint here: only the tick re-reads topology, and
   // a killed window's tty may already belong to a new pane. Once per version, so a
   // tick that fails before its reload (tmux down) falls back to 1s instead of spinning.
+  // A monitor write to state.json wakes it too, so a read ⚡ leaves the row with the
+  // window name instead of up to a 1s tick later.
   let wokeFor = -1;
+  let stateMtime = 0;
   (async () => {
     while (true) {
       await Bun.sleep(150);
@@ -1891,6 +1894,13 @@ export function runSidebarRenderer(): void {
         if (standing && dv !== lastDataVersion && dv !== wokeFor) {
           wokeFor = dv;
           tickWake.wake();
+        }
+      } catch {}
+      try {
+        const m = statSync(PATHS.state).mtimeMs;
+        if (m !== stateMtime) {
+          if (standing && stateMtime) tickWake.wake();
+          stateMtime = m;
         }
       } catch {}
     }

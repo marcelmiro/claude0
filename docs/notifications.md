@@ -24,9 +24,15 @@ the viewed pane — the active pane, or with the cursor in a window's sidebar th
 last-active pane: when the terminal is focused (a client keystroke within the presence
 window), a transition on the viewed pane adds no attention, and attention on it clears
 once it has been viewed for 2s (`READ_DWELL_MS`, `core/viewing.ts`, the same grace portkey
-gives an open thread). The start of the view is kept in `viewing.json`; a tick inside the
-dwell schedules a `refresh-client -S` for its end, so the clear lands at 2s rather than
-on the next status-interval tick. The active pane's portkey source marker is dropped
+gives an open thread). Both ends of the dwell are runs started on cue, and each is timed
+by its process start (`performance.timeOrigin`), not by when its tmux reads return: a
+window switch redraws the status line, which starts a run within ~15ms (a forcing
+`session-window-changed` hook measured no faster), whose start is kept in
+`viewing.json`, and a tick inside the dwell schedules a
+`refresh-client -S` for its end, so the clear lands at 2s rather than on the next
+status-interval tick. The sidebar row's ⚡ follows within ~150ms: the
+sidebar wakes its render tick on a `state.json` write (the 150ms poll in `runSidebarRenderer`),
+not only on its 1s tick. The active pane's portkey source marker is dropped
 (Mac takeover, `clearSource`). Window-name and
 prefix rules are CLAUDE.md's gotchas; ⏳ never feeds a tier
 ([ADR 26](adr/0026-background-work-is-visibility-only.md)).
