@@ -637,6 +637,7 @@ const FIXTURE_PRS = {
     fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins", { failing: true }),
     fxPr("throxy/claude0", 405, "merged", "refactor(session-api): helpers move out of sessions.ts"),
   ],
+  complete: true,
 };
 
 // Branch-vs-base changed files for the changed-files card/list demo (latest-modified first).

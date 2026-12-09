@@ -75,7 +75,20 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
 // A CheckRun's `conclusion` or a StatusContext's `state` that means the check failed.
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
-function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
+type Check = { name?: string; workflowName?: string; context?: string; conclusion?: string | null; state?: string | null; startedAt?: string | null };
+
+/** The rollup keeps every run of a check on the head, re-runs included: only the newest of each counts. */
+function latestChecks(rollup: Check[]): Check[] {
+  const newest = new Map<string, Check>();
+  for (const c of rollup) {
+    const key = c.context ?? `${c.workflowName ?? ""}/${c.name ?? ""}`;
+    const prev = newest.get(key);
+    if (!prev || (c.startedAt ?? "") >= (prev.startedAt ?? "")) newest.set(key, c);
+  }
+  return [...newest.values()];
+}
+
+export function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
   try {
     const pr = JSON.parse(raw) as {
       number: number;
@@ -87,7 +100,7 @@ function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | nu
       additions: number;
       deletions: number;
       headRefName: string;
-      statusCheckRollup?: { conclusion?: string | null; state?: string | null }[];
+      statusCheckRollup?: Check[];
     };
     const state = pr.isDraft && pr.state === "OPEN" ? "draft" : (pr.state.toLowerCase() as "open" | "merged" | "closed");
     return {
@@ -98,7 +111,7 @@ function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | nu
       url: pr.url,
       add: pr.additions,
       del: pr.deletions,
-      failing: (pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
+      failing: latestChecks(pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
       ...(pr.reviewDecision ? { reviewDecision: pr.reviewDecision } : {}),
     };
   } catch {

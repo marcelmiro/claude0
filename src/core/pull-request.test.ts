@@ -1,7 +1,17 @@
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { githubSlug, compareUrl, branchPullRequest } from "./pull-request";
+import { githubSlug, compareUrl, branchPullRequest, parsePr } from "./pull-request";
+
+test("parsePr: a check that failed and then passed on a re-run isn't failing; a newest failure is", () => {
+  const pr = (statusCheckRollup: object[]) =>
+    parsePr(JSON.stringify({ number: 1, state: "OPEN", isDraft: false, title: "t", url: "u", additions: 0, deletions: 0, headRefName: "b", statusCheckRollup }));
+  const run = (name: string, conclusion: string, startedAt: string) => ({ __typename: "CheckRun", name, workflowName: "CI", conclusion, startedAt });
+  expect(pr([run("ts", "FAILURE", "2026-12-08T18:36:58Z"), run("ts", "SUCCESS", "2026-12-08T18:37:22Z")])?.failing).toBe(false);
+  expect(pr([run("ts", "SUCCESS", "2026-12-08T18:36:58Z"), run("ts", "FAILURE", "2026-12-08T18:37:22Z")])?.failing).toBe(true);
+  expect(pr([run("ts", "SUCCESS", "2026-12-08T18:37:22Z"), run("lint", "FAILURE", "2026-12-08T18:36:58Z")])?.failing).toBe(true);
+  expect(pr([{ __typename: "StatusContext", context: "ci/x", state: "ERROR", startedAt: "2026-12-08T18:36:58Z" }])?.failing).toBe(true);
+});
 
 // --- githubSlug ---
 

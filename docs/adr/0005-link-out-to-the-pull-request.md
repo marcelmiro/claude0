@@ -26,7 +26,7 @@ Across 20 live sessions: 10 on a branch with an open PR, 1 merged, 1 pushed with
 ## Decision
 
 Add one row at the top of the changed-files list, linking to the branch's PR (`core/pull-request.ts`
-via `GET /sessions/:id/pr`, `PrRow` in the client). The file list stays primary; the PR is a
+via `GET /sessions/:id/pr`). The file list stays primary; the PR is a
 labelled door beside it. Nothing from ADR 1's "out" list is built. The row is an exit, not a feature.
 
 The sidebar's branch line carries the same lookup as a `#N` chip, keyed on **where the session's

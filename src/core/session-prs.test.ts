@@ -98,6 +98,16 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   expect(bashClaims(`cd ${wt("a")}; git status; cd '${wt("b")}' && git push -u origin HEAD 2>&1 | tail -2`)).toEqual({ worktrees: [wt("b")], creates: false });
   expect(bashClaims(`git -C ${wt("c")}/src push`)).toEqual({ worktrees: [wt("c")], creates: false });
   expect(bashClaims(`gh pr create --title x\ncd ${wt("d")} || exit 1`)).toEqual({ worktrees: [], creates: true });
+  // the Bash tool keeps its cwd between calls: a plain push acts in the shell's cwd going in
+  expect(bashClaims("git push -u origin HEAD", wt("e"))).toEqual({ worktrees: [wt("e")], creates: false });
+  expect(bashClaims(`cd ${wt("f")} && git push`, wt("e"))).toEqual({ worktrees: [wt("f")], creates: false });
+});
+
+test("scanSessionPrs: a plain git push claims the worktree the line's cwd names", async () => {
+  const wt = "/home/u/dev/api/.claude/worktrees/tf-7";
+  const line = JSON.parse(bash("p1", "git push -q"));
+  appendFileSync(transcript, JSON.stringify({ ...line, cwd: wt }) + "\n");
+  expect(Object.keys((await scanSessionPrs(SID, undefined, dir))!.worktrees)).toEqual([wt]);
 });
 
 test("scanSessionPrs: a command that only mentions gh pr create doesn't claim the URLs it prints", async () => {
@@ -175,6 +185,7 @@ test("sessionPullRequests: a closed PR is looked up again — it can be reopened
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
   const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
-  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
-  expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
+  // the ref is real but gh couldn't resolve it: the set is incomplete, so the card can't say "all merged"
+  expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });
+  expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: true });
 });

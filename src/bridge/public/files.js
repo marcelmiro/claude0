@@ -354,6 +354,8 @@ export function PrCard() {
   if (!d || !d.prs.length) return null;
   const open = d.prs.filter(isOpen);
   const merged = d.prs.filter((p) => p.state === "merged");
+  // A failed lookup can hide an open PR: then the merged ones aren't the whole story.
+  if (!open.length && d.complete === false) return null;
   const shown = open.length ? open : merged.length === 1 ? merged : [];
   if (!shown.length && !merged.length) return null;
   return html`<div class="pr-card" aria-label="Pull requests">

@@ -55,6 +55,8 @@ export interface SessionPrs {
   branch: PullRequestInfo;
   /** The measured checkout's PR first, then open/draft, then merged/closed, each newest first. */
   prs: SessionPr[];
+  /** False when a lookup failed (gh offline, auth): an open PR may be missing, so "all merged" can't be said. */
+  complete: boolean;
 }
 
 const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
@@ -76,11 +78,12 @@ export function worktreeOf(filePath: string): string | null {
 /**
  * What a Bash command did that claims a PR, read segment by segment: only a segment that *is*
  * `git [-C dir] push` or `gh pr create` counts — a mention (`grep "gh pr create"`, `git stash
- * push`, a path in a `cat`) doesn't. The checkout it acted in is `-C` or the last `cd`.
+ * push`, a path in a `cat`) doesn't. The checkout it acted in is `-C`, the last `cd`, or the
+ * shell's cwd going in (the Bash tool keeps it between calls; each transcript line records it).
  */
-export function bashClaims(cmd: string): { worktrees: string[]; creates: boolean } {
+export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; creates: boolean } {
   const worktrees: string[] = [];
-  let cwd = "";
+  let cwd = startCwd;
   let creates = false;
   for (const raw of cmd.split(/&&|\|\|?|;|\n/)) {
     const seg = raw.trim();
@@ -104,7 +107,7 @@ function scanLine(line: string, scan: PrScan): void {
   const prOp = line.includes('"gitOperation"');
   const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
   if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
-  let rec: { message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } };
+  let rec: { cwd?: unknown; message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } };
   try {
     rec = JSON.parse(line);
   } catch {
@@ -123,7 +126,7 @@ function scanLine(line: string, scan: PrScan): void {
     if (c.type !== "tool_use") continue;
     const cmd = c.name === "Bash" && typeof c.input?.command === "string" ? c.input.command : "";
     if (cmd) {
-      const claims = bashClaims(cmd);
+      const claims = bashClaims(cmd, typeof rec.cwd === "string" ? rec.cwd : "");
       for (const wt of claims.worktrees) scan.worktrees[wt] = ++scan.seq;
       if (claims.creates && c.id) scan.creates.push(c.id);
     }
@@ -196,6 +199,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const [repo, branch] = root ? await Promise.all([lookup.slugOf(root), lookup.byBranch(root)]) : ["", { state: "none" } as const];
   const found = new Map<string, Found>();
   const order: Record<string, number> = { ...scan?.refs };
+  let complete = true;
   const hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
   if (isPr(branch)) {
     found.set(hereKey, branch);
@@ -209,6 +213,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       Object.entries(scan.worktrees).map(async ([dir, at]) => {
         if (dir === root || !(await isDir(dir))) return;
         const pr = await lookup.byBranch(dir);
+        if (pr.state === "none") complete = false; // a live branch checkout: none means gh couldn't say
         if (!isPr(pr)) return;
         const key = `${slugOfUrl(pr.url)}#${pr.number}`;
         found.set(key, pr);
@@ -223,7 +228,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
         if (hit) return void found.set(key, hit);
         const [slug, n] = key.split("#") as [string, string];
         const pr = await lookup.byNumber(slug, Number(n));
-        if (!isPr(pr)) return;
+        if (!isPr(pr)) return void (complete = false);
         found.set(key, pr);
         if (pr.state === "merged") landed.set(key, pr);
       }),
@@ -243,5 +248,5 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       changesRequested: p.reviewDecision === "CHANGES_REQUESTED",
       here: key === hereKey,
     }));
-  return { repo, branch, prs };
+  return { repo, branch, prs, complete };
 }
