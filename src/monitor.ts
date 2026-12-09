@@ -234,8 +234,8 @@ async function main(): Promise<void> {
           .trim().split("\n").map((l) => l.split(" "));
         viewedPaneId = (panes.find((p) => p[0] === "1") ?? panes.find((p) => p[1] === "0"))?.[2] ?? activePaneId;
       }
-      // The dwell's two ends are runs tmux starts on cue — a window switch redraws the
-      // status line (~15ms), the redraw below ends it — so the process start is the
+      // The dwell's two ends are runs tmux starts on cue — a switch forces one (hooks in
+      // config/tmux.conf), the redraw below ends it — so the process start is the
       // moment that counts, not the ~120ms+ of boot and tmux calls after it.
       const now = Math.round(performance.timeOrigin);
       const viewing = nextViewing(loadViewing(), terminalFocused ? viewedPaneId : undefined, now);
