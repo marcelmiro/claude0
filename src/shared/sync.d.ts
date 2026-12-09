@@ -6,9 +6,10 @@ export function applyTranscriptEvent(
 ): { data: Record<string, unknown> } | { needsFetch: true };
 
 export function overlayResolved(
-  overlay: { status: "running" | "ready"; until: number },
+  overlay: { status: "running" | "ready"; until: number; unblock?: boolean },
   serverStatus: string,
   now: number,
+  serverPending?: string | null,
 ): boolean;
 
 export function displaySection(section: string, status: string, pendingScripts: number | undefined): string;

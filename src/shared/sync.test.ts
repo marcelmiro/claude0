@@ -82,6 +82,23 @@ test("running overlay retires on confirmation (running or waiting)", () => {
   expect(overlayResolved(o, "waiting", 500)).toBe(true);
 });
 
+test("unblock overlay: a stale pre-tap snapshot (waiting, still pending) does NOT retire it", () => {
+  const o = { status: "running" as const, until: 1000, unblock: true };
+  expect(overlayResolved(o, "waiting", 500, "approval")).toBe(false);
+  expect(overlayResolved(o, "ready", 500, "question")).toBe(false);
+  // pending trails status: running with the block still reported is not confirmation yet
+  expect(overlayResolved(o, "running", 500, "approval")).toBe(false);
+  // a row can report the prompt by status alone (pending null) — still pre-tap state
+  expect(overlayResolved(o, "waiting", 500, null)).toBe(false);
+});
+
+test("unblock overlay retires once the block is gone, or on expiry", () => {
+  const o = { status: "running" as const, until: 1000, unblock: true };
+  expect(overlayResolved(o, "running", 500, null)).toBe(true);
+  expect(overlayResolved(o, "ready", 500, null)).toBe(true);
+  expect(overlayResolved(o, "waiting", 1500, "approval")).toBe(true);
+});
+
 test("running overlay retires on expiry", () => {
   const o = { status: "running" as const, until: 1000 };
   expect(overlayResolved(o, "ready", 1500)).toBe(true);
