@@ -43,7 +43,8 @@ repo. Portkey now shows every PR the session owns (`core/session-prs.ts`): a PR 
 under the changes strip lists the open ones, one compact line each, one tap to GitHub; once none
 is open it says they landed. The changed-files list's top lists them all. The strip keeps its
 one action, so the card is its own box rather than lines inside the strip. Settled through
-on-device prototypes (branch `prototype/multi-pr`, variants A–I). The sidebar chip is unchanged.
+nine on-device prototype variants; as in 2026-07, the prototype branch was not kept (it carried
+real session data). The sidebar chip is unchanged.
 
 ## Rejected
 

@@ -291,7 +291,7 @@ export function DiffView() {
   `;
 }
 
-// The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md § PRs) — the
+// The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md) — the
 // exits from this glance surface to the real review surface (docs/adr/0001, 0005).
 function useSessionPrs(sid) {
   // Same stale-while-revalidate as ChangesCard: the last-known set paints instantly, the

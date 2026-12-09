@@ -1,6 +1,6 @@
 /**
  * Every pull request a session owns, across repos — portkey's PR card under the changes card
- * and the PR lines on the changed-files list (docs/changed-files.md § PRs). One session often
+ * and the PR lines on the changed-files list (docs/changed-files.md). One session often
  * opens several: a stack, a fix in a second repo, a follow-up after the first merged.
  *
  * Ownership comes from what the session did, never from a mention (a citation, a skill body,
@@ -12,19 +12,20 @@
  *   (their transcripts are not scanned: one session's ran to 288MB). Such a PR is pinned into
  *   the scan once seen: after cleanup removes the worktree, the number is all that is left.
  *
- * Incremental like `scanEditDir`: one streamed pass over the transcript, then tail reads.
- * Only lines carrying one of the signals are parsed.
+ * Reads every transcript file of the session (ADR 29: EnterWorktree or a cross-repo `cd` starts
+ * a new one), oldest first. Incremental per file: one streamed pass, then tail reads; a last
+ * line still being written is left for the next pass. Only lines carrying a signal are parsed.
  */
 import { stat } from "node:fs/promises";
 import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
-import { resolveTranscriptPath } from "./last-turn";
+import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
+import { resolveTranscriptPaths } from "./last-turn";
 import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } from "./pull-request";
 
 export interface PrScan {
-  /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */
-  path: string;
-  offset: number;
+  /** Bytes read so far of each of the session's transcript files. */
+  files: Record<string, number>;
   /** `owner/repo#N` → recency (higher = touched later). */
   refs: Record<string, number>;
   /** Worktree dir → recency of the last edit in it or push from it. */
@@ -56,8 +57,6 @@ export interface SessionPrs {
   prs: SessionPr[];
 }
 
-const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-const PR_ACTIONS = new Set(["created", "edited"]);
 const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
 const WT_MARK = `/${WORKTREES_DIR}/`;
 const PR_URLS = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -72,51 +71,65 @@ export function worktreeOf(filePath: string): string | null {
   return name ? filePath.slice(0, i + WT_MARK.length) + name : null;
 }
 
-const newScan = (path: string): PrScan => ({ path, offset: 0, refs: {}, worktrees: {}, creates: [], seq: 0 });
+const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0 });
 
 type Block = { type?: string; id?: string; name?: string; tool_use_id?: string; content?: unknown; input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown } };
 
+function scanLine(line: string, scan: PrScan): void {
+  const prOp = line.includes('"gitOperation"');
+  const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
+  if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
+  let rec: { message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } };
+  try {
+    rec = JSON.parse(line);
+  } catch {
+    return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
+  }
+  const pr = rec.toolUseResult?.gitOperation?.pr;
+  const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
+  if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
+  const content = rec.message?.content;
+  if (!Array.isArray(content)) return;
+  for (const c of content as Block[]) {
+    if (c.type === "tool_result" && c.tool_use_id && scan.creates.includes(c.tool_use_id)) {
+      scan.creates = scan.creates.filter((id) => id !== c.tool_use_id);
+      for (const u of JSON.stringify(c.content ?? "").matchAll(PR_URLS)) scan.refs[`${u[1]}#${u[2]}`] = ++scan.seq;
+    }
+    if (c.type !== "tool_use") continue;
+    const cmd = c.name === "Bash" && typeof c.input?.command === "string" ? c.input.command : "";
+    if (cmd && PUSHES.test(cmd)) for (const w of cmd.matchAll(WT_PATHS)) scan.worktrees[w[1]!] = ++scan.seq;
+    if (cmd.includes("gh pr create") && c.id) scan.creates.push(c.id);
+    if (!EDIT_TOOLS.has(c.name ?? "")) continue;
+    const fp = c.input?.file_path ?? c.input?.notebook_path;
+    const wt = typeof fp === "string" ? worktreeOf(fp) : null;
+    if (wt) scan.worktrees[wt] = ++scan.seq;
+  }
+}
+
 export async function scanSessionPrs(sessionId: string, prev?: PrScan, projectsDir?: string): Promise<PrScan | null> {
   try {
-    const path = await resolveTranscriptPath(sessionId, projectsDir);
-    if (!path) return null;
-    const size = Bun.file(path).size;
-    const scan: PrScan =
-      prev?.path === path && prev.offset <= size
-        ? { ...prev, refs: { ...prev.refs }, worktrees: { ...prev.worktrees }, creates: [...prev.creates] }
-        : newScan(path);
-    if (scan.offset >= size) return scan;
-    for await (const line of jsonlLines(path, scan.offset)) {
-      const prOp = line.includes('"gitOperation"');
-      const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
-      if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) continue;
-      let rec: { message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } };
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        continue; // partial trailing line mid-write — the next pass rescans from `size`
-      }
-      const pr = rec.toolUseResult?.gitOperation?.pr;
-      const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
-      if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
-      const content = rec.message?.content;
-      if (!Array.isArray(content)) continue;
-      for (const c of content as Block[]) {
-        if (c.type === "tool_result" && c.tool_use_id && scan.creates.includes(c.tool_use_id)) {
-          scan.creates = scan.creates.filter((id) => id !== c.tool_use_id);
-          for (const u of JSON.stringify(c.content ?? "").matchAll(PR_URLS)) scan.refs[`${u[1]}#${u[2]}`] = ++scan.seq;
+    const paths = await resolveTranscriptPaths(sessionId, projectsDir);
+    if (!paths.length) return prev ?? null;
+    const scan: PrScan = prev
+      ? { ...prev, files: { ...prev.files }, refs: { ...prev.refs }, worktrees: { ...prev.worktrees }, creates: [...prev.creates] }
+      : newScan();
+    for (const path of paths) {
+      const size = Bun.file(path).size;
+      let pos = scan.files[path] ?? 0;
+      if (pos > size) pos = 0; // rewritten: rescan (refs only accumulate, so it's harmless)
+      if (pos >= size) continue;
+      for await (const line of jsonlLines(path, pos, size)) {
+        const start = pos;
+        pos += Buffer.byteLength(line) + 1;
+        // no newline yet: Claude Code is mid-write — stop before it and read it whole next pass
+        if (pos > size) {
+          pos = start;
+          break;
         }
-        if (c.type !== "tool_use") continue;
-        const cmd = c.name === "Bash" && typeof c.input?.command === "string" ? c.input.command : "";
-        if (cmd && PUSHES.test(cmd)) for (const w of cmd.matchAll(WT_PATHS)) scan.worktrees[w[1]!] = ++scan.seq;
-        if (cmd.includes("gh pr create") && c.id) scan.creates.push(c.id);
-        if (!EDIT_TOOLS.has(c.name ?? "")) continue;
-        const fp = c.input?.file_path ?? c.input?.notebook_path;
-        const wt = typeof fp === "string" ? worktreeOf(fp) : null;
-        if (wt) scan.worktrees[wt] = ++scan.seq;
+        scanLine(line, scan);
       }
+      scan.files[path] = pos;
     }
-    scan.offset = size;
     return scan;
   } catch {
     return prev ?? null;
@@ -155,7 +168,11 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const found = new Map<string, Found>();
   const order: Record<string, number> = { ...scan?.refs };
   const hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
-  if (isPr(branch)) found.set(hereKey, branch);
+  if (isPr(branch)) {
+    found.set(hereKey, branch);
+    // Pinned like a worktree's: once the checkout is cleaned up, the number is all that's left.
+    if (scan) order[hereKey] = scan.refs[hereKey] ??= ++scan.seq;
+  }
 
   if (scan) {
     await Promise.all(

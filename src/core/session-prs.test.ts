@@ -43,13 +43,30 @@ test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, r
   const first = await scanSessionPrs(SID, undefined, dir);
   expect(Object.keys(first!.refs).sort()).toEqual(["acme/api#1417", "acme/web#1818"]);
   expect(Object.keys(first!.worktrees)).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1"]);
-  expect(first!.offset).toBe(Bun.file(transcript).size);
+  expect(first!.files[transcript]).toBe(Bun.file(transcript).size);
 
   // only the appended bytes are read; a re-touched PR moves to the front of the recency order
   appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited"));
   const second = await scanSessionPrs(SID, first!, dir);
   expect(second!.refs["acme/api#1417"]!).toBeGreaterThan(second!.refs["acme/web#1818"]!);
   expect(first!.refs["acme/api#1417"]).toBeLessThan(first!.refs["acme/web#1818"]!); // prev isn't mutated
+});
+
+test("scanSessionPrs: every transcript file of the session counts, and a line still being written is read whole next pass", async () => {
+  // ADR 29: EnterWorktree moved the session to a second project dir — the PR tagged in the first file stays
+  mkdirSync(`${dir}/-home-u-dev-api-wt`);
+  const older = `${dir}/-home-u-dev-api-wt/${SID}.jsonl`;
+  writeFileSync(older, prOp("https://github.com/acme/api/pull/90"));
+  const { utimesSync } = await import("fs");
+  utimesSync(older, new Date(1_000_000), new Date(1_000_000)); // mtime orders the chain: oldest first
+  const line = prOp("https://github.com/acme/api/pull/123");
+  appendFileSync(transcript, line.slice(0, 30)); // mid-write: no newline yet
+  const first = await scanSessionPrs(SID, undefined, dir);
+  expect(Object.keys(first!.refs)).toEqual(["acme/api#90"]);
+  expect(first!.files[transcript]).toBe(0);
+  appendFileSync(transcript, line.slice(30));
+  const second = await scanSessionPrs(SID, first!, dir);
+  expect(Object.keys(second!.refs).sort()).toEqual(["acme/api#123", "acme/api#90"]);
 });
 
 const bash = (id: string, command: string) =>
@@ -80,7 +97,7 @@ const found = (slug: string, number: number, state: "open" | "draft" | "merged" 
 test("sessionPullRequests: the measured PR first, then open, then landed, newest first; live worktree PRs are pinned for after cleanup", async () => {
   const wt = `${dir}/api/.claude/worktrees/tf-1`;
   mkdirSync(wt, { recursive: true });
-  const scan: PrScan = { path: transcript, offset: 0, seq: 3, refs: { "acme/api#1416": 1, "acme/api#1417": 2 }, worktrees: { [wt]: 3 }, creates: [] };
+  const scan: PrScan = { files: {}, seq: 3, refs: { "acme/api#1416": 1, "acme/api#1417": 2 }, worktrees: { [wt]: 3 }, creates: [] };
   const byNumber: string[] = [];
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
@@ -102,6 +119,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   expect(r.prs[1]!.failing).toBe(true);
   expect(r.prs[2]!.changesRequested).toBe(true);
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
+  expect(scan.refs["acme/web#1818"]).toBe(4); // the measured checkout's own PR is pinned too
 
   // worktree cleaned up: the pinned number still finds it; landed PRs aren't looked up again
   rmSync(wt, { recursive: true });
@@ -114,7 +132,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
 
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
   const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
-  const scan: PrScan = { path: transcript, offset: 0, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
+  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
   expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
   expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [] });
 });
