@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import type { PullRequestInfo } from "./pull-request";
-import { scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
+import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
 test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
   expect(worktreeOf("/home/u/dev/api/.claude/worktrees/tf-1959/src/a.ts")).toBe("/home/u/dev/api/.claude/worktrees/tf-1959");
@@ -91,6 +91,22 @@ test("scanSessionPrs: a push from a worktree claims it, and a gh pr create's pri
   expect(scan!.creates).toEqual([]);
 });
 
+test("bashClaims: only a segment that is a push or a PR create claims, in the checkout of -C or the last cd", () => {
+  const wt = (n: string) => `/home/u/dev/api/.claude/worktrees/${n}`;
+  expect(bashClaims(`grep -c "gh pr create" ${wt("a")}/x.jsonl`)).toEqual({ worktrees: [], creates: false });
+  expect(bashClaims(`cd ${wt("a")} && git stash push -m x && bun test core/web-push.test.ts`)).toEqual({ worktrees: [], creates: false });
+  expect(bashClaims(`cd ${wt("a")}; git status; cd '${wt("b")}' && git push -u origin HEAD 2>&1 | tail -2`)).toEqual({ worktrees: [wt("b")], creates: false });
+  expect(bashClaims(`git -C ${wt("c")}/src push`)).toEqual({ worktrees: [wt("c")], creates: false });
+  expect(bashClaims(`gh pr create --title x\ncd ${wt("d")} || exit 1`)).toEqual({ worktrees: [], creates: true });
+});
+
+test("scanSessionPrs: a command that only mentions gh pr create doesn't claim the URLs it prints", async () => {
+  appendFileSync(transcript, bash("g1", `grep -h "gh pr create" ${dir}/*.jsonl`) + result("g1", "https://github.com/acme/api/pull/55"));
+  const scan = await scanSessionPrs(SID, undefined, dir);
+  expect(scan!.refs).toEqual({});
+  expect(scan!.creates).toEqual([]);
+});
+
 const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: Partial<{ failing: boolean; reviewDecision: string }> = {}) =>
   ({ state, branch: `b${number}`, number, title: `t${number}`, url: `https://github.com/${slug}/pull/${number}`, add: 0, del: 0, failing: false, ...extra }) as const;
 
@@ -145,6 +161,15 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
   rmSync(root, { recursive: true });
   const after = await sessionPullRequests(scan, `${dir}/web`, lookup);
   expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["77:merged"]);
+});
+
+test("sessionPullRequests: a closed PR is looked up again — it can be reopened", async () => {
+  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/api#4242": 1 }, worktrees: {}, creates: [] };
+  let state: "closed" | "open" = "closed";
+  const lookup: PrLookups = { slugOf: async () => "acme/api", byBranch: async () => ({ state: "none" }), byNumber: async (slug, n) => found(slug, n, state) };
+  expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["closed"]);
+  state = "open";
+  expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["open"]);
 });
 
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {

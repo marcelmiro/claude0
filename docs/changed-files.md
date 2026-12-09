@@ -26,7 +26,7 @@ far it has travelled. `/diff` then serves one file's patch for a row the list re
 | Ref-to-ref tiers → `rangeDiff`; the uncommitted tier → `fileDiff` with a start-ref override (it still needs the untracked fallback and the NFD/NFC retry) | `/diff` route, `core/repo-files.ts` |
 | `● N not pushed` is the distinct union of the two un-landed tiers | `syncTiers` (`unpushedCount`), `syncChip` (`files.js`) |
 | PR states, failing checks | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); 60s `PR_TTL` (`bridge/server.ts`) |
-| Which PRs a session owns, across repos (tagged creates/edits, `gh pr create` output, worktrees edited in or pushed from; pinned once seen so cleanup can't lose them) | `core/session-prs.ts` header; merged/closed looked up once per bridge process (`landed`) |
+| Which PRs a session owns, across repos (tagged creates/edits, `gh pr create` output, worktrees edited in or pushed from; pinned once seen so cleanup can't lose them) | `core/session-prs.ts` header; merged looked up once per bridge process (`landed`) |
 
 **Untracked files are counted in-process** (`untrackedNumstat`), one streamed read at a time.
 A `git diff --no-index` per file once turned a 9,222-file generated-output worktree into

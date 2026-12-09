@@ -7,8 +7,8 @@
  * `gh pr view` output), in any repo:
  * - the PRs Claude Code tags as created or edited by a Bash call (`gitOperation.pr`);
  * - the PR URLs a main-thread `gh pr create` printed — compound commands go untagged;
- * - the PR of each worktree (`<repo>/.claude/worktrees/<name>`) the session edited in, or
- *   pushed from by absolute path. Pushing counts because the edits are often a subagent's
+ * - the PR of each worktree (`<repo>/.claude/worktrees/<name>`) the session edited in, or ran
+ *   `git push` / `gh pr create` in (`git -C <abs path>`, or after `cd <abs path>`). Pushing counts because the edits are often a subagent's
  *   (their transcripts are not scanned: one session's ran to 288MB). Such a PR is pinned into
  *   the scan once seen: after cleanup removes the worktree, the number is all that is left.
  *
@@ -60,8 +60,10 @@ export interface SessionPrs {
 const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
 const WT_MARK = `/${WORKTREES_DIR}/`;
 const PR_URLS = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
-const PUSHES = /\bgit\b[^\n;&|]*\bpush\b|\bgh pr create\b/;
-const WT_PATHS = new RegExp(`(/[^\\s'"\`;&|()]+${WORKTREES_DIR.replace(".", "\\.")}/[^\\s/'"\`;&|()]+)`, "g");
+const GIT_PUSH = /^git(?:\s+-C\s+(\S+))?\s+push\b/;
+const PR_CREATE = /^gh\s+pr\s+create\b/;
+const CD = /^cd\s+(\S+)/;
+const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, "$2");
 
 /** The worktree checkout a path sits in (`…/.claude/worktrees/<name>`), null outside one. */
 export function worktreeOf(filePath: string): string | null {
@@ -69,6 +71,29 @@ export function worktreeOf(filePath: string): string | null {
   if (i <= 0) return null;
   const name = filePath.slice(i + WT_MARK.length).split("/")[0];
   return name ? filePath.slice(0, i + WT_MARK.length) + name : null;
+}
+
+/**
+ * What a Bash command did that claims a PR, read segment by segment: only a segment that *is*
+ * `git [-C dir] push` or `gh pr create` counts — a mention (`grep "gh pr create"`, `git stash
+ * push`, a path in a `cat`) doesn't. The checkout it acted in is `-C` or the last `cd`.
+ */
+export function bashClaims(cmd: string): { worktrees: string[]; creates: boolean } {
+  const worktrees: string[] = [];
+  let cwd = "";
+  let creates = false;
+  for (const raw of cmd.split(/&&|\|\|?|;|\n/)) {
+    const seg = raw.trim();
+    const cd = CD.exec(seg);
+    if (cd) cwd = unquote(cd[1]!);
+    const push = GIT_PUSH.exec(seg);
+    const create = PR_CREATE.test(seg);
+    if (!push && !create) continue;
+    creates ||= create;
+    const wt = worktreeOf(push?.[1] ? unquote(push[1]) : cwd);
+    if (wt) worktrees.push(wt);
+  }
+  return { worktrees, creates };
 }
 
 const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0 });
@@ -97,8 +122,11 @@ function scanLine(line: string, scan: PrScan): void {
     }
     if (c.type !== "tool_use") continue;
     const cmd = c.name === "Bash" && typeof c.input?.command === "string" ? c.input.command : "";
-    if (cmd && PUSHES.test(cmd)) for (const w of cmd.matchAll(WT_PATHS)) scan.worktrees[w[1]!] = ++scan.seq;
-    if (cmd.includes("gh pr create") && c.id) scan.creates.push(c.id);
+    if (cmd) {
+      const claims = bashClaims(cmd);
+      for (const wt of claims.worktrees) scan.worktrees[wt] = ++scan.seq;
+      if (claims.creates && c.id) scan.creates.push(c.id);
+    }
     if (!EDIT_TOOLS.has(c.name ?? "")) continue;
     const fp = c.input?.file_path ?? c.input?.notebook_path;
     const wt = typeof fp === "string" ? worktreeOf(fp) : null;
@@ -140,7 +168,7 @@ type Found = Extract<PullRequestInfo, { number: number }>;
 const isPr = (p: PullRequestInfo): p is Found => "number" in p;
 const slugOfUrl = (url: string) => PR_URL.exec(url)?.[1] ?? "";
 
-// Merged and closed PRs never change again: looked up once per bridge process.
+// Merged PRs never change again: looked up once per bridge process. Closed ones can be reopened.
 const landed = new Map<string, Found>();
 
 export interface PrLookups {
@@ -197,7 +225,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
         const pr = await lookup.byNumber(slug, Number(n));
         if (!isPr(pr)) return;
         found.set(key, pr);
-        if (pr.state === "merged" || pr.state === "closed") landed.set(key, pr);
+        if (pr.state === "merged") landed.set(key, pr);
       }),
     );
   }
