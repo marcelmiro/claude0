@@ -26,8 +26,10 @@ window), a transition on the viewed pane adds no attention, and attention on it 
 once it has been viewed for 2s (`READ_DWELL_MS`, `core/viewing.ts`, the same grace portkey
 gives an open thread). Both ends of the dwell are runs started on cue, and each is timed
 by its process start (`performance.timeOrigin`), not by when its tmux reads return: a
-window switch redraws the status line, which starts a run within ~15ms (a forcing
-`session-window-changed` hook measured no faster), whose start is kept in
+window or session switch runs the monitor itself (`session-window-changed`/`client-session-changed`
+→ `run-shell -b`, `config/tmux.conf`; tmux's own `#()` rerun often waited for the next
+status-interval run — measured, the dwell started 0.3–3s after 9 of 14 switches — and a
+forcing `refresh-client -S` would SIGTERM the in-flight job), whose start is kept in
 `viewing.json`, and a tick inside the dwell schedules a
 `refresh-client -S` for its end, so the clear lands at 2s rather than on the next
 status-interval tick. The sidebar row's ⚡ follows within ~150ms: the
