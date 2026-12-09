@@ -131,7 +131,9 @@ export async function pullRequestByNumber(root: string, number: number): Promise
 
 /** A PR by `owner/repo` and number — no checkout needed. `none` when it can't be resolved. */
 export async function pullRequestInRepo(slug: string, number: number): Promise<PullRequestInfo> {
-  return parsePr((await ghView(slug, String(number))) ?? "") ?? { state: "none" };
+  const raw = await ghView(slug, String(number));
+  if (raw === null) return { state: "none", unknown: true };
+  return parsePr(raw) ?? { state: "none" };
 }
 
 export async function branchPullRequest(root: string): Promise<PullRequestInfo> {

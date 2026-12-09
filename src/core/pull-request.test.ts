@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { githubSlug, compareUrl, branchPullRequest, parsePr } from "./pull-request";
+import { githubSlug, compareUrl, branchPullRequest, parsePr, pullRequestInRepo } from "./pull-request";
 
 test("parsePr: a check that failed and then passed on a re-run isn't failing; a newest failure is", () => {
   const pr = (statusCheckRollup: object[]) =>
@@ -98,5 +98,6 @@ test("an unpushed feature branch with no PR reports local-only, not a bogus comp
 test("a failed gh lookup renders nothing rather than a guessed 'no PR' (missing, never wrong)", async () => {
   await withFakeGh("error connecting to api.github.com", async (repo) => {
     expect(await branchPullRequest(repo)).toEqual({ state: "none", unknown: true });
+    expect(await pullRequestInRepo("owner/repo", 7)).toEqual({ state: "none", unknown: true });
   });
 });
