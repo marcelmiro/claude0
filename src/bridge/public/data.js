@@ -138,8 +138,10 @@ setTimeout(() => savedStore().then((store) => store && pruneSaved(store)).catch(
 // interrupt → `ready`. Overlays are applied over every incoming sessions payload
 // (never by mutating a payload in place), so a snapshot computed BEFORE the verb
 // landed can't clobber them backwards; they retire on confirmation or expiry
-// (`overlayResolved` in shared/sync.js), never on contradiction.
-const statusOverlays = new Map(); // sid → {status: "running"|"ready", until}
+// (`overlayResolved` in shared/sync.js), never on contradiction. An answer/approve
+// overlay (`unblock`) also hides the pending and unread flags: the dot draws `pending`
+// over status (`dotStyle`), so masking status alone left it red until the server caught up.
+const statusOverlays = new Map(); // sid → {status: "running"|"ready", until, unblock?}
 let rawSessions = null; // the last server-truth list, before overlays
 
 function overlaidSessions() {
@@ -149,21 +151,31 @@ function overlaidSessions() {
   return base.map((s) => {
     const o = statusOverlays.get(s.id);
     if (!o) return s;
-    if (overlayResolved(o, s.status, now)) {
+    if (overlayResolved(o, s.status, now, s.pending)) {
       statusOverlays.delete(s.id);
       return s;
     }
-    return { ...s, status: o.status };
+    return o.unblock ? { ...s, status: o.status, pending: null, unread: false } : { ...s, status: o.status };
   });
 }
 
-export function setStatusOverlay(sid, status, ms = 10000) {
-  statusOverlays.set(sid, { status, until: Date.now() + ms });
+export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
+  statusOverlays.set(sid, { status, until: Date.now() + ms, ...(unblock && { unblock }) });
   sessions.value = overlaidSessions();
   // Re-derive at expiry so the true status resurfaces even with no new payload.
   setTimeout(() => {
     if (statusOverlays.has(sid)) sessions.value = overlaidSessions();
   }, ms + 100);
+}
+
+// Answering a question or deciding an approval resumes the turn and proves you saw the
+// block, so it also reads the session now — no 2s grace (`markRead`): that grace guards a
+// completion racing an open, and no turn can complete while the unblocked tool starts.
+// 4s, not 10s: a chained next approval keeps `pending` set, and the overlay would hide its
+// red dot until expiry.
+export function setUnblockOverlay(sid) {
+  setStatusOverlay(sid, "running", 4000, true);
+  fetch(`/sessions/${encodeURIComponent(sid)}/read`, { method: "POST" }).catch(() => {});
 }
 
 export function clearStatusOverlay(sid) {

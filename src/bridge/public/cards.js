@@ -5,7 +5,7 @@ import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion
 import { dialogSig } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
 import { flashError } from "./feedback.js";
-import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setStatusOverlay } from "./data.js";
+import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
 // The server's /answer takes one selection PER QUESTION (a prompt may carry several):
@@ -24,7 +24,7 @@ export function QuestionCard({ questions, toolUseId }) {
     const id = selectedId.value;
     decidingQuestion.value = { id, toolUseId };
     // An answered question resumes the turn — optimistic running, like a send.
-    setStatusOverlay(id, "running");
+    setUnblockOverlay(id);
     const active = () => {
       const dq = decidingQuestion.value;
       return dq && dq.id === id && dq.toolUseId === toolUseId;
@@ -246,7 +246,7 @@ export function ApprovalCard({ approval }) {
     // Allow unblocks the tool — the turn resumes running; the overlay says so now
     // rather than after the server's recompute. (Deny also resumes: Claude continues
     // the turn with the refusal.)
-    setStatusOverlay(id, "running");
+    setUnblockOverlay(id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
     action(`/sessions/${encodeURIComponent(id)}/decision`, { decision, toolUseId: approval.tool_use_id }).then((ok) => {
       if (!ok) {

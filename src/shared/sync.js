@@ -36,8 +36,11 @@ export function applyTranscriptEvent(held, ev) {
  * before the action landed would otherwise clobber the overlay backwards
  * (ready→running→ready flicker).
  */
-export function overlayResolved(overlay, serverStatus, now) {
+export function overlayResolved(overlay, serverStatus, now, serverPending) {
   if (now > overlay.until) return true;
+  // Answer/approve: the session was already `waiting` at tap, and `pending` (hook log)
+  // can trail `status` (pane capture) — only the block's absence confirms.
+  if (overlay.unblock) return !serverPending;
   if (overlay.status === "running") return serverStatus === "running" || serverStatus === "waiting";
   if (overlay.status === "ready") return serverStatus !== "running";
   return true;
