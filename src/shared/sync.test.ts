@@ -88,6 +88,8 @@ test("unblock overlay: a stale pre-tap snapshot (waiting, still pending) does NO
   expect(overlayResolved(o, "ready", 500, "question")).toBe(false);
   // pending trails status: running with the block still reported is not confirmation yet
   expect(overlayResolved(o, "running", 500, "approval")).toBe(false);
+  // a row can report the prompt by status alone (pending null) — still pre-tap state
+  expect(overlayResolved(o, "waiting", 500, null)).toBe(false);
 });
 
 test("unblock overlay retires once the block is gone, or on expiry", () => {
