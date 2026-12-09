@@ -1,12 +1,12 @@
 # Changed files
 
-How portkey's changed-files surfaces and the sidebar's PR chip behave and where each part
+How portkey's changed-files surfaces, its PR card and the sidebar's PR chip behave and where each part
 lives; the named docblocks carry the implementation detail. Decisions:
 [ADR 1](adr/0001-changed-files-is-a-glance-surface.md) (glance, not review),
 [ADR 2](adr/0002-changed-files-baseline.md) (merge-base baseline),
 [ADR 11](adr/0011-pushed-vs-unpushed-is-a-tier-chain.md) (pushed/unpushed tier chain),
 [ADR 5](adr/0005-link-out-to-the-pull-request.md) (PR link). Code: `core/repo-files.ts`,
-`core/pull-request.ts`, `core/edit-dir.ts`, `shared/diff-lines.js`, the `/changes`, `/diff`
+`core/pull-request.ts`, `core/session-prs.ts`, `core/edit-dir.ts`, `shared/diff-lines.js`, the `/changes`, `/diff`
 and `/sessions/:id/pr` routes in `bridge/server.ts`. Git pathspec and revspec rules:
 CLAUDE.md gotchas.
 
@@ -25,7 +25,8 @@ far it has travelled. `/diff` then serves one file's patch for a row the list re
 | Rename old path: the caller's `orig` wins, the cached list is the fallback, scoped to the tier | same route; the file list passes `orig` (`FilesView`, `files.js`) |
 | Ref-to-ref tiers → `rangeDiff`; the uncommitted tier → `fileDiff` with a start-ref override (it still needs the untracked fallback and the NFD/NFC retry) | `/diff` route, `core/repo-files.ts` |
 | `● N not pushed` is the distinct union of the two un-landed tiers | `syncTiers` (`unpushedCount`), `syncChip` (`files.js`) |
-| PR states | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); 60s `PR_TTL` (`bridge/server.ts`) |
+| PR states, failing checks | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); 60s `PR_TTL` (`bridge/server.ts`) |
+| Which PRs a session owns, across repos (tagged creates/edits, `gh pr create` output, worktrees edited in or pushed from; pinned once seen so cleanup can't lose them) | `core/session-prs.ts` header; merged looked up once per bridge process (`landed`) |
 
 **Untracked files are counted in-process** (`untrackedNumstat`), one streamed read at a time.
 A `git diff --no-index` per file once turned a 9,222-file generated-output worktree into
@@ -35,18 +36,26 @@ Consequence: a `.gitattributes` `-diff` rule is not honored for untracked files.
 
 **What renders nothing.** `none` means detached HEAD, no or non-GitHub `origin`, the
 default branch, or a failed `gh` lookup (missing, network down, auth). Only `gh`'s own "no
-pull requests found" falls through to `no-pr` (pushed) or `local-only` (never pushed).
+pull requests found" falls through to `no-pr` (pushed) or `local-only` (never pushed). A PR
+`gh` can't resolve is left out of the session's set: a line may be missing, never wrong.
+
+**Known gap.** A worktree's PR is pinned when the bridge first resolves the set while the
+worktree still exists (a phone view). A PR opened untagged, with its URL cut from the output
+(`gh pr create … | tail -2`), and cleaned up between two views is lost — only ever a merged
+line on the files list, never an open PR.
 
 ## Rendering
 
 | Concern | Where |
 |---|---|
-| Thread strip: totals and PR state only, no file preview | comment above the strip component (`files.js`) |
+| Thread strip: totals only, no file preview, ONE action (open the list) | comment above the strip component (`files.js`) |
+| PR card under the strip: its own card (a miss between lines lands on nothing), open PRs only, the measured branch's first; once nothing is open, the merged line on the same card — unless a lookup failed (`complete: false`), since an open PR may be the one missing | `PrCard` (`files.js`), `.pr-card` (`index.html`) |
+| PR line: `[repo if not the session's] #N title… status`; the number's colour is the state, a word only for failing / changes requested / draft / closed / merged | `PrLine`, `prStatus` (`files.js`) |
 | Strip styled as an unfilled, full-width bordered box, so it can't read as an assistant bubble | `.changes-card` (`index.html`) |
 | The strip is the detail screen's only branch label: the branch heads it (namespace dropped, base shown only when it isn't main: `stripBaseline`; the file list's header keeps the full baseline), and with no changed files it stays as the branch plus "No changes" | `ChangesCard` (`files.js`) |
 | On the default branch the strip counts untracked files apart ("N untracked", flagged `untracked` by `changedFiles`), its "not pushed" count included; feature branches count them as work (ADR 2) | `ChangesCard` (`files.js`), `core/repo-files.ts` |
 | File-list header states the baseline and no total (summing tiers double-counts) | comment in the list header (`FilesView`, `files.js`) |
-| PR row on top of the list; nothing for `none` | `PrRow` (`files.js`) |
+| Top of the list: the measured branch's `local-only` / `no-pr` row, then every PR line, open before landed | `ListPrs` (`files.js`) |
 | Per-file diff re-indented for phone width (display only) | `narrowIndent` (`shared/diff-lines.js`) |
 | Edit/Write/Read chips: filename bright, directory dim; they open no diff | tool-chip rendering (`isEdit`, `turn.js`); ADR 1 |
 | Sidebar PR chip and branch label: which checkout and which PR (the chip keeps the session's last PR after its worktree's cleanup; the label goes back to the pane's branch), refresh budget (≤5 rows/tick, 60s) | comment above the PR refresh in `core/inbox-discovery.ts`, `core/edit-dir.ts` header |

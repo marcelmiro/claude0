@@ -95,8 +95,8 @@ test("scanEditDir: a PR url that is only mentioned — skill body, prose, a comm
 test("workPullRequest: a live worktree's PR is pinned as lastPr so it outlives the worktree's cleanup", async () => {
   const scan: EditScan = { path: "p", offset: 0, dir };
   const byBranch = async (root: string) =>
-    root === dir ? ({ state: "open", branch: "tf-1", number: 5, title: "", url: "", add: 0, del: 0 } as const) : ({ state: "none" } as const);
-  const byNumber = async (_root: string, n: number) => ({ state: "merged", branch: "tf-1", number: n, title: "", url: "", add: 0, del: 0 }) as const;
+    root === dir ? ({ state: "open", branch: "tf-1", number: 5, title: "", url: "", add: 0, del: 0, failing: false } as const) : ({ state: "none" } as const);
+  const byNumber = async (_root: string, n: number) => ({ state: "merged", branch: "tf-1", number: n, title: "", url: "", add: 0, del: 0, failing: false }) as const;
   const live = await workPullRequest(scan, BASE, { byBranch, byNumber });
   expect(live.pr.state).toBe("open");
   expect(live.dir).toBe(dir);

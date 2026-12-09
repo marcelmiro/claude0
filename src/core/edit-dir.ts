@@ -34,9 +34,11 @@ export interface EditScan {
   lastPr?: number;
 }
 
-const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+// What counts as a session working in a checkout / owning a PR — shared with core/session-prs.ts,
+// so the sidebar chip and portkey's PR card agree on ownership.
+export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
-const PR_ACTIONS = new Set(["created", "edited"]);
+export const PR_ACTIONS = new Set(["created", "edited"]);
 
 /** The worktree (by the `<base>/${WORKTREES_DIR}/<name>` convention) or base checkout a path falls in. */
 export function editCheckout(filePath: string, base: string): string | null {
