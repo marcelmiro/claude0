@@ -1,7 +1,8 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { audioExt, buildContext, corrections, guardCleanup, mergeCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
+import { AUDIO_DIR, audioExt, buildContext, corrections, guardCleanup, keepDictationAudio, mergeCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
 import type { TranscriptTurn } from "../types";
+import { readdirSync, rmSync } from "node:fs";
 
 const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array(12).fill(0)].slice(0, 12));
 
@@ -149,5 +150,18 @@ describe("transcribe", () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe("keepDictationAudio", () => {
+  test("keeps a take's recording under its id, only the newest few", async () => {
+    rmSync(AUDIO_DIR, { recursive: true, force: true });
+    const mp4 = new Blob([new Uint8Array([0, 0, 0, 0x18, ...new TextEncoder().encode("ftypmp42")])]);
+    for (const id of ["a", "b", "c"]) {
+      await keepDictationAudio(id, mp4, 2);
+      await Bun.sleep(5);
+    }
+    await keepDictationAudio("junk", new Blob([new Uint8Array(12)]), 2);
+    expect(readdirSync(AUDIO_DIR).sort()).toEqual(["b.mp4", "c.mp4"]);
   });
 });

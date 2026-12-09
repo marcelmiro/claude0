@@ -66,7 +66,7 @@ import { homedir } from "os";
 import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
 import { listSlashCommands, type SlashCommand } from "../core/skills";
-import { buildContext, cleanDictation, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
+import { buildContext, cleanDictation, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
 import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
@@ -1729,7 +1729,9 @@ async function route(req: Request): Promise<Response> {
     }
     if (!r.text) return json({ ok: true, id: null, text: "" });
     const mic = String(form?.get("mic") ?? "").slice(0, 120);
-    return json({ ok: true, id: rememberDictation({ sessionId: id, raw: r.text, ctx, mic }), text: r.text });
+    const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
+    void keepDictationAudio(takeId, audio);
+    return json({ ok: true, id: takeId, text: r.text });
   }
 
   const dictClean = path.match(/^\/dictation\/([^/]+)\/clean$/);

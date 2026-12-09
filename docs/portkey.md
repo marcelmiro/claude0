@@ -272,7 +272,8 @@ Order of one dictation:
    the model's output (even when the guard or your edit kept it out of the box), whether
    it was guarded, its latency and the mic used. On send, `POST /dictation/outcome` adds a
    `sent` line: each dictation's take id, what it left in the box, and the message you
-   sent. Only text is logged; no audio is kept.
+   sent. The recording is kept apart as `dictation-audio/<take id>.<ext>`, newest 200 only
+   (`keepDictationAudio`), so a transcription change can be replayed against real takes.
    Short swaps you typed over the dictation ("Betsec" → "betterstack") are kept in
    `dictation-learned.json` (`corrections`, `learnFromOutcome`). The corrected terms lead the
    next transcription prompt, and cleanup gets the pairs as known mis-hearings. Rare terms

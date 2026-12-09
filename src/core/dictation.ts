@@ -4,7 +4,7 @@
  * the session's context. Optional — no OpenAI key, no mic button (ADR 37, docs/portkey.md
  * § Dictation).
  */
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import type { TranscriptTurn } from "../types";
@@ -186,6 +186,22 @@ export function takeDictation(id: string): PendingDictation | null {
 
 export const DICTATION_LOG_PATH = `${PATHS.dir}/dictation-log.jsonl`;
 export const LEARNED_PATH = `${PATHS.dir}/dictation-learned.json`;
+export const AUDIO_DIR = `${PATHS.dir}/dictation-audio`;
+
+/**
+ * Keep a take's recording as `<take id>.<ext>`, so scripts/dictation-backtest.ts can replay a
+ * transcription change against real audio. Only the newest `keep` recordings stay.
+ */
+export async function keepDictationAudio(id: string, audio: Blob, keep = 200): Promise<void> {
+  try {
+    const ext = audioExt(new Uint8Array(await audio.slice(0, 12).arrayBuffer()));
+    if (!ext) return;
+    mkdirSync(AUDIO_DIR, { recursive: true });
+    await Bun.write(`${AUDIO_DIR}/${id}.${ext}`, audio);
+    const files = readdirSync(AUDIO_DIR).map((f) => ({ f, t: statSync(`${AUDIO_DIR}/${f}`).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const { f } of files.slice(keep)) unlinkSync(`${AUDIO_DIR}/${f}`);
+  } catch { /* best-effort */ }
+}
 const MAX_LEARNED = 200;
 
 /** A mis-hearing you corrected by hand: dictation inserted `heard`, you sent `meant`. */
@@ -287,7 +303,7 @@ export async function learnFromOutcome(dictations: { final: string }[], sent: st
 
 // The tuning log: one `take` line per cleanup (transcript, the model's own output even when
 // the guard or a meanwhile edit kept it out of the box) and one `sent` line per message
-// carrying dictations, keyed back to its takes by id. Text only; no audio is kept.
+// carrying dictations, keyed back to its takes by id. Recordings are kept apart (`keepDictationAudio`).
 function appendDictationLog(entry: Record<string, unknown>): void {
   try {
     mkdirSync(PATHS.dir, { recursive: true });
