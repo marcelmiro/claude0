@@ -10,8 +10,9 @@
  */
 
 export type PullRequestInfo =
-  /** Nothing to link, or nothing known: detached HEAD, default branch, no/unsupported remote, gh failed. */
-  | { state: "none" }
+  /** Nothing to link, or nothing known: detached HEAD, default branch, no/unsupported remote, or
+   *  gh failed — `unknown` marks that last case, where a PR may exist. */
+  | { state: "none"; unknown?: true }
   /** Branch exists only locally — there is no remote ref to open a PR against yet. */
   | { state: "local-only"; branch: string }
   /** Pushed, but no PR yet — `compareUrl` opens GitHub's "open a pull request" form. */
@@ -146,7 +147,7 @@ export async function branchPullRequest(root: string): Promise<PullRequestInfo> 
 
   const repoUrl = `https://github.com/${slug}`;
   const raw = await ghView(slug, branch);
-  if (raw === null) return { state: "none" }; // unknown: a guessed "no PR" could be wrong
+  if (raw === null) return { state: "none", unknown: true }; // a guessed "no PR" could be wrong
   const pr = parsePr(raw);
   if (pr) return { ...pr, branch };
 

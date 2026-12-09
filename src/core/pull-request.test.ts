@@ -97,6 +97,6 @@ test("an unpushed feature branch with no PR reports local-only, not a bogus comp
 
 test("a failed gh lookup renders nothing rather than a guessed 'no PR' (missing, never wrong)", async () => {
   await withFakeGh("error connecting to api.github.com", async (repo) => {
-    expect(await branchPullRequest(repo)).toEqual({ state: "none" });
+    expect(await branchPullRequest(repo)).toEqual({ state: "none", unknown: true });
   });
 });

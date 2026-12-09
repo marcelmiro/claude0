@@ -199,7 +199,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const [repo, branch] = root ? await Promise.all([lookup.slugOf(root), lookup.byBranch(root)]) : ["", { state: "none" } as const];
   const found = new Map<string, Found>();
   const order: Record<string, number> = { ...scan?.refs };
-  let complete = true;
+  let complete = !(branch.state === "none" && branch.unknown);
   const hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
   if (isPr(branch)) {
     found.set(hereKey, branch);
@@ -213,7 +213,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       Object.entries(scan.worktrees).map(async ([dir, at]) => {
         if (dir === root || !(await isDir(dir))) return;
         const pr = await lookup.byBranch(dir);
-        if (pr.state === "none") complete = false; // a live branch checkout: none means gh couldn't say
+        if (pr.state === "none" && pr.unknown) complete = false;
         if (!isPr(pr)) return;
         const key = `${slugOfUrl(pr.url)}#${pr.number}`;
         found.set(key, pr);

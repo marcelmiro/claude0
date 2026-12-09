@@ -182,6 +182,17 @@ test("sessionPullRequests: a closed PR is looked up again — it can be reopened
   expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["open"]);
 });
 
+test("sessionPullRequests: a failed gh lookup of the measured checkout or a live worktree makes the set incomplete; a default branch doesn't", async () => {
+  const wt = `${dir}/api/.claude/worktrees/tf-3`;
+  mkdirSync(wt, { recursive: true });
+  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [wt]: 1 }, creates: [] };
+  const run = (root: PullRequestInfo, tree: PullRequestInfo) =>
+    sessionPullRequests(scan, "/root", { slugOf: async () => "acme/api", byBranch: async (d) => (d === wt ? tree : root), byNumber: async () => ({ state: "none" }) });
+  expect((await run({ state: "none", unknown: true }, { state: "none" })).complete).toBe(false);
+  expect((await run({ state: "none" }, { state: "none", unknown: true })).complete).toBe(false);
+  expect((await run({ state: "none" }, { state: "none" })).complete).toBe(true); // default branch / detached
+});
+
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
   const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
