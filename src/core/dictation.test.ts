@@ -102,6 +102,9 @@ describe("corrections", () => {
     // a tense or plural fix is grammar, not a mis-heard term (a Haiku term check passed this one)
     expect(corrections("I think it works, but", "I think it worked, but")).toEqual([]);
     expect(corrections("the test passes now", "the tests passed now")).toEqual([]);
+    // a prefix added to the same word is a rewording, not a mis-heard term ("loading" → "pre-loading" was learned)
+    expect(corrections("start loading the images", "start pre-loading the images")).toEqual([]);
+    expect(corrections("launch agents for it", "launch subagents for it")).toEqual([]);
     expect(corrections("we should probably move this over to the other service", "we should merge it")).toEqual([]);
   });
   test("repeats bump the count and the newest leads", () => {

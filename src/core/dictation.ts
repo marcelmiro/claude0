@@ -196,6 +196,8 @@ const bare = (s: string) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 const folded = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 // "works"/"worked", "passes"/"passed": the same word in another tense or number.
 const stem = (s: string) => folded(s).replace(/(ing|ed|es|s|d)$/, "");
+// "loading"/"pre-loading", "agents"/"subagents": the same word with a prefix added.
+const prefixed = (a: string, b: string) => b.endsWith(a) && /^(pre|re|un|sub|non|de|co|over|under|multi|auto)$/.test(b.slice(0, b.length - a.length));
 
 /** Dice overlap of character bigrams — how alike two strings look/sound, 0..1. */
 function similarity(a: string, b: string): number {
@@ -228,7 +230,7 @@ export function corrections(inserted: string, sent: string): { heard: string; me
   const flush = () => {
     const heard = bare(del.join(" ")), meant = bare(ins.join(" "));
     const h = folded(heard), m = folded(meant);
-    const inflection = del.length === ins.length && del.every((w, k) => stem(w) === stem(ins[k]!));
+    const inflection = del.length === ins.length && del.every((w, k) => stem(w) === stem(ins[k]!) || prefixed(folded(w), folded(ins[k]!)));
     if (del.length && ins.length && del.length <= 3 && ins.length <= 3 && h !== m && m.length >= 3 && !inflection && similarity(h, m) >= 0.25) out.push({ heard, meant });
     del = []; ins = [];
   };

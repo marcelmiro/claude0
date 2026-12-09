@@ -279,8 +279,9 @@ Order of one dictation:
    need this: history mining keeps only words used 15+ times, and "betterstack" had 6.
 
    A learned pair is a rule applied to every later dictation, so a swap is kept only when:
-   - it isn't an addition, a case-only edit, a tense or plural change, or a rewrite over
-     three words. The `claude -p` check below passed "works" → "worked";
+   - it isn't an addition, a case-only edit, a tense or plural change, a prefix added, or a
+     rewrite over three words. The `claude -p` check below passed "works" → "worked" and
+     "loading" → "pre-loading";
    - it looks like its replacement (character-bigram overlap); and
    - a one-word background `claude -p` check confirms it's a mangled name or term.
 
