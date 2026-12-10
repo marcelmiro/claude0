@@ -152,7 +152,8 @@ export function loggedToolInput(sessionId: string, toolUseId: string): unknown {
  * A `snooze-self <when> "<prompt>"` command (~/.local/bin/snooze-self) read for the approval
  * card: the absolute wake time and the wake prompt. A relative `+3h` counts from `now` — the
  * script counts from when it runs, i.e. once allowed. Null for any other command shape, so the
- * card falls back to the raw command.
+ * card falls back to the raw command. The card shows this INSTEAD of the command, so only a
+ * fully literal command parses: a `$(…)`, `$VAR` or backtick would run on Allow unseen.
  */
 export function snoozeSelfRequest(command: string, now: number): { until: number; reason: string } | null {
   const m = command.match(/^\s*snooze-self\s+("[^"]*"|'[^']*'|\S+)\s+(?:\\\n\s*)?("(?:[^"\\]|\\[\s\S])*"|'[^']*')\s*$/);
@@ -160,9 +161,12 @@ export function snoozeSelfRequest(command: string, now: number): { until: number
   const when = m[1]!.replace(/^(["'])(.*)\1$/, "$2");
   const quoted = m[2]!;
   const rel = when.match(/^\+(\d+)([mhd])$/);
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(when);
+  if (!rel && !iso) return null;
   const until = rel ? now + Number(rel[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m" | "h" | "d"] : Date.parse(when);
   if (Number.isNaN(until)) return null;
   const body = quoted.slice(1, -1);
+  if (quoted[0] === '"' && /[$`]/.test(body.replace(/\\[\s\S]/g, ""))) return null;
   // Inside double quotes bash drops a backslash only before $ ` " \ and a newline.
   const reason = quoted[0] === '"' ? body.replace(/\\\n/g, "").replace(/\\([$`"\\])/g, "$1") : body;
   return { until, reason };
