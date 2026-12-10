@@ -1766,8 +1766,7 @@ async function route(req: Request): Promise<Response> {
     const b = (await req.json().catch(() => ({}))) as { pairs?: unknown };
     const pairs = Array.isArray(b.pairs) ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string") : [];
     if (!pairs.length) return json({ ok: false, reason: "bad-request" }, 400);
-    forgetCorrections(pairs);
-    return json({ ok: true });
+    return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" }, 500);
   }
 
   // --- Repo-scoped read-only diff access (Portkey Layer 1) — containment-guarded to the

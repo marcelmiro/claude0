@@ -305,11 +305,14 @@ export async function learnFromOutcome(dictations: { final: string }[], sent: st
 }
 
 /** Drop learned pairs: the Undo on the "Learned:" notice portkey shows after a send. */
-export function forgetCorrections(pairs: { heard: string; meant: string }[]): void {
+export function forgetCorrections(pairs: { heard: string; meant: string }[]): boolean {
   const keys = new Set(pairs.map((p) => `${folded(p.heard)}→${folded(p.meant)}`));
   try {
     writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(`${folded(c.heard)}→${folded(c.meant)}`)) }));
-  } catch { /* best-effort */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // The tuning log: one `take` line per cleanup (transcript, the model's own output even when

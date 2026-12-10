@@ -117,8 +117,18 @@ describe("corrections", () => {
   test("the notice's Undo forgets just the pairs it showed, whatever their case", () => {
     mkdirSync(dirname(LEARNED_PATH), { recursive: true });
     writeFileSync(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }, { heard: "loading", meant: "pre-loading" }], 1) }));
-    forgetCorrections([{ heard: "Loading", meant: "pre-loading" }]);
+    expect(forgetCorrections([{ heard: "Loading", meant: "pre-loading" }])).toBe(true);
     expect(readLearned().map((c) => c.heard)).toEqual(["Betsec"]);
+  });
+  test("an Undo whose write fails says so, so the notice can't claim it forgot", () => {
+    rmSync(dirname(LEARNED_PATH), { recursive: true, force: true });
+    writeFileSync(dirname(LEARNED_PATH), "not a dir");
+    try {
+      expect(forgetCorrections([{ heard: "Betsec", meant: "betterstack" }])).toBe(false);
+    } finally {
+      rmSync(dirname(LEARNED_PATH), { force: true });
+      mkdirSync(dirname(LEARNED_PATH), { recursive: true });
+    }
   });
   test("corrected terms lead the vocabulary and reach cleanup as mis-hearings", () => {
     const ctx = buildContext({ repo: "throxy", skills: [], turns: [], personal: ["Maestro"], learned: [{ heard: "Betsec", meant: "betterstack", count: 1, at: 1 }] });
