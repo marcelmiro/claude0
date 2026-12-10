@@ -287,7 +287,7 @@ Order of one dictation:
      rewrite over three words. The `claude -p` check below passed "works" → "worked" and
      "loading" → "pre-loading";
    - it looks like its replacement (character-bigram overlap); and
-   - a one-word background `claude -p` check confirms it's a mangled name or term.
+   - a one-word `claude -p` check (run as the send is logged; the reply waits on it) confirms it's a mangled name or term.
 
    Restructuring a message ("Number one is" → "1", "for" → "as") was otherwise being
    learned.
