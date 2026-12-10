@@ -294,11 +294,20 @@ export async function learnFromOutcome(dictations: { final: string }[], sent: st
     const r = await claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 });
     if ("text" in r && /^yes\b/i.test(r.text)) confirmed.push(c);
   }
-  if (!confirmed.length) return [];
+  return confirmed.length ? recordCorrections(confirmed) : [];
+}
+
+/**
+ * Add confirmed pairs to the learned file; returns only the ones new to it. The notice's Undo
+ * deletes what it lists, and a repeat is a rule you already kept.
+ */
+export function recordCorrections(confirmed: { heard: string; meant: string }[]): { heard: string; meant: string }[] {
   try {
     mkdirSync(PATHS.dir, { recursive: true });
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(readLearned(), confirmed) }));
-    return confirmed;
+    const prev = readLearned();
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) }));
+    const known = new Set(prev.map((c) => `${folded(c.heard)}→${folded(c.meant)}`));
+    return confirmed.filter((c) => !known.has(`${folded(c.heard)}→${folded(c.meant)}`));
   } catch {
     return [];
   }

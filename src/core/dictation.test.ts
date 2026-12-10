@@ -1,6 +1,6 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { AUDIO_DIR, LEARNED_PATH, audioExt, buildContext, corrections, forgetCorrections, guardCleanup, keepDictationAudio, mergeCorrections, readLearned, rememberDictation, takeDictation, transcribe } from "./dictation";
+import { AUDIO_DIR, LEARNED_PATH, audioExt, buildContext, corrections, forgetCorrections, guardCleanup, keepDictationAudio, mergeCorrections, readLearned, recordCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
 import type { TranscriptTurn } from "../types";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -113,6 +113,12 @@ describe("corrections", () => {
     const a = mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }], 1);
     const b = mergeCorrections(a, [{ heard: "Pettystack", meant: "betterstack" }, { heard: "betsec", meant: "BetterStack" }], 2);
     expect(b.map((c) => [c.heard, c.count])).toEqual([["betsec", 2], ["Pettystack", 1]]);
+  });
+  test("only a pair new to the learned file reaches the notice, so its Undo can't delete a kept rule", () => {
+    mkdirSync(dirname(LEARNED_PATH), { recursive: true });
+    writeFileSync(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }], 1) }));
+    expect(recordCorrections([{ heard: "betsec", meant: "betterstack" }, { heard: "Airtio", meant: "Attio" }])).toEqual([{ heard: "Airtio", meant: "Attio" }]);
+    expect(readLearned().map((c) => [c.heard, c.count])).toEqual([["betsec", 2], ["Airtio", 1]]);
   });
   test("the notice's Undo forgets just the pairs it showed, whatever their case", () => {
     mkdirSync(dirname(LEARNED_PATH), { recursive: true });
