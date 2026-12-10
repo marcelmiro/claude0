@@ -5,7 +5,7 @@ import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
 import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
-import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE } from "./net.js";
+import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, flashNotice, reasonText } from "./feedback.js";
 import { clearStatusOverlay, refreshTranscript, setStatusOverlay } from "./data.js";
 import { action, actionForm } from "./actions.js";
@@ -616,6 +616,7 @@ export function Composer({ disabled, status }) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionId: forSid, dictations: list, sent }),
+      signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
     })
       .then((r) => r.json())
       .then(({ learned }) => {

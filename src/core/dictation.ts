@@ -289,11 +289,12 @@ const TERM_CHECK_SYSTEM = `A developer dictated a message; speech-to-text wrote 
  */
 export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<{ heard: string; meant: string }[]> {
   const found = corrections(dictations.map((d) => d.final).join(" "), sent);
-  const confirmed: typeof found = [];
-  for (const c of found) {
-    const r = await claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 });
-    if ("text" in r && /^yes\b/i.test(r.text)) confirmed.push(c);
-  }
+  // In parallel: portkey waits on this answer, so it must stay under one check's 20s timeout.
+  const verdicts = await Promise.all(found.map((c) => claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 })));
+  const confirmed = found.filter((_, i) => {
+    const r = verdicts[i]!;
+    return "text" in r && /^yes\b/i.test(r.text);
+  });
   return confirmed.length ? recordCorrections(confirmed) : [];
 }
 
