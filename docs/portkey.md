@@ -278,6 +278,9 @@ Order of one dictation:
    `dictation-learned.json` (`corrections`, `learnFromOutcome`). The corrected terms lead the
    next transcription prompt, and cleanup gets the pairs as known mis-hearings. Rare terms
    need this: history mining keeps only words used 15+ times, and "betterstack" had 6.
+   A pair learned from a send comes back in the `/dictation/outcome` response, and portkey
+   shows it as "Learned: Betsec → betterstack" with an Undo (`POST /dictation/forget`,
+   `forgetCorrections`): you review each rule the moment it's made, not in a later audit.
 
    A learned pair is a rule applied to every later dictation, so a swap is kept only when:
    - it isn't an addition, a case-only edit, a tense or plural change, a prefix added, or a

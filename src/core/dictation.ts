@@ -287,17 +287,28 @@ const TERM_CHECK_SYSTEM = `A developer dictated a message; speech-to-text wrote 
  * one-word `claude -p` check first: a learned pair becomes a rule cleanup applies to every
  * later dictation, so an ordinary-word edit ("the" → "they") must never get in.
  */
-export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<void> {
+export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<{ heard: string; meant: string }[]> {
   const found = corrections(dictations.map((d) => d.final).join(" "), sent);
   const confirmed: typeof found = [];
   for (const c of found) {
     const r = await claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 });
     if ("text" in r && /^yes\b/i.test(r.text)) confirmed.push(c);
   }
-  if (!confirmed.length) return;
+  if (!confirmed.length) return [];
   try {
     mkdirSync(PATHS.dir, { recursive: true });
     writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(readLearned(), confirmed) }));
+    return confirmed;
+  } catch {
+    return [];
+  }
+}
+
+/** Drop learned pairs: the Undo on the "Learned:" notice portkey shows after a send. */
+export function forgetCorrections(pairs: { heard: string; meant: string }[]): void {
+  const keys = new Set(pairs.map((p) => `${folded(p.heard)}→${folded(p.meant)}`));
+  try {
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(`${folded(c.heard)}→${folded(c.meant)}`)) }));
   } catch { /* best-effort */ }
 }
 

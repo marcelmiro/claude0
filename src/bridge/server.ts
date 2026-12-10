@@ -66,7 +66,7 @@ import { homedir } from "os";
 import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
 import { listSlashCommands, type SlashCommand } from "../core/skills";
-import { buildContext, cleanDictation, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
+import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
 import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
@@ -1758,7 +1758,15 @@ async function route(req: Request): Promise<Response> {
       : [];
     if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length) return json({ ok: false, reason: "bad-request" }, 400);
     logDictationOutcome({ sessionId: b.sessionId, dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })), sent: b.sent });
-    void learnFromOutcome(dictations, b.sent); // background: a claude -p check per candidate
+    // Awaited (a claude -p check per candidate, usually none) so portkey can show what was learned, with an Undo.
+    return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) });
+  }
+
+  if (method === "POST" && path === "/dictation/forget") {
+    const b = (await req.json().catch(() => ({}))) as { pairs?: unknown };
+    const pairs = Array.isArray(b.pairs) ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string") : [];
+    if (!pairs.length) return json({ ok: false, reason: "bad-request" }, 400);
+    forgetCorrections(pairs);
     return json({ ok: true });
   }
 

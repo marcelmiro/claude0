@@ -1,8 +1,9 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { AUDIO_DIR, audioExt, buildContext, corrections, guardCleanup, keepDictationAudio, mergeCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
+import { AUDIO_DIR, LEARNED_PATH, audioExt, buildContext, corrections, forgetCorrections, guardCleanup, keepDictationAudio, mergeCorrections, readLearned, rememberDictation, takeDictation, transcribe } from "./dictation";
 import type { TranscriptTurn } from "../types";
-import { readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array(12).fill(0)].slice(0, 12));
 
@@ -112,6 +113,12 @@ describe("corrections", () => {
     const a = mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }], 1);
     const b = mergeCorrections(a, [{ heard: "Pettystack", meant: "betterstack" }, { heard: "betsec", meant: "BetterStack" }], 2);
     expect(b.map((c) => [c.heard, c.count])).toEqual([["betsec", 2], ["Pettystack", 1]]);
+  });
+  test("the notice's Undo forgets just the pairs it showed, whatever their case", () => {
+    mkdirSync(dirname(LEARNED_PATH), { recursive: true });
+    writeFileSync(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }, { heard: "loading", meant: "pre-loading" }], 1) }));
+    forgetCorrections([{ heard: "Loading", meant: "pre-loading" }]);
+    expect(readLearned().map((c) => c.heard)).toEqual(["Betsec"]);
   });
   test("corrected terms lead the vocabulary and reach cleanup as mis-hearings", () => {
     const ctx = buildContext({ repo: "throxy", skills: [], turns: [], personal: ["Maestro"], learned: [{ heard: "Betsec", meant: "betterstack", count: 1, at: 1 }] });

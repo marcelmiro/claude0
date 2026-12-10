@@ -608,14 +608,25 @@ export function Composer({ disabled, status }) {
     const changes = wordChanges(entry.raw, res.text);
     flashNotice(changes.length ? `Fixed: ${changes.slice(0, 3).join(", ")}${changes.length > 3 ? ` (+${changes.length - 3})` : ""}` : "✓ Cleanup: punctuation and layout");
   }
-  // Fire-and-forget: what dictation inserted vs what was finally sent (tuning signal).
+  // What dictation inserted vs what was finally sent (tuning signal). Hand fixes it learned
+  // as mis-hearings come back a few seconds later; a wrong one is undone from the notice.
   function logDictations(forSid, sent, list) {
     if (!list.length) return;
     fetch("/dictation/outcome", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionId: forSid, dictations: list, sent }),
-    }).catch(() => {});
+    })
+      .then((r) => r.json())
+      .then(({ learned }) => {
+        if (!learned?.length) return;
+        const forget = () =>
+          fetch("/dictation/forget", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairs: learned }) })
+            .then((r) => (r.ok ? flashNotice("Forgotten") : flashError("✗ Couldn't forget it")))
+            .catch(() => flashError("✗ Couldn't forget it"));
+        flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, forget);
+      })
+      .catch(() => {});
   }
   async function send() {
     const el = ref.current;
