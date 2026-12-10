@@ -241,14 +241,15 @@ export function ApprovalCard({ approval }) {
   const snooze = approval.snooze;
   const detail = snooze ? "" : input.command || input.file_path || "";
   // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
-  // name: a `message` (Slack's send) as markdown, the scalar rest as `key: value` lines.
+  // name: a `message` (Slack's send) as markdown, the rest as `key: value` lines. Nested values
+  // print as JSON: dropping them would hide what a write sends (a Linear save_issue's `patch`).
   const message = !detail && !snooze && typeof input.message === "string" ? input.message : "";
   const args =
     detail || snooze
       ? ""
       : Object.entries(input)
-          .filter(([k, v]) => k !== "message" && k !== "description" && v != null && typeof v !== "object")
-          .map(([k, v]) => `${k}: ${v}`)
+          .filter(([k, v]) => !(k === "message" && message) && k !== "description" && v != null)
+          .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v, null, 2) : v}`)
           .join("\n");
   const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
   // Optimistic: clear the card on tap (Allow flips the dock to the running tool / composer
