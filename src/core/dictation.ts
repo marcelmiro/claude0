@@ -269,11 +269,14 @@ export function readLearned(): Correction[] {
   }
 }
 
+/** A learned pair's identity: merging, the notice's new-pair filter and its Undo must agree on it. */
+const pairKey = (c: { heard: string; meant: string }) => `${folded(c.heard)}→${folded(c.meant)}`;
+
 /** Merge new corrections in, most recent first; repeats bump the count. */
 export function mergeCorrections(prev: Correction[], found: { heard: string; meant: string }[], now = Date.now()): Correction[] {
-  const byKey = new Map(prev.map((c) => [`${folded(c.heard)}→${folded(c.meant)}`, c]));
+  const byKey = new Map(prev.map((c) => [pairKey(c), c]));
   for (const f of found) {
-    const key = `${folded(f.heard)}→${folded(f.meant)}`;
+    const key = pairKey(f);
     const old = byKey.get(key);
     byKey.set(key, { heard: f.heard, meant: f.meant, count: (old?.count ?? 0) + 1, at: now });
   }
@@ -287,18 +290,42 @@ const TERM_CHECK_SYSTEM = `A developer dictated a message; speech-to-text wrote 
  * one-word `claude -p` check first: a learned pair becomes a rule cleanup applies to every
  * later dictation, so an ordinary-word edit ("the" → "they") must never get in.
  */
-export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<void> {
+export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<{ heard: string; meant: string }[]> {
   const found = corrections(dictations.map((d) => d.final).join(" "), sent);
-  const confirmed: typeof found = [];
-  for (const c of found) {
-    const r = await claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 });
-    if ("text" in r && /^yes\b/i.test(r.text)) confirmed.push(c);
-  }
-  if (!confirmed.length) return;
+  // In parallel: portkey waits on this answer, so it must stay under one check's 20s timeout.
+  const verdicts = await Promise.all(found.map((c) => claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 })));
+  const confirmed = found.filter((_, i) => {
+    const r = verdicts[i]!;
+    return "text" in r && /^yes\b/i.test(r.text);
+  });
+  return confirmed.length ? recordCorrections(confirmed) : [];
+}
+
+/**
+ * Add confirmed pairs to the learned file; returns only the ones new to it. The notice's Undo
+ * deletes what it lists, and a repeat is a rule you already kept.
+ */
+export function recordCorrections(confirmed: { heard: string; meant: string }[]): { heard: string; meant: string }[] {
   try {
     mkdirSync(PATHS.dir, { recursive: true });
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(readLearned(), confirmed) }));
-  } catch { /* best-effort */ }
+    const prev = readLearned();
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) }));
+    const known = new Set(prev.map(pairKey));
+    return confirmed.filter((c) => !known.has(pairKey(c)));
+  } catch {
+    return [];
+  }
+}
+
+/** Drop learned pairs: the Undo on the "Learned:" notice portkey shows after a send. */
+export function forgetCorrections(pairs: { heard: string; meant: string }[]): boolean {
+  const keys = new Set(pairs.map(pairKey));
+  try {
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(pairKey(c))) }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // The tuning log: one `take` line per cleanup (transcript, the model's own output even when
