@@ -1314,8 +1314,18 @@ function streamResponse(deviceId?: string): Response {
       // its subscription on every open, carrying the rev it holds, and that request
       // decides between a snapshot and a zero-turn append.
       const cached = FIXTURES ? fixtureData("GET", "/sessions") : sessionsCache?.value;
-      if (cached) stream.pushSessions(cached, sessionsCache?.ts ?? Date.now(), controller);
-      if (!FIXTURES) void startSessionsRefresh().catch(() => {});
+      const cachedAt = sessionsCache?.ts ?? Date.now();
+      if (cached) stream.pushSessions(cached, cachedAt, controller);
+      // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt
+      // reaches it, and the broadcast below dedupes an unchanged recompute away — so
+      // send the recompute to this client directly.
+      const oldSnapshot = !!cached && Date.now() - cachedAt >= SESSIONS_MAX_STALE_MS;
+      if (!FIXTURES)
+        void startSessionsRefresh()
+          .then((value) => {
+            if (oldSnapshot) stream.pushSessions(value, sessionsCache?.ts ?? Date.now(), controller);
+          })
+          .catch(() => {});
     },
     cancel() {
       if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now

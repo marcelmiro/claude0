@@ -187,10 +187,9 @@ export function clearStatusOverlay(sid) {
 // response landing last would overwrite a fresher list until the next push.
 let listReqSeq = 0;
 let listAppliedSeq = 0;
-// The server's `computedAt` on the last applied sessions push — when the payload
-// itself was old at push time (server served a stale cache), the list shows a
-// non-blocking "syncing" band instead of silently presenting old state as current.
-export const listStale = signal(false);
+// A pushed list the bridge computed longer ago than this (its cache, sent on connect) is
+// shown but stays unconfirmed: Home's pill says "syncing" until a fresher one lands.
+const OLD_PUSH_MS = 30_000;
 // Home's own unconfirmed span (a cold launch painting the saved list, a foreground) and
 // when the list was last confirmed — persisted, so "offline · 10m ago" survives a relaunch.
 export let listUnconfirmedSince = 0;
@@ -210,7 +209,7 @@ export function markUnconfirmed() {
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
-function applySessions(data) {
+function applySessions(data, asOf = Date.now(), fresh = true) {
   // Payload is `{sessions, inboxStale}`; a bare array (older server) still parses.
   const list = Array.isArray(data) ? data : data && Array.isArray(data.sessions) ? data.sessions : null;
   if (!list) return false;
@@ -233,14 +232,14 @@ function applySessions(data) {
   if (selectedId.value) markRead(selectedId.value);
   authed.value = true;
   if (error.value === NO_RESPONSE) error.value = ""; // recovered — drop the banner
-  listUnconfirmedSince = 0;
-  listConfirmedAt = Date.now();
+  listUnconfirmedSince = fresh ? 0 : listUnconfirmedSince || Date.now();
+  listConfirmedAt = asOf;
   schedulePrefetch(); // the list is now current: its ⚡ rows can be prefetched
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
     localStorage.setItem("claude0-sessions", JSON.stringify(list));
-    localStorage.setItem("claude0-sessions-at", String(Date.now()));
+    localStorage.setItem("claude0-sessions-at", String(asOf));
   } catch {
     /* private mode / quota — persistence is best-effort */
   }
@@ -279,7 +278,6 @@ export async function refreshSessions() {
     if (seq < listAppliedSeq) return; // a newer response already applied — never regress
     if (!applySessions(data)) return;
     listAppliedSeq = seq;
-    listStale.value = false; // a direct GET is fresh-enough by construction (bounded staleness)
   } catch {
     error.value = NO_RESPONSE;
   }
@@ -289,11 +287,8 @@ export async function refreshSessions() {
 export function applySessionsPush(msg) {
   // A push is by definition the newest state — supersede any in-flight GET.
   listAppliedSeq = ++listReqSeq;
-  if (!applySessions(msg.payload)) return false;
-  // The payload was already old when pushed (server served a stale cache) →
-  // surface it honestly instead of presenting old state as current.
-  listStale.value = !!msg.computedAt && Date.now() - msg.computedAt > 30_000;
-  return true;
+  const old = !!msg.computedAt && Date.now() - msg.computedAt > OLD_PUSH_MS;
+  return applySessions(msg.payload, old ? msg.computedAt : Date.now(), !old);
 }
 
 // Volatile transcript fields — everything that can change while the JSONL doesn't (hook

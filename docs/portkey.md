@@ -317,9 +317,10 @@ One place on each screen speaks about the connection: `ConnPill`, in the session
 row and beside "portkey" on Home (Shell, History and the new-session picker keep the
 bottom banner). Home's header scrolls with the list, so once it has left (40px) a pinned
 compact bar takes over with the title, the pill and + (`.compactbar`, the iOS large-title
-pattern): the pill stays on screen however far down the list is. Home's stale bands (a list the bridge computed long ago, docs/sync.md) are
-about the bridge's cache, not the link, and stay. The rules are `connectionState` in
-`shared/wait-state.js`:
+pattern): the pill stays on screen however far down the list is. A list the bridge
+pushed from a cache over 30s old (sync.md) is shown but stays unconfirmed, so it reads
+as "syncing" like any other unconfirmed list (`applySessionsPush`). The rules are
+`connectionState` in `shared/wait-state.js`:
 
 - Nothing for the first 1.5s a screen's data is unconfirmed (opened, foregrounded, cold
   launch painting the saved list, or the stream dropped): a normal open confirms well

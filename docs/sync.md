@@ -58,7 +58,10 @@ skipped.
 
 What the user sees:
 
-- **"syncing"**: a pushed payload whose `computedAt` was already old shows a band; the
+- **"syncing"**: a pushed sessions payload whose `computedAt` was already old (the
+  bridge's cache, sent on connect) leaves Home's list unconfirmed, and the bridge follows
+  an old snapshot with its recompute to that client even when unchanged (the broadcast
+  dedupes it away); the
   thread is unconfirmed from open (or foreground) until a payload for that session
   applies, and the title pill says so after 1.5s ([portkey § Wait states](portkey.md#wait-states)).
   A tail slice counts as current.

@@ -7,7 +7,7 @@ import { html } from "./markup.js";
 import { error, inboxAware, inboxStale, launching, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { NO_RESPONSE } from "./net.js";
 import { dotStyle, HOME_SECTIONS, homeSection, listTitle } from "./session-format.js";
-import { listStale, open } from "./data.js";
+import { open } from "./data.js";
 import { enablePush, pushEligible } from "./push.js";
 import { connect } from "./stream.js";
 import { rowPress } from "./press.js";
@@ -236,8 +236,6 @@ export function List() {
         </div>`}
         ${inboxStale.value &&
         html`<div class="staleband">inbox snapshot is stale — showing last known state</div>`}
-        ${listStale.value &&
-        html`<div class="staleband">list may be out of date — syncing…</div>`}
         ${inboxAware.value &&
         inboxGroups.length === 0 &&
         html`<div class="sub" style="padding:8px">inbox zero — nothing needs you</div>`}
