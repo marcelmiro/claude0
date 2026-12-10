@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { html, md } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
-import { dialogSig } from "./transcript.js";
+import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
 import { flashError } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
@@ -239,7 +239,7 @@ export function ApprovalCard({ approval }) {
   const input = approval.input || {};
   // A snooze-self call reads as its wake time and prompt (the bridge parses the command).
   const snooze = approval.snooze;
-  const detail = snooze ? "" : input.command || input.file_path || "";
+  const detail = snooze ? "" : input.command || editedPath(input);
   // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
   // name: a `message` (Slack's send) as markdown, the rest as `key: value` lines. Nested values
   // print as JSON: dropping them would hide what a write sends (a Linear save_issue's `patch`).
