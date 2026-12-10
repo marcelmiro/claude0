@@ -161,7 +161,9 @@ export function loggedToolInput(sessionId: string, toolUseId: string): unknown {
  * fully literal command parses: a `$(…)`, `$VAR` or backtick would run on Allow unseen.
  */
 export function snoozeSelfRequest(command: string, now: number): { until: number; reason: string } | null {
-  const m = command.match(/^\s*snooze-self\s+("[^"]*"|'[^']*'|\S+)\s+(?:\\\n\s*)?("(?:[^"\\]|\\[\s\S])*"|'[^']*')\s*$/);
+  // Argument gaps are spaces/tabs plus at most one `\`-newline continuation: a bare newline
+  // ends the command in bash, and whatever follows would run as a second one.
+  const m = command.match(/^\s*snooze-self[ \t]+("[^"]*"|'[^']*'|\S+)[ \t]+(?:\\\n[ \t]*)?("(?:[^"\\]|\\[\s\S])*"|'[^']*')\s*$/);
   if (!m) return null;
   const when = m[1]!.replace(/^(["'])(.*)\1$/, "$2");
   const quoted = m[2]!;
