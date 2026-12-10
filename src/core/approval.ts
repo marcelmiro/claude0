@@ -13,7 +13,7 @@
 
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { PATHS } from "./config";
-import { readEvents, EVENTS_DIR } from "./hook-events";
+import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold } from "../types";
 import type { PendingQuestion } from "./jsonl-reader";
@@ -141,11 +141,16 @@ export function listPendingApprovals(): PendingApproval[] {
   return out;
 }
 
-/** The full `tool_input` of the session's logged PreToolUse for `toolUseId`. */
+/**
+ * The full `tool_input` of the session's logged PreToolUse for `toolUseId`. The bridge calls
+ * this on every transcript push while a prompt is up, so it walks newest first and stops at
+ * the match — the pending call's event sits near the end of a log that runs to MBs.
+ */
 export function loggedToolInput(sessionId: string, toolUseId: string): unknown {
-  return readEvents(sessionId)
-    .filter((e) => e.hook_event_name === "PreToolUse" && e.tool_use_id === toolUseId)
-    .pop()?.tool_input;
+  for (const e of eventsNewestFirst(sessionId)) {
+    if (e.hook_event_name === "PreToolUse" && e.tool_use_id === toolUseId) return e.tool_input;
+  }
+  return undefined;
 }
 
 /**

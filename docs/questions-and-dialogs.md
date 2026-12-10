@@ -15,7 +15,11 @@ The bridge checks these in order, so each blocked session gets exactly one kind
 
 1. **Question:** an open AskUserQuestion in the hook event log (`pendingToolCall`).
 2. **Approval:** a pending-file approval, or a permission prompt on the pane asking about the
-   pending tool call (`isAttachedApproval`, `promptIsFor`).
+   pending tool call (`isAttachedApproval`, `promptIsFor`). Either way the card gets the
+   call's full logged input (`loggedToolInput`): a command or file path, else the tool's
+   arguments (an MCP call's, a Slack send's message). A `snooze-self` call shows its wake
+   time and prompt in place of the command, so `snoozeSelfRequest` parses only a fully
+   literal command; anything that would expand on Allow shows raw.
 3. **Dialog:** neither of the above, and `liveDialog` accepts what `parseDialog` reads off
    the pane (`resolveDialog`). A subagent's permission prompt always lands here: the
    approval hook and the event log skip subagents' tools, so the card can only show what
