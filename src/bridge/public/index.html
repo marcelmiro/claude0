@@ -1506,7 +1506,9 @@
          command scrolls inside its box so the buttons never leave the screen. */
       .acard { display: flex; flex-direction: column; max-height: 68dvh; }
       .acard > * { flex: none; }
-      .acard > pre { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+      .acard > pre, .acard > .approve-msg { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+      .approve-snooze { color: var(--peach); font-size: 14px; margin-top: 6px; }
+      .approve-msg { margin-top: 6px; }
       .approve-desc { color: var(--muted); font-size: 13px; margin-bottom: 2px; }
       pre.cmd-danger { color: var(--red); background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: 6px; padding: 8px; }
       .risk-tag { color: var(--red); font-size: 12px; font-weight: 700; margin-top: 6px; }
