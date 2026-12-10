@@ -74,7 +74,7 @@ import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { withFileRefs } from "../shared/message-text.js";
-import { listPendingApprovals } from "../core/approval";
+import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
 import {
   CONSUMERS_DIR,
@@ -117,7 +117,7 @@ import { fixtureData } from "./fixtures";
 import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
 import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
-import type { RestoreState, Session } from "../types";
+import type { PendingApproval, RestoreState, Session } from "../types";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
 
@@ -1357,15 +1357,21 @@ function resolveApproval(
   pane: string | null,
   capture: string,
 ) {
-  const blocked = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
-  if (blocked || !pane || !pt || !isAttachedApproval(pt, capture)) return blocked;
-  return {
-    sessionId: id,
-    ts: 0,
-    tool: pt.name,
-    tool_use_id: pt.toolUseId,
-    input: { command: pt.command, file_path: pt.filePath, description: pt.description },
-  };
+  let approval: PendingApproval | null = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
+  if (!approval && pane && pt && isAttachedApproval(pt, capture)) {
+    approval = {
+      sessionId: id,
+      ts: 0,
+      tool: pt.name,
+      tool_use_id: pt.toolUseId,
+      input: loggedToolInput(txId, pt.toolUseId),
+    };
+  }
+  if (!approval) return null;
+  const input = approval.input;
+  const command = input && typeof input === "object" && "command" in input ? input.command : undefined;
+  const snooze = approval.tool === "Bash" && typeof command === "string" ? snoozeSelfRequest(command, Date.now()) : null;
+  return snooze ? { ...approval, snooze } : approval;
 }
 
 /**

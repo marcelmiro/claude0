@@ -13,7 +13,7 @@
 
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { PATHS } from "./config";
-import { readEvents, EVENTS_DIR } from "./hook-events";
+import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold } from "../types";
 import type { PendingQuestion } from "./jsonl-reader";
@@ -126,13 +126,7 @@ export function listPendingApprovals(): PendingApproval[] {
       const sessionId: string = raw.sessionId ?? fileId;
       // The shell writes a minimal record; enrich `input` from the logged
       // PreToolUse event (full tool_input is already in the event log).
-      let input = raw.input;
-      if (input === undefined) {
-        const pre = readEvents(sessionId)
-          .filter((e) => e.hook_event_name === "PreToolUse" && e.tool_use_id === raw.tool_use_id)
-          .pop();
-        input = pre?.tool_input;
-      }
+      const input = raw.input ?? loggedToolInput(sessionId, raw.tool_use_id ?? "");
       out.push({
         sessionId,
         ts: raw.ts ?? 0,
@@ -145,6 +139,44 @@ export function listPendingApprovals(): PendingApproval[] {
     }
   }
   return out;
+}
+
+/**
+ * The full `tool_input` of the session's logged PreToolUse for `toolUseId`. The bridge calls
+ * this on every transcript push while a prompt is up, so it walks newest first and stops at
+ * the match — the pending call's event sits near the end of a log that runs to MBs.
+ */
+export function loggedToolInput(sessionId: string, toolUseId: string): unknown {
+  for (const e of eventsNewestFirst(sessionId)) {
+    if (e.hook_event_name === "PreToolUse" && e.tool_use_id === toolUseId) return e.tool_input;
+  }
+  return undefined;
+}
+
+/**
+ * A `snooze-self <when> "<prompt>"` command (~/.local/bin/snooze-self) read for the approval
+ * card: the absolute wake time and the wake prompt. A relative `+3h` counts from `now` — the
+ * script counts from when it runs, i.e. once allowed. Null for any other command shape, so the
+ * card falls back to the raw command. The card shows this INSTEAD of the command, so only a
+ * fully literal command parses: a `$(…)`, `$VAR` or backtick would run on Allow unseen.
+ */
+export function snoozeSelfRequest(command: string, now: number): { until: number; reason: string } | null {
+  // Argument gaps are spaces/tabs plus at most one `\`-newline continuation: a bare newline
+  // ends the command in bash, and whatever follows would run as a second one.
+  const m = command.match(/^\s*snooze-self[ \t]+("[^"]*"|'[^']*'|\S+)[ \t]+(?:\\\n[ \t]*)?("(?:[^"\\]|\\[\s\S])*"|'[^']*')\s*$/);
+  if (!m) return null;
+  const when = m[1]!.replace(/^(["'])(.*)\1$/, "$2");
+  const quoted = m[2]!;
+  const rel = when.match(/^\+(\d+)([mhd])$/);
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(when);
+  if (!rel && !iso) return null;
+  const until = rel ? now + Number(rel[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m" | "h" | "d"] : Date.parse(when);
+  if (Number.isNaN(until)) return null;
+  const body = quoted.slice(1, -1);
+  if (quoted[0] === '"' && /[$`]/.test(body.replace(/\\[\s\S]/g, ""))) return null;
+  // Inside double quotes bash drops a backslash only before $ ` " \ and a newline.
+  const reason = quoted[0] === '"' ? body.replace(/\\\n/g, "").replace(/\\([$`"\\])/g, "$1") : body;
+  return { until, reason };
 }
 
 /**

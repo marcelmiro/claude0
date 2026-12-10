@@ -1,8 +1,9 @@
 // Cards that hold a session until answered: questions, approvals and terminal dialogs.
 import { useState } from "preact/hooks";
-import { html } from "./markup.js";
+import { formatWakeAbs } from "/wake-abs.js";
+import { html, md } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
-import { dialogSig } from "./transcript.js";
+import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
 import { flashError } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
@@ -236,7 +237,20 @@ const DESTRUCTIVE = /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\
 
 export function ApprovalCard({ approval }) {
   const input = approval.input || {};
-  const detail = input.command || input.file_path || "";
+  // A snooze-self call reads as its wake time and prompt (the bridge parses the command).
+  const snooze = approval.snooze;
+  const detail = snooze ? "" : input.command || editedPath(input);
+  // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
+  // name: a `message` (Slack's send) as markdown, the rest as `key: value` lines. Nested values
+  // print as JSON: dropping them would hide what a write sends (a Linear save_issue's `patch`).
+  const message = !detail && !snooze && typeof input.message === "string" ? input.message : "";
+  const args =
+    detail || snooze
+      ? ""
+      : Object.entries(input)
+          .filter(([k, v]) => !(k === "message" && message) && k !== "description" && v != null)
+          .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v, null, 2) : v}`)
+          .join("\n");
   const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
   // Optimistic: clear the card on tap (Allow flips the dock to the running tool / composer
   // instantly); revert on failure, safety-timeout if the prompt somehow stays up.
@@ -264,6 +278,9 @@ export function ApprovalCard({ approval }) {
       <div class="who ${risky ? "danger" : ""}">approve · ${approval.tool}</div>
       ${input.description && html`<div class="approve-desc">${input.description}</div>`}
       ${detail && html`<pre class=${risky ? "cmd-danger" : ""}>${detail}</pre>`}
+      ${snooze && html`<div class="approve-snooze">snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
+      ${args && html`<pre>${args}</pre>`}
+      ${message && html`<div class="approve-msg md" dangerouslySetInnerHTML=${{ __html: md(message) }}></div>`}
       ${risky && html`<div class="risk-tag">⚠ destructive — review carefully</div>`}
       <div class="approve-btns">
         <button class="btn-deny" onClick=${() => decide("deny")}>Deny</button>
