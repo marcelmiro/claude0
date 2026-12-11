@@ -737,8 +737,8 @@ export function Composer({ disabled, status }) {
   // submits (stripping that newline). Never submits an empty message.
   //
   // Bound to whichever textarea is current, not once: Preact replaces the node on a bash-mode
-  // flip and also on an in-place session switch (the session-keyed MacDraftRow beside it makes
-  // Preact rebuild the whole `.composer` row). A new node starts with no Enter armed.
+  // flip, and an in-place session switch can rebuild the whole `.composer` row (seen with the
+  // session-keyed MacDraftRow beside it). A new node, or a new session, starts with no Enter armed.
   useEffect(() => {
     const el = ref.current;
     if (!el || el === enterBoundTo.current) return;
@@ -810,7 +810,9 @@ export function Composer({ disabled, status }) {
   useEffect(() => {
     closeSlash();
     disarmStop();
-  }, [sid]); // reset the menu + any armed Stop on session switch
+    enterArmed.current = false; // else one Enter in the next session would send its draft
+    shiftRun.current = false;
+  }, [sid]); // reset the menu, any armed Stop and the Enter state on session switch
   useEffect(() => {
     // A turn leaving "running" (the interrupt overlay, or the turn just ending):
     // disarm so Stop never carries a stale arm into the next turn.
