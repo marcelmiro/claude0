@@ -335,11 +335,14 @@ const titleParts = (t) => {
   const m = /^(\w+(?:\([^)]*\))?!?:\s*)(.*)$/.exec(t);
   return m ? html`<span class="prl-cc">${m[1]}</span>${m[2]}` : t;
 };
-// One line per PR: [repo when it isn't the session's] #N, the title's start, the status word.
-function PrLine({ p, repo }) {
+// One line per PR: [repo] #N, the title's start, the status word. Repos name every line once
+// any line is in another repo than the session's — named on some lines only, the bare ones
+// read as ambiguous.
+const repoShown = (prs, repo) => prs.some((p) => p.repo !== repo);
+function PrLine({ p, showRepo }) {
   const st = prStatus(p);
   return html`<a class="prl" href=${p.url} target="_blank" rel="noreferrer">
-    <span class="prl-ref">${p.repo !== repo && html`<span class="prl-repo">${p.repo.split("/")[1]} </span>`}<span class=${NUM_TONE[p.state]}>#${p.number}</span></span>
+    <span class="prl-ref">${showRepo && html`<span class="prl-repo">${p.repo.split("/")[1]} </span>`}<span class=${NUM_TONE[p.state]}>#${p.number}</span></span>
     <span class="prl-title">${titleParts(p.title)}</span>
     ${st && html`<span class=${"prl-st " + st[1]}>${st[0]}</span>`}
   </a>`;
@@ -359,7 +362,7 @@ export function PrCard() {
   const shown = open.length ? open : merged.length === 1 ? merged : [];
   if (!shown.length && !merged.length) return null;
   return html`<div class="pr-card" aria-label="Pull requests">
-    ${shown.map((p) => html`<${PrLine} p=${p} repo=${d.repo} key=${p.url} />`)}
+    ${shown.map((p) => html`<${PrLine} p=${p} showRepo=${repoShown(shown, d.repo)} key=${p.url} />`)}
     ${!shown.length && html`<div class="prl prl-inert"><span class="prl-merged">all ${merged.length} PRs merged</span></div>`}
   </div>`;
 }
@@ -383,7 +386,7 @@ function ListPrs({ sid }) {
       <span class="pr-text">Open a pull request for ${b.branch}</span>
       <span class="pr-out">↗</span>
     </a>`}
-    ${d.prs.length > 0 && html`<div class="pr-list">${d.prs.map((p) => html`<${PrLine} p=${p} repo=${d.repo} key=${p.url} />`)}</div>`}
+    ${d.prs.length > 0 && html`<div class="pr-list">${d.prs.map((p) => html`<${PrLine} p=${p} showRepo=${repoShown(d.prs, d.repo)} key=${p.url} />`)}</div>`}
   `;
 }
 

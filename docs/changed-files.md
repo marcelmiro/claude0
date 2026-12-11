@@ -50,7 +50,7 @@ line on the files list, never an open PR.
 |---|---|
 | Thread strip: totals only, no file preview, ONE action (open the list) | comment above the strip component (`files.js`) |
 | PR card under the strip: its own card (a miss between lines lands on nothing), open PRs only, the measured branch's first; once nothing is open, the merged line on the same card — unless a lookup failed (`complete: false`), since an open PR may be the one missing | `PrCard` (`files.js`), `.pr-card` (`index.html`) |
-| PR line: `[repo if not the session's] #N title… status`; the number's colour is the state, a word only for failing / changes requested / draft / closed / merged | `PrLine`, `prStatus` (`files.js`) |
+| PR line: `[repo] #N title… status` — the repo on every line once any shown line is outside the session's repo, on none otherwise; the number's colour is the state, a word only for failing / changes requested / draft / closed / merged | `PrLine`, `prStatus` (`files.js`) |
 | Strip styled as an unfilled, full-width bordered box, so it can't read as an assistant bubble | `.changes-card` (`index.html`) |
 | The strip is the detail screen's only branch label: the branch heads it (namespace dropped, base shown only when it isn't main: `stripBaseline`; the file list's header keeps the full baseline), and with no changed files it stays as the branch plus "No changes" | `ChangesCard` (`files.js`) |
 | On the default branch the strip counts untracked files apart ("N untracked", flagged `untracked` by `changedFiles`), its "not pushed" count included; feature branches count them as work (ADR 2) | `ChangesCard` (`files.js`), `core/repo-files.ts` |
