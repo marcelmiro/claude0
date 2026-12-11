@@ -2231,6 +2231,15 @@ export function staleDialog(dialog: PaneDialog, choice: { option: number; label:
 }
 
 /**
+ * Whether the dialog re-read after the cursor walk is the one the card showed, with the cursor on
+ * the tapped option — the check right before Enter. The walk takes a key gap per row, long enough
+ * for the desk to answer the tapped dialog and Claude to raise another offering the same label.
+ */
+export function landedOnChoice(dialog: PaneDialog | null, choice: { option: number; label: string }, text?: string[]): boolean {
+  return dialog !== null && dialog.cursor === choice.option && !staleDialog(dialog, choice, text);
+}
+
+/**
  * Answer the dialog on a session's pane from the phone: pick `option` (pinned to the
  * `label` the phone rendered and, with `text`, to the card's dialog — `staleDialog` — so a
  * dialog that changed underneath is never confirmed), or `dismiss` it with Escape. Picks walk
@@ -2245,7 +2254,7 @@ export async function answerDialog(
 ): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  let dialog = liveDialog(await nativeStatus(sessionId), await capturePane(paneId));
+  const dialog = liveDialog(await nativeStatus(sessionId), await capturePane(paneId));
   if (!dialog) return { ok: false, reason: "no-dialog" };
   if (staleDialog(dialog, choice, text)) return { ok: false, reason: "stale-dialog" };
   if (choice === "dismiss") {
@@ -2257,10 +2266,7 @@ export async function answerDialog(
     await sendKey(paneId, delta > 0 ? "Down" : "Up");
     await Bun.sleep(KEY_GAP);
   }
-  dialog = parseDialog(await capturePane(paneId));
-  if (!dialog || dialog.cursor !== choice.option || dialog.options[choice.option] !== choice.label) {
-    return { ok: false, reason: "stale-dialog" };
-  }
+  if (!landedOnChoice(parseDialog(await capturePane(paneId)), choice, text)) return { ok: false, reason: "stale-dialog" };
   await sendKey(paneId, "Enter");
   return { ok: true };
 }

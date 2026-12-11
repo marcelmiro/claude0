@@ -21,6 +21,7 @@ import { join } from "node:path";
 import {
   pickPane,
   staleDialog,
+  landedOnChoice,
   paneFromCommandLine,
   hasOpenQuestion,
   buildSessionTranscript,
@@ -1698,4 +1699,17 @@ test("staleDialog refuses a tap from a card for another dialog, even when the op
   expect(staleDialog(up, "dismiss", up.text)).toBe(false);
   expect(staleDialog(up, { option: 1, label: "Yes" }, up.text)).toBe(true); // label moved
   expect(staleDialog(up, { option: 0, label: "Yes" }, ["Allow this bash", "command?", "rm -rf  build"])).toBe(false); // re-wrapped by a resize
+});
+
+test("landedOnChoice refuses Enter on a dialog swapped in during the cursor walk, even when the landing label matches", () => {
+  const card = ["Allow this bash command?", "ls"];
+  const choice = { option: 0, label: "Yes" };
+  // The tapped dialog was answered at the desk mid-walk and another prompt with the same "Yes" took its place.
+  const swapped = { text: ["Allow this bash command?", "rm -rf build"], options: ["Yes", "No"], cursor: 0 };
+  expect(landedOnChoice(swapped, choice, card)).toBe(false);
+  expect(landedOnChoice({ ...swapped, text: card }, choice, card)).toBe(true);
+  expect(landedOnChoice({ ...swapped, text: card, cursor: 1 }, choice, card)).toBe(false); // walk didn't land
+  expect(landedOnChoice({ ...swapped, text: card, options: ["No", "Yes"] }, choice, card)).toBe(false); // label moved
+  expect(landedOnChoice(null, choice, card)).toBe(false); // dialog gone
+  expect(landedOnChoice(swapped, choice)).toBe(true); // no card text: pinned to the label alone, as before
 });
