@@ -102,6 +102,7 @@ export function Composer({ disabled, status }) {
   const enterArmed = useRef(false); // true after a plain Enter — a second one submits
   const enterShift = useRef(false); // e.shiftKey of the latest Enter keydown
   const shiftRun = useRef(false); // inside a Shift+Enter run — suppress submit until a keystroke
+  const enterBoundTo = useRef(null); // the textarea the native Enter listeners are on
   const pasteWasEmpty = useRef(false); // pre-paste field emptiness (input's e.data is null for pastes)
   const [hasText, setHasText] = useState(false); // drives the Stop⇄Send toggle; uncontrolled textarea
   const [, bumpMacUsed] = useState(0); // re-render after MAC_USED_KEY changes
@@ -734,9 +735,16 @@ export function Composer({ disabled, status }) {
   //
   // Plain Enter (no shift run) inserts a newline and arms; a second consecutive plain Enter
   // submits (stripping that newline). Never submits an empty message.
+  //
+  // Bound to whichever textarea is current, not once: Preact replaces the node on a bash-mode
+  // flip and also on an in-place session switch (the session-keyed MacDraftRow beside it makes
+  // Preact rebuild the whole `.composer` row). A new node starts with no Enter armed.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || el === enterBoundTo.current) return;
+    enterBoundTo.current = el;
+    enterArmed.current = false;
+    shiftRun.current = false;
     const onKeyDown = (e) => {
       const s = slash.current;
       if (s.open && s.filtered.length) {
@@ -798,11 +806,7 @@ export function Composer({ disabled, status }) {
     };
     el.addEventListener("keydown", onKeyDown);
     el.addEventListener("beforeinput", onBeforeInput);
-    return () => {
-      el.removeEventListener("keydown", onKeyDown);
-      el.removeEventListener("beforeinput", onBeforeInput);
-    };
-  }, [bashMode]); // the mode flip remounts the keyed textarea — re-bind to the new node
+  }); // every render: a discarded node takes its listeners with it
   useEffect(() => {
     closeSlash();
     disarmStop();
