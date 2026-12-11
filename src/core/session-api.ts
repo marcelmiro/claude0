@@ -1071,14 +1071,17 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
  * What a queued entry's delivery looks like inside a later JSONL line: alternative sets of
  * JSON-escaped substrings, delivered when every needle of one set appears. Its own text
  * (a turn-end user record, a mid-turn `queued_command` attachment), or, for a slash
- * command, the `<command-name>`/`<command-args>` tags it lands as at turn end.
+ * command, the `<command-name>`/`<command-args>` tags it lands as at turn end — under its
+ * plugin-namespaced name when queued bare (`/grill-me` lands as `/plugin:grill-me`).
  */
 function deliveryNeedles(text: string): string[][] {
   const escape = (s: string) => JSON.stringify(s).slice(1, -1);
   const sets = [[escape(text)]];
   const command = text.match(/^\/(\S+)\s*([\s\S]*)$/);
-  if (command)
-    sets.push([escape(`<command-name>/${command[1]}</command-name>`), escape(`<command-args>${command[2]!.trimEnd()}</command-args>`)]);
+  if (command) {
+    const args = escape(`<command-args>${command[2]!.trimEnd()}</command-args>`);
+    sets.push([escape(`<command-name>/${command[1]}</command-name>`), args], [escape(`:${command[1]}</command-name>`), args]);
+  }
   return sets;
 }
 

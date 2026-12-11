@@ -893,6 +893,10 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
   expect(
     parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/compact"), qop("dequeue", null), cmdRec("compact", "")].join("\n")),
   ).toEqual([]);
+  // A bare plugin command lands under its namespaced name.
+  expect(
+    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/grill-me now"), qop("dequeue", null), cmdRec("x:grill-me", "now")].join("\n")),
+  ).toEqual([]);
   // The same command with other args is a different message.
   expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
 });
