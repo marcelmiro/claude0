@@ -8,6 +8,8 @@ import { signal } from "@preact/signals";
 const RUNNING = document.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
 
 export const updateReady = signal(false);
+export const updating = signal(false);
+let registration = null;
 
 /** The active worker's build, or null when it doesn't answer within 2s. */
 function workerBuild(worker) {
@@ -39,6 +41,7 @@ async function inspect() {
  * resumes a suspended page without replaying the events it missed.
  */
 export function watchShellUpdates(reg) {
+  registration = reg;
   navigator.serviceWorker.addEventListener("controllerchange", inspect);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) reg.update().catch(() => {}).finally(inspect);
@@ -46,6 +49,25 @@ export function watchShellUpdates(reg) {
   inspect();
 }
 
-// The active worker holds the whole new build, so the reload paints it from the cache
-// even with the tunnel down.
-export const applyUpdate = () => location.reload();
+/** Resolves once a build newer than the active worker is active, or at once when there is none. */
+async function installNewest() {
+  await registration?.update();
+  const worker = registration?.installing || registration?.waiting;
+  if (!worker) return;
+  await new Promise((resolve) => {
+    const settled = () => (worker.state === "activated" || worker.state === "redundant") && resolve();
+    worker.addEventListener("statechange", settled);
+    settled();
+  });
+}
+
+// The banner names the build that was active when the page last checked, and shell edits
+// can land after that; reloading into it would load a stale build. So the tap first fetches
+// the bridge's current build, for at most 5s, then the reload paints whatever is active from
+// the cache, tunnel or not.
+export async function applyUpdate() {
+  if (updating.value) return;
+  updating.value = true;
+  await Promise.race([installNewest().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+  location.reload();
+}

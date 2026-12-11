@@ -399,6 +399,7 @@ the fixtures bridge included, always loads live code. In the installed app:
 | Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds | `install`/`activate` (`sw.js`) |
 | Every launch and shell file from that cache; the network only for a file it lacks | `fetch` (`sw.js`) |
 | Page build vs worker build → "Portkey updated · tap to reload" | `watchShellUpdates` (`update.js`) |
+| The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads | `applyUpdate` (`update.js`) |
 | A build that never mounts (broken JS) checks for a newer worker and reloads into it | inline script after `#app` (`index.html`) |
 
 Which build the phone runs: the bridge's current one is `curl -s 127.0.0.1:8473/sw.js |
