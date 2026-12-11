@@ -1006,8 +1006,9 @@ function isUserQueueEntry(text: string): boolean {
  * history: enqueue A, enqueue B, dequeue, then `remove A` — proving the dequeue consumed
  * B, not the head). One such mismatch desyncs the model permanently and a long-delivered
  * message survives as a phantom "queued" bubble. So each survivor is reconciled against
- * delivery evidence: if its text later appears as a real conversational record (`user`
- * turn at turn-end, or `queued_command` attachment mid-turn), it was consumed — drop it.
+ * delivery evidence (`deliveryNeedles`): if it later appears as a real conversational
+ * record (`user` turn at turn-end, or `queued_command` attachment mid-turn), it was
+ * consumed — drop it.
  * A genuinely queued message has landed nowhere yet, so it always survives this check.
  */
 export function parseQueuedPending(jsonl: string | string[]): string[] {
@@ -1024,11 +1025,11 @@ export function parseQueuedPending(jsonl: string | string[]): string[] {
  * as a queue op.
  */
 function queueReplay(): { feed(line: string): void; pending(): string[] } {
-  const queue: { text: string; needle: string; delivered: boolean }[] = [];
+  const queue: { text: string; needles: string[][]; delivered: boolean }[] = [];
   return {
     feed(line) {
       for (const e of queue) {
-        if (e.delivered || !line.includes(e.needle)) continue;
+        if (e.delivered || !e.needles.some((set) => set.every((n) => line.includes(n)))) continue;
         try {
           const rec = JSON.parse(line) as { type?: string };
           if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
@@ -1047,7 +1048,7 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
       switch (rec.operation) {
         case "enqueue":
           if (typeof rec.content === "string")
-            queue.push({ text: rec.content, needle: JSON.stringify(rec.content).slice(1, -1), delivered: false });
+            queue.push({ text: rec.content, needles: deliveryNeedles(rec.content), delivered: false });
           break;
         case "dequeue":
           queue.shift();
@@ -1064,6 +1065,24 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
     },
     pending: () => queue.filter((e) => !e.delivered && isUserQueueEntry(e.text)).map((e) => unwrapPastedContent(e.text)),
   };
+}
+
+/**
+ * What a queued entry's delivery looks like inside a later JSONL line: alternative sets of
+ * JSON-escaped substrings, delivered when every needle of one set appears. Its own text
+ * (a turn-end user record, a mid-turn `queued_command` attachment), or, for a slash
+ * command, the `<command-name>`/`<command-args>` tags it lands as at turn end — under its
+ * plugin-namespaced name when queued bare (`/grill-me` lands as `/plugin:grill-me`).
+ */
+function deliveryNeedles(text: string): string[][] {
+  const escape = (s: string) => JSON.stringify(s).slice(1, -1);
+  const sets = [[escape(text)]];
+  const command = text.match(/^\/(\S+)\s*([\s\S]*)$/);
+  if (command) {
+    const args = escape(`<command-args>${command[2]!.trimEnd()}</command-args>`);
+    sets.push([escape(`<command-name>/${command[1]}</command-name>`), args], [escape(`:${command[1]}</command-name>`), args]);
+  }
+  return sets;
 }
 
 // Per-session cache of the parsed active branch, keyed by the joined file paths and

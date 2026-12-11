@@ -879,6 +879,28 @@ test("parseQueuedPending: a desync survivor delivered later is not queued", () =
   expect(parseQueuedPending([qop("enqueue", "still waiting")].join("\n"))).toEqual(["still waiting"]);
 });
 
+test("parseQueuedPending: a desync survivor slash command delivered as command tags is not queued", () => {
+  const cmdRec = (name: string, args: string) =>
+    JSON.stringify({
+      type: "user",
+      message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` },
+    });
+  // Real-history shape: a stale head absorbed the dequeue, and the command landed as tags,
+  // never as its queued text.
+  const desync = (rec: string) =>
+    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/x:grill-me if needed"), qop("dequeue", null), rec].join("\n"));
+  expect(desync(cmdRec("x:grill-me", "if needed"))).toEqual([]);
+  expect(
+    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/compact"), qop("dequeue", null), cmdRec("compact", "")].join("\n")),
+  ).toEqual([]);
+  // A bare plugin command lands under its namespaced name.
+  expect(
+    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/grill-me now"), qop("dequeue", null), cmdRec("x:grill-me", "now")].join("\n")),
+  ).toEqual([]);
+  // The same command with other args is a different message.
+  expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
+});
+
 // --- readContextUsage (token usage for the status-bar readout) -----------------
 
 const txLine = (usage: object) =>
