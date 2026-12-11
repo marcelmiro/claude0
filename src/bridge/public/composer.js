@@ -641,7 +641,7 @@ export function Composer({ disabled, status }) {
     const items = attachments.value;
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
-    // Read at send time: the Return-twice submit runs a `send` bound when bash mode last flipped.
+    // Read at send time: the Return-twice submit runs a `send` bound when the textarea was last replaced.
     const marker = readMacUsed()[sid];
     const usedDraft = marker && sentMacUsed.current[sid] !== marker ? marker : undefined;
     const dictated = dictations.current;
