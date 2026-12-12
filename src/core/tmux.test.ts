@@ -123,6 +123,35 @@ test("questionPickerVisible: multi-question nav bar → visible", () => {
   expect(questionPickerVisible("← Q1 ☐ · Q2 ✔ →")).toBe(true);
 });
 
+// Live captures from Claude Code 2.1.346: lowercase footer, plain-text tab bar (no ←☐→).
+const WIDGET_MULTI_QUESTION_2_1_346 = `  Ask  Color   Size   Extras   Submit
+
+  Which color?
+  ❯ 1. Red
+       Red
+    2. Green
+       Green
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel`;
+
+// Focused free-text row: the footer turns to "enter to submit" — digits would type
+// text here, so it must not read as an answerable picker.
+const WIDGET_FREE_TEXT_FOCUSED_2_1_346 = `  Ask · Pet
+  Which pet?
+    1. Cat
+       Cat
+  ❯ 2. Type something else
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Nvim · esc to cancel`;
+
+test("questionPickerVisible: 2.1.346 lowercase footer → visible", () => {
+  expect(questionPickerVisible(WIDGET_MULTI_QUESTION_2_1_346)).toBe(true);
+});
+
+test("questionPickerVisible: 2.1.346 focused free-text row → NOT visible", () => {
+  expect(questionPickerVisible(WIDGET_FREE_TEXT_FOCUSED_2_1_346)).toBe(false);
+});
+
 test("questionPickerVisible: only samples the bottom 20 lines", () => {
   const scrollback = WIDGET_SINGLE + "\n" + Array(25).fill("output line").join("\n");
   expect(questionPickerVisible(scrollback)).toBe(false);

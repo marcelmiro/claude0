@@ -32,7 +32,7 @@ const WAITING_PATTERNS = [
 // bar. Deliberately NOT the ☐ glyph alone — task-list lines reuse it, so a running
 // session's todo list would read as an open picker.
 const QUESTION_PICKER_PATTERNS = [
-  /Enter to select/, // option-list footer (single- and multi-question widgets)
+  /Enter to select/i, // option-list footer (single- and multi-question widgets); lowercase since 2.1.346
   /←.*[☐✔].*→/, // multi-question tab nav bar
 ];
 
