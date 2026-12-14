@@ -2,7 +2,7 @@
 // overlays, the open session's transcript and subscription, read clears, and switching
 // which session is open.
 import { effect, signal } from "@preact/signals";
-import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPrefix } from "/sync.js";
+import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withAppend, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
@@ -330,27 +330,37 @@ function withVolatile(held, data) {
   return merged;
 }
 
+// Offer the held revision: an unchanged transcript comes back as the volatile fields only,
+// a changed one (`delta`) as an append over the held copy when the bridge still remembers it.
+const revQuery = (rev) => (rev ? `?rev=${encodeURIComponent(rev)}&delta=1` : "");
+
 export async function refreshTranscript() {
   const id = selectedId.value;
   if (!id) return;
   const seq = ++txReqSeq;
-  // Offer the held transcript revision so an unchanged transcript comes back as a tiny
-  // volatile-fields-only response instead of the full turn list.
   const heldRev = transcript.value && transcript.value.rev;
-  const q = heldRev ? `?rev=${encodeURIComponent(heldRev)}` : "";
+  const q = revQuery(heldRev);
   try {
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript${q}`);
     if (!r.ok) return;
     let data = await r.json();
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     // Whether the held copy was current, and what the link carried (compressed bytes).
-    const get = { get: data.unchanged ? "unchanged" : heldRev ? "changed" : "full", getBytes: Number(r.headers.get("content-length")) || null };
+    const kind = data.unchanged ? "unchanged" : data.append ? "delta" : heldRev ? "changed" : "full";
+    const get = { get: kind, getBytes: Number(r.headers.get("content-length")) || null, ...(data.append && { deltaTurns: data.append.newTurns.length }) };
     noteWait("open", get);
     noteWait("resume", get);
     if (data.unchanged) {
       const held = transcript.value;
       if (!held || held.rev !== data.rev) return; // held copy moved on — next poll refetches full
       data = withVolatile(held, data);
+    }
+    if (data.append) {
+      const rebuilt = withAppend(transcript.value, data);
+      // The held copy moved on in flight. A push bumps txReqSeq and is newer; an overlapping
+      // GET that landed first may be older than this one, so rebuild from what is held now.
+      if (!rebuilt) return void (seq === txReqSeq && refreshTranscript());
+      data = rebuilt;
     }
     if (seq < txAppliedSeq) return; // a newer response already applied — never regress
     txAppliedSeq = seq;
@@ -719,7 +729,7 @@ async function prefetchTranscript(s) {
   const entry = { lastTurn: s.lastTurn, ok: false };
   prefetched.set(s.id, entry);
   const held = transcriptCache.get(s.id) ?? (await loadSaved(s.id));
-  const q = held && held.rev ? `?rev=${encodeURIComponent(held.rev)}` : "";
+  const q = revQuery(held && held.rev);
   const timeout = setTimeout(() => ctrl.abort(new DOMException("prefetch timed out", "TimeoutError")), API_TIMEOUT_MS);
   try {
     const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, { signal: ctrl.signal });
@@ -729,6 +739,10 @@ async function prefetchTranscript(s) {
     if (data.unchanged) {
       if (!held || held.rev !== data.rev) return;
       data = withVolatile(held, data);
+    }
+    if (data.append) {
+      data = withAppend(held, data);
+      if (!data) return;
     }
     cacheTranscript(s.id, data);
     prefetchedCopies.add(data);

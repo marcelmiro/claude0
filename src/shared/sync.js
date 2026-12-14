@@ -34,6 +34,20 @@ export function applyTranscriptEvent(held, ev) {
 }
 
 /**
+ * The full transcript from a `?rev=…&delta=1` GET that came back as an append (`append`
+ * beside the non-turn fields, built by `transcriptGetBody` in bridge/stream.ts), or null when
+ * the held copy isn't the rev the append was built on.
+ * @param {{ turns?: unknown[], rev?: unknown } | null} held
+ * @param {{ append: { baseRev: string, fromIndex: number, newTurns: unknown[] } } & Record<string, unknown>} body
+ * @returns {Record<string, unknown> | null}
+ */
+export function withAppend(held, body) {
+  const { append, ...payload } = body;
+  const r = applyTranscriptEvent(held, { kind: "append", payload, ...append });
+  return "needsFetch" in r ? null : r.data;
+}
+
+/**
  * Whether a client-side status overlay (optimistic `running` after a send /
  * approve, optimistic `ready` after an interrupt) is resolved and should be
  * dropped, given the server's current status for that session. Overlays retire
