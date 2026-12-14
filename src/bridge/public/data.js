@@ -584,7 +584,7 @@ function openSubscription(sessionId) {
   openSubChain = openSubChain.then(() => postSubscription(sessionId));
 }
 // Bring the open thread current, then subscribe declaring the rev now held. The GET is
-// the bulk path (gzipped; a tiny `unchanged` when the held copy is current), so the
+// the bulk path (compressed, with a tiny `unchanged` when the held copy is current), so the
 // subscribe answers with a zero-turn append instead of re-shipping the whole thread
 // uncompressed. A step superseded by a later open/back is skipped.
 // `saved`: an open's saved-copy read — the GET waits for it, to offer that copy's rev.

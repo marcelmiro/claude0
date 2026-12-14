@@ -10,6 +10,7 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeAll, afterAll } from "bun:test";
+import { brotliDecompressSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
@@ -17,7 +18,7 @@ import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
-import { startBridge, applyTail, gzipJson, isAllowedHost } from "./server";
+import { startBridge, applyTail, compressJson, isAllowedHost } from "./server";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -239,40 +240,68 @@ test("/stream/open validates its body and requires a device", async () => {
   expect(badBody.status).toBe(400);
 });
 
-// --- gzipJson: the JSON response compression wrapper on every route ---
+// --- compressJson: the JSON response compression wrapper on every route ---
 
 const jsonRes = (data: unknown) =>
   new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
-const gzipReq = (encoding?: string) =>
+const encodingReq = (encoding?: string) =>
   new Request("http://x/", encoding ? { headers: { "accept-encoding": encoding } } : {});
 
-test("gzipJson compresses a large JSON body and the roundtrip preserves it", async () => {
+test("large JSON uses Brotli when offered, preserving status and the exact bytes", async () => {
+  const body = JSON.stringify({ text: "⚡".repeat(180_000) });
+  const res = new Response(body, { status: 201, headers: { "content-type": "application/json", vary: "origin" } });
+  const out = await compressJson(encodingReq("gzip, deflate, br"), res);
+  expect(out.status).toBe(201);
+  expect(out.headers.get("content-encoding")).toBe("br");
+  expect(out.headers.get("vary")).toBe("origin, accept-encoding");
+  expect(brotliDecompressSync(await out.bytes()).toString()).toBe(body);
+});
+
+test("large JSON respects encoding preferences and exclusions", async () => {
+  const large = () => jsonRes({ text: "x".repeat(512 * 1024) });
+  for (const [offer, expected] of [
+    ["gzip", "gzip"],
+    ["br", "br"],
+    ["br;q=0, gzip", "gzip"],
+    ["br;q=0.5, gzip;q=1", "gzip"],
+    ["gzip;q=0, BR", "br"],
+    ["br;q=0, *", "gzip"],
+    ["br;q=0, gzip;q=0", null],
+  ] as const) {
+    const out = await compressJson(encodingReq(offer), large());
+    expect(out.headers.get("content-encoding")).toBe(expected);
+  }
+});
+
+test("smaller JSON still uses gzip and roundtrips", async () => {
   const data = { blob: "x".repeat(4096) };
-  const out = await gzipJson(gzipReq("gzip, deflate, br"), jsonRes(data));
+  const out = await compressJson(encodingReq("gzip, deflate, br"), jsonRes(data));
   expect(out.headers.get("content-encoding")).toBe("gzip");
   expect(out.headers.get("vary")).toBe("accept-encoding");
   const body = Bun.gunzipSync(new Uint8Array(await out.arrayBuffer()));
   expect(JSON.parse(new TextDecoder().decode(body))).toEqual(data);
 });
 
-test("gzipJson passes through small bodies, non-JSON, and clients without gzip", async () => {
-  const small = await gzipJson(gzipReq("gzip"), jsonRes({ ok: true }));
+test("compressJson passes through small bodies, non-JSON, and clients without a supported encoding", async () => {
+  const small = await compressJson(encodingReq("gzip"), jsonRes({ ok: true }));
   expect(small.headers.get("content-encoding")).toBeNull();
   expect(await small.json()).toEqual({ ok: true });
 
+  const required = await compressJson(encodingReq("br, identity;q=0"), jsonRes({ ok: true }));
+  expect(required.headers.get("content-encoding")).toBe("br");
+
   const sse = new Response("data: x\n\n", { headers: { "content-type": "text/event-stream" } });
-  expect(await gzipJson(gzipReq("gzip"), sse)).toBe(sse); // untouched, not rebuilt
+  expect(await compressJson(encodingReq("gzip, br"), sse)).toBe(sse); // untouched, not rebuilt
 
   const noGzip = jsonRes({ blob: "x".repeat(4096) });
-  expect(await gzipJson(gzipReq(), noGzip)).toBe(noGzip);
+  expect(await compressJson(encodingReq(), noGzip)).toBe(noGzip);
 });
 
-test("routes serve gzip end-to-end when the client asks for it", async () => {
-  // /sessions under the temp HOME is small — asserts the passthrough path over HTTP…
+test("a gzip client can read /sessions over HTTP", async () => {
   const r = await fetch(`${base}/sessions`, { headers: { "accept-encoding": "gzip" } });
   expect(r.status).toBe(200);
-  expect(await r.json()).toBeDefined(); // fetch transparently decodes either way
-});
+  expect(Array.isArray((await r.json()).sessions)).toBe(true);
+}, COLD_SESSIONS_MS);
 
 // --- applyTail: the `?tail=` slice for tail-first initial paint ---
 

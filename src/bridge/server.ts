@@ -25,6 +25,8 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { relative, resolve } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants } from "node:zlib";
 import { discoverSessions, readNamingExtras } from "../core/sessions";
 import {
   getTranscript,
@@ -279,22 +281,46 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
   });
 }
 
-// Gzip JSON bodies for clients that accept it — a long session's transcript payload
-// reaches ~250KB raw (~3x smaller gzipped) and portkey often rides a slow mobile
-// link. JSON only: SSE must stream unbuffered, and the static shell is cached by
-// the service worker. Below the threshold the gzip header outweighs the savings.
+// Large full transcripts justify Brotli's extra CPU on a mobile link. Run it
+// off the event loop so status updates can pass a multi-MB download. SSE must
+// stream unbuffered and the service worker already caches the static shell.
 // Constraint (BREACH): no JSON body may ever echo attacker-influenced input next to
 // a secret — compressed length would then leak the secret to a tailnet observer.
 const GZIP_MIN_BYTES = 1024;
-export async function gzipJson(req: Request, res: Response): Promise<Response> {
-  if (!res.headers.get("content-type")?.startsWith("application/json")) return res;
-  if (!/\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")) return res;
-  const body = await res.arrayBuffer();
+const BROTLI_MIN_BYTES = 512 * 1024;
+const brotli = promisify(brotliCompress);
+
+export async function compressJson(req: Request, res: Response): Promise<Response> {
+  if (!res.headers.get("content-type")?.startsWith("application/json") || res.headers.has("content-encoding")) return res;
+  res.headers.append("vary", "accept-encoding");
+  const weights = new Map<string, number>();
+  for (const token of (req.headers.get("accept-encoding") ?? "").toLowerCase().split(",")) {
+    const [name, weight = "1"] = token.trim().split(/\s*;\s*q\s*=\s*/);
+    const q = Number(weight);
+    weights.set(name, q > 0 && q <= 1 ? q : 0);
+  }
+  const wildcard = weights.get("*");
+  const gzip = weights.get("gzip") ?? wildcard ?? 0;
+  const br = weights.get("br") ?? wildcard ?? 0;
+  if (!gzip && !br) return res;
+  const required = (weights.get("identity") ?? wildcard) === 0;
+  const body = await res.bytes();
   const headers = new Headers(res.headers);
-  if (body.byteLength < GZIP_MIN_BYTES) return new Response(body, { status: res.status, headers });
-  headers.set("content-encoding", "gzip");
-  headers.set("vary", "accept-encoding");
-  return new Response(Bun.gzipSync(new Uint8Array(body)), { status: res.status, headers });
+  headers.delete("content-length");
+  if (br >= gzip && (body.byteLength >= BROTLI_MIN_BYTES || (required && !gzip))) {
+    try {
+      const encoded = await brotli(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
+      headers.set("content-encoding", "br");
+      return new Response(encoded, { status: res.status, headers });
+    } catch (error) {
+      console.error("Brotli compression failed", error);
+    }
+  }
+  if (gzip && (body.byteLength >= GZIP_MIN_BYTES || required)) {
+    headers.set("content-encoding", "gzip");
+    return new Response(Bun.gzipSync(body), { status: res.status, headers });
+  }
+  return new Response(body, { status: res.status, headers });
 }
 
 // The shell's build id (ADR 38): a hash of every shell file. public/ is served from disk
@@ -2315,7 +2341,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
     idleTimeout: 255, // long-lived SSE; heartbeat (15s) keeps it active well within
     async fetch(req) {
       try {
-        return await gzipJson(req, await route(req));
+        return await compressJson(req, await route(req));
       } catch (e) {
         const url = new URL(req.url);
         console.error(`unhandled error on ${req.method} ${url.pathname}:`, e);
