@@ -3,7 +3,7 @@
  * measure in place of the browser's canvas metrics.
  */
 import { test, expect } from "bun:test";
-import { Marked } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 import { layoutTable, runsOf, tableHtml } from "./table-layout.js";
 
 const metrics = {
@@ -11,14 +11,19 @@ const metrics = {
   box: { cellPad: 17, codePad: 8, recPad: 18 },
 };
 const AVAIL = 307; // a 390px-wide iPhone's assistant bubble
-const lexed = (src: string) => new Marked({ gfm: true }).lexer(src).find((t) => t.type === "table") as any;
+const isTable = (t: Token): t is Tokens.Table => t.type === "table";
+const lexed = (src: string) => {
+  const t = new Marked({ gfm: true }).lexer(src).find(isTable);
+  if (!t) throw new Error("no table in source");
+  return t;
+};
 const layout = (src: string, avail = AVAIL) => {
   const t = lexed(src);
-  return layoutTable({ head: t.header.map((c: any) => runsOf(c.tokens)), rows: t.rows.map((r: any) => r.map((c: any) => runsOf(c.tokens))) }, avail, metrics.measure, metrics.box);
+  return layoutTable({ head: t.header.map((c) => runsOf(c.tokens)), rows: t.rows.map((r) => r.map((c) => runsOf(c.tokens))) }, avail, metrics.measure, metrics.box);
 };
 const html = (src: string) => {
   const m = new Marked({ gfm: true, breaks: true });
-  m.use({ extensions: [{ name: "table", renderer(token: any) { return tableHtml(token, (t: any[]) => this.parser.parseInline(t), AVAIL, metrics) || false; } }] });
+  m.use({ extensions: [{ name: "table", renderer(token) { return isTable(token) && tableHtml(token, (t) => this.parser.parseInline(t), AVAIL, metrics) || false; } }] });
   return m.parse(src) as string;
 };
 

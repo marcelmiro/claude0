@@ -11,10 +11,11 @@ const STEP = 4; // px handed out per optimizer step
 const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble width
 const LABEL_GAP = 10; // px between a record's label column and its value (CSS .trec .rf column-gap)
 
-/** @typedef {{ text: string, code?: boolean }} Run */
-/** @typedef {"th" | "td" | "rk" | "rv"} Face th/td: grid header/body; rk/rv: record label/value */
-/** @typedef {(face: Face, text: string, code: boolean) => number} Measure px width of `text` on one line */
-/** @typedef {{ cellPad: number, codePad: number, recPad: number }} Box horizontal padding, px */
+// Types live in table-layout.d.ts (what importers check against); these name them here.
+/** @typedef {import("./table-layout.js").Run} Run */
+/** @typedef {import("./table-layout.js").Measure} Measure */
+/** @typedef {import("./table-layout.js").Box} Box */
+/** @typedef {import("./table-layout.js").Form} Form */
 
 /** marked inline tokens → text runs; code spans are measured in the code font. */
 export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
@@ -68,7 +69,7 @@ const plainLen = (runs) => runs.map((r) => r.text).join("").trim().length;
  * @param {number} avail
  * @param {Measure} measure
  * @param {Box} box
- * @returns {{ kind: "grid", widths: number[] } | { kind: "records", joinFirst: boolean, labelWidth: number, above: number[] }}
+ * @returns {Form}
  */
 export function layoutTable({ head, rows }, avail, measure, box) {
   const ncol = head.length;
