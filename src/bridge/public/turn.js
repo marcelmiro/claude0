@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { attachedFileNames, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
-import { transcript } from "./state.js";
+import { bubbleWidth, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
 import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
@@ -342,7 +342,7 @@ export function Turn({ turn, upCount, canCode }) {
               class="bubble assistant md"
               onClick=${(e) => assistantTap(e, b.text)}
               ...${lpProps(lpStartAsst(b.text))}
-              dangerouslySetInnerHTML=${{ __html: md(shown) }}
+              dangerouslySetInnerHTML=${{ __html: md(shown, bubbleWidth.value) }}
             ></div>`
           : html`<div
               class="bubble user"

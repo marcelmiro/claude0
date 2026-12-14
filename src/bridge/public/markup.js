@@ -2,6 +2,7 @@
 import { h } from "preact";
 import htm from "htm";
 import { Marked } from "marked";
+import { sizedTables } from "./table-layout.js";
 
 export const html = htm.bind(h);
 
@@ -15,15 +16,29 @@ export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: { html: (/** @type {string | { text: string }} */ token) => escapeHtml(typeof token === "string" ? token : token.text) },
 });
-// Cache rendered HTML by source text. Transcript turns are immutable history, so with
-// the full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only
-// genuinely new turns run through marked.
+// With a width (an assistant bubble's content box, px), tables render in the form
+// table-layout.js picks for it; without one, as marked's plain <table>. The width is
+// module state only for the duration of one synchronous parse.
+let tableWidth = 0;
+let tableSeen = false; // the parse in progress reached a table, so its HTML depends on the width
+marked.use(sizedTables(() => ((tableSeen = true), tableWidth)));
+// Cache rendered HTML by source text. Transcript turns are immutable history, so with the
+// full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only genuinely
+// new turns run through marked. Text with a table is cached per width as well; text
+// without one keeps a single entry, so a rotation or resize re-parses only tables.
 const mdCache = new Map();
-export function md(text) {
-  let out = mdCache.get(text);
+export function md(text, width = 0) {
+  const sizedKey = `${width}\u0000${text}`;
+  let out = mdCache.get(text) ?? mdCache.get(sizedKey);
   if (out === undefined) {
-    out = /** @type {string} */ (marked.parse(text)).replace(/href="javascript:[^"]*"/gi, 'href="#"');
-    mdCache.set(text, out);
+    tableWidth = width;
+    tableSeen = false;
+    try {
+      out = /** @type {string} */ (marked.parse(text)).replace(/href="javascript:[^"]*"/gi, 'href="#"');
+    } finally {
+      tableWidth = 0;
+    }
+    mdCache.set(tableSeen ? sizedKey : text, out);
   }
   return out;
 }

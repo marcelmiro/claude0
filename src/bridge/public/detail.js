@@ -3,7 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
-import { clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript, transcriptFresh } from "./state.js";
+import { bubbleWidth, clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript, transcriptFresh } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
 import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
@@ -278,6 +278,36 @@ export function Detail() {
     }
     el.scrollTo({ top: Math.max(0, target - pad - GAP), behavior: "smooth" });
   }
+
+  // Assistant bubbles' content width, which sizes their markdown tables (table-layout.js).
+  // A probe bubble filled past its max-width reads the cap the CSS gives it; re-read when
+  // the thread's width changes (rotation, iPad split view). Before paint, so a thread's
+  // first frame already has its tables in their final form.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const read = () => {
+      const probe = document.createElement("div");
+      probe.className = "turn";
+      probe.style.cssText = "height:0;overflow:hidden";
+      probe.innerHTML = `<div class="bubble assistant md">${"x ".repeat(400)}</div>`;
+      el.appendChild(probe);
+      const b = /** @type {HTMLElement} */ (probe.firstElementChild);
+      const cs = getComputedStyle(b);
+      const w = Math.floor(b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      probe.remove();
+      if (w > 0) bubbleWidth.value = w;
+    };
+    read();
+    let last = el.clientWidth;
+    const resized = new ResizeObserver(() => {
+      if (el.clientWidth === last) return;
+      last = el.clientWidth;
+      read();
+    });
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, []);
 
   // After each render: re-pin to the newest output (forced on session switch) unless the
   // user has scrolled up to read history. Must be a layout effect: pinned after paint, each
