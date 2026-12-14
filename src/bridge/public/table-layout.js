@@ -10,19 +10,24 @@ const FLOOR = 72; // px: narrowest a wrapping column gets before the grid counts
 const STEP = 4; // px handed out per optimizer step
 const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble width
 
-// Types live in table-layout.d.ts (what importers check against); these name them here.
-/** @typedef {import("./table-layout.js").Run} Run */
-/** @typedef {import("./table-layout.js").Measure} Measure */
-/** @typedef {import("./table-layout.js").Box} Box */
-/** @typedef {import("./table-layout.js").Form} Form */
+/** @typedef {{ text: string, code?: boolean }} Run */
+/** @typedef {"th" | "td" | "rk" | "rv"} Face th/td: grid header/body cells; rk/rv: record label/value */
+/** @typedef {(face: Face, text: string, code: boolean) => number} Measure px width of `text` on one line */
+/** @typedef {{ cellPad: number, codePad: number, recPad: number, labelGap: number }} Box horizontal padding and borders, and the records label-to-value gap, px — read from the CSS */
+/** @typedef {{ kind: "grid", widths: number[] } | { kind: "records", joinFirst: boolean, labelWidth: number, above: number[] }} Form */
 
-/** marked inline tokens → text runs; code spans are measured in the code font. */
+/**
+ * marked inline tokens → text runs; code spans are measured in the code font.
+ * @param {import("marked").Token[] | undefined} tokens
+ * @param {Run[]} [out]
+ * @returns {Run[]}
+ */
 export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
   for (const t of tokens || []) {
     if (t.type === "codespan") out.push({ text: unescapeHtml(t.text), code: true });
     else if (t.type === "br") out.push({ text: " " });
-    else if (t.tokens && t.tokens.length) runsOf(t.tokens, out);
-    else out.push({ text: unescapeHtml(t.text ?? t.raw ?? "") });
+    else if ("tokens" in t && t.tokens && t.tokens.length) runsOf(t.tokens, out);
+    else out.push({ text: unescapeHtml(("text" in t ? t.text : t.raw) ?? "") });
   }
   return out;
 }
@@ -153,6 +158,7 @@ export function sizedTables(width, metrics = browserMetrics) {
  * @param {(tokens: import("marked").Token[]) => string} inline marked's inline renderer
  * @param {number} avail
  * @param {{ measure: Measure, box: Box }} [metrics]
+ * @returns {string | null}
  */
 export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
   if (!token.rows.length) return null;
@@ -186,6 +192,9 @@ export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
 // cold; per-character ~0.2ms.
 /** @type {{ measure: Measure, box: Box } | null} */
 let browser = null;
+/**
+ * @returns {{ measure: Measure, box: Box }}
+ */
 export function browserMetrics() {
   if (browser) return browser;
   const probe = document.createElement("div");

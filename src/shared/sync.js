@@ -14,6 +14,11 @@
  */
 import { stripAttachmentPrefix } from "./message-text.js";
 
+/**
+ * @param {{ turns?: unknown[], rev?: unknown } | null} held
+ * @param {{ kind: "snapshot", payload: Record<string, unknown> } | { kind: "append", payload: Record<string, unknown>, baseRev: string | null, fromIndex: number, newTurns: unknown[] }} ev
+ * @returns {{ data: Record<string, unknown> } | { needsFetch: true }}
+ */
 export function applyTranscriptEvent(held, ev) {
   if (ev.kind === "snapshot") return { data: ev.payload };
   if (ev.kind !== "append" || typeof ev.fromIndex !== "number") return { needsFetch: true };
@@ -35,6 +40,11 @@ export function applyTranscriptEvent(held, ev) {
  * on CONFIRMATION or EXPIRY, never on contradiction — a snapshot computed just
  * before the action landed would otherwise clobber the overlay backwards
  * (ready→running→ready flicker).
+ * @param {{ status: "running" | "ready", until: number, unblock?: boolean }} overlay
+ * @param {string} serverStatus
+ * @param {number} now
+ * @param {string | null} [serverPending]
+ * @returns {boolean}
  */
 export function overlayResolved(overlay, serverStatus, now, serverPending) {
   if (now > overlay.until) return true;
@@ -57,6 +67,10 @@ export function overlayResolved(overlay, serverStatus, now, serverPending) {
  * the store stays the section brain for everything authored (parked/done are
  * never rerouted). Script-waiters (turn over, background script live) keep
  * their Running placement — that contradiction is deliberate (the ⏳ mark).
+ * @param {string} section
+ * @param {string} status
+ * @param {number | undefined} pendingScripts
+ * @returns {string}
  */
 export function displaySection(section, status, pendingScripts) {
   if (section === "needs-you" && status === "running") return "running";
@@ -75,6 +89,8 @@ const atMs = (turn) => (turn && turn.at ? Date.parse(turn.at) || 0 : 0);
  * Both sides are host JSONL timestamps, so the phone's clock never enters. The max, not
  * the last turn: a `/compact` record and a dequeued message carry their submit time but
  * are written later, out of timestamp order.
+ * @param {{ at?: string }[] | undefined} turns
+ * @returns {number}
  */
 export function newestTurnAt(turns) {
   let max = 0;
@@ -86,6 +102,8 @@ export function newestTurnAt(turns) {
  * The form a send and a landed turn are compared in: the pane drops tabs and format
  * characters (zero-width space, BOM) from typed input and records U+2028 as a newline,
  * so the raw text never matched a turn that had any.
+ * @param {string | undefined} text
+ * @returns {string}
  */
 export function sendKey(text) {
   return String(text || "").replace(/[\t\p{Cf}]/gu, "").replace(/\u2028/g, "\n").trim();
@@ -95,6 +113,8 @@ export function sendKey(text) {
  * Each text that landed as a user turn → the newest such turn's `at` (epoch ms). Keys
  * match what a send carries: a slash command's `command`, a `!cmd` as "!" + its trimmed
  * command, prompt text trimmed with any attachment prefix stripped — all in `sendKey` form.
+ * @param {{ role: string, at?: string, command?: string, compact?: { command?: string }, bash?: { command: string }, content?: { type: string, text?: string }[] }[] | undefined} turns
+ * @returns {Map<string, number>}
  */
 export function landedSends(turns) {
   const out = new Map();
@@ -121,7 +141,11 @@ export function landedSends(turns) {
   return out;
 }
 
-/** A `/compact` slash command, with or without instructions. */
+/**
+ * A `/compact` slash command, with or without instructions.
+ * @param {string | undefined} text
+ * @returns {boolean}
+ */
 export function isCompactCommand(text) {
   return /^\/compact(\s|$)/.test(String(text || "").trim());
 }
@@ -130,6 +154,9 @@ export function isCompactCommand(text) {
  * Claude Code writes a queued `!cmd` to its input queue without the "!", so its entry
  * reads like a prompt. Restore the "!" on entries matching a command this client sent
  * (`sentBangs`, without the "!") so it renders, and dedupes, as the bash command it is.
+ * @param {string[] | undefined} queued
+ * @param {Set<string>} sentBangs
+ * @returns {string[]}
  */
 export function withBangPrefix(queued, sentBangs) {
   return (queued || []).map((q) => (sentBangs.has(q.trim()) ? "!" + q.trim() : q));

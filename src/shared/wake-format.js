@@ -4,6 +4,9 @@
  * browser as `/wake-format.js`), so a snoozed row's countdown is the same
  * number on both surfaces. Ceil throughout: a wake never reads as closer than
  * it is, and "0m" appears only once the wake is actually due.
+ * @param {number} until
+ * @param {number} now
+ * @returns {string}
  */
 export function formatWakeIn(until, now) {
   const m = Math.max(0, Math.ceil((until - now) / 60_000));
