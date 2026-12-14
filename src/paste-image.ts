@@ -82,8 +82,13 @@ export async function pasteImage(): Promise<void> {
     return;
   }
   try {
-    const config = await loadConfig().catch(() => null);
-    const remoteHost = config?.terminal.remoteHost ?? null;
+    const config = await loadConfig().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+    if (config instanceof Error) {
+      log(`refused: ${config.message}`);
+      await notify("Invalid claude0 config — run claude0 doctor");
+      return;
+    }
+    const remoteHost = config.terminal.remoteHost;
     const imageBytes = remoteHost ? await writePasteboardPng() : null;
     const decision = decidePaste({ remoteHost, imageBytes });
     if (decision.action === "notify") {
