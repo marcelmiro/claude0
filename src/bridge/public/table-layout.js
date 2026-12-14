@@ -213,7 +213,9 @@ export function browserMetrics() {
     return w;
   };
   const face = (el, padded) => {
-    const font = getComputedStyle(el).font;
+    // From its parts: the computed `font` shorthand isn't serialized alike in every engine.
+    const cs = getComputedStyle(el);
+    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     const dom = el.getBoundingClientRect().width - (padded ? pad(el) : 0);
     const est = raw(font, S);
     return { font, scale: est > 0 ? dom / est : 1 };
