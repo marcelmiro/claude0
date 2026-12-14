@@ -3,10 +3,11 @@
 // land in the throwaway temp home rather than the real ~/.config/claude0.
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
-import { describe, expect, test, beforeEach } from "bun:test";
-import { rmSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
+import { describe, expect, test, beforeEach, spyOn } from "bun:test";
+import { appendFileSync, renameSync, rmSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { parseBackgroundTasks, pendingScripts, liveScripts, isServiceScript, scanAgentScripts, workflowProgress, withWorkflowProgress, endedWorkflows, backgroundLead, screenTotal, withScreenTotals } from "./background-tasks";
+import { parseBackgroundTasks, pendingScripts, pendingScriptsAt, liveScripts, isServiceScript, scanAgentScripts, workflowProgress, withWorkflowProgress, endedWorkflows, backgroundLead, screenTotal, withScreenTotals } from "./background-tasks";
+import * as reader from "./jsonl-reader";
 
 // Dead verdicts are terminal AND persisted, so they would otherwise leak between tests.
 beforeEach(() => rmSync(join(CONFIG_DIR, "verdicts"), { recursive: true, force: true }));
@@ -666,6 +667,78 @@ function workflowLaunch(id: string, taskId: string | null, runDir = "/p/sess/sub
   });
   return [use, result];
 }
+
+describe("Portkey Home task cache", () => {
+  const dir = join(CONFIG_DIR, "home-tasks", "project");
+  const path = join(dir, "session.jsonl");
+  const [use, result] = workflowLaunch("toolu_w", "wone");
+  const launch = `${use}\n${result}\n`;
+  const done = line({ type: "user", message: { content: notif("wone", "toolu_w") } });
+  beforeEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  });
+
+  test("only new bytes are parsed, even when a launch spans refreshes", async () => {
+    const first = `{"note":"⚡"}\n${use}\n`;
+    writeFileSync(path, first);
+    expect(await pendingScriptsAt(path)).toEqual([]);
+    const reads = spyOn(reader, "jsonlLines");
+    try {
+      appendFileSync(path, result + "\n");
+      const [held, concurrent] = await Promise.all([pendingScriptsAt(path), pendingScriptsAt(path)]);
+      expect(held[0]?.taskId).toBe("wone");
+      expect(concurrent).toEqual(held);
+      expect(reads.mock.calls.map(([, start]) => start)).toEqual([Buffer.byteLength(first)]);
+      appendFileSync(path, done + "\n");
+      expect(await pendingScriptsAt(path)).toEqual([]);
+      expect(held[0]?.status).toBe("pending");
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  test("an unterminated record is visible when valid and reparsed after a split UTF-8 write", async () => {
+    const bytes = Buffer.from(launch.replace("judge-vigil", "judge-⚡").trimEnd());
+    const split = bytes.indexOf("⚡") + 1;
+    writeFileSync(path, bytes.subarray(0, split));
+    expect(await pendingScriptsAt(path)).toEqual([]);
+    appendFileSync(path, bytes.subarray(split));
+    expect((await pendingScriptsAt(path))[0]?.label).toBe("judge-⚡");
+    appendFileSync(path, "\n" + done);
+    expect(await pendingScriptsAt(path)).toEqual([]);
+  });
+
+  test("replacement, truncation and regrowth discard old launches", async () => {
+    writeFileSync(path, launch);
+    utimesSync(path, 1000, 1000);
+    expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wone");
+    writeFileSync(path + ".new", launch.replaceAll("wone", "wtwo"));
+    utimesSync(path + ".new", 1000, 1000);
+    renameSync(path + ".new", path);
+    expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wtwo");
+    writeFileSync(path, "{}\n".repeat(launch.length));
+    expect(await pendingScriptsAt(path)).toEqual([]);
+    writeFileSync(path, launch);
+    expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wone");
+  });
+
+  test("a failed append cannot leave a partly applied completion in the cache", async () => {
+    writeFileSync(path, launch);
+    expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wone");
+    appendFileSync(path, "{}\n");
+    const reads = spyOn(reader, "jsonlLines").mockImplementationOnce(async function* () {
+      yield done;
+      throw new Error("interrupted read");
+    });
+    try {
+      expect(await pendingScriptsAt(path)).toEqual([]);
+      expect((await pendingScriptsAt(path))[0]?.taskId).toBe("wone");
+    } finally {
+      reads.mockRestore();
+    }
+  });
+});
 
 describe("Workflow tasks", () => {
   test("a confirmed launch is a pending workflow named by its workflowName, carrying its run dir", () => {

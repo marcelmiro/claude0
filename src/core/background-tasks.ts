@@ -156,7 +156,7 @@ export async function parseBackgroundTasksFile(path: string): Promise<Background
 }
 
 /** The line-by-line parsing core shared by the string and streaming entry points. */
-function taskLineParser(): { feed: (line: string) => void; tasks: () => BackgroundTask[] } {
+function taskLineParser(retained = false): { feed: (line: string) => void; tasks: () => BackgroundTask[] } {
   const byToolUse = new Map<string, BackgroundTask>();
   const byTaskId = new Map<string, BackgroundTask>();
   // Background tool_uses awaiting their tool_result, so the launch can be confirmed
@@ -186,8 +186,10 @@ function taskLineParser(): { feed: (line: string) => void; tasks: () => Backgrou
 
   const feed = (line: string): void => {
     // Cheap prefilter — a launch's tool_result may not contain any fixed marker
-    // text, so lines carrying a known candidate tool_use id also pass.
+    // text, so lines carrying a known candidate tool_use id also pass. A retained
+    // parser also needs ordinary results to release completed foreground commands.
     if (
+      !(retained && foregroundBash.size && line.includes('"tool_result"')) &&
       !line.includes("run_in_background") &&
       !line.includes("task-notification") &&
       !line.includes('"name":"Workflow"') &&
@@ -252,6 +254,7 @@ function taskLineParser(): { feed: (line: string) => void; tasks: () => Backgrou
           const use = candidates.get(toolUseId);
           if (!use) {
             const fg = foregroundBash.get(toolUseId);
+            if (retained) foregroundBash.delete(toolUseId);
             const timedOut = text.match(TIMEOUT_LAUNCH_RE);
             if (fg && timedOut) launch(toolUseId, "script", fg.label, fg.command, timedOut[1], text, ts);
             const stopped = stops.has(toolUseId) ? byTaskId.get(text.match(TASK_STOP_RE)?.[1] ?? "") : undefined;
@@ -495,12 +498,18 @@ export async function agentScriptsAt(transcriptPath: string): Promise<AgentScrip
   return scan?.pending ?? [];
 }
 
-// Per-transcript cache keyed by (size, mtime) — launch and notification are both
-// transcript records, so an unchanged file means an unchanged answer. Shared by the
-// detail view and the sessions-list badge, so a change costs one scan total. Caches the
-// RAW tasks, not the filtered view: the liveness probe must run per read — a runner
-// can die while the file (and thus this cache entry) sits still.
-const pathCache = new Map<string, { size: number; mtimeMs: number; tasks: BackgroundTask[] }>();
+interface TaskScan {
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  tail: Uint8Array;
+  parser: ReturnType<typeof taskLineParser>;
+  tasks: BackgroundTask[];
+}
+
+// Home reads every live session together. Expire closed sessions without evicting
+// still-active parsers on every refresh when the user has many panes open.
+const pathCache = new Map<string, { seen: number; scan: Promise<TaskScan> }>();
 
 /**
  * Cached live pending scripts for a transcript file and the agents it launched
@@ -515,13 +524,40 @@ export async function pendingScriptsAt(path: string): Promise<BackgroundTask[]> 
 }
 
 async function cachedTasks(path: string): Promise<BackgroundTask[]> {
-  const stat = await Bun.file(path).stat();
-  let hit = pathCache.get(path);
-  if (!hit || hit.size !== stat.size || hit.mtimeMs !== stat.mtimeMs) {
-    hit = { size: stat.size, mtimeMs: stat.mtimeMs, tasks: await parseBackgroundTasksFile(path) };
-    pathCache.set(path, hit);
+  const seen = Date.now();
+  const prev = pathCache.get(path);
+  if (!prev) {
+    for (const [key, entry] of pathCache) if (seen - entry.seen > 60_000) pathCache.delete(key);
   }
-  return hit.tasks;
+  // Serialize feeds for one path. A failed read can leave a half-advanced parser.
+  const scan = scanTasks(path, prev?.scan);
+  pathCache.set(path, { seen, scan });
+  try {
+    return (await scan).tasks;
+  } catch (error) {
+    if (pathCache.get(path)?.scan === scan) pathCache.delete(path);
+    throw error;
+  }
+}
+
+/** Resume only at a complete record in the same file. A trailing fragment still
+ * goes through the normal JSONL reader, but the next change replays it from scratch. */
+async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<TaskScan> {
+  const prev = await previous;
+  const file = Bun.file(path);
+  const { ino, size, mtimeMs } = await file.stat();
+  if (prev && prev.ino === ino && prev.size === size && prev.mtimeMs === mtimeMs) return prev;
+
+  // Claude appends even for rewinds. This boundary check catches a truncate
+  // and regrow between polls unless it preserves the old final 256 bytes.
+  const tail = (end: number) => file.slice(Math.max(0, end - 256), end).bytes();
+  const append = prev && prev.ino === ino && size > prev.size && prev.tail.at(-1) === 10
+    && Bun.deepEquals(prev.tail, await tail(prev.size));
+  const parser = append ? prev.parser : taskLineParser(true);
+  for await (const line of jsonlLines(path, append ? prev.size : 0, size)) parser.feed(line);
+  // Notifications mutate tasks in place. Earlier payloads must keep their snapshot.
+  const tasks = parser.tasks().map((task) => ({ ...task }));
+  return { ino, size, mtimeMs, tail: await tail(size), parser, tasks };
 }
 
 /**
