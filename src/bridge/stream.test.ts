@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, turnKey } from "./stream";
+import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, transcriptGetBody, turnKey } from "./stream";
 import { applyTranscriptEvent } from "../shared/sync.js";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
@@ -156,4 +156,50 @@ test("appends name the rev they were built on: the declared held rev, then each 
   pushTranscript("s-base", { rev: "r3", turns: turnsOf("a", "b", "c") });
   expect(dev.frames().map((f) => f.baseRev)).toEqual(["r1", "r2"]);
   dev.close();
+});
+
+// A delta GET body applied the way the client does (`withAppend` in data.js).
+function rebuild(held: Record<string, unknown>, body: Record<string, unknown>) {
+  const { append, ...payload } = body as { append: { baseRev: string; fromIndex: number; newTurns: unknown[] } };
+  return applyTranscriptEvent(held, { kind: "append", payload, ...append });
+}
+
+test("a delta GET over a remembered rev ships only the changed tail, and rebuilds the full payload", () => {
+  const held = { rev: "g1", turns: turnsOf("a", "b") };
+  transcriptGetBody("s-get", held, null); // the GET that handed out g1
+  const now = { rev: "g2", turns: turnsOf("a", "b", "c"), approval: { tool: "Bash" } };
+  const body = transcriptGetBody("s-get", now, "g1");
+  expect(body).toEqual({ rev: "g2", approval: { tool: "Bash" }, append: { baseRev: "g1", fromIndex: 2, newTurns: turnsOf("c") } });
+  expect(rebuild(held, body)).toEqual({ data: now });
+});
+
+test("a delta GET re-ships from a turn amended in place (a tool result landing on an earlier turn)", () => {
+  const held = { rev: "g1", turns: turnsOf("p", "call 1", "call 2") };
+  transcriptGetBody("s-amend", held, null);
+  const now = { rev: "g2", turns: turnsOf("p", "call 1 done", "call 2") };
+  const body = transcriptGetBody("s-amend", now, "g1");
+  expect(body.append).toMatchObject({ fromIndex: 1, newTurns: turnsOf("call 1 done", "call 2") });
+  expect(rebuild(held, body)).toEqual({ data: now });
+});
+
+test("a GET whose held rev the bridge doesn't remember, or that didn't opt in, gets the full payload", () => {
+  const now = { rev: "g2", turns: turnsOf("a", "b") };
+  expect(transcriptGetBody("s-full", now, "never-handed-out")).toBe(now);
+  transcriptGetBody("s-full", { rev: "g1", turns: turnsOf("a") }, null);
+  expect(transcriptGetBody("s-full", now, null)).toBe(now);
+});
+
+test("a full GET is remembered, so the next delta GET and subscribe both build on it", () => {
+  transcriptGetBody("s-chain", { rev: "g1", turns: turnsOf("a") }, null);
+  expect(transcriptGetBody("s-chain", { rev: "g2", turns: turnsOf("a", "b") }, "g1").append).toMatchObject({ baseRev: "g1", fromIndex: 1 });
+  const dev = connect("dev-chain");
+  subscribe("dev-chain", "s-chain", "g2");
+  pushTranscript("s-chain", { rev: "g3", turns: turnsOf("a", "b", "c") });
+  expect(dev.frames()[0]).toMatchObject({ kind: "append", baseRev: "g2", fromIndex: 2, newTurns: turnsOf("c") });
+  dev.close();
+});
+
+test("a tail slice (no rev) passes through whole and is never remembered", () => {
+  const tail = { turns: turnsOf("b"), partial: true };
+  expect(transcriptGetBody("s-tail", tail, "g1")).toBe(tail);
 });

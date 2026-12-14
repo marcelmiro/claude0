@@ -120,10 +120,10 @@ export function pushSessions(payload: unknown, computedAt: number, only?: Contro
   for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, `"payload":${json}`);
 }
 
-// Turn keys of the last few revs handed out per session (GET or push), so a subscribe
-// declaring a rev that has since moved on deltas against it instead of re-shipping the
-// whole thread uncompressed. In memory only: a bridge restart forgets them and the next
-// subscribe falls back to a snapshot.
+// Turn keys of the last few revs handed out per session (GET or push), so a subscribe or a
+// `?rev=` GET declaring a rev that has since moved on deltas against it instead of
+// re-shipping the whole thread. In memory only: a bridge restart forgets them and the next
+// subscribe falls back to a snapshot, the next GET to the full payload.
 const REVS_PER_SESSION = 2;
 const REV_SESSIONS = 16;
 const revKeys = new Map<string, { rev: string; keys: string[] }[]>();
@@ -137,6 +137,28 @@ export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?:
   revKeys.delete(sessionId); // re-insert: Map order is the eviction order
   revKeys.set(sessionId, list);
   if (revKeys.size > REV_SESSIONS) revKeys.delete(revKeys.keys().next().value!);
+}
+
+/**
+ * The body of a transcript GET, remembering the rev it hands out. `deltaFrom` is the rev the
+ * client holds, when it accepts a delta: if the bridge still remembers that rev, the turns
+ * ship as an `append` (the stream's `deltaTurns` cut, so the client rebuilds the list with
+ * `applyTranscriptEvent`); otherwise the full payload.
+ */
+export function transcriptGetBody(
+  sessionId: string,
+  payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
+  deltaFrom: string | null,
+): Record<string, unknown> {
+  const baseKeys = deltaFrom ? revKeys.get(sessionId)?.find((e) => e.rev === deltaFrom)?.keys : undefined;
+  const turns = payload.turns;
+  const keys = Array.isArray(turns) ? turns.map(turnKey) : undefined;
+  rememberRev(sessionId, payload, keys);
+  if (!baseKeys || !keys || !turns || typeof payload.rev !== "string") return payload;
+  const delta = deltaTurns(baseKeys, keys);
+  if (delta.kind !== "append") return payload;
+  const { turns: _t, ...rest } = payload;
+  return { ...rest, append: { baseRev: deltaFrom, fromIndex: delta.fromIndex, newTurns: turns.slice(delta.fromIndex) } };
 }
 
 /** Set (or clear, with null) a device's one transcript subscription. */
