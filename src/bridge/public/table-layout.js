@@ -9,7 +9,6 @@ const MAX_LINES = 4; // a grid cell wrapping past this reads as a tower; records
 const FLOOR = 72; // px: narrowest a wrapping column gets before the grid counts as not fitting
 const STEP = 4; // px handed out per optimizer step
 const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble width
-const LABEL_GAP = 10; // px between a record's label column and its value (CSS .trec .rf column-gap)
 
 // Types live in table-layout.d.ts (what importers check against); these name them here.
 /** @typedef {import("./table-layout.js").Run} Run */
@@ -125,7 +124,7 @@ export function layoutTable({ head, rows }, avail, measure, box) {
   const above = [];
   for (let c = first; c < ncol; c++) {
     const widest = Math.max(0, ...rows.map((r) => natural(cell(r, c, "rv"))));
-    if (widest > inner - labelWidth - LABEL_GAP) above.push(c);
+    if (widest > inner - labelWidth - box.labelGap) above.push(c);
   }
   return { kind: "records", joinFirst, labelWidth, above };
 }
@@ -198,7 +197,9 @@ export function browserMetrics() {
   const q = (sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
   const pad = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight); };
   const els = { th: q("th > span"), td: q("td > span"), tdCode: q("td > code"), rk: q(".rk > span"), rv: q(".rv > span"), rvCode: q(".rv > code") };
-  const box = { cellPad: pad(q("td")) + 1, codePad: pad(els.tdCode), recPad: pad(q(".trec .rf")) + 2 };
+  const border = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth); };
+  // A collapsed-border column owns half of each vertical rule.
+  const box = { cellPad: pad(q("td")) + border(q("td")) / 2, codePad: pad(els.tdCode), recPad: pad(q(".trec .rf")) + border(q(".trec")), labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap) };
   const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
   const charW = new Map();
   const raw = (font, text) => {

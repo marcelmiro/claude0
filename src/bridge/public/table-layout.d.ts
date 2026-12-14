@@ -6,8 +6,8 @@ export type Run = { text: string; code?: boolean };
 export type Face = "th" | "td" | "rk" | "rv";
 /** px width of `text` on one line. */
 export type Measure = (face: Face, text: string, code: boolean) => number;
-/** Horizontal padding, px. */
-export type Box = { cellPad: number; codePad: number; recPad: number };
+/** Horizontal padding and borders, and the records label-to-value gap, px — read from the CSS. */
+export type Box = { cellPad: number; codePad: number; recPad: number; labelGap: number };
 export type Form = { kind: "grid"; widths: number[] } | { kind: "records"; joinFirst: boolean; labelWidth: number; above: number[] };
 
 export declare function runsOf(tokens: Token[] | undefined, out?: Run[]): Run[];

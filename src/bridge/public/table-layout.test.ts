@@ -8,7 +8,7 @@ import { layoutTable, runsOf, sizedTables } from "./table-layout.js";
 
 const metrics = {
   measure: (_face: string, text: string, code: boolean) => [...text].length * (code ? 8 : 7),
-  box: { cellPad: 17, codePad: 8, recPad: 18 },
+  box: { cellPad: 17, codePad: 8, recPad: 18, labelGap: 10 },
 };
 const AVAIL = 307; // a 390px-wide iPhone's assistant bubble
 const isTable = (t: Token): t is Tokens.Table => t.type === "table";
