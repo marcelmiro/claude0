@@ -145,16 +145,19 @@ export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?:
  * ship as an `append` (the stream's `deltaTurns` cut, so the client rebuilds the list with
  * `applyTranscriptEvent`); otherwise the full payload.
  */
+export type TranscriptGetBody =
+  | ({ append: { baseRev: string; fromIndex: number; newTurns: unknown[] } } & Record<string, unknown>)
+  | ({ append?: undefined } & Record<string, unknown>);
 export function transcriptGetBody(
   sessionId: string,
   payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
   deltaFrom: string | null,
-): Record<string, unknown> {
+): TranscriptGetBody {
   const baseKeys = deltaFrom ? revKeys.get(sessionId)?.find((e) => e.rev === deltaFrom)?.keys : undefined;
   const turns = payload.turns;
   const keys = Array.isArray(turns) ? turns.map(turnKey) : undefined;
   rememberRev(sessionId, payload, keys);
-  if (!baseKeys || !keys || !turns || typeof payload.rev !== "string") return payload;
+  if (!deltaFrom || !baseKeys || !keys || !turns || typeof payload.rev !== "string") return payload;
   const delta = deltaTurns(baseKeys, keys);
   if (delta.kind !== "append") return payload;
   const { turns: _t, ...rest } = payload;

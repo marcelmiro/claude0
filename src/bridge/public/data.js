@@ -2,7 +2,7 @@
 // overlays, the open session's transcript and subscription, read clears, and switching
 // which session is open.
 import { effect, signal } from "@preact/signals";
-import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withBangPrefix } from "/sync.js";
+import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withAppend, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
@@ -333,13 +333,6 @@ function withVolatile(held, data) {
 // Offer the held revision: an unchanged transcript comes back as the volatile fields only,
 // a changed one (`delta`) as an append over the held copy when the bridge still remembers it.
 const revQuery = (rev) => (rev ? `?rev=${encodeURIComponent(rev)}&delta=1` : "");
-// The full transcript from a `delta` response over the held copy, or null when the held
-// copy isn't the rev the bridge built the append on.
-function withAppend(held, data) {
-  const { append, ...payload } = data;
-  const rebuilt = applyTranscriptEvent(held, { kind: "append", payload, ...append });
-  return "needsFetch" in rebuilt ? null : rebuilt.data;
-}
 
 export async function refreshTranscript() {
   const id = selectedId.value;
