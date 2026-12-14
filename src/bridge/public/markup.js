@@ -21,7 +21,8 @@ marked.use({
 // module state only for the duration of one synchronous parse.
 let tableWidth = 0;
 marked.use({
-  extensions: [{ name: "table", renderer(token) { return (tableWidth && tableHtml(token, (t) => this.parser.parseInline(t), tableWidth)) || false; } }],
+  // marked calls an extension's renderer only with tokens of its `name`'s type.
+  extensions: [{ name: "table", renderer(token) { return (tableWidth && tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), tableWidth)) || false; } }],
 });
 // Cache rendered HTML by source text (and width, which only tables read). Transcript
 // turns are immutable history, so with the full (unsliced) conversation rendered, this

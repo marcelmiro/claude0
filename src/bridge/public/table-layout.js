@@ -132,8 +132,8 @@ export function layoutTable({ head, rows }, avail, measure, box) {
 /**
  * A marked table token as HTML for a bubble `avail` px wide; null leaves it to marked's
  * own <table> (no body rows).
- * @param {any} token
- * @param {(tokens: any[]) => string} inline marked's inline renderer
+ * @param {import("marked").Tokens.Table} token
+ * @param {(tokens: import("marked").Token[]) => string} inline marked's inline renderer
  * @param {number} avail
  * @param {{ measure: Measure, box: Box }} [metrics]
  */
