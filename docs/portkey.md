@@ -59,10 +59,10 @@ swipe stack when they close (`useSwipeBack`).
 
 A markdown table in an assistant bubble never pans sideways. It renders in one of two forms, picked for the bubble's width while the markdown renders, so the first paint is final:
 
-- **Sized grid** — every column starts at its longest word (at least 72px, or its one-line width if that's less) and the spare width goes, 4px at a time, to the column that saves the most wrapped lines. Columns that fit stay on one line. Used when that grid fits the bubble and no cell wraps past 4 lines.
+- **Sized grid** — every column starts at its longest word (at least 72px, or its one-line width if that's less) and the spare width goes, 4px at a time, to the column that saves the most wrapped lines. Columns that fit stay on one line. Used when that grid fits the bubble and no body cell wraps past 4 lines (header cells are exempt).
 - **Records** — otherwise, one framed block per row, in the grid's frame and header fill. The row's first cell is a header strip (its column label above it, the value bold; a `#`-style first column of ≤3 characters joins the second: "1 · Zaro…"). Each other cell is a field: its label sits in a shared column beside the value, or above it at full width when any value in that column won't fit beside it — decided per column, so every record lines up alike.
 
-Widths come from text metrics, not the DOM: canvas widths per character in the CSS's own fonts, calibrated once against a hidden probe (`browserMetrics`), then a simulated greedy wrap. Measuring rendered tables instead cost ~50ms of forced layout per pass on a 71-table thread; the metrics cost ~0.2ms per table cold. Over 1,922 tables from 30 days of real transcripts at a 390px phone, 861 render as grids and 1,059 as records, and none of the grids overflows the bubble or wraps a cell past 4 lines in the browser's own rendering.
+Widths come from text metrics, not the DOM: canvas widths per character in the CSS's own fonts, calibrated once against a hidden probe (`browserMetrics`), then a simulated greedy wrap. Measuring rendered tables instead cost ~50ms of forced layout per pass on a 71-table thread; the metrics cost ~0.2ms per table cold. Over 1,922 tables from 30 days of real transcripts at a 390px phone, 861 render as grids and 1,059 as records, and none of the grids overflows the bubble or wraps a body cell past 4 lines in the browser's own rendering.
 
 | Concern | Where (`src/bridge/public/`) |
 |---|---|
