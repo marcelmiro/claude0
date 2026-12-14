@@ -363,8 +363,11 @@ export async function refreshTranscript() {
       data = withVolatile(held, data);
     }
     if (data.append) {
-      data = withAppend(transcript.value, data);
-      if (!data) return; // held copy moved on (a push landed) — it is newer anyway
+      const rebuilt = withAppend(transcript.value, data);
+      // The held copy moved on in flight. A push bumps txReqSeq and is newer; an overlapping
+      // GET that landed first may be older than this one, so rebuild from what is held now.
+      if (!rebuilt) return void (seq === txReqSeq && refreshTranscript());
+      data = rebuilt;
     }
     if (seq < txAppliedSeq) return; // a newer response already applied — never regress
     txAppliedSeq = seq;
