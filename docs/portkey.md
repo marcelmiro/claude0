@@ -12,7 +12,7 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 
 | Layer | Modules |
 |---|---|
-| Foundations | `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
+| Foundations | `table-layout.js` (markdown tables sized to the bubble, § Tables), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
 | Network | `net.js` (patched fetch, net trace, wait timings), `feedback.js` (flash, toasts) |
 | Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye) |
 | Verbs | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy) |
