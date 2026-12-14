@@ -17,6 +17,7 @@ export const SEND_COUNT_MS = 10_000;
  * down OFFLINE_MS — never elapsed time alone: a slow link still answering stays
  * "syncing" (iPhone launches took 10-13s with no outage).
  * @param {{ now: number, unconfirmedSince?: number, deadSince?: number, streamDownSince?: number }} s
+ * @returns {"syncing" | "offline" | null}
  */
 export function connectionState({ now, unconfirmedSince = 0, deadSince = 0, streamDownSince = 0 }) {
   if (deadSince || (streamDownSince && now - streamDownSince >= OFFLINE_MS)) return "offline";
@@ -25,14 +26,23 @@ export function connectionState({ now, unconfirmedSince = 0, deadSince = 0, stre
   return null;
 }
 
-/** "offline · 10m ago" (or "· just now") — how old the shown data is; plain "offline" without it. */
+/**
+ * "offline · 10m ago" (or "· just now") — how old the shown data is; plain "offline" without it.
+ * @param {number | null | undefined} asOf
+ * @param {number} now
+ * @returns {string}
+ */
 export function offlineLabel(asOf, now) {
   if (!asOf) return "offline";
   const age = formatTimeAgo(asOf, { now });
   return `offline · ${age === "now" ? "just now" : `${age} ago`}`;
 }
 
-/** A send's tag: null for the first QUIET_MS, then "sending", counting m:ss from SEND_COUNT_MS. */
+/**
+ * A send's tag: null for the first QUIET_MS, then "sending", counting m:ss from SEND_COUNT_MS.
+ * @param {number} elapsedMs
+ * @returns {string | null}
+ */
 export function sendingLabel(elapsedMs) {
   if (elapsedMs < QUIET_MS) return null;
   if (elapsedMs < SEND_COUNT_MS) return "sending";

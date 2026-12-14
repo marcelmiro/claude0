@@ -17,6 +17,8 @@ export const BURST_WINDOW_MS = 30_000;
  * One burst tick: "retry" = rebuild the stream now, "stop" = burst is over
  * (opened, hidden, or expired). `lastOpenAt` is the last time the stream's
  * onopen fired — an open at or after the burst began is the success signal.
+ * @param {{ burstStartedAt: number, lastOpenAt: number, hidden: boolean, now: number }} args
+ * @returns {"retry" | "stop"}
  */
 export function burstAction({ burstStartedAt, lastOpenAt, hidden, now }) {
   if (hidden) return "stop";
@@ -29,6 +31,9 @@ export function burstAction({ burstStartedAt, lastOpenAt, hidden, now }) {
  * Fetch options with an abort timeout injected. A caller-provided signal wins
  * — never stack a second one. Without this every fetch over a black-holed
  * tunnel hangs for the platform default (60s+ on iOS), pinning stale UI.
+ * @param {RequestInit | undefined} opts
+ * @param {number} ms
+ * @returns {RequestInit}
  */
 export function withTimeout(opts = {}, ms) {
   if (opts.signal) return opts;

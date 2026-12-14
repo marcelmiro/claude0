@@ -1,7 +1,7 @@
 /**
  * Relative-time formatting shared by the TUI (imported by `core/status.ts`) and the
- * mobile bridge UI (served to the browser as `/time-ago.js`). Plain ESM + a sibling
- * `.d.ts` so both runtimes consume the SAME code — the two surfaces previously had
+ * mobile bridge UI (served to the browser as `/time-ago.js`). Plain ESM typed by
+ * JSDoc so both runtimes consume the SAME code — the two surfaces previously had
  * separate copies that drifted (only one grew the `6d 3h` remainder branch).
  *
  * Rounding, not truncation: `Math.floor` reported `1h59m` as "1h", a 59-minute

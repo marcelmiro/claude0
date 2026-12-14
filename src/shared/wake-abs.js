@@ -26,6 +26,11 @@ function localDayDiff(now, until) {
   return Math.round((b.getTime() - a.getTime()) / DAY);
 }
 
+/**
+ * @param {number} until
+ * @param {number} now
+ * @returns {string}
+ */
 export function formatWakeAbs(until, now) {
   const dt = new Date(until);
   const mins = dt.getMinutes();

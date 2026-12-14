@@ -15,6 +15,8 @@ const STREAM_GAP_MIN_VISIBLE_MS = 3_000;
  * Tailscale serve means the tunnel reached the VM and the bridge didn't answer).
  * `signal` is the one the request ran with: WebKit rejects a timed-out fetch with
  * AbortError, so only the signal's reason tells a timeout from the app's own cancel.
+ * @param {{ url: string, method: string, startedAt: number, now: number, error?: { name: string }, signal?: { reason?: { name?: string } } | null, status?: number, hidden: boolean, foregroundAt: number, online: boolean }} args
+ * @returns {Record<string, unknown> | null}
  */
 export function fetchFailure({ url, method, startedAt, now, error, signal, status, hidden, foregroundAt, online }) {
   const timedOut = signal?.reason?.name === "TimeoutError";
@@ -36,6 +38,8 @@ export function fetchFailure({ url, method, startedAt, now, error, signal, statu
  * The live stream was down from `downAt` until it reopened `now`; null unless it stayed
  * down for a while with the app on screen (`visibleMs` from foregrounding or the drop,
  * whichever is later).
+ * @param {{ downAt: number, now: number, foregroundAt: number }} args
+ * @returns {Record<string, unknown> | null}
  */
 export function streamGap({ downAt, now, foregroundAt }) {
   const visibleMs = now - Math.max(downAt, foregroundAt);
@@ -43,6 +47,13 @@ export function streamGap({ downAt, now, foregroundAt }) {
   return { kind: "stream", at: new Date(downAt).toISOString(), ms: now - downAt, visibleMs };
 }
 
+/**
+ * @template T
+ * @param {T[]} queue
+ * @param {T} entry
+ * @param {number} [cap]
+ * @returns {T[]}
+ */
 export function appendCapped(queue, entry, cap = NET_TRACE_CAP) {
   const next = [...queue, entry];
   return next.length > cap ? next.slice(next.length - cap) : next;
@@ -55,6 +66,8 @@ export function appendCapped(queue, entry, cap = NET_TRACE_CAP) {
  * for another screen, "hidden" when the app was backgrounded), so slow waits the user
  * gave up on still count. `marks` are named steps along the way, in ms from the start;
  * `ctx` is what the wait was (cached copy or not, how long the app was away, …).
+ * @param {{ what: string, startedAt: number, now: number, outcome?: string, marks?: Record<string, number>, ctx?: Record<string, unknown>, foregroundAt: number, online: boolean }} args
+ * @returns {Record<string, unknown>}
  */
 export function waitEntry({ what, startedAt, now, outcome = "ok", marks = {}, ctx = {}, foregroundAt, online }) {
   return {

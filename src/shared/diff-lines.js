@@ -1,6 +1,6 @@
 /**
  * Unified-patch → display lines, shared by the mobile bridge UI (served to the browser as
- * `/diff-lines.js`) and the tests. Plain ESM + a sibling `.d.ts` so the browser loads it
+ * `/diff-lines.js`) and the tests. Plain ESM typed by JSDoc so the browser loads it
  * unbuilt, matching `time-ago.js`.
  *
  * The parse is HUNK-AWARE, and that is the whole point. Matching git's file-header patterns
@@ -12,6 +12,8 @@
  * `@@`; inside a hunk, the leading marker decides and nothing is dropped for looking like
  * metadata.
  */
+
+/** @typedef {{ t: "hunk" | "add" | "del" | "ctx", s: string }} DiffLine */
 
 /**
  * Inside a hunk every line carries a marker: ' ' context, '+' add, '-' del, '\' the
@@ -31,8 +33,8 @@ const MARKERS = new Set([" ", "+", "-", "\\"]);
  * A patch with no `@@` at all (a pure rename or a mode change) yields zero lines, which the
  * caller renders as a "metadata-only change" notice rather than a blank body.
  *
- * @param {string} patch raw `git diff` output for a single file
- * @returns {{t: "hunk"|"add"|"del"|"ctx", s: string}[]}
+ * @param {string | null | undefined} patch raw `git diff` output for a single file
+ * @returns {DiffLine[]}
  */
 export function parseDiffLines(patch) {
   /** @type {{t: "hunk"|"add"|"del"|"ctx", s: string}[]} */
@@ -75,7 +77,7 @@ export function parseDiffLines(patch) {
  * indents rather than a GCD: a 4-space file with continuation lines at 6 has a GCD of 2 and
  * would be read as a 2-space file, whereas its dominant step is still 4.
  *
- * @param {{t: string, s: string}[]} lines
+ * @param {DiffLine[]} lines
  * @returns {{unit: number, tabs: boolean}}
  */
 export function indentUnit(lines) {
@@ -115,9 +117,9 @@ export function indentUnit(lines) {
  *
  * A no-op when there's nothing to gain (already at or below `width`, or no indentation found).
  *
- * @param {{t: string, s: string}[]} lines
- * @param {number} width spaces per level
- * @returns {{t: string, s: string}[]}
+ * @param {DiffLine[]} lines
+ * @param {number} [width] spaces per level
+ * @returns {DiffLine[]}
  */
 export function narrowIndent(lines, width = 2) {
   const { unit, tabs } = indentUnit(lines);
