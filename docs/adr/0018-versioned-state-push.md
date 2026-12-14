@@ -1,7 +1,7 @@
 # 18. The bridge pushes versioned state, not doorbells
 
 Date: 2026-08-19
-Status: accepted; amended 2026-10-03 (subscribe declares the held rev); amended 2026-12-07 (an append starts at the first changed turn, not only the last — a snapshot only when the held state is unknown)
+Status: accepted; amended 2026-10-03 (subscribe declares the held rev); amended 2026-12-07 (an append starts at the first changed turn, not only the last — a snapshot only when the held state is unknown); amended 2026-12-14 (a `?rev=` GET that opts in with `delta=1` answers with the same append when the bridge still remembers the held rev)
 
 How the stream, subscriptions, the transcript payload and session opening work is in
 [docs/sync.md](../sync.md).
