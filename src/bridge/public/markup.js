@@ -2,6 +2,7 @@
 import { h } from "preact";
 import htm from "htm";
 import { Marked } from "marked";
+import { tableHtml } from "./table-layout.js";
 
 export const html = htm.bind(h);
 
@@ -15,15 +16,28 @@ export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: { html: (/** @type {string | { text: string }} */ token) => escapeHtml(typeof token === "string" ? token : token.text) },
 });
-// Cache rendered HTML by source text. Transcript turns are immutable history, so with
-// the full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only
-// genuinely new turns run through marked.
+// With a width (an assistant bubble's content box, px), tables render in the form
+// table-layout.js picks for it; without one, as marked's plain <table>. The width is
+// module state only for the duration of one synchronous parse.
+let tableWidth = 0;
+marked.use({
+  extensions: [{ name: "table", renderer(token) { return (tableWidth && tableHtml(token, (t) => this.parser.parseInline(t), tableWidth)) || false; } }],
+});
+// Cache rendered HTML by source text (and width, which only tables read). Transcript
+// turns are immutable history, so with the full (unsliced) conversation rendered, this
+// keeps SSE re-renders cheap — only genuinely new turns run through marked.
 const mdCache = new Map();
-export function md(text) {
-  let out = mdCache.get(text);
+export function md(text, width = 0) {
+  const key = width ? `${width}\u0000${text}` : text;
+  let out = mdCache.get(key);
   if (out === undefined) {
-    out = /** @type {string} */ (marked.parse(text)).replace(/href="javascript:[^"]*"/gi, 'href="#"');
-    mdCache.set(text, out);
+    tableWidth = width;
+    try {
+      out = /** @type {string} */ (marked.parse(text)).replace(/href="javascript:[^"]*"/gi, 'href="#"');
+    } finally {
+      tableWidth = 0;
+    }
+    mdCache.set(key, out);
   }
   return out;
 }

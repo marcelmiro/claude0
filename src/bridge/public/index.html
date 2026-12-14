@@ -92,6 +92,7 @@
          them after downloading and parsing app.js — a full extra round-trip before any
          vendor code is in flight on a cold/evicted open. -->
     <link rel="modulepreload" href="/markup.js" />
+    <link rel="modulepreload" href="/table-layout.js" />
     <link rel="modulepreload" href="/state.js" />
     <link rel="modulepreload" href="/repos.js" />
     <link rel="modulepreload" href="/transcript.js" />
@@ -664,14 +665,15 @@
       .bubble.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--dim); color: var(--muted); cursor: pointer; }
       .bubble.md blockquote:active { border-left-color: var(--peach); }
       .bubble.md strong { font-weight: 700; }
-      /* Tables scroll horizontally inside the bubble rather than squashing columns to
-         fit. `display: block` makes the <table> its own scroll container; the cells'
-         nowrap keeps columns at natural width so wide tables pan (the back-swipe defers
-         to this via hScrollerAt) instead of wrapping into an unreadable grid. The left
-         edge keeps the bubble's inset so the table lines up with paragraphs/lists; the
-         right margin goes negative so the scroll area bleeds to the bubble edge, while an
-         equal padding-right leaves that same inset after the last column when fully
-         scrolled — so both ends of the pan mirror the bubble's spacing. */
+      /* Tables (docs/portkey.md § Tables). table-layout.js renders each one as a sized
+         grid (table.sized: column widths in a colgroup, the total within the bubble) or
+         as records (.trec). Before the thread has measured its bubble width, a table is
+         marked's plain <table>: cells wrap at word boundaries, and one still too wide
+         pans inside the bubble (`display: block` makes it its own scroll container; the
+         back-swipe defers via hScrollerAt). The negative right margin bleeds that pan to
+         the bubble edge, and an equal padding-right keeps the bubble's inset after the
+         last column. Cells keep words whole (`word-break: normal` over the bubble's
+         break-anywhere) — table-layout.js counts lines that way. */
       .bubble.md table {
         display: block;
         width: fit-content;
@@ -683,8 +685,25 @@
         border-collapse: collapse;
         font-size: 13px;
       }
-      .bubble.md th, .bubble.md td { border: 1px solid var(--dim); padding: 4px 8px; text-align: left; white-space: nowrap; }
+      .bubble.md th, .bubble.md td { border: 1px solid var(--dim); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; }
       .bubble.md th { background: var(--code-bg); font-weight: 700; }
+      .bubble.md table.sized { display: table; table-layout: fixed; max-width: none; margin: 6px 0; padding-right: 0; overflow: visible; }
+      /* Records: one framed block per table row, in the grid's frame, lines and header
+         fill. The row's first cell is its header strip (column label above, value bold);
+         each other cell is a field whose label sits in a shared column (--kw) beside the
+         value, or above it at full width when the column's values don't fit beside it
+         (.above, decided per column by table-layout.js). */
+      .bubble.md .trec { margin: 6px 0; border: 1px solid var(--dim); font-size: 14px; }
+      .trec .rrow + .rrow { border-top: 1px solid var(--dim); }
+      .trec .rt { background: var(--code-bg); padding: 5px 8px; }
+      .trec .rtk { font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+      .trec .rtv { font-weight: 600; }
+      .trec .rf { display: flex; column-gap: 10px; padding: 0 8px; margin-top: 4px; }
+      .trec .rf:last-child { padding-bottom: 7px; }
+      .trec .rk { flex: 0 0 var(--kw); font-size: 12.5px; color: var(--muted); padding-top: 1px; overflow-wrap: break-word; word-break: normal; }
+      .trec .rv { flex: 1 1 0; min-width: 0; }
+      .trec .rf.above { display: block; }
+      .trec .rf.above .rk { display: block; padding-top: 0; }
 
       /* bottom nav bar (inside the dock — thumb-reachable; carries back, title,
          status/usage, and the attention-jump button) */

@@ -6,6 +6,7 @@ export const authed = signal(false);
 export const sessions = signal([]);
 export const selectedId = signal(null);
 export const transcript = signal(null);
+export const bubbleWidth = signal(0); // assistant bubble content width, px — sizes markdown tables (table-layout.js); 0 until the thread measures it
 export const error = signal("");
 export const showHistory = signal(false); // History screen (the windowless archive) open
 

@@ -55,6 +55,22 @@ swipe stack when they close (`useSwipeBack`).
 | An optimistic send bubble is faded until the bridge confirms it reached the pane (the `/message` answer, `ackMs`), then full strength until it lands; while unconfirmed it shows "sending" from 1.5s, counting m:ss from 10s (`sendingLabel`, `SendingTag`) (a delivered `!cmd` shows "running · <elapsed>", a delivered `/command` a plain sent bubble — Claude Code writes both only when they finish); a server-confirmed queue entry is full-strength text in a dashed peach outline with a `◷ queued` tag — they never share a look. A send the bridge saw Claude queue (`queued` on the `/message` answer) takes the queued look itself: one queued during a compaction never reaches `queuedPending`, its enqueue record carrying no text. A queued `!cmd` IS enqueued with text, but without its "!" — `withBangPrefix` (`shared/sync.js`) restores it for commands sent from here so it renders and dedupes as the bash command | `SendingTag`, `.bubble.queued`, the `pendingSends` comment |
 | A history image is a thumbnail read back from the JSONL: the transcript payload carries only a byte-free marker with a `ref` (record uuid + block index, `toBlock` in `core/transcript.ts`), and `GET /sessions/:id/image/:ref` decodes that block (`core/transcript-image.ts`). Images load last: a skeleton until the full transcript is in and no API request has been in flight for 400ms, then newest-first, two at a time; an unreadable one falls back to the "🖼 image" chip. Tapping any image (history, a sending message, composer tray) opens it framed and inset over the blurred thread with a × (so a screenshot of portkey itself still reads as a preview), easing in and out. A user turn draws its images first, then 📎 file chips, then the caption, though Claude Code records the text block before the images; an attachment send renders in that same layout, faded as a whole (`.turn.sending`), its file chips under the name the bridge saves them as (`safeUploadName`), until the real turn retires it | `TranscriptImage`, `pumpImages`, `Lightbox`, `pendingImageSends` |
 
+## Tables
+
+A markdown table in an assistant bubble never pans sideways. It renders in one of two forms, picked for the bubble's width while the markdown renders, so the first paint is final:
+
+- **Sized grid** — every column starts at its longest word (at least 72px, or its one-line width if that's less) and the spare width goes, 4px at a time, to the column that saves the most wrapped lines. Columns that fit stay on one line. Used when that grid fits the bubble and no cell wraps past 4 lines.
+- **Records** — otherwise, one framed block per row, in the grid's frame and header fill. The row's first cell is a header strip (its column label above it, the value bold; a `#`-style first column of ≤3 characters joins the second: "1 · Zaro…"). Each other cell is a field: its label sits in a shared column beside the value, or above it at full width when any value in that column won't fit beside it — decided per column, so every record lines up alike.
+
+Widths come from text metrics, not the DOM: canvas widths per character in the CSS's own fonts, calibrated once against a hidden probe (`browserMetrics`), then a simulated greedy wrap. Measuring rendered tables instead cost ~50ms of forced layout per pass on a 71-table thread; the metrics cost ~0.2ms per table cold. Over 1,922 tables from 30 days of real transcripts at a 390px phone, 861 render as grids and 1,059 as records, and none of the grids overflows the bubble or wraps a cell past 4 lines in the browser's own rendering.
+
+| Concern | Where (`src/bridge/public/`) |
+|---|---|
+| Form, column widths, label placement | `layoutTable` (`table-layout.js`) |
+| HTML for each form | `tableHtml` (`table-layout.js`) |
+| Width the bubble gives a table: a probe bubble read before paint and again when the thread's width changes (rotation); `md(text, width)` caches by width | `bubbleWidth` (`state.js`), `Detail` (`detail.js`), `md` (`markup.js`) |
+| Other markdown surfaces (approve card, tool details, teammate messages, compact summary) call `md(text)` with no width: marked's plain `<table>` | `md` (`markup.js`) |
+
 ## New session picker
 
 A plain list of names in Portkey's page chrome (the `‹` back header with swipe-back,
