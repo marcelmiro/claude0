@@ -35,7 +35,7 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
 | `push-trace:` log line for any transcript frame ≥ 200KB (kind, fromIndex, bytes, turns — never content) | `pushTranscriptNow` (`bridge/server.ts`) |
 | ⚡ changes (watch the config dir for `state.json`, 3s poll fallback) | the unread sync block in `bridge/server.ts` |
 | Subscription pruned after 60s disconnected; client re-declares on every open | `staleSubscriptions` (`bridge/stream.ts`) |
-| JSON gzip (needs `accept-encoding: gzip`, body ≥ `GZIP_MIN_BYTES`; SSE never compressed) | `gzipJson` (`bridge/server.ts`) |
+| The bridge compresses large JSON replies asynchronously with Brotli when the client accepts it at least as readily as gzip. Smaller replies and gzip-only clients keep gzip above its minimum size. SSE stays uncompressed. | `compressJson` (`bridge/server.ts`) |
 
 ## Client
 
