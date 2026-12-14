@@ -30,7 +30,7 @@ subscriptions), `bridge/server.ts` (payload composition, watchers, consumer mark
 | Concern | Where |
 |---|---|
 | Event vocabulary, `seq`/`computedAt` envelope, snapshot vs append | `bridge/stream.ts` header, `deltaTurns` |
-| Held rev → append instead of a snapshot (push) or the full payload (GET; `delta=1` opts in, since a shell cached from before it would read an append as an empty thread) | `Sub` type, `rememberRev`, `pushTranscript`, `transcriptGetBody` (`bridge/stream.ts`), `withAppend` (`data.js`) |
+| Held rev → append instead of a snapshot (push) or the full payload (GET; `delta=1` opts in, since a shell cached from before it would read an append as an empty thread) | `Sub` type, `rememberRev`, `pushTranscript`, `transcriptGetBody` (`bridge/stream.ts`), `withAppend` (`shared/sync.js`) |
 | Live appends (watch the JSONL's parent dir; earliest deadline wins: watcher 100ms, hook events 0 on top of their 150ms upstream debounce; one compose in flight per session) | `watchSubscription`, `scheduleTranscriptPush`, `pushTranscriptNow` (`bridge/server.ts`) |
 | `push-trace:` log line for any transcript frame ≥ 200KB (kind, fromIndex, bytes, turns — never content) | `pushTranscriptNow` (`bridge/server.ts`) |
 | ⚡ changes (watch the config dir for `state.json`, 3s poll fallback) | the unread sync block in `bridge/server.ts` |
