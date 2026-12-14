@@ -1632,8 +1632,10 @@ async function route(req: Request): Promise<Response> {
       }
     }
     const payload = applyTail(await composeTranscriptPayload(id), url.searchParams.get("tail"));
-    stream.rememberRev(id, payload); // the subscribe that follows may declare this rev after it moved on
-    return json(payload);
+    // Remembers the rev for the subscribe that follows (it may declare it after it moved on).
+    // `delta` is the client's opt-in: a shell cached from before it would read an append as
+    // an empty thread.
+    return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
   }
 
   const image = path.match(IMAGE_PATH);
