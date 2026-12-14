@@ -27,7 +27,7 @@ export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
     if (t.type === "codespan") out.push({ text: unescapeHtml(t.text), code: true });
     else if (t.type === "br") out.push({ text: " " });
     else if ("tokens" in t && t.tokens && t.tokens.length) runsOf(t.tokens, out);
-    else out.push({ text: unescapeHtml(("text" in t ? t.text : t.raw) ?? "") });
+    else out.push({ text: unescapeHtml(("text" in t ? t.text : undefined) ?? t.raw ?? "") });
   }
   return out;
 }
