@@ -4,7 +4,7 @@
  */
 import { test, expect } from "bun:test";
 import { Marked, type Token, type Tokens } from "marked";
-import { layoutTable, runsOf, tableHtml } from "./table-layout.js";
+import { layoutTable, runsOf, sizedTables } from "./table-layout.js";
 
 const metrics = {
   measure: (_face: string, text: string, code: boolean) => [...text].length * (code ? 8 : 7),
@@ -23,7 +23,7 @@ const layout = (src: string, avail = AVAIL) => {
 };
 const html = (src: string) => {
   const m = new Marked({ gfm: true, breaks: true });
-  m.use({ extensions: [{ name: "table", renderer(token) { return isTable(token) && tableHtml(token, (t) => this.parser.parseInline(t), AVAIL, metrics) || false; } }] });
+  m.use(sizedTables(() => AVAIL, () => metrics));
   return m.parse(src) as string;
 };
 
@@ -87,4 +87,13 @@ test("a sized grid renders its column widths and stays within the bubble", () =>
 
 test("a header-only table is left to marked", () => {
   expect(html("| A | B |\n|---|---|")).toContain("<table>");
+});
+
+test("a table inside a list item or quote keeps marked's plain table — its box is narrower than the bubble", () => {
+  const nested = "| A | B |\n|---|---|\n| x | y |";
+  for (const src of [`1. Options:\n\n   ${nested.replace(/\n/g, "\n   ")}`, `> ${nested.replace(/\n/g, "\n> ")}`]) {
+    const out = html(src);
+    expect(out).toContain("<table>");
+    expect(out).not.toContain("sized");
+  }
 });

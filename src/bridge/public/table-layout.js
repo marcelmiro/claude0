@@ -131,6 +131,23 @@ export function layoutTable({ head, rows }, avail, measure, box) {
 }
 
 /**
+ * marked options that render top-level tables for the width `width()` returns (0 leaves
+ * them to marked). A table inside a list item or quote sits in a narrower box, so it
+ * keeps marked's plain table, which pans.
+ * @param {() => number} width
+ * @param {() => { measure: Measure, box: Box }} [metrics]
+ * @returns {import("marked").MarkedExtension}
+ */
+export function sizedTables(width, metrics = browserMetrics) {
+  const topLevel = new WeakSet();
+  return {
+    hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => t.type === "table" && topLevel.add(t)), tokens) },
+    // marked calls an extension's renderer only with tokens of its `name`'s type.
+    extensions: [{ name: "table", renderer(token) { const w = width(); return (w && topLevel.has(token) && tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), w, metrics())) || false; } }],
+  };
+}
+
+/**
  * A marked table token as HTML for a bubble `avail` px wide; null leaves it to marked's
  * own <table> (no body rows).
  * @param {import("marked").Tokens.Table} token

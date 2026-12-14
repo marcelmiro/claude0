@@ -2,7 +2,7 @@
 import { h } from "preact";
 import htm from "htm";
 import { Marked } from "marked";
-import { tableHtml } from "./table-layout.js";
+import { sizedTables } from "./table-layout.js";
 
 export const html = htm.bind(h);
 
@@ -20,10 +20,7 @@ marked.use({
 // table-layout.js picks for it; without one, as marked's plain <table>. The width is
 // module state only for the duration of one synchronous parse.
 let tableWidth = 0;
-marked.use({
-  // marked calls an extension's renderer only with tokens of its `name`'s type.
-  extensions: [{ name: "table", renderer(token) { return (tableWidth && tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), tableWidth)) || false; } }],
-});
+marked.use(sizedTables(() => tableWidth));
 // Cache rendered HTML by source text (and width, which only tables read). Transcript
 // turns are immutable history, so with the full (unsliced) conversation rendered, this
 // keeps SSE re-renders cheap — only genuinely new turns run through marked.
