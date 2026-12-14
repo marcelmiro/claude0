@@ -69,6 +69,7 @@ Widths come from text metrics, not the DOM: canvas widths per character in the C
 | Form, column widths, label placement | `layoutTable` (`table-layout.js`) |
 | HTML for each form | `tableHtml` (`table-layout.js`) |
 | Width the bubble gives a table: a probe bubble read before paint and again when the thread's width changes (rotation); `md(text, width)` caches by width | `bubbleWidth` (`state.js`), `Detail` (`detail.js`), `md` (`markup.js`) |
+| marked wiring: only a top-level table is sized — one inside a list item or quote sits in a narrower box and keeps marked's plain `<table>`, which pans | `sizedTables` (`table-layout.js`) |
 | Other markdown surfaces (approve card, tool details, teammate messages, compact summary) call `md(text)` with no width: marked's plain `<table>` | `md` (`markup.js`) |
 
 ## New session picker
