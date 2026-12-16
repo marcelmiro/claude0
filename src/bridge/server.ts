@@ -718,31 +718,44 @@ const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(s
 // GitHub is the slow part (one `gh` call per PR, over the network) and a PR's state changes on
 // human timescales, so each lookup is reused for a minute, stale-while-revalidate. The set itself
 // is rebuilt from the transcript on every request: a PR the session just opened is a cold miss,
-// looked up then, so it shows at once.
+// looked up then, so it shows at once. The branch lookup is per session, as each session's whole
+// answer was before: one opened just after its checkout switched branches looks the new one up.
 const PR_TTL = 60_000;
 const prByNumber = swrCache(PR_TTL, (key) => {
   const [slug, n] = key.split("#") as [string, string];
   return pullRequestInRepo(slug, Number(n));
 });
-const prLookups: PrLookups = {
-  byBranch: swrCache(PR_TTL, branchPullRequest),
+const prByBranch = swrCache(PR_TTL, (key) => branchPullRequest(key.slice(key.indexOf("\0") + 1)));
+const prSlug = swrCache(PR_TTL, repoSlug);
+const prLookups = (sessionId: string): PrLookups => ({
+  byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`),
   byNumber: (slug, n) => prByNumber(`${slug}#${n}`),
-  slugOf: repoSlug,
-};
+  slugOf: prSlug,
+});
 // The transcript scan is incremental and pins worktree PRs, so it lives across requests. One
-// compute at a time per session, each request its own: one joined mid-flight may have scanned
-// before the newest PR.
+// compute runs per session and at most one waits: a request joins the waiting one, which starts
+// after it arrived, so it still scans past the newest PR — never one already running.
 const prScans = new Map<string, PrScan>();
-const prQueue = new Map<string, Promise<unknown>>();
+const prRunning = new Map<string, Promise<unknown>>();
+const prWaiting = new Map<string, Promise<SessionPrs>>();
 function sessionPrs(sessionId: string): Promise<SessionPrs> {
-  const compute = async () => {
-    const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
-    if (scan) prScans.set(sessionId, scan);
-    return sessionPullRequests(scan, root, prLookups);
+  const waiting = prWaiting.get(sessionId);
+  if (waiting) return waiting;
+  const start = () => {
+    prWaiting.delete(sessionId);
+    const compute = async () => {
+      const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
+      if (scan) prScans.set(sessionId, scan);
+      return sessionPullRequests(scan, root, prLookups(sessionId));
+    };
+    // A lost subprocess exit (core/deadline.ts) must not wedge this session's queue.
+    const run = withDeadline(compute(), 30_000, "session PRs");
+    prRunning.set(sessionId, run);
+    return run;
   };
-  const run = (prQueue.get(sessionId) ?? Promise.resolve()).then(compute, compute);
-  prQueue.set(sessionId, run);
-  return run;
+  const next = (prRunning.get(sessionId) ?? Promise.resolve()).then(start, start);
+  prWaiting.set(sessionId, next);
+  return next;
 }
 
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
