@@ -88,12 +88,14 @@ export async function loadState(): Promise<State> {
   return { ...EMPTY_STATE, sessions: {} };
 }
 
+let saveSeq = 0;
 export async function saveState(state: State): Promise<void> {
   try {
     await Bun.$`mkdir -p ${PATHS.dir}`.quiet();
     // Replaced, never rewritten in place: a torn file loads as empty state, which drops
-    // every flag and held alert. Per-process temp name, since several processes save.
-    const tmp = `${PATHS.state}.${process.pid}.tmp`;
+    // every flag and held alert. Per-call temp name: several processes save, and the
+    // bridge can run two saves at once.
+    const tmp = `${PATHS.state}.${process.pid}.${++saveSeq}.tmp`;
     await writeFile(tmp, JSON.stringify(state));
     await rename(tmp, PATHS.state);
   } catch {
