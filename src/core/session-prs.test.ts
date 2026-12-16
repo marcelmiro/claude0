@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import type { PullRequestInfo } from "./pull-request";
-import { bashClaims, claimedSince, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
+import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
 test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
   expect(worktreeOf("/home/u/dev/api/.claude/worktrees/tf-1959/src/a.ts")).toBe("/home/u/dev/api/.claude/worktrees/tf-1959");
@@ -52,16 +52,28 @@ test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, r
   expect(first!.refs["acme/api#1417"]).toBeLessThan(first!.refs["acme/web#1818"]!); // prev isn't mutated
 });
 
-test("claimedSince: a new or re-touched PR ref counts; worktree edits and mentions don't", async () => {
+test("scanSessionPrs: claims counts new and re-touched PR refs; worktree edits, mentions and pins don't", async () => {
   appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417"));
   const first = (await scanSessionPrs(SID, undefined, dir))!;
+  expect(first.claims).toBe(1);
   appendFileSync(transcript, edit("/home/u/dev/api/.claude/worktrees/tf-1/src/a.ts") + say("opened https://github.com/acme/api/pull/9"));
   const quiet = (await scanSessionPrs(SID, first, dir))!;
-  expect(claimedSince(quiet, first.seq)).toBe(false);
-  appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited"));
-  expect(claimedSince((await scanSessionPrs(SID, quiet, dir))!, quiet.seq)).toBe(true);
-  appendFileSync(transcript, prOp("https://github.com/acme/web/pull/7"));
-  expect(claimedSince((await scanSessionPrs(SID, quiet, dir))!, quiet.seq)).toBe(true);
+  expect(quiet.claims).toBe(1);
+  appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited") + prOp("https://github.com/acme/web/pull/7"));
+  expect((await scanSessionPrs(SID, quiet, dir))!.claims).toBe(3);
+
+  // resolving pins the worktree's PR into refs with a later recency, but it isn't a claim
+  const wt = `${dir}/api/.claude/worktrees/tf-1`;
+  mkdirSync(wt, { recursive: true });
+  const pinned: PrScan = { files: {}, seq: 5, refs: { "acme/api#1": 1 }, worktrees: { [wt]: 5 }, creates: [], claims: 1 };
+  const lookups: PrLookups = {
+    slugOf: async () => "acme/api",
+    byBranch: async (): Promise<PullRequestInfo> => found("acme/api", 2, "open"),
+    byNumber: async (slug, n): Promise<PullRequestInfo> => found(slug, n, "open"),
+  };
+  await sessionPullRequests(pinned, null, lookups);
+  expect(pinned.refs["acme/api#2"]).toBe(5);
+  expect(pinned.claims).toBe(1);
 });
 
 test("scanSessionPrs: every transcript file of the session counts, and a line still being written is read whole next pass", async () => {
@@ -135,7 +147,7 @@ const found = (slug: string, number: number, state: "open" | "draft" | "merged" 
 test("sessionPullRequests: the measured PR first, then open, then landed, newest first; live worktree PRs are pinned for after cleanup", async () => {
   const wt = `${dir}/api/.claude/worktrees/tf-1`;
   mkdirSync(wt, { recursive: true });
-  const scan: PrScan = { files: {}, seq: 3, refs: { "acme/api#1416": 1, "acme/api#1417": 2 }, worktrees: { [wt]: 3 }, creates: [] };
+  const scan: PrScan = { files: {}, seq: 3, refs: { "acme/api#1416": 1, "acme/api#1417": 2 }, worktrees: { [wt]: 3 }, creates: [], claims: 0 };
   const byNumber: string[] = [];
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
@@ -171,7 +183,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
 test("sessionPullRequests: the measured checkout's PR is pinned once the session worked there, so cleanup can't lose it", async () => {
   const root = `${dir}/web/.claude/worktrees/tf-2`;
   mkdirSync(root, { recursive: true });
-  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [root]: 1 }, creates: [] };
+  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [root]: 1 }, creates: [], claims: 0 };
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
     byBranch: async (d): Promise<PullRequestInfo> => (d === root ? found("acme/web", 77, "open") : { state: "none" }),
@@ -186,7 +198,7 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
 });
 
 test("sessionPullRequests: a closed PR is looked up again — it can be reopened", async () => {
-  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/api#4242": 1 }, worktrees: {}, creates: [] };
+  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/api#4242": 1 }, worktrees: {}, creates: [], claims: 0 };
   let state: "closed" | "open" = "closed";
   const lookup: PrLookups = { slugOf: async () => "acme/api", byBranch: async () => ({ state: "none" }), byNumber: async (slug, n) => found(slug, n, state) };
   expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["closed"]);
@@ -197,7 +209,7 @@ test("sessionPullRequests: a closed PR is looked up again — it can be reopened
 test("sessionPullRequests: a failed gh lookup of the measured checkout or a live worktree makes the set incomplete; a default branch doesn't", async () => {
   const wt = `${dir}/api/.claude/worktrees/tf-3`;
   mkdirSync(wt, { recursive: true });
-  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [wt]: 1 }, creates: [] };
+  const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [wt]: 1 }, creates: [], claims: 0 };
   const run = (root: PullRequestInfo, tree: PullRequestInfo) =>
     sessionPullRequests(scan, "/root", { slugOf: async () => "acme/api", byBranch: async (d) => (d === wt ? tree : root), byNumber: async () => ({ state: "none" }) });
   expect((await run({ state: "none", unknown: true }, { state: "none" })).complete).toBe(false);
@@ -207,7 +219,7 @@ test("sessionPullRequests: a failed gh lookup of the measured checkout or a live
 
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
   const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
-  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
+  const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [], claims: 0 };
   // the ref is real but gh couldn't resolve it: the set is incomplete, so the card can't say "all merged"
   expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });
   expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: true });
