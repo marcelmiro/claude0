@@ -125,3 +125,16 @@ test("phonePushed is absent rather than false when no push has gone out", () => 
   expect(s.phonePushed).toBeUndefined();
   expect(JSON.stringify(s)).not.toContain("phonePushed");
 });
+
+test("a held turn end is persisted only while the tick keeps it", () => {
+  const held = { since: 1_000, sessionId: "sess-1" };
+  const keep = buildSessionStates([attentive({ status: "ready" })], new Set(), new Map(), undefined, undefined, new Map([["%1", held]]))["%1"]!;
+  expect(keep.held).toEqual(held);
+  expect(keep.needsAttention).toBe(false);
+  expect(JSON.stringify(build(false))).not.toContain("held");
+});
+
+test("a released hold's attention dates from the held turn's end", () => {
+  const s = buildSessionStates([attentive({ status: "ready" })], new Set(["%1"]), new Map([["%1", "turnComplete" as const]]), undefined, undefined, undefined, new Map([["%1", 1_000]]))["%1"]!;
+  expect(s.lastTransition).toBe(1_000);
+});

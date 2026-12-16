@@ -78,7 +78,7 @@ Processes & caches:
 - One fd walk per probe round, never per item — it reads every process's fd table, so its cost is flat in the number of paths; match on `realpath`. Linux reads `/proc/*/fd` directly: `lsof` there costs ~1.2s CPU per run on the VM (it stats every fd and mount), and three processes each re-probing every 15s kept it at ~30% of a core. macOS still uses `lsof`: parse `-F n` output (exit code lies when one path is missing) ([ADR 26](docs/adr/0026-background-work-is-visibility-only.md)).
 - Cross-process state with concurrent writers gets one file per key, atomic temp+rename (`panes/`, `verdicts/`, `consumers/`) — a shared JSON loses a writer's slice.
 - Set attention/prefixes via `state.json` + `stripAllPrefixes()`/`desiredPrefix()` (`core/notifications.ts`) — never by string surgery on window names; the monitor repaints every tick.
-- ⏳ (script-wait) is visibility-only — never feed it into notifications, attention, `claude0 next`, or sort order ([ADR 26](docs/adr/0026-background-work-is-visibility-only.md)).
+- ⏳ (script-wait) never raises notifications or attention, and never feeds `claude0 next` or sort order. Its one path into alerts is delaying a turn's ⚡ (`core/turn-hold.ts`, [ADR 26](docs/adr/0026-background-work-is-visibility-only.md)).
 - Presence is tmux client keyboard activity within 60s, tri-state — never "attached" or an OS frontmost probe ([ADR 14](docs/adr/0014-presence-is-client-activity.md)/[19](docs/adr/0019-presence-is-client-activity-everywhere.md)).
 - Never add `claude` to `@resurrect-processes` — resurrect would spawn a fresh claude while `restore-sessions` resumes the real one: two processes fighting over one transcript ([ADR 16](docs/adr/0016-systemd-units-replace-launchd.md)).
 
@@ -88,7 +88,7 @@ Processes & caches:
 |---|---|---|---|
 | Wrapping Claude Code (structured channels vs guarded keystrokes) | [6](docs/adr/0006-wrapping-claude-code.md) | [pane-input](docs/pane-input.md) | `core/tmux.ts`, `core/session-api.ts` |
 | Inbox lifecycle, sidebar, daemon, snooze/wake, portkey Home; Enter on parked/recent previews, `b`/`e` re-enter | [13](docs/adr/0013-inbox-lifecycle-model.md), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md) | [inbox](docs/inbox.md), [portkey](docs/portkey.md) | `core/inbox-*.ts`, `src/sidebar/` |
-| Presence, notification tiers, window prefixes | [14](docs/adr/0014-presence-is-client-activity.md), [19](docs/adr/0019-presence-is-client-activity-everywhere.md) | [notifications](docs/notifications.md) | `core/presence.ts`, `core/notifications.ts` |
+| Presence, notification tiers, window prefixes, held turn ends | [14](docs/adr/0014-presence-is-client-activity.md), [19](docs/adr/0019-presence-is-client-activity-everywhere.md), [26](docs/adr/0026-background-work-is-visibility-only.md) | [notifications](docs/notifications.md) | `core/presence.ts`, `core/notifications.ts`, `core/turn-hold.ts` |
 | AI session naming (generation, cache, label resolution) | [28](docs/adr/0028-ai-only-session-naming.md) | [naming](docs/naming.md) | `core/names.ts`, `src/monitor.ts` |
 | Web Push, per-device routing, tap attribution | [24](docs/adr/0024-web-push-replaces-ntfy.md), [10](docs/adr/0010-notification-taps-attributed-server-side.md) | [notifications](docs/notifications.md) | `core/web-push.ts`, `shared/tap-target.js` |
 | SSE sync — versioned state push, not doorbells; status overlays | [18](docs/adr/0018-versioned-state-push.md) | [sync](docs/sync.md) | `bridge/stream.ts`, `shared/sync.js` |

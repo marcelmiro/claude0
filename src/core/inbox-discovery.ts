@@ -75,11 +75,14 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // effective status: a `ready` session waiting on a script counts as running
     // until the cap, and the transition script-done → truly-ready stamps `since`
     // like any other. The wait's start is carried across ticks — past the cap too,
-    // so a released row can't re-hold on the next tick.
+    // so a released row can't re-hold on the next tick. An unread ⚡ files it under
+    // Needs You regardless: the monitor holds a waiting turn's ⚡ unless that turn
+    // asked you something or its hold ran out (core/turn-hold.ts).
     const scriptWait = s.status === "ready" ? scriptWaits.get(s.id) : undefined;
     const waitSince =
       scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
-    const eff = waitSince !== undefined && now - waitSince < SCRIPT_WAIT_CAP_MS ? "running" : s.status;
+    const unread = state.sessions[s.tmuxPane.paneId]?.needsAttention === true;
+    const eff = waitSince !== undefined && now - waitSince < SCRIPT_WAIT_CAP_MS && !unread ? "running" : s.status;
     const statusChanged = p?.real?.status !== eff;
     // age = how long in this state: an OBSERVED transition stamps now (we
     // watched it happen — the transcript's lastTurnAt can lag or lie); first

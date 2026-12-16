@@ -364,7 +364,7 @@ export function endedWorkflows(tasks: BackgroundTask[], limit = 10): BackgroundT
 const SERVICE_NOUN = /\b(dev server|server(?!-)|serve|tunnels?|port[- ]forward|ssm|vite|next dev|localhost|proxy|embedded postgres)\b|\bon port \d+/i;
 // "Play the call through the real server": the server is the route, the run is a wait.
 const THROUGH_SERVER = /\bthrough (?:the|a|its)\b[^.]*\bserver\b/i;
-const SERVICE_COMMAND = /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|\brun dev\b|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
+const SERVICE_COMMAND = /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|\brun(?:\s+--?[\w-]+(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
 // A command the script itself backgrounds (`server &`, `(server &)`) runs beside a script that
 // goes on to finish, so it says nothing about the task. `2>&1` and `&>` are redirections, not `&`.
 const SELF_BACKGROUNDED = /(?:[^\n;&|()]|[<>]&|&>)+(?<![<>])&(?![&>])/g;

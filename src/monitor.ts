@@ -11,7 +11,7 @@ import { findClaudeProcesses } from "./core/process";
 import { detectStatus, type SessionStatus } from "./core/status";
 import { eventSourcedStatus } from "./core/hook-events";
 import { recordTick } from "./core/monitor-gate";
-import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
+import { nativeStatus, resolveStatus, hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
 import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog } from "./core/debug";
@@ -20,7 +20,9 @@ import { detectTransitions, dispatchNotifications, dispatchHeldApprovalPushes, d
 import { clearSource } from "./core/input-source";
 import { classifyActivity } from "./core/presence";
 import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
-import { detectScriptWaits } from "./core/script-wait";
+import { liveScriptTasks, waitKind, type ScriptWait, type ScriptWaitEntry } from "./core/script-wait";
+import { hasOwnWait, holdsAlert, readTurnEnd, stepHold } from "./core/turn-hold";
+import { resolveTranscriptPath } from "./core/last-turn";
 import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
 import { loadNameCache, saveNameCache, generateAIName, getSessionName, nameOrder, slugify, acquireNamingLock, releaseNamingLock, pruneNameCacheIfLarge, loadNamingSkips, setNamingSkip, needsNaming, inNamingCooldown, shouldRebaseline, type NameCache } from "./core/names";
@@ -28,7 +30,7 @@ import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import { homedir } from "os";
 import { readFileSync, unlinkSync, writeFileSync } from "fs";
-import type { Session, AggregateStatus, PaneInfo, ClaudeProcess } from "./types";
+import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, TransitionEvent } from "./types";
 
 // ---------------------------------------------------------------------------
 // Debug logging — only active when ~/.config/claude0/debug.log exists
@@ -320,6 +322,34 @@ async function main(): Promise<void> {
     await debugLog(`transition ${t.sessionKey}: ${t.previousStatus}→${t.currentStatus} (${t.classification})`);
   }
 
+  // Script-wait detection: a ready session may still be driving a run_in_background
+  // script (the turn genuinely ends while the runner lives — pr-triage waits this way
+  // for tens of minutes). It feeds the ⏳ window prefix and holds turn-end alerts
+  // (core/turn-hold.ts), never the status-right counts. paneSessionMap is consulted
+  // first — quickDiscoverActive resolved ids before hook events / fork correction.
+  const sidOf = (s: Session): string =>
+    (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
+  const readyIds = [...new Set(sessions.filter((s) => s.status === "ready" && sidOf(s)).map(sidOf))];
+  const liveTasks: Map<string, ScriptWaitEntry["pending"]> = readyIds.length > 0 ? await liveScriptTasks(readyIds) : new Map();
+  const scriptWaitIds = new Map<string, ScriptWait>();
+  for (const [id, live] of liveTasks) {
+    const kind = waitKind(live);
+    if (kind) scriptWaitIds.set(id, kind);
+  }
+  if (scriptWaitIds.size > 0) {
+    await debugLog(`script-wait: ${[...scriptWaitIds.keys()].join(", ")}`);
+  }
+  const ownWait = async (sid: string): Promise<boolean> => {
+    const live = liveTasks.get(sid);
+    return !!live && hasOwnWait(live, await liveProcessStartedAt(sid));
+  };
+  // A parked job's turn is in the job's transcript, not the parent's: never hold there.
+  const holdsTurnEnd = async (sid: string): Promise<boolean> => {
+    if (!(await ownWait(sid)) || (await hasParkedJob(sid))) return false;
+    const path = await resolveTranscriptPath(sid);
+    return holdsAlert(path ? await readTurnEnd(path) : null, true);
+  };
+
   // Carry over existing attention flags from state
   const needsAttention = new Set<string>();
   const attentionTypes = new Map<string, "blocked" | "turnComplete">();
@@ -344,6 +374,35 @@ async function main(): Promise<void> {
     }
   }
 
+  // Held turn-end alerts (core/turn-hold.ts): carried, dropped, or released as if the
+  // turn had just ended — attention, push, and a synthesized edge for the banner.
+  const now = Date.now();
+  const sessionByPane = new Map(sessions.map((s) => [s.tmuxPane!.paneId, s]));
+  const holds = new Map<string, HeldAlert>();
+  const released: TransitionEvent[] = [];
+  const releasedSince = new Map<string, number>();
+  for (const [key, prev] of Object.entries(state.sessions)) {
+    if (!prev.held) continue;
+    const s = sessionByPane.get(key);
+    const step = stepHold(prev.held, {
+      sessionId: s ? sidOf(s) : undefined,
+      status: s?.status,
+      viewed: terminalFocused && key === viewedPaneId,
+      ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
+    }, now);
+    if (step.kind === "keep") {
+      holds.set(key, step.held);
+    } else {
+      await debugLog(`hold ${key}: ${step.kind}`);
+      if (step.kind === "release" && s) {
+        needsAttention.add(key);
+        attentionTypes.set(key, "turnComplete");
+        releasedSince.set(key, step.since);
+        released.push({ sessionKey: key, previousStatus: "running", currentStatus: "ready", classification: "turnComplete", session: s });
+      }
+    }
+  }
+
   // Add new attention from transitions. Exclude the viewed pane only when the
   // terminal is focused — the user is actually looking at it. When unfocused,
   // the viewed pane should still get attention + notifications.
@@ -351,6 +410,11 @@ async function main(): Promise<void> {
     (e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId),
   );
   for (const event of notable) {
+    if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
+      await debugLog(`hold ${event.sessionKey}: turn end held`);
+      holds.set(event.sessionKey, { since: now, sessionId: sidOf(event.session) });
+      continue;
+    }
     needsAttention.add(event.sessionKey);
     attentionTypes.set(event.sessionKey, event.classification as "blocked" | "turnComplete");
   }
@@ -372,7 +436,7 @@ async function main(): Promise<void> {
   }
 
   // Dispatch notifications only for sessions that still have attention
-  const notableWithAttention = notable.filter((e) => needsAttention.has(e.sessionKey));
+  const notableWithAttention = [...notable, ...released].filter((e) => needsAttention.has(e.sessionKey));
   if (notableWithAttention.length > 0) {
     await dispatchNotifications(notableWithAttention, {
       statusMonitor: config.ui.statusMonitor,
@@ -397,19 +461,6 @@ async function main(): Promise<void> {
   // status stays `running` and no transition can push for them — tell the driving
   // phone directly (once per hold, skipped while it watches via SSE).
   await dispatchHeldApprovalPushes(sessions, nameCache);
-
-  // Script-wait detection: a ready session may still be driving a run_in_background
-  // script (the turn genuinely ends while the runner lives — pr-triage waits this way
-  // for tens of minutes). Visibility only: feeds the ⏳ window prefix, never
-  // notifications, attention, or the status-right counts. paneSessionMap is consulted
-  // first — quickDiscoverActive resolved ids before hook events / fork correction.
-  const sidOf = (s: Session): string =>
-    (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
-  const readyIds = [...new Set(sessions.filter((s) => s.status === "ready" && sidOf(s)).map(sidOf))];
-  const scriptWaitIds = readyIds.length > 0 ? await detectScriptWaits(readyIds) : new Map();
-  if (scriptWaitIds.size > 0) {
-    await debugLog(`script-wait: ${[...scriptWaitIds.keys()].join(", ")}`);
-  }
 
   // Sync prefixes on tmux window names.
   // Group sessions by window, compute desired prefix + name-aware base name.
@@ -500,7 +551,7 @@ async function main(): Promise<void> {
   }
 
   await debugLog(`saving: needsAttention={${[...needsAttention].join(", ")}}`);
-  const sessionStates = buildSessionStates(sessions, needsAttention, attentionTypes, state.sessions, phonePushedKeys);
+  const sessionStates = buildSessionStates(sessions, needsAttention, attentionTypes, state.sessions, phonePushedKeys, holds, releasedSince);
   const newState = { lastUpdatedBy: "monitor" as const, lastUpdatedAt: Date.now(), sessions: sessionStates };
   await saveState(newState);
 

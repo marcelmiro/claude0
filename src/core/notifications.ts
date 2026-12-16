@@ -37,7 +37,7 @@ export function stripAllPrefixes(name: string): string {
  * Determine the desired prefix: ⚡ > 🔄 > ⏳ > "".
  * ⏳ = the turn is over but the session still waits on a live background script
  * (run_in_background). Visibility only — it never feeds notifications, attention,
- * or the status-right counts.
+ * or the status-right counts; held turn ends read the wait on their own (`core/turn-hold.ts`).
  */
 export function desiredPrefix(hasAttention: boolean, isRunning: boolean, hasScriptWait = false): string {
   if (hasAttention) return ATTENTION_PREFIX;

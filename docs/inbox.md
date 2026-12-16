@@ -224,8 +224,10 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   together; overlaid per paint by `overlayAttention`). Then the reply due: `❓` question,
   `✋` approval, `⏰` snooze wake; marks stack, left-most = most important (`⚡✋⏰` = unread,
   on a permission prompt, and woken from a snooze); a plain ready session shows only its age, and `⏳` follows
-  the marks while a service still runs. Running rows show `⏳` for script-wait, and `⚡⏳`
-  while that turn still carries the attention flag. `e` on any `⏳` row needs a second
+  the marks while a service still runs. Running rows show `⏳` for script-wait; an unread
+  one files under Needs You (`⚡⏳`) from the next discovery pass, because the monitor only
+  lets a waiting turn's ⚡ through when it asks you something or its hold ran out
+  ([notifications § Held turn ends](notifications.md#held-turn-ends)). `e` on any `⏳` row needs a second
   press, because the script dies with the pane.
   `⏰` holds from the wake until your first reply after it; a prompted wake's own run is
   not a reply, so its finished turn keeps `⏰` until you answer it. Portkey shows the same
