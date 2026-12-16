@@ -500,6 +500,7 @@ test("isServiceScript: a port-binding, tunnel or dev-server command is a service
     "cd apps/dashboard && bun run dev --port 3001",
     "bun run --filter @maestro/api dev",
     "bun run -F api --watch dev",
+    "pnpm --filter web run dev",
     "aws ssm start-session --target i-0abc --document-name AWS-StartPortForwardingSession",
     "ssh -N -L 5432:db.internal:5432 bastion",
     "bunx vite --host",
@@ -516,6 +517,7 @@ test("isServiceScript: a run routed through a server, an infra preview or a vite
   expect(isServiceScript("Preview the prod stack read-only to confirm the new schedule", "pulumi preview --stack prod")).toBe(false);
   expect(isServiceScript("Run typecheck, the full test suite and the build", "npm run typecheck; npm test; npx vite build")).toBe(false);
   expect(isServiceScript("Build, then seed the dev database", "bun run build && bun run dev-seed")).toBe(false);
+  expect(isServiceScript("Preview the dev stack", "pulumi up --dry-run --stack dev")).toBe(false);
   // …while a preview server on a port stays a service.
   expect(isServiceScript("Start the preview of main e7146a0 on port 8796", "node boot.mjs")).toBe(true);
 });
