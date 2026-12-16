@@ -1,6 +1,6 @@
 import { readdir, unlink, rename, writeFile, mkdir, link } from "node:fs/promises";
 import { PATHS } from "./config";
-import type { AggregateStatus, State, Session, SessionNotificationState } from "../types";
+import type { AggregateStatus, HeldAlert, State, Session, SessionNotificationState } from "../types";
 
 // The pane→session map is hook-owned: the SessionStart hook writes one file per pane
 // (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
@@ -88,10 +88,16 @@ export async function loadState(): Promise<State> {
   return { ...EMPTY_STATE, sessions: {} };
 }
 
+let saveSeq = 0;
 export async function saveState(state: State): Promise<void> {
   try {
     await Bun.$`mkdir -p ${PATHS.dir}`.quiet();
-    await Bun.write(PATHS.state, JSON.stringify(state));
+    // Replaced, never rewritten in place: a torn file loads as empty state, which drops
+    // every flag and held alert. Per-call temp name: several processes save, and the
+    // bridge can run two saves at once.
+    const tmp = `${PATHS.state}.${process.pid}.${++saveSeq}.tmp`;
+    await writeFile(tmp, JSON.stringify(state));
+    await rename(tmp, PATHS.state);
   } catch {
     // Non-fatal
   }
@@ -123,6 +129,9 @@ export function buildSessionStates(
   attentionTypes: Map<string, "blocked" | "turnComplete">,
   previousStates?: Record<string, SessionNotificationState>,
   pushedKeys?: Set<string>,
+  holds?: Map<string, HeldAlert>,
+  /** When a released held alert's turn ended: its attention dates from then. */
+  attentionSince?: Map<string, number>,
 ): Record<string, SessionNotificationState> {
   const states: Record<string, SessionNotificationState> = {};
 
@@ -135,18 +144,20 @@ export function buildSessionStates(
     const phonePushed =
       needsAttention.has(key) &&
       (pushedKeys?.has(key) === true || (prev?.needsAttention === true && prev.phonePushed === true));
+    const held = holds?.get(key);
     states[key] = {
       status: session.status,
       needsAttention: needsAttention.has(key),
       attentionType: attentionTypes.get(key),
       phonePushed: phonePushed || undefined,
+      ...(held && { held }),
       tmuxSession: session.tmuxPane.sessionName,
       tmuxWindow: session.tmuxPane.windowIndex,
       tmuxPane: session.tmuxPane.paneId,
       windowName: session.name || session.tmuxPane.windowName,
       // Preserve original transition time; only set when newly added to attention
       lastTransition: needsAttention.has(key)
-        ? (prev?.needsAttention ? prev.lastTransition : Date.now())
+        ? (prev?.needsAttention ? prev.lastTransition : (attentionSince?.get(key) ?? Date.now()))
         : undefined,
     };
   }

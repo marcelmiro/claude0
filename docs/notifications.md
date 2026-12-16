@@ -36,8 +36,9 @@ status-interval tick. The sidebar row's ⚡ follows within ~150ms: the
 sidebar wakes its render tick on a `state.json` write (the 150ms poll in `runSidebarRenderer`),
 not only on its 1s tick. The active pane's portkey source marker is dropped
 (Mac takeover, `clearSource`). Window-name and
-prefix rules are CLAUDE.md's gotchas; ⏳ never feeds a tier
-([ADR 26](adr/0026-background-work-is-visibility-only.md)).
+prefix rules are CLAUDE.md's gotchas; ⏳ feeds no tier
+([ADR 26](adr/0026-background-work-is-visibility-only.md)), though a turn that ends on
+its own wait can hold its alert (§ Held turn ends).
 
 | Tier | Surface | Driven by |
 |---|---|---|
@@ -48,6 +49,36 @@ prefix rules are CLAUDE.md's gotchas; ⏳ never feeds a tier
 
 Hook-held approvals push on their own path (`dispatchHeldApprovalPushes`), deduped by a
 `pending/<sessionId>.pushed` sidecar per hold.
+
+## Held turn ends
+
+A *turnComplete* transition seeds no attention, push or banner when `holdsAlert` says so
+(`core/turn-hold.ts`, rule and data in
+[ADR 26](adr/0026-background-work-is-visibility-only.md)); the pane's `state.json` entry
+carries a `held` record instead, and each monitor tick advances it with `stepHold`. What
+no single file shows:
+
+- The wait must be the session's own: `liveScriptTasks` (`core/script-wait.ts`) gives the
+  live tasks with launch times, and `hasOwnWait` keeps those launched since the live Claude
+  process started (`liveProcessStartedAt`). It is the same detection as ⏳, run before
+  attention is seeded instead of after.
+- Who started the turn is the `turnOrigin` stamp on its first record (`human`,
+  `task_notification`, `peer` for an agent's hand-back, `sdk`, `scheduled` for a loop or
+  cron wake; only the second and third count as harness-started); a compaction's
+  continuation record carries the stamp of the turn it continues, and a prompt typed
+  mid-turn (a `queued_command` attachment) makes the turn yours (`readTurnEnd`).
+- The final text can land in the transcript a tick or two after the status reads `ready`
+  (2 of 57 sampled turns, by up to 2.2s), so every tick re-reads the turn and releases the
+  hold once it no longer qualifies (`stillHolds` into `stepHold`). An unreadable re-read
+  keeps it: the next turn's start record lands before the status leaves `ready`.
+- Release synthesizes a running→ready edge so the darwin banner fires like a real turn
+  end, and dates the attention from the held turn's end, so `claude0 next` ranks it oldest.
+- Reading the session drops the hold: the viewed pane at the desk (no dwell, like the
+  transition exemption above), the phone's read-on-open (the payload's `held`,
+  `markRead` in `data.js`, `markSessionRead` in `server.ts`), and `claude0 reset`.
+- A parked job's turn lives in the job's transcript, so a pane with one never holds.
+- `saveState` replaces `state.json` by rename: a torn read loads as empty state, which
+  would drop held records for good (an already-`ready` pane raises no new edge).
 
 `claude0 next` (prefix a) jumps to the attention session whose reply is quickest — tool
 approval, then AskUserQuestion, then plan approval, then a finished turn — oldest first

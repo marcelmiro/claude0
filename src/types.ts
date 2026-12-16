@@ -105,11 +105,23 @@ export interface SessionNotificationState {
    * next episode. Absent rather than false when unset.
    */
   phonePushed?: boolean;
+  /** A turn-end alert held while the session waits on its own background script (`core/turn-hold.ts`). */
+  held?: HeldAlert;
   tmuxSession?: string;
   tmuxWindow?: number;
   tmuxPane?: string;
   windowName?: string;
   lastTransition?: number;
+}
+
+/** A pane's held turn-end alert. */
+export interface HeldAlert {
+  /** When the held turn ended. */
+  since: number;
+  /** The session whose turn it was: a /clear on the pane starts a different one. */
+  sessionId: string;
+  /** First tick the session was seen with no wait of its own. */
+  waitGoneSince?: number;
 }
 
 export interface State {
