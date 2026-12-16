@@ -12,7 +12,7 @@ import { stripAllPrefixes, extractAIName } from "./notifications";
 import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
 import { eventSourcedStatus } from "./hook-events";
-import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus } from "./session-state";
+import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, hasParkedJob } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
 import { unwrapPastedContent } from "./pasted-content";
@@ -573,10 +573,10 @@ async function buildActiveSession(
   // › viewport scraper. Native is authoritative for live sessions and de-latches
   // the stuck-running case (revert/interrupt emit no hook). Events are correct
   // regardless of pane scroll; the scraper is the last resort — and the tiebreak
-  // when a frozen native file claims "ready" over a live spinner (resolveStatus).
+  // when a parked job's spinner contradicts the parent's native "ready" (resolveStatus).
   const native = resolvedId ? await nativeStatus(resolvedId) : null;
   const eventStatus = resolvedId ? await eventSourcedStatus(resolvedId) : null;
-  const resolved = resolveStatus(native, eventStatus, statusResult.status);
+  const resolved = resolveStatus(native, eventStatus, statusResult.status, resolvedId ? await hasParkedJob(resolvedId) : false);
 
   return {
     id: resolvedId,

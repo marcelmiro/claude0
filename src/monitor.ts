@@ -11,7 +11,7 @@ import { findClaudeProcesses } from "./core/process";
 import { detectStatus, type SessionStatus } from "./core/status";
 import { eventSourcedStatus } from "./core/hook-events";
 import { recordTick } from "./core/monitor-gate";
-import { nativeStatus, resolveStatus } from "./core/session-state";
+import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
 import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog } from "./core/debug";
@@ -96,7 +96,7 @@ async function quickDiscoverActive(
         : (paneSessionMap[pane.paneId] ?? resumeIds[pane.paneId]);
       const native = sessionId ? await nativeStatus(sessionId) : null;
       const eventStatus = sessionId ? await eventSourcedStatus(sessionId) : null;
-      const resolved = resolveStatus(native, eventStatus, scraper.status);
+      const resolved = resolveStatus(native, eventStatus, scraper.status, sessionId ? await hasParkedJob(sessionId) : false);
 
       const baseRepoPath = await getBaseRepoPath(pane.currentPath);
       return {

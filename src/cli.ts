@@ -20,7 +20,7 @@ import { syncWindowPrefix, stripAllPrefixes, abbreviateRepo, ATTENTION_PREFIX } 
 import { findClaudeProcesses } from "./core/process";
 import { detectStatus, questionPickerVisible, type SessionStatus } from "./core/status";
 import { eventSourcedStatus, logQuestionClosed } from "./core/hook-events";
-import { nativeStatus, resolveStatus } from "./core/session-state";
+import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
 import { loadNameCache, getSessionName, slugify } from "./core/names";
 import { PATHS, DEFAULT_CONFIG, loadConfig, saveConfig, ensureUserConfig, tmuxKeys, resolveRole } from "./core/config";
 import { renderTmuxFragment, renderTerminalLauncher, importAccepted, installedHookVersion, runDoctor, envValue, REQUIRED_TOOLS, CLIENT_TOOLS } from "./core/doctor";
@@ -374,7 +374,7 @@ export async function list(): Promise<void> {
         : paneSessions[pane.paneId];
       const native = sessionId ? await nativeStatus(sessionId) : null;
       const eventStatus = sessionId ? await eventSourcedStatus(sessionId) : null;
-      const resolved = resolveStatus(native, eventStatus, scraper.status);
+      const resolved = resolveStatus(native, eventStatus, scraper.status, sessionId ? await hasParkedJob(sessionId) : false);
 
       const name = stripAllPrefixes(pane.windowName);
       // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every

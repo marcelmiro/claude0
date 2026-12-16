@@ -203,7 +203,8 @@ export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS
 
 /**
  * Fold the three status sources into a verdict + its provenance. Order is
- * native › event-sourced › scraper, with ONE exception.
+ * native › event-sourced › scraper, with ONE exception, only while `parkedJob`
+ * (the session has a live parked job, `hasParkedJob`).
  *
  * Native status answers for a SESSION; Claude0 displays a PANE. Those diverge when
  * the pane parks a job (`parkedJobs`): the job runs as its own `kind:"bg"`
@@ -216,14 +217,16 @@ export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS
  * this; a spinner anchored above the pane's prompt is positive evidence of the
  * opposite, and wins that contradiction. Deliberately narrow: a native
  * `waiting`/`running` still beats the scraper, and a scraper `ready` never
- * overrides native.
+ * overrides native. Without a parked job the scraper never beats native: idle
+ * panes have scraped as running for minutes with no turn behind them.
  */
 export function resolveStatus(
   native: SessionStatus | null,
   eventStatus: SessionStatus | null,
   scraper: SessionStatus,
+  parkedJob: boolean,
 ): { status: SessionStatus; source: "native" | "event" | "scraper" } {
-  if (native === "ready" && scraper === "running") return { status: "running", source: "scraper" };
+  if (parkedJob && native === "ready" && scraper === "running") return { status: "running", source: "scraper" };
   if (native) return { status: native, source: "native" };
   if (eventStatus) return { status: eventStatus, source: "event" };
   return { status: scraper, source: "scraper" };
@@ -252,6 +255,19 @@ export async function nativeStatus(sessionId: string): Promise<SessionStatus | n
   }
   const status = cache.get(sessionId) ?? null;
   return status === "running" && questionHeld(sessionId) ? "waiting" : status;
+}
+
+let parkedCache: Map<string, string> | null = null;
+let parkedCacheAt = 0;
+
+/** Whether a live parked job renders into this session's pane (`parkedJobSessions`). */
+export async function hasParkedJob(sessionId: string): Promise<boolean> {
+  const now = Date.now();
+  if (!parkedCache || now - parkedCacheAt > TTL_MS) {
+    parkedCache = await parkedJobSessions();
+    parkedCacheAt = now;
+  }
+  return parkedCache.has(sessionId);
 }
 
 export type NativeTitle = { name: string; updatedAt: number; file: string };
