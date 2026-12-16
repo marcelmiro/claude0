@@ -137,7 +137,7 @@ test("hasOwnWait: only a non-service task the current process launched", () => {
 // --- stepHold ---
 
 const held = { since: 10_000, sessionId: "s1" };
-const pane = { sessionId: "s1", status: "ready" as const, viewed: false, ownWait: true };
+const pane = { sessionId: "s1", status: "ready" as const, viewed: false, ownWait: true, turnHolds: true };
 
 test("stepHold: dropped on a new turn, another session, or a viewed pane", () => {
   expect(stepHold(held, { ...pane, status: "running" }, 20_000).kind).toBe("drop");
@@ -163,4 +163,8 @@ test("stepHold: released only after the wait has been gone for the grace", () =>
 test("readTurnEnd: a turn with no text of its own is unreadable, not the previous turn", async () => {
   const path = transcript([notification, say("Round done."), human("stop"), toolUse, toolResult]);
   expect(await readTurnEnd(path)).toBeNull();
+});
+
+test("stepHold: released once the turn's text no longer holds (a final question landed late)", () => {
+  expect(stepHold(held, { ...pane, turnHolds: false }, 20_000)).toEqual({ kind: "release", since: held.since });
 });

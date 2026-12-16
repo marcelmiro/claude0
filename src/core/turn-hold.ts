@@ -128,15 +128,17 @@ export type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { 
 /**
  * Advance a held alert by one tick. Dropped when the pane holds another session, a new
  * turn started (`running`, or `waiting`, which alerts on its own), or the user is looking
- * at the pane; released at the cap or after the grace with no wait of its own.
+ * at the pane; released at the cap, after the grace with no wait of its own, or once the
+ * turn's text no longer holds (`turnHolds`: the final text can land in the transcript a
+ * tick after the status reads ready).
  */
 export function stepHold(
   held: HeldAlert,
-  pane: { sessionId?: string; status?: SessionStatus; viewed: boolean; ownWait: boolean },
+  pane: { sessionId?: string; status?: SessionStatus; viewed: boolean; ownWait: boolean; turnHolds: boolean },
   now: number,
 ): HoldStep {
   if (pane.sessionId !== held.sessionId || pane.status !== "ready" || pane.viewed) return { kind: "drop" };
-  if (now - held.since >= HOLD_CAP_MS) return { kind: "release", since: held.since };
+  if (!pane.turnHolds || now - held.since >= HOLD_CAP_MS) return { kind: "release", since: held.since };
   if (pane.ownWait) return { kind: "keep", held: { since: held.since, sessionId: held.sessionId } };
   const gone = held.waitGoneSince ?? now;
   if (now - gone >= WAIT_GONE_GRACE_MS) return { kind: "release", since: held.since };

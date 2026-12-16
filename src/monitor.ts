@@ -344,11 +344,12 @@ async function main(): Promise<void> {
     return !!live && hasOwnWait(live, await liveProcessStartedAt(sid));
   };
   // A parked job's turn is in the job's transcript, not the parent's: never hold there.
-  const holdsTurnEnd = async (sid: string): Promise<boolean> => {
-    if (!(await ownWait(sid)) || (await hasParkedJob(sid))) return false;
+  const turnHolds = async (sid: string): Promise<boolean> => {
     const path = await resolveTranscriptPath(sid);
     return holdsAlert(path ? await readTurnEnd(path) : null, true);
   };
+  const holdsTurnEnd = async (sid: string): Promise<boolean> =>
+    (await ownWait(sid)) && !(await hasParkedJob(sid)) && (await turnHolds(sid));
 
   // Carry over existing attention flags from state
   const needsAttention = new Set<string>();
@@ -389,6 +390,7 @@ async function main(): Promise<void> {
       status: s?.status,
       viewed: terminalFocused && key === viewedPaneId,
       ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
+      turnHolds: s?.status === "ready" ? await turnHolds(sidOf(s)) : false,
     }, now);
     if (step.kind === "keep") {
       holds.set(key, step.held);
