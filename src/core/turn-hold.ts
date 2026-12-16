@@ -61,9 +61,13 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
     let scannedTo = size;
     for (let window = TAIL_SIZE; ; window *= 2) {
       const start = Math.max(0, size - window);
-      const lines = (await file.slice(start, scannedTo).text()).split("\n");
-      const first = start > 0 ? 1 : 0; // the leading line may be a partial record
-      for (let i = lines.length - 1; i >= first; i--) {
+      // Cut at a newline byte: the leading line may be a partial record, and offsets are
+      // bytes, so a decoded line's length can't place the next window's end.
+      const buf = await file.slice(start, scannedTo).bytes();
+      const nl = buf.indexOf(10);
+      const cut = start === 0 ? 0 : nl === -1 ? buf.length : nl + 1;
+      const lines = new TextDecoder().decode(buf.subarray(cut)).split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i]!.trim();
         if (!line) continue;
         let rec: Rec;
@@ -83,7 +87,7 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
         if (rec.type === "user" && typeof rec.origin?.kind === "string" && HARNESS_KINDS.has(rec.origin.kind)) return { text, harnessStarted: true };
       }
       if (start === 0) return null;
-      scannedTo = start + (lines[0]?.length ?? 0) + 1;
+      scannedTo = start + cut;
     }
   } catch {
     return null;

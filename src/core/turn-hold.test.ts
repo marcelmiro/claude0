@@ -81,6 +81,12 @@ test("readTurnEnd: a turn longer than the first window is read whole", async () 
   expect(await readTurnEnd(path)).toEqual({ text: "Long round done.", harnessStarted: true });
 });
 
+test("readTurnEnd: a multi-byte start record across a window edge is read whole", async () => {
+  const wide = { ...notification, message: { role: "user", content: "→".repeat(30_000) } };
+  const path = transcript([human("hi"), say("ok"), wide, say("Round done.")]);
+  expect(await readTurnEnd(path)).toEqual({ text: "Round done.", harnessStarted: true });
+});
+
 // --- asksUser / endsRunning ---
 
 test("asksUser: a question near the end, or a Needs you line anywhere", () => {
