@@ -33,8 +33,6 @@ export interface PrScan {
   /** `gh pr create` tool_use ids whose result hasn't been read yet. */
   creates: string[];
   seq: number;
-  /** PR create/edit claims read so far. Only the scan moves it; `sessionPullRequests` pins refs and bumps `seq`, never this. */
-  claims: number;
 }
 
 export interface SessionPr {
@@ -101,7 +99,7 @@ export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; c
   return { worktrees, creates };
 }
 
-const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0, claims: 0 });
+const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0 });
 
 type Block = { type?: string; id?: string; name?: string; tool_use_id?: string; content?: unknown; input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown } };
 
@@ -117,13 +115,13 @@ function scanLine(line: string, scan: PrScan): void {
   }
   const pr = rec.toolUseResult?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
-  if (m) scan.refs[`${m[1]}#${m[2]}`] = (++scan.claims, ++scan.seq);
+  if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
   const content = rec.message?.content;
   if (!Array.isArray(content)) return;
   for (const c of content as Block[]) {
     if (c.type === "tool_result" && c.tool_use_id && scan.creates.includes(c.tool_use_id)) {
       scan.creates = scan.creates.filter((id) => id !== c.tool_use_id);
-      for (const u of JSON.stringify(c.content ?? "").matchAll(PR_URLS)) scan.refs[`${u[1]}#${u[2]}`] = (++scan.claims, ++scan.seq);
+      for (const u of JSON.stringify(c.content ?? "").matchAll(PR_URLS)) scan.refs[`${u[1]}#${u[2]}`] = ++scan.seq;
     }
     if (c.type !== "tool_use") continue;
     const cmd = c.name === "Bash" && typeof c.input?.command === "string" ? c.input.command : "";

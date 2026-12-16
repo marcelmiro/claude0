@@ -295,8 +295,8 @@ export function DiffView() {
 // exits from this glance surface to the real review surface (docs/adr/0001, 0005).
 function useSessionPrs(sid) {
   // Same stale-while-revalidate and refetch triggers as ChangesCard: the last-known set paints
-  // instantly, the fetch replaces it (the /pr route revalidates behind its 60s freshness, except
-  // right after the session creates or edits a PR).
+  // instantly, the fetch replaces it (the /pr route rebuilds the set from the transcript each
+  // time; only GitHub state is up to a minute old).
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
   const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);

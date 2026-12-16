@@ -71,7 +71,8 @@ import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
-import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
+import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan, type SessionPrs } from "../core/session-prs";
+import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -679,10 +680,9 @@ const cachedRepos = swrCache(REPOS_TTL, () => reposPayload());
  * hit serves the value; an EXPIRED hit serves the stale value immediately and kicks one
  * deduplicated background recompute (a failed recompute keeps the stale value); only a
  * cold miss (nothing cached for the key) blocks the request, deduped across concurrent
- * callers. The phone therefore never waits on git/gh past a key's very first request —
- * unless the caller passes `fresh`, which blocks on a new compute.
+ * callers. The phone therefore never waits on git/gh past a key's very first request.
  */
-function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: string, fresh?: boolean) => Promise<V> {
+function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: string) => Promise<V> {
   const cache = new Map<string, { ts: number; value: V }>();
   const inflight = new Map<string, Promise<V>>();
   const start = (key: string): Promise<V> => {
@@ -698,9 +698,7 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: s
     }
     return p;
   };
-  return async (key: string, fresh = false): Promise<V> => {
-    // A compute already running may have started before what makes the caller want a fresh one.
-    if (fresh) return (inflight.get(key) ?? Promise.resolve()).then(() => start(key), () => start(key));
+  return async (key: string): Promise<V> => {
     const hit = cache.get(key);
     if (!hit) return start(key); // cold miss — block, deduped
     if (Date.now() - hit.ts >= ttl) start(key).catch(() => {}); // expired — revalidate behind the response
@@ -717,40 +715,34 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: s
 const CHANGES_TTL = 1000;
 const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(sessionId));
 
-// The PR lookup shells out to `gh`, which hits the network — so unlike /changes (git only,
-// 1s freshness) it gets a minute. A PR's state changes on human timescales; re-querying
-// GitHub every time the changed-files list is opened would put a visible stall on a
-// glance surface.
+// GitHub is the slow part (one `gh` call per PR, over the network) and a PR's state changes on
+// human timescales, so each lookup is reused for a minute, stale-while-revalidate. The set itself
+// is rebuilt from the transcript on every request: a PR the session just opened is a cold miss,
+// looked up then, so it shows at once.
 const PR_TTL = 60_000;
-// Keyed by SESSION, with the root resolution inside the compute: repoRootForSession is
-// itself a transcript+git walk, so keying by root would leave it on every warm request.
-// No live repo still lists the transcript's PRs; it caches like any other answer and
-// revalidates the same way, so an idle session that comes back live self-corrects within the TTL.
-// The transcript scan is incremental and pins worktree PRs, so it lives across refreshes.
-const prScans = new Map<string, PrScan>();
-// The scan's `claims` behind each cached answer. Not the stored scan's: a compute stores it
-// before its gh lookups, so a claim it read isn't in the cache until it finishes.
-const answeredClaims = new Map<string, number>();
-const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
-  const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
-  if (scan) prScans.set(sessionId, scan);
-  const prs = await sessionPullRequests(scan, root);
-  answeredClaims.set(sessionId, scan?.claims ?? 0); // no transcript yet (a fresh session): none
-  return prs;
+const prByNumber = swrCache(PR_TTL, (key) => {
+  const [slug, n] = key.split("#") as [string, string];
+  return pullRequestInRepo(slug, Number(n));
 });
-
-// A PR the session created or edited since the cached answer's scan skips that minute, so the
-// card shows it as soon as the tool call returns. The probe is the same incremental scan, thrown
-// away: only the compute stores scans, so the worktree PRs it pins can't be lost to a newer copy.
-async function sessionPrs(sessionId: string): Promise<SessionPrs> {
-  const stored = prScans.get(sessionId);
-  // Before the first answer, the stored scan is the running first compute's: it answers with those claims.
-  const answered = answeredClaims.get(sessionId) ?? stored?.claims;
-  if (answered !== undefined) {
-    const probe = await scanSessionPrs(sessionId, stored);
-    if (probe && probe.claims > answered) return cachedSessionPr(sessionId, true);
-  }
-  return cachedSessionPr(sessionId);
+const prLookups: PrLookups = {
+  byBranch: swrCache(PR_TTL, branchPullRequest),
+  byNumber: (slug, n) => prByNumber(`${slug}#${n}`),
+  slugOf: repoSlug,
+};
+// The transcript scan is incremental and pins worktree PRs, so it lives across requests. One
+// compute at a time per session, each request its own: one joined mid-flight may have scanned
+// before the newest PR.
+const prScans = new Map<string, PrScan>();
+const prQueue = new Map<string, Promise<unknown>>();
+function sessionPrs(sessionId: string): Promise<SessionPrs> {
+  const compute = async () => {
+    const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
+    if (scan) prScans.set(sessionId, scan);
+    return sessionPullRequests(scan, root, prLookups);
+  };
+  const run = (prQueue.get(sessionId) ?? Promise.resolve()).then(compute, compute);
+  prQueue.set(sessionId, run);
+  return run;
 }
 
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
