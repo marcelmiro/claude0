@@ -728,10 +728,15 @@ const PR_TTL = 60_000;
 // revalidates the same way, so an idle session that comes back live self-corrects within the TTL.
 // The transcript scan is incremental and pins worktree PRs, so it lives across refreshes.
 const prScans = new Map<string, PrScan>();
+// The scan's `seq` behind each cached answer, pins included. Not the stored scan's: a compute
+// stores it before its gh lookups, so a claim it read isn't in the cache until it finishes.
+const answeredSeq = new Map<string, number>();
 const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
   const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
   if (scan) prScans.set(sessionId, scan);
-  return sessionPullRequests(scan, root);
+  const prs = await sessionPullRequests(scan, root);
+  if (scan) answeredSeq.set(sessionId, scan.seq);
+  return prs;
 });
 
 // A PR the session created or edited since the cached answer's scan skips that minute, so the
@@ -739,8 +744,8 @@ const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPr
 // away: only the compute stores scans, so the worktree PRs it pins can't be lost to a newer copy.
 async function sessionPrs(sessionId: string): Promise<SessionPrs> {
   const stored = prScans.get(sessionId);
-  if (stored) {
-    const seq = stored.seq;
+  const seq = answeredSeq.get(sessionId);
+  if (stored && seq !== undefined) {
     const probe = await scanSessionPrs(sessionId, stored);
     if (probe && claimedSince(probe, seq)) return cachedSessionPr(sessionId, true);
   }
