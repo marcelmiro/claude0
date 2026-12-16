@@ -735,7 +735,7 @@ const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPr
   const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
   if (scan) prScans.set(sessionId, scan);
   const prs = await sessionPullRequests(scan, root);
-  if (scan) answeredClaims.set(sessionId, scan.claims);
+  answeredClaims.set(sessionId, scan?.claims ?? 0); // no transcript yet (a fresh session): none
   return prs;
 });
 
@@ -744,8 +744,9 @@ const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPr
 // away: only the compute stores scans, so the worktree PRs it pins can't be lost to a newer copy.
 async function sessionPrs(sessionId: string): Promise<SessionPrs> {
   const stored = prScans.get(sessionId);
-  const answered = answeredClaims.get(sessionId);
-  if (stored && answered !== undefined) {
+  // Before the first answer, the stored scan is the running first compute's: it answers with those claims.
+  const answered = answeredClaims.get(sessionId) ?? stored?.claims;
+  if (answered !== undefined) {
     const probe = await scanSessionPrs(sessionId, stored);
     if (probe && probe.claims > answered) return cachedSessionPr(sessionId, true);
   }
