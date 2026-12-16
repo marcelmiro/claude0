@@ -129,32 +129,38 @@ test("nativeSessionIdByPid: malformed file → null without throwing", async () 
 // --- resolveStatus — native › event › scraper, minus the frozen-file exception ---
 
 test("native wins over event and scraper", () => {
-  expect(resolveStatus("waiting", "running", "ready")).toEqual({ status: "waiting", source: "native" });
-  expect(resolveStatus("running", "ready", "ready")).toEqual({ status: "running", source: "native" });
+  expect(resolveStatus("waiting", "running", "ready", false)).toEqual({ status: "waiting", source: "native" });
+  expect(resolveStatus("running", "ready", "ready", false)).toEqual({ status: "running", source: "native" });
 });
 
 test("without native, the event log wins over the scraper", () => {
-  expect(resolveStatus(null, "running", "ready")).toEqual({ status: "running", source: "event" });
+  expect(resolveStatus(null, "running", "ready", false)).toEqual({ status: "running", source: "event" });
 });
 
 test("with neither, the scraper is the verdict", () => {
-  expect(resolveStatus(null, null, "waiting")).toEqual({ status: "waiting", source: "scraper" });
+  expect(resolveStatus(null, null, "waiting", false)).toEqual({ status: "waiting", source: "scraper" });
 });
 
 test("a live spinner beats native 'ready' — the parked-job case", () => {
   // While a parked job renders into the pane, the parent session is honestly idle
   // → "ready", so only the viewport shows that the pane is working.
-  expect(resolveStatus("ready", null, "running")).toEqual({ status: "running", source: "scraper" });
-  expect(resolveStatus("ready", "ready", "running")).toEqual({ status: "running", source: "scraper" });
+  expect(resolveStatus("ready", null, "running", true)).toEqual({ status: "running", source: "scraper" });
+  expect(resolveStatus("ready", "ready", "running", true)).toEqual({ status: "running", source: "scraper" });
+});
+
+test("without a live parked job, a scraped spinner never beats native 'ready'", () => {
+  // Two idle sessions once scraped as running for 5 minutes with no transcript
+  // activity, resetting their Needs You age.
+  expect(resolveStatus("ready", null, "running", false)).toEqual({ status: "ready", source: "native" });
 });
 
 test("the override is narrow: scraper never demotes native, and only 'ready' is overridable", () => {
   // Scrolled-away viewport scrapes as "ready" — native must still win.
-  expect(resolveStatus("running", null, "ready")).toEqual({ status: "running", source: "native" });
+  expect(resolveStatus("running", null, "ready", true)).toEqual({ status: "running", source: "native" });
   // A stale "waiting" is not the absence of activity, so it isn't second-guessed.
-  expect(resolveStatus("waiting", null, "running")).toEqual({ status: "waiting", source: "native" });
+  expect(resolveStatus("waiting", null, "running", true)).toEqual({ status: "waiting", source: "native" });
   // Scraper "waiting" is pattern-matched text — not positive enough to beat native.
-  expect(resolveStatus("ready", null, "waiting")).toEqual({ status: "ready", source: "native" });
+  expect(resolveStatus("ready", null, "waiting", true)).toEqual({ status: "ready", source: "native" });
 });
 
 // --- parkedJobSessions — parent → the bg session rendering in its pane -----------
