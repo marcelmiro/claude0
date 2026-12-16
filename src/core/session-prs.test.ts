@@ -120,6 +120,26 @@ test("scanSessionPrs: a command that only mentions gh pr create doesn't claim th
 const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: Partial<{ failing: boolean; reviewDecision: string }> = {}) =>
   ({ state, branch: `b${number}`, number, title: `t${number}`, url: `https://github.com/${slug}/pull/${number}`, add: 0, del: 0, failing: false, ...extra }) as const;
 
+test("sessionPullRequests: a found PR on the measured branch is its PR while the cached branch lookup still says no PR", async () => {
+  const scan: PrScan = { files: {}, seq: 2, refs: { "acme/web#12": 1, "acme/other#13": 2 }, worktrees: {}, creates: [] };
+  const lookup: PrLookups = {
+    slugOf: async () => "acme/web",
+    byBranch: async (): Promise<PullRequestInfo> => ({ state: "no-pr", branch: "b12", compareUrl: "https://github.com/acme/web/compare/b12" }),
+    byNumber: async (slug, n): Promise<PullRequestInfo> => found(slug, n, "open"),
+  };
+  const r = await sessionPullRequests(scan, "/root", lookup);
+  expect(r.branch.state).toBe("open");
+  expect(r.prs.map((p) => [p.number, p.here])).toEqual([
+    [12, true],
+    [13, false],
+  ]);
+
+  // the same branch name in another repo isn't the measured branch's PR
+  const other = await sessionPullRequests({ ...scan, refs: { "acme/other#12": 1 } }, "/root", lookup);
+  expect(other.branch.state).toBe("no-pr");
+  expect(other.prs.map((p) => p.here)).toEqual([false]);
+});
+
 test("sessionPullRequests: the measured PR first, then open, then landed, newest first; live worktree PRs are pinned for after cleanup", async () => {
   const wt = `${dir}/api/.claude/worktrees/tf-1`;
   mkdirSync(wt, { recursive: true });

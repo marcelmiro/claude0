@@ -196,11 +196,12 @@ const isDir = async (p: string) => {
  * A ref gh can't resolve (offline, auth) is left out: a line may be missing, never wrong.
  */
 export async function sessionPullRequests(scan: PrScan | null, root: string | null, lookup: PrLookups = LOOKUPS): Promise<SessionPrs> {
-  const [repo, branch] = root ? await Promise.all([lookup.slugOf(root), lookup.byBranch(root)]) : ["", { state: "none" } as const];
+  const [repo, measured] = root ? await Promise.all([lookup.slugOf(root), lookup.byBranch(root)]) : ["", { state: "none" } as const];
+  let branch: PullRequestInfo = measured;
   const found = new Map<string, Found>();
   const order: Record<string, number> = { ...scan?.refs };
   let complete = !(branch.state === "none" && branch.unknown);
-  const hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
+  let hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
   if (isPr(branch)) {
     found.set(hereKey, branch);
     // Pinned like a worktree's — once the checkout is cleaned up, the number is all that's left —
@@ -233,6 +234,14 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
         if (pr.state === "merged") landed.set(key, pr);
       }),
     );
+  }
+
+  // The bridge caches the branch lookup apart from the by-number ones: just after `gh pr create`
+  // it can still say no PR while the new PR is already found. Same repo and branch: that's the one.
+  if (branch.state === "no-pr" || branch.state === "local-only") {
+    const name = branch.branch;
+    const hit = [...found].find(([, p]) => p.branch === name && slugOfUrl(p.url) === repo);
+    if (hit) [hereKey, branch] = hit;
   }
 
   const rank = (key: string, p: Found) => (key === hereKey ? 0 : p.state === "open" || p.state === "draft" ? 1 : 2);
