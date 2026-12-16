@@ -722,8 +722,8 @@ const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(s
 // answer was before: one opened just after its checkout switched branches looks the new one up.
 const PR_TTL = 60_000;
 const prByNumber = swrCache(PR_TTL, (key) => {
-  const [slug, n] = key.split("#") as [string, string];
-  return pullRequestInRepo(slug, Number(n));
+  const i = key.lastIndexOf("#");
+  return pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1)));
 });
 const prByBranch = swrCache(PR_TTL, (key) => branchPullRequest(key.slice(key.indexOf("\0") + 1)));
 const prSlug = swrCache(PR_TTL, repoSlug);
