@@ -2311,7 +2311,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   try {
     let unreadTimer: ReturnType<typeof setTimeout> | null = null;
     watch(PATHS.dir, (_event, filename) => {
-      if (filename !== "state.json") return;
+      if (!filename?.startsWith("state.json")) return; // and its temp file, whichever name a rename reports
       if (unreadTimer) clearTimeout(unreadTimer);
       unreadTimer = setTimeout(() => void checkUnread(), 300);
     });
