@@ -72,7 +72,7 @@ import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, le
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
 import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan, type SessionPrs } from "../core/session-prs";
-import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
+import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -730,10 +730,13 @@ const prByNumber = swrCache(PR_TTL, (key) => {
 });
 const prByBranch = swrCache(PR_TTL, (key) => gh(branchPullRequest(key.slice(key.indexOf("\0") + 1))));
 const prSlug = swrCache(PR_TTL, (dir) => gh(repoSlug(dir)));
+// Caught here, after the cache, so a timed-out lookup is retried next request, not cached; like
+// the uncached lookups' own failures, it reads as unknown: a line may be missing, never wrong.
+const unknownPr = (): PullRequestInfo => ({ state: "none", unknown: true });
 const prLookups = (sessionId: string): PrLookups => ({
-  byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`),
-  byNumber: (slug, n) => prByNumber(`${slug}#${n}`),
-  slugOf: prSlug,
+  byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`).catch(unknownPr),
+  byNumber: (slug, n) => prByNumber(`${slug}#${n}`).catch(unknownPr),
+  slugOf: (dir) => prSlug(dir).catch(() => ""),
 });
 // The transcript scan is incremental and pins worktree PRs, so it lives across requests. One
 // compute runs per session and at most one waits: a request joins the waiting one, which starts
