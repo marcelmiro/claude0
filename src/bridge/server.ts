@@ -721,12 +721,15 @@ const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(s
 // looked up then, so it shows at once. The branch lookup is per session, as each session's whole
 // answer was before: one opened just after its checkout switched branches looks the new one up.
 const PR_TTL = 60_000;
+// A lookup whose subprocess exit is lost (core/deadline.ts) would sit in its cache in flight
+// forever; rejecting clears it, so the next request retries.
+const gh = <T>(lookup: Promise<T>) => withDeadline(lookup, 20_000, "PR lookup");
 const prByNumber = swrCache(PR_TTL, (key) => {
   const i = key.lastIndexOf("#");
-  return pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1)));
+  return gh(pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1))));
 });
-const prByBranch = swrCache(PR_TTL, (key) => branchPullRequest(key.slice(key.indexOf("\0") + 1)));
-const prSlug = swrCache(PR_TTL, repoSlug);
+const prByBranch = swrCache(PR_TTL, (key) => gh(branchPullRequest(key.slice(key.indexOf("\0") + 1))));
+const prSlug = swrCache(PR_TTL, (dir) => gh(repoSlug(dir)));
 const prLookups = (sessionId: string): PrLookups => ({
   byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`),
   byNumber: (slug, n) => prByNumber(`${slug}#${n}`),
