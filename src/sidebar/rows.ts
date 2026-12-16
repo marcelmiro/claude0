@@ -273,7 +273,7 @@ export function renderView(
       (s.unread ? "⚡" : "") +
       (s.reason === "question" ? "❓" : s.reason === "approval" ? "✋" : "") +
       (woken ? "⏰" : "");
-    // ⏳ here = a script still runs: a service (a dev server, a tunnel), or a wait past the cap
+    // ⏳ here = a script still runs: a service (a dev server, a tunnel), a wait past the cap, or an unread wait
     const script = s.script ? "⏳" : "";
     const glyph = marks || script ? `${marks}${script} ` : "";
     // names stay white — peach is reserved for signal: the reason glyph, and

@@ -63,9 +63,13 @@ no single file shows:
   process started (`liveProcessStartedAt`). It is the same detection as ⏳, run before
   attention is seeded instead of after.
 - Who started the turn is the `turnOrigin` stamp on its first record (`human`,
-  `task_notification`, `peer` for an agent's hand-back, `sdk`); a compaction's
+  `task_notification`, `peer` for an agent's hand-back, `sdk`, `scheduled` for a loop or
+  cron wake; only the second and third count as harness-started); a compaction's
   continuation record carries the stamp of the turn it continues, and a prompt typed
   mid-turn (a `queued_command` attachment) makes the turn yours (`readTurnEnd`).
+- The final text can land in the transcript a tick or two after the status reads `ready`
+  (2 of 57 sampled turns, by up to 2.2s), so every tick re-reads the turn and releases the
+  hold once it no longer qualifies (`turnHolds` into `stepHold`).
 - Release synthesizes a running→ready edge so the darwin banner fires like a real turn
   end, and dates the attention from the held turn's end, so `claude0 next` ranks it oldest.
 - Reading the session drops the hold: the viewed pane at the desk (no dwell, like the
