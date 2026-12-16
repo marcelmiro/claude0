@@ -1,7 +1,7 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { asksUser, endsRunning, hasOwnWait, holdsAlert, readTurnEnd, stepHold, HOLD_CAP_MS, WAIT_GONE_GRACE_MS } from "./turn-hold";
+import { asksUser, endsRunning, hasOwnWait, holdsAlert, readTurnEnd, stepHold, stillHolds, HOLD_CAP_MS, WAIT_GONE_GRACE_MS } from "./turn-hold";
 
 let dir: string;
 let n = 0;
@@ -167,4 +167,11 @@ test("readTurnEnd: a turn with no text of its own is unreadable, not the previou
 
 test("stepHold: released once the turn's text no longer holds (a final question landed late)", () => {
   expect(stepHold(held, { ...pane, turnHolds: false }, 20_000)).toEqual({ kind: "release", since: held.since });
+});
+
+test("stillHolds: the next turn starting reads as unreadable and keeps the hold; a late question releases it", async () => {
+  const next = transcript([notification, say("Round done.\n\nRunning: CI"), notification]);
+  expect(stillHolds(await readTurnEnd(next))).toBe(true);
+  const late = transcript([notification, say("Round done. Merge it?")]);
+  expect(stillHolds(await readTurnEnd(late))).toBe(false);
 });

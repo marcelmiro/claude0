@@ -69,7 +69,8 @@ no single file shows:
   mid-turn (a `queued_command` attachment) makes the turn yours (`readTurnEnd`).
 - The final text can land in the transcript a tick or two after the status reads `ready`
   (2 of 57 sampled turns, by up to 2.2s), so every tick re-reads the turn and releases the
-  hold once it no longer qualifies (`turnHolds` into `stepHold`).
+  hold once it no longer qualifies (`stillHolds` into `stepHold`). An unreadable re-read
+  keeps it: the next turn's start record lands before the status leaves `ready`.
 - Release synthesizes a running→ready edge so the darwin banner fires like a real turn
   end, and dates the attention from the held turn's end, so `claude0 next` ranks it oldest.
 - Reading the session drops the hold: the viewed pane at the desk (no dwell, like the

@@ -122,6 +122,14 @@ export function holdsAlert(turn: TurnEnd | null, ownWait: boolean): boolean {
   return turn.harnessStarted || endsRunning(turn.text);
 }
 
+/**
+ * Whether a held turn, read again, still holds. Unreadable keeps it: the next turn's start
+ * record reads as null while the status still says `ready`, and the next tick drops it.
+ */
+export function stillHolds(turn: TurnEnd | null): boolean {
+  return turn === null || holdsAlert(turn, true);
+}
+
 /** What one monitor tick does with a pane's held alert. */
 export type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { kind: "release"; since: number };
 

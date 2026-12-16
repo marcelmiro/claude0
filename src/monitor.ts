@@ -21,7 +21,7 @@ import { clearSource } from "./core/input-source";
 import { classifyActivity } from "./core/presence";
 import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
 import { liveScriptTasks, waitKind, type ScriptWait, type ScriptWaitEntry } from "./core/script-wait";
-import { hasOwnWait, holdsAlert, readTurnEnd, stepHold } from "./core/turn-hold";
+import { hasOwnWait, holdsAlert, readTurnEnd, stepHold, stillHolds } from "./core/turn-hold";
 import { resolveTranscriptPath } from "./core/last-turn";
 import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
@@ -343,13 +343,13 @@ async function main(): Promise<void> {
     const live = liveTasks.get(sid);
     return !!live && hasOwnWait(live, await liveProcessStartedAt(sid));
   };
-  // A parked job's turn is in the job's transcript, not the parent's: never hold there.
-  const turnHolds = async (sid: string): Promise<boolean> => {
+  const readTurn = async (sid: string) => {
     const path = await resolveTranscriptPath(sid);
-    return holdsAlert(path ? await readTurnEnd(path) : null, true);
+    return path ? await readTurnEnd(path) : null;
   };
+  // A parked job's turn is in the job's transcript, not the parent's: never hold there.
   const holdsTurnEnd = async (sid: string): Promise<boolean> =>
-    (await ownWait(sid)) && !(await hasParkedJob(sid)) && (await turnHolds(sid));
+    (await ownWait(sid)) && !(await hasParkedJob(sid)) && holdsAlert(await readTurn(sid), true);
 
   // Carry over existing attention flags from state
   const needsAttention = new Set<string>();
@@ -390,7 +390,7 @@ async function main(): Promise<void> {
       status: s?.status,
       viewed: terminalFocused && key === viewedPaneId,
       ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
-      turnHolds: s?.status === "ready" ? await turnHolds(sidOf(s)) : false,
+      turnHolds: s?.status === "ready" ? stillHolds(await readTurn(sidOf(s))) : false,
     }, now);
     if (step.kind === "keep") {
       holds.set(key, step.held);
