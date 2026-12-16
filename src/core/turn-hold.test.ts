@@ -96,6 +96,11 @@ test("asksUser: a question near the end, or a Needs you line anywhere", () => {
   expect(asksUser("Running: CI on #12, ETA 8m, armed: ci-wait")).toBe(false);
 });
 
+test("asksUser: a question ending on a link or a bare URL still asks", () => {
+  expect(asksUser("Should I merge [PR #50](https://github.com/o/r/pull/50)?")).toBe(true);
+  expect(asksUser("Is it live at https://example.com/a?")).toBe(true);
+});
+
 test("asksUser: question marks in code, URLs, or far above the end ask nothing", () => {
   expect(asksUser("Ran it:\n```\nif x? y : z\n```\nAll green.")).toBe(false);
   expect(asksUser("Polling `gh api repos/x?per_page=1` until it lands.")).toBe(false);
