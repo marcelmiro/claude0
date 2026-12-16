@@ -2283,8 +2283,8 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // Sync the unread/⚡ set from the monitor (which rewrites state.json ~every 3s). Only
   // push when the set of needs-attention panes actually changes, so a Mac-side
   // focus-clear or a fresh attention reaches the phone without refresh spam. Watching
-  // the config dir (state.json is replaced in place; watching the file itself can lose
-  // the inode) removes the old 3s bridge-side poll from the ⚡ latency chain; if the
+  // the config dir (state.json is replaced by rename, so a watch on the file itself would
+  // lose the inode) removes the old 3s bridge-side poll from the ⚡ latency chain; if the
   // watch can't be established, fall back to that poll.
   let lastUnreadKey: string | null = null;
   const checkUnread = async () => {

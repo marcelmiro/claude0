@@ -37,7 +37,8 @@ docblocks carry the implementation detail. Decisions:
   judged by label and command: `isServiceScript`), the session files under Needs You with
   `⏳`: an endless server must not hide a session that is asking you something. A wait
   holds Running for at most 12h (`SCRIPT_WAIT_CAP_MS`, `core/inbox-discovery.ts`), which
-  catches a service the check misses; the released row ages from when the wait began.
+  catches a service the check misses; the released row ages from when the wait began. An
+  unread (⚡) session files under Needs You whatever its wait.
 - **`/clear`** hands a pane to a new session id; the daemon tick archives the old one into
   Recent (`replacedInPane`, `core/inbox-discovery.ts`). One that discovery reads as
   id-less is not a replacement — that's a lost pane→session mapping
@@ -225,8 +226,8 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   `✋` approval, `⏰` snooze wake; marks stack, left-most = most important (`⚡✋⏰` = unread,
   on a permission prompt, and woken from a snooze); a plain ready session shows only its age, and `⏳` follows
   the marks while a service still runs. Running rows show `⏳` for script-wait; an unread
-  one files under Needs You (`⚡⏳`) from the next discovery pass, because the monitor only
-  lets a waiting turn's ⚡ through when it asks you something or its hold ran out
+  one files under Needs You (`⚡⏳`) from the next discovery pass, because a ⚡ that got past
+  the turn-end hold is meant to be seen
   ([notifications § Held turn ends](notifications.md#held-turn-ends)). `e` on any `⏳` row needs a second
   press, because the script dies with the pane.
   `⏰` holds from the wake until your first reply after it; a prompted wake's own run is

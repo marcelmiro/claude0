@@ -70,8 +70,8 @@ forever. Real data had a 3-day-old wait on a live pane.
   on a `Running:` status line. The alert is released as if the turn had just ended once
   the session has sat `ready` 60s with no such wait (the grace covers the gap before the
   notification starts the next turn), or 60m after the turn ended; it is dropped when a
-  new turn starts or the user views the session. Held, it can only arrive late, never be
-  lost. The rule was picked against the 60 days: it holds 2,073 turns, 90% of which the
+  new turn starts or the user views the session. Held, it arrives late, and is lost only
+  if the session's pane or Claude process goes away first. The rule was picked against the 60 days: it holds 2,073 turns, 90% of which the
   session carried on from by itself; you replied before the wait ended to 200, 53 of them
   more than 10 minutes later. At 60m the cap releases 175 of the 2,073 while their wait
   still runs (about 3 a day); 94% of non-service scripts finish inside it. How: [docs/notifications.md § Held turn ends](../notifications.md#held-turn-ends).
