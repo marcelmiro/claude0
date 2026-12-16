@@ -71,7 +71,8 @@ import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
-import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
+import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan, type SessionPrs } from "../core/session-prs";
+import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -722,22 +723,54 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: s
 const CHANGES_TTL = 1000;
 const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(sessionId));
 
-// The PR lookup shells out to `gh`, which hits the network — so unlike /changes (git only,
-// 1s freshness) it gets a minute. A PR's state changes on human timescales; re-querying
-// GitHub every time the changed-files list is opened would put a visible stall on a
-// glance surface.
+// GitHub is the slow part (one `gh` call per PR, over the network) and a PR's state changes on
+// human timescales, so each lookup is reused for a minute, stale-while-revalidate. The set itself
+// is rebuilt from the transcript on every request: a PR the session just opened is a cold miss,
+// looked up then, so it shows at once. The branch lookup is per session, as each session's whole
+// answer was before: one opened just after its checkout switched branches looks the new one up.
 const PR_TTL = 60_000;
-// Keyed by SESSION, with the root resolution inside the compute: repoRootForSession is
-// itself a transcript+git walk, so keying by root would leave it on every warm request.
-// No live repo still lists the transcript's PRs; it caches like any other answer and
-// revalidates the same way, so an idle session that comes back live self-corrects within the TTL.
-// The transcript scan is incremental and pins worktree PRs, so it lives across refreshes.
-const prScans = new Map<string, PrScan>();
-const cachedSessionPr: (sessionId: string) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
-  const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
-  if (scan) prScans.set(sessionId, scan);
-  return sessionPullRequests(scan, root);
+// A lookup whose subprocess exit is lost (core/deadline.ts) would sit in its cache in flight
+// forever; rejecting clears it, so the next request retries.
+const gh = <T>(lookup: Promise<T>) => withDeadline(lookup, 20_000, "PR lookup");
+const prByNumber = swrCache(PR_TTL, (key) => {
+  const i = key.lastIndexOf("#");
+  return gh(pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1))));
 });
+const prByBranch = swrCache(PR_TTL, (key) => gh(branchPullRequest(key.slice(key.indexOf("\0") + 1))));
+const prSlug = swrCache(PR_TTL, (dir) => gh(repoSlug(dir)));
+// Caught here, after the cache, so a timed-out lookup is retried next request, not cached; like
+// the uncached lookups' own failures, it reads as unknown: a line may be missing, never wrong.
+const unknownPr = (): PullRequestInfo => ({ state: "none", unknown: true });
+const prLookups = (sessionId: string): PrLookups => ({
+  byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`).catch(unknownPr),
+  byNumber: (slug, n) => prByNumber(`${slug}#${n}`).catch(unknownPr),
+  slugOf: (dir) => prSlug(dir).catch(() => ""),
+});
+// The transcript scan is incremental and pins worktree PRs, so it lives across requests. One
+// compute runs per session and at most one waits: a request joins the waiting one, which starts
+// after it arrived, so it still scans past the newest PR — never one already running.
+const prScans = new Map<string, PrScan>();
+const prRunning = new Map<string, Promise<unknown>>();
+const prWaiting = new Map<string, Promise<SessionPrs>>();
+function sessionPrs(sessionId: string): Promise<SessionPrs> {
+  const waiting = prWaiting.get(sessionId);
+  if (waiting) return waiting;
+  const start = () => {
+    prWaiting.delete(sessionId);
+    const compute = async () => {
+      const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
+      if (scan) prScans.set(sessionId, scan);
+      return sessionPullRequests(scan, root, prLookups(sessionId));
+    };
+    // A lost subprocess exit (core/deadline.ts) must not wedge this session's queue.
+    const run = withDeadline(compute(), 30_000, "session PRs");
+    prRunning.set(sessionId, run);
+    return run;
+  };
+  const next = (prRunning.get(sessionId) ?? Promise.resolve()).then(start, start);
+  prWaiting.set(sessionId, next);
+  return next;
+}
 
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
 // resolved repo dir (30s TTL); the "" key holds the builtin+user fallback used when a
@@ -1883,7 +1916,7 @@ async function route(req: Request): Promise<Response> {
   // exits to the real review surface — plus the measured branch's own no-pr / local-only state.
   const pr = path.match(/^\/sessions\/([^/]+)\/pr$/);
   if (method === "GET" && pr) {
-    return json(await cachedSessionPr(decodeURIComponent(pr[1]!)));
+    return json(await sessionPrs(decodeURIComponent(pr[1]!)));
   }
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);

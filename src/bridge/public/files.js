@@ -294,8 +294,11 @@ export function DiffView() {
 // The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md) — the
 // exits from this glance surface to the real review surface (docs/adr/0001, 0005).
 function useSessionPrs(sid) {
-  // Same stale-while-revalidate as ChangesCard: the last-known set paints instantly, the
-  // fetch replaces it (the /pr route itself revalidates behind its 60s freshness).
+  // Same stale-while-revalidate and refetch triggers as ChangesCard: the last-known set paints
+  // instantly, the fetch replaces it (the /pr route rebuilds the set from the transcript each
+  // time; only GitHub state is up to a minute old).
+  const rev = transcript.value && transcript.value.rev;
+  const online = connected.value;
   const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);
   useEffect(() => {
     setD((sid && prDataCache.get(sid)) || null);
@@ -312,7 +315,7 @@ function useSessionPrs(sid) {
       }
     })();
     return () => (stale = true);
-  }, [sid]);
+  }, [sid, rev, online]);
   return d && Array.isArray(d.prs) ? d : null;
 }
 
