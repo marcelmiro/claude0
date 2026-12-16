@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import type { PullRequestInfo } from "./pull-request";
-import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
+import { bashClaims, claimedSince, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
 test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
   expect(worktreeOf("/home/u/dev/api/.claude/worktrees/tf-1959/src/a.ts")).toBe("/home/u/dev/api/.claude/worktrees/tf-1959");
@@ -50,6 +50,18 @@ test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, r
   const second = await scanSessionPrs(SID, first!, dir);
   expect(second!.refs["acme/api#1417"]!).toBeGreaterThan(second!.refs["acme/web#1818"]!);
   expect(first!.refs["acme/api#1417"]).toBeLessThan(first!.refs["acme/web#1818"]!); // prev isn't mutated
+});
+
+test("claimedSince: a new or re-touched PR ref counts; worktree edits and mentions don't", async () => {
+  appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417"));
+  const first = (await scanSessionPrs(SID, undefined, dir))!;
+  appendFileSync(transcript, edit("/home/u/dev/api/.claude/worktrees/tf-1/src/a.ts") + say("opened https://github.com/acme/api/pull/9"));
+  const quiet = (await scanSessionPrs(SID, first, dir))!;
+  expect(claimedSince(quiet, first.seq)).toBe(false);
+  appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited"));
+  expect(claimedSince((await scanSessionPrs(SID, quiet, dir))!, quiet.seq)).toBe(true);
+  appendFileSync(transcript, prOp("https://github.com/acme/web/pull/7"));
+  expect(claimedSince((await scanSessionPrs(SID, quiet, dir))!, quiet.seq)).toBe(true);
 });
 
 test("scanSessionPrs: every transcript file of the session counts, and a line still being written is read whole next pass", async () => {

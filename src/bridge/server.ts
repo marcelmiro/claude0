@@ -71,7 +71,7 @@ import { listSlashCommands, type SlashCommand } from "../core/skills";
 import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
-import { scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
+import { claimedSince, scanSessionPrs, sessionPullRequests, type PrScan, type SessionPrs } from "../core/session-prs";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -679,9 +679,10 @@ const cachedRepos = swrCache(REPOS_TTL, () => reposPayload());
  * hit serves the value; an EXPIRED hit serves the stale value immediately and kicks one
  * deduplicated background recompute (a failed recompute keeps the stale value); only a
  * cold miss (nothing cached for the key) blocks the request, deduped across concurrent
- * callers. The phone therefore never waits on git/gh past a key's very first request.
+ * callers. The phone therefore never waits on git/gh past a key's very first request —
+ * unless the caller passes `fresh`, which blocks on a new compute.
  */
-function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: string) => Promise<V> {
+function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: string, fresh?: boolean) => Promise<V> {
   const cache = new Map<string, { ts: number; value: V }>();
   const inflight = new Map<string, Promise<V>>();
   const start = (key: string): Promise<V> => {
@@ -697,7 +698,9 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: s
     }
     return p;
   };
-  return async (key: string): Promise<V> => {
+  return async (key: string, fresh = false): Promise<V> => {
+    // A compute already running may have started before what makes the caller want a fresh one.
+    if (fresh) return (inflight.get(key) ?? Promise.resolve()).then(() => start(key), () => start(key));
     const hit = cache.get(key);
     if (!hit) return start(key); // cold miss — block, deduped
     if (Date.now() - hit.ts >= ttl) start(key).catch(() => {}); // expired — revalidate behind the response
@@ -725,11 +728,24 @@ const PR_TTL = 60_000;
 // revalidates the same way, so an idle session that comes back live self-corrects within the TTL.
 // The transcript scan is incremental and pins worktree PRs, so it lives across refreshes.
 const prScans = new Map<string, PrScan>();
-const cachedSessionPr: (sessionId: string) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
+const cachedSessionPr: (sessionId: string, fresh?: boolean) => Promise<SessionPrs> = swrCache(PR_TTL, async (sessionId) => {
   const [root, scan] = await Promise.all([repoRootForSession(sessionId), scanSessionPrs(sessionId, prScans.get(sessionId))]);
   if (scan) prScans.set(sessionId, scan);
   return sessionPullRequests(scan, root);
 });
+
+// A PR the session created or edited since the cached answer's scan skips that minute, so the
+// card shows it as soon as the tool call returns. The probe is the same incremental scan, thrown
+// away: only the compute stores scans, so the worktree PRs it pins can't be lost to a newer copy.
+async function sessionPrs(sessionId: string): Promise<SessionPrs> {
+  const stored = prScans.get(sessionId);
+  if (stored) {
+    const seq = stored.seq;
+    const probe = await scanSessionPrs(sessionId, stored);
+    if (probe && claimedSince(probe, seq)) return cachedSessionPr(sessionId, true);
+  }
+  return cachedSessionPr(sessionId);
+}
 
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
 // resolved repo dir (30s TTL); the "" key holds the builtin+user fallback used when a
@@ -1874,7 +1890,7 @@ async function route(req: Request): Promise<Response> {
   // exits to the real review surface — plus the measured branch's own no-pr / local-only state.
   const pr = path.match(/^\/sessions\/([^/]+)\/pr$/);
   if (method === "GET" && pr) {
-    return json(await cachedSessionPr(decodeURIComponent(pr[1]!)));
+    return json(await sessionPrs(decodeURIComponent(pr[1]!)));
   }
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);

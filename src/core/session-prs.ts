@@ -167,6 +167,9 @@ export async function scanSessionPrs(sessionId: string, prev?: PrScan, projectsD
   }
 }
 
+/** Whether `scan` read a PR create or edit claim after `seq` (an earlier scan's `seq`): a ref it adds or re-touches. Worktree edits and pushes don't count. */
+export const claimedSince = (scan: PrScan, seq: number): boolean => Object.values(scan.refs).some((at) => at > seq);
+
 type Found = Extract<PullRequestInfo, { number: number }>;
 const isPr = (p: PullRequestInfo): p is Found => "number" in p;
 const slugOfUrl = (url: string) => PR_URL.exec(url)?.[1] ?? "";
