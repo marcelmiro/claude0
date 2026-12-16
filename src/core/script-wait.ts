@@ -37,7 +37,7 @@ export interface ScriptWaitEntry {
   size: number;
   mtimeMs: number;
   /** Pending scripts per the transcript: identity, probe target, and whether it's a service (`isServiceScript`). */
-  pending: Array<{ key: string; outputPath?: string; service?: boolean; deadline?: number }>;
+  pending: Array<{ key: string; outputPath?: string; service?: boolean; deadline?: number; launchedAt?: number }>;
   /** Pending scripts the session's agents launched, with the scan state that keeps them current (`scanAgentScripts`). */
   agents?: AgentScripts;
   /** Last time a caller looked this session up — drives age-based pruning. */
@@ -50,6 +50,7 @@ function slim(t: BackgroundTask): ScriptWaitEntry["pending"][number] {
     outputPath: t.outputPath,
     ...(t.service && { service: true }),
     ...(t.deadline !== undefined && { deadline: t.deadline }),
+    ...(t.launchedAt && { launchedAt: Date.parse(t.launchedAt) }),
   };
 }
 
@@ -102,11 +103,6 @@ export function waitKind(live: ScriptWaitEntry["pending"]): ScriptWait | null {
 /**
  * The subset of `sessionIds` with a live background script (the ⏳ mark), each with
  * its `waitKind` — only inbox placement reads the kind.
- *
- * Entries for other sessions are preserved, not pruned: the TUI and the monitor both
- * call this with their own candidate sets, and dropping "everything the current
- * caller didn't ask about" would have them evicting each other's parse caches on
- * every cycle. Stale entries age out instead.
  */
 export async function detectScriptWaits(
   sessionIds: string[],
@@ -114,6 +110,30 @@ export async function detectScriptWaits(
   projectsDir?: string,
   jobs?: Map<string, string>,
 ): Promise<Map<string, ScriptWait>> {
+  const out = new Map<string, ScriptWait>();
+  for (const [id, live] of await liveScriptTasks(sessionIds, probe, projectsDir, jobs)) {
+    const kind = waitKind(live);
+    if (kind) out.set(id, kind);
+  }
+  return out;
+}
+
+/**
+ * The live background scripts of each of `sessionIds` that has any — its own and its
+ * parked job's, its agents' included. `detectScriptWaits` reduces them to a kind; the
+ * monitor also reads their launch times (`core/turn-hold.ts`).
+ *
+ * Entries for other sessions are preserved, not pruned: the TUI and the monitor both
+ * call this with their own candidate sets, and dropping "everything the current
+ * caller didn't ask about" would have them evicting each other's parse caches on
+ * every cycle. Stale entries age out instead.
+ */
+export async function liveScriptTasks(
+  sessionIds: string[],
+  probe: RunnerProbe = runnersAlive,
+  projectsDir?: string,
+  jobs?: Map<string, string>,
+): Promise<Map<string, ScriptWaitEntry["pending"]>> {
   const now = Date.now();
   const cache = await loadCache();
   const current = new Map<string, ScriptWaitEntry>();
@@ -157,12 +177,12 @@ export async function detectScriptWaits(
   // One probe round for every candidate session at once, so the batched `lsof` gets
   // the whole set rather than one call per session.
   const verdicts = await resolveVerdicts(probeTargets([...current.values()]), now, probe);
-  const out = new Map<string, ScriptWait>();
+  const out = new Map<string, ScriptWaitEntry["pending"]>();
   for (const id of sessionIds) {
     const job = jobBySession.get(id);
     const entries = [current.get(id), job ? current.get(job) : undefined];
-    const kind = waitKind(entries.flatMap((e) => (e ? liveTasks(e, verdicts, now) : [])));
-    if (kind) out.set(id, kind);
+    const live = entries.flatMap((e) => (e ? liveTasks(e, verdicts, now) : []));
+    if (live.length > 0) out.set(id, live);
   }
 
   // Re-read before writing: concurrent callers each hold a different slice, and a

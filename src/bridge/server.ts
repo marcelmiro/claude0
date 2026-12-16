@@ -467,6 +467,7 @@ function projectSession(
   approvalIds: Set<string>,
   dialogIds: Set<string>,
   unread: boolean,
+  held: boolean,
   restorable?: RestoreState,
   pendingScriptCount?: number,
   background?: BackgroundLead,
@@ -494,6 +495,9 @@ function projectSession(
     // Unread = the monitor's ⚡ (needsAttention from state.json): a turn that completed
     // or a block that you haven't seen on Mac OR phone yet. Drives the glow + header.
     unread,
+    // A turn end whose ⚡ the monitor holds while the session waits on its own script
+    // (core/turn-hold.ts): reading the session on the phone drops it, like unread.
+    ...(held && { held: true }),
     messageCount: s.messageCount,
     summary: s.summary,
     statusSource: s.statusSource,
@@ -516,19 +520,22 @@ function projectSession(
   };
 }
 
-/** PaneIds the monitor currently flags as needing attention (state.json ⚡). */
-async function unreadPanes(): Promise<Set<string>> {
+/** PaneIds the monitor flags as needing attention (state.json ⚡), and those holding a turn-end alert. */
+async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string> }> {
   const state = await loadState();
-  const out = new Set<string>();
+  const unread = new Set<string>();
+  const held = new Set<string>();
   for (const [paneId, st] of Object.entries(state.sessions)) {
-    if (st.needsAttention) out.add(paneId);
+    if (st.needsAttention) unread.add(paneId);
+    if (st.held) held.add(paneId);
   }
-  return out;
+  return { unread, held };
 }
 
 /**
  * Clear a session's unread flag (read-on-open from the phone) by writing
- * needsAttention:false for its live pane into the shared state.json. The monitor
+ * needsAttention:false for its live pane into the shared state.json, and drop its held
+ * turn-end alert: the turn has been read, so its release must not push. The monitor
  * re-reads disk each cycle and preserves prior flags, so this stays cleared until the
  * next real transition — clearing the ⚡ on the Mac window name too. Surgical: flips one
  * pane's flag, never rewrites the attention set (safe from a background process).
@@ -538,9 +545,10 @@ async function markSessionRead(sessionId: string): Promise<void> {
   if (!paneId) return;
   const state = await loadState();
   const entry = state.sessions[paneId];
-  if (!entry?.needsAttention) return;
+  if (!entry?.needsAttention && !entry?.held) return;
   entry.needsAttention = false;
   delete entry.attentionType;
+  delete entry.held;
   state.lastUpdatedBy = "bridge";
   state.lastUpdatedAt = Date.now();
   await saveState(state);
@@ -918,7 +926,7 @@ async function computeSessionsPayload(): Promise<unknown> {
   const { sessions } = await discoverSessions({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions; // snapshot for /repos (see reposPayload)
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
-  const unread = await unreadPanes();
+  const { unread, held } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
   // Parent sessionId → live parked-job sessionId, used twice below: a parked job's hook
   // state (pending tool/question) and its scripts are both recorded under the JOB's id
@@ -1008,6 +1016,7 @@ async function computeSessionsPayload(): Promise<unknown> {
       approvalIds,
       dialogIds,
       !!(s.tmuxPane && unread.has(s.tmuxPane.paneId)),
+      !!(s.tmuxPane && held.has(s.tmuxPane.paneId)),
       restorableMap.get(s.id),
       scriptCounts.get(s.id),
       leads.get(s.id),
@@ -2307,16 +2316,16 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // Sync the unread/⚡ set from the monitor (which rewrites state.json ~every 3s). Only
   // push when the set of needs-attention panes actually changes, so a Mac-side
   // focus-clear or a fresh attention reaches the phone without refresh spam. Watching
-  // the config dir (state.json is replaced in place; watching the file itself can lose
-  // the inode) removes the old 3s bridge-side poll from the ⚡ latency chain; if the
+  // the config dir (state.json is replaced by rename, so a watch on the file itself would
+  // lose the inode) removes the old 3s bridge-side poll from the ⚡ latency chain; if the
   // watch can't be established, fall back to that poll.
   let lastUnreadKey: string | null = null;
   const checkUnread = async () => {
     try {
       const state = await loadState();
       const key = Object.entries(state.sessions)
-        .filter(([, st]) => st.needsAttention)
-        .map(([pane]) => pane)
+        .filter(([, st]) => st.needsAttention || st.held)
+        .map(([pane, st]) => (st.held ? `${pane}:held` : pane))
         .sort()
         .join(",");
       if (lastUnreadKey === null) {
@@ -2335,7 +2344,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   try {
     let unreadTimer: ReturnType<typeof setTimeout> | null = null;
     watch(PATHS.dir, (_event, filename) => {
-      if (filename !== "state.json") return;
+      if (!filename?.startsWith("state.json")) return; // and its temp file, whichever name a rename reports
       if (unreadTimer) clearTimeout(unreadTimer);
       unreadTimer = setTimeout(() => void checkUnread(), 300);
     });

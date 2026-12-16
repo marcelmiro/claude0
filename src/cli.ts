@@ -296,9 +296,10 @@ export async function reset(): Promise<void> {
     const state = await loadState();
     let cleared = false;
     for (const s of Object.values(state.sessions)) {
-      if (s.needsAttention) {
+      if (s.needsAttention || s.held) {
         s.needsAttention = false;
         s.attentionType = undefined;
+        delete s.held;
         cleared = true;
       }
     }

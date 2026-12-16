@@ -498,6 +498,9 @@ test("isServiceScript: a port-binding, tunnel or dev-server command is a service
   for (const command of [
     "CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_TOKEN=design-token CLAUDE0_BRIDGE_HOST=127.0.0.2 CLAUDE0_BRIDGE_PORT=8481 bun run bin/claude0.ts bridge",
     "cd apps/dashboard && bun run dev --port 3001",
+    "bun run --filter @maestro/api dev",
+    "bun run -F api --watch dev",
+    "pnpm --filter web run dev",
     "aws ssm start-session --target i-0abc --document-name AWS-StartPortForwardingSession",
     "ssh -N -L 5432:db.internal:5432 bastion",
     "bunx vite --host",
@@ -513,6 +516,8 @@ test("isServiceScript: a run routed through a server, an infra preview or a vite
   expect(isServiceScript("Replay one recorded call through the real server on its SAY NOW copy", "node run3.mjs")).toBe(false);
   expect(isServiceScript("Preview the prod stack read-only to confirm the new schedule", "pulumi preview --stack prod")).toBe(false);
   expect(isServiceScript("Run typecheck, the full test suite and the build", "npm run typecheck; npm test; npx vite build")).toBe(false);
+  expect(isServiceScript("Build, then seed the dev database", "bun run build && bun run dev-seed")).toBe(false);
+  expect(isServiceScript("Preview the dev stack", "pulumi up --dry-run --stack dev")).toBe(false);
   // …while a preview server on a port stays a service.
   expect(isServiceScript("Start the preview of main e7146a0 on port 8796", "node boot.mjs")).toBe(true);
 });
@@ -910,4 +915,12 @@ describe("screenTotal", () => {
     expect(wf.progress).toEqual({ done: 91, lastAt: 1 });
     expect(withScreenTotals([wf], "")[0]).toBe(wf);
   });
+});
+
+test("isServiceScript: a command with many flags after `run` classifies in linear time", () => {
+  const flags = Array.from({ length: 30 }, (_, i) => `--env A${i}=1`).join(" ");
+  const t0 = performance.now();
+  expect(isServiceScript("Dry-run the deploy", `deploy --dry-run ${flags} --final`)).toBe(false);
+  expect(isServiceScript("Start it", `bun run ${flags} dev`)).toBe(true);
+  expect(performance.now() - t0).toBeLessThan(50);
 });

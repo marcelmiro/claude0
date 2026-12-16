@@ -68,5 +68,8 @@ Derived-archived sessions from the last 24h, shown muted at the bottom of the In
 **Unread**:
 A session with activity the user hasn't viewed yet. Always derived and client-cleared on viewing — never authored state (an authored read/unread flag was rejected; see ADR 13's rejected list).
 
+**Held turn end**:
+A finished turn whose unread ⚡ and push wait because the session is still waiting on its own background script and will carry on by itself; released when that wait ends or after 60m (ADR 26).
+
 **Safeguard row**:
 An archived-labeled row kept on the live sessions list because it is pending or unread — covers discovery transiently mislabeling a live blocked session as archived.
