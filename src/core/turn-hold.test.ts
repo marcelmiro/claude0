@@ -159,3 +159,8 @@ test("stepHold: released only after the wait has been gone for the grace", () =>
   expect(stepHold({ ...held, waitGoneSince: 20_000 }, gone, 20_000 + WAIT_GONE_GRACE_MS - 1).kind).toBe("keep");
   expect(stepHold({ ...held, waitGoneSince: 20_000 }, gone, 20_000 + WAIT_GONE_GRACE_MS)).toEqual({ kind: "release", since: held.since });
 });
+
+test("readTurnEnd: a turn with no text of its own is unreadable, not the previous turn", async () => {
+  const path = transcript([notification, say("Round done."), human("stop"), toolUse, toolResult]);
+  expect(await readTurnEnd(path)).toBeNull();
+});

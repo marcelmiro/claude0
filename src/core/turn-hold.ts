@@ -77,6 +77,7 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
           continue;
         }
         if (text === null) {
+          if ((rec.type === "user" && typeof rec.turnOrigin === "string") || isInputRecord(rec)) return null;
           text = assistantText(rec);
           continue;
         }
