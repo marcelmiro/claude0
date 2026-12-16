@@ -914,3 +914,11 @@ describe("screenTotal", () => {
     expect(withScreenTotals([wf], "")[0]).toBe(wf);
   });
 });
+
+test("isServiceScript: a command with many flags after `run` classifies in linear time", () => {
+  const flags = Array.from({ length: 30 }, (_, i) => `--env A${i}=1`).join(" ");
+  const t0 = performance.now();
+  expect(isServiceScript("Dry-run the deploy", `deploy --dry-run ${flags} --final`)).toBe(false);
+  expect(isServiceScript("Start it", `bun run ${flags} dev`)).toBe(true);
+  expect(performance.now() - t0).toBeLessThan(50);
+});
