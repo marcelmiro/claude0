@@ -91,6 +91,11 @@ test("the render window and the thread agree on where an exchange starts", () =>
   expect(startsExchange(user("go", 0), isPrompt)).toBe(true);
   expect(startsExchange(compact, isPrompt)).toBe(true);
   expect(startsExchange(say("a", 1), isPrompt)).toBe(false);
+  // A background task finishing on an idle session starts its own exchange: the earlier
+  // reply stays a document and the idle wait never counts as work.
+  const notice: Turn = { role: "user", at: at(600), content: [], taskNotice: "bench finished" };
+  const exs = exchanges(items(user("go", 0), say("Started.", 60), notice, tool("Bash", 610), say("12% faster.", 660)), isPrompt);
+  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply, x.ms])).toEqual([[0, "Started.", 60_000], [2, "12% faster.", 60_000]]);
   expect(exchanges(items(user("go", 0), say("a", 1), compact, say("b", 6)), isPrompt)).toHaveLength(2);
 });
 

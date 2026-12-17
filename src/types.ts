@@ -358,6 +358,9 @@ export interface TranscriptTurn {
   // API message that starts a turn, so rewind-count walks treat it like a typed prompt;
   // the queue-consumed carriers also set `queued` and are skipped.
   teammate?: Array<{ id: string; color?: string; summary: string; body: string }>;
+  // A background task finished at turn end and Claude started a turn of its own: the
+  // notification's summary. Its text stays dropped; the marker is where that turn begins.
+  taskNotice?: string;
 }
 
 /**

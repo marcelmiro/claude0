@@ -309,6 +309,7 @@ export function Turn({ turn, upCount, canCode }) {
 
   // Interrupt / system markers ("[Request interrupted by user…]") render as a dim event
   // line, never a user bubble — they're not typed messages and aren't rewind checkpoints.
+  if (turn.taskNotice) return html`<div class="turn"><div class="sysline">↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
     return html`<div class="turn"><div class="sysline">⊘ ${marker.replace(/^\[|\]$/g, "")}</div></div>`;

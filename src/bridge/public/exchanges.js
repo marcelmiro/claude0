@@ -105,11 +105,11 @@ export function waitedWithin(spans, from, to) {
 }
 
 /**
- * A prompt, a slash command or a compaction opens an exchange. The thread's render window
+ * A prompt, a slash command, a compaction or a background task's turn opens an exchange. The thread's render window
  * starts on one too, so it never splits an exchange (`Detail`).
  * @param {Turn} t @param {(t: Turn) => boolean} isPrompt
  */
-export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.compactSummary);
+export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.compactSummary || t.taskNotice);
 
 /**
  * Whether the session's current turn belongs to the thread's last exchange. Not while a

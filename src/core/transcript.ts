@@ -265,6 +265,13 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     if (blocks.length === 1 && /^\/[\w:.-]+(\s|$)/.test(joined.trim())) {
       return { role: "user", content: [], command: joined.trim() };
     }
+    // A background task finishing while the session is idle starts a turn with no prompt:
+    // keep a marker so the phone opens an exchange there (docs/portkey.md § The thread as
+    // reports). One finishing mid-turn arrives as a queued attachment, dropped above.
+    if (TASK_NOTIFICATION.test(joined)) {
+      const summary = joined.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim();
+      return { role: "user", content: [], taskNotice: summary || "Background task finished" };
+    }
     const input = joined.match(BASH_INPUT);
     if (input) {
       return { role: "user", content: [], bash: { command: input[1].trim(), stdout: "", stderr: "" } };

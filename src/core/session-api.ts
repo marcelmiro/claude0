@@ -888,6 +888,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     if (t.command) slim.command = t.command;
     if (t.bash) slim.bash = t.bash;
     if (t.teammate) slim.teammate = t.teammate;
+    if (t.taskNotice) slim.taskNotice = t.taskNotice;
     out.push(slim);
   }
   return out;

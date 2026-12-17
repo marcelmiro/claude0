@@ -281,6 +281,10 @@ test("slimTurns: a question or plan approval carries when its result landed; oth
   expect(b).not.toHaveProperty("answeredAt");
 });
 
+test("slimTurns: a background task's marker turn keeps its summary", () => {
+  expect(slimTurns([{ role: "user", content: [], taskNotice: "bench finished" }])).toEqual([{ role: "user", content: [], taskNotice: "bench finished" }]);
+});
+
 test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
   const long = "echo " + "a".repeat(500);
   const turns = [
