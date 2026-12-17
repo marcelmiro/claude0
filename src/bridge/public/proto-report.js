@@ -8,18 +8,19 @@
 //   - a markdown table under a `<!-- chart: bar|hbar|line [stacked] -->` hint draws as a
 //     chart (Vesper palette) with the table one tap away; the terminal shows the table.
 import { signal } from "@preact/signals";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Marked } from "marked";
 import { html } from "./markup.js";
 import { sizedTables } from "./table-layout.js";
 import { isPromptTurn } from "./transcript.js";
-import { transcript } from "./state.js";
+import { selectedId, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, Turn, useTick } from "./turn.js";
 
 // ---------- variant state + switcher ----------
 export const VARIANTS = [
   ["A", "Today"],
   ["E", "New"],
+  ["T", "New · terminal"],
 ];
 const fromUrl = new URLSearchParams(location.search).get("variant");
 const stored = localStorage.getItem("proto.variant");
@@ -391,6 +392,40 @@ export function ProtoThread({ items, status }) {
   </div>`;
 }
 
+// ---------- New · terminal: the lab Claude's own screen, live ----------
+export function ProtoTerminal() {
+  const ref = useRef(null);
+  const [cap, setCap] = useState(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    let on = true;
+    const load = () =>
+      fetch("/proto-term", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => on && setCap(j), () => {});
+    load();
+    const id = setInterval(load, 2000);
+    return () => ((on = false), clearInterval(id));
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const fs = cap ? Math.min(13, (width - 24) / cap.cols / 0.61) : 11; // monospace advance ≈ 0.6em
+  return html`<div ref=${ref} class="proto-term">
+    ${!cap && html`<div class="term-note">capturing the terminal…</div>`}
+    ${cap && cap.sessionId !== selectedId.value && html`<div class="term-note">The terminal view shows the lab's live session only — open that thread.</div>`}
+    ${cap &&
+    cap.sessionId === selectedId.value &&
+    html`<div class="term-note">Claude Code, this session, live · ${cap.cols}-column terminal so it reads on a phone</div>
+      <pre style=${`font-size:${fs.toFixed(2)}px`} dangerouslySetInnerHTML=${{ __html: cap.html }}></pre>`}
+  </div>`;
+}
+
 // ---------- styles ----------
 const css = `
 .proto-switch { position: fixed; left: 10px; bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 90; display: flex; gap: 2px; padding: 3px;
@@ -398,6 +433,9 @@ const css = `
 .proto-switch button { background: none; border: 0; color: #555; font: 600 12px -apple-system, BlinkMacSystemFont, sans-serif; padding: 6px 12px; border-radius: 999px; }
 .proto-switch button.on { background: #000; color: #fff; }
 .proto-thread { width: 100%; }
+.proto-term { width: 100%; background: #000; border: 1px solid #262626; border-radius: 10px; padding: 9px; box-sizing: border-box; }
+.proto-term pre { margin: 0; color: #ddd; white-space: pre; overflow-x: auto; line-height: 1.17; font-family: "SF Mono", Menlo, "DejaVu Sans Mono", ui-monospace, monospace; }
+.term-note { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
 .proto-thread .ex { display: flex; flex-direction: column; }
 .bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 2px 2px 0; margin: 2px 0 26px; background: none; border-radius: 0;
   font-size: 16px; line-height: 1.55; }

@@ -17,7 +17,7 @@ import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
-import { ProtoSwitcher, ProtoThread, protoVariant } from "./proto-report.js";
+import { ProtoSwitcher, ProtoTerminal, ProtoThread, protoVariant } from "./proto-report.js";
 
 export function Detail() {
   const t = transcript.value;
@@ -442,7 +442,7 @@ export function Detail() {
           if (protoVariant.value !== "A") {
             const items = [];
             for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
-            return html`<${ProtoThread} items=${items} status=${status} />`;
+            return protoVariant.value === "T" ? html`<${ProtoTerminal} />` : html`<${ProtoThread} items=${items} status=${status} />`;
           }
           // Time-gap labels: one before the first stamped turn and wherever the thread
           // pauses for more than 5 minutes — the chat convention, so a session reopened
