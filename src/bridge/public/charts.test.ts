@@ -50,6 +50,7 @@ test("numbers parse whole cells only: separators, k/M, %, currency — never has
   expect(num("12%")).toEqual({ v: 12, pct: true });
   expect(num("$3.50")).toEqual({ v: 3.5, pct: false });
   for (const t of ["f4b1911", "ADR 34", "about 5", ""]) expect(num(t)).toBeNull();
+  for (const t of ["2m", "14m", "3b"]) expect(num(t)).toBeNull(); // minutes and bytes are not millions or billions
 });
 
 test("the label column is the first non-numeric one; a rank column and a total row stay out", () => {

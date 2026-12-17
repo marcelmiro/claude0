@@ -112,8 +112,9 @@ export function fitText(t, w, px) {
 const cellText = (/** @type {{ text?: string }} */ c) => String(c.text || "").replace(/[*_`]/g, "").trim();
 // A cell is a number only when the whole cell is one: optional currency, digits with
 // optional thousands commas and decimals, an optional k/M/B multiplier, an optional %.
-// Hashes (f4b1911), "ADR 34" and prose never parse.
-const NUM = /^([+-]?)[$€£]?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKmMbB])?\s*(%)?$/;
+// Hashes (f4b1911), "ADR 34" and prose never parse; lowercase m and b are minutes and
+// bytes, not millions and billions.
+const NUM = /^([+-]?)[$€£]?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKMB])?\s*(%)?$/;
 /** @param {string} t @returns {{ v: number, pct: boolean } | null} */
 export function num(t) {
   const m = t.match(NUM);
