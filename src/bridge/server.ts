@@ -135,7 +135,6 @@ const STATIC: Record<string, string> = {
   // The modules app.js imports (docs/portkey.md § Modules).
   "/markup.js": "markup.js",
   "/proto-report.js": "proto-report.js",
-  "/proto-term.json": "proto-term.json",
   "/table-layout.js": "table-layout.js",
   "/state.js": "state.js",
   "/repos.js": "repos.js",

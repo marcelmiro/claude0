@@ -442,7 +442,7 @@ export function Detail() {
           if (protoVariant.value !== "A") {
             const items = [];
             for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
-            return html`<${ProtoThread} items=${items} running=${status === "running"} />`;
+            return html`<${ProtoThread} items=${items} status=${status} />`;
           }
           // Time-gap labels: one before the first stamped turn and wherever the thread
           // pauses for more than 5 minutes — the chat convention, so a session reopened
@@ -549,8 +549,8 @@ export function Detail() {
             </div>`;
             },
           )}
-        ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
-        ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
+        ${protoVariant.value === "A" && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+        ${protoVariant.value === "A" && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
       </div>
       <${ProtoSwitcher} />
