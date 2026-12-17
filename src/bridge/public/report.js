@@ -8,7 +8,7 @@ import { countFailed, dur, exchanges, plainText, toolUses, waitSpans, waitedWith
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
 import { selectedId, transcript } from "./state.js";
-import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, Turn, useTick } from "./turn.js";
+import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -69,12 +69,6 @@ function WorkFold({ ex, k, ms }) {
   </div>`;
 }
 
-const DETAIL_KEYS = ["command", "file_path", "filePath", "pattern", "query", "skill", "description", "url"];
-const toolDetail = (/** @type {unknown} */ x, /** @type {string | undefined} */ cwd) => {
-  const o = /** @type {Record<string, unknown>} */ (x && typeof x === "object" ? x : {});
-  const d = /** @type {string} */ (DETAIL_KEYS.map((k) => o[k]).find((v) => typeof v === "string") || "");
-  return cwd && d.startsWith(cwd + "/") ? d.slice(cwd.length + 1) : d;
-};
 
 
 // The running exchange: elapsed (waits on you left out), the tool count, the newest call
@@ -95,8 +89,8 @@ function LiveWork({ ex, k, needsYou, width }) {
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  for (const b of toolUses(ex.body)) cur = { name: b.name, detail: toolDetail(b.input, t && t.cwd), live: !b.result, failed: b.result && !b.result.ok };
-  if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolDetail(t.pendingTool, t.cwd), live: true, failed: false };
+  for (const b of toolUses(ex.body)) cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
+  if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolLabel(t.pendingTool, t), live: true, failed: false };
   let note = "";
   for (const it of ex.body) {
     if (it.turn.role !== "assistant") continue;
