@@ -235,7 +235,9 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
     if (e.hook_event_name !== "PreToolUse" || !e.tool_use_id) continue;
-    const over = closed.has(e.tool_use_id) || (!e.agent_id && newerMain && e.tool_name === "ExitPlanMode");
+    // The main thread was blocked on that plan, so every call before it is over too.
+    if (!e.agent_id && newerMain && e.tool_name === "ExitPlanMode" && !closed.has(e.tool_use_id)) break;
+    const over = closed.has(e.tool_use_id);
     if (!e.agent_id) newerMain = true;
     if (!over) {
       pre = e;

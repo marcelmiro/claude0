@@ -180,6 +180,10 @@ test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over on
   const readDone = ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
   writeLog(id, [plan, read, readDone]);
   expect(pendingToolCall(id)).toBeNull();
+  // Older than the plan is older than the block it held: a failed call there stays over too.
+  const failed = ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b0" }, "x");
+  writeLog(id, [failed, plan, read, readDone]);
+  expect(pendingToolCall(id)).toBeNull();
   // A subagent's call doesn't end the main thread's open plan.
   writeLog(id, [plan, { ...read, agent_id: "sub" }, { ...readDone, agent_id: "sub" }]);
   expect(pendingToolCall(id)?.toolUseId).toBe("p1");
