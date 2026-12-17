@@ -45,6 +45,7 @@ export const configSheet = signal(false); // /model, /effort or the session shee
 export const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effort confirmation line
 export const loadingAuth = signal(true); // boot-time auth check + initial session load
 export const attachments = signal([]); // staged in the composer: {kind: "image"|"file", blob, url, name}
+export const dictating = signal(false); // a take recording or uploading — its audio lives only in this page's memory
 export const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after}
 export const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
 export const showAgents = signal(false); // subagent-list sheet open over the detail

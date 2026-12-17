@@ -394,7 +394,10 @@ The page reloads itself after `STUCK_AFTER` (2) such failures with no answered r
 between them (`stuckFailure`, `shared/net-trace.js`; `healIfStuck`, `net.js`) — 2 because a
 foreground on Home makes only two fetches (`/sessions`, `/push/recent`), logging a
 `kind: "reload"` entry. Drafts and the open session survive a reload (`saveDraft`,
-`restoreLastOpen`). Once per outage: the `claude0-heal` flag is set before the reload and
+`restoreLastOpen`); work only the page's memory holds would not, so while there is any — a
+dictation take recording or retrying its upload, staged attachments, a send not yet
+confirmed — the page holds off and decides again on the next failure (`holdsUnsavedWork`).
+Real outages fail this fast too, which is when a dictation retry runs. Once per outage: the `claude0-heal` flag is set before the reload and
 cleared only by an answered request, so a link that is really down never loops.
 
 Whether a reload is enough shows in the trace: a `reload` entry followed within seconds by

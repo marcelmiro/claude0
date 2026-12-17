@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { fetchFailure, streamGap, appendCapped, waitEntry, stuckFailure, NET_TRACE_CAP } from "./net-trace.js";
+import { fetchFailure, streamGap, appendCapped, waitEntry, stuckFailure, holdsUnsavedWork, NET_TRACE_CAP } from "./net-trace.js";
 
 const T0 = Date.parse("2026-11-19T23:14:00Z");
 const base = { url: "https://vm.example:8473/sessions?q=secret", method: "GET", startedAt: T0, now: T0 + 12_000, hidden: false, foregroundAt: T0 - 5_000, online: true };
@@ -90,4 +90,14 @@ test("only a fast outright rejection of a request started on screen since the fo
   expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, foregroundAt: T0 + 1, error: new TypeError("Load failed") }))).toBe(false);
   expect(stuckFailure(fetchFailure({ ...base, status: 502 }))).toBe(false); // the link answered
   expect(stuckFailure(null)).toBe(false); // the app's own cancel
+});
+
+test("a page holding work only its memory has never reloads itself; a confirmed send is not such work", () => {
+  const idle = { dictating: false, attachments: [], pendingImageSends: [], pendingSends: [] };
+  expect(holdsUnsavedWork(idle)).toBe(false);
+  expect(holdsUnsavedWork({ ...idle, pendingSends: [{ ackMs: 120 }] })).toBe(false); // the bridge typed it
+  expect(holdsUnsavedWork({ ...idle, dictating: true })).toBe(true); // a take recording or retrying its upload
+  expect(holdsUnsavedWork({ ...idle, attachments: [{}] })).toBe(true); // staged, or put back after a failed send
+  expect(holdsUnsavedWork({ ...idle, pendingImageSends: [{}] })).toBe(true);
+  expect(holdsUnsavedWork({ ...idle, pendingSends: [{}] })).toBe(true); // in flight: a failure restores its text after the reload began
 });
