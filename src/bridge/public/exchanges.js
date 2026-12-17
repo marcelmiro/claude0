@@ -51,7 +51,7 @@ export function exchanges(items, isPrompt) {
       const t = ex.body[k - 1].turn;
       const blocks = t.content || [];
       if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
-      else if (!blocks.length && t.role !== "assistant" && !t.bash && !t.teammate) k--; // empty plumbing
+      else if (!blocks.length && !t.bash && !t.teammate) k--; // empty plumbing
       else break;
     }
     const work = ex.body.slice(0, k);

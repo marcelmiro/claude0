@@ -99,6 +99,12 @@ test("the render window and the thread agree on where an exchange starts", () =>
   expect(exchanges(items(user("go", 0), say("a", 1), compact, say("b", 6)), isPrompt)).toHaveLength(2);
 });
 
+test("an empty assistant record after the reply doesn't push the reply into the fold", () => {
+  const empty: Turn = { role: "assistant", at: at(9), content: [] };
+  const exs = exchanges(items(user("go", 0), tool("Bash", 1), say("Done.", 8), empty), isPrompt);
+  expect(exs[0].reply).toBe("Done.");
+});
+
 test("a note flattens to one line of prose", () => {
   expect(plainText("## Plan\n- **one** `x`\n\n<!-- chart: bar -->\n| a | b |\n|---|---|\n\n[link](http://x)")).toBe("Plan one x link");
 });
