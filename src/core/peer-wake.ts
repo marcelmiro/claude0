@@ -110,19 +110,25 @@ function log(line: string): void {
 /**
  * Resume `sessionId` the way portkey's restore does (detached window, trust prompt cleared),
  * clear its snooze, block or archive once the window exists, and return its new socket.
- * A concurrent wake of the same session only waits for the socket.
+ * A concurrent wake of the same session only waits for the socket. The claim is held until
+ * the socket appears (else it goes stale): `restoreSession` can give up on a resume that is
+ * still booting, and a second resume would put two processes on one transcript.
  */
 async function wake(sessionId: string, cwd: string, deadline: number): Promise<string | null> {
   mkdirSync(PEERS_DIR, { recursive: true });
   const lock = `${PEERS_DIR}/waking-${sessionId}`;
-  if (claim(lock)) {
+  const mine = claim(lock);
+  if (mine) {
     try {
       // Loaded here, not at the top: every SendMessage runs this hook, and only a wake needs them.
-      const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }] = await Promise.all([
+      const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }, { liveSessionIds }] = await Promise.all([
         import("./resurrect"),
         import("./session-api"),
         import("./inbox-store"),
+        import("./inbox-wake"),
       ]);
+      // A pane still running the session (its `<pid>.json` unreadable mid-rewrite) is not woken again.
+      if ((await liveSessionIds()).has(sessionId)) throw new Error("already has a live pane; waiting for its socket");
       const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
       const result = await restoreSession(sessionId, dir);
       log(`wake ${sessionId} in ${dir}: ${result.ok ? "ok" : `failed ${result.reason}`}`);
@@ -147,13 +153,14 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       }
     } catch (e) {
       log(`wake ${sessionId}: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      rmSync(lock, { force: true });
     }
   }
   while (Date.now() < deadline) {
     const socket = (await loadNativeAddresses()).find((a) => a.sessionId === sessionId)?.socket;
-    if (socket) return socket;
+    if (socket) {
+      if (mine) rmSync(lock, { force: true });
+      return socket;
+    }
     await Bun.sleep(500);
   }
   log(`wake ${sessionId}: no socket before the deadline`);
