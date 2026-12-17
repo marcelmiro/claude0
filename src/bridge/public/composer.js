@@ -3,7 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
-import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, takesInFlight, transcript } from "./state.js";
+import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sendsInFlight, sentBangs, skillPins, takesInFlight, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, flashNotice, reasonText } from "./feedback.js";
@@ -665,7 +665,9 @@ export function Composer({ disabled, status }) {
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
+      sendsInFlight.value++;
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text, usedDraft }, { pushed: true });
+      sendsInFlight.value--;
       if (ok) {
         entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
         pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
@@ -711,7 +713,9 @@ export function Composer({ disabled, status }) {
     attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
     // the message, or the restored draft invites a second, duplicate send.
+    sendsInFlight.value++;
     const ok = await actionForm(`/sessions/${encodeURIComponent(sid)}/message`, fd, files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined);
+    sendsInFlight.value--;
     if (ok) logDictations(sid, text, dictated);
     if (ok) retireMacUsed(sid, usedDraft);
     if (!ok) {
