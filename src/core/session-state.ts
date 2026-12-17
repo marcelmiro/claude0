@@ -270,6 +270,19 @@ export async function hasParkedJob(sessionId: string): Promise<boolean> {
   return parkedCache.has(sessionId);
 }
 
+/** A live interactive session's messaging address, from its `<pid>.json`. `headless`: a `claude -p` run (`entrypoint: "sdk-cli"`). */
+export type NativeAddress = { pid: number; sessionId: string; cwd: string; name: string | null; socket: string; headless: boolean };
+
+/** Every live interactive session that has a messaging socket (`messagingSocketPath`). */
+export async function loadNativeAddresses(dir: string = NATIVE_STATUS_DIR): Promise<NativeAddress[]> {
+  return (await scanRecords(dir)).flatMap((r) => {
+    const { pid, sessionId, cwd, name, messagingSocketPath: socket } = r;
+    if (r.kind !== "interactive" || typeof pid !== "number" || !pidAlive(pid)) return [];
+    if (typeof sessionId !== "string" || !sessionId || typeof cwd !== "string" || typeof socket !== "string") return [];
+    return [{ pid, sessionId, cwd, name: typeof name === "string" ? name : null, socket, headless: r.entrypoint === "sdk-cli" }];
+  });
+}
+
 export type NativeTitle = { name: string; updatedAt: number; file: string };
 
 /**

@@ -13,6 +13,7 @@ import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, readlinkSync, existsSync, symlinkSync, statSync } from "node:fs";
 import { setup, HOOK_VERSION } from "./cli";
 import { HOLD_WINDOW_MS } from "./core/approval";
+import { PEER_WAIT_MS } from "./core/peer-wake";
 
 const claudeDir = `${TEST_HOME}/.claude`;
 const settingsPath = `${claudeDir}/settings.json`;
@@ -189,10 +190,10 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   // Other top-level keys preserved.
   expect(settings.model).toBe("opus");
 
-  // Idempotent per script after two runs. PreToolUse deliberately carries two
-  // registrations (approval + question).
+  // Idempotent per script after two runs. PreToolUse deliberately carries three
+  // registrations (approval + question + peer wake).
   for (const event of EVENTS) {
-    const wanted = event === "PreToolUse" ? 2 : 1;
+    const wanted = event === "PreToolUse" ? 3 : 1;
     expect(hookEntries(settings, event)).toHaveLength(wanted);
   }
 
@@ -211,6 +212,9 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   const q = hookEntry(settings, "PreToolUse", "/question-pretooluse.sh");
   expect(q.matcher).toBe("AskUserQuestion");
   expect(q.hooks[0].timeout).toBe(14415); // 4h question window + kill grace
+  const peer = hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh");
+  expect(peer.matcher).toBe("SendMessage");
+  expect(peer.hooks[0].timeout).toBe(60);
 });
 
 test("the registered kill timeout outlasts the window the hook poll loops run to", async () => {
@@ -221,6 +225,8 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
   const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
   const registered = hookEntries(settings, "PreToolUse")[0].hooks[0].timeout * 1000;
   expect(registered).toBeGreaterThan(HOLD_WINDOW_MS);
+  // The peer hook's socket wait must end before its kill, or the reroute is never printed.
+  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0].timeout * 1000).toBeGreaterThan(PEER_WAIT_MS);
 });
 
 test("setup() repairs a stale timeout on an already-registered hook", async () => {
@@ -234,7 +240,7 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
   await setup();
   const after = JSON.parse(readFileSync(settingsPath, "utf8"));
   expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0].timeout).toBe(615);
-  expect(hookEntries(after, "PreToolUse")).toHaveLength(2); // repaired, not duplicated
+  expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
 });
 
 test("setup() writes every hook script stamped with the current HOOK_VERSION", async () => {
@@ -244,6 +250,7 @@ test("setup() writes every hook script stamped with the current HOOK_VERSION", a
     "event",
     "pretooluse",
     "question-pretooluse",
+    "peer-pretooluse",
   ]) {
     const path = `${hooksDir}/${name}.sh`;
     expect(existsSync(path)).toBe(true);

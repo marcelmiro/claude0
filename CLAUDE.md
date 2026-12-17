@@ -87,7 +87,7 @@ Processes & caches:
 | Area | Decisions (ADRs) | Mechanism | Entry points |
 |---|---|---|---|
 | Wrapping Claude Code (structured channels vs guarded keystrokes) | [6](docs/adr/0006-wrapping-claude-code.md) | [pane-input](docs/pane-input.md) | `core/tmux.ts`, `core/session-api.ts` |
-| Inbox lifecycle, sidebar, daemon, snooze/wake, portkey Home; Enter on parked/recent previews, `b`/`e` re-enter | [13](docs/adr/0013-inbox-lifecycle-model.md), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md) | [inbox](docs/inbox.md), [portkey](docs/portkey.md) | `core/inbox-*.ts`, `src/sidebar/` |
+| Inbox lifecycle, sidebar, daemon, snooze/wake, peer messages waking exited sessions, portkey Home; Enter on parked/recent previews, `b`/`e` re-enter | [13](docs/adr/0013-inbox-lifecycle-model.md), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md) | [inbox](docs/inbox.md), [portkey](docs/portkey.md) | `core/inbox-*.ts`, `core/peer-wake.ts`, `src/sidebar/` |
 | Presence, notification tiers, window prefixes, held turn ends | [14](docs/adr/0014-presence-is-client-activity.md), [19](docs/adr/0019-presence-is-client-activity-everywhere.md), [26](docs/adr/0026-background-work-is-visibility-only.md) | [notifications](docs/notifications.md) | `core/presence.ts`, `core/notifications.ts`, `core/turn-hold.ts` |
 | AI session naming (generation, cache, label resolution) | [28](docs/adr/0028-ai-only-session-naming.md) | [naming](docs/naming.md) | `core/names.ts`, `src/monitor.ts` |
 | Web Push, per-device routing, tap attribution | [24](docs/adr/0024-web-push-replaces-ntfy.md), [10](docs/adr/0010-notification-taps-attributed-server-side.md) | [notifications](docs/notifications.md) | `core/web-push.ts`, `shared/tap-target.js` |
