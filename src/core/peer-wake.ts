@@ -121,14 +121,14 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
   if (mine) {
     try {
       // Loaded here, not at the top: every SendMessage runs this hook, and only a wake needs them.
-      const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }, { liveSessionIds }] = await Promise.all([
+      const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }] = await Promise.all([
         import("./resurrect"),
         import("./session-api"),
         import("./inbox-store"),
-        import("./inbox-wake"),
       ]);
-      // A pane still running the session (its `<pid>.json` unreadable mid-rewrite) is not woken again.
-      if ((await liveSessionIds()).has(sessionId)) throw new Error("already has a live pane; waiting for its socket");
+      // Re-read under the claim: the hook's first read can miss a live session whose `<pid>.json`
+      // Claude was rewriting in place. Not a pane check: claude0's panes outlive an exited claude.
+      if ((await loadNativeAddresses()).some((a) => a.sessionId === sessionId)) throw new Error("already live; waiting for its socket");
       const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
       const result = await restoreSession(sessionId, dir);
       log(`wake ${sessionId} in ${dir}: ${result.ok ? "ok" : `failed ${result.reason}`}`);
