@@ -173,6 +173,18 @@ test("pendingToolCall: an open PreToolUse in .old with no Stop since is still pe
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_open");
 });
 
+test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over once a newer main-thread call opens", () => {
+  const id = "sess-plan-rejected";
+  const plan = ev({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x");
+  const read = ev({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
+  const readDone = ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
+  writeLog(id, [plan, read, readDone]);
+  expect(pendingToolCall(id)).toBeNull();
+  // A subagent's call doesn't end the main thread's open plan.
+  writeLog(id, [plan, { ...read, agent_id: "sub" }, { ...readDone, agent_id: "sub" }]);
+  expect(pendingToolCall(id)?.toolUseId).toBe("p1");
+});
+
 // --- pendingToolCall -----------------------------------------------------------
 
 test("pendingToolCall sources the last OPEN PreToolUse (A3)", () => {

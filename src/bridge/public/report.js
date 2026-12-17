@@ -93,7 +93,7 @@ function LiveWork({ ex, k, needsYou, width }) {
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
   for (const b of toolUses(ex.body)) cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
-  if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolLabel(t.pendingTool, t), live: true, failed: false };
+  if (pt && !answered) cur = { name: pt.name, detail: toolLabel(pt, t), live: true, failed: false };
   let note = "";
   for (const it of ex.body) {
     if (it.turn.role !== "assistant") continue;

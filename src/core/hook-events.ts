@@ -224,14 +224,20 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // A question denied from the hook ("Chat about this") gets no PostToolUse from Claude;
   // the question hook logs one itself (`logQuestionClosed`). An Escape logs neither a
   // PostToolUse nor a Stop, so the next turn's UserPromptSubmit ends the turn too — a new
-  // turn can't start while a tool is still blocking.
+  // turn can't start while a tool is still blocking. A plan rejected with feedback logs no
+  // PostToolUse either and the turn goes on: a main-thread ExitPlanMode with a newer
+  // main-thread call after it is over. (Not AskUserQuestion: it can run beside a Read.)
   const closed = new Set<string>();
   let pre: HookEvent | undefined;
+  let newerMain = false;
   for (const e of eventsNewestFirst(sessionId)) {
     if (e.hook_event_name === "Stop" || (e.hook_event_name === "UserPromptSubmit" && !e.agent_id)) break;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
-    if (e.hook_event_name === "PreToolUse" && e.tool_use_id && !closed.has(e.tool_use_id)) {
+    if (e.hook_event_name !== "PreToolUse" || !e.tool_use_id) continue;
+    const over = closed.has(e.tool_use_id) || (!e.agent_id && newerMain && e.tool_name === "ExitPlanMode");
+    if (!e.agent_id) newerMain = true;
+    if (!over) {
       pre = e;
       break;
     }
