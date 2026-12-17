@@ -70,12 +70,20 @@ test("waits: each answered question or plan approval, plus the open one; overlap
   expect(waitedWithin(spans, ms(50), ms(210))).toBe(40_000);
 });
 
-test("the live row owns the last exchange only once its prompt has landed", () => {
+test("the live row owns the last exchange while a turn runs, not while a new prompt is in flight or a dialog holds an idle session", () => {
   const turns = [user("one", 0), say("a", 1), user("two", 100)];
-  expect(liveOwned(turns, { lastPromptAt: at(100) }, "running", false, false, isPrompt)).toBe(true);
-  expect(liveOwned(turns, { lastPromptAt: at(300) }, "running", false, false, isPrompt)).toBe(false); // the newer prompt is still in flight
-  expect(liveOwned(turns, { lastPromptAt: at(100) }, "ready", false, false, isPrompt)).toBe(false);
-  expect(liveOwned(turns, { lastPromptAt: at(100) }, "running", false, true, isPrompt)).toBe(false); // compacting
+  const s = { status: "running", asked: false, dialog: false, compacting: false, sending: false };
+  expect(liveOwned(turns, s, isPrompt)).toBe(true);
+  // A message sent mid-turn lands queued: the turn is still this exchange's.
+  const mid: Turn = { role: "user", at: at(130), queued: true, content: [{ type: "text", text: "also B" }] };
+  expect(liveOwned([...turns, tool("Bash", 120), mid], s, isPrompt)).toBe(true);
+  expect(liveOwned(turns, { ...s, sending: true }, isPrompt)).toBe(false); // a prompt to an idle session hasn't landed
+  expect(liveOwned(turns, { ...s, status: "ready" }, isPrompt)).toBe(false);
+  expect(liveOwned(turns, { ...s, status: "waiting" }, isPrompt)).toBe(true); // a permission prompt
+  expect(liveOwned(turns, { ...s, status: "waiting", dialog: true }, isPrompt)).toBe(false); // /model on an idle session
+  expect(liveOwned(turns, { ...s, status: "ready", asked: true }, isPrompt)).toBe(true);
+  expect(liveOwned(turns, { ...s, compacting: true }, isPrompt)).toBe(false);
+  expect(liveOwned([say("a", 1)], s, isPrompt)).toBe(false); // no prompt in the thread
 });
 
 test("the render window and the thread agree on where an exchange starts", () => {

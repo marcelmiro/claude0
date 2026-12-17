@@ -112,23 +112,20 @@ export function waitedWithin(spans, from, to) {
 export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.compactSummary);
 
 /**
- * Whether the session's current turn belongs to the thread's last exchange: false while
- * a just-sent prompt hasn't landed (the last exchange is then the previous, finished
- * one), and while a compaction runs (its own row is the indicator).
+ * Whether the session's current turn belongs to the thread's last exchange. Not while a
+ * prompt sent from here to an idle session hasn't landed (the last exchange is then the
+ * previous, finished one: the send flips status to running at once), not while only a
+ * dialog holds an idle session (`/model` and other pickers, ADR 31), and not while a
+ * compaction runs (its own row is the indicator).
  * @param {Turn[]} turns
- * @param {{ lastPromptAt?: string } | null} t
- * @param {string} status
- * @param {boolean} blocked
- * @param {boolean} compacting
+ * @param {{ status: string, asked: boolean, dialog: boolean, compacting: boolean, sending: boolean }} s
+ *   `asked`: a question or approval is open; `sending`: a prompt to an idle session is in flight
  * @param {(t: Turn) => boolean} isPrompt
  */
-export function liveOwned(turns, t, status, blocked, compacting, isPrompt) {
-  if (compacting || !(status === "running" || status === "waiting" || blocked)) return false;
-  let p = null;
-  for (let i = turns.length - 1; i >= 0 && !p; i--) if (isPrompt(turns[i]) || turns[i].command) p = turns[i];
-  if (!p) return false;
-  const pAt = ms(p.at), lastAt = ms(t ? t.lastPromptAt : undefined);
-  return Number.isNaN(pAt) || Number.isNaN(lastAt) || pAt >= lastAt - 2000;
+export function liveOwned(turns, s, isPrompt) {
+  if (s.compacting || s.sending) return false;
+  if (!(s.status === "running" || s.asked || (s.status === "waiting" && !s.dialog))) return false;
+  return turns.some((t) => isPrompt(t) || !!t.command);
 }
 
 /** "14s", "6m", "1h 12m"; "" when unknown. @param {number} v */

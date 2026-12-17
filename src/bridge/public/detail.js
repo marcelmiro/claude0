@@ -81,7 +81,14 @@ export function Detail() {
   const blocked = questions || approval || dialog;
   // The thread's live row stands in for the running-tool and working rows while the
   // current turn sits in its last exchange.
-  const ownsLive = liveOwned(displayTurns, t, status, !!blocked, compactingLive, isPromptTurn);
+  const sending =
+    pendingSends.value.some((p) => p.fresh && p !== pendingCompact && !hasLanded(bangKey(p.text), p.after)) ||
+    pendingImageSends.value.some((p) => p.fresh);
+  const ownsLive = liveOwned(
+    displayTurns,
+    { status, asked: !!(questions || approval), dialog: !!dialog, compacting: compactingLive, sending },
+    isPromptTurn,
+  );
   // The in-flight tool's own chip renders live once its tool_use record is in the thread;
   // until then a stand-in chip (RunningTool) holds its place at the bottom.
   const liveInThread =
