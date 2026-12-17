@@ -27,6 +27,19 @@ const fromUrl = new URLSearchParams(location.search).get("variant");
 const stored = localStorage.getItem("proto.variant");
 const initial = VARIANTS.some(([k]) => k === fromUrl) ? fromUrl : VARIANTS.some(([k]) => k === stored) ? stored : "E";
 export const protoVariant = signal(initial);
+// Table look, compared side by side: card (surface fill), lines (open, hairline rows),
+// grid (today's bordered cells).
+const TABLES = ["card", "lines", "grid"];
+const tUrl = new URLSearchParams(location.search).get("tables");
+const protoTables = signal(TABLES.includes(tUrl) ? tUrl : TABLES.includes(localStorage.getItem("proto.tables")) ? localStorage.getItem("proto.tables") : "card");
+function cycleTables() {
+  const k = TABLES[(TABLES.indexOf(protoTables.value) + 1) % TABLES.length];
+  protoTables.value = k;
+  localStorage.setItem("proto.tables", k);
+  const u = new URL(location.href);
+  u.searchParams.set("tables", k);
+  history.replaceState(history.state, "", u);
+}
 function setVariant(k) {
   protoVariant.value = k;
   localStorage.setItem("proto.variant", k);
@@ -37,6 +50,7 @@ function setVariant(k) {
 export function ProtoSwitcher() {
   return html`<div class="proto-switch">
     ${VARIANTS.map(([k, name]) => html`<button class=${protoVariant.value === k ? "on" : ""} onClick=${() => setVariant(k)}>${name}</button>`)}
+    ${protoVariant.value === "E" ? html`<button class="tbl" onClick=${cycleTables}>Tables: ${protoTables.value}</button>` : null}
   </div>`;
 }
 
@@ -118,7 +132,7 @@ function chartFromSpec(s, W) {
   const title = series.length === 1 ? `<div class="ch-title">${esc(series[0].name)}</div>` : "";
   const legend =
     series.length > 1
-      ? `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join("")}</div>`
+      ? `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`
       : "";
   const body = s.type === "hbar" ? hbar(s, series, w, unit) : s.type === "line" ? line(s, series, w, unit) : bar(s, series, w, unit);
   return `<figure class="chart">${title}${legend}${body}</figure>`;
@@ -219,8 +233,10 @@ function bar(s, series, W, unit) {
       });
     }
     // A full-height hit area wider than the bar: tapping anywhere in the column reveals it.
-    g += `<g class="b" data-tip="${esc(`${lab}: ${tip}`)}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}</g>`;
-    if ((n - 1 - i) % labelEvery === 0) g += T(x0 + bw / 2, H - 6, String(lab), "middle", "tick");
+    // The x label lives in the bar's group: selecting a bar shows only its label, so a
+    // label normally skipped for room still appears without colliding.
+    const xl = T(x0 + bw / 2, H - 6, String(lab), "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
+    g += `<g class="b" data-tip="${esc(`${lab}: ${tip}`)}" data-v="${esc(series.map((x) => fmt(x.values[i] || 0, unit)).join("|"))}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}${xl}</g>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>${pctStack ? "" : ""}`;
 }
@@ -310,6 +326,12 @@ function Doc({ text, width }) {
         const on = !b.classList.contains("on");
         for (const x of b.closest("svg").querySelectorAll("g.b.on")) x.classList.remove("on");
         if (on) b.classList.add("on");
+        // The legend doubles as the readout: each series' value for the selected bar.
+        const leg = b.closest("svg").previousElementSibling;
+        if (leg && leg.classList.contains("ch-legend")) {
+          const vals = on ? b.dataset.v.split("|") : [];
+          leg.querySelectorAll("b").forEach((el, k) => (el.textContent = vals[k] || ""));
+        }
         return;
       }
       assistantTap(e, text);
@@ -562,7 +584,7 @@ export function ProtoThread({ items, liveOwned, needsYou, upBy, editAfter, parti
     if (anchor && onReportDone) onReportDone(anchor, last);
   });
   let prevAt = null;
-  return html`<div ref=${ref} class="proto-thread">
+  return html`<div ref=${ref} class=${`proto-thread t-${protoTables.value}`}>
     ${exs.map((ex, n) => {
       const key = ex.prompt ? ex.prompt.i : `x${n}`;
       // Production's time-gap label: before the first stamped turn and after a pause > 5 min.
@@ -663,14 +685,23 @@ const css = `
 .proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
 
 /* Tables: the chart card's frame — surface, rounded, hairline rows, numbers right and unbroken. */
-.bubble.md.doc table, .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 16px 0 24px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
-.bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
-.bubble.md.doc tbody tr:last-child td { border-bottom: 0; }
-.bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.t-card .bubble.md.doc table, .t-card .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 16px 0 24px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
+.t-card .bubble.md.doc th, .t-card .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
+.t-card .bubble.md.doc tbody tr:last-child td { border-bottom: 0; }
+.t-card .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 16px 0 24px; }
-.bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
-.bubble.md.doc .trec .rt { background: none; }
+.t-card .bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 16px 0 24px; }
+.t-card .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
+.t-card .bubble.md.doc .trec .rt { background: none; }
+.t-lines .bubble.md.doc table, .t-lines .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
+.t-lines .bubble.md.doc th, .t-lines .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
+.t-lines .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: #3a3a3a; }
+.t-lines .bubble.md.doc :is(th, td):first-child { padding-left: 0; }
+.t-lines .bubble.md.doc :is(th, td):last-child { padding-right: 0; }
+.t-lines .bubble.md.doc .trec { border: 0; border-top: 1px solid #3a3a3a; margin: 16px 0 24px; }
+.t-lines .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
+.t-lines .bubble.md.doc .trec .rt { background: none; padding-left: 0; }
+.t-grid .bubble.md.doc table { margin: 16px 0 24px; }
 .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 
 /* Charts. */
@@ -681,12 +712,17 @@ const css = `
 .chart text.val { fill: var(--fg); font-weight: 600; }
 .chart text.val.tap { display: none; }
 .chart g.b.on text.val.tap { display: inline; }
-.chart g.b.on path, .chart g.b.on rect[fill]:not([fill="transparent"]) { filter: brightness(1.2); }
+.chart svg:has(g.b.on) g.b:not(.on) :is(path, rect:not([fill="transparent"])) { opacity: 0.35; }
+.chart text.tick.x.tap { display: none; }
+.chart svg:has(g.b.on) text.tick.x { display: none; }
+.chart svg g.b.on text.tick.x { display: inline; fill: var(--fg); }
 .chart text.lab { fill: var(--muted); font-size: 12.5px; }
 .chart line.grid { stroke: #2a2a2a; stroke-width: 1; }
 .ch-split { height: 1px; background: var(--hair); margin: 12px -12px 16px; }
 .ch-title { font: var(--meta); font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
 .ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 12px; font: var(--meta); font-size: 12px; color: var(--muted); }
+.ch-legend b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ch-legend b:not(:empty) { margin-left: 5px; }
 .ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .ch-table summary { display: flex; align-items: center; color: var(--muted); font: var(--meta); font-size: 12.5px; cursor: pointer; list-style: none; padding: 12px 0 8px; margin: 0; }
 .ch-table summary::-webkit-details-marker { display: none; }
