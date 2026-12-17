@@ -27,19 +27,6 @@ const fromUrl = new URLSearchParams(location.search).get("variant");
 const stored = localStorage.getItem("proto.variant");
 const initial = VARIANTS.some(([k]) => k === fromUrl) ? fromUrl : VARIANTS.some(([k]) => k === stored) ? stored : "E";
 export const protoVariant = signal(initial);
-// Table look, compared side by side: card (surface fill), lines (open, hairline rows),
-// grid (today's bordered cells).
-const TABLES = ["card", "lines", "grid"];
-const tUrl = new URLSearchParams(location.search).get("tables");
-const protoTables = signal(TABLES.includes(tUrl) ? tUrl : TABLES.includes(localStorage.getItem("proto.tables")) ? localStorage.getItem("proto.tables") : "card");
-function cycleTables() {
-  const k = TABLES[(TABLES.indexOf(protoTables.value) + 1) % TABLES.length];
-  protoTables.value = k;
-  localStorage.setItem("proto.tables", k);
-  const u = new URL(location.href);
-  u.searchParams.set("tables", k);
-  history.replaceState(history.state, "", u);
-}
 function setVariant(k) {
   protoVariant.value = k;
   localStorage.setItem("proto.variant", k);
@@ -50,7 +37,6 @@ function setVariant(k) {
 export function ProtoSwitcher() {
   return html`<div class="proto-switch">
     ${VARIANTS.map(([k, name]) => html`<button class=${protoVariant.value === k ? "on" : ""} onClick=${() => setVariant(k)}>${name}</button>`)}
-    ${protoVariant.value === "E" ? html`<button class="tbl" onClick=${cycleTables}>Tables: ${protoTables.value}</button>` : null}
   </div>`;
 }
 
@@ -584,7 +570,7 @@ export function ProtoThread({ items, liveOwned, needsYou, upBy, editAfter, parti
     if (anchor && onReportDone) onReportDone(anchor, last);
   });
   let prevAt = null;
-  return html`<div ref=${ref} class=${`proto-thread t-${protoTables.value}`}>
+  return html`<div ref=${ref} class="proto-thread">
     ${exs.map((ex, n) => {
       const key = ex.prompt ? ex.prompt.i : `x${n}`;
       // Production's time-gap label: before the first stamped turn and after a pause > 5 min.
@@ -685,23 +671,15 @@ const css = `
 .proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
 
 /* Tables: the chart card's frame — surface, rounded, hairline rows, numbers right and unbroken. */
-.t-card .bubble.md.doc table, .t-card .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 16px 0 24px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
-.t-card .bubble.md.doc th, .t-card .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
-.t-card .bubble.md.doc tbody tr:last-child td { border-bottom: 0; }
-.t-card .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.t-card .bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 16px 0 24px; }
-.t-card .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
-.t-card .bubble.md.doc .trec .rt { background: none; }
-.t-lines .bubble.md.doc table, .t-lines .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
-.t-lines .bubble.md.doc th, .t-lines .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
-.t-lines .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: #3a3a3a; }
-.t-lines .bubble.md.doc :is(th, td):first-child { padding-left: 0; }
-.t-lines .bubble.md.doc :is(th, td):last-child { padding-right: 0; }
-.t-lines .bubble.md.doc .trec { border: 0; border-top: 1px solid #3a3a3a; margin: 16px 0 24px; }
-.t-lines .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
-.t-lines .bubble.md.doc .trec .rt { background: none; padding-left: 0; }
-.t-grid .bubble.md.doc table { margin: 16px 0 24px; }
+.bubble.md.doc table, .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
+.bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
+.bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: #3a3a3a; }
+.bubble.md.doc :is(th, td):first-child { padding-left: 0; }
+.bubble.md.doc :is(th, td):last-child { padding-right: 0; }
+.bubble.md.doc .trec { border: 0; border-top: 1px solid #3a3a3a; margin: 16px 0 24px; }
+.bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
+.bubble.md.doc .trec .rt { background: none; padding-left: 0; }
 .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 
 /* Charts. */
