@@ -84,9 +84,11 @@ export function Detail() {
   const sending =
     pendingSends.value.some((p) => p.fresh && p !== pendingCompact && !hasLanded(bangKey(p.text), p.after)) ||
     pendingImageSends.value.some((p) => p.fresh);
+  // A permission prompt too tall for the pane arrives as a dialog: with a tool pending it
+  // belongs to the turn, not to an idle session's picker.
   const ownsLive = liveOwned(
     displayTurns,
-    { status, asked: !!(questions || approval), dialog: !!dialog, compacting: compactingLive, sending },
+    { status, asked: !!(questions || approval), dialog: !!dialog && !(t && t.pendingTool), compacting: compactingLive, sending },
     isPromptTurn,
   );
   // The in-flight tool's own chip renders live once its tool_use record is in the thread;
