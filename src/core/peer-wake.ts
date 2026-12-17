@@ -7,7 +7,7 @@
  * address back to its session, resumes it, and rewrites `to` to the new socket, so the
  * message still arrives through Claude's own peer protocol (sender identity, reply address).
  */
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { PATHS } from "./config";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
 
@@ -23,6 +23,8 @@ export type PeerRecord = NativeAddress & { seenAt: number };
 
 /**
  * Keep every live session's address on disk, past its process: one file per pid, atomic.
+ * An unchanged record is touched instead of rewritten: its mtime is when the session was
+ * last seen live, which pruning and the name tie-break both read.
  * Headless runs are skipped: they're never resumed, and claude0's own `claude -p` calls
  * would otherwise add a record each.
  */
@@ -35,7 +37,10 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
       const file = `${dir}/${a.pid}.json`;
       const body = JSON.stringify(a);
       try {
-        if (readFileSync(file, "utf8") === body) continue;
+        if (readFileSync(file, "utf8") === body) {
+          utimesSync(file, new Date(now), new Date(now));
+          continue;
+        }
       } catch {}
       writeFileSync(`${file}.tmp`, body);
       renameSync(`${file}.tmp`, file);
@@ -47,7 +52,7 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
   } catch {}
 }
 
-/** Every recorded address; `seenAt` is when it last changed. */
+/** Every recorded address; `seenAt` is when its session was last seen live. */
 export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
   try {
     return readdirSync(dir).flatMap((f) => {

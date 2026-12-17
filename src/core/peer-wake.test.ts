@@ -43,13 +43,15 @@ test("a live session's record is never pruned, however old", () => {
   expect(existsSync(`${dir}/100.json`)).toBe(true);
 });
 
-test("an unchanged address is not rewritten, so seenAt marks the last change", () => {
+test("a live pass refreshes seenAt, so a long-lived session isn't pruned the moment it exits", () => {
   const a = addr(100, "s1", "Fix Login");
   recordPeerAddresses([a], dir);
-  const old = (Date.now() - 3_600_000) / 1000;
-  utimesSync(`${dir}/100.json`, old, old);
-  recordPeerAddresses([a], dir);
-  expect(readPeerRecords(dir)[0]!.seenAt).toBeLessThan(Date.now() - 3_000_000);
+  const old = (Date.now() - 31 * 86_400_000) / 1000;
+  utimesSync(`${dir}/100.json`, old, old); // recorded 31 days ago, address unchanged since
+  recordPeerAddresses([a], dir); // still live on this pass
+  expect(readPeerRecords(dir)[0]!.seenAt).toBeGreaterThan(Date.now() - 60_000);
+  recordPeerAddresses([], dir); // exits
+  expect(existsSync(`${dir}/100.json`)).toBe(true);
 });
 
 test("a headless run is never recorded", () => {
