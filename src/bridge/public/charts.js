@@ -152,16 +152,21 @@ export function chartSpecs(token, hint) {
   // rank column, which the next column labels.
   const rank = (/** @type {number} */ k) => col(k).every((c, i) => !!c && c.v === i + 1);
   const labelCol = token.header.length > 2 && rank(0) && !col(1).every(Boolean) ? 1 : 0;
+  let partial = false;
   token.header.forEach((h, k) => {
     if (k === labelCol) return;
     const cells = /** @type {{ v: number, pct: boolean }[]} */ (col(k));
-    if (!cells.every(Boolean)) return;
+    if (!cells.every(Boolean)) {
+      if (k > labelCol) partial = true;
+      return;
+    }
     if (k < labelCol) return; // the rank column
     const pct = cells.some((c) => c.pct) || /%/.test(cellText(h));
     series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v), pct });
   });
-  // No numeric column, or a negative value the bars can't show honestly.
-  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0))) return null;
+  // No numeric column, or a negative value the bars can't show honestly. A stack missing a
+  // part (a column with a gap) would draw wrong totals.
+  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0)) || (hint.stacked && partial)) return null;
   let x = rows.map((r) => cellText(r[labelCol]));
   if (hint.type === "hbar") {
     // A horizontal bar chart is a ranking: largest first.

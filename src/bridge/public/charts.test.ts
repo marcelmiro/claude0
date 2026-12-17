@@ -107,6 +107,10 @@ test("more than four series on one scale stay a table rather than dropping a col
   expect(specs(five)).toBeNull();
 });
 
+test("a stack with a part that isn't all numbers stays a table: dropping the part would fake the totals", () => {
+  expect(specs("| Month | Sales | Renewals | Other |\n|---|---|---|---|\n| Jan | 10 | 20 | 30 |\n| Feb | 11 | 21 | n/a |\n| Mar | 12 | 22 | 32 |", "bar", true)).toBeNull();
+});
+
 test("a percent column carries its unit", () => {
   expect(specs("| Phase | fix % |\n|---|---|\n| a | 56 |\n| b | 65 |")![0]).toMatchObject({ unit: "%", series: [{ name: "fix" }] });
 });
