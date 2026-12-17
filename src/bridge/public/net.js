@@ -97,7 +97,9 @@ export const noteForeground = () => (foregroundAt = Date.now());
 
 // A stuck page (docs/portkey.md § Stuck page) reloads itself, once per outage: the flag
 // survives the reload and clears only when a request is answered, so a link that is
-// really down never reload-loops.
+// really down never reload-loops. Only a page the service worker controls: it answers the
+// reload from the cached shell, while a browser tab (or an app whose worker isn't active
+// yet) would trade stale data for an error page.
 const HEAL_KEY = "claude0-heal";
 let stuckFailures = 0;
 let healPending = (() => {
@@ -108,7 +110,7 @@ let healPending = (() => {
   }
 })();
 function healIfStuck(failure) {
-  if (!stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healPending) return;
+  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healPending) return;
   // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
   if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value })) return;
   try {

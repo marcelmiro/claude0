@@ -42,13 +42,14 @@ const STUCK_MAX_MS = 1_000;
 
 /**
  * Whether a failure entry is evidence of a stuck page: an outright rejection, fast, of a
- * request the page started on screen since its last foreground. A timeout is a slow
- * link, and a request from before the foreground says nothing about the page now.
+ * request the page started on screen since its last foreground, with the device online.
+ * A timeout is a slow link, a request from before the foreground says nothing about the
+ * page now, and an offline device has nothing a reload could fix.
  * @param {Record<string, unknown> | null} entry a `fetchFailure` result
  * @returns {boolean}
  */
 export function stuckFailure(entry) {
-  return entry?.error === "TypeError" && Number(entry.ms) < STUCK_MAX_MS && !entry.hidden && Number(entry.sinceForegroundMs) >= 0;
+  return entry?.error === "TypeError" && Number(entry.ms) < STUCK_MAX_MS && !entry.hidden && Number(entry.sinceForegroundMs) >= 0 && entry.online === true;
 }
 
 /**

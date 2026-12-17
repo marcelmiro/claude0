@@ -89,6 +89,7 @@ test("only a fast outright rejection of a request started on screen since the fo
   expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, hidden: true, error: new TypeError("Load failed") }))).toBe(false);
   expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, foregroundAt: T0 + 1, error: new TypeError("Load failed") }))).toBe(false);
   expect(stuckFailure(fetchFailure({ ...base, status: 502 }))).toBe(false); // the link answered
+  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, online: false, error: new TypeError("Load failed") }))).toBe(false); // nothing a reload could fix
   expect(stuckFailure(null)).toBe(false); // the app's own cancel
 });
 
