@@ -141,11 +141,13 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       // Retried, and never allowed to cancel the reroute: the new session's first status
       // write starts a discovery pass that can hold the store past its busy timeout, and a
       // live session left parked would keep its finished turns out of Needs You. Unparked only once
-      // live: `resume-failed` is a slow boot or a resume that never comes up, so wait to see which.
-      let live = result.ok;
-      while (!live && result.reason === "resume-failed" && Date.now() < deadline) {
-        await Bun.sleep(500);
+      // live: `ok` means the pane registered (claude can still exit after), and `resume-failed`
+      // can be a slow boot or a resume that never comes up.
+      let live = false;
+      while (launched && Date.now() < deadline) {
         live = (await loadNativeAddresses()).some((a) => a.sessionId === sessionId);
+        if (live) break;
+        await Bun.sleep(500);
       }
       for (let attempt = 1; live && attempt <= 3; attempt++) {
         try {
