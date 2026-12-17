@@ -99,6 +99,10 @@ function saveDraft(sid, text) {
 // catches up. Enter sends, Shift+Enter / the multiline keyboard inserts a newline.
 export function Composer({ disabled, status }) {
   const ref = useRef(null);
+  // The Return-twice submit runs a `send` bound when the textarea was last replaced, so
+  // `send` reads the status through this ref, never its own stale closure.
+  const statusNow = useRef(status);
+  statusNow.current = status;
   const enterArmed = useRef(false); // true after a plain Enter — a second one submits
   const enterShift = useRef(false); // e.shiftKey of the latest Enter keydown
   const shiftRun = useRef(false); // inside a Shift+Enter run — suppress submit until a keystroke
@@ -657,7 +661,7 @@ export function Composer({ disabled, status }) {
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
     // A prompt to an idle session opens a new exchange; until it lands the thread's live
     // row must not take over the previous one (`liveOwned`). Read before the overlay below.
-    const fresh = status !== "running" && status !== "waiting";
+    const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
     setStatusOverlay(sid, "running");
     const after = newestTurnAt(transcript.value?.turns);
     if (items.length === 0) {
