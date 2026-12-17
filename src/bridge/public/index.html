@@ -151,6 +151,11 @@
            lives in one place (no magic hex/rgba buried in the rules below). */
         --code-bg: #000; /* code blocks: deliberately darker than --bg */
         --border: #222; /* nav/dock hairline dividers */
+        --doc-fg: #e6e6e6; /* reply-document body text: a step under --fg for long reads */
+        --doc-hair: #262626; /* report table row hairlines */
+        --doc-rule: #3a3a3a; /* report table header rule, document <hr> */
+        --doc-link-line: #707070; /* reply-document link underline */
+        --chart-grid: #2a2a2a; /* chart gridlines */
         --sheet-bg: #1f1f1f; /* iOS action-sheet group surface (lighter than --surface) */
         /* action-sheet row dividers — translucent at 1px, not 0.5px solid: iOS rounds
            half-pixel borders away when the edge lands off the pixel grid, which made
@@ -714,7 +719,7 @@
       /* The thread as reports (report.js, docs/portkey.md § The thread as reports). */
       /* Type: sans for everything that is UI (meta rows, labels, disclosures); mono only for
          what is literally code — commands, paths, inline code. Spacing on a 4/8 scale. */
-      .reports { width: 100%; --meta: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --hair: #262626; }
+      .reports { width: 100%; --meta: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --hair: var(--doc-hair); }
       .reports .ex { display: flex; flex-direction: column; }
       .reports .timegap { font: var(--meta); font-size: 12px; color: var(--dim-text); margin: 8px 0 12px; }
 
@@ -730,7 +735,7 @@
 
       /* The reply as a document. */
       .bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 0 4px; margin: 4px 0 32px; background: none; border-radius: 0;
-        font-size: 16px; line-height: 1.55; color: #E6E6E6; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: auto; }
+        font-size: 16px; line-height: 1.55; color: var(--doc-fg); -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: auto; }
       .bubble.md.doc > :first-child { margin-top: 0; }
       .bubble.md.doc strong, .bubble.md.doc h1, .bubble.md.doc h2, .bubble.md.doc h3, .bubble.md.doc h4 { color: var(--fg); }
       .bubble.md.doc p { margin: 0 0 12px; }
@@ -746,7 +751,7 @@
       .bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
       .bubble.md.doc pre code { padding: 24px 12px 12px; border: 0; color: var(--fg); } /* not mint: that is "running" */
       .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
-      .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: #707070; text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
+      .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: var(--doc-link-line); text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
       .reports .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
 
       /* Tables: open, hairline rows, numbers right-aligned and unbroken. 13px type and 8px cell
@@ -754,10 +759,10 @@
       .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .bubble.md.doc table, .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
       .bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
-      .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: #3a3a3a; }
+      .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: var(--doc-rule); }
       .bubble.md.doc :is(th, td):first-child { padding-left: 0; }
       .bubble.md.doc :is(th, td):last-child { padding-right: 0; }
-      .bubble.md.doc .trec { border: 0; border-top: 1px solid #3a3a3a; margin: 16px 0 24px; }
+      .bubble.md.doc .trec { border: 0; border-top: 1px solid var(--doc-rule); margin: 16px 0 24px; }
       .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
       .bubble.md.doc .trec .rt { background: none; padding: 12px 0 4px; }
       .bubble.md.doc .trec .rf { padding: 0; margin-top: 6px; }
@@ -777,7 +782,7 @@
       .chart svg:has(g.b.on) text.tick.x { display: none; }
       .chart svg g.b.on text.tick.x { display: inline; fill: var(--fg); }
       .chart text.lab { fill: var(--muted); font-size: 12.5px; }
-      .chart line.grid { stroke: #2a2a2a; stroke-width: 1; }
+      .chart line.grid { stroke: var(--chart-grid); stroke-width: 1; }
       .ch-split { height: 1px; background: var(--hair); margin: 12px -12px 16px; }
       .ch-title { font: var(--meta); font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
       .ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 12px; font: var(--meta); font-size: 12px; color: var(--muted); }
