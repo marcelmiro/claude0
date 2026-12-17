@@ -109,10 +109,11 @@ function log(line: string): void {
 
 /**
  * Resume `sessionId` the way portkey's restore does (detached window, trust prompt cleared),
- * clear its snooze, block or archive once the window exists, and return its new socket.
- * A concurrent wake of the same session only waits for the socket. The claim is held until
- * the socket appears (else it goes stale): `restoreSession` can give up on a resume that is
- * still booting, and a second resume would put two processes on one transcript.
+ * clear its snooze, block or archive once it is live, and return its new socket.
+ * A concurrent wake of the same session only waits for the socket. Once a resume launched,
+ * the claim is held until the socket appears (else it goes stale): `restoreSession` can give
+ * up on a resume that is still booting, and a second resume would put two processes on one
+ * transcript.
  */
 async function wake(sessionId: string, cwd: string, deadline: number): Promise<string | null> {
   mkdirSync(PEERS_DIR, { recursive: true });
