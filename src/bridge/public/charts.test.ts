@@ -70,6 +70,11 @@ test("a numbered first column next to a number column is the labels, not a rank"
   expect(s![0].series.map((sr) => sr.name)).toEqual(["Signups", "Calls"]);
 });
 
+test("labels keep underscores inside names; emphasis and code marks go", () => {
+  const s = specs("| File | Lines |\n|---|---|\n| `src/inbox_state.ts` | 120 |\n| **MAX_AGE** | 90 |\n| _total_ cost | 30 |", "hbar");
+  expect(s![0].x).toEqual(["src/inbox_state.ts", "MAX_AGE", "total cost"]);
+});
+
 test("only a cell that is just the word makes a total row", () => {
   const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
   expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);

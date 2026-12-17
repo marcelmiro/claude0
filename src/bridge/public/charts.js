@@ -109,7 +109,12 @@ export function fitText(t, w, px) {
   return cut();
 }
 
-const cellText = (/** @type {{ text?: string }} */ c) => String(c.text || "").replace(/[*_`]/g, "").trim();
+// A cell's plain text: code ticks and wrapping emphasis go, underscores inside names stay.
+const cellText = (/** @type {{ text?: string }} */ c) =>
+  String(c.text || "")
+    .replace(/`/g, "")
+    .replace(/(^|\s)(\*{1,2}|_{1,2})(\S(?:.*?\S)?)\2(?=\s|$)/g, "$1$3")
+    .trim();
 // A cell is a number only when the whole cell is one: optional currency, digits with
 // optional thousands commas and decimals, an optional k/M/B multiplier, an optional %.
 // Hashes (f4b1911), "ADR 34" and prose never parse; lowercase m and b are minutes and
