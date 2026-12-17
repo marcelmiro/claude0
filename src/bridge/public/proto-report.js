@@ -665,9 +665,9 @@ const css = `
 .bubble.md.doc li ul, .bubble.md.doc li ol { margin: 4px 0; }
 .bubble.md.doc code { background: var(--surface); border: 1px solid var(--hair); border-radius: 4px; font-size: 13.5px; padding: 1px 4px; }
 .bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
-.bubble.md.doc pre code { border: 0; padding: 0; }
+.bubble.md.doc pre code { border: 0; padding: 0; color: var(--fg); } /* not mint: that is "running" */
 .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
-.bubble.md.doc a { overflow-wrap: anywhere; }
+.bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: #707070; text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
 .proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
 
 /* Tables: the chart card's frame — surface, rounded, hairline rows, numbers right and unbroken. */
@@ -679,7 +679,9 @@ const css = `
 .bubble.md.doc :is(th, td):last-child { padding-right: 0; }
 .bubble.md.doc .trec { border: 0; border-top: 1px solid #3a3a3a; margin: 16px 0 24px; }
 .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
-.bubble.md.doc .trec .rt { background: none; padding-left: 0; }
+.bubble.md.doc .trec .rt { background: none; padding: 12px 0 4px; }
+.bubble.md.doc .trec .rf { padding: 0; margin-top: 6px; }
+.bubble.md.doc .trec .rf:last-child { padding-bottom: 12px; }
 .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 
 /* Charts. */
