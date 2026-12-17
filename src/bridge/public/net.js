@@ -62,10 +62,10 @@ window.fetch = (input, init = {}) => {
   return rawFetch(input, opts)
     .then(
       (r) => {
+        linkAnswered(); // before the flush, so its `healed` entry is in the batch sent
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
         linkDeadSince.value = 0;
-        linkAnswered();
         return r;
       },
       (error) => {
