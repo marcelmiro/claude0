@@ -58,6 +58,12 @@ test("the label column is the first non-numeric one; a rank column and a total r
   expect(s).toEqual([{ type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90], pct: false }], unit: "" }]);
 });
 
+test("the first column holds the labels, even when it is numbers and a later cell isn't", () => {
+  const s = specs("| Year | Calls | Meetings |\n|---|---|---|\n| 2023 | 1,200 | 40 |\n| 2024 | 1,800 | n/a |\n| 2025 | 2,100 | 65 |");
+  expect(s![0].x).toEqual(["2023", "2024", "2025"]);
+  expect(s!.flatMap((c) => c.series.map((sr) => sr.name))).toEqual(["Calls"]); // the column with n/a can't chart
+});
+
 test("only a cell that is just the word makes a total row", () => {
   const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
   expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);

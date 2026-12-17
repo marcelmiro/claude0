@@ -143,14 +143,15 @@ export function chartSpecs(token, hint) {
   /** @type {Series[]} */
   const series = [];
   const col = (/** @type {number} */ k) => rows.map((r) => (r[k] ? num(cellText(r[k])) : null));
-  // Labels: the first non-numeric column (a leading "#" rank column is not the label).
-  let labelCol = token.header.findIndex((_, k) => !col(k).every(Boolean));
-  if (labelCol < 0) labelCol = 0;
+  // Labels: the first column, as Claude is told (SESSION_CONTEXT), unless it is a 1, 2, 3…
+  // rank column, which the next column labels.
+  const rank = (/** @type {number} */ k) => col(k).every((c, i) => !!c && c.v === i + 1);
+  const labelCol = token.header.length > 2 && rank(0) ? 1 : 0;
   token.header.forEach((h, k) => {
     if (k === labelCol) return;
     const cells = /** @type {{ v: number, pct: boolean }[]} */ (col(k));
     if (!cells.every(Boolean)) return;
-    if (k < labelCol && cells.every((c, i) => c.v === i + 1)) return; // a rank column (1, 2, 3…) before the labels
+    if (k < labelCol) return; // the rank column
     const pct = cells.some((c) => c.pct) || /%/.test(cellText(h));
     series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v), pct });
   });
