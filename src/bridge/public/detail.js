@@ -17,6 +17,7 @@ import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
+import { ProtoSwitcher, ProtoThread, protoVariant } from "./proto-report.js";
 
 export function Detail() {
   const t = transcript.value;
@@ -438,6 +439,11 @@ export function Detail() {
           // compaction starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
+          if (protoVariant.value !== "A") {
+            const items = [];
+            for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
+            return html`<${ProtoThread} items=${items} running=${status === "running"} />`;
+          }
           // Time-gap labels: one before the first stamped turn and wherever the thread
           // pauses for more than 5 minutes — the chat convention, so a session reopened
           // an hour later says when things happened without stamping every bubble.
@@ -547,6 +553,7 @@ export function Detail() {
         ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
       </div>
+      <${ProtoSwitcher} />
       <div class="dock">
         <div class="dockbtns">
           ${displayTurns.filter(isPromptTurn).length >= 2 &&

@@ -16,6 +16,7 @@ const SHELL_CACHE = `claude0-shell-${BUILD}`;
 const SHELL_PATHS = [
   "/app.js",
   "/markup.js",
+  "/proto-report.js",
   "/table-layout.js",
   "/state.js",
   "/repos.js",
