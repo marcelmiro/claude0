@@ -88,7 +88,7 @@ import {
   takeRecentPushes,
 } from "../core/web-push";
 import { watchEvents } from "../core/watch";
-import { EVENTS_DIR, compactionInFlight, pendingToolCall, userWaits } from "../core/hook-events";
+import { EVENTS_DIR, compactionInFlight, pendingToolCall } from "../core/hook-events";
 import { capturePane, listPanes } from "../core/tmux";
 import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../core/status";
 import {
@@ -1485,17 +1485,6 @@ async function compactingField(txId: string): Promise<{ compacting?: true; compa
   return { compacting: true, ...(inFlight.since && { compactingSince: new Date(inFlight.since).toISOString() }) };
 }
 
-// The hook log's waits on the user (`userWaits`), omitted when none — a volatile field, so
-// omitted clears the client's copy.
-function waitsField(txId: string): { waits?: ReturnType<typeof userWaits> } {
-  try {
-    const waits = userWaits(txId);
-    return waits.length > 0 ? { waits } : {};
-  } catch {
-    return {};
-  }
-}
-
 async function composeTranscriptPayload(id: string): Promise<Record<string, unknown>> {
   const txId = (await parkedJobSessions()).get(id) ?? id;
   // Transcript read and pane resolution share no state — overlap them.
@@ -1510,7 +1499,7 @@ async function composeTranscriptPayload(id: string): Promise<Record<string, unkn
   const statusline = pane ? await readPaneStatusline(pane, capture) : {};
   if (tx.pendingScripts) tx.pendingScripts = withScreenTotals(tx.pendingScripts, capture);
   const draft = pane ? await macDraft(txId, pane) : null;
-  return { ...tx, approval, dialog, ...statusline, macDraft: draft, ...(await compactingField(txId)), ...waitsField(txId) };
+  return { ...tx, approval, dialog, ...statusline, macDraft: draft, ...(await compactingField(txId)) };
 }
 
 /**
@@ -1710,7 +1699,6 @@ async function route(req: Request): Promise<Response> {
           ...statusline,
           macDraft: pane ? await macDraft(txId, pane) : null,
           ...(await compactingField(txId)),
-          ...waitsField(txId),
         });
       }
     }

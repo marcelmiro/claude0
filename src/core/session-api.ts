@@ -870,8 +870,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
             : undefined;
         const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
         // A question or plan approval waits on the user from its call to its result: the
-        // phone leaves that stretch out of "Worked" (`userWaits` covers it only while the
-        // hook log still holds it).
+        // phone leaves that stretch out of "Worked" (docs/portkey.md § The thread as reports).
         const answeredAt = resultAt.get(b.id);
         if (answeredAt && slim.type === "tool_use" && (b.name === "AskUserQuestion" || b.name === "ExitPlanMode")) slim.answeredAt = answeredAt;
         content.push(slim);

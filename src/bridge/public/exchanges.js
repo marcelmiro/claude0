@@ -11,9 +11,12 @@
  *   tools: number, failed: number, notes: number, ms: number }} Exchange
  */
 
-// Conversation inside the work — an answered question, a `!` command, a teammate report —
-// never folds: the thread keeps those visible.
-const isConvo = (/** @type {Turn} */ t) => !!(t.bash || t.teammate || (t.content || []).some((b) => b.type === "tool_use" && b.qa));
+// Conversation inside the work never folds: an answered question, and every user turn
+// with something in it — a message you sent mid-turn (`queued`), a teammate's report, a
+// `!` command, an interrupt marker. (Tool results ride on their calls, so a user turn
+// left in the work is never plumbing with content.)
+const isConvo = (/** @type {Turn} */ t) =>
+  t.role === "user" ? !!(t.bash || t.teammate || (t.content || []).length) : (t.content || []).some((b) => b.type === "tool_use" && b.qa);
 
 /** @param {Item[]} items */
 export const toolUses = (items) => items.flatMap((it) => (it.turn.content || []).filter((b) => b.type === "tool_use"));
@@ -70,18 +73,17 @@ export function exchanges(items, isPrompt) {
 }
 
 /**
- * Stretches spent waiting on the user, merged, epoch ms: the bridge's hook-log waits
- * (`to` null = still waiting, runs to `now`) and every answered question or plan approval
- * in the turns (`answeredAt`), which outlive the hook log's window. Overlaps merge — a
- * question also raises a permission notification.
+ * Stretches spent waiting on the user, sorted and merged, epoch ms: every answered question
+ * and plan approval in the turns, from its call to its result (`answeredAt`), plus the
+ * open one, if any (`open`: [its start, now]). A permission prompt isn't one: Claude Code
+ * records no moment of approval, so its wait counts as work.
  * @param {Turn[]} turns
- * @param {{ from: number, to: number | null }[] | undefined} waits
- * @param {number} now
+ * @param {[number, number] | null} [open]
  * @returns {[number, number][]}
  */
-export function waitSpans(turns, waits, now) {
+export function waitSpans(turns, open = null) {
   /** @type {[number, number][]} */
-  const spans = (waits || []).map((w) => [w.from, w.to == null ? now : w.to]);
+  const spans = open ? [open] : [];
   for (const t of turns)
     for (const b of t.content || []) if (b.type === "tool_use" && b.answeredAt) spans.push([ms(t.at), ms(b.answeredAt)]);
   const sorted = spans.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);

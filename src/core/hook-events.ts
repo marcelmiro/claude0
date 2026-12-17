@@ -195,50 +195,13 @@ export function logQuestionClosed(pre: HookEvent): void {
   const path = eventLogPath(pre.session_id);
   if (!existsSync(path) && !existsSync(`${path}.old`)) return;
   const { session_id, transcript_path, cwd, tool_name, tool_use_id, agent_id } = pre;
-  // Stamped like the hook's own lines: `userWaits` ends the question's wait here.
-  const event: HookEvent = { logged_at: Math.floor(Date.now() / 1000), session_id, transcript_path, cwd, hook_event_name: "PostToolUse", tool_name, tool_use_id };
+  const event: HookEvent = { session_id, transcript_path, cwd, hook_event_name: "PostToolUse", tool_name, tool_use_id };
   if (agent_id) event.agent_id = agent_id;
   try {
     appendFileSync(path, JSON.stringify(event) + "\n");
   } catch {
     // unwritable log — the question then reads as held until the turn's Stop
   }
-}
-
-/** A stretch the session spent waiting on the user, epoch ms; `to` null while still waiting. */
-export interface UserWait {
-  from: number;
-  to: number | null;
-}
-const USER_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
-const TURN_MOVES_ON = new Set(["PostToolUse", "Stop", "UserPromptSubmit"]);
-
-/**
- * The waits on the user the log still holds: a question or plan approval (its PreToolUse to
- * the PostToolUse of the same call, or the turn's end) and a permission prompt (the Notification to the main
- * thread's next tool completion, stop or prompt). Portkey's "Worked" and live timer leave
- * these out. The log keeps the last 200–400 events, so older waits come from the transcript
- * (`answeredAt` on the call) instead. Lines without `logged_at` are skipped.
- */
-export function userWaits(sessionId: string): UserWait[] {
-  const events = readEvents(sessionId);
-  const out: UserWait[] = [];
-  const at = (e: HookEvent | undefined) => (e && typeof e.logged_at === "number" ? e.logged_at * 1000 : null);
-  events.forEach((e, i) => {
-    const from = at(e);
-    if (from === null) return;
-    let end: HookEvent | undefined;
-    if (e.hook_event_name === "PreToolUse" && USER_TOOLS.has(e.tool_name ?? "") && e.tool_use_id) {
-      // An Escape logs no close: the turn's Stop or the next prompt ends the wait instead.
-      end = events
-        .slice(i + 1)
-        .find((x) => x.tool_use_id === e.tool_use_id ? x.hook_event_name !== "PreToolUse" : !x.agent_id && (x.hook_event_name === "Stop" || x.hook_event_name === "UserPromptSubmit"));
-    } else if (e.hook_event_name === "Notification" && e.notification_type === "permission_prompt") {
-      end = events.slice(i + 1).find((x) => !x.agent_id && TURN_MOVES_ON.has(x.hook_event_name));
-    } else return;
-    out.push({ from, to: end ? (at(end) ?? from) : null });
-  });
-  return out;
 }
 
 /**
@@ -278,6 +241,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   const input = (pre.tool_input ?? {}) as Record<string, any>;
   const toolUseId = pre.tool_use_id ?? "";
   const call: PendingToolCall = { name: pre.tool_name, toolUseId };
+  if (typeof pre.logged_at === "number") call.since = pre.logged_at * 1000;
   if (typeof input.file_path === "string") call.filePath = input.file_path;
   if (typeof input.command === "string") call.command = input.command;
   if (typeof input.description === "string") call.description = input.description;

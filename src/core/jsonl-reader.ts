@@ -90,4 +90,9 @@ export interface PendingToolCall {
   question?: PendingQuestion;
   /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
   questions?: PendingQuestion[];
+  /**
+   * When the call's PreToolUse was logged, epoch ms (hook-log sourced calls only). Portkey
+   * leaves an open question's or plan approval's wait out of the live timer from here.
+   */
+  since?: number;
 }

@@ -57,6 +57,11 @@ test("the label column is the first non-numeric one; a rank column and a total r
   expect(s).toEqual([{ type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90] }], unit: "" }]);
 });
 
+test("only a cell that is just the word makes a total row", () => {
+  const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
+  expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);
+});
+
 test("unchartable tables stay tables: a negative value, no numeric column, under two rows", () => {
   expect(specs("| Area | Delta |\n|---|---|\n| a | 5 |\n| b | -3 |")).toBeNull();
   expect(specs("| Area | Owner |\n|---|---|\n| a | me |\n| b | you |")).toBeNull();

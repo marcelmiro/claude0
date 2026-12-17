@@ -33,8 +33,8 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 - **A running exchange is one live row.** It shows the elapsed time, the tool count, the
   call in flight and Claude's latest note; while it's waiting on you, it shows that note
   in full.
-- **"Worked" and the live timer leave out time spent waiting on you.** That covers
-  questions, plan approvals and permission prompts.
+- **"Worked" and the live timer leave out time spent waiting on a question or a plan
+  approval.**
 - **Charts come from hinted GFM tables.** Every Claude session in a tmux pane is told the
   convention at start, through the SessionStart hook's output. A table that can't be
   charted honestly stays a table: negative values, no numeric column, or fewer than two
@@ -48,8 +48,8 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 - The terminal shows a `<!-- chart: … -->` line above a hinted table.
 - The tool-call chips are one tap away, not on screen. Following a run step by step on the
   phone now means opening the live row.
-- A reply that ends on a tool call, or is interrupted, has no document. Its exchange shows
-  its turns as before.
-- The hook event log keeps only the last 200–400 events. Once a permission-prompt wait
-  rotates out of it, "Worked" counts that wait as work. Question and plan waits stay exact,
-  because the transcript carries them.
+- An exchange that ends on a tool call, or is interrupted, folds like the rest and has no
+  document.
+- A permission prompt or a phone approval hold counts as work: Claude Code records no
+  moment of approval, and the call's result lands only after the approved tool has run.
+  Only sessions outside auto mode see these.

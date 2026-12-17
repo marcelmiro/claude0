@@ -23,7 +23,6 @@ import {
   logQuestionClosed,
   compactionInFlight,
   typedPromptAfter,
-  userWaits,
 } from "./hook-events";
 import { fixtureJson } from "../../test/helpers/fixture";
 import type { HookEvent } from "../types";
@@ -406,33 +405,8 @@ test("typedPromptAfter: the newest typed prompt after the anchor, skipping task 
   expect(typedPromptAfter("none", 0)).toBeNull();
 });
 
-test("userWaits: a question and a permission prompt are waits; the next main-thread step ends a prompt's", () => {
-  const id = "sess-waits";
-  const t = (s: number) => ({ logged_at: 1_000 + s });
-  writeLog(id, [
-    ev({ ...t(0), hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1" }, "x"),
-    ev({ ...t(40), hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1" }, "x"),
-    ev({ ...t(50), hook_event_name: "Notification", notification_type: "permission_prompt" }, "x"),
-    ev({ ...t(55), hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "sub", agent_id: "a1" }, "x"), // a subagent's step doesn't end it
-    ev({ ...t(70), hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "b1" }, "x"),
-    ev({ ...t(80), hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x"),
-  ]);
-  expect(userWaits(id)).toEqual([
-    { from: 1_000_000, to: 1_040_000 },
-    { from: 1_050_000, to: 1_070_000 },
-    { from: 1_080_000, to: null }, // still waiting
-  ]);
-});
-
-test("userWaits: an escaped question ends at the next prompt; a hook-closed one at its logged close", () => {
-  const id = "sess-waits-ends";
-  const ask = ev({ logged_at: 2_000, hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1" }, "x");
-  writeLog(id, [ask, ev({ logged_at: 2_030, hook_event_name: "UserPromptSubmit", prompt: "never mind" }, "x")]);
-  expect(userWaits(id)).toEqual([{ from: 2_000_000, to: 2_030_000 }]);
-  const closed = "sess-waits-closed";
-  writeLog(closed, [{ ...ask, session_id: closed, logged_at: Math.floor(Date.now() / 1000) - 5 }]);
-  logQuestionClosed({ ...ask, session_id: closed });
-  const [w] = userWaits(closed);
-  expect(w.to).not.toBeNull();
-  expect(w.to! - w.from).toBeGreaterThanOrEqual(4_000);
+test("pendingToolCall: carries when its PreToolUse was logged, epoch ms", () => {
+  const id = "sess-since";
+  writeLog(id, [ev({ logged_at: 1_000, hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x")]);
+  expect(pendingToolCall(id)).toMatchObject({ name: "ExitPlanMode", since: 1_000_000 });
 });

@@ -31,14 +31,14 @@ function Doc({ text, width }) {
 
 // A run of turns as the turn list draws them: three or more tool-only turns in a row
 // group into one burst.
-function Plain({ items, collapsed }) {
+function Plain({ items }) {
   const out = [];
   for (let i = 0; i < items.length; i++) {
     if (isToolOnlyTurn(items[i].turn)) {
       let j = i;
       while (j + 1 < items.length && isToolOnlyTurn(items[j + 1].turn)) j++;
       if (j - i >= 2) {
-        out.push(html`<${ToolBurst} key=${`b${items[i].i}`} turns=${items.slice(i, j + 1).map((x) => x.turn)} collapsed=${collapsed} />`);
+        out.push(html`<${ToolBurst} key=${`b${items[i].i}`} turns=${items.slice(i, j + 1).map((x) => x.turn)} collapsed=${false} />`);
         i = j;
         continue;
       }
@@ -65,7 +65,7 @@ function WorkFold({ ex, k, ms }) {
     <div class="wfold" onClick=${() => setOpen(!open)}>
       <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} collapsed=${false} /></div>`}
+    ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} /></div>`}
   </div>`;
 }
 
@@ -74,15 +74,21 @@ const toolDetail = (/** @type {Record<string, string>} */ x, /** @type {string |
   return cwd && d.startsWith(cwd + "/") ? d.slice(cwd.length + 1) : d;
 };
 
+const USER_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
+
 // The running exchange: elapsed (waits on you left out), the tool count, the newest call
 // and Claude's latest note. Waiting on you, that note shows whole — it's what you decide on.
-function LiveWork({ ex, k, needsYou, width, spans }) {
+function LiveWork({ ex, k, needsYou, width }) {
   const [open, setOpen] = useOpen(k);
   const t = transcript.value;
   const startIso = (ex.prompt && ex.prompt.turn.at) || (t && t.lastPromptAt);
   const start = startIso ? Date.parse(startIso) : NaN;
   useTick(!Number.isNaN(start));
   const now = Date.now();
+  // The question or plan approval open right now isn't in the transcript yet: its start is
+  // when the hook logged the call (`since`).
+  const pt = t && t.pendingTool;
+  const spans = waitSpans(ex.body.map((x) => x.turn), pt && USER_TOOLS.has(pt.name) && pt.since ? [pt.since, now] : null);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((now - start - waitedWithin(spans, start, now)) / 1000)));
   const tools = toolUses(ex.body).length;
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
@@ -113,7 +119,7 @@ function LiveWork({ ex, k, needsYou, width, spans }) {
       </div>`}
       ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} collapsed=${false} /></div>`}
+    ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} /></div>`}
     ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
   </div>`;
 }
@@ -136,10 +142,11 @@ function Clamp({ k, children }) {
 
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
- * session's current turn sits in the last exchange (exchanges.js `liveOwned`).
- * `onReportDone(anchor, exchangeEl)` fires when that live exchange finishes.
+ * session's current turn sits in the last exchange (exchanges.js `liveOwned`); `finished`
+ * says the session's turn is over (not running, waiting on you or compacting).
+ * `onReportDone(anchor, exchangeEl)` fires when a live exchange finishes with a reply.
  */
-export function Thread({ items, live, needsYou, upBy, editAfter, partial, onReportDone }) {
+export function Thread({ items, live, finished, needsYou, upBy, editAfter, partial, onReportDone }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -151,18 +158,20 @@ export function Thread({ items, live, needsYou, upBy, editAfter, partial, onRepo
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const t = transcript.value;
   const exs = exchanges(items, isPromptTurn);
-  const spans = waitSpans(items.map((x) => x.turn), t && t.waits, Date.now());
-  // A live exchange that just finished: start reading at the top of its report.
+  const spans = waitSpans(items.map((x) => x.turn));
+  // A live exchange that just finished with a reply: start reading at the top of its
+  // report. Only a real end counts — `live` also drops during a compaction or before a
+  // just-sent prompt lands.
   const was = useRef({ live, n: exs.length });
   useLayoutEffect(() => {
     const prev = was.current;
     was.current = { live, n: exs.length };
-    if (!prev.live || live || exs.length !== prev.n) return;
-    const last = ref.current && ref.current.querySelector(".ex:last-child");
-    const anchor = last && (last.querySelector(".wfold-wrap") || last.querySelector(".doc"));
-    if (anchor && onReportDone) onReportDone(anchor, last);
+    const last = exs[exs.length - 1];
+    if (!prev.live || live || !finished || exs.length !== prev.n || !last || !last.reply) return;
+    const el = ref.current && ref.current.querySelector(".ex:last-child");
+    const anchor = el && (el.querySelector(".wfold-wrap") || el.querySelector(".doc"));
+    if (anchor && onReportDone) onReportDone(anchor, el);
   });
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
@@ -180,16 +189,13 @@ export function Thread({ items, live, needsYou, upBy, editAfter, partial, onRepo
       // While the copy is a tail slice, offer no rewind: the floor it would set is an
       // absolute index, wrong the moment the full branch replaces the slice.
       const prompt = ex.prompt && html`<${Clamp} k=${key}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`;
-      if (live && isLast) return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} spans=${spans} /></div>`;
-      // No reply (interrupted, or it ended on a tool call): the turns as they are; an
-      // earlier exchange's bursts start collapsed.
-      if (!ex.reply) return html`<div class="ex" key=${key}>${gap}${prompt}<${Plain} items=${ex.body} collapsed=${!isLast} /></div>`;
+      if (live && isLast) return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} /></div>`;
       const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
       const ms = Number.isNaN(ex.ms) ? NaN : Math.max(0, ex.ms - waitedWithin(spans, first, first + ex.ms));
       return html`<div class="ex" key=${key}>
         ${gap}${prompt}<${WorkFold} ex=${ex} k=${key} ms=${ms} />
-        ${ex.convo.length > 0 && html`<${Plain} items=${ex.convo} collapsed=${false} />`}
-        <${Doc} text=${ex.reply} width=${docWidth} />
+        ${ex.convo.length > 0 && html`<${Plain} items=${ex.convo} />`}
+        ${ex.reply && html`<${Doc} text=${ex.reply} width=${docWidth} />`}
       </div>`;
     })}
   </div>`;

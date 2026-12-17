@@ -135,8 +135,9 @@ export function num(t) {
  * @returns {Spec[] | null} one spec per chart: measures on different scales get one each
  */
 export function chartSpecs(token, hint) {
-  // A total row is on another scale: it stays in the table, not the chart.
-  const rows = token.rows.filter((r) => !r.some((c) => /^(total|subtotal|sum|all|overall)\b/i.test(cellText(c))));
+  // A total row is on another scale: it stays in the table, not the chart. Only a cell that
+  // is nothing but the word marks one ("All-hands" and "Sum of squares" are data).
+  const rows = token.rows.filter((r) => !r.some((c) => /^(grand total|total|subtotal|sum|all|overall):?$/i.test(cellText(c))));
   if (rows.length < 2) return null;
   /** @type {Series[]} */
   const series = [];

@@ -450,6 +450,7 @@ export function Detail() {
           return html`<${Thread}
             items=${items}
             live=${ownsLive}
+            finished=${!compactingLive && !blocked && status !== "running" && status !== "waiting"}
             needsYou=${!!blocked}
             upBy=${upByIndex}
             editAfter=${editAfter}

@@ -6,8 +6,10 @@
 import { test, expect } from "bun:test";
 import { exchanges, liveOwned, plainText, waitSpans, waitedWithin, type Item, type Turn } from "./exchanges.js";
 
-// transcript.js's isPromptTurn, reduced to what these fixtures need.
-const isPrompt = (t: Turn) => t.role === "user" && !t.queued && (t.content || []).some((b) => b.type === "text");
+// transcript.js's isPromptTurn (it imports browser-only paths), minus the marker check
+// these fixtures don't exercise: a `!` command or teammate turn that isn't queued is a prompt.
+const isPrompt = (t: Turn) =>
+  t.role === "user" && !t.queued && (!!t.bash || !!t.teammate || (t.content || []).some((b) => b.type === "text" || b.type === "image"));
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 const ms = (s: number) => Date.parse(at(s));
 const user = (text: string, s: number): Turn => ({ role: "user", at: at(s), content: [{ type: "text", text }] });
@@ -26,12 +28,21 @@ test("an exchange folds its tool calls and notes; the trailing text is the reply
   expect({ tools: ex.tools, notes: ex.notes, failed: ex.failed, ms: ex.ms }).toEqual({ tools: 2, notes: 1, failed: 0, ms: 10_000 });
 });
 
-test("an answered question and a `!` command stay in view: conversation, not work", () => {
+test("an answered question, a message sent mid-turn and a mid-turn teammate report stay in view", () => {
   const qa = tool("AskUserQuestion", 3, { qa: [{ q: "Which?", a: "core" }] });
-  const bang: Turn = { role: "user", at: at(4), bash: { command: "ls" }, content: [] };
-  const [ex] = exchanges(items(user("go", 0), tool("Bash", 1), qa, bang, say("Done.", 6)), isPrompt);
-  expect(ex.convo.map((x) => x.i)).toEqual([2, 3]);
-  expect(ex.work.map((x) => x.i)).toEqual([1]);
+  const mid: Turn = { role: "user", at: at(4), queued: true, content: [{ type: "text", text: "also check B" }] };
+  const mate: Turn = { role: "user", at: at(5), queued: true, teammate: { name: "a" }, content: [] };
+  const exs = exchanges(items(user("go", 0), tool("Bash", 1), qa, mid, mate, tool("Read", 6), say("Done.", 7)), isPrompt);
+  expect(exs).toHaveLength(1);
+  expect(exs[0].convo.map((x) => x.i)).toEqual([2, 3, 4]);
+  expect(exs[0].work.map((x) => x.i)).toEqual([1, 5]);
+  expect(exs[0].reply).toBe("Done.");
+});
+
+test("a `!` command run between turns is its own exchange", () => {
+  const bang: Turn = { role: "user", at: at(9), bash: { command: "ls" }, content: [] };
+  const exs = exchanges(items(user("go", 0), say("Done.", 1), bang), isPrompt);
+  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([[0, "Done."], [2, ""]]);
 });
 
 test("an exchange that ends on a tool call has no reply", () => {
@@ -49,9 +60,11 @@ test("turns before the first prompt in view form an exchange with no prompt", ()
   expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([[null, "Done."], [2, "Ok."]]);
 });
 
-test("waits merge across the hook log and answered questions; an open one runs to now", () => {
+test("waits: each answered question or plan approval, plus the open one; overlaps merge", () => {
   const q = tool("AskUserQuestion", 10, { answeredAt: at(70) });
-  const spans = waitSpans([q], [{ from: ms(12), to: ms(80) }, { from: ms(200), to: null }], ms(230));
+  const plan = tool("ExitPlanMode", 60, { answeredAt: at(80) });
+  const bash = tool("Bash", 90); // no answeredAt: not a wait
+  const spans = waitSpans([q, plan, bash], [ms(200), ms(230)]);
   expect(spans).toEqual([[ms(10), ms(80)], [ms(200), ms(230)]]);
   expect(waitedWithin(spans, ms(0), ms(100))).toBe(70_000);
   expect(waitedWithin(spans, ms(50), ms(210))).toBe(40_000);
