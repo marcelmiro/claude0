@@ -172,14 +172,15 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       return null;
     }
   }
-  while (Date.now() < deadline) {
+  // Checked at least once: the unpark above can end past the deadline with the session live.
+  do {
     const socket = (await loadNativeAddresses()).find((a) => a.sessionId === sessionId)?.socket;
     if (socket) {
       if (mine) rmSync(lock, { force: true });
       return socket;
     }
     await Bun.sleep(500);
-  }
+  } while (Date.now() < deadline);
   log(`wake ${sessionId}: no socket before the deadline`);
   return null;
 }
