@@ -269,7 +269,11 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     // keep a marker so the phone opens an exchange there (docs/portkey.md § The thread as
     // reports). One finishing mid-turn arrives as a queued attachment, dropped above.
     if (TASK_NOTIFICATION.test(joined)) {
-      const summary = joined.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim();
+      // Claude Code XML-escapes the summary.
+      const summary = joined
+        .match(/<summary>([\s\S]*?)<\/summary>/)?.[1]
+        ?.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&")
+        .trim();
       return { role: "user", content: [], taskNotice: summary || "Background task finished" };
     }
     const input = joined.match(BASH_INPUT);

@@ -418,12 +418,12 @@ test("a turn-end <task-notification> user record is a marker turn: its summary, 
   const raw = [
     '{"type":"user","message":{"role":"user","content":"go"}}',
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"launching"}]}}',
-    '{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>completed</status>\\n<summary>Agent \\"bench\\" finished</summary>\\n</task-notification>"}}',
+    '{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>completed</status>\\n<summary>Agent \\"bench &amp; score\\" finished</summary>\\n</task-notification>"}}',
     '{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>completed</status>\\n</task-notification>"}}',
   ].join("\n");
   const turns = parseTranscript(raw);
   expect(turns.slice(2)).toEqual([
-    { role: "user", content: [], taskNotice: 'Agent "bench" finished' },
+    { role: "user", content: [], taskNotice: 'Agent "bench & score" finished' },
     { role: "user", content: [], taskNotice: "Background task finished" },
   ]);
   expect(JSON.stringify(turns)).not.toContain("task-notification");
