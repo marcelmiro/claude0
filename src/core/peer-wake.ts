@@ -134,10 +134,14 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       log(`wake ${sessionId} in ${dir}: ${result.ok ? "ok" : `failed ${result.reason}`}`);
       // Retried, and never allowed to cancel the reroute: the new session's first status
       // write starts a discovery pass that can hold the store past its busy timeout, and a
-      // live session left parked would keep its finished turns out of Needs You. `resume-failed`
-      // means launched but not registered within 12s: a slow boot, which still takes the message.
-      const launched = result.ok || result.reason === "resume-failed";
-      for (let attempt = 1; launched && attempt <= 3; attempt++) {
+      // live session left parked would keep its finished turns out of Needs You. Unparked only once
+      // live: `resume-failed` is a slow boot or a resume that never comes up, so wait to see which.
+      let live = result.ok;
+      while (!live && result.reason === "resume-failed" && Date.now() < deadline) {
+        await Bun.sleep(500);
+        live = (await loadNativeAddresses()).some((a) => a.sessionId === sessionId);
+      }
+      for (let attempt = 1; live && attempt <= 3; attempt++) {
         try {
           const store = new InboxStore();
           try {
