@@ -13,8 +13,8 @@ import { loadNativeAddresses, type NativeAddress } from "./session-state";
 
 export const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
-// The hook is registered with a 60s timeout; the resume plus socket wait must end inside it.
-const WAIT_MS = 45_000;
+/** How long the hook waits for a woken session's socket; its registered timeout adds the kill grace. */
+export const PEER_WAIT_MS = 45_000;
 // A waker that died mid-resume leaves its claim behind; past this it's taken over.
 const STALE_CLAIM_MS = 120_000;
 const LOG = `${PATHS.dir}/peer-wake.log`;
@@ -182,7 +182,7 @@ export async function peerHook(): Promise<void> {
     if (typeof toolInput?.to !== "string") return;
     const target = resolvePeerTarget(toolInput.to, await loadNativeAddresses(), readPeerRecords());
     if (!target) return;
-    const socket = target.socket ?? (await wake(target.sessionId, target.cwd, started + WAIT_MS));
+    const socket = target.socket ?? (await wake(target.sessionId, target.cwd, started + PEER_WAIT_MS));
     if (!socket) return;
     log(`route ${JSON.stringify(toolInput.to)} -> ${target.sessionId} uds:${socket}`);
     console.log(

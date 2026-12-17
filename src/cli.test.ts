@@ -13,6 +13,7 @@ import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, readlinkSync, existsSync, symlinkSync, statSync } from "node:fs";
 import { setup, HOOK_VERSION } from "./cli";
 import { HOLD_WINDOW_MS } from "./core/approval";
+import { PEER_WAIT_MS } from "./core/peer-wake";
 
 const claudeDir = `${TEST_HOME}/.claude`;
 const settingsPath = `${claudeDir}/settings.json`;
@@ -224,6 +225,8 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
   const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
   const registered = hookEntries(settings, "PreToolUse")[0].hooks[0].timeout * 1000;
   expect(registered).toBeGreaterThan(HOLD_WINDOW_MS);
+  // The peer hook's socket wait must end before its kill, or the reroute is never printed.
+  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0].timeout * 1000).toBeGreaterThan(PEER_WAIT_MS);
 });
 
 test("setup() repairs a stale timeout on an already-registered hook", async () => {

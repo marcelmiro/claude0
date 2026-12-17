@@ -31,6 +31,7 @@ import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
 import { nameArg, shellQuote } from "./core/launch-command";
 import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS } from "./core/approval";
+import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 
 const home = homedir();
@@ -803,7 +804,7 @@ export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: stri
     timeout: (QUESTION_HOLD_MS + HOOK_KILL_GRACE_MS) / 1000,
   },
   // Above peer-wake's 45s resume-and-socket wait, so the hook answers before it's killed.
-  { event: "PreToolUse", script: "peer-pretooluse.sh", matcher: "SendMessage", timeout: 60 },
+  { event: "PreToolUse", script: "peer-pretooluse.sh", matcher: "SendMessage", timeout: (PEER_WAIT_MS + HOOK_KILL_GRACE_MS) / 1000 },
 ];
 
 /**
