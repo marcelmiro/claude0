@@ -14,7 +14,7 @@ import { html } from "./markup.js";
 import { sizedTables } from "./table-layout.js";
 import { isPromptTurn } from "./transcript.js";
 import { transcript } from "./state.js";
-import { fmtElapsed, isToolOnlyTurn, ToolBurst, Turn, useTick } from "./turn.js";
+import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, Turn, useTick } from "./turn.js";
 
 // ---------- variant state + switcher ----------
 export const VARIANTS = [
@@ -124,7 +124,16 @@ function tableChart(token, W, parser) {
     if (vals.every((v) => v !== null)) series.push({ name: cellText(h), values: vals });
   });
   if (!series.length) return false;
-  const chart = chartFromSpec({ type: token._chart.type, stacked: token._chart.stacked, x, series }, W);
+  // Columns on another scale (commits vs lines changed) would need a second, hidden axis:
+  // chart the first column and those within 5× of it; the rest stay in the table.
+  const top = (sr) => Math.max(1e-9, ...sr.values.map(Math.abs));
+  const ref0 = top(series[0]);
+  const shown = series.filter((sr) => top(sr) / ref0 <= 5 && ref0 / top(sr) <= 5);
+  const left = series.filter((sr) => !shown.includes(sr)).map((sr) => sr.name);
+  const chart = chartFromSpec({ type: token._chart.type, stacked: token._chart.stacked, x, series: shown }, W).replace(
+    "</figure>",
+    left.length ? `<div class="ch-unit">${esc(shown.map((sr) => sr.name).join(", "))} · ${esc(left.join(", "))} in the table</div></figure>` : "</figure>",
+  );
   const cell = (c, tag) => `<${tag}>${parser.parseInline(c.tokens)}</${tag}>`;
   const table = `<table><thead><tr>${token.header.map((c) => cell(c, "th")).join("")}</tr></thead><tbody>${token.rows
     .map((r) => `<tr>${r.map((c) => cell(c, "td")).join("")}</tr>`)
@@ -295,7 +304,7 @@ function WorkFold({ ex }) {
   const bits = [dur(ex.ms) && `Worked ${dur(ex.ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
   if (!bits.length) return null;
   return html`<div class="wfold-wrap">
-    <div class="wfold" onClick=${() => setOpen(!open)}><span class="chev">${open ? "▾" : "▸"}</span>${bits.join(" · ")}</div>
+    <div class="wfold" onClick=${() => setOpen(!open)}>${bits.join(" · ")}<span class="chev">${open ? "▾" : "▸"}</span></div>
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} /></div>`}
   </div>`;
 }
@@ -326,12 +335,11 @@ function LiveWork({ ex, waiting }) {
   useTick(!Number.isNaN(start));
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000)));
   const tools = countTools(ex.body);
-  // The tool in flight: the hook-reported pending tool, else the newest call with no result yet.
+  // The newest call: in flight (hook-reported pending tool, or no result yet), else the last
+  // finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolDetail(t.pendingTool, t.cwd) };
-  else {
-    for (const it of ex.body) for (const b of it.turn.content || []) if (b.type === "tool_use") cur = b.result ? null : { name: b.name, detail: toolDetail(b.input || {}, t && t.cwd) };
-  }
+  for (const it of ex.body) for (const b of it.turn.content || []) if (b.type === "tool_use") cur = { name: b.name, detail: toolDetail(b.input || {}, t && t.cwd), live: !b.result };
+  if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolDetail(t.pendingTool, t.cwd), live: true };
   let note = "";
   for (const it of ex.body) {
     if (it.turn.role !== "assistant") continue;
@@ -344,7 +352,7 @@ function LiveWork({ ex, waiting }) {
       <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}</span>
       <span class="chev">${open ? "▾" : "▸"}</span>
     </div>
-    ${!open && cur && html`<div class="live-tool"><span class="lt-name">${cur.name}</span> <span class="lt-arg">${cur.detail}</span></div>`}
+    ${!open && cur && html`<div class=${`live-tool${cur.live ? " on" : ""}`}><span class="lt-name">${cur.name}</span> <span class="lt-arg">${cur.detail}</span></div>`}
     ${!open && note && html`<div class="live-note">${plainText(note)}</div>`}
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} /></div>`}
   </div>`;
@@ -365,14 +373,20 @@ export function ProtoThread({ items, status }) {
   }, []);
   const exs = exchanges(items);
   const live = status === "running" || status === "waiting";
+  let prevAt = null;
   return html`<div ref=${ref} class="proto-thread">
     ${exs.map((ex, n) => {
       const key = ex.prompt ? ex.prompt.i : `x${n}`;
+      // Production's time-gap label: before the first stamped turn and after a pause > 5 min.
+      const at = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
+      const gap = !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
+      const lastAt = [ex.prompt, ...ex.body].filter(Boolean).map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN)).filter((v) => !Number.isNaN(v)).pop();
+      if (lastAt !== undefined) prevAt = lastAt;
       const prompt = ex.prompt && html`<${Turn} turn=${ex.prompt.turn} upCount=${0} canCode=${false} />`;
       if (live && n === exs.length - 1)
-        return html`<div class="ex" key=${key}>${prompt}<${LiveWork} ex=${ex} waiting=${status === "waiting"} /></div>`;
-      if (!ex.reply) return html`<div class="ex" key=${key}>${prompt}<${Plain} items=${ex.body} /></div>`;
-      return html`<div class="ex" key=${key}>${prompt}<${WorkFold} ex=${ex} /><${Doc} text=${ex.reply} width=${width} /></div>`;
+        return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} waiting=${status === "waiting"} /></div>`;
+      if (!ex.reply) return html`<div class="ex" key=${key}>${gap}${prompt}<${Plain} items=${ex.body} /></div>`;
+      return html`<div class="ex" key=${key}>${gap}${prompt}<${WorkFold} ex=${ex} /><${Doc} text=${ex.reply} width=${width} /></div>`;
     })}
   </div>`;
 }
@@ -393,6 +407,8 @@ const css = `
 .bubble.md.doc h3 { font-size: 16.5px; font-weight: 600; margin: 18px 0 6px; }
 .bubble.md.doc li { margin: 4px 0; }
 .bubble.md.doc ul, .bubble.md.doc ol { margin: 6px 0 12px; }
+.bubble.md.doc { padding-right: 36px; } /* clear the floating prompt-jump buttons; charts and tables bleed back */
+.bubble.md.doc .chart, .bubble.md.doc table.sized, .bubble.md.doc .trec { margin-right: -34px; }
 .bubble.md.doc hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .chart { margin: 14px 0 18px; padding: 12px 12px 8px; background: var(--surface); border-radius: 12px; }
 .chart svg { display: block; overflow: visible; }
@@ -406,24 +422,27 @@ const css = `
 .ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 .ch-unit { font-size: 11px; color: var(--dim-text); margin-top: 4px; text-align: right; }
 .ch-table { margin-top: 8px; font-size: 13px; }
-.ch-table summary { color: var(--dim-text); font: 11.5px var(--mono); cursor: pointer; list-style: none; }
+.ch-table summary { display: block; color: var(--dim-text); font: 11.5px var(--mono); cursor: pointer; list-style: none; padding: 12px 0 6px; margin-top: -8px; }
 .ch-table summary::-webkit-details-marker { display: none; }
 .ch-table summary::before { content: "▸ "; }
 .ch-table[open] summary::before { content: "▾ "; }
 .ch-table table { display: table; margin: 8px 0 2px; width: 100%; border-collapse: collapse; }
 .wfold-wrap { margin: 2px 0 10px; }
-.wfold { display: inline-flex; gap: 6px; align-items: center; color: var(--dim-text); font: 12px var(--mono); padding: 6px 10px 6px 2px; cursor: pointer; }
+.wfold { display: inline-flex; gap: 6px; align-items: center; color: var(--dim-text); font: 12px var(--mono); padding: 14px 12px 14px 2px; margin: -8px 0; cursor: pointer; }
 .wfold .chev, .live-head .chev { color: var(--dim); }
 .wfold-body { border-left: 2px solid var(--border); padding: 6px 0 2px 10px; margin: 2px 0 8px 4px; }
 .live-wrap { margin: 2px 0 12px; padding: 2px 2px 0; }
-.live-head { display: flex; align-items: baseline; gap: 7px; font: 12.5px var(--mono); cursor: pointer; padding: 6px 0; }
+.live-head { display: flex; align-items: baseline; gap: 7px; font: 12.5px var(--mono); cursor: pointer; padding: 13px 0 9px; margin-top: -8px; }
 .live-head .livedot { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
 .live-head .live-state { color: var(--mint); font-weight: 600; }
 .live-wrap.waiting .livedot, .live-wrap.waiting .live-state { color: var(--peach); animation: none; }
 .live-head .live-meta { color: var(--dim-text); font-variant-numeric: tabular-nums; }
 .live-tool { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 0 4px 19px; }
-.live-tool .lt-name { color: var(--fg); }
+.live-tool .lt-name { color: var(--muted); }
+.live-tool.on .lt-name { color: var(--fg); }
+.live-tool:not(.on) { color: var(--dim-text); }
 .live-note { font-size: 14px; line-height: 1.45; color: var(--muted); padding: 2px 0 0 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bubble.md.doc > :first-child { margin-top: 0; }
 `;
 const st = document.createElement("style");
 st.textContent = css;
