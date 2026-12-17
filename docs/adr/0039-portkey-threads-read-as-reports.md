@@ -37,8 +37,7 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   approval.**
 - **Charts come from hinted GFM tables.** Every Claude session in a tmux pane is told the
   convention at start, through the SessionStart hook's output. A table that can't be
-  charted honestly stays a table: negative values, no numeric column, or fewer than two
-  rows.
+  charted honestly stays a table (the criteria: docs/portkey.md § Charts).
 
 ## Consequences
 
