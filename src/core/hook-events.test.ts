@@ -184,6 +184,10 @@ test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over on
   const failed = ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b0" }, "x");
   writeLog(id, [failed, plan, read, readDone]);
   expect(pendingToolCall(id)).toBeNull();
+  // A subagent's held question from before the plan is still open.
+  const ask = ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1", agent_id: "sub" }, "x");
+  writeLog(id, [ask, failed, plan, read, readDone]);
+  expect(pendingToolCall(id)?.toolUseId).toBe("q1");
   // A subagent's call doesn't end the main thread's open plan.
   writeLog(id, [plan, { ...read, agent_id: "sub" }, { ...readDone, agent_id: "sub" }]);
   expect(pendingToolCall(id)?.toolUseId).toBe("p1");
