@@ -93,10 +93,11 @@ test("only a fast outright rejection of a request started on screen since the fo
 });
 
 test("a page holding work only its memory has never reloads itself; a confirmed send is not such work", () => {
-  const idle = { dictating: false, attachments: [], pendingImageSends: [], pendingSends: [] };
+  const idle = { takesInFlight: 0, attachments: [], pendingImageSends: [], pendingSends: [] };
   expect(holdsUnsavedWork(idle)).toBe(false);
   expect(holdsUnsavedWork({ ...idle, pendingSends: [{ ackMs: 120 }] })).toBe(false); // the bridge typed it
-  expect(holdsUnsavedWork({ ...idle, dictating: true })).toBe(true); // a take recording or retrying its upload
+  expect(holdsUnsavedWork({ ...idle, takesInFlight: 1 })).toBe(true); // a take recording or retrying its upload
+  expect(holdsUnsavedWork({ ...idle, takesInFlight: 2 - 1 })).toBe(true); // a new take ended while a left composer's take still retries
   expect(holdsUnsavedWork({ ...idle, attachments: [{}] })).toBe(true); // staged, or put back after a failed send
   expect(holdsUnsavedWork({ ...idle, pendingImageSends: [{}] })).toBe(true);
   expect(holdsUnsavedWork({ ...idle, pendingSends: [{}] })).toBe(true); // in flight: a failure restores its text after the reload began

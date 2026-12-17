@@ -53,14 +53,15 @@ export function stuckFailure(entry) {
 
 /**
  * Whether the page holds work that lives only in its memory, which a reload would throw
- * away: a dictation take recording or uploading, staged attachments, an attachment send
- * awaiting its turn, or a text send the bridge hasn't confirmed (a failed one is put back
- * in the composer after the reload has already started).
- * @param {{ dictating: boolean, attachments: unknown[], pendingImageSends: unknown[], pendingSends: { ackMs?: number }[] }} page
+ * away: a dictation take recording or uploading (a count: a left composer's take keeps
+ * retrying while a new composer records), staged attachments, an attachment send awaiting
+ * its turn, or a text send the bridge hasn't confirmed (a failed one is put back in the
+ * composer after the reload has already started).
+ * @param {{ takesInFlight: number, attachments: unknown[], pendingImageSends: unknown[], pendingSends: { ackMs?: number }[] }} page
  * @returns {boolean}
  */
-export function holdsUnsavedWork({ dictating, attachments, pendingImageSends, pendingSends }) {
-  return dictating || attachments.length > 0 || pendingImageSends.length > 0 || pendingSends.some((p) => p.ackMs == null);
+export function holdsUnsavedWork({ takesInFlight, attachments, pendingImageSends, pendingSends }) {
+  return takesInFlight > 0 || attachments.length > 0 || pendingImageSends.length > 0 || pendingSends.some((p) => p.ackMs == null);
 }
 
 /**

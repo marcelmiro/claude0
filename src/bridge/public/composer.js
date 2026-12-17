@@ -3,7 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
-import { attachments, composerPrefill, configSheet, dictating, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
+import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, takesInFlight, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, flashNotice, reasonText } from "./feedback.js";
@@ -486,7 +486,7 @@ export function Composer({ disabled, status }) {
     d.recorder = startRecorder();
     d.stopMeter = startMeter(mic.stream);
     d.phase = "recording";
-    dictating.value = true;
+    takesInFlight.value++;
     d.liveAt = performance.now();
     setDictFace("rec");
     d.timer = setInterval(rerender, 250); // the face shows elapsed seconds
@@ -511,7 +511,7 @@ export function Composer({ disabled, status }) {
     const forSid = d.sid;
     const done = () => {
       d.phase = "idle";
-      dictating.value = false;
+      takesInFlight.value--;
       setDictFace("idle");
     };
     if (spokeMs < 500) {

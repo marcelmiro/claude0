@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { landedSends, sendKey } from "/sync.js";
 import { withTimeout } from "/reconnect.js";
 import { fetchFailure, appendCapped, waitEntry, stuckFailure, STUCK_AFTER, holdsUnsavedWork } from "/net-trace.js";
-import { attachments, dictating, pendingImageSends, pendingSends, transcript } from "./state.js";
+import { attachments, pendingImageSends, pendingSends, takesInFlight, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
 // --- Device identity (per-device Web Push routing) ---------------------------
@@ -110,7 +110,7 @@ let healPending = (() => {
 function healIfStuck(failure) {
   if (!stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healPending) return;
   // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
-  if (holdsUnsavedWork({ dictating: dictating.value, attachments: attachments.value, pendingImageSends: pendingImageSends.value, pendingSends: pendingSends.value })) return;
+  if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, attachments: attachments.value, pendingImageSends: pendingImageSends.value, pendingSends: pendingSends.value })) return;
   try {
     localStorage.setItem(HEAL_KEY, "1");
   } catch {
