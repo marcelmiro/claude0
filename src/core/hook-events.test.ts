@@ -405,8 +405,10 @@ test("typedPromptAfter: the newest typed prompt after the anchor, skipping task 
   expect(typedPromptAfter("none", 0)).toBeNull();
 });
 
-test("pendingToolCall: carries when its PreToolUse was logged, epoch ms", () => {
+test("pendingToolCall: a call that waits on the user carries when its PreToolUse was logged, epoch ms; others don't", () => {
   const id = "sess-since";
   writeLog(id, [ev({ logged_at: 1_000, hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x")]);
-  expect(pendingToolCall(id)).toMatchObject({ name: "ExitPlanMode", since: 1_000_000 });
+  expect(pendingToolCall(id)).toMatchObject({ name: "ExitPlanMode", waitingSince: 1_000_000 });
+  writeLog(id, [ev({ logged_at: 1_000, hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b1" }, "x")]);
+  expect(pendingToolCall(id)?.waitingSince).toBeUndefined();
 });

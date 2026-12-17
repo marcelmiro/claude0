@@ -45,7 +45,7 @@ import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows, type BackgroundTask } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
-import { jsonlLines, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
+import { jsonlLines, WAITS_ON_USER, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
 import type { QuestionAnswer, RestoreState, ToolResultSummary, TranscriptBlock, TranscriptTurn } from "../types";
 
 export interface SessionTranscript {
@@ -872,7 +872,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
         // A question or plan approval waits on the user from its call to its result: the
         // phone leaves that stretch out of "Worked" (docs/portkey.md § The thread as reports).
         const answeredAt = resultAt.get(b.id);
-        if (answeredAt && slim.type === "tool_use" && (b.name === "AskUserQuestion" || b.name === "ExitPlanMode")) slim.answeredAt = answeredAt;
+        if (answeredAt && slim.type === "tool_use" && WAITS_ON_USER.has(b.name)) slim.answeredAt = answeredAt;
         content.push(slim);
       }
     }

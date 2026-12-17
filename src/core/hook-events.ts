@@ -17,7 +17,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSyn
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import type { PendingToolCall } from "./jsonl-reader";
-import { toPendingQuestion } from "./jsonl-reader";
+import { toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
 import type { HookEvent } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
@@ -241,7 +241,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   const input = (pre.tool_input ?? {}) as Record<string, any>;
   const toolUseId = pre.tool_use_id ?? "";
   const call: PendingToolCall = { name: pre.tool_name, toolUseId };
-  if (typeof pre.logged_at === "number") call.since = pre.logged_at * 1000;
+  if (WAITS_ON_USER.has(pre.tool_name) && typeof pre.logged_at === "number") call.waitingSince = pre.logged_at * 1000;
   if (typeof input.file_path === "string") call.filePath = input.file_path;
   if (typeof input.command === "string") call.command = input.command;
   if (typeof input.description === "string") call.description = input.description;

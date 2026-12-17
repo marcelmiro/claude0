@@ -76,7 +76,6 @@ const toolDetail = (/** @type {unknown} */ x, /** @type {string | undefined} */ 
   return cwd && d.startsWith(cwd + "/") ? d.slice(cwd.length + 1) : d;
 };
 
-const USER_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
 
 // The running exchange: elapsed (waits on you left out), the tool count, the newest call
 // and Claude's latest note. Waiting on you, that note shows whole — it's what you decide on.
@@ -88,9 +87,9 @@ function LiveWork({ ex, k, needsYou, width }) {
   useTick(!Number.isNaN(start));
   const now = Date.now();
   // The question or plan approval open right now isn't in the transcript yet: its start is
-  // when the hook logged the call (`since`).
+  // when the hook logged the call (`waitingSince`).
   const pt = t && t.pendingTool;
-  const spans = waitSpans(ex.body.map((x) => x.turn), pt && USER_TOOLS.has(pt.name) && pt.since ? [pt.since, now] : null);
+  const spans = waitSpans(ex.body.map((x) => x.turn), pt && pt.waitingSince ? [pt.waitingSince, now] : null);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((now - start - waitedWithin(spans, start, now)) / 1000)));
   const tools = toolUses(ex.body).length;
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
