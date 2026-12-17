@@ -17,7 +17,7 @@ import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
-import { ProtoSwitcher, ProtoTerminal, ProtoThread, protoVariant } from "./proto-report.js";
+import { ProtoSwitcher, ProtoTerminal, ProtoThread, protoLiveOwned, protoVariant } from "./proto-report.js";
 
 export function Detail() {
   const t = transcript.value;
@@ -78,6 +78,9 @@ export function Detail() {
   // otherwise it's the free-text composer (this is the "replace the message box with
   // the question/answers" behavior).
   const blocked = questions || approval || dialog;
+  // Prototype: the New view's live row stands in for the running-tool and working rows
+  // only while the current turn sits in the thread's last exchange.
+  const protoOwnsLive = protoVariant.value === "E" && protoLiveOwned(displayTurns, t, status, !!blocked, compactingLive);
   // The in-flight tool's own chip renders live once its tool_use record is in the thread;
   // until then a stand-in chip (RunningTool) holds its place at the bottom.
   const liveInThread =
@@ -442,7 +445,21 @@ export function Detail() {
           if (protoVariant.value !== "A") {
             const items = [];
             for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
-            return protoVariant.value === "T" ? html`<${ProtoTerminal} />` : html`<${ProtoThread} items=${items} status=${status} />`;
+            return protoVariant.value === "T" ? html`<${ProtoTerminal} />` : html`<${ProtoThread}
+                  items=${items}
+                  liveOwned=${protoOwnsLive}
+                  needsYou=${!!blocked}
+                  upBy=${upByIndex}
+                  editAfter=${editAfter}
+                  partial=${!!(t && t.partial)}
+                  onReportDone=${(anchor, ex) => {
+                    // A long report just finished under a following reader: open at its top.
+                    const sc = scrollRef.current;
+                    if (!sc || !follow.current || ex.offsetHeight < sc.clientHeight * 0.8) return;
+                    follow.current = false;
+                    sc.scrollTop += anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+                  }}
+                />`;
           }
           // Time-gap labels: one before the first stamped turn and wherever the thread
           // pauses for more than 5 minutes — the chat convention, so a session reopened
@@ -549,8 +566,8 @@ export function Detail() {
             </div>`;
             },
           )}
-        ${protoVariant.value === "A" && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
-        ${protoVariant.value === "A" && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
+        ${!protoOwnsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+        ${!protoOwnsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
       </div>
       <${ProtoSwitcher} />

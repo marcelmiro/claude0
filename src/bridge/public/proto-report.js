@@ -11,7 +11,8 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Marked } from "marked";
 import { html } from "./markup.js";
-import { sizedTables } from "./table-layout.js";
+import { sizedTables, tableHtml } from "./table-layout.js";
+import { assistantTap, lpProps, lpStartAsst } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
 import { selectedId, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, Turn, useTick } from "./turn.js";
@@ -69,7 +70,7 @@ rich.use({
   extensions: [{ name: "table", renderer(token) { return token._chart ? tableChart(token, docWidth, this.parser) : false; } }],
 });
 const richCache = new Map();
-function mdRich(text, width) {
+export function mdRich(text, width) {
   const key = `${width}\u0000${text}`;
   let out = richCache.get(key);
   if (out === undefined) {
@@ -91,102 +92,127 @@ function nice(max) {
   for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= max) return m * p;
   return 10 * p;
 }
-const fmt = (v) => {
+const fmt = (v, unit = "") => {
   const a = Math.abs(v);
-  if (a >= 1e6) return `${+(v / 1e6).toFixed(1)}M`;
-  if (a >= 1e4) return `${Math.round(v / 1e3)}k`;
-  if (a >= 1e3) return `${+(v / 1e3).toFixed(1)}k`;
-  return `${+v.toFixed(a < 10 && a % 1 ? 1 : 0)}`;
+  let s;
+  if (a >= 1e6) s = `${+(v / 1e6).toFixed(1)}M`;
+  else if (a >= 1e4) s = `${Math.round(v / 1e3)}k`;
+  else if (a >= 1e3) s = `${+(v / 1e3).toFixed(1)}k`;
+  else if (a > 0 && a < 1) s = `${+v.toPrecision(2)}`;
+  else s = `${+v.toFixed(a < 10 && a % 1 ? 1 : 0)}`;
+  return s + unit;
 };
 function chartFromSpec(s, W) {
   const w = Math.max(240, (W || 340) - 24); // figure padding
-  const unit = s.unit ? String(s.unit) : "";
-  const series = s.series.slice(0, 4).map((x, i) => ({ name: String(x.name || ""), values: (x.values || []).map(Number), color: SERIES[i] }));
+  const unit = s.unit || "";
+  const series = s.series.slice(0, 4).map((x, i) => ({ name: String(x.name || ""), values: x.values.map(Number), color: SERIES[i] }));
+  // One series: its column header names the metric. More: a legend.
+  const title = series.length === 1 ? `<div class="ch-title">${esc(series[0].name)}</div>` : "";
   const legend =
     series.length > 1
       ? `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join("")}</div>`
       : "";
-  const title = s.title ? `<div class="ch-title">${esc(s.title)}</div>` : "";
   const body = s.type === "hbar" ? hbar(s, series, w, unit) : s.type === "line" ? line(s, series, w, unit) : bar(s, series, w, unit);
   return `<figure class="chart">${title}${legend}${body}</figure>`;
 }
 const cellText = (c) => String(c.text || "").replace(/[*_`]/g, "").trim();
+// A cell is a number only when the whole cell is one: optional currency, digits with
+// optional thousands commas and decimals, an optional k/M/B multiplier, an optional %.
+// Hashes (f4b1911), "ADR 34" and prose never parse.
+const NUM = /^([+-]?)[$€£]?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKmMbB])?\s*(%)?$/;
 const num = (t) => {
-  const v = parseFloat(t.replace(/[,%\s]/g, "").replace(/^[^0-9.-]+/, ""));
-  return Number.isFinite(v) ? v : null;
+  const m = t.match(NUM);
+  if (!m) return null;
+  const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[4] || "").toLowerCase()] || 1;
+  return { v: Number(`${m[1]}${m[2].replace(/,/g, "")}${m[3] || ""}`) * mult, pct: !!m[5] };
 };
 function tableChart(token, W, parser) {
-  // A total row is a different scale — it stays in the table, not the chart.
-  const rows = token.rows.filter((r) => !/^(total|sum|all|overall)$/i.test(cellText(r[0])));
-  const x = rows.map((r) => cellText(r[0]));
+  // A total row is on another scale: it stays in the table, not the chart.
+  const rows = token.rows.filter((r) => !r.some((c) => /^(total|subtotal|sum|all|overall)\b/i.test(cellText(c))));
+  if (rows.length < 2) return false;
   const series = [];
-  token.header.slice(1).forEach((h, k) => {
-    const vals = rows.map((r) => (r[k + 1] ? num(cellText(r[k + 1])) : null));
-    if (vals.every((v) => v !== null)) series.push({ name: cellText(h), values: vals });
+  let pct = false;
+  const col = (k) => rows.map((r) => (r[k] ? num(cellText(r[k])) : null));
+  // Labels: the first non-numeric column (a leading "#" rank column is not the label).
+  let labelCol = token.header.findIndex((_, k) => !col(k).every(Boolean));
+  if (labelCol < 0) labelCol = 0;
+  token.header.forEach((h, k) => {
+    if (k === labelCol) return;
+    const cells = col(k);
+    if (!cells.every(Boolean)) return;
+    if (cells.every((c, i) => c.v === i + 1)) return; // a rank column: 1, 2, 3…
+    if (cells.some((c) => c.pct) || /%/.test(cellText(h))) pct = true;
+    series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v) });
   });
-  if (!series.length) return false;
-  // Columns on another scale (commits vs lines changed) would need a second, hidden axis:
-  // chart the first column and those within 5× of it; the rest stay in the table.
-  const top = (sr) => Math.max(1e-9, ...sr.values.map(Math.abs));
-  const ref0 = top(series[0]);
-  const shown = series.filter((sr) => top(sr) / ref0 <= 5 && ref0 / top(sr) <= 5);
-  const left = series.filter((sr) => !shown.includes(sr)).map((sr) => sr.name);
-  const chart = chartFromSpec({ type: token._chart.type, stacked: token._chart.stacked, x, series: shown }, W).replace(
-    "</figure>",
-    left.length ? `<div class="ch-unit">${esc(shown.map((sr) => sr.name).join(", "))} · ${esc(left.join(", "))} in the table</div></figure>` : "</figure>",
-  );
-  const cell = (c, tag) => `<${tag}>${parser.parseInline(c.tokens)}</${tag}>`;
-  const table = `<table><thead><tr>${token.header.map((c) => cell(c, "th")).join("")}</tr></thead><tbody>${token.rows
-    .map((r) => `<tr>${r.map((c) => cell(c, "td")).join("")}</tr>`)
-    .join("")}</tbody></table>`;
+  // Unchartable (no numeric column, or a negative value the bars can't show honestly): the table as usual.
+  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0))) return false;
+  const type = token._chart.type;
+  let x = rows.map((r) => cellText(r[labelCol]));
+  if (type === "hbar") {
+    // A horizontal bar chart is a ranking: largest first.
+    const order = x.map((_, i) => i).sort((a, b) => series[0].values[b] - series[0].values[a]);
+    x = order.map((i) => x[i]);
+    for (const sr of series) sr.values = order.map((i) => sr.values[i]);
+  }
+  const chart = chartFromSpec({ type, stacked: token._chart.stacked, x, series, unit: pct ? "%" : "" }, W);
+  const table = tableHtml(token, (t) => parser.parseInline(t), Math.max(200, W - 24)) ||
+    `<table><thead><tr>${token.header.map((c) => `<th>${parser.parseInline(c.tokens)}</th>`).join("")}</tr></thead></table>`;
   return chart.replace("</figure>", `<details class="ch-table"><summary>Table</summary>${table}</details></figure>`);
 }
 const T = (x, y, t, a = "start", cls = "") => `<text x="${x}" y="${y}" text-anchor="${a}" class="${cls}">${esc(t)}</text>`;
 
 function bar(s, series, W, unit) {
   const n = s.x.length;
-  const H = 190, top = 16, bottom = 22, left = 30;
+  const H = 190, top = 16, bottom = 22, left = 34;
   const ph = H - top - bottom, pw = W - left;
   const stacked = !!s.stacked && series.length > 1;
   const totals = s.x.map((_, i) => (stacked ? series.reduce((a, x) => a + (x.values[i] || 0), 0) : Math.max(...series.map((x) => x.values[i] || 0))));
   const max = nice(Math.max(...totals));
   const y = (v) => top + ph - (v / max) * ph;
   let g = "";
-  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f), "end", "tick");
-  const slot = pw / n, gap = Math.min(10, slot * 0.25), bw = slot - gap;
-  const labelEvery = Math.ceil(n / Math.floor(pw / 34));
-  const showVals = n * (stacked ? 1 : series.length) <= 12;
+  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f, unit), "end", "tick");
+  const slot = pw / n, bw = Math.min(40, slot - Math.min(10, slot * 0.25));
+  const labelEvery = Math.max(1, Math.ceil(n / Math.floor(pw / 40)));
+  // Stacked totals of percentage shares (87, 95, 97) say nothing: values only for plain stacks.
+  const showVals = n * (stacked ? 1 : series.length) <= 12 && !(stacked && unit === "%");
   s.x.forEach((lab, i) => {
-    const x0 = left + i * slot + gap / 2;
+    const x0 = left + i * slot + (slot - bw) / 2;
     if (stacked) {
       let acc = 0;
-      for (const x of series) {
+      const last = series.reduce((k, x, j) => ((x.values[i] || 0) > 0 ? j : k), -1);
+      series.forEach((x, j) => {
         const v = x.values[i] || 0;
-        g += `<rect x="${x0}" y="${y(acc + v)}" width="${bw}" height="${Math.max(0, y(acc) - y(acc + v))}" fill="${x.color}" rx="2"/>`;
+        const h = Math.max(0, y(acc) - y(acc + v));
+        // Only the top segment rounds; rounded inner seams read as notches.
+        if (h > 0) g += j === last ? `<path d="${topRounded(x0, y(acc + v), bw, h, 2)}" fill="${x.color}"/>` : `<rect x="${x0}" y="${y(acc + v)}" width="${bw}" height="${h}" fill="${x.color}"/>`;
         acc += v;
-      }
-      if (showVals) g += T(x0 + bw / 2, y(acc) - 4, fmt(acc), "middle", "val");
+      });
+      if (showVals) g += T(x0 + bw / 2, y(acc) - 4, fmt(acc, unit), "middle", "val");
     } else {
       const sw = bw / series.length;
       series.forEach((x, k) => {
         const v = x.values[i] || 0;
-        g += `<rect x="${x0 + k * sw}" y="${y(v)}" width="${Math.max(1, sw - (series.length > 1 ? 2 : 0))}" height="${y(0) - y(v)}" fill="${x.color}" rx="2"/>`;
-        if (showVals) g += T(x0 + k * sw + sw / 2, y(v) - 4, fmt(v), "middle", "val");
+        const h = y(0) - y(v);
+        if (h > 0) g += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 2)}" fill="${x.color}"/>`;
+        if (showVals) g += T(x0 + k * sw + sw / 2, y(v) - 4, fmt(v, unit), "middle", "val");
       });
     }
-    if (i % labelEvery === 0) g += T(x0 + bw / 2, H - 6, String(lab), "middle", "tick");
+    // Label every k-th bar counting back from the last, so the newest period is always named.
+    if ((n - 1 - i) % labelEvery === 0) g += T(x0 + bw / 2, H - 6, String(lab), "middle", "tick");
   });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>${unit ? `<div class="ch-unit">${esc(unit)}</div>` : ""}`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
+const topRounded = (x, y, w, h, r) => {
+  const rr = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+};
 
 function hbar(s, series, W, unit) {
-  const n = s.x.length;
-  const rowH = series.length > 1 ? 18 + series.length * 10 : 34;
-  const H = n * rowH;
-  const maxes = series.map((x) => Math.max(...x.values));
-  const shared = Math.max(...maxes) / Math.max(1e-9, Math.min(...maxes)) <= 5; // else: different units — own scale each
-  const maxOf = (k) => nice(shared ? Math.max(...maxes) : maxes[k]);
-  const pw = W - 52;
+  const rowH = series.length > 1 ? 20 + series.length * 12 : 34;
+  const H = s.x.length * rowH;
+  // No axis is drawn, so the longest bar takes the full width left after its value label.
+  const max = Math.max(1e-9, ...series.flatMap((x) => x.values));
+  const pw = W - 46;
   let g = "";
   s.x.forEach((lab, i) => {
     const y0 = i * rowH;
@@ -194,10 +220,10 @@ function hbar(s, series, W, unit) {
     series.forEach((x, k) => {
       const v = x.values[i] || 0;
       const bh = series.length > 1 ? 8 : 10;
-      const by = y0 + 17 + k * (bh + 2);
-      const bwid = Math.max(2, (v / maxOf(k)) * pw);
+      const by = y0 + 17 + k * (bh + 4);
+      const bwid = Math.max(2, (v / max) * pw);
       g += `<rect x="0" y="${by}" width="${bwid}" height="${bh}" fill="${x.color}" rx="2"/>`;
-      g += T(bwid + 6, by + bh - 1, `${fmt(v)}${unit && series.length === 1 ? unit : ""}`, "start", "val");
+      g += T(bwid + 6, by + bh - 1, fmt(v, unit), "start", "val");
     });
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
@@ -205,34 +231,46 @@ function hbar(s, series, W, unit) {
 
 function line(s, series, W, unit) {
   const n = s.x.length;
-  const H = 180, top = 14, bottom = 22, left = 30, right = 34;
+  const H = 180, top = 14, bottom = 22, left = 34, right = 38;
   const ph = H - top - bottom, pw = W - left - right;
-  const all = series.flatMap((x) => x.values);
-  const max = nice(Math.max(...all));
+  const max = nice(Math.max(...series.flatMap((x) => x.values)));
   const y = (v) => top + ph - (v / max) * ph;
   const x = (i) => left + (n > 1 ? (i / (n - 1)) * pw : pw / 2);
   let g = "";
-  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W - right}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f), "end", "tick");
+  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W - right}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f, unit), "end", "tick");
+  const ends = [];
   for (const sr of series) {
     const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
     g += `<polyline points="${pts}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     const li = sr.values.length - 1;
     if (li >= 0) {
       g += `<circle cx="${x(li)}" cy="${y(sr.values[li])}" r="3" fill="${sr.color}"/>`;
-      g += T(x(li) + 6, y(sr.values[li]) + 4, fmt(sr.values[li]), "start", "val");
+      ends.push({ y: y(sr.values[li]) + 4, v: sr.values[li], li });
     }
   }
+  // End labels: push apart so two series ending close together stay readable.
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+  for (const e of ends) g += T(x(e.li) + 6, e.y, fmt(e.v, unit), "start", "val");
   for (const i of [...new Set([0, Math.floor((n - 1) / 2), n - 1])]) g += T(x(i), H - 6, String(s.x[i]), i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>${unit ? `<div class="ch-unit">${esc(unit)}</div>` : ""}`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
 function Doc({ text, width }) {
-  return html`<div class="bubble md doc" dangerouslySetInnerHTML=${{ __html: mdRich(text, width) }}></div>`;
+  // Production's assistant-bubble gestures: tap copies code/quotes, long-press opens the copy sheet.
+  return html`<div
+    class="bubble md doc"
+    onClick=${(e) => assistantTap(e, text)}
+    ...${lpProps(lpStartAsst(text))}
+    dangerouslySetInnerHTML=${{ __html: mdRich(text, width) }}
+  ></div>`;
 }
 
 // ---------- exchanges ----------
 // prompt turn + everything until the next prompt. reply = the trailing run of text-only
-// assistant turns; work = the rest.
+// assistant turns; work = the rest. Conversation inside the work — an answered question,
+// a `!` command, a teammate report — never folds: production keeps those visible.
+const isConvo = (t) => !!(t.bash || t.teammate || (t.content || []).some((b) => b.type === "tool_use" && b.qa));
 function exchanges(items) {
   const out = [];
   let cur = null;
@@ -255,7 +293,9 @@ function exchanges(items) {
       else if (!blocks.length && t.role !== "assistant" && !t.bash && !t.teammate) k--; // empty plumbing
       else break;
     }
-    ex.work = ex.body.slice(0, k);
+    const work = ex.body.slice(0, k);
+    ex.work = work.filter((it) => !isConvo(it.turn));
+    ex.convo = work.filter((it) => isConvo(it.turn));
     ex.reply = ex.body
       .slice(k)
       .filter((it) => it.turn.role === "assistant")
@@ -263,6 +303,7 @@ function exchanges(items) {
       .join("\n\n")
       .trim();
     ex.tools = countTools(ex.work);
+    ex.failed = countFailed(ex.work);
     ex.notes = ex.work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length;
     const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
     const lastIt = ex.body[ex.body.length - 1];
@@ -271,7 +312,9 @@ function exchanges(items) {
   }
   return out;
 }
-const countTools = (items) => items.reduce((a, it) => a + (it.turn.content || []).filter((b) => b.type === "tool_use").length, 0);
+const toolUses = (items) => items.flatMap((it) => (it.turn.content || []).filter((b) => b.type === "tool_use"));
+const countTools = (items) => toolUses(items).length;
+const countFailed = (items) => toolUses(items).filter((b) => b.result && !b.result.ok).length;
 
 const dur = (ms) => {
   if (Number.isNaN(ms)) return "";
@@ -281,6 +324,19 @@ const dur = (ms) => {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+// Whether the session's current turn belongs to the thread's last exchange — false while a
+// just-sent prompt hasn't landed (the last exchange is then the previous, finished one),
+// and while a compaction runs (its own row is the indicator).
+export function protoLiveOwned(turns, t, status, blocked, compacting) {
+  if (compacting || !(status === "running" || status === "waiting" || blocked)) return false;
+  let p = null;
+  for (let i = turns.length - 1; i >= 0 && !p; i--) if (isPromptTurn(turns[i]) || turns[i].command) p = turns[i];
+  if (!p) return false;
+  const pAt = p.at ? Date.parse(p.at) : NaN;
+  const lastAt = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
+  return Number.isNaN(pAt) || Number.isNaN(lastAt) || pAt >= lastAt - 2000;
+}
 
 // Today's rendering of a run of turns (≥3 tool-only turns → an open burst).
 function Plain({ items }) {
@@ -300,19 +356,27 @@ function Plain({ items }) {
   return out;
 }
 
-function WorkFold({ ex }) {
-  const [open, setOpen] = useState(false);
+// Open/closed per exchange, shared by the live row and the fold it becomes.
+const openByKey = new Map();
+function useOpen(key) {
+  const [open, set] = useState(() => openByKey.get(key) || false);
+  return [open, (v) => (openByKey.set(key, v), set(v))];
+}
+const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</span>` : null);
+
+function WorkFold({ ex, k }) {
+  const [open, setOpen] = useOpen(k);
+  if (!ex.work.length) return null;
   const bits = [dur(ex.ms) && `Worked ${dur(ex.ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
-  if (!bits.length) return null;
   return html`<div class="wfold-wrap">
-    <div class="wfold" onClick=${() => setOpen(!open)}>${bits.join(" · ")}<span class="chev">${open ? "▾" : "▸"}</span></div>
+    <div class="wfold" onClick=${() => setOpen(!open)}><span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class="chev">${open ? "▾" : "▸"}</span></div>
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} /></div>`}
   </div>`;
 }
 
 // ---------- the running exchange ----------
 const toolDetail = (x, cwd) => {
-  const d = x.command || x.file_path || x.filePath || x.pattern || x.description || x.url || "";
+  const d = x.command || x.file_path || x.filePath || x.pattern || x.query || x.skill || x.description || x.url || "";
   return cwd && d.startsWith(cwd + "/") ? d.slice(cwd.length + 1) : d;
 };
 const plainText = (md) =>
@@ -328,8 +392,8 @@ const plainText = (md) =>
     .replace(/\s+/g, " ")
     .trim();
 
-function LiveWork({ ex, waiting }) {
-  const [open, setOpen] = useState(false);
+function LiveWork({ ex, k, needsYou, width }) {
+  const [open, setOpen] = useOpen(k);
   const t = transcript.value;
   const startIso = (ex.prompt && ex.prompt.turn.at) || (t && t.lastPromptAt);
   const start = startIso ? Date.parse(startIso) : NaN;
@@ -339,28 +403,38 @@ function LiveWork({ ex, waiting }) {
   // The newest call: in flight (hook-reported pending tool, or no result yet), else the last
   // finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  for (const it of ex.body) for (const b of it.turn.content || []) if (b.type === "tool_use") cur = { name: b.name, detail: toolDetail(b.input || {}, t && t.cwd), live: !b.result };
+  for (const b of toolUses(ex.body)) cur = { name: b.name, detail: toolDetail(b.input || {}, t && t.cwd), live: !b.result, failed: b.result && !b.result.ok };
   if (t && t.pendingTool) cur = { name: t.pendingTool.name, detail: toolDetail(t.pendingTool, t.cwd), live: true };
   let note = "";
   for (const it of ex.body) {
     if (it.turn.role !== "assistant") continue;
     for (const b of it.turn.content || []) if (b.type === "text" && b.text.trim()) note = b.text;
   }
-  return html`<div class=${`live-wrap${waiting ? " waiting" : ""}`}>
-    <div class="live-head" onClick=${() => setOpen(!open)}>
-      <span class="livedot">⦿</span>
-      <span class="live-state">${waiting ? "Needs you" : "Working"}</span>
-      <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}</span>
-      <span class="chev">${open ? "▾" : "▸"}</span>
+  const slash = cur ? cur.detail.lastIndexOf("/") : -1;
+  return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}`}>
+    <div class="live-tap" onClick=${() => setOpen(!open)}>
+      <div class="live-head">
+        <span class="livedot">⦿</span>
+        <span class="live-state">${needsYou ? "Needs you" : "Working"}</span>
+        <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
+        <span class="chev">${open ? "▾" : "▸"}</span>
+      </div>
+      ${!open &&
+      cur &&
+      html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
+        <span class="lt-name">${cur.name}</span>
+        <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>
+      </div>`}
+      ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
     </div>
-    ${!open && cur && html`<div class=${`live-tool${cur.live ? " on" : ""}`}><span class="lt-name">${cur.name}</span> <span class="lt-arg">${cur.detail}</span></div>`}
-    ${!open && note && html`<div class="live-note">${plainText(note)}</div>`}
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} /></div>`}
+    ${/* Waiting on you: what Claude just wrote is what you're deciding on — show it whole. */ ""}
+    ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
   </div>`;
 }
 
 // ---------- the thread ----------
-export function ProtoThread({ items, status }) {
+export function ProtoThread({ items, liveOwned, needsYou, upBy, editAfter, partial, onReportDone }) {
   const ref = useRef(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -373,7 +447,16 @@ export function ProtoThread({ items, status }) {
     return () => ro.disconnect();
   }, []);
   const exs = exchanges(items);
-  const live = status === "running" || status === "waiting";
+  // A live turn that just finished: start reading at the top of its report, not its last line.
+  const wasLive = useRef({ live: liveOwned, n: exs.length });
+  useLayoutEffect(() => {
+    const was = wasLive.current;
+    wasLive.current = { live: liveOwned, n: exs.length };
+    if (!was.live || liveOwned || exs.length !== was.n) return;
+    const last = ref.current && ref.current.querySelector(".ex:last-child");
+    const anchor = last && (last.querySelector(".wfold-wrap") || last.querySelector(".doc"));
+    if (anchor && onReportDone) onReportDone(anchor, last);
+  });
   let prevAt = null;
   return html`<div ref=${ref} class="proto-thread">
     ${exs.map((ex, n) => {
@@ -383,11 +466,13 @@ export function ProtoThread({ items, status }) {
       const gap = !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
       const lastAt = [ex.prompt, ...ex.body].filter(Boolean).map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN)).filter((v) => !Number.isNaN(v)).pop();
       if (lastAt !== undefined) prevAt = lastAt;
-      const prompt = ex.prompt && html`<${Turn} turn=${ex.prompt.turn} upCount=${0} canCode=${false} />`;
-      if (live && n === exs.length - 1)
-        return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} waiting=${status === "waiting"} /></div>`;
+      const pi = ex.prompt ? ex.prompt.i : -1;
+      const prompt = ex.prompt && html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`;
+      const convo = ex.convo.length > 0 && html`<${Plain} items=${ex.convo} />`;
+      if (liveOwned && n === exs.length - 1)
+        return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${width} /></div>`;
       if (!ex.reply) return html`<div class="ex" key=${key}>${gap}${prompt}<${Plain} items=${ex.body} /></div>`;
-      return html`<div class="ex" key=${key}>${gap}${prompt}<${WorkFold} ex=${ex} /><${Doc} text=${ex.reply} width=${width} /></div>`;
+      return html`<div class="ex" key=${key}>${gap}${prompt}<${WorkFold} ex=${ex} k=${key} />${convo}<${Doc} text=${ex.reply} width=${width} /></div>`;
     })}
   </div>`;
 }
@@ -442,40 +527,49 @@ const css = `
 .bubble.md.doc p { margin: 0 0 12px; }
 .bubble.md.doc h1 { color: var(--fg); font-size: 23px; font-weight: 700; line-height: 1.25; margin: 22px 0 10px; letter-spacing: -0.01em; }
 .bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 22px 0 8px; }
-.bubble.md.doc h3 { font-size: 16.5px; font-weight: 600; margin: 18px 0 6px; }
+.bubble.md.doc h3 { font-size: 17.5px; font-weight: 650; margin: 20px 0 6px; }
 .bubble.md.doc li { margin: 4px 0; }
 .bubble.md.doc ul, .bubble.md.doc ol { margin: 6px 0 12px; }
-.bubble.md.doc { padding-right: 36px; } /* clear the floating prompt-jump buttons; charts and tables bleed back */
-.bubble.md.doc .chart, .bubble.md.doc table.sized, .bubble.md.doc .trec { margin-right: -34px; }
+.bubble.md.doc li::marker { color: var(--dim-text); }
+.bubble.md.doc code { background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; }
+.bubble.md.doc pre code { border: 0; }
+.bubble.md.doc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 6px; }
+.bubble.md.doc { padding-right: 36px; } /* clear the floating prompt-jump buttons */
 .bubble.md.doc hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 .chart { margin: 14px 0 18px; padding: 12px 12px 8px; background: var(--surface); border-radius: 12px; }
 .chart svg { display: block; overflow: visible; }
 .chart text { font: 11px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--muted); }
-.chart text.tick { fill: var(--dim-text); font-size: 10.5px; }
+.chart text.tick { fill: var(--muted); font-size: 11px; }
 .chart text.val { fill: var(--fg); font-weight: 600; font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart text.lab { fill: var(--muted); font-size: 12.5px; }
 .chart line.grid { stroke: #2a2a2a; stroke-width: 1; }
-.ch-title { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.ch-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
 .ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 10px; font-size: 12px; color: var(--muted); }
 .ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 .ch-unit { font-size: 11px; color: var(--dim-text); margin-top: 4px; text-align: right; }
 .ch-table { margin-top: 8px; font-size: 13px; }
-.ch-table summary { display: block; color: var(--dim-text); font: 11.5px var(--mono); cursor: pointer; list-style: none; padding: 12px 0 6px; margin-top: -8px; }
+.ch-table summary { display: block; color: var(--muted); font: 12px var(--mono); cursor: pointer; list-style: none; padding: 14px 0 8px; margin: -6px 0 -4px; }
 .ch-table summary::-webkit-details-marker { display: none; }
 .ch-table summary::before { content: "▸ "; }
 .ch-table[open] summary::before { content: "▾ "; }
-.ch-table table { display: table; margin: 8px 0 2px; width: 100%; border-collapse: collapse; }
 .wfold-wrap { margin: 2px 0 10px; }
-.wfold { display: inline-flex; gap: 6px; align-items: center; color: var(--dim-text); font: 12px var(--mono); padding: 14px 12px 14px 2px; margin: -8px 0; cursor: pointer; }
-.wfold .chev, .live-head .chev { color: var(--dim); }
+.wfold { display: flex; gap: 6px; align-items: center; color: var(--dim-text); font: 12px var(--mono); padding: 14px 2px; margin: -8px 0; cursor: pointer; }
+.wfold .chev, .live-head .chev { color: var(--dim-text); }
+.wf-failed { color: var(--red); opacity: 0.85; }
 .wfold-body { border-left: 2px solid var(--border); padding: 6px 0 2px 10px; margin: 2px 0 8px 4px; }
 .live-wrap { margin: 2px 0 12px; padding: 2px 2px 0; }
-.live-head { display: flex; align-items: baseline; gap: 7px; font: 12.5px var(--mono); cursor: pointer; padding: 13px 0 9px; margin-top: -8px; }
+.live-tap { cursor: pointer; padding: 13px 0 4px; margin-top: -8px; }
+.live-head { display: flex; align-items: baseline; gap: 7px; font: 12.5px var(--mono); padding-bottom: 6px; }
 .live-head .livedot { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
 .live-head .live-state { color: var(--mint); font-weight: 600; }
 .live-wrap.waiting .livedot, .live-wrap.waiting .live-state { color: var(--peach); animation: none; }
 .live-head .live-meta { color: var(--dim-text); font-variant-numeric: tabular-nums; }
-.live-tool { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 0 4px 19px; }
+.live-tool { display: flex; gap: 6px; min-width: 0; font: 12px var(--mono); color: var(--muted); white-space: nowrap; padding: 0 0 4px 19px; }
+.live-tool .lt-path { display: flex; min-width: 0; overflow: hidden; }
+.live-tool .lt-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
+.live-tool .lt-base { flex: 0 0 auto; }
+.live-tool.bad .lt-name { color: var(--red); }
 .live-tool .lt-name { color: var(--muted); }
 .live-tool.on .lt-name { color: var(--fg); }
 .live-tool:not(.on) { color: var(--dim-text); }
