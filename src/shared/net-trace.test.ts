@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { fetchFailure, streamGap, appendCapped, waitEntry, NET_TRACE_CAP } from "./net-trace.js";
+import { fetchFailure, streamGap, appendCapped, waitEntry, stuckFailure, NET_TRACE_CAP } from "./net-trace.js";
 
 const T0 = Date.parse("2026-11-19T23:14:00Z");
 const base = { url: "https://vm.example:8473/sessions?q=secret", method: "GET", startedAt: T0, now: T0 + 12_000, hidden: false, foregroundAt: T0 - 5_000, online: true };
@@ -78,4 +78,16 @@ test("a wait given up on keeps its outcome and omits empty marks", () => {
   expect(e.outcome).toBe("hidden");
   expect(e.ms).toBe(9_000);
   expect("marks" in e).toBe(false);
+});
+
+test("only a fast outright rejection of a request started on screen since the foreground is stuck-page evidence", () => {
+  const fast = fetchFailure({ ...base, now: T0 + 15, error: new TypeError("Load failed") });
+  expect(stuckFailure(fast)).toBe(true);
+  const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+  expect(stuckFailure(fetchFailure({ ...base, error: timeout }))).toBe(false); // a slow link
+  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 5_000, error: new TypeError("Load failed") }))).toBe(false);
+  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, hidden: true, error: new TypeError("Load failed") }))).toBe(false);
+  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, foregroundAt: T0 + 1, error: new TypeError("Load failed") }))).toBe(false);
+  expect(stuckFailure(fetchFailure({ ...base, status: 502 }))).toBe(false); // the link answered
+  expect(stuckFailure(null)).toBe(false); // the app's own cancel
 });

@@ -34,6 +34,23 @@ export function fetchFailure({ url, method, startedAt, now, error, signal, statu
   };
 }
 
+// A page iOS broke while it was backgrounded rejects every request within milliseconds
+// until the process dies, while a fresh page connects at once (docs/portkey.md § Stuck page).
+// 2: a foreground on Home makes only two fetches (the stream is an EventSource).
+export const STUCK_AFTER = 2;
+const STUCK_MAX_MS = 1_000;
+
+/**
+ * Whether a failure entry is evidence of a stuck page: an outright rejection, fast, of a
+ * request the page started on screen since its last foreground. A timeout is a slow
+ * link, and a request from before the foreground says nothing about the page now.
+ * @param {Record<string, unknown> | null} entry a `fetchFailure` result
+ * @returns {boolean}
+ */
+export function stuckFailure(entry) {
+  return entry?.error === "TypeError" && Number(entry.ms) < STUCK_MAX_MS && !entry.hidden && Number(entry.sinceForegroundMs) >= 0;
+}
+
 /**
  * The live stream was down from `downAt` until it reopened `now`; null unless it stayed
  * down for a while with the app on screen (`visibleMs` from foregrounding or the drop,

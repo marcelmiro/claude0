@@ -381,6 +381,26 @@ with the VM's Tailscale side: `sudo journalctl -u tailscaled | grep "new contact
 check-in from an active peer about every 5s, so a gap there covering the failures means
 nothing from the device reached the VM. Failures with no such gap point at the bridge.
 
+## Stuck page
+
+Since 2026-12-14 the installed iOS app often comes back from the background with its
+networking broken: every request is rejected as `TypeError` within 10–50ms, with
+`navigator.onLine` true, across every later foreground, until the app is force-quit — and
+the fresh launch then connects in under 0.5s, often 2s after the last failure. So it is the
+page's (or its WebKit process's) state, not the tunnel. The cause is unknown; no VM-side
+change lines up with the onset.
+
+The page reloads itself after `STUCK_AFTER` (2) such failures with no answered request
+between them (`stuckFailure`, `shared/net-trace.js`; `healIfStuck`, `net.js`) — 2 because a
+foreground on Home makes only two fetches (`/sessions`, `/push/recent`), logging a
+`kind: "reload"` entry. Drafts and the open session survive a reload (`saveDraft`,
+`restoreLastOpen`). Once per outage: the `claude0-heal` flag is set before the reload and
+cleared only by an answered request, so a link that is really down never loops.
+
+Whether a reload is enough shows in the trace: a `reload` entry followed within seconds by
+a `boot` `ok` means yes; more fast failures after it, then a later boot (a force-quit),
+means only a new process fixes it.
+
 ## Load timing
 
 Every wait the user sits through rides the same queue as a `kind: "wait"` entry

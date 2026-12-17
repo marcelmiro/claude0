@@ -3,7 +3,7 @@
 import { signal } from "@preact/signals";
 import { landedSends, sendKey } from "/sync.js";
 import { withTimeout } from "/reconnect.js";
-import { fetchFailure, appendCapped, waitEntry } from "/net-trace.js";
+import { fetchFailure, appendCapped, waitEntry, stuckFailure, STUCK_AFTER } from "/net-trace.js";
 import { transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
@@ -65,13 +65,16 @@ window.fetch = (input, init = {}) => {
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
         linkDeadSince.value = 0;
+        linkAnswered();
         return r;
       },
       (error) => {
         // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
         // A request from before the last foreground rejects just after resync cleared the
         // evidence; it says nothing about the link now.
-        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        const failure = traced({ error });
+        if (failure && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        healIfStuck(failure);
         throw error;
       },
     )
@@ -91,6 +94,40 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) foregroundAt = Date.now();
 });
 export const noteForeground = () => (foregroundAt = Date.now());
+
+// A stuck page (docs/portkey.md § Stuck page) reloads itself, once per outage: the flag
+// survives the reload and clears only when a request is answered, so a link that is
+// really down never reload-loops.
+const HEAL_KEY = "claude0-heal";
+let stuckFailures = 0;
+let healPending = (() => {
+  try {
+    return !!localStorage.getItem(HEAL_KEY);
+  } catch {
+    return true; // storage blocked — no flag to stop a loop, so never reload
+  }
+})();
+function healIfStuck(failure) {
+  if (!stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healPending) return;
+  try {
+    localStorage.setItem(HEAL_KEY, "1");
+  } catch {
+    return;
+  }
+  healPending = true;
+  traceNet({ kind: "reload", at: new Date().toISOString(), failures: stuckFailures, sinceForegroundMs: Date.now() - foregroundAt });
+  location.reload();
+}
+function linkAnswered() {
+  stuckFailures = 0;
+  if (!healPending) return;
+  try {
+    localStorage.removeItem(HEAL_KEY);
+    healPending = false;
+  } catch {
+    /* storage blocked — stay pending */
+  }
+}
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
 function readNetTrace() {
   try {
