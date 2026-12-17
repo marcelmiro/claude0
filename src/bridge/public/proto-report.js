@@ -85,12 +85,20 @@ export function mdRich(text, width) {
   return out;
 }
 
-const SERIES = ["#99FFE4", "#FFC799", "#89DDFF", "#C792EA"];
-function nice(max) {
-  if (!(max > 0)) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(max)));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= max) return m * p;
-  return 10 * p;
+// Categorical slots, fixed order. Not mint/peach/red: those are portkey's status colours
+// (running / needs you / error). Validated on #1c1c1c with the dataviz skill's
+// validate_palette.js: lightness band, chroma, adjacent CVD ΔE ≥ 14.6, normal ΔE ≥ 22, 3:1.
+const SERIES = ["#338ced", "#e24d8b", "#d28e05", "#9887ef"];
+// Gridlines on round steps (1/2/5 × 10^k), about three of them: 0, 10, 20, 30 rather
+// than 0, 12.5, 25.
+function scale(max) {
+  if (!(max > 0)) return { max: 1, ticks: [0, 1] };
+  const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw);
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const ticks = [];
+  for (let v = 0; v <= top + step / 2; v += step) ticks.push(+v.toPrecision(12));
+  return { max: top, ticks };
 }
 const fmt = (v, unit = "") => {
   const a = Math.abs(v);
@@ -154,7 +162,16 @@ function tableChart(token, W, parser) {
     x = order.map((i) => x[i]);
     for (const sr of series) sr.values = order.map((i) => sr.values[i]);
   }
-  const chart = chartFromSpec({ type, stacked: token._chart.stacked, x, series, unit: pct ? "%" : "" }, W);
+  // One axis per chart: measures on different scales (commits vs lines changed) get a
+  // chart each rather than one squashed or dual axis. A stack is parts of one whole, so
+  // one unit: it never splits (split, a small part would get its own magnified axis).
+  const tops = series.map((sr) => Math.max(1e-9, ...sr.values));
+  const oneScale = token._chart.stacked || Math.max(...tops) / Math.min(...tops) <= 5;
+  const groups = oneScale ? [series] : series.map((sr) => [sr]);
+  const chart = groups
+    .map((g) => chartFromSpec({ type, stacked: token._chart.stacked && oneScale, x, series: g, unit: pct ? "%" : "" }, W))
+    .join("")
+    .replace(/<\/figure><figure class="chart">/g, '<div class="ch-split"></div>');
   const table = tableHtml(token, (t) => parser.parseInline(t), Math.max(200, W - 24)) ||
     `<table><thead><tr>${token.header.map((c) => `<th>${parser.parseInline(c.tokens)}</th>`).join("")}</tr></thead></table>`;
   return chart.replace("</figure>", `<details class="ch-table"><summary>Table</summary>${table}</details></figure>`);
@@ -163,45 +180,51 @@ const T = (x, y, t, a = "start", cls = "") => `<text x="${x}" y="${y}" text-anch
 
 function bar(s, series, W, unit) {
   const n = s.x.length;
-  const H = 190, top = 16, bottom = 22, left = 34;
+  const H = 190, top = 18, bottom = 22, left = 34;
   const ph = H - top - bottom, pw = W - left;
   const stacked = !!s.stacked && series.length > 1;
   const totals = s.x.map((_, i) => (stacked ? series.reduce((a, x) => a + (x.values[i] || 0), 0) : Math.max(...series.map((x) => x.values[i] || 0))));
-  const max = nice(Math.max(...totals));
+  const { max, ticks } = scale(Math.max(...totals));
   const y = (v) => top + ph - (v / max) * ph;
   let g = "";
-  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f, unit), "end", "tick");
-  const slot = pw / n, bw = Math.min(40, slot - Math.min(10, slot * 0.25));
+  for (const t of ticks) g += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit), "end", "tick");
+  const slot = pw / n, bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
   const labelEvery = Math.max(1, Math.ceil(n / Math.floor(pw / 40)));
-  // Stacked totals of percentage shares (87, 95, 97) say nothing: values only for plain stacks.
-  const showVals = n * (stacked ? 1 : series.length) <= 12 && !(stacked && unit === "%");
+  // Selective direct labels: the peak and the latest bar; tap any bar for its value.
+  const peak = totals.indexOf(Math.max(...totals));
+  const keep = new Set([peak, n - 1]);
+  const pctStack = stacked && unit === "%";
   s.x.forEach((lab, i) => {
     const x0 = left + i * slot + (slot - bw) / 2;
+    const tip = stacked ? series.map((x) => `${x.name} ${fmt(x.values[i] || 0, unit)}`).join(" · ") : series.map((x) => fmt(x.values[i] || 0, unit)).join(" · ");
+    let marks = "";
     if (stacked) {
       let acc = 0;
       const last = series.reduce((k, x, j) => ((x.values[i] || 0) > 0 ? j : k), -1);
       series.forEach((x, j) => {
         const v = x.values[i] || 0;
-        const h = Math.max(0, y(acc) - y(acc + v));
-        // Only the top segment rounds; rounded inner seams read as notches.
-        if (h > 0) g += j === last ? `<path d="${topRounded(x0, y(acc + v), bw, h, 2)}" fill="${x.color}"/>` : `<rect x="${x0}" y="${y(acc + v)}" width="${bw}" height="${h}" fill="${x.color}"/>`;
+        // 2px surface gap between stacked fills; only the top segment gets the rounded end.
+        const h = Math.max(0, y(acc) - y(acc + v) - (j === last ? 0 : 2));
+        if (h > 0) marks += j === last ? `<path d="${topRounded(x0, y(acc + v), bw, h, 4)}" fill="${x.color}"/>` : `<rect x="${x0}" y="${y(acc + v) + 2}" width="${bw}" height="${h}" fill="${x.color}"/>`;
         acc += v;
       });
-      if (showVals) g += T(x0 + bw / 2, y(acc) - 4, fmt(acc, unit), "middle", "val");
+      if (!pctStack) marks += T(x0 + bw / 2, y(acc) - 5, fmt(acc, unit), "middle", keep.has(i) ? "val" : "val tap");
     } else {
       const sw = bw / series.length;
       series.forEach((x, k) => {
         const v = x.values[i] || 0;
         const h = y(0) - y(v);
-        if (h > 0) g += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 2)}" fill="${x.color}"/>`;
-        if (showVals) g += T(x0 + k * sw + sw / 2, y(v) - 4, fmt(v, unit), "middle", "val");
+        if (h > 0) marks += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 4)}" fill="${x.color}"/>`;
+        marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", keep.has(i) && series.length === 1 ? "val" : "val tap");
       });
     }
-    // Label every k-th bar counting back from the last, so the newest period is always named.
+    // A full-height hit area wider than the bar: tapping anywhere in the column reveals it.
+    g += `<g class="b" data-tip="${esc(`${lab}: ${tip}`)}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}</g>`;
     if ((n - 1 - i) % labelEvery === 0) g += T(x0 + bw / 2, H - 6, String(lab), "middle", "tick");
   });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>${pctStack ? "" : ""}`;
 }
+// A bar whose data end (top) is rounded and whose baseline end is square.
 const topRounded = (x, y, w, h, r) => {
   const rr = Math.min(r, w / 2, h);
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
@@ -222,7 +245,7 @@ function hbar(s, series, W, unit) {
       const bh = series.length > 1 ? 8 : 10;
       const by = y0 + 17 + k * (bh + 4);
       const bwid = Math.max(2, (v / max) * pw);
-      g += `<rect x="0" y="${by}" width="${bwid}" height="${bh}" fill="${x.color}" rx="2"/>`;
+      g += `<rect x="0" y="${by}" width="${bwid}" height="${bh}" fill="${x.color}" rx="${Math.min(4, bh / 2)}"/>`;
       g += T(bwid + 6, by + bh - 1, fmt(v, unit), "start", "val");
     });
   });
@@ -233,11 +256,11 @@ function line(s, series, W, unit) {
   const n = s.x.length;
   const H = 180, top = 14, bottom = 22, left = 34, right = 38;
   const ph = H - top - bottom, pw = W - left - right;
-  const max = nice(Math.max(...series.flatMap((x) => x.values)));
+  const { max, ticks } = scale(Math.max(...series.flatMap((x) => x.values)));
   const y = (v) => top + ph - (v / max) * ph;
   const x = (i) => left + (n > 1 ? (i / (n - 1)) * pw : pw / 2);
   let g = "";
-  for (const f of [0, 0.5, 1]) g += `<line x1="${left}" x2="${W - right}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/>` + T(left - 6, y(max * f) + 3.5, fmt(max * f, unit), "end", "tick");
+  for (const t of ticks) g += `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit), "end", "tick");
   const ends = [];
   for (const sr of series) {
     const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
@@ -276,12 +299,21 @@ function Doc({ text, width }) {
   const ref = useRef(null);
   const out = mdRich(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
-  // Production's assistant-bubble gestures: tap copies code/quotes, long-press opens the copy sheet.
+  // Text is natively selectable (long-press, drag the handles, Copy); a tap still copies a
+  // code span or block, as in production. No whole-message copy sheet.
   return html`<div
     ref=${ref}
     class="bubble md doc"
-    onClick=${(e) => assistantTap(e, text)}
-    ...${lpProps(lpStartAsst(text))}
+    onClick=${(e) => {
+      const b = e.target.closest && e.target.closest("g.b");
+      if (b) {
+        const on = !b.classList.contains("on");
+        for (const x of b.closest("svg").querySelectorAll("g.b.on")) x.classList.remove("on");
+        if (on) b.classList.add("on");
+        return;
+      }
+      assistantTap(e, text);
+    }}
     dangerouslySetInnerHTML=${{ __html: out }}
   ></div>`;
 }
@@ -413,7 +445,7 @@ function WorkFold({ ex, k }) {
   if (!ex.work.length) return null;
   const bits = [dur(ex.ms) && `Worked ${dur(ex.ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
   return html`<div class="wfold-wrap">
-    <div class="wfold" onClick=${() => setOpen(!open)}><span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class="chev">${open ? "▾" : "▸"}</span></div>
+    <div class="wfold" onClick=${() => setOpen(!open)}><span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span></div>
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} /></div>`}
   </div>`;
 }
@@ -458,10 +490,10 @@ function LiveWork({ ex, k, needsYou, width }) {
   return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}`}>
     <div class="live-tap" onClick=${() => setOpen(!open)}>
       <div class="live-head">
-        <span class="livedot">⦿</span>
+        <span class="ldot"></span>
         <span class="live-state">${needsYou ? "Needs you" : "Working"}</span>
         <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
-        <span class="chev">${open ? "▾" : "▸"}</span>
+        <span class=${`chev${open ? " open" : ""}`}></span>
       </div>
       ${!open &&
       cur &&
@@ -476,6 +508,21 @@ function LiveWork({ ex, k, needsYou, width }) {
     ${/* Waiting on you: what Claude just wrote is what you're deciding on — show it whole. */ ""}
     ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
   </div>`;
+}
+
+// A long prompt shows its first lines; tap to see all of it. The report, not the
+// question, is what the screen is for.
+const clampOpen = new Set();
+function Clamp({ k, children }) {
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(() => clampOpen.has(k));
+  useLayoutEffect(() => {
+    const b = ref.current && ref.current.querySelector(".bubble.user");
+    if (b) setOver(b.scrollHeight > b.clientHeight + 2);
+  });
+  const toggle = () => (open ? clampOpen.delete(k) : clampOpen.add(k), setOpen(!open));
+  return html`<div ref=${ref} class=${`pclamp${open ? " open" : ""}${over ? " over" : ""}`} onClick=${over || open ? toggle : undefined}>${children}</div>`;
 }
 
 // ---------- the thread ----------
@@ -524,7 +571,7 @@ export function ProtoThread({ items, liveOwned, needsYou, upBy, editAfter, parti
       const lastAt = [ex.prompt, ...ex.body].filter(Boolean).map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN)).filter((v) => !Number.isNaN(v)).pop();
       if (lastAt !== undefined) prevAt = lastAt;
       const pi = ex.prompt ? ex.prompt.i : -1;
-      const prompt = ex.prompt && html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`;
+      const prompt = ex.prompt && html`<${Clamp} k=${key}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`;
       const convo = ex.convo.length > 0 && html`<${Plain} items=${ex.convo} />`;
       if (liveOwned && n === exs.length - 1)
         return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${width} /></div>`;
@@ -574,76 +621,102 @@ const css = `
   background: #fff; border-radius: 999px; box-shadow: 0 3px 12px rgba(0,0,0,.6); }
 .proto-switch button { background: none; border: 0; color: #555; font: 600 12px -apple-system, BlinkMacSystemFont, sans-serif; padding: 6px 12px; border-radius: 999px; }
 .proto-switch button.on { background: #000; color: #fff; }
-.proto-thread { width: 100%; }
 .proto-term { width: 100%; background: #000; border: 1px solid #262626; border-radius: 10px; padding: 9px; box-sizing: border-box; }
 .proto-term pre { margin: 0; color: #ddd; white-space: pre; overflow-x: auto; line-height: 1.17; font-family: "SF Mono", Menlo, "DejaVu Sans Mono", ui-monospace, monospace; }
 .term-note { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
+
+/* Type: sans for everything that is UI (meta rows, labels, disclosures); mono only for
+   what is literally code — commands, paths, inline code. Spacing on a 4/8 scale. */
+.proto-thread { width: 100%; --meta: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --hair: #262626; }
 .proto-thread .ex { display: flex; flex-direction: column; }
-.bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 2px 4px 0; margin: 2px 0 28px; background: none; border-radius: 0;
-  font-size: 16px; line-height: 1.55; color: #E6E6E6; }
+.proto-thread .timegap { font: var(--meta); font-size: 12px; color: var(--dim-text); margin: 8px 0 12px; }
+
+/* Disclosure chevron: one shape everywhere, rotates open. */
+.chev { display: inline-block; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); margin: 0 2px 1px 4px; opacity: 0.7; transition: transform 0.15s ease; flex: none; }
+.chev.open { transform: rotate(45deg); margin-bottom: 3px; }
+
+/* Long prompts: six lines, tap for the rest. */
+.pclamp .bubble.user { transition: none; }
+.pclamp:not(.open) .bubble.user { max-height: calc(1.45em * 6 + 18px); overflow: hidden; }
+.pclamp.over:not(.open) .bubble.user { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+
+/* The reply as a document. */
+.bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 0 4px; margin: 4px 0 32px; background: none; border-radius: 0;
+  font-size: 16px; line-height: 1.55; color: #E6E6E6; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: auto; }
+.bubble.md.doc > :first-child { margin-top: 0; }
 .bubble.md.doc strong, .bubble.md.doc h1, .bubble.md.doc h2, .bubble.md.doc h3, .bubble.md.doc h4 { color: var(--fg); }
 .bubble.md.doc p { margin: 0 0 12px; }
-.bubble.md.doc h1 { color: var(--fg); font-size: 23px; font-weight: 700; line-height: 1.25; margin: 22px 0 10px; letter-spacing: -0.01em; }
-.bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 30px 0 10px; }
-.bubble.md.doc h3 { font-size: 17.5px; font-weight: 650; line-height: 1.35; margin: 24px 0 8px; }
+.bubble.md.doc h1 { font-size: 23px; font-weight: 700; line-height: 1.25; margin: 32px 0 12px; letter-spacing: -0.01em; }
+.bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 32px 0 8px; }
+.bubble.md.doc h3 { font-size: 17px; font-weight: 650; line-height: 1.35; margin: 24px 0 8px; }
+.bubble.md.doc ul, .bubble.md.doc ol { margin: 8px 0 16px; padding-left: 20px; }
 .bubble.md.doc li { margin: 6px 0; padding-left: 2px; }
+.bubble.md.doc li::marker { color: var(--dim-text); }
 .bubble.md.doc li > p { margin: 0; }
 .bubble.md.doc li ul, .bubble.md.doc li ol { margin: 4px 0; }
-.bubble.md.doc ul, .bubble.md.doc ol { margin: 6px 0 12px; }
-.bubble.md.doc li::marker { color: var(--dim-text); }
-.bubble.md.doc code { background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; }
-.bubble.md.doc pre code { border: 0; }
-.bubble.md.doc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 6px; }
-/* Tables: the chart card's frame — surface, rounded, horizontal hairlines only, numbers right. */
-.bubble.md.doc table, .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 14px 0 18px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
-.bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid #262626; padding: 9px 8px; } /* 8px: table-layout.js sizes columns with production cell padding */
+.bubble.md.doc code { background: var(--surface); border: 1px solid var(--hair); border-radius: 4px; font-size: 13.5px; padding: 1px 4px; }
+.bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
+.bubble.md.doc pre code { border: 0; padding: 0; }
+.bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
+.bubble.md.doc a { overflow-wrap: anywhere; }
+.proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
+
+/* Tables: the chart card's frame — surface, rounded, hairline rows, numbers right and unbroken. */
+.bubble.md.doc table, .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 16px 0 24px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
+.bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
 .bubble.md.doc tbody tr:last-child td { border-bottom: 0; }
 .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
-.bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; }
-.bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 14px 0 18px; }
-.bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid #262626; }
+.bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 16px 0 24px; }
+.bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
 .bubble.md.doc .trec .rt { background: none; }
 .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
-.bubble.md.doc hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
-.chart { margin: 16px 0 20px; padding: 12px 12px 8px; background: var(--surface); border-radius: 12px; }
+
+/* Charts. */
+.chart { margin: 16px 0 24px; padding: 16px 12px 8px; background: var(--surface); border-radius: 12px; }
 .chart svg { display: block; overflow: visible; }
-.chart text { font: 11px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--muted); }
-.chart text.tick { fill: var(--muted); font-size: 11px; }
-.chart text.val { fill: var(--fg); font-weight: 600; font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart text.tick { fill: var(--muted); }
+.chart text.val { fill: var(--fg); font-weight: 600; }
+.chart text.val.tap { display: none; }
+.chart g.b.on text.val.tap { display: inline; }
+.chart g.b.on path, .chart g.b.on rect[fill]:not([fill="transparent"]) { filter: brightness(1.2); }
 .chart text.lab { fill: var(--muted); font-size: 12.5px; }
 .chart line.grid { stroke: #2a2a2a; stroke-width: 1; }
-.ch-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
-.ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -2px 0 10px; font-size: 12px; color: var(--muted); }
-.ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
-.ch-unit { font-size: 11px; color: var(--dim-text); margin-top: 4px; text-align: right; }
-.ch-table { margin-top: 8px; font-size: 13px; }
-.ch-table summary { display: block; color: var(--muted); font: 12px var(--mono); cursor: pointer; list-style: none; padding: 14px 0 8px; margin: -6px 0 -4px; }
+.ch-split { height: 1px; background: var(--hair); margin: 12px -12px 16px; }
+.ch-title { font: var(--meta); font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+.ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 12px; font: var(--meta); font-size: 12px; color: var(--muted); }
+.ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.ch-table summary { display: flex; align-items: center; color: var(--muted); font: var(--meta); font-size: 12.5px; cursor: pointer; list-style: none; padding: 12px 0 8px; margin: 0; }
 .ch-table summary::-webkit-details-marker { display: none; }
-.ch-table summary::before { content: "▸ "; }
-.ch-table[open] summary::before { content: "▾ "; }
-.wfold-wrap { margin: 2px 0 10px; }
-.wfold { display: flex; gap: 6px; align-items: center; color: var(--dim-text); font: 12px var(--mono); padding: 14px 2px; margin: -8px 0; cursor: pointer; }
-.wfold .chev, .live-head .chev { color: var(--dim-text); }
-.wf-failed { color: var(--red); opacity: 0.85; }
-.wfold-body { border-left: 2px solid var(--border); padding: 6px 0 2px 10px; margin: 2px 0 8px 4px; }
-.live-wrap { margin: 2px 0 12px; padding: 2px 2px 0; }
-.live-tap { cursor: pointer; padding: 13px 0 4px; margin-top: -8px; }
-.live-head { display: flex; align-items: baseline; gap: 7px; font: 12.5px var(--mono); padding-bottom: 6px; }
-.live-head .livedot { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
+.ch-table summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); margin: 0 0 1px 8px; opacity: 0.7; }
+.ch-table[open] summary::after { transform: rotate(45deg); margin-bottom: 3px; }
+
+/* The fold and the live row share one shape: a full-width 44px row. */
+.wfold-wrap { margin: 0 0 8px; }
+.wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }
+.wf-failed { color: var(--red); }
+.wfold-body { border-left: 2px solid var(--hair); padding: 4px 0 4px 12px; margin: 4px 0 8px 3px; }
+.live-wrap { margin: 0 0 12px; }
+.live-tap { cursor: pointer; padding: 8px 0 4px; }
+.live-head { display: flex; align-items: center; gap: 8px; font: var(--meta); min-height: 28px; }
+.ldot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex: none; margin: 0 1px; animation: livepulse 1.4s ease-in-out infinite; }
 .live-head .live-state { color: var(--mint); font-weight: 600; }
-.live-wrap.waiting .livedot, .live-wrap.waiting .live-state { color: var(--peach); animation: none; }
+.live-wrap.waiting .ldot { background: var(--peach); animation: none; }
+.live-wrap.waiting .live-state { color: var(--peach); }
 .live-head .live-meta { color: var(--dim-text); font-variant-numeric: tabular-nums; }
-.live-tool { display: flex; gap: 6px; min-width: 0; font: 12px var(--mono); color: var(--muted); white-space: nowrap; padding: 0 0 4px 19px; }
-.live-tool .lt-path { display: flex; min-width: 0; overflow: hidden; }
+.live-head .chev { color: var(--dim-text); }
+.live-tool { display: flex; gap: 6px; min-width: 0; font: 12px var(--mono); color: var(--dim-text); white-space: nowrap; padding: 2px 0 4px 17px; }
+.live-tool .lt-name { font: var(--meta); font-size: 12.5px; color: var(--muted); }
+.live-tool.on .lt-name { color: var(--fg); }
+.live-tool.on { color: var(--muted); }
+.live-tool.bad .lt-name { color: var(--red); }
+.live-tool .lt-path { display: flex; min-width: 0; overflow: hidden; align-items: baseline; }
 .live-tool .lt-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
 .live-tool .lt-base { flex: 0 0 auto; }
-.live-tool.bad .lt-name { color: var(--red); }
-.live-tool .lt-name { color: var(--muted); }
-.live-tool.on .lt-name { color: var(--fg); }
-.live-tool:not(.on) { color: var(--dim-text); }
-.live-note { font-size: 14px; line-height: 1.45; color: var(--muted); padding: 2px 0 0 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.bubble.md.doc > :first-child { margin-top: 0; }
+.live-note { font-size: 14px; line-height: 1.45; color: var(--muted); padding: 2px 0 0 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 `;
 const st = document.createElement("style");
 st.textContent = css;
