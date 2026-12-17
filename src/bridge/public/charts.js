@@ -154,7 +154,7 @@ export function chartSpecs(token, hint) {
   // Labels: the first column, as Claude is told (SESSION_CONTEXT), unless it is a 1, 2, 3…
   // rank column, which the next column labels.
   const rank = (/** @type {number} */ k) => col(k).every((c, i) => !!c && c.v === i + 1);
-  const labelCol = token.header.length > 2 && rank(0) && !col(1).every(Boolean) ? 1 : 0;
+  const labelCol = token.header.length > 2 && rank(0) && col(1).every((c) => !c) ? 1 : 0;
   let partial = false;
   token.header.forEach((h, k) => {
     if (k === labelCol) return;

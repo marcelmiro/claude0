@@ -79,6 +79,12 @@ test("labels keep underscores inside names; emphasis and code marks go", () => {
   expect(t![0].series[0].values).toEqual([40, 25]);
 });
 
+test("a numbered first column beside a number column with a gap is still the labels", () => {
+  const src = "| Day | Sales | Renewals |\n|---|---|---|\n| 1 | 10 | 20 |\n| 2 | n/a | 21 |\n| 3 | 12 | 22 |";
+  expect(specs(src)![0].x).toEqual(["1", "2", "3"]);
+  expect(specs(src, "bar", true)).toBeNull(); // the stack's gap check sees Sales
+});
+
 test("only a cell that is just the word makes a total row", () => {
   const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
   expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);
