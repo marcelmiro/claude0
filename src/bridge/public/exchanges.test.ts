@@ -81,6 +81,11 @@ test("the live row owns the last exchange while a turn runs, not while a new pro
   expect(liveOwned(turns, { ...s, status: "ready" }, isPrompt)).toBe(false);
   expect(liveOwned(turns, { ...s, status: "waiting" }, isPrompt)).toBe(true); // a permission prompt
   expect(liveOwned(turns, { ...s, status: "waiting", dialog: true }, isPrompt)).toBe(false); // /model on an idle session
+  // A permission prompt too tall for the pane arrives as a dialog: its call is still open.
+  const asking = [...turns, tool("Edit", 110, { result: undefined })];
+  expect(liveOwned(asking, { ...s, status: "waiting", dialog: true, pendingId: "t110" }, isPrompt)).toBe(true);
+  // A call that already has a result (failed, denied, interrupted) is stale, not the turn's.
+  expect(liveOwned([...turns, tool("Bash", 110)], { ...s, status: "waiting", dialog: true, pendingId: "t110" }, isPrompt)).toBe(false);
   expect(liveOwned(turns, { ...s, status: "ready", asked: true }, isPrompt)).toBe(true);
   expect(liveOwned(turns, { ...s, compacting: true }, isPrompt)).toBe(false);
   expect(liveOwned([say("a", 1)], s, isPrompt)).toBe(false); // no prompt in the thread

@@ -116,15 +116,19 @@ export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.
  * prompt sent from here to an idle session hasn't landed (the last exchange is then the
  * previous, finished one: the send flips status to running at once), not while only a
  * dialog holds an idle session (`/model` and other pickers, ADR 31), and not while a
- * compaction runs (its own row is the indicator).
+ * compaction runs (its own row is the indicator). A permission prompt too tall for the pane
+ * also arrives as a dialog: while the hook's pending call has no result in the thread, the
+ * dialog is the turn's own. (A failed, denied or interrupted call has one, so it is stale.)
  * @param {Turn[]} turns
- * @param {{ status: string, asked: boolean, dialog: boolean, compacting: boolean, sending: boolean }} s
- *   `asked`: a question or approval is open; `sending`: a prompt to an idle session is in flight
+ * @param {{ status: string, asked: boolean, dialog: boolean, compacting: boolean, sending: boolean, pendingId?: string }} s
+ *   `asked`: a question or approval is open; `sending`: a prompt to an idle session is in
+ *   flight; `pendingId`: the hook's pending call
  * @param {(t: Turn) => boolean} isPrompt
  */
 export function liveOwned(turns, s, isPrompt) {
   if (s.compacting || s.sending) return false;
-  if (!(s.status === "running" || s.asked || (s.status === "waiting" && !s.dialog))) return false;
+  const open = !!s.pendingId && !turns.some((t) => (t.content || []).some((b) => b.type === "tool_use" && b.id === s.pendingId && !!b.result));
+  if (!(s.status === "running" || s.asked || (s.status === "waiting" && (!s.dialog || open)))) return false;
   return turns.some((t) => isPrompt(t) || !!t.command);
 }
 
