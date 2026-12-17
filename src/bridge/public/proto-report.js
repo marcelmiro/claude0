@@ -256,13 +256,33 @@ function line(s, series, W, unit) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
+// Right-align a table column whose every body cell is a number (and its header).
+function alignNumbers(root) {
+  for (const table of root ? root.querySelectorAll("table") : []) {
+    const rows = [...table.querySelectorAll("tbody tr")];
+    if (!rows.length) continue;
+    const cols = Math.max(...rows.map((r) => r.children.length));
+    for (let c = 0; c < cols; c++) {
+      const cells = rows.map((r) => r.children[c]).filter(Boolean);
+      if (!cells.length || !cells.every((td) => num(td.textContent.trim()))) continue;
+      for (const td of cells) td.classList.add("num");
+      const th = table.querySelector(`thead tr > :nth-child(${c + 1})`);
+      if (th) th.classList.add("num");
+    }
+  }
+}
+
 function Doc({ text, width }) {
+  const ref = useRef(null);
+  const out = mdRich(text, width);
+  useLayoutEffect(() => alignNumbers(ref.current), [out]);
   // Production's assistant-bubble gestures: tap copies code/quotes, long-press opens the copy sheet.
   return html`<div
+    ref=${ref}
     class="bubble md doc"
     onClick=${(e) => assistantTap(e, text)}
     ...${lpProps(lpStartAsst(text))}
-    dangerouslySetInnerHTML=${{ __html: mdRich(text, width) }}
+    dangerouslySetInnerHTML=${{ __html: out }}
   ></div>`;
 }
 
@@ -356,6 +376,30 @@ function Plain({ items }) {
   return out;
 }
 
+// Time spent waiting on the user (questions, plan approvals, permission prompts), from the
+// bridge's read of the hook event log. "Worked" and the live timer leave it out.
+const waits = signal({ id: "", list: [] });
+function loadWaits(id) {
+  fetch(`/proto-waits?s=${encodeURIComponent(id)}`, { cache: "no-store" })
+    .then((r) => r.json())
+    .then((list) => (waits.value = { id, list }), () => {});
+}
+function waitedWithin(from, to) {
+  if (waits.value.id !== selectedId.value) return 0;
+  // Merge first: a question also raises a permission notification, so the two overlap.
+  const spans = waits.value.list
+    .map((w) => [Math.max(from, w.from), Math.min(to, w.to == null ? Date.now() : w.to)])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  let sum = 0, end = -Infinity;
+  for (const [a, b] of spans) {
+    if (b <= end) continue;
+    sum += b - Math.max(a, end);
+    end = b;
+  }
+  return sum;
+}
+
 // Open/closed per exchange, shared by the live row and the fold it becomes.
 const openByKey = new Map();
 function useOpen(key) {
@@ -398,7 +442,7 @@ function LiveWork({ ex, k, needsYou, width }) {
   const startIso = (ex.prompt && ex.prompt.turn.at) || (t && t.lastPromptAt);
   const start = startIso ? Date.parse(startIso) : NaN;
   useTick(!Number.isNaN(start));
-  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((Date.now() - start - waitedWithin(start, Date.now())) / 1000)));
   const tools = countTools(ex.body);
   // The newest call: in flight (hook-reported pending tool, or no result yet), else the last
   // finished one, dimmed — so the line never empties between calls.
@@ -421,6 +465,7 @@ function LiveWork({ ex, k, needsYou, width }) {
       </div>
       ${!open &&
       cur &&
+      !needsYou &&
       html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
         <span class="lt-name">${cur.name}</span>
         <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>
@@ -447,6 +492,18 @@ export function ProtoThread({ items, liveOwned, needsYou, upBy, editAfter, parti
     return () => ro.disconnect();
   }, []);
   const exs = exchanges(items);
+  // Refetch the waits whenever the thread changes (a wait ends with a new record), and
+  // every few seconds while a turn runs.
+  useEffect(() => void loadWaits(selectedId.value), [selectedId.value, items.length, liveOwned]);
+  useEffect(() => {
+    if (!liveOwned) return;
+    const id = setInterval(() => loadWaits(selectedId.value), 4000);
+    return () => clearInterval(id);
+  }, [liveOwned]);
+  for (const ex of exs) {
+    const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
+    if (!Number.isNaN(ex.ms)) ex.ms = Math.max(0, ex.ms - waitedWithin(first, first + ex.ms));
+  }
   // A live turn that just finished: start reading at the top of its report, not its last line.
   const wasLive = useRef({ live: liveOwned, n: exs.length });
   useLayoutEffect(() => {
@@ -522,22 +579,34 @@ const css = `
 .proto-term pre { margin: 0; color: #ddd; white-space: pre; overflow-x: auto; line-height: 1.17; font-family: "SF Mono", Menlo, "DejaVu Sans Mono", ui-monospace, monospace; }
 .term-note { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
 .proto-thread .ex { display: flex; flex-direction: column; }
-.bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 2px 2px 0; margin: 2px 0 26px; background: none; border-radius: 0;
-  font-size: 16px; line-height: 1.55; }
+.bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 2px 4px 0; margin: 2px 0 28px; background: none; border-radius: 0;
+  font-size: 16px; line-height: 1.55; color: #E6E6E6; }
+.bubble.md.doc strong, .bubble.md.doc h1, .bubble.md.doc h2, .bubble.md.doc h3, .bubble.md.doc h4 { color: var(--fg); }
 .bubble.md.doc p { margin: 0 0 12px; }
 .bubble.md.doc h1 { color: var(--fg); font-size: 23px; font-weight: 700; line-height: 1.25; margin: 22px 0 10px; letter-spacing: -0.01em; }
-.bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 22px 0 8px; }
-.bubble.md.doc h3 { font-size: 17.5px; font-weight: 650; margin: 20px 0 6px; }
-.bubble.md.doc li { margin: 4px 0; }
+.bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 30px 0 10px; }
+.bubble.md.doc h3 { font-size: 17.5px; font-weight: 650; line-height: 1.35; margin: 24px 0 8px; }
+.bubble.md.doc li { margin: 6px 0; padding-left: 2px; }
+.bubble.md.doc li > p { margin: 0; }
+.bubble.md.doc li ul, .bubble.md.doc li ol { margin: 4px 0; }
 .bubble.md.doc ul, .bubble.md.doc ol { margin: 6px 0 12px; }
 .bubble.md.doc li::marker { color: var(--dim-text); }
 .bubble.md.doc code { background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; }
 .bubble.md.doc pre code { border: 0; }
 .bubble.md.doc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 6px; }
-.bubble.md.doc { padding-right: 36px; } /* clear the floating prompt-jump buttons */
+/* Tables: the chart card's frame — surface, rounded, horizontal hairlines only, numbers right. */
+.bubble.md.doc table, .bubble.md.doc table.sized { background: var(--surface); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; margin: 14px 0 18px; font-size: 13px; } /* 13px + 8px cells: what table-layout.js measures with */
+.bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid #262626; padding: 9px 8px; } /* 8px: table-layout.js sizes columns with production cell padding */
+.bubble.md.doc tbody tr:last-child td { border-bottom: 0; }
+.bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bubble.md.doc .trec { border: 0; background: var(--surface); border-radius: 12px; overflow: hidden; margin: 14px 0 18px; }
+.bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid #262626; }
+.bubble.md.doc .trec .rt { background: none; }
+.bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 .bubble.md.doc hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
-.chart { margin: 14px 0 18px; padding: 12px 12px 8px; background: var(--surface); border-radius: 12px; }
+.chart { margin: 16px 0 20px; padding: 12px 12px 8px; background: var(--surface); border-radius: 12px; }
 .chart svg { display: block; overflow: visible; }
 .chart text { font: 11px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--muted); }
 .chart text.tick { fill: var(--muted); font-size: 11px; }

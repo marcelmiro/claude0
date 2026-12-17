@@ -11,7 +11,7 @@
  * `/shell` are remote-code-execution by design (`/config` is allowlist-clamped).
  */
 
-import { protoTerm } from "./proto-term";
+import { protoTerm, protoWaits } from "./proto-term";
 import {
   existsSync,
   readdirSync,
@@ -1504,6 +1504,7 @@ async function route(req: Request): Promise<Response> {
 
   if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
   if (method === "GET" && path === "/proto-term") return json(await protoTerm());
+  if (method === "GET" && path === "/proto-waits") return json(protoWaits(url.searchParams.get("s") || ""));
 
   // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
   if (FIXTURES) {

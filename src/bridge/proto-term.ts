@@ -2,6 +2,7 @@
 // tmux -L c0lab) as HTML, for portkey's "New · terminal" view. The lab window is kept at
 // PROTO_TERM_COLS × 2000 so Claude Code draws the whole conversation at phone-readable width.
 import { $ } from "bun";
+import { readEvents } from "../core/hook-events";
 
 const COLS = 48;
 const ROWS = 2000;
@@ -69,5 +70,31 @@ export async function protoTerm(): Promise<{ sessionId: string; cols: number; ht
     return { sessionId, cols: COLS, html: kept.map(lineHtml).join("\n") };
   } catch {
     return { sessionId: "", cols: COLS, html: "" };
+  }
+}
+
+// PROTOTYPE: the stretches a session spent waiting on the user, from the claude0 hook
+// event log — a question or plan approval (PreToolUse → PostToolUse of that call) and a
+// permission prompt (the Notification → the next tool completion, stop or prompt). Epoch
+// ms; `to` null while still waiting. Portkey subtracts these from "Worked".
+const USER_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
+export function protoWaits(sessionId: string): { from: number; to: number | null }[] {
+  try {
+    const events = readEvents(sessionId) as unknown as Record<string, unknown>[];
+    const out: { from: number; to: number | null }[] = [];
+    const ms = (e: Record<string, unknown>) => Number(e.logged_at) * 1000;
+    events.forEach((e, i) => {
+      const name = e.hook_event_name;
+      if (name === "PreToolUse" && USER_TOOLS.has(String(e.tool_name))) {
+        const end = events.slice(i + 1).find((x) => (x.hook_event_name === "PostToolUse" || x.hook_event_name === "PostToolUseFailure") && x.tool_use_id === e.tool_use_id);
+        out.push({ from: ms(e), to: end ? ms(end) : null });
+      } else if (name === "Notification" && e.notification_type === "permission_prompt") {
+        const end = events.slice(i + 1).find((x) => ["PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit"].includes(String(x.hook_event_name)));
+        out.push({ from: ms(e), to: end ? ms(end) : null });
+      }
+    });
+    return out;
+  } catch {
+    return [];
   }
 }
