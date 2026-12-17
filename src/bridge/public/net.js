@@ -102,35 +102,40 @@ export const noteForeground = () => (foregroundAt = Date.now());
 // yet) would trade stale data for an error page.
 const HEAL_KEY = "claude0-heal";
 let stuckFailures = 0;
-let healPending = (() => {
+let healAt = (() => {
   try {
-    return !!localStorage.getItem(HEAL_KEY);
+    return Number(localStorage.getItem(HEAL_KEY)) || 0;
   } catch {
-    return true; // storage blocked — no flag to stop a loop, so never reload
+    return -1; // storage blocked — no flag to stop a loop, so never reload
   }
 })();
 function healIfStuck(failure) {
-  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healPending) return;
+  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healAt) return;
   // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
   if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value })) return;
+  const now = Date.now();
   try {
-    localStorage.setItem(HEAL_KEY, "1");
+    localStorage.setItem(HEAL_KEY, String(now));
   } catch {
     return;
   }
-  healPending = true;
-  traceNet({ kind: "reload", at: new Date().toISOString(), failures: stuckFailures, sinceForegroundMs: Date.now() - foregroundAt });
+  healAt = now;
+  traceNet({ kind: "reload", at: new Date(now).toISOString(), failures: stuckFailures, sinceForegroundMs: now - foregroundAt });
   location.reload();
 }
+// The first answer after a reload logs how long it took: seconds means the reload fixed the
+// page; longer means the link was down, or only a force-quit helped. Queued at recovery, so
+// failures queued meanwhile can't push it out of the capped trace.
 function linkAnswered() {
   stuckFailures = 0;
-  if (!healPending) return;
+  if (healAt <= 0) return;
   try {
     localStorage.removeItem(HEAL_KEY);
-    healPending = false;
   } catch {
-    /* storage blocked — stay pending */
+    return; // storage blocked — stay pending
   }
+  traceNet({ kind: "healed", reloadAt: new Date(healAt).toISOString(), ms: Date.now() - healAt });
+  healAt = 0;
 }
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
 function readNetTrace() {

@@ -392,17 +392,25 @@ change lines up with the onset.
 
 The page reloads itself after `STUCK_AFTER` (2) such failures with no answered request
 between them (`stuckFailure`, `shared/net-trace.js`; `healIfStuck`, `net.js`) — 2 because a
-foreground on Home makes only two fetches (`/sessions`, `/push/recent`), logging a
-`kind: "reload"` entry. Drafts and the open session survive a reload (`saveDraft`,
-`restoreLastOpen`); work only the page's memory holds would not, so while there is any — a
-dictation take recording or retrying its upload, staged attachments, a send not yet
-confirmed — the page holds off and decides again on the next failure (`holdsUnsavedWork`).
-Real outages fail this fast too, which is when a dictation retry runs. Once per outage: the `claude0-heal` flag is set before the reload and
-cleared only by an answered request, so a link that is really down never loops.
+foreground on Home makes only two fetches (`/sessions`, `/push/recent`) — logging a
+`kind: "reload"` entry. A failure counts only while the device reports itself online, and
+only a page the service worker controls reloads: the worker answers the reload from the
+cached shell, while a browser tab, or an app whose worker isn't active yet, would get an
+error page.
 
-Whether a reload is enough shows in the trace: a `reload` entry followed within seconds by
-a `boot` `ok` means yes; more fast failures after it, then a later boot (a force-quit),
-means only a new process fixes it.
+Drafts and the open session survive a reload (`saveDraft`, `restoreLastOpen`); work only
+the page's memory holds would not, so while there is any — a dictation take recording or
+retrying its upload, a send awaiting the bridge (a failed one is restored only when its
+request settles, even after leaving its session), staged attachments, the shell screen's
+command — the page holds off and decides again on the next failure (`holdsUnsavedWork`).
+Real outages fail this fast too, which is when a dictation retry runs. Once per outage: the
+`claude0-heal` flag (the reload's time) is set before the reload and cleared only by an
+answered request, so a link that is really down never loops.
+
+Whether a reload is enough shows in the `kind: "healed"` entry the first answered request
+logs: `ms` from the reload to that answer. Seconds means the reload fixed the page; longer
+means the link was down, or only a force-quit helped. It is queued at recovery, so failures
+queued while the page stayed broken can't push it out of the 50-entry trace.
 
 ## Load timing
 
