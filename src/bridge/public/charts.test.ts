@@ -64,6 +64,12 @@ test("the first column holds the labels, even when it is numbers and a later cel
   expect(s!.flatMap((c) => c.series.map((sr) => sr.name))).toEqual(["Calls"]); // the column with n/a can't chart
 });
 
+test("a numbered first column next to a number column is the labels, not a rank", () => {
+  const s = specs("| Day | Signups | Calls |\n|---|---|---|\n| 1 | 12 | 30 |\n| 2 | 8 | 25 |\n| 3 | 15 | 40 |");
+  expect(s![0].x).toEqual(["1", "2", "3"]);
+  expect(s![0].series.map((sr) => sr.name)).toEqual(["Signups", "Calls"]);
+});
+
 test("only a cell that is just the word makes a total row", () => {
   const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
   expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);
