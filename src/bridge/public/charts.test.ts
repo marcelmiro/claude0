@@ -73,6 +73,10 @@ test("a numbered first column next to a number column is the labels, not a rank"
 test("labels keep underscores inside names; emphasis and code marks go", () => {
   const s = specs("| File | Lines |\n|---|---|\n| `src/inbox_state.ts` | 120 |\n| **MAX_AGE** | 90 |\n| _total_ cost | 30 |", "hbar");
   expect(s![0].x).toEqual(["src/inbox_state.ts", "MAX_AGE", "total cost"]);
+  // Emphasis before punctuation and footnote stars still go: a bold "Total:" stays a total row.
+  const t = specs("| Team | People |\n|---|---|\n| a | 40 |\n| b | 25* |\n| **Total**: | 65 |", "hbar");
+  expect(t![0].x).toEqual(["a", "b"]);
+  expect(t![0].series[0].values).toEqual([40, 25]);
 });
 
 test("only a cell that is just the word makes a total row", () => {
