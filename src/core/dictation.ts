@@ -81,15 +81,22 @@ export function buildContext(input: { repo?: string; branch?: string; skills: st
   };
 }
 
-export async function transcribe(audio: Blob, ctx: DictationContext, key: string): Promise<{ text: string } | { error: string }> {
+/** The transcription request's hint fields. */
+export function sttFields(ctx: DictationContext): [string, string][] {
+  // Detection guesses on a short take: "Deploy now." once came back as "Chụp thôi nào."
+  const fields: [string, string][] = [["language", "en"]];
+  if (ctx.sttVocab.length) fields.push(["prompt", `Vocabulary: ${ctx.sttVocab.join(", ")}`]);
+  return fields;
+}
+
+/** `fields` is only ever overridden by scripts/dictation-stt-replay.ts, to replay another request shape. */
+export async function transcribe(audio: Blob, ctx: DictationContext, key: string, fields = sttFields(ctx)): Promise<{ text: string } | { error: string }> {
   const ext = audioExt(new Uint8Array(await audio.slice(0, 12).arrayBuffer()));
   if (!ext) return { error: "unsupported-audio" };
   const body = new FormData();
   body.append("model", STT_MODEL);
   body.append("file", audio, `dictation.${ext}`);
-  // Detection guesses on a short take: "Deploy now." once came back as "Chụp thôi nào."
-  body.append("language", "en");
-  if (ctx.sttVocab.length) body.append("prompt", `Vocabulary: ${ctx.sttVocab.join(", ")}`);
+  for (const [k, v] of fields) body.append(k, v);
   try {
     const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
