@@ -142,6 +142,8 @@ export function num(t) {
  * @returns {Spec[] | null} one spec per chart: measures on different scales get one each
  */
 export function chartSpecs(token, hint) {
+  // Only bars stack; a stacked hint on hbar or line reads as a plain one.
+  const stacked = hint.stacked && hint.type === "bar";
   // A total row is on another scale: it stays in the table, not the chart. Only a cell that
   // is nothing but the word marks one ("All-hands" and "Sum of squares" are data).
   const rows = token.rows.filter((r) => !r.some((c) => /^(grand total|total|subtotal|sum|all|overall):?$/i.test(cellText(c))));
@@ -167,7 +169,7 @@ export function chartSpecs(token, hint) {
   });
   // No numeric column, or a negative value the bars can't show honestly. A stack missing a
   // part (a column with a gap) would draw wrong totals.
-  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0)) || (hint.stacked && partial)) return null;
+  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0)) || (stacked && partial)) return null;
   let x = rows.map((r) => cellText(r[labelCol]));
   if (hint.type === "hbar") {
     // A horizontal bar chart is a ranking: largest first.
@@ -181,11 +183,11 @@ export function chartSpecs(token, hint) {
   const tops = series.map((sr) => Math.max(1e-9, ...sr.values));
   // A % column and a count column are two units, so two charts, whatever the hint.
   const mixed = series.some((sr) => sr.pct) && !series.every((sr) => sr.pct);
-  const oneScale = !mixed && (hint.stacked || Math.max(...tops) / Math.min(...tops) <= 5);
+  const oneScale = !mixed && (stacked || Math.max(...tops) / Math.min(...tops) <= 5);
   // Four series is the palette; dropping a fifth would make a stack's totals lie.
   if (oneScale && series.length > 4) return null;
   const groups = oneScale ? [series] : series.map((sr) => [sr]);
-  return groups.map((g) => ({ type: hint.type, stacked: hint.stacked && oneScale && g.length > 1, x, series: g, unit: g[0].pct ? "%" : "" }));
+  return groups.map((g) => ({ type: hint.type, stacked: stacked && oneScale && g.length > 1, x, series: g, unit: g[0].pct ? "%" : "" }));
 }
 
 /**

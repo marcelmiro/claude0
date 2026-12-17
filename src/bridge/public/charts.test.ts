@@ -115,6 +115,11 @@ test("a stack with a part that isn't all numbers stays a table: dropping the par
   expect(specs("| Month | Sales | Renewals | Other |\n|---|---|---|---|\n| Jan | 10 | 20 | 30 |\n| Feb | 11 | 21 | n/a |\n| Mar | 12 | 22 | 32 |", "bar", true)).toBeNull();
 });
 
+test("only a bar chart stacks: a stacked hint on a line still splits measures apart", () => {
+  const src = "| Week | Commits | Lines |\n|---|---|---|\n| W1 | 5 | 900 |\n| W2 | 9 | 1,400 |";
+  expect(specs(src, "line", true)!.map((s) => [s.series.length, s.stacked])).toEqual([[1, false], [1, false]]);
+});
+
 test("a percent column carries its unit", () => {
   expect(specs("| Phase | fix % |\n|---|---|\n| a | 56 |\n| b | 65 |")![0]).toMatchObject({ unit: "%", series: [{ name: "fix" }] });
 });
