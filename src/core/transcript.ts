@@ -46,8 +46,9 @@ const LOCAL_COMMAND_META =
 /**
  * Async-subagent completion reports. When a background `Agent`/Task finishes, Claude
  * Code injects a `<task-notification>…</task-notification>` block as a `user` record and
- * renders it as a system notification, NOT a user message. We drop it so a session that
- * fans out to background agents doesn't read as the user posting walls of subagent output.
+ * renders it as a system notification, NOT a user message. Its text never shows, so a session
+ * that fans out to background agents doesn't read as the user posting walls of subagent
+ * output: a turn-end one becomes a `taskNotice` marker turn, a mid-turn one is dropped.
  */
 const TASK_NOTIFICATION = /^\s*<task-notification>/;
 

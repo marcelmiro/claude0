@@ -15,7 +15,8 @@ export const flash = signal(""); // transient FAILURE feedback in the detail vie
 export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
 export const flashUndo = signal(null); // () => void — an Undo on the current notice (Clear draft)
 export const copied = signal(false); // transient "✓ copied" pill (clipboard success needs visible feedback)
-// Optimistic user bubbles awaiting transcript catch-up: { text, after, queued?, deliveredAt? }.
+// Optimistic user bubbles awaiting transcript catch-up: { text, after, queued?, deliveredAt?, fresh? }.
+// `fresh`: sent to an idle session, so it opens a new exchange (`liveOwned`).
 // `after` is the held thread's newest turn time at tap (`newestTurnAt`, shared/sync.js) — only
 // a user turn stamped after it retires the bubble. `queued`: the bridge saw Claude queue it —
 // needed because a message queued during a compaction never reaches `queuedPending` (its
@@ -45,7 +46,7 @@ export const configSheet = signal(false); // /model, /effort or the session shee
 export const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effort confirmation line
 export const loadingAuth = signal(true); // boot-time auth check + initial session load
 export const attachments = signal([]); // staged in the composer: {kind: "image"|"file", blob, url, name}
-export const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after}
+export const pendingImageSends = signal([]); // optimistic attachment bubbles awaiting transcript catch-up: {text, urls, files, after, fresh} (fresh: as pendingSends)
 export const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
 export const showAgents = signal(false); // subagent-list sheet open over the detail
 export const openSubagent = signal(null); // drilled-in agent {agentId, description, agentType, siblings:[]} | null
