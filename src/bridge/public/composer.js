@@ -693,9 +693,11 @@ export function Composer({ disabled, status }) {
         lastSentText.delete(sid); // never reached the pane — an interrupt can't hand it back
         // Restore so nothing is silently lost (mirrors the image path below). If the user
         // navigated away mid-await the box belongs to another session (or is unmounted) —
-        // persist under the sending session instead so the draft is waiting on return.
+        // persist under the sending session instead so the draft is waiting on return. Saved
+        // first either way: a `!` text reaches the box (and its draft) only on the bash flip's
+        // next-frame effect, and a stuck page's self-reload (net.js) can land in between.
+        saveDraft(sid, text);
         if (selectedId.value === sid) setComposerText(text);
-        else saveDraft(sid, text);
       }
       return;
     }
@@ -723,8 +725,8 @@ export function Composer({ disabled, status }) {
       // Restore so nothing is silently lost; keep the URLs alive for the retry.
       pendingImageSends.value = pendingImageSends.value.filter((e) => e !== entry);
       attachments.value = items;
+      saveDraft(sid, text); // first, as in the text path above
       if (selectedId.value === sid) setComposerText(text);
-      else saveDraft(sid, text);
     }
   }
   // Enter handling via NATIVE listeners (not Preact props) so the binding is unambiguous on
