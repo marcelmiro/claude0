@@ -390,33 +390,24 @@ the fresh launch then connects in under 0.5s, often 2s after the last failure. S
 page's (or its WebKit process's) state, not the tunnel. The cause is unknown; no VM-side
 change lines up with the onset.
 
-The page reloads itself after `STUCK_AFTER` (2) such failures with no answered request
-between them (`stuckFailure`, `shared/net-trace.js`; `healIfStuck`, `net.js`) — 2 because a
-foreground on Home makes only two fetches (`/sessions`, `/push/recent`) — logging a
-`kind: "reload"` entry. A failure counts only while the device reports itself online, and
-only a page the service worker controls reloads: the worker answers the reload from the
-cached shell, while a browser tab, or an app whose worker isn't active yet, would get an
-error page.
+The page reloads itself (`healIfStuck`, `net.js`) after `STUCK_AFTER` fast failures that
+`stuckFailure` (`shared/net-trace.js`) counts, once per outage: the `claude0-heal`
+localStorage flag survives the reload and only an answered request clears it, so a link that
+is really down never loops. Only a page the service worker controls reloads, since the
+worker answers the reload from the cached shell. Drafts and the open session survive a
+reload (`saveDraft`, `restoreLastOpen`); while the page holds work only its memory has, it
+holds off (`holdsUnsavedWork`) — real outages fail this fast too, which is when a dictation
+retry runs.
 
-Drafts and the open session survive a reload (`saveDraft`, `restoreLastOpen`); work only
-the page's memory holds would not, so while there is any — a dictation take recording or
-retrying its upload, a send awaiting the bridge (a failed one is restored only when its
-request settles, even after leaving its session), staged attachments, the shell screen's
-command — the page holds off and decides again on the next failure (`holdsUnsavedWork`).
-Real outages fail this fast too, which is when a dictation retry runs. Once per outage: the
-`claude0-heal` flag (the reload's time) is set before the reload and cleared only by an
-answered request, so a link that is really down never loops.
-
-Whether a reload is enough shows in the `kind: "healed"` entry the first answered request
-logs: `ms` from the reload to that answer. Seconds means the reload fixed the page; longer
-means the link was down, or only a force-quit helped. It is queued at recovery, so failures
-queued while the page stayed broken can't push it out of the 50-entry trace.
+Each reload logs a `kind: "reload"` net-trace line, and the first answered request after it a
+`kind: "healed"` line whose `ms` says whether the reload fixed the page (`linkAnswered`).
 
 ## Load timing
 
 Every wait the user sits through rides the same queue as a `kind: "wait"` entry
 (`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `net.js`), and
-the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
+the bridge logs it as `wait-trace:` so `grep net-trace` stays the outage record (failures, and the
+Stuck page reload and recovery entries):
 
 | `what` | starts | ends `ok` | extra |
 |---|---|---|---|
