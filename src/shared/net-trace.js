@@ -34,38 +34,6 @@ export function fetchFailure({ url, method, startedAt, now, error, signal, statu
   };
 }
 
-// A page iOS broke while it was backgrounded rejects every request within milliseconds
-// until the process dies, while a fresh page connects at once (docs/portkey.md § Stuck page).
-// 2: a foreground on Home makes only two fetches (the stream is an EventSource).
-export const STUCK_AFTER = 2;
-const STUCK_MAX_MS = 1_000;
-
-/**
- * Whether a failure entry is evidence of a stuck page: an outright rejection, fast, of a
- * request the page started on screen since its last foreground, with the device online.
- * A timeout is a slow link, a request from before the foreground says nothing about the
- * page now, and an offline device has nothing a reload could fix.
- * @param {Record<string, unknown> | null} entry a `fetchFailure` result
- * @returns {boolean}
- */
-export function stuckFailure(entry) {
-  return entry?.error === "TypeError" && Number(entry.ms) < STUCK_MAX_MS && !entry.hidden && Number(entry.sinceForegroundMs) >= 0 && entry.online === true;
-}
-
-/**
- * Whether the page holds work that lives only in its memory, which a reload would throw
- * away: a dictation take recording or uploading (a count: a left composer's take keeps
- * retrying while a new composer records), a send awaiting the bridge (a failed one is put
- * back in the composer only when its request settles, even after leaving its session),
- * staged attachments, or the shell screen or a session sheet, whose typed text (a command, a
- * block note) lives only in its text box.
- * @param {{ takesInFlight: number, sendsInFlight: number, attachments: unknown[], shellOpen: boolean, sheetOpen: boolean }} page
- * @returns {boolean}
- */
-export function holdsUnsavedWork({ takesInFlight, sendsInFlight, attachments, shellOpen, sheetOpen }) {
-  return takesInFlight > 0 || sendsInFlight > 0 || attachments.length > 0 || shellOpen || sheetOpen;
-}
-
 /**
  * The live stream was down from `downAt` until it reopened `now`; null unless it stayed
  * down for a while with the app on screen (`visibleMs` from foregrounding or the drop,

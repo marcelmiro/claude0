@@ -3,7 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
-import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sendsInFlight, sentBangs, skillPins, takesInFlight, transcript } from "./state.js";
+import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, flashNotice, reasonText } from "./feedback.js";
@@ -486,7 +486,6 @@ export function Composer({ disabled, status }) {
     d.recorder = startRecorder();
     d.stopMeter = startMeter(mic.stream);
     d.phase = "recording";
-    takesInFlight.value++;
     d.liveAt = performance.now();
     setDictFace("rec");
     d.timer = setInterval(rerender, 250); // the face shows elapsed seconds
@@ -511,7 +510,6 @@ export function Composer({ disabled, status }) {
     const forSid = d.sid;
     const done = () => {
       d.phase = "idle";
-      takesInFlight.value--;
       setDictFace("idle");
     };
     if (spokeMs < 500) {
@@ -665,9 +663,7 @@ export function Composer({ disabled, status }) {
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
-      sendsInFlight.value++;
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text, usedDraft }, { pushed: true });
-      sendsInFlight.value--;
       if (ok) {
         entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
         pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
@@ -693,11 +689,9 @@ export function Composer({ disabled, status }) {
         lastSentText.delete(sid); // never reached the pane — an interrupt can't hand it back
         // Restore so nothing is silently lost (mirrors the image path below). If the user
         // navigated away mid-await the box belongs to another session (or is unmounted) —
-        // persist under the sending session instead so the draft is waiting on return. Saved
-        // first either way: a `!` text reaches the box (and its draft) only on the bash flip's
-        // next-frame effect, and a stuck page's self-reload (net.js) can land in between.
-        saveDraft(sid, text);
+        // persist under the sending session instead so the draft is waiting on return.
         if (selectedId.value === sid) setComposerText(text);
+        else saveDraft(sid, text);
       }
       return;
     }
@@ -715,9 +709,7 @@ export function Composer({ disabled, status }) {
     attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
     // the message, or the restored draft invites a second, duplicate send.
-    sendsInFlight.value++;
     const ok = await actionForm(`/sessions/${encodeURIComponent(sid)}/message`, fd, files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined);
-    sendsInFlight.value--;
     if (ok) logDictations(sid, text, dictated);
     if (ok) retireMacUsed(sid, usedDraft);
     if (!ok) {
@@ -725,8 +717,8 @@ export function Composer({ disabled, status }) {
       // Restore so nothing is silently lost; keep the URLs alive for the retry.
       pendingImageSends.value = pendingImageSends.value.filter((e) => e !== entry);
       attachments.value = items;
-      saveDraft(sid, text); // first, as in the text path above
       if (selectedId.value === sid) setComposerText(text);
+      else saveDraft(sid, text);
     }
   }
   // Enter handling via NATIVE listeners (not Preact props) so the binding is unambiguous on

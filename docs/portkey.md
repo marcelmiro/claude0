@@ -385,34 +385,18 @@ with the VM's Tailscale side: `sudo journalctl -u tailscaled | grep "new contact
 check-in from an active peer about every 5s, so a gap there covering the failures means
 nothing from the device reached the VM. Failures with no such gap point at the bridge.
 
-## Stuck page
-
-Since 2026-12-14 the installed iOS app often comes back from the background with its
-networking broken: every request is rejected as `TypeError` within 10–50ms, with
-`navigator.onLine` true, across every later foreground, until the app is force-quit — and
-the fresh launch then connects in under 0.5s, often 2s after the last failure. The cause is
-unknown; no VM-side change lines up with the onset. Whether a new page is enough or only a
-new process is, is open: on 2026-12-17 12:47 a page iOS loaded in the background failed
-too, until a force-quit. The `healed` entry below measures it.
-
-The page reloads itself (`healIfStuck`, `net.js`) after `STUCK_AFTER` fast failures that
-`stuckFailure` (`shared/net-trace.js`) counts, once per outage: the `claude0-heal`
-localStorage flag survives the reload and only an answered request clears it, so a link that
-is really down never loops. Only a page the service worker controls reloads, since the
-worker answers the reload from the cached shell. Drafts and the open session survive a
-reload (`saveDraft`, `restoreLastOpen`); while the page holds work only its memory has, it
-holds off (`holdsUnsavedWork`) — real outages fail this fast too, which is when a dictation
-retry runs.
-
-Each reload logs a `kind: "reload"` net-trace line, and the first answered request after it a
-`kind: "healed"` line whose `ms` says whether the reload fixed the page (`linkAnswered`).
+Since 2026-12-14 the installed iOS app often comes back from even 10s in the background with
+every request rejected as `TypeError` in 10–50ms, `navigator.onLine` true, until it is
+force-quit; the relaunch connects at once. A page reload does not clear it (PR #51 shipped a
+self-reload to test this: on 12-17 14:03 the reloaded page's first requests failed the same
+way, until a force-quit 51s later), so the broken state lives in the app's process, which only
+the user can kill. The cause is unknown.
 
 ## Load timing
 
 Every wait the user sits through rides the same queue as a `kind: "wait"` entry
 (`waitEntry`, `shared/net-trace.js`; the tracker is `startWait`/`endWait` in `net.js`), and
-the bridge logs it as `wait-trace:` so `grep net-trace` stays the outage record (failures, and the
-Stuck page reload and recovery entries):
+the bridge logs it as `wait-trace:` so `grep net-trace` stays failures only:
 
 | `what` | starts | ends `ok` | extra |
 |---|---|---|---|

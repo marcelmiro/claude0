@@ -3,8 +3,8 @@
 import { signal } from "@preact/signals";
 import { landedSends, sendKey } from "/sync.js";
 import { withTimeout } from "/reconnect.js";
-import { fetchFailure, appendCapped, waitEntry, stuckFailure, STUCK_AFTER, holdsUnsavedWork } from "/net-trace.js";
-import { attachments, sendsInFlight, sessionMenu, showShell, takesInFlight, transcript } from "./state.js";
+import { fetchFailure, appendCapped, waitEntry } from "/net-trace.js";
+import { transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
 // --- Device identity (per-device Web Push routing) ---------------------------
@@ -62,7 +62,6 @@ window.fetch = (input, init = {}) => {
   return rawFetch(input, opts)
     .then(
       (r) => {
-        linkAnswered(); // before the flush, so its `healed` entry is in the batch sent
         if (r.status >= 500) traced({ status: r.status });
         else flushNetTrace();
         linkDeadSince.value = 0;
@@ -72,9 +71,7 @@ window.fetch = (input, init = {}) => {
         // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
         // A request from before the last foreground rejects just after resync cleared the
         // evidence; it says nothing about the link now.
-        const failure = traced({ error });
-        if (failure && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
-        healIfStuck(failure);
+        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
@@ -94,49 +91,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) foregroundAt = Date.now();
 });
 export const noteForeground = () => (foregroundAt = Date.now());
-
-// A stuck page (docs/portkey.md § Stuck page) reloads itself, once per outage: the flag
-// survives the reload and clears only when a request is answered, so a link that is
-// really down never reload-loops. Only a page the service worker controls: it answers the
-// reload from the cached shell, while a browser tab (or an app whose worker isn't active
-// yet) would trade stale data for an error page.
-const HEAL_KEY = "claude0-heal";
-let stuckFailures = 0;
-let healAt = (() => {
-  try {
-    return Number(localStorage.getItem(HEAL_KEY)) || 0;
-  } catch {
-    return -1; // storage blocked — no flag to stop a loop, so never reload
-  }
-})();
-function healIfStuck(failure) {
-  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healAt) return;
-  // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
-  if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value, sheetOpen: sessionMenu.value != null })) return;
-  const now = Date.now();
-  try {
-    localStorage.setItem(HEAL_KEY, String(now));
-  } catch {
-    return;
-  }
-  healAt = now;
-  traceNet({ kind: "reload", at: new Date(now).toISOString(), failures: stuckFailures, sinceForegroundMs: now - foregroundAt });
-  location.reload();
-}
-// The first answer after a reload logs how long it took: seconds means the reload fixed the
-// page; longer means the link was down, or only a force-quit helped. Queued at recovery, so
-// failures queued meanwhile can't push it out of the capped trace.
-function linkAnswered() {
-  stuckFailures = 0;
-  if (healAt <= 0) return;
-  try {
-    localStorage.removeItem(HEAL_KEY);
-  } catch {
-    return; // storage blocked — stay pending
-  }
-  traceNet({ kind: "healed", reloadAt: new Date(healAt).toISOString(), ms: Date.now() - healAt });
-  healAt = 0;
-}
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
 function readNetTrace() {
   try {

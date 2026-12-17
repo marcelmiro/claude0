@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { fetchFailure, streamGap, appendCapped, waitEntry, stuckFailure, holdsUnsavedWork, NET_TRACE_CAP } from "./net-trace.js";
+import { fetchFailure, streamGap, appendCapped, waitEntry, NET_TRACE_CAP } from "./net-trace.js";
 
 const T0 = Date.parse("2026-11-19T23:14:00Z");
 const base = { url: "https://vm.example:8473/sessions?q=secret", method: "GET", startedAt: T0, now: T0 + 12_000, hidden: false, foregroundAt: T0 - 5_000, online: true };
@@ -78,28 +78,4 @@ test("a wait given up on keeps its outcome and omits empty marks", () => {
   expect(e.outcome).toBe("hidden");
   expect(e.ms).toBe(9_000);
   expect("marks" in e).toBe(false);
-});
-
-test("only a fast outright rejection of a request started on screen since the foreground is stuck-page evidence", () => {
-  const fast = fetchFailure({ ...base, now: T0 + 15, error: new TypeError("Load failed") });
-  expect(stuckFailure(fast)).toBe(true);
-  const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
-  expect(stuckFailure(fetchFailure({ ...base, error: timeout }))).toBe(false); // a slow link
-  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 5_000, error: new TypeError("Load failed") }))).toBe(false);
-  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, hidden: true, error: new TypeError("Load failed") }))).toBe(false);
-  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, foregroundAt: T0 + 1, error: new TypeError("Load failed") }))).toBe(false);
-  expect(stuckFailure(fetchFailure({ ...base, status: 502 }))).toBe(false); // the link answered
-  expect(stuckFailure(fetchFailure({ ...base, now: T0 + 15, online: false, error: new TypeError("Load failed") }))).toBe(false); // nothing a reload could fix
-  expect(stuckFailure(null)).toBe(false); // the app's own cancel
-});
-
-test("a page holding work only its memory has never reloads itself", () => {
-  const idle = { takesInFlight: 0, sendsInFlight: 0, attachments: [], shellOpen: false, sheetOpen: false };
-  expect(holdsUnsavedWork(idle)).toBe(false);
-  expect(holdsUnsavedWork({ ...idle, takesInFlight: 1 })).toBe(true); // a take recording or retrying its upload
-  expect(holdsUnsavedWork({ ...idle, takesInFlight: 2 - 1 })).toBe(true); // a new take ended while a left composer's take still retries
-  expect(holdsUnsavedWork({ ...idle, sendsInFlight: 1 })).toBe(true); // a failed send is restored only when it settles, even after leaving its session
-  expect(holdsUnsavedWork({ ...idle, attachments: [{}] })).toBe(true); // staged, or put back after a failed send
-  expect(holdsUnsavedWork({ ...idle, shellOpen: true })).toBe(true); // the shell's command lives only in its text box
-  expect(holdsUnsavedWork({ ...idle, sheetOpen: true })).toBe(true); // a block note lives only in the sheet's text box
 });
