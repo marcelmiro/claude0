@@ -113,6 +113,10 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   `＋` and a tap opens the menu with its rows tappable instead. `GET /dictation` and
   `GET /composer` are re-fetched on every stream open (`refreshComposerConfig`): a launch
   whose fetches failed would otherwise keep the `＋` face and no pins until a reload.
+  With the keyboard down, iOS sometimes raised it on a dictate tap anyway (cause
+  unconfirmed — no code focuses the box). For 600ms after such a tap, a text field that
+  takes focus is blurred and logged as `dictation-trace: dictate-tap-focus` with the element
+  (`keepKeyboardDown`).
 - **Hold (260ms) or a drag with any upward lean** (past the 10px that separates it from a tap)
   opens the menu above the button, the drag without the wait. Slide onto a row and lift to
   fire it; lifting anywhere else cancels, so a hold released in place does nothing. Off the
