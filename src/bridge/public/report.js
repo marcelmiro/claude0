@@ -30,15 +30,15 @@ function Doc({ text, width }) {
 }
 
 // A run of turns as the turn list draws them: three or more tool-only turns in a row
-// group into one burst.
-function Plain({ items }) {
+// group into one burst, a one-line tally when `collapsed` (an older exchange's work).
+function Plain({ items, collapsed = false }) {
   const out = [];
   for (let i = 0; i < items.length; i++) {
     if (isToolOnlyTurn(items[i].turn)) {
       let j = i;
       while (j + 1 < items.length && isToolOnlyTurn(items[j + 1].turn)) j++;
       if (j - i >= 2) {
-        out.push(html`<${ToolBurst} key=${`b${items[i].i}`} turns=${items.slice(i, j + 1).map((x) => x.turn)} collapsed=${false} />`);
+        out.push(html`<${ToolBurst} key=${`b${items[i].i}`} turns=${items.slice(i, j + 1).map((x) => x.turn)} collapsed=${collapsed} />`);
         i = j;
         continue;
       }
@@ -57,7 +57,7 @@ function useOpen(/** @type {string} */ key) {
 }
 const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</span>` : null);
 
-function WorkFold({ ex, k, ms }) {
+function WorkFold({ ex, k, ms, last }) {
   const [open, setOpen] = useOpen(k);
   if (!ex.work.length) return null;
   const bits = [dur(ms) && `Worked ${dur(ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
@@ -65,7 +65,7 @@ function WorkFold({ ex, k, ms }) {
     <div class="wfold" onClick=${() => setOpen(!open)}>
       <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} /></div>`}
+    ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} collapsed=${!last} /></div>`}
   </div>`;
 }
 
@@ -188,7 +188,7 @@ export function Thread({ items, live, finished, needsYou, upBy, editAfter, parti
       const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
       const ms = Number.isNaN(ex.ms) ? NaN : Math.max(0, ex.ms - waitedWithin(spans, first, first + ex.ms));
       return html`<div class="ex" key=${key}>
-        ${gap}${prompt}<${WorkFold} ex=${ex} k=${key} ms=${ms} />
+        ${gap}${prompt}<${WorkFold} ex=${ex} k=${key} ms=${ms} last=${isLast} />
         ${ex.convo.length > 0 && html`<${Plain} items=${ex.convo} />`}
         ${ex.reply && html`<${Doc} text=${ex.reply} width=${docWidth} />`}
       </div>`;
