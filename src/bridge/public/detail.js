@@ -13,7 +13,7 @@ import { lpProps, lpStartCopyOnly } from "./press.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
-import { liveOwned } from "./exchanges.js";
+import { liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
@@ -121,7 +121,7 @@ export function Detail() {
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
   // Never split an exchange: the window starts at a prompt (its work folds to one row, so
   // a long one costs nothing until opened).
-  while (start > 0 && !(isPromptTurn(turns[start]) || turns[start].command || turns[start].compactSummary)) start--;
+  while (start > 0 && !startsExchange(turns[start], isPromptTurn)) start--;
   // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
   // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
   const lastScrollAt = useRef(0);

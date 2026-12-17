@@ -5,7 +5,7 @@
 // `isPrompt` is transcript.js's isPromptTurn, passed in so this module imports nothing.
 
 /**
- * @typedef {{ role: string, content?: any[], at?: string, command?: unknown, compactSummary?: boolean, bash?: unknown, teammate?: unknown, queued?: boolean }} Turn
+ * @typedef {import("../../types").TranscriptTurn} Turn
  * @typedef {{ turn: Turn, i: number }} Item a turn and its index in the full branch
  * @typedef {{ prompt: Item | null, body: Item[], work: Item[], convo: Item[], reply: string,
  *   tools: number, failed: number, notes: number, ms: number }} Exchange
@@ -42,7 +42,7 @@ export function exchanges(items, isPrompt) {
   };
   for (const it of items) {
     const t = it.turn;
-    if (isPrompt(t) || t.command || t.compactSummary) open(it);
+    if (startsExchange(t, isPrompt)) open(it);
     else (cur || open(null)).body.push(it);
   }
   for (const ex of out) {
@@ -60,7 +60,7 @@ export function exchanges(items, isPrompt) {
     ex.reply = ex.body
       .slice(k)
       .filter((it) => it.turn.role === "assistant")
-      .map((it) => (it.turn.content || []).map((b) => b.text).join("\n\n"))
+      .map((it) => (it.turn.content || []).map((b) => (b.type === "text" ? b.text : "")).join("\n\n"))
       .join("\n\n")
       .trim();
     ex.tools = toolUses(ex.work).length;
@@ -103,6 +103,13 @@ export function waitedWithin(spans, from, to) {
   for (const [a, b] of spans) sum += Math.max(0, Math.min(to, b) - Math.max(from, a));
   return sum;
 }
+
+/**
+ * A prompt, a slash command or a compaction opens an exchange. The thread's render window
+ * starts on one too, so it never splits an exchange (`Detail`).
+ * @param {Turn} t @param {(t: Turn) => boolean} isPrompt
+ */
+export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.compactSummary);
 
 /**
  * Whether the session's current turn belongs to the thread's last exchange: false while

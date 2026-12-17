@@ -4,7 +4,7 @@
  * of the time.
  */
 import { test, expect } from "bun:test";
-import { exchanges, liveOwned, plainText, waitSpans, waitedWithin, type Item, type Turn } from "./exchanges.js";
+import { exchanges, liveOwned, plainText, startsExchange, waitSpans, waitedWithin, type Item, type Turn } from "./exchanges.js";
 
 // transcript.js's isPromptTurn (it imports browser-only paths), minus the marker check
 // these fixtures don't exercise: a `!` command or teammate turn that isn't queued is a prompt.
@@ -31,7 +31,7 @@ test("an exchange folds its tool calls and notes; the trailing text is the reply
 test("an answered question, a message sent mid-turn and a mid-turn teammate report stay in view", () => {
   const qa = tool("AskUserQuestion", 3, { qa: [{ q: "Which?", a: "core" }] });
   const mid: Turn = { role: "user", at: at(4), queued: true, content: [{ type: "text", text: "also check B" }] };
-  const mate: Turn = { role: "user", at: at(5), queued: true, teammate: { name: "a" }, content: [] };
+  const mate: Turn = { role: "user", at: at(5), queued: true, teammate: [{ id: "a", summary: "done", body: "done" }], content: [] };
   const exs = exchanges(items(user("go", 0), tool("Bash", 1), qa, mid, mate, tool("Read", 6), say("Done.", 7)), isPrompt);
   expect(exs).toHaveLength(1);
   expect(exs[0].convo.map((x) => x.i)).toEqual([2, 3, 4]);
@@ -40,7 +40,7 @@ test("an answered question, a message sent mid-turn and a mid-turn teammate repo
 });
 
 test("a `!` command run between turns is its own exchange", () => {
-  const bang: Turn = { role: "user", at: at(9), bash: { command: "ls" }, content: [] };
+  const bang: Turn = { role: "user", at: at(9), bash: { command: "ls", stdout: "", stderr: "" }, content: [] };
   const exs = exchanges(items(user("go", 0), say("Done.", 1), bang), isPrompt);
   expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([[0, "Done."], [2, ""]]);
 });
@@ -76,6 +76,14 @@ test("the live row owns the last exchange only once its prompt has landed", () =
   expect(liveOwned(turns, { lastPromptAt: at(300) }, "running", false, false, isPrompt)).toBe(false); // the newer prompt is still in flight
   expect(liveOwned(turns, { lastPromptAt: at(100) }, "ready", false, false, isPrompt)).toBe(false);
   expect(liveOwned(turns, { lastPromptAt: at(100) }, "running", false, true, isPrompt)).toBe(false); // compacting
+});
+
+test("the render window and the thread agree on where an exchange starts", () => {
+  const compact: Turn = { role: "user", at: at(5), compactSummary: true, content: [{ type: "text", text: "summary" }] };
+  expect(startsExchange(user("go", 0), isPrompt)).toBe(true);
+  expect(startsExchange(compact, isPrompt)).toBe(true);
+  expect(startsExchange(say("a", 1), isPrompt)).toBe(false);
+  expect(exchanges(items(user("go", 0), say("a", 1), compact, say("b", 6)), isPrompt)).toHaveLength(2);
 });
 
 test("a note flattens to one line of prose", () => {
