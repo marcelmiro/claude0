@@ -256,6 +256,35 @@ test("slimTurns: drops thinking + tool_result, keeps text + tool_use", () => {
   expect(t!.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
 });
 
+test("slimTurns: a question or plan approval carries when its result landed; other calls don't", () => {
+  const turns = [
+    {
+      role: "assistant" as const,
+      at: "2026-01-01T10:00:00.000Z",
+      content: [
+        { type: "tool_use" as const, id: "q", name: "AskUserQuestion", input: {} },
+        { type: "tool_use" as const, id: "b", name: "Bash", input: { command: "ls" } },
+      ],
+    },
+    {
+      role: "user" as const,
+      at: "2026-01-01T10:03:00.000Z",
+      content: [
+        { type: "tool_result" as const, tool_use_id: "q", content: "ok" },
+        { type: "tool_result" as const, tool_use_id: "b", content: "ok" },
+      ],
+    },
+  ];
+  const [t] = slimTurns(turns);
+  const [q, b] = t!.content;
+  expect(q).toMatchObject({ name: "AskUserQuestion", answeredAt: "2026-01-01T10:03:00.000Z" });
+  expect(b).not.toHaveProperty("answeredAt");
+});
+
+test("slimTurns: a background task's marker turn keeps its summary", () => {
+  expect(slimTurns([{ role: "user", content: [], taskNotice: "bench finished" }])).toEqual([{ role: "user", content: [], taskNotice: "bench finished" }]);
+});
+
 test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
   const long = "echo " + "a".repeat(500);
   const turns = [

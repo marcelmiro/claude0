@@ -46,8 +46,9 @@ const LOCAL_COMMAND_META =
 /**
  * Async-subagent completion reports. When a background `Agent`/Task finishes, Claude
  * Code injects a `<task-notification>…</task-notification>` block as a `user` record and
- * renders it as a system notification, NOT a user message. We drop it so a session that
- * fans out to background agents doesn't read as the user posting walls of subagent output.
+ * renders it as a system notification, NOT a user message. Its text never shows, so a session
+ * that fans out to background agents doesn't read as the user posting walls of subagent
+ * output: a turn-end one becomes a `taskNotice` marker turn, a mid-turn one is dropped.
  */
 const TASK_NOTIFICATION = /^\s*<task-notification>/;
 
@@ -264,6 +265,17 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     // compaction. Same command turn as its runner record. ("/tmp/x …" isn't a command.)
     if (blocks.length === 1 && /^\/[\w:.-]+(\s|$)/.test(joined.trim())) {
       return { role: "user", content: [], command: joined.trim() };
+    }
+    // A background task finishing while the session is idle starts a turn with no prompt:
+    // keep a marker so the phone opens an exchange there (docs/portkey.md § The thread as
+    // reports). One finishing mid-turn arrives as a queued attachment, dropped above.
+    if (TASK_NOTIFICATION.test(joined)) {
+      // Claude Code XML-escapes the summary.
+      const summary = joined
+        .match(/<summary>([\s\S]*?)<\/summary>/)?.[1]
+        ?.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&")
+        .trim();
+      return { role: "user", content: [], taskNotice: summary || "Background task finished" };
     }
     const input = joined.match(BASH_INPUT);
     if (input) {

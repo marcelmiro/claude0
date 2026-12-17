@@ -117,6 +117,17 @@ function relPath(p, t) {
   return p.replace(/^\/Users\/[^/]+\//, "~/");
 }
 
+/**
+ * The one-line label a tool call reads as: its command, else the path (skipped by an Edit or
+ * Read chip, which draws the path itself), pattern, skill, description, url, query.
+ * Takes a tool_use input or the hook's pending call (`filePath`).
+ */
+export function toolLabel(input, t, withPath = true) {
+  const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
+  const path = withPath ? relPath(editedPath(input) || input.filePath, t) : "";
+  return input.command || path || input.pattern || skill || input.description || input.url || input.query || input.summary || "";
+}
+
 // One tool call → a compact chip: `▸ Name label`, one ellipsized line. Success is the
 // norm and says nothing; a failed call gets a light trailing "failed". Tapping toggles the full label plus what
 // came back (first line + line count); an Agent chip taps into its subagent instead.
@@ -138,17 +149,7 @@ function ToolChip({ b, at }) {
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
-  const arg =
-    input.command ||
-    (isEdit ? "" : path) ||
-    input.pattern ||
-    skill ||
-    input.description ||
-    input.url ||
-    input.query ||
-    input.summary ||
-    "";
+  const arg = toolLabel(input, t, !isEdit);
   const details = [];
   if (input.description && input.description !== arg) details.push(input.description);
   // Result line: an error always shows; a success only for tools whose output is the
@@ -308,6 +309,7 @@ export function Turn({ turn, upCount, canCode }) {
 
   // Interrupt / system markers ("[Request interrupted by user…]") render as a dim event
   // line, never a user bubble — they're not typed messages and aren't rewind checkpoints.
+  if (turn.taskNotice) return html`<div class="turn"><div class="sysline">↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
     return html`<div class="turn"><div class="sysline">⊘ ${marker.replace(/^\[|\]$/g, "")}</div></div>`;

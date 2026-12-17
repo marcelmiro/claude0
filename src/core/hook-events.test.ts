@@ -173,6 +173,26 @@ test("pendingToolCall: an open PreToolUse in .old with no Stop since is still pe
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_open");
 });
 
+test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over once a newer main-thread call opens", () => {
+  const id = "sess-plan-rejected";
+  const plan = ev({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x");
+  const read = ev({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
+  const readDone = ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
+  writeLog(id, [plan, read, readDone]);
+  expect(pendingToolCall(id)).toBeNull();
+  // Older than the plan is older than the block it held: a failed call there stays over too.
+  const failed = ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b0" }, "x");
+  writeLog(id, [failed, plan, read, readDone]);
+  expect(pendingToolCall(id)).toBeNull();
+  // A subagent's held question from before the plan is still open.
+  const ask = ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1", agent_id: "sub" }, "x");
+  writeLog(id, [ask, failed, plan, read, readDone]);
+  expect(pendingToolCall(id)?.toolUseId).toBe("q1");
+  // A subagent's call doesn't end the main thread's open plan.
+  writeLog(id, [plan, { ...read, agent_id: "sub" }, { ...readDone, agent_id: "sub" }]);
+  expect(pendingToolCall(id)?.toolUseId).toBe("p1");
+});
+
 // --- pendingToolCall -----------------------------------------------------------
 
 test("pendingToolCall sources the last OPEN PreToolUse (A3)", () => {
@@ -403,4 +423,12 @@ test("typedPromptAfter: the newest typed prompt after the anchor, skipping task 
   // nothing typed after the anchor: the walk stops at older lines instead of returning "old ask"
   expect(typedPromptAfter("tp", 305_000)).toBeNull();
   expect(typedPromptAfter("none", 0)).toBeNull();
+});
+
+test("pendingToolCall: a call that waits on the user carries when its PreToolUse was logged, epoch ms; others don't", () => {
+  const id = "sess-since";
+  writeLog(id, [ev({ logged_at: 1_000, hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_use_id: "p1" }, "x")]);
+  expect(pendingToolCall(id)).toMatchObject({ name: "ExitPlanMode", waitingSince: 1_000_000 });
+  writeLog(id, [ev({ logged_at: 1_000, hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b1" }, "x")]);
+  expect(pendingToolCall(id)?.waitingSince).toBeUndefined();
 });

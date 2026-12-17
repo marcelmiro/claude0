@@ -93,6 +93,7 @@
          vendor code is in flight on a cold/evicted open. -->
     <link rel="modulepreload" href="/markup.js" />
     <link rel="modulepreload" href="/table-layout.js" />
+    <link rel="modulepreload" href="/charts.js" />
     <link rel="modulepreload" href="/state.js" />
     <link rel="modulepreload" href="/repos.js" />
     <link rel="modulepreload" href="/transcript.js" />
@@ -109,6 +110,8 @@
     <link rel="modulepreload" href="/images.js" />
     <link rel="modulepreload" href="/swipe-back.js" />
     <link rel="modulepreload" href="/turn.js" />
+    <link rel="modulepreload" href="/exchanges.js" />
+    <link rel="modulepreload" href="/report.js" />
     <link rel="modulepreload" href="/waiting.js" />
     <link rel="modulepreload" href="/cards.js" />
     <link rel="modulepreload" href="/dictation.js" />
@@ -148,6 +151,11 @@
            lives in one place (no magic hex/rgba buried in the rules below). */
         --code-bg: #000; /* code blocks: deliberately darker than --bg */
         --border: #222; /* nav/dock hairline dividers */
+        --doc-fg: #e6e6e6; /* reply-document body text: a step under --fg for long reads */
+        --doc-hair: #262626; /* report table row hairlines */
+        --doc-rule: #3a3a3a; /* report table header rule, document <hr> */
+        --doc-link-line: #707070; /* reply-document link underline */
+        --chart-grid: #2a2a2a; /* chart gridlines */
         --sheet-bg: #1f1f1f; /* iOS action-sheet group surface (lighter than --surface) */
         /* action-sheet row dividers — translucent at 1px, not 0.5px solid: iOS rounds
            half-pixel borders away when the edge lands off the pixel grid, which made
@@ -653,15 +661,16 @@
       .bubble.md a { color: var(--peach); -webkit-touch-callout: default; }
       /* Inline code, code blocks and blockquotes are tap-to-copy (see assistantTap). The pill
          bg is the cue for inline code; blocks get an explicit "copy" hint in a header strip —
-         the block's top padding reserves it so the hint never sits on the first line of code.
+         the code's top padding reserves it so the hint never sits on the first line of code.
+         The code scrolls sideways inside the block, so the hint stays pinned to its corner.
          A quote gets no hint (a strip would shove prose around) — just the pressed-state
          accent on its rule. */
       .bubble.md code { background: var(--code-bg); border-radius: 4px; padding: 1px 4px; font-family: "SF Mono", ui-monospace, monospace; font-size: 13px; cursor: pointer; }
       .bubble.md code:active { background: var(--hover); }
-      .bubble.md pre { position: relative; background: var(--code-bg); border-radius: 8px; padding: 22px 10px 10px; overflow-x: auto; margin: 6px 0; cursor: pointer; }
+      .bubble.md pre { position: relative; background: var(--code-bg); border-radius: 8px; padding: 0; overflow: hidden; margin: 6px 0; cursor: pointer; }
       .bubble.md pre::after { content: "copy"; position: absolute; top: 6px; right: 9px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--dim-text); pointer-events: none; }
       .bubble.md pre:active { filter: brightness(1.25); }
-      .bubble.md pre code { background: none; padding: 0; color: var(--mint); white-space: pre; }
+      .bubble.md pre code { display: block; overflow-x: auto; background: none; padding: 22px 10px 10px; color: var(--mint); white-space: pre; }
       .bubble.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--dim); color: var(--muted); cursor: pointer; }
       .bubble.md blockquote:active { border-left-color: var(--peach); }
       .bubble.md strong { font-weight: 700; }
@@ -706,6 +715,109 @@
       .trec .rv { flex: 1 1 0; min-width: 0; }
       .trec .rf.above { display: block; }
       .trec .rf.above .rk { display: block; padding-top: 0; }
+
+      /* The thread as reports (report.js, docs/portkey.md § The thread as reports). */
+      /* Type: sans for everything that is UI (meta rows, labels, disclosures); mono only for
+         what is literally code — commands, paths, inline code. Spacing on a 4/8 scale. */
+      .reports { width: 100%; --meta: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --hair: var(--doc-hair); }
+      .reports .ex { display: flex; flex-direction: column; }
+      .reports .timegap { font: var(--meta); font-size: 12px; color: var(--dim-text); margin: 8px 0 12px; }
+
+      /* Disclosure chevron: one shape everywhere, rotates open. */
+      .reports .chev { display: inline-block; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg); margin: 0 2px 1px 4px; opacity: 0.7; transition: transform 0.15s ease; flex: none; }
+      .reports .chev.open { transform: rotate(45deg); margin-bottom: 3px; }
+
+      /* Long prompts: six lines, tap for the rest. */
+      .pclamp .bubble.user { transition: none; }
+      .pclamp:not(.open) .bubble.user { max-height: calc(1.45em * 6 + 18px); overflow: hidden; }
+      .pclamp.over:not(.open) .bubble.user { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+
+      /* The reply as a document. */
+      .bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 0 4px; margin: 4px 0 32px; background: none; border-radius: 0;
+        font-size: 16px; line-height: 1.55; color: var(--doc-fg); -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: auto; }
+      .bubble.md.doc > :first-child { margin-top: 0; }
+      .bubble.md.doc strong, .bubble.md.doc h1, .bubble.md.doc h2, .bubble.md.doc h3, .bubble.md.doc h4 { color: var(--fg); }
+      .bubble.md.doc p { margin: 0 0 12px; }
+      .bubble.md.doc h1 { font-size: 23px; font-weight: 700; line-height: 1.25; margin: 32px 0 12px; letter-spacing: -0.01em; }
+      .bubble.md.doc h2 { font-size: 19px; font-weight: 650; line-height: 1.3; margin: 32px 0 8px; }
+      .bubble.md.doc h3 { font-size: 17px; font-weight: 650; line-height: 1.35; margin: 24px 0 8px; }
+      .bubble.md.doc ul, .bubble.md.doc ol { margin: 8px 0 16px; padding-left: 20px; }
+      .bubble.md.doc li { margin: 6px 0; padding-left: 2px; }
+      .bubble.md.doc li::marker { color: var(--dim-text); }
+      .bubble.md.doc li > p { margin: 0; }
+      .bubble.md.doc li ul, .bubble.md.doc li ol { margin: 4px 0; }
+      .bubble.md.doc code { background: var(--surface); border: 1px solid var(--hair); border-radius: 4px; font-size: 13.5px; padding: 1px 4px; }
+      .bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
+      .bubble.md.doc pre code { padding: 24px 12px 12px; border: 0; color: var(--fg); } /* not mint: that is "running" */
+      .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
+      .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: var(--doc-link-line); text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
+      .reports .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
+
+      /* Tables: open, hairline rows, numbers right-aligned and unbroken. 13px type and 8px cell
+         padding are what table-layout.js measures with; dropping the outer padding only frees room. */
+      .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .bubble.md.doc table, .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
+      .bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
+      .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: var(--doc-rule); }
+      .bubble.md.doc :is(th, td):first-child { padding-left: 0; }
+      .bubble.md.doc :is(th, td):last-child { padding-right: 0; }
+      .bubble.md.doc .trec { border: 0; border-top: 1px solid var(--doc-rule); margin: 16px 0 24px; }
+      .bubble.md.doc .trec .rrow + .rrow { border-top: 1px solid var(--hair); }
+      .bubble.md.doc .trec .rt { background: none; padding: 12px 0 4px; }
+      .bubble.md.doc .trec .rf { padding: 0; margin-top: 6px; }
+      .bubble.md.doc .trec .rf:last-child { padding-bottom: 12px; }
+      .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
+
+      /* Charts. */
+      .chart { margin: 16px 0 24px; padding: 16px 12px 8px; background: var(--surface); border-radius: 12px; }
+      .chart svg { display: block; overflow: visible; }
+      .chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+      .chart text.tick { fill: var(--muted); }
+      .chart text.val { fill: var(--fg); font-weight: 600; }
+      .chart text.val.tap { display: none; }
+      .chart g.b.on text.val.tap { display: inline; }
+      .chart svg:has(g.b.on) g.b:not(.on) :is(path, rect:not([fill="transparent"])) { opacity: 0.35; }
+      .chart text.tick.x.tap { display: none; }
+      .chart svg:has(g.b.on) text.tick.x { display: none; }
+      .chart svg g.b.on text.tick.x { display: inline; fill: var(--fg); }
+      .chart text.lab { fill: var(--muted); font-size: 12.5px; }
+      .chart line.grid { stroke: var(--chart-grid); stroke-width: 1; }
+      .ch-split { height: 1px; background: var(--hair); margin: 12px -12px 16px; }
+      .ch-title { font: var(--meta); font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+      .ch-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 12px; font: var(--meta); font-size: 12px; color: var(--muted); }
+      .ch-legend b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .ch-legend b:not(:empty) { margin-left: 5px; }
+      .ch-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+      .ch-table summary { display: flex; align-items: center; color: var(--muted); font: var(--meta); font-size: 12.5px; cursor: pointer; list-style: none; padding: 12px 0 8px; margin: 0; }
+      .ch-table summary::-webkit-details-marker { display: none; }
+      .ch-table summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg); margin: 0 0 1px 8px; opacity: 0.7; }
+      .ch-table[open] summary::after { transform: rotate(45deg); margin-bottom: 3px; }
+
+      /* The fold and the live row share one shape: a full-width 44px row. */
+      .wfold-wrap { margin: 0 0 8px; }
+      .wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }
+      .wf-failed { color: var(--red); }
+      .wfold-body { border-left: 2px solid var(--hair); padding: 4px 0 4px 12px; margin: 4px 0 8px 3px; }
+      .live-wrap { margin: 0 0 12px; }
+      .live-tap { cursor: pointer; padding: 8px 0 4px; }
+      .live-head { display: flex; align-items: center; gap: 8px; font: var(--meta); min-height: 28px; }
+      .ldot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex: none; margin: 0 1px; animation: livepulse 1.4s ease-in-out infinite; }
+      .live-head .live-state { color: var(--mint); font-weight: 600; }
+      .live-wrap.waiting .ldot { background: var(--peach); animation: none; }
+      .live-wrap.waiting .live-state { color: var(--peach); }
+      .live-head .live-meta { color: var(--dim-text); font-variant-numeric: tabular-nums; }
+      .live-head .chev { color: var(--dim-text); }
+      .live-tool { display: flex; gap: 6px; min-width: 0; font: 12px var(--mono); color: var(--dim-text); white-space: nowrap; padding: 2px 0 4px 17px; }
+      .live-tool .lt-name { font: var(--meta); font-size: 12.5px; color: var(--muted); }
+      .live-tool.on .lt-name { color: var(--fg); }
+      .live-tool.on { color: var(--muted); }
+      .live-tool.bad .lt-name { color: var(--red); }
+      .live-tool .lt-path { display: flex; min-width: 0; overflow: hidden; align-items: baseline; }
+      .live-tool .lt-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
+      .live-tool .lt-base { flex: 0 0 auto; }
+      .live-note { font-size: 14px; line-height: 1.45; color: var(--muted); padding: 2px 0 0 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
       /* bottom nav bar (inside the dock — thumb-reachable; carries back, title,
          status/usage, and the attention-jump button) */

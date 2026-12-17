@@ -414,14 +414,18 @@ test("a pasted teammate-message quote WITHOUT the injected prefix stays a user b
   expect(turns[0].content).toEqual([{ type: "text", text: content }]);
 });
 
-test("drops async-subagent <task-notification> user records", () => {
+test("a turn-end <task-notification> user record is a marker turn: its summary, never its text", () => {
   const raw = [
     '{"type":"user","message":{"role":"user","content":"go"}}',
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"launching"}]}}',
+    '{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>completed</status>\\n<summary>Agent \\"bench &amp; score\\" finished</summary>\\n</task-notification>"}}',
     '{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>completed</status>\\n</task-notification>"}}',
   ].join("\n");
   const turns = parseTranscript(raw);
-  expect(turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+  expect(turns.slice(2)).toEqual([
+    { role: "user", content: [], taskNotice: 'Agent "bench & score" finished' },
+    { role: "user", content: [], taskNotice: "Background task finished" },
+  ]);
   expect(JSON.stringify(turns)).not.toContain("task-notification");
 });
 

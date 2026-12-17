@@ -45,7 +45,7 @@ import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows, type BackgroundTask } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
-import { jsonlLines, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
+import { jsonlLines, WAITS_ON_USER, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
 import type { QuestionAnswer, RestoreState, ToolResultSummary, TranscriptBlock, TranscriptTurn } from "../types";
 
 export interface SessionTranscript {
@@ -843,9 +843,13 @@ export function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_re
  */
 export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
   const results = new Map<string, Extract<TranscriptBlock, { type: "tool_result" }>>();
+  const resultAt = new Map<string, string>();
   for (const t of turns) {
     for (const b of t.content) {
-      if (b.type === "tool_result" && b.tool_use_id) results.set(b.tool_use_id, b);
+      if (b.type === "tool_result" && b.tool_use_id) {
+        results.set(b.tool_use_id, b);
+        if (t.at) resultAt.set(b.tool_use_id, t.at);
+      }
     }
   }
   const out: TranscriptTurn[] = [];
@@ -864,7 +868,12 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
           res && b.name === "AskUserQuestion" && !res.is_error
             ? parseQuestionAnswers(toolResultText(res.content))
             : undefined;
-        content.push(slimToolUse(b, res && summarizeToolResult(res), qa));
+        const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
+        // A question or plan approval waits on the user from its call to its result: the
+        // phone leaves that stretch out of "Worked" (docs/portkey.md § The thread as reports).
+        const answeredAt = resultAt.get(b.id);
+        if (answeredAt && slim.type === "tool_use" && WAITS_ON_USER.has(b.name)) slim.answeredAt = answeredAt;
+        content.push(slim);
       }
     }
     if (content.length === 0 && t.content.length > 0) continue;
@@ -879,6 +888,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     if (t.command) slim.command = t.command;
     if (t.bash) slim.bash = t.bash;
     if (t.teammate) slim.teammate = t.teammate;
+    if (t.taskNotice) slim.taskNotice = t.taskNotice;
     out.push(slim);
   }
   return out;

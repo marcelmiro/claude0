@@ -12,7 +12,7 @@ import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect, beforeAll, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
-import { setup } from "./cli";
+import { SESSION_CONTEXT, setup } from "./cli";
 
 const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
 const stubBin = `${TEST_HOME}/stub-bin-ps`;
@@ -34,13 +34,15 @@ beforeAll(async () => {
 
 beforeEach(() => rmSync(paneFile, { force: true }));
 
-async function runHook(env: Record<string, string>): Promise<void> {
+async function runHook(env: Record<string, string>): Promise<string> {
   const { CLAUDE_PID: _, ...base } = process.env;
   const proc = Bun.spawn(["bash", hookPath], {
     stdin: Buffer.from(JSON.stringify({ session_id: "sess-a", hook_event_name: "SessionStart" })),
     env: { ...base, HOME: TEST_HOME, PATH: `${stubBin}:${process.env.PATH}`, TMUX_PANE: "%1", ...env },
+    stdout: "pipe",
   });
   expect(await proc.exited).toBe(0);
+  return new Response(proc.stdout).text();
 }
 
 test("the pane's own claude (has a tty) records its session for the pane", async () => {
@@ -59,4 +61,14 @@ test("a nested tty-less claude does not overwrite the pane's mapping (procps and
 test("without CLAUDE_PID the hook still records the pane (no tty check possible)", async () => {
   await runHook({ STUB_TTY: "?" });
   expect(existsSync(paneFile)).toBe(true);
+});
+
+test("the pane's own claude is told the reply conventions (stdout becomes session context)", async () => {
+  const out = await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" });
+  expect(out.trim()).toBe(SESSION_CONTEXT);
+});
+
+test("a nested tty-less claude and a claude outside tmux get no session context", async () => {
+  expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "?" })).toBe("");
+  expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26", TMUX_PANE: "" })).toBe("");
 });

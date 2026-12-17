@@ -99,6 +99,10 @@ function saveDraft(sid, text) {
 // catches up. Enter sends, Shift+Enter / the multiline keyboard inserts a newline.
 export function Composer({ disabled, status }) {
   const ref = useRef(null);
+  // The Return-twice submit runs a `send` bound when the textarea was last replaced, so
+  // `send` reads the status through this ref, never its own stale closure.
+  const statusNow = useRef(status);
+  statusNow.current = status;
   const enterArmed = useRef(false); // true after a plain Enter — a second one submits
   const enterShift = useRef(false); // e.shiftKey of the latest Enter keydown
   const shiftRun = useRef(false); // inside a Shift+Enter run — suppress submit until a keystroke
@@ -655,10 +659,13 @@ export function Composer({ disabled, status }) {
     if (bashRef.current) exitBash({ focus: false });
     // Optimistic status: a delivered message means the turn is (about to be) running —
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
+    // A prompt to an idle session opens a new exchange; until it lands the thread's live
+    // row must not take over the previous one (`liveOwned`). Read before the overlay below.
+    const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
     setStatusOverlay(sid, "running");
     const after = newestTurnAt(transcript.value?.turns);
     if (items.length === 0) {
-      const entry = { text, after, sentAt: Date.now() };
+      const entry = { text, after, sentAt: Date.now(), fresh };
       if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
@@ -704,7 +711,7 @@ export function Composer({ disabled, status }) {
     const files = items.filter((it) => it.kind === "file");
     images.forEach((it, i) => fd.append("image", it.blob, `image${i}.jpg`));
     files.forEach((it) => fd.append("file", it.blob, it.name));
-    const entry = { text, urls: images.map((it) => it.url), files: files.map((it) => safeUploadName(it.name)), after };
+    const entry = { text, urls: images.map((it) => it.url), files: files.map((it) => safeUploadName(it.name)), after, fresh };
     pendingImageSends.value = [...pendingImageSends.value, entry];
     attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed

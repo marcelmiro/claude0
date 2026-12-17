@@ -285,7 +285,7 @@ export type TranscriptBlock =
   // what came back without shipping the (often huge) full output. `qa` is the slimming's
   // parse of an answered AskUserQuestion's result — question/answer pairs the thread
   // renders as a conversation exchange instead of an opaque chip.
-  | { type: "tool_use"; id: string; name: string; input: unknown; result?: ToolResultSummary; qa?: QuestionAnswer[] }
+  | { type: "tool_use"; id: string; name: string; input: unknown; result?: ToolResultSummary; qa?: QuestionAnswer[]; answeredAt?: string }
   | { type: "tool_result"; tool_use_id: string; content: unknown; is_error?: boolean }
   // Byte-free marker: the source's base64 image data is dropped at parse time so it never
   // bloats the transcript payload. `ref` ("<record uuid>/<block index>") is where the bytes
@@ -358,6 +358,9 @@ export interface TranscriptTurn {
   // API message that starts a turn, so rewind-count walks treat it like a typed prompt;
   // the queue-consumed carriers also set `queued` and are skipped.
   teammate?: Array<{ id: string; color?: string; summary: string; body: string }>;
+  // A background task finished at turn end and Claude started a turn of its own: the
+  // notification's summary. Its text stays dropped; the marker is where that turn begins.
+  taskNotice?: string;
 }
 
 /**

@@ -90,4 +90,12 @@ export interface PendingToolCall {
   question?: PendingQuestion;
   /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
   questions?: PendingQuestion[];
+  /**
+   * A call in WAITS_ON_USER: when its PreToolUse was logged, epoch ms (hook-log sourced
+   * calls only). Portkey leaves the open wait out of the live timer from here.
+   */
+  waitingSince?: number;
 }
+
+/** The tools that wait on the user from call to result; portkey leaves that time out of "Worked". */
+export const WAITS_ON_USER = new Set(["AskUserQuestion", "ExitPlanMode"]);

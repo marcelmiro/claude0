@@ -17,7 +17,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSyn
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import type { PendingToolCall } from "./jsonl-reader";
-import { toPendingQuestion } from "./jsonl-reader";
+import { toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
 import type { HookEvent } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
@@ -224,14 +224,24 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // A question denied from the hook ("Chat about this") gets no PostToolUse from Claude;
   // the question hook logs one itself (`logQuestionClosed`). An Escape logs neither a
   // PostToolUse nor a Stop, so the next turn's UserPromptSubmit ends the turn too — a new
-  // turn can't start while a tool is still blocking.
+  // turn can't start while a tool is still blocking. A plan rejected with feedback logs no
+  // PostToolUse either and the turn goes on: a main-thread ExitPlanMode with a newer
+  // main-thread call after it is over. (Not AskUserQuestion: it can run beside a Read.)
   const closed = new Set<string>();
   let pre: HookEvent | undefined;
+  let newerMain = false;
+  let mainOver = false;
   for (const e of eventsNewestFirst(sessionId)) {
     if (e.hook_event_name === "Stop" || (e.hook_event_name === "UserPromptSubmit" && !e.agent_id)) break;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
-    if (e.hook_event_name === "PreToolUse" && e.tool_use_id && !closed.has(e.tool_use_id)) {
+    if (e.hook_event_name !== "PreToolUse" || !e.tool_use_id) continue;
+    // The main thread was blocked on that plan, so its calls before it are over too; a
+    // subagent's held question from before it can still be open.
+    if (!e.agent_id && newerMain && e.tool_name === "ExitPlanMode" && !closed.has(e.tool_use_id)) mainOver = true;
+    const over = closed.has(e.tool_use_id) || (!e.agent_id && mainOver);
+    if (!e.agent_id) newerMain = true;
+    if (!over) {
       pre = e;
       break;
     }
@@ -241,6 +251,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   const input = (pre.tool_input ?? {}) as Record<string, any>;
   const toolUseId = pre.tool_use_id ?? "";
   const call: PendingToolCall = { name: pre.tool_name, toolUseId };
+  if (WAITS_ON_USER.has(pre.tool_name) && typeof pre.logged_at === "number") call.waitingSince = pre.logged_at * 1000;
   if (typeof input.file_path === "string") call.filePath = input.file_path;
   if (typeof input.command === "string") call.command = input.command;
   if (typeof input.description === "string") call.description = input.description;
