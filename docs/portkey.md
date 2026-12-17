@@ -386,24 +386,19 @@ nothing from the device reached the VM. Failures with no such gap point at the b
 Since 2026-12-14 the installed iOS app often comes back from the background with its
 networking broken: every request is rejected as `TypeError` within 10–50ms, with
 `navigator.onLine` true, across every later foreground, until the app is force-quit — and
-the fresh launch then connects in under 0.5s, often 2s after the last failure. So it is the
-page's (or its WebKit process's) state, not the tunnel. The cause is unknown; no VM-side
-change lines up with the onset.
+the fresh launch then connects in under 0.5s, often 2s after the last failure. The cause is
+unknown; no VM-side change lines up with the onset. Whether a new page is enough or only a
+new process is, is open: on 2026-12-17 12:47 a page iOS loaded in the background failed
+too, until a force-quit. The `healed` entry below measures it.
 
 The page reloads itself (`healIfStuck`, `net.js`) after `STUCK_AFTER` fast failures that
 `stuckFailure` (`shared/net-trace.js`) counts, once per outage: the `claude0-heal`
-sessionStorage flag survives the reload (not a relaunch, which is what the stuck pill asks for)
-and only an answered request clears it, so a link that
+localStorage flag survives the reload and only an answered request clears it, so a link that
 is really down never loops. Only a page the service worker controls reloads, since the
 worker answers the reload from the cached shell. Drafts and the open session survive a
 reload (`saveDraft`, `restoreLastOpen`); while the page holds work only its memory has, it
 holds off (`holdsUnsavedWork`) — real outages fail this fast too, which is when a dictation
 retry runs.
-
-If the page is still stuck after that one reload, only a new process helps (one episode,
-2026-12-17 12:47, had a fresh page iOS loaded in the background fail too, until a
-force-quit), so the offline pill reads "stuck · reopen app" ("reopen app" in the session header, which has
-no room for more) (`stuckAfterReload`).
 
 Each reload logs a `kind: "reload"` net-trace line, and the first answered request after it a
 `kind: "healed"` line whose `ms` says whether the reload fixed the page (`linkAnswered`).

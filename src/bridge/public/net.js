@@ -97,29 +97,25 @@ export const noteForeground = () => (foregroundAt = Date.now());
 
 // A stuck page (docs/portkey.md § Stuck page) reloads itself, once per outage: the flag
 // survives the reload and clears only when a request is answered, so a link that is
-// really down never reload-loops. sessionStorage, not localStorage: a relaunch is the fix
-// the stuck pill asks for, so a relaunched app must not inherit it. Only a page the service worker controls: it answers the
+// really down never reload-loops. Only a page the service worker controls: it answers the
 // reload from the cached shell, while a browser tab (or an app whose worker isn't active
 // yet) would trade stale data for an error page.
 const HEAL_KEY = "claude0-heal";
 let stuckFailures = 0;
-export const stuckAfterReload = signal(false); // ConnPill asks for a force-quit
 let healAt = (() => {
   try {
-    return Number(sessionStorage.getItem(HEAL_KEY)) || 0;
+    return Number(localStorage.getItem(HEAL_KEY)) || 0;
   } catch {
     return -1; // storage blocked — no flag to stop a loop, so never reload
   }
 })();
 function healIfStuck(failure) {
-  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER) return;
-  // This outage's one reload didn't fix the page: only a new process does, which the user has to start.
-  if (healAt) return void (stuckAfterReload.value = healAt > 0);
+  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healAt) return;
   // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
   if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value, sheetOpen: sessionMenu.value != null })) return;
   const now = Date.now();
   try {
-    sessionStorage.setItem(HEAL_KEY, String(now));
+    localStorage.setItem(HEAL_KEY, String(now));
   } catch {
     return;
   }
@@ -132,10 +128,9 @@ function healIfStuck(failure) {
 // failures queued meanwhile can't push it out of the capped trace.
 function linkAnswered() {
   stuckFailures = 0;
-  stuckAfterReload.value = false;
   if (healAt <= 0) return;
   try {
-    sessionStorage.removeItem(HEAL_KEY);
+    localStorage.removeItem(HEAL_KEY);
   } catch {
     return; // storage blocked — stay pending
   }
