@@ -119,6 +119,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
   const lock = `${PEERS_DIR}/waking-${sessionId}`;
   const mine = claim(lock);
   if (mine) {
+    let launched = false;
     try {
       // Loaded here, not at the top: every SendMessage runs this hook, and only a wake needs them.
       const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }] = await Promise.all([
@@ -128,10 +129,14 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       ]);
       // Re-read under the claim: the hook's first read can miss a live session whose `<pid>.json`
       // Claude was rewriting in place. Not a pane check: claude0's panes outlive an exited claude.
-      if ((await loadNativeAddresses()).some((a) => a.sessionId === sessionId)) throw new Error("already live; waiting for its socket");
+      if ((await loadNativeAddresses()).some((a) => a.sessionId === sessionId)) {
+        launched = true;
+        throw new Error("already live; waiting for its socket");
+      }
       const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
       const result = await restoreSession(sessionId, dir);
       log(`wake ${sessionId} in ${dir}: ${result.ok ? "ok" : `failed ${result.reason}`}`);
+      launched = result.ok || result.reason === "resume-failed";
       // Retried, and never allowed to cancel the reroute: the new session's first status
       // write starts a discovery pass that can hold the store past its busy timeout, and a
       // live session left parked would keep its finished turns out of Needs You. Unparked only once
@@ -159,6 +164,12 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       }
     } catch (e) {
       log(`wake ${sessionId}: ${e instanceof Error ? e.message : e}`);
+    }
+    // Nothing launched (no repo, transcript or tmux session, or an error): fail the send now,
+    // and let the next one retry.
+    if (!launched) {
+      rmSync(lock, { force: true });
+      return null;
     }
   }
   while (Date.now() < deadline) {
