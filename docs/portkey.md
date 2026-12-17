@@ -392,7 +392,8 @@ change lines up with the onset.
 
 The page reloads itself (`healIfStuck`, `net.js`) after `STUCK_AFTER` fast failures that
 `stuckFailure` (`shared/net-trace.js`) counts, once per outage: the `claude0-heal`
-localStorage flag survives the reload and only an answered request clears it, so a link that
+sessionStorage flag survives the reload (not a relaunch, which is what the stuck pill asks for)
+and only an answered request clears it, so a link that
 is really down never loops. Only a page the service worker controls reloads, since the
 worker answers the reload from the cached shell. Drafts and the open session survive a
 reload (`saveDraft`, `restoreLastOpen`); while the page holds work only its memory has, it
