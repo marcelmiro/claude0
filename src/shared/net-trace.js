@@ -57,12 +57,13 @@ export function stuckFailure(entry) {
  * away: a dictation take recording or uploading (a count: a left composer's take keeps
  * retrying while a new composer records), a send awaiting the bridge (a failed one is put
  * back in the composer only when its request settles, even after leaving its session),
- * staged attachments, or the shell screen, whose command lives only in its text box.
- * @param {{ takesInFlight: number, sendsInFlight: number, attachments: unknown[], shellOpen: boolean }} page
+ * staged attachments, or the shell screen or a session sheet, whose typed text (a command, a
+ * block note) lives only in its text box.
+ * @param {{ takesInFlight: number, sendsInFlight: number, attachments: unknown[], shellOpen: boolean, sheetOpen: boolean }} page
  * @returns {boolean}
  */
-export function holdsUnsavedWork({ takesInFlight, sendsInFlight, attachments, shellOpen }) {
-  return takesInFlight > 0 || sendsInFlight > 0 || attachments.length > 0 || shellOpen;
+export function holdsUnsavedWork({ takesInFlight, sendsInFlight, attachments, shellOpen, sheetOpen }) {
+  return takesInFlight > 0 || sendsInFlight > 0 || attachments.length > 0 || shellOpen || sheetOpen;
 }
 
 /**

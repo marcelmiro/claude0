@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { landedSends, sendKey } from "/sync.js";
 import { withTimeout } from "/reconnect.js";
 import { fetchFailure, appendCapped, waitEntry, stuckFailure, STUCK_AFTER, holdsUnsavedWork } from "/net-trace.js";
-import { attachments, sendsInFlight, showShell, takesInFlight, transcript } from "./state.js";
+import { attachments, sendsInFlight, sessionMenu, showShell, takesInFlight, transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
 // --- Device identity (per-device Web Push routing) ---------------------------
@@ -102,6 +102,7 @@ export const noteForeground = () => (foregroundAt = Date.now());
 // yet) would trade stale data for an error page.
 const HEAL_KEY = "claude0-heal";
 let stuckFailures = 0;
+export const stuckAfterReload = signal(false); // ConnPill asks for a force-quit
 let healAt = (() => {
   try {
     return Number(localStorage.getItem(HEAL_KEY)) || 0;
@@ -110,9 +111,11 @@ let healAt = (() => {
   }
 })();
 function healIfStuck(failure) {
-  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER || healAt) return;
+  if (!navigator.serviceWorker?.controller || !stuckFailure(failure) || ++stuckFailures < STUCK_AFTER) return;
+  // This outage's one reload didn't fix the page: only a new process does, which the user has to start.
+  if (healAt) return void (stuckAfterReload.value = healAt > 0);
   // A reload would throw away work only this page holds: hold off, and decide again on the next failure.
-  if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value })) return;
+  if (holdsUnsavedWork({ takesInFlight: takesInFlight.value, sendsInFlight: sendsInFlight.value, attachments: attachments.value, shellOpen: showShell.value, sheetOpen: sessionMenu.value != null })) return;
   const now = Date.now();
   try {
     localStorage.setItem(HEAL_KEY, String(now));
@@ -128,6 +131,7 @@ function healIfStuck(failure) {
 // failures queued meanwhile can't push it out of the capped trace.
 function linkAnswered() {
   stuckFailures = 0;
+  stuckAfterReload.value = false;
   if (healAt <= 0) return;
   try {
     localStorage.removeItem(HEAL_KEY);

@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { connectionState, offlineLabel, sendingLabel, QUIET_MS } from "/wait-state.js";
 import { html } from "./markup.js";
 import { connected } from "./state.js";
-import { linkDeadSince } from "./net.js";
+import { linkDeadSince, stuckAfterReload } from "./net.js";
 import { listConfirmedAt, listUnconfirmedSince, threadUnconfirmedSince } from "./data.js";
 import { streamLostAt } from "./stream.js";
 import { fmtElapsed, useTick } from "./turn.js";
@@ -24,6 +24,7 @@ export function ConnPill({ list }) {
   });
   if (!state) return null;
   if (state === "syncing") return html`<span class="connpill">syncing</span>`;
+  if (stuckAfterReload.value) return html`<span class="connpill down">${list ? "stuck · reopen app" : "reopen app"}</span>`;
   return html`<span class="connpill down">${list ? offlineLabel(listConfirmedAt, now) : "offline"}</span>`;
 }
 

@@ -399,6 +399,11 @@ reload (`saveDraft`, `restoreLastOpen`); while the page holds work only its memo
 holds off (`holdsUnsavedWork`) — real outages fail this fast too, which is when a dictation
 retry runs.
 
+If the page is still stuck after that one reload, only a new process helps (one episode,
+2026-12-17 12:47, had a fresh page iOS loaded in the background fail too, until a
+force-quit), so the offline pill reads "stuck · reopen app" ("reopen app" in the session header, which has
+no room for more) (`stuckAfterReload`).
+
 Each reload logs a `kind: "reload"` net-trace line, and the first answered request after it a
 `kind: "healed"` line whose `ms` says whether the reload fixed the page (`linkAnswered`).
 

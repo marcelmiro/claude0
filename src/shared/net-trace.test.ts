@@ -94,11 +94,12 @@ test("only a fast outright rejection of a request started on screen since the fo
 });
 
 test("a page holding work only its memory has never reloads itself", () => {
-  const idle = { takesInFlight: 0, sendsInFlight: 0, attachments: [], shellOpen: false };
+  const idle = { takesInFlight: 0, sendsInFlight: 0, attachments: [], shellOpen: false, sheetOpen: false };
   expect(holdsUnsavedWork(idle)).toBe(false);
   expect(holdsUnsavedWork({ ...idle, takesInFlight: 1 })).toBe(true); // a take recording or retrying its upload
   expect(holdsUnsavedWork({ ...idle, takesInFlight: 2 - 1 })).toBe(true); // a new take ended while a left composer's take still retries
   expect(holdsUnsavedWork({ ...idle, sendsInFlight: 1 })).toBe(true); // a failed send is restored only when it settles, even after leaving its session
   expect(holdsUnsavedWork({ ...idle, attachments: [{}] })).toBe(true); // staged, or put back after a failed send
   expect(holdsUnsavedWork({ ...idle, shellOpen: true })).toBe(true); // the shell's command lives only in its text box
+  expect(holdsUnsavedWork({ ...idle, sheetOpen: true })).toBe(true); // a block note lives only in the sheet's text box
 });
