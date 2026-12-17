@@ -96,15 +96,16 @@ Claude Code facts this rests on (2.1.351, probed live):
 - A PreToolUse hook on SendMessage sees the raw `to` before Claude resolves it. `tool_input`
   carries `recipient_kind`: `"session"` for a `uds:` address, `"name"` for any bare name,
   live or not, so a dead session's name can't be told from a subagent's by that field.
-- `updatedInput` alone, with no `permissionDecision`, rewrites `to` and the send goes through.
+- `updatedInput` alone, with no `permissionDecision`, rewrites `to` and the send goes through,
+  even when `to` was a name (`recipient_kind` is not re-checked) and another hook answers `allow`.
 - An idle session acts on a peer message at once; no typing needed.
 
 | Concern | Where |
 |---|---|
-| Each discovery pass copies every live session's address (`<pid>.json`'s pid, session id, cwd, name, socket) to `peers/<pid>.json`; a dead one is pruned 30 days after its last change | `recordPeerAddresses` (`core/peer-wake.ts`), called from `discoveryTick` after the title sync |
+| Each discovery pass copies every live session's address (`<pid>.json`'s pid, session id, cwd, name, socket) to `peers/<pid>.json`; a dead one is pruned 30 days after it was last seen live (an unchanged record is touched, not rewritten) | `recordPeerAddresses` (`core/peer-wake.ts`), called from `discoveryTick` after the title sync |
 | The hook leaves `to` alone when a live session answers to it, or when no record names it (subagents, teammates, typos). A name several dead sessions held goes to the one that held it last | `resolvePeerTarget` (`core/peer-wake.ts`) |
 | A session already live under a new process is routed to its new socket with no wake | `resolvePeerTarget` |
-| The wake is portkey's restore (detached window, trust prompt cleared), one waker per session (`peers/waking-<id>`), then clears the snooze, block or archive with reason `peer-message`; no ⚡ and no wake alert, the turn the message starts alerts when it ends | `wake`, `peerHook` (`core/peer-wake.ts`) |
+| The wake is portkey's restore (detached window, trust prompt cleared), one waker per session (`peers/waking-<id>`, held until the socket appears so a slow boot is never resumed twice; a session with a live pane is waited on, not resumed), then clears the snooze, block or archive with reason `peer-message`; no ⚡ and no wake alert, the turn the message starts alerts when it ends | `wake`, `peerHook` (`core/peer-wake.ts`) |
 | The hook (`peer-pretooluse.sh`, matcher `SendMessage`, 60s timeout) waits ≤45s for the new socket; a failed wake leaves `to` unchanged, so the send fails as it would have. Every wake and reroute is logged to `peer-wake.log` | `peerHook` |
 
 ## Sidebar
