@@ -1,0 +1,147 @@
+// The thread as exchanges (docs/portkey.md § The thread as reports): a prompt and
+// everything up to the next one, split into the work (tool calls and the notes between
+// them, folded behind one "Worked …" row) and the reply (the trailing run of text-only
+// assistant turns, rendered as a document). Pure: report.js renders it; tests drive it.
+// `isPrompt` is transcript.js's isPromptTurn, passed in so this module imports nothing.
+
+/**
+ * @typedef {{ role: string, content?: any[], at?: string, command?: unknown, compactSummary?: boolean, bash?: unknown, teammate?: unknown, queued?: boolean }} Turn
+ * @typedef {{ turn: Turn, i: number }} Item a turn and its index in the full branch
+ * @typedef {{ prompt: Item | null, body: Item[], work: Item[], convo: Item[], reply: string,
+ *   tools: number, failed: number, notes: number, ms: number }} Exchange
+ */
+
+// Conversation inside the work — an answered question, a `!` command, a teammate report —
+// never folds: the thread keeps those visible.
+const isConvo = (/** @type {Turn} */ t) => !!(t.bash || t.teammate || (t.content || []).some((b) => b.type === "tool_use" && b.qa));
+
+/** @param {Item[]} items */
+export const toolUses = (items) => items.flatMap((it) => (it.turn.content || []).filter((b) => b.type === "tool_use"));
+/** @param {Item[]} items */
+export const countFailed = (items) => toolUses(items).filter((b) => b.result && !b.result.ok).length;
+
+const ms = (/** @type {string | undefined} */ iso) => (iso ? Date.parse(iso) : NaN);
+
+/**
+ * @param {Item[]} items
+ * @param {(t: Turn) => boolean} isPrompt
+ * @returns {Exchange[]}
+ */
+export function exchanges(items, isPrompt) {
+  /** @type {Exchange[]} */
+  const out = [];
+  /** @type {Exchange | null} */
+  let cur = null;
+  const open = (/** @type {Item | null} */ prompt) => {
+    cur = { prompt, body: [], work: [], convo: [], reply: "", tools: 0, failed: 0, notes: 0, ms: NaN };
+    out.push(cur);
+    return cur;
+  };
+  for (const it of items) {
+    const t = it.turn;
+    if (isPrompt(t) || t.command || t.compactSummary) open(it);
+    else (cur || open(null)).body.push(it);
+  }
+  for (const ex of out) {
+    let k = ex.body.length;
+    while (k > 0) {
+      const t = ex.body[k - 1].turn;
+      const blocks = t.content || [];
+      if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
+      else if (!blocks.length && t.role !== "assistant" && !t.bash && !t.teammate) k--; // empty plumbing
+      else break;
+    }
+    const work = ex.body.slice(0, k);
+    ex.work = work.filter((it) => !isConvo(it.turn));
+    ex.convo = work.filter((it) => isConvo(it.turn));
+    ex.reply = ex.body
+      .slice(k)
+      .filter((it) => it.turn.role === "assistant")
+      .map((it) => (it.turn.content || []).map((b) => b.text).join("\n\n"))
+      .join("\n\n")
+      .trim();
+    ex.tools = toolUses(ex.work).length;
+    ex.failed = countFailed(ex.work);
+    ex.notes = ex.work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length;
+    const last = ex.body[ex.body.length - 1];
+    ex.ms = ex.prompt && last ? ms(last.turn.at) - ms(ex.prompt.turn.at) : NaN;
+  }
+  return out;
+}
+
+/**
+ * Stretches spent waiting on the user, merged, epoch ms: the bridge's hook-log waits
+ * (`to` null = still waiting, runs to `now`) and every answered question or plan approval
+ * in the turns (`answeredAt`), which outlive the hook log's window. Overlaps merge — a
+ * question also raises a permission notification.
+ * @param {Turn[]} turns
+ * @param {{ from: number, to: number | null }[] | undefined} waits
+ * @param {number} now
+ * @returns {[number, number][]}
+ */
+export function waitSpans(turns, waits, now) {
+  /** @type {[number, number][]} */
+  const spans = (waits || []).map((w) => [w.from, w.to == null ? now : w.to]);
+  for (const t of turns)
+    for (const b of t.content || []) if (b.type === "tool_use" && b.answeredAt) spans.push([ms(t.at), ms(b.answeredAt)]);
+  const sorted = spans.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  /** @type {[number, number][]} */
+  const merged = [];
+  for (const [a, b] of sorted) {
+    const prev = merged[merged.length - 1];
+    if (prev && a <= prev[1]) prev[1] = Math.max(prev[1], b);
+    else merged.push([a, b]);
+  }
+  return merged;
+}
+
+/** Milliseconds of `spans` inside [from, to]. @param {[number, number][]} spans @param {number} from @param {number} to */
+export function waitedWithin(spans, from, to) {
+  let sum = 0;
+  for (const [a, b] of spans) sum += Math.max(0, Math.min(to, b) - Math.max(from, a));
+  return sum;
+}
+
+/**
+ * Whether the session's current turn belongs to the thread's last exchange: false while
+ * a just-sent prompt hasn't landed (the last exchange is then the previous, finished
+ * one), and while a compaction runs (its own row is the indicator).
+ * @param {Turn[]} turns
+ * @param {{ lastPromptAt?: string } | null} t
+ * @param {string} status
+ * @param {boolean} blocked
+ * @param {boolean} compacting
+ * @param {(t: Turn) => boolean} isPrompt
+ */
+export function liveOwned(turns, t, status, blocked, compacting, isPrompt) {
+  if (compacting || !(status === "running" || status === "waiting" || blocked)) return false;
+  let p = null;
+  for (let i = turns.length - 1; i >= 0 && !p; i--) if (isPrompt(turns[i]) || turns[i].command) p = turns[i];
+  if (!p) return false;
+  const pAt = ms(p.at), lastAt = ms(t ? t.lastPromptAt : undefined);
+  return Number.isNaN(pAt) || Number.isNaN(lastAt) || pAt >= lastAt - 2000;
+}
+
+/** "14s", "6m", "1h 12m"; "" when unknown. @param {number} v */
+export function dur(v) {
+  if (Number.isNaN(v)) return "";
+  const s = Math.round(v / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/** Markdown flattened to one line of prose: the live row's note. @param {string} md */
+export function plainText(md) {
+  return md
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .split("\n")
+    .filter((l) => !/^\s*\|/.test(l))
+    .map((l) => l.replace(/^\s*(?:[-*+]|\d+\.)\s+/, ""))
+    .join(" ")
+    .replace(/[*_`#>]/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}

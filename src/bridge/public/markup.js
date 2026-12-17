@@ -3,6 +3,7 @@ import { h } from "preact";
 import htm from "htm";
 import { Marked } from "marked";
 import { sizedTables } from "./table-layout.js";
+import { HINT, chartedTables } from "./charts.js";
 
 export const html = htm.bind(h);
 
@@ -10,11 +11,17 @@ export const html = htm.bind(h);
 // spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
 // marked has no sanitizer, so neutralize raw HTML by escaping any html token (code
 // blocks are escaped correctly by marked itself), then defang javascript: links.
-// Safe enough for this trusted, tailnet-only single-user bridge.
+// Safe enough for this trusted, tailnet-only single-user bridge. A chart hint comment
+// renders as nothing: its table draws as the chart (charts.js).
 const escapeHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
-  renderer: { html: (/** @type {string | { text: string }} */ token) => escapeHtml(typeof token === "string" ? token : token.text) },
+  renderer: {
+    html: (/** @type {string | { text: string }} */ token) => {
+      const t = typeof token === "string" ? token : token.text;
+      return HINT.test(t) ? "" : escapeHtml(t);
+    },
+  },
 });
 // With a width (an assistant bubble's content box, px), tables render in the form
 // table-layout.js picks for it; without one, as marked's plain <table>. The width is
@@ -22,6 +29,7 @@ marked.use({
 let tableWidth = 0;
 let tableSeen = false; // the parse in progress reached a table, so its HTML depends on the width
 marked.use(sizedTables(() => ((tableSeen = true), tableWidth)));
+marked.use(chartedTables(() => ((tableSeen = true), tableWidth)));
 // Cache rendered HTML by source text. Transcript turns are immutable history, so with the
 // full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only genuinely
 // new turns run through marked. Text with a table is cached per width as well; text

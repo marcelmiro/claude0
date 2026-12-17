@@ -310,6 +310,7 @@ const VOLATILE_FIELDS = [
   "effort",
   "compacting",
   "compactingSince",
+  "waits",
 ];
 
 // Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,

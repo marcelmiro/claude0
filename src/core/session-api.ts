@@ -843,9 +843,13 @@ export function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_re
  */
 export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
   const results = new Map<string, Extract<TranscriptBlock, { type: "tool_result" }>>();
+  const resultAt = new Map<string, string>();
   for (const t of turns) {
     for (const b of t.content) {
-      if (b.type === "tool_result" && b.tool_use_id) results.set(b.tool_use_id, b);
+      if (b.type === "tool_result" && b.tool_use_id) {
+        results.set(b.tool_use_id, b);
+        if (t.at) resultAt.set(b.tool_use_id, t.at);
+      }
     }
   }
   const out: TranscriptTurn[] = [];
@@ -864,7 +868,13 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
           res && b.name === "AskUserQuestion" && !res.is_error
             ? parseQuestionAnswers(toolResultText(res.content))
             : undefined;
-        content.push(slimToolUse(b, res && summarizeToolResult(res), qa));
+        const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
+        // A question or plan approval waits on the user from its call to its result: the
+        // phone leaves that stretch out of "Worked" (`userWaits` covers it only while the
+        // hook log still holds it).
+        const answeredAt = resultAt.get(b.id);
+        if (answeredAt && slim.type === "tool_use" && (b.name === "AskUserQuestion" || b.name === "ExitPlanMode")) slim.answeredAt = answeredAt;
+        content.push(slim);
       }
     }
     if (content.length === 0 && t.content.length > 0) continue;

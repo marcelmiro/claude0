@@ -11,7 +11,9 @@ import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { restoreSession } from "./actions.js";
 import { lpProps, lpStartCopyOnly } from "./press.js";
 import { useSwipeBack } from "./swipe-back.js";
-import { CompactingRow, fmtGap, isToolOnlyTurn, RunningTool, ToolBurst, Turn, Working } from "./turn.js";
+import { CompactingRow, RunningTool, Working } from "./turn.js";
+import { Thread } from "./report.js";
+import { liveOwned } from "./exchanges.js";
 import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
@@ -77,6 +79,9 @@ export function Detail() {
   // otherwise it's the free-text composer (this is the "replace the message box with
   // the question/answers" behavior).
   const blocked = questions || approval || dialog;
+  // The thread's live row stands in for the running-tool and working rows while the
+  // current turn sits in its last exchange.
+  const ownsLive = liveOwned(displayTurns, t, status, !!blocked, compactingLive, isPromptTurn);
   // The in-flight tool's own chip renders live once its tool_use record is in the thread;
   // until then a stand-in chip (RunningTool) holds its place at the bottom.
   const liveInThread =
@@ -114,7 +119,9 @@ export function Detail() {
     else if (w.from > newest) w.from = newest;
   }
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
-  while (start > 0 && isToolOnlyTurn(turns[start]) && isToolOnlyTurn(turns[start - 1])) start--; // never split a tool burst
+  // Never split an exchange: the window starts at a prompt (its work folds to one row, so
+  // a long one costs nothing until opened).
+  while (start > 0 && !(isPromptTurn(turns[start]) || turns[start].command || turns[start].compactSummary)) start--;
   // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
   // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
   const lastScrollAt = useRef(0);
@@ -438,41 +445,23 @@ export function Detail() {
           // compaction starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
-          // Time-gap labels: one before the first stamped turn and wherever the thread
-          // pauses for more than 5 minutes — the chat convention, so a session reopened
-          // an hour later says when things happened without stamping every bubble.
-          const GAP_MS = 5 * 60_000;
-          const lastPrompt = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
-          const visible = (i) => i < keepTurns && !hiddenIdx.has(i);
-          const out = [];
-          let prevAt = null;
-          for (let i = start; i < turns.length; i++) {
-            if (i >= keepTurns) break; // truncated by an optimistic rewind
-            if (hiddenIdx.has(i)) continue; // restored to the composer by an interrupt
-            const turn = turns[i];
-            const at = turn.at ? Date.parse(turn.at) : NaN;
-            if (!Number.isNaN(at) && (prevAt === null || at - prevAt > GAP_MS)) {
-              out.push(html`<div class="timegap" key=${`g${i}`}>${fmtGap(at)}</div>`);
-            }
-            if (isToolOnlyTurn(turn)) {
-              let j = i;
-              while (visible(j + 1) && isToolOnlyTurn(turns[j + 1])) j++;
-              if (j - i >= 2) {
-                const lastAt = turns[j].at ? Date.parse(turns[j].at) : NaN;
-                const stale = !Number.isNaN(lastPrompt) && !Number.isNaN(lastAt) && lastAt < lastPrompt;
-                out.push(html`<${ToolBurst} key=${`b${i}`} turns=${turns.slice(i, j + 1)} collapsed=${stale} />`);
-                if (!Number.isNaN(lastAt)) prevAt = lastAt;
-                i = j;
-                continue;
-              }
-            }
-            if (!Number.isNaN(at)) prevAt = at;
-            // While the copy is a tail slice, offer no rewind: the floor it would set is
-            // an absolute index, wrong the moment the full branch replaces the slice.
-            const up = t.partial ? 0 : upByIndex.get(i) || 0;
-            out.push(html`<${Turn} key=${i} turn=${turn} upCount=${up} canCode=${editAfter[i]} />`);
-          }
-          return out;
+          const items = [];
+          for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
+          return html`<${Thread}
+            items=${items}
+            live=${ownsLive}
+            needsYou=${!!blocked}
+            upBy=${upByIndex}
+            editAfter=${editAfter}
+            partial=${!!(t && t.partial)}
+            onReportDone=${(anchor, ex) => {
+              // A long report just finished under a reader following the bottom: open at its top.
+              const sc = scrollRef.current;
+              if (!sc || !follow.current || ex.offsetHeight < sc.clientHeight * 0.8) return;
+              follow.current = false;
+              sc.scrollTop += anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+            }}
+          />`;
         })()}</div>
         ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
         ${[
@@ -543,8 +532,8 @@ export function Detail() {
             </div>`;
             },
           )}
-        ${t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
-        ${t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
+        ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
+        ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
       </div>
       <div class="dock">
