@@ -1768,8 +1768,9 @@ async function route(req: Request): Promise<Response> {
     return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills });
   }
   // Portkey's network trace (docs/portkey.md § Network trace): one `net-trace:` line per
-  // failure the device queued while the network was down, and one `wait-trace:` line per
-  // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
+  // failure the device queued while the network was down (and per stuck-page reload and
+  // recovery, § Stuck page), and one `wait-trace:` line per timed wait (§ Load timing) — a
+  // separate tag so `grep net-trace` stays the outage record.
   if (method === "POST" && path === "/net/trace") {
     const entries = (await req.json().catch(() => [])) as unknown;
     if (Array.isArray(entries)) {
