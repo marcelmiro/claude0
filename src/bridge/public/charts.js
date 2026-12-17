@@ -124,7 +124,7 @@ export function num(t) {
 }
 
 /**
- * @typedef {{ name: string, values: number[], color?: string }} Series
+ * @typedef {{ name: string, values: number[], pct: boolean, color?: string }} Series
  * @typedef {{ type: string, stacked: boolean, x: string[], series: Series[], unit: string }} Spec
  */
 
@@ -142,7 +142,6 @@ export function chartSpecs(token, hint) {
   if (rows.length < 2) return null;
   /** @type {Series[]} */
   const series = [];
-  let pct = false;
   const col = (/** @type {number} */ k) => rows.map((r) => (r[k] ? num(cellText(r[k])) : null));
   // Labels: the first non-numeric column (a leading "#" rank column is not the label).
   let labelCol = token.header.findIndex((_, k) => !col(k).every(Boolean));
@@ -152,8 +151,8 @@ export function chartSpecs(token, hint) {
     const cells = /** @type {{ v: number, pct: boolean }[]} */ (col(k));
     if (!cells.every(Boolean)) return;
     if (k < labelCol && cells.every((c, i) => c.v === i + 1)) return; // a rank column (1, 2, 3…) before the labels
-    if (cells.some((c) => c.pct) || /%/.test(cellText(h))) pct = true;
-    series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v) });
+    const pct = cells.some((c) => c.pct) || /%/.test(cellText(h));
+    series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v), pct });
   });
   // No numeric column, or a negative value the bars can't show honestly.
   if (!series.length || series.some((sr) => sr.values.some((v) => v < 0))) return null;
@@ -168,12 +167,13 @@ export function chartSpecs(token, hint) {
   // chart each rather than one squashed or dual axis. A stack is parts of one whole, so
   // one unit: it never splits (split, a small part would get its own magnified axis).
   const tops = series.map((sr) => Math.max(1e-9, ...sr.values));
-  const oneScale = hint.stacked || Math.max(...tops) / Math.min(...tops) <= 5;
-  const unit = pct ? "%" : "";
+  // A % column and a count column are two units, so two charts, whatever the hint.
+  const mixed = series.some((sr) => sr.pct) && !series.every((sr) => sr.pct);
+  const oneScale = !mixed && (hint.stacked || Math.max(...tops) / Math.min(...tops) <= 5);
   // Four series is the palette; dropping a fifth would make a stack's totals lie.
   if (oneScale && series.length > 4) return null;
   const groups = oneScale ? [series] : series.map((sr) => [sr]);
-  return groups.map((g) => ({ type: hint.type, stacked: hint.stacked && oneScale && g.length > 1, x, series: g, unit }));
+  return groups.map((g) => ({ type: hint.type, stacked: hint.stacked && oneScale && g.length > 1, x, series: g, unit: g[0].pct ? "%" : "" }));
 }
 
 /**

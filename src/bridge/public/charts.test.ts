@@ -55,7 +55,7 @@ test("numbers parse whole cells only: separators, k/M, %, currency — never has
 
 test("the label column is the first non-numeric one; a rank column and a total row stay out", () => {
   const s = specs("| # | File | Lines |\n|---|---|---|\n| 1 | a.js | 120 |\n| 2 | b.js | 90 |\n| Total | | 210 |");
-  expect(s).toEqual([{ type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90] }], unit: "" }]);
+  expect(s).toEqual([{ type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90], pct: false }], unit: "" }]);
 });
 
 test("only a cell that is just the word makes a total row", () => {
@@ -92,6 +92,11 @@ test("more than four series on one scale stay a table rather than dropping a col
 
 test("a percent column carries its unit", () => {
   expect(specs("| Phase | fix % |\n|---|---|\n| a | 56 |\n| b | 65 |")![0]).toMatchObject({ unit: "%", series: [{ name: "fix" }] });
+});
+
+test("a % column never lends its unit to a count column: mixed units chart apart", () => {
+  const s = specs("| Repo | Commits | Coverage % |\n|---|---|---|\n| a | 120 | 80 |\n| b | 340 | 65 |");
+  expect(s!.map((x) => [x.series.map((sr) => sr.name), x.unit])).toEqual([[["Commits"], ""], [["Coverage"], "%"]]);
 });
 
 test("gridlines land on round steps", () => {
