@@ -100,16 +100,37 @@ function scale(max) {
   for (let v = 0; v <= top + step / 2; v += step) ticks.push(+v.toPrecision(12));
   return { max: top, ticks };
 }
-const fmt = (v, unit = "") => {
+// Value labels are the data: exact up to 99,999 (1,290, not 1.3k). Axis ticks are round
+// numbers in a 34px gutter, so they abbreviate.
+const group = (v) => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const fmt = (v, unit = "", tick = false) => {
   const a = Math.abs(v);
   let s;
   if (a >= 1e6) s = `${+(v / 1e6).toFixed(1)}M`;
-  else if (a >= 1e4) s = `${Math.round(v / 1e3)}k`;
-  else if (a >= 1e3) s = `${+(v / 1e3).toFixed(1)}k`;
+  else if (a >= 1e5 || (tick && a >= 1e4)) s = `${Math.round(v / 1e3)}k`;
+  else if (tick && a >= 1e3) s = `${+(v / 1e3).toFixed(1)}k`;
+  else if (a >= 1e3) s = group(v);
   else if (a > 0 && a < 1) s = `${+v.toPrecision(2)}`;
   else s = `${+v.toFixed(a < 10 && a % 1 ? 1 : 0)}`;
   return s + unit;
 };
+// SVG text never wraps: labels are fitted to the plot with real text metrics. A path keeps
+// its tail (the file name); anything else keeps its start.
+const FONT = '-apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+let ctx2d;
+const textW = (t, px) => {
+  ctx2d ||= document.createElement("canvas").getContext("2d");
+  ctx2d.font = `${px}px ${FONT}`;
+  return ctx2d.measureText(t).width;
+};
+function fitText(t, w, px) {
+  if (textW(t, px) <= w) return t;
+  const tail = t.includes("/");
+  let s = t;
+  const cut = () => (tail ? `…${s}` : `${s}…`);
+  while (s.length > 1 && textW(cut(), px) > w) s = tail ? s.slice(1) : s.slice(0, -1);
+  return cut();
+}
 function chartFromSpec(s, W) {
   const w = Math.max(240, (W || 340) - 24); // figure padding
   const unit = s.unit || "";
@@ -187,9 +208,9 @@ function bar(s, series, W, unit) {
   const { max, ticks } = scale(Math.max(...totals));
   const y = (v) => top + ph - (v / max) * ph;
   let g = "";
-  for (const t of ticks) g += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit), "end", "tick");
+  for (const t of ticks) g += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
   const slot = pw / n, bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
-  const labelEvery = Math.max(1, Math.ceil(n / Math.floor(pw / 40)));
+  const labelEvery = Math.max(1, Math.ceil(n / Math.floor(pw / (Math.max(...s.x.map((l) => textW(String(l), 11))) + 12))));
   // Selective direct labels: the peak and the latest bar; tap any bar for its value.
   const peak = totals.indexOf(Math.max(...totals));
   const keep = new Set([peak, n - 1]);
@@ -218,10 +239,12 @@ function bar(s, series, W, unit) {
         marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", keep.has(i) && series.length === 1 ? "val" : "val tap");
       });
     }
-    // A full-height hit area wider than the bar: tapping anywhere in the column reveals it.
     // The x label lives in the bar's group: selecting a bar shows only its label, so a
-    // label normally skipped for room still appears without colliding.
-    const xl = T(x0 + bw / 2, H - 6, String(lab), "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
+    // label normally skipped for room still appears without colliding. A label that would
+    // run past the figure's 12px padding ends there instead of centring under its bar.
+    const cx = x0 + bw / 2, past = cx + textW(String(lab), 11) / 2 > W + 12;
+    const xl = T(past ? W + 12 : cx, H - 6, String(lab), past ? "end" : "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
+    // A full-height hit area wider than the bar: tapping anywhere in the column reveals it.
     g += `<g class="b" data-tip="${esc(`${lab}: ${tip}`)}" data-v="${esc(series.map((x) => fmt(x.values[i] || 0, unit)).join("|"))}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}${xl}</g>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>${pctStack ? "" : ""}`;
@@ -241,7 +264,7 @@ function hbar(s, series, W, unit) {
   let g = "";
   s.x.forEach((lab, i) => {
     const y0 = i * rowH;
-    g += T(0, y0 + 12, String(lab), "start", "lab");
+    g += T(0, y0 + 12, fitText(String(lab), W, 12.5), "start", "lab");
     series.forEach((x, k) => {
       const v = x.values[i] || 0;
       const bh = series.length > 1 ? 8 : 10;
@@ -262,7 +285,7 @@ function line(s, series, W, unit) {
   const y = (v) => top + ph - (v / max) * ph;
   const x = (i) => left + (n > 1 ? (i / (n - 1)) * pw : pw / 2);
   let g = "";
-  for (const t of ticks) g += `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit), "end", "tick");
+  for (const t of ticks) g += `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
   const ends = [];
   for (const sr of series) {
     const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
@@ -665,7 +688,8 @@ const css = `
 .bubble.md.doc li ul, .bubble.md.doc li ol { margin: 4px 0; }
 .bubble.md.doc code { background: var(--surface); border: 1px solid var(--hair); border-radius: 4px; font-size: 13.5px; padding: 1px 4px; }
 .bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
-.bubble.md.doc pre code { border: 0; padding: 0; color: var(--fg); } /* not mint: that is "running" */
+.bubble.md.doc pre { padding: 0; overflow: hidden; } /* the code scrolls, not the block: "copy" stays pinned */
+.bubble.md.doc pre code { display: block; overflow-x: auto; padding: 24px 12px 12px; border: 0; color: var(--fg); } /* not mint: that is "running" */
 .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
 .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: #707070; text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
 .proto-thread .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
