@@ -83,6 +83,12 @@ test("measures on scales over 5× apart get a chart each; a stack never splits",
   expect(stack![0].stacked).toBe(true);
 });
 
+test("more than four series on one scale stay a table rather than dropping a column", () => {
+  const five = "| Week | feat | fix | perf | docs | Other |\n|---|---|---|---|---|---|\n| W1 | 10 | 8 | 3 | 2 | 6 |\n| W2 | 12 | 9 | 1 | 4 | 5 |";
+  expect(specs(five, "bar", true)).toBeNull();
+  expect(specs(five)).toBeNull();
+});
+
 test("a percent column carries its unit", () => {
   expect(specs("| Phase | fix % |\n|---|---|\n| a | 56 |\n| b | 65 |")![0]).toMatchObject({ unit: "%", series: [{ name: "fix" }] });
 });

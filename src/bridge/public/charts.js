@@ -169,7 +169,9 @@ export function chartSpecs(token, hint) {
   const tops = series.map((sr) => Math.max(1e-9, ...sr.values));
   const oneScale = hint.stacked || Math.max(...tops) / Math.min(...tops) <= 5;
   const unit = pct ? "%" : "";
-  const groups = oneScale ? [series.slice(0, 4)] : series.map((sr) => [sr]);
+  // Four series is the palette; dropping a fifth would make a stack's totals lie.
+  if (oneScale && series.length > 4) return null;
+  const groups = oneScale ? [series] : series.map((sr) => [sr]);
   return groups.map((g) => ({ type: hint.type, stacked: hint.stacked && oneScale && g.length > 1, x, series: g, unit }));
 }
 
