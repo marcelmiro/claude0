@@ -1029,6 +1029,17 @@ const CB_ICONS = {
   </svg>`,
   slash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 4L9 20" /></svg>`,
 };
+const isTextField = (el) => el instanceof HTMLElement && el.matches("textarea, input:not([type=checkbox]):not([type=file])");
+function keepKeyboardDown() {
+  const onFocus = (e) => {
+    const t = e.target;
+    if (!isTextField(t)) return;
+    t.blur();
+    dtrace("dictate-tap-focus", { el: `${t.tagName.toLowerCase()}.${t.className}` });
+  };
+  document.addEventListener("focusin", onFocus, true);
+  setTimeout(() => document.removeEventListener("focusin", onFocus, true), 600);
+}
 function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canClear, pins, onDictate, onClear, onSkill, onAllSkills, onFiles }) {
   const [menu, setMenu] = useState(null); // null | "drag" (hold/swipe, lift picks) | "tap" (rows tappable)
   const [active, setActive] = useState(null); // the row under the finger
@@ -1079,9 +1090,13 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     clearTimeout(s.timer);
     setMenu("drag");
   }
-  function tap() {
-    if (live || canDictate) return onDictate();
-    setMenu("tap");
+  // `before`: what had focus at pointerdown. With the keyboard down, a dictate tap raised it
+  // anyway on iOS now and then (cause unconfirmed; nothing here focuses the box), so a text
+  // field focused in the tap's wake is blurred and traced.
+  function tap(before) {
+    if (!(live || canDictate)) return setMenu("tap");
+    if (before && !isTextField(before)) keepKeyboardDown();
+    onDictate();
   }
   // x, y: where the finger lifted, in the fixed layer's frame (where the armed button goes).
   function fire(act, x, y) {
@@ -1115,7 +1130,7 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     e.preventDefault(); // keeps the textarea focused, so the keyboard stays up
     if (inert || menu === "tap") return;
     if (e.pointerType !== "touch") wrapRef.current.setPointerCapture(e.pointerId); // touch is captured implicitly
-    g.current = { x0: e.clientX, y0: e.clientY, t0: performance.now(), type: e.pointerType, on: e.target.tagName, moved: false, opened: false };
+    g.current = { x0: e.clientX, y0: e.clientY, t0: performance.now(), type: e.pointerType, on: e.target.tagName, moved: false, opened: false, focused: document.activeElement };
     g.current.timer = setTimeout(open, CB_HOLD_MS);
   }
   function onPointerMove(e) {
@@ -1141,7 +1156,7 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     g.current = null;
     if (!s) return;
     clearTimeout(s.timer);
-    if (!s.opened) return s.moved ? undefined : tap();
+    if (!s.opened) return s.moved ? undefined : tap(s.focused);
     const row = rowAt(e.clientX, e.clientY);
     close();
     if (!row) return;
