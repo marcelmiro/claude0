@@ -23,6 +23,8 @@ import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
+import { recordPeerAddresses } from "./peer-wake";
+import { loadNativeAddresses } from "./session-state";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
 // hung wait — either way the session should surface. 99.86% of background scripts that
@@ -283,6 +285,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
 
   // The row's name, " 2" suffix included: exactly what the sidebar and portkey show.
   await syncClaudeTitles(rows.flatMap((r) => (r.real && getSessionName(r.id, nameCache) ? [{ id: r.id, name: r.name }] : [])));
+  // After the title sync, so a name claude0 just gave Claude is the one recorded.
+  recordPeerAddresses(await loadNativeAddresses());
 }
 
 

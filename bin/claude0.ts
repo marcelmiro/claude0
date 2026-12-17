@@ -182,6 +182,10 @@ switch (cmd) {
     // Internal — invoked by pretooluse.sh to hold+answer an intercepted AskUserQuestion.
     await import("../src/cli").then((m) => m.questionHook());
     break;
+  case "peer-hook":
+    // Internal — the SendMessage PreToolUse hook: wakes a session a peer message addresses after it exited.
+    await import("../src/core/peer-wake").then((m) => m.peerHook());
+    break;
   case "daemon":
     await import("../src/cli").then((m) => m.daemon());
     break;

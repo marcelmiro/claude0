@@ -758,12 +758,19 @@ printf '%s' "\$INPUT" | claude0 question-hook
 exit \$?
 `;
 
+// Claude0 SendMessage handler — a message to a session that has exited wakes it (core/peer-wake.ts).
+const PEER_PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
+# HOOK_VERSION=${HOOK_VERSION}
+exec claude0 peer-hook
+`;
+
 /** Hook scripts Claude0 installs under ~/.config/claude0/hooks. */
 export const HOOK_SCRIPTS = [
   { name: "session-start.sh", content: HOOK_SCRIPT },
   { name: "event.sh", content: EVENT_HOOK_SCRIPT },
   { name: "pretooluse.sh", content: PRETOOLUSE_HOOK_SCRIPT },
   { name: "question-pretooluse.sh", content: QUESTION_PRETOOLUSE_HOOK_SCRIPT },
+  { name: "peer-pretooluse.sh", content: PEER_PRETOOLUSE_HOOK_SCRIPT },
 ] as const;
 
 const FILE_HOOK_SCRIPTS = [] as const;
@@ -795,6 +802,8 @@ export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: stri
     matcher: "AskUserQuestion",
     timeout: (QUESTION_HOLD_MS + HOOK_KILL_GRACE_MS) / 1000,
   },
+  // Above peer-wake's 45s resume-and-socket wait, so the hook answers before it's killed.
+  { event: "PreToolUse", script: "peer-pretooluse.sh", matcher: "SendMessage", timeout: 60 },
 ];
 
 /**

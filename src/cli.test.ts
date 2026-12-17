@@ -189,10 +189,10 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   // Other top-level keys preserved.
   expect(settings.model).toBe("opus");
 
-  // Idempotent per script after two runs. PreToolUse deliberately carries two
-  // registrations (approval + question).
+  // Idempotent per script after two runs. PreToolUse deliberately carries three
+  // registrations (approval + question + peer wake).
   for (const event of EVENTS) {
-    const wanted = event === "PreToolUse" ? 2 : 1;
+    const wanted = event === "PreToolUse" ? 3 : 1;
     expect(hookEntries(settings, event)).toHaveLength(wanted);
   }
 
@@ -211,6 +211,9 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   const q = hookEntry(settings, "PreToolUse", "/question-pretooluse.sh");
   expect(q.matcher).toBe("AskUserQuestion");
   expect(q.hooks[0].timeout).toBe(14415); // 4h question window + kill grace
+  const peer = hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh");
+  expect(peer.matcher).toBe("SendMessage");
+  expect(peer.hooks[0].timeout).toBe(60);
 });
 
 test("the registered kill timeout outlasts the window the hook poll loops run to", async () => {
@@ -234,7 +237,7 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
   await setup();
   const after = JSON.parse(readFileSync(settingsPath, "utf8"));
   expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0].timeout).toBe(615);
-  expect(hookEntries(after, "PreToolUse")).toHaveLength(2); // repaired, not duplicated
+  expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
 });
 
 test("setup() writes every hook script stamped with the current HOOK_VERSION", async () => {
@@ -244,6 +247,7 @@ test("setup() writes every hook script stamped with the current HOOK_VERSION", a
     "event",
     "pretooluse",
     "question-pretooluse",
+    "peer-pretooluse",
   ]) {
     const path = `${hooksDir}/${name}.sh`;
     expect(existsSync(path)).toBe(true);
