@@ -82,8 +82,11 @@ function LiveWork({ ex, k, needsYou, width }) {
   const now = Date.now();
   // The question or plan approval open right now isn't in the transcript yet: its start is
   // when the hook logged the call (`waitingSince`).
+  // A plan rejected with feedback fires no PostToolUse, so the hook keeps reporting it open
+  // while Claude works on: its result in the thread ends the wait.
   const pt = t && t.pendingTool;
-  const spans = waitSpans(ex.body.map((x) => x.turn), pt && pt.waitingSince ? [pt.waitingSince, now] : null);
+  const answered = !!pt && toolUses(ex.body).some((b) => b.id === pt.toolUseId && !!b.result);
+  const spans = waitSpans(ex.body.map((x) => x.turn), pt && pt.waitingSince && !answered ? [pt.waitingSince, now] : null);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((now - start - waitedWithin(spans, start, now)) / 1000)));
   const tools = toolUses(ex.body).length;
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
