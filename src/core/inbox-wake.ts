@@ -7,15 +7,15 @@
  * only evaluates the status line while a client is attached, so a midnight
  * wake with no terminal open would silently not fire from there.
  */
-import { appendFileSync } from "node:fs";
 import type { DispositionRow, InboxStore } from "./inbox-store";
-import { PATHS, loadConfig } from "./config";
+import { loadConfig } from "./config";
 import { USER_SHELL, nameArg } from "./launch-command";
 import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
 import { findClaudeProcesses } from "./process";
+import { log as peerWakeLog } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
@@ -248,11 +248,7 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       const dir = (await resolveRestoreTarget(sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       return !!(await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
     },
-    log: (line) => {
-      try {
-        appendFileSync(`${PATHS.dir}/peer-wake.log`, `${new Date().toISOString()} ${line}\n`);
-      } catch {}
-    },
+    log: peerWakeLog,
   };
 }
 

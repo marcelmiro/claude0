@@ -101,7 +101,8 @@ function claim(file: string): boolean {
   }
 }
 
-function log(line: string): void {
+/** Append to peer-wake.log, the record of every peer wake, reroute and check delivery. */
+export function log(line: string): void {
   try {
     appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`);
   } catch {}
