@@ -183,7 +183,7 @@ function ToolChip({ b, at }) {
     ${open && details.length > 0 && html`<div class="tdetail">${details.join("\n")}</div>`}
     ${open &&
     input.message &&
-    html`<div class="tdetail md" dangerouslySetInnerHTML=${{ __html: md(input.message) }}></div>`}
+    html`<div class="tdetail">${input.message}</div>`}
     ${open &&
     showRes &&
     html`<div class=${`tdetail${res.ok ? "" : " bad"}`}>

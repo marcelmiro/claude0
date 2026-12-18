@@ -1,7 +1,7 @@
 // Cards that hold a session until answered: questions, approvals and terminal dialogs.
 import { useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
-import { html, md } from "./markup.js";
+import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
 import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
@@ -241,8 +241,10 @@ export function ApprovalCard({ approval }) {
   const snooze = approval.snooze;
   const detail = snooze ? "" : input.command || editedPath(input);
   // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
-  // name: a `message` (Slack's send) as markdown, the rest as `key: value` lines. Nested values
-  // print as JSON: dropping them would hide what a write sends (a Linear save_issue's `patch`).
+  // name: a `message` (Slack's send) as its raw text, the rest as `key: value` lines. The message
+  // is Slack mrkdwn, not GFM: rendered as markdown, `~7k … ~5k` struck through and `*bold*` went
+  // italic. Nested values print as JSON: dropping them would hide what a write sends (a Linear
+  // save_issue's `patch`).
   const message = !detail && !snooze && typeof input.message === "string" ? input.message : "";
   const args =
     detail || snooze
@@ -280,7 +282,7 @@ export function ApprovalCard({ approval }) {
       ${detail && html`<pre class=${risky ? "cmd-danger" : ""}>${detail}</pre>`}
       ${snooze && html`<div class="approve-snooze">snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
       ${args && html`<pre>${args}</pre>`}
-      ${message && html`<div class="approve-msg md" dangerouslySetInnerHTML=${{ __html: md(message) }}></div>`}
+      ${message && html`<div class="approve-msg">${message}</div>`}
       ${risky && html`<div class="risk-tag">⚠ destructive — review carefully</div>`}
       <div class="approve-btns">
         <button class="btn-deny" onClick=${() => decide("deny")}>Deny</button>
