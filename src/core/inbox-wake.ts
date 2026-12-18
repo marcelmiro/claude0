@@ -220,6 +220,8 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
 }
 
 export interface CheckDeps {
+  /** A tmux server is running: without one, neither a send nor a resume window can land. */
+  tmuxUp: () => Promise<boolean>;
   /** Sessions with claude running right now. */
   live: () => Promise<Set<string>>;
   /** Type the prompt into the running session; null = sent, else why it was refused (retried next pass). */
@@ -254,6 +256,7 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
     // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
     // its process: missing it would resume a second claude on the same transcript.
+    tmuxUp: async () => (await Bun.$`tmux list-sessions`.quiet().nothrow()).exitCode === 0,
     live: async () => {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
       return liveSessions(addresses, procs);
@@ -285,7 +288,7 @@ const lastRefusal = new Map<string, string | null>();
 
 export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
   const due = store.checks().filter((c) => c.at <= now);
-  if (!due.length) return;
+  if (!due.length || !(await deps.tmuxUp())) return; // tmux down: keep every check for when it's back
   const live = await deps.live();
   for (const c of due) {
     try {

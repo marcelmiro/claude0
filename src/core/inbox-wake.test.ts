@@ -61,6 +61,7 @@ describe("checkPass", () => {
     }
     const calls: string[] = [];
     const deps: CheckDeps = {
+      tmuxUp: async () => true,
       live: async () => new Set(live),
       send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk ? null : "no-input-box"),
       resume: async (id, prompt) => (calls.push(`resume ${id}: ${prompt}`), true),
@@ -74,6 +75,13 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     expect(calls.sort()).toEqual(["resume exited: check exited", "send live: check live"]);
     expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
+  });
+
+  test("with no tmux server every due check waits, unclaimed, for the next pass", async () => {
+    const { store, calls, deps } = setup(["live"]);
+    await checkPass(store, NOW, { ...deps, tmuxUp: async () => false });
+    expect(calls).toEqual([]);
+    expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
   });
 
   test("a refused send stays due for the next pass", async () => {
