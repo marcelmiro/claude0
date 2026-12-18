@@ -254,9 +254,9 @@ export function checkCwd(sessionId: string, snapshotPath: string | undefined, pe
 
 function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
+    tmuxUp: async () => (await Bun.$`tmux list-sessions`.quiet().nothrow()).exitCode === 0,
     // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
     // its process: missing it would resume a second claude on the same transcript.
-    tmuxUp: async () => (await Bun.$`tmux list-sessions`.quiet().nothrow()).exitCode === 0,
     live: async () => {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
       return liveSessions(addresses, procs);

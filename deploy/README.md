@@ -82,7 +82,8 @@ Healthy looks like:
 **Before a planned reboot, run `claude0 resurrect save`.** The pane→session map
 is written only with resurrect's periodic layout snapshot (every ~5 min), so a
 session started since the last one isn't resumed otherwise. `restore-sessions`
-skips panes already running a foreground process and resumes each session id at
+skips panes already running a foreground process and sessions claude already runs
+elsewhere (a due check can resume one before the restore), and resumes each session id at
 most once; which directory it resumes in is `resolveRestoreTarget`
 (`core/resurrect.ts`).
 

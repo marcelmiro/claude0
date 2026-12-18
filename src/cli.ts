@@ -1664,11 +1664,16 @@ export async function restoreSessions(): Promise<void> {
   // A session id can sit at two coordinates (e.g. it was resumed into a second pane before
   // the last save). Resuming it twice leaves two processes fighting over one transcript.
   const launched = new Set<string>();
+  // Running or booting elsewhere: a due check or snooze wake can resume a session into a new
+  // window before this restore runs (tmux came back while the daemon kept running).
+  const { liveSessions } = await import("./core/inbox-wake");
+  const { loadNativeAddresses } = await import("./core/session-state");
+  const running = liveSessions(await loadNativeAddresses(), await findClaudeProcesses());
 
   for (const { paneId, coord } of paneCoords) {
     const entry = map.sessions[coord];
     if (!entry) continue;
-    if (launched.has(entry.sessionId)) {
+    if (launched.has(entry.sessionId) || running.has(entry.sessionId)) {
       skipped++;
       continue;
     }
