@@ -142,9 +142,11 @@ describe("liveSessions", () => {
   test("a booting resume counts; a process whose pid record names another session (after /clear) doesn't", () => {
     const addresses = [{ pid: 10, sessionId: "Y" }];
     const procs = [
-      { pid: 10, sessionId: "X" }, // launched as claude -r X, then /clear made it Y
-      { pid: 20, sessionId: "B" }, // claude -r B still booting: no pid record yet
-      { pid: 30 },
+      { pid: 9, tty: "pts/1", sessionId: "X" }, // its `zsh -c "claude -r X; exec zsh -l"` wrapper
+      { pid: 10, tty: "pts/1", sessionId: "X" }, // launched as claude -r X, then /clear made it Y
+      { pid: 19, tty: "pts/2", sessionId: "B" }, // wrapper of a resume still booting
+      { pid: 20, tty: "pts/2", sessionId: "B" }, // claude -r B: no pid record yet
+      { pid: 30, tty: "pts/3" },
     ];
     expect([...liveSessions(addresses, procs)].sort()).toEqual(["B", "Y"]);
   });

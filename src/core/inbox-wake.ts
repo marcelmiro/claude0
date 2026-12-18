@@ -230,13 +230,14 @@ export interface CheckDeps {
 }
 
 /**
- * Sessions claude runs right now: every live `<pid>.json`, plus a `--resume <id>` process that has
- * none yet (booting). A process whose `<pid>.json` names another session has moved on (/clear
- * rewrites it), so its command-line id is stale.
+ * Sessions claude runs right now: every live `<pid>.json`, plus a `--resume <id>` process on a
+ * terminal where no claude has one yet (booting). Once one does, that record is the truth: /clear
+ * rewrites it, while the command lines (claude's and its `$SHELL -c` wrapper's) keep the old id.
  */
-export function liveSessions(addresses: { pid: number; sessionId: string }[], procs: { pid: number; sessionId?: string }[]): Set<string> {
-  const byPid = new Map(addresses.map((a) => [a.pid, a.sessionId]));
-  const booting = procs.flatMap((p) => (p.sessionId && !byPid.has(p.pid) ? [p.sessionId] : []));
+export function liveSessions(addresses: { pid: number; sessionId: string }[], procs: { pid: number; tty: string; sessionId?: string }[]): Set<string> {
+  const recorded = new Set(addresses.map((a) => a.pid));
+  const settled = new Set(procs.filter((p) => recorded.has(p.pid)).map((p) => p.tty));
+  const booting = procs.flatMap((p) => (p.sessionId && !settled.has(p.tty) ? [p.sessionId] : []));
   return new Set([...addresses.map((a) => a.sessionId), ...booting]);
 }
 
