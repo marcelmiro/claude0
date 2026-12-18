@@ -85,6 +85,11 @@ test("replyEdge: from waiting (an approval, an answer) and on first sight, runni
   expect(replyEdge(undefined, undefined, "running", null)).toBe(true);
 });
 
+test("replyEdge: first sight while a peer message wakes the session is its boot, not a reply", () => {
+  // A snooze-self session was killed mid-turn: until its `<pid>.json` exists, its hook log says running.
+  expect(replyEdge(undefined, undefined, "running", null, true)).toBe(false);
+});
+
 test("replyEdge: no edge, no reply — still running (snoozed mid-turn), or not running", () => {
   expect(replyEdge("running", 10_000, "running", 12_000)).toBe(false);
   expect(replyEdge("ready", 10_000, "ready", 12_000)).toBe(false);
