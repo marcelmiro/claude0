@@ -262,6 +262,15 @@ describe("peer wake keeps a snooze's wake prompt as a check", () => {
     expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["cleared", "closed"]);
   });
 
+  test("Done on a row a closed pane already archived still drops its check", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    s.unparkForPeer("a", 2);
+    s.archive("a", 3, { reason: "pane-closed" });
+    s.archive("a", 4); // Done from the sidebar or portkey
+    expect(s.checks()).toEqual([]);
+  });
+
   test("clearCheck removes it once delivered", () => {
     const s = fresh();
     s.snooze("a", 5000, 1, null, "check");
