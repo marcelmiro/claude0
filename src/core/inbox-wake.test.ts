@@ -154,6 +154,20 @@ describe("checkPass", () => {
     expect(calls.filter((c) => c.startsWith("send live"))).toEqual([]);
   });
 
+  test("a session started while an earlier send ran gets its check by socket next pass, not a second resume", async () => {
+    const { store, calls, deps } = setup(["live"]);
+    deps.send = async (id, prompt) => {
+      calls.push(`send ${id}: ${prompt}`);
+      deps.live = async () => new Set(["live", "exited"]); // a peer wake starts "exited" meanwhile
+      return { sent: true, confirmed: true };
+    };
+    await checkPass(store, NOW, deps);
+    expect(calls.filter((c) => c.startsWith("resume"))).toEqual([]);
+    await checkPass(store, NOW + 15_000, deps);
+    expect(calls).toContain("send exited: check exited");
+    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
+  });
+
   test("a check the session schedules while its last one is being sent survives the send", async () => {
     const { store, deps } = setup(["live"]);
     deps.send = async () => {

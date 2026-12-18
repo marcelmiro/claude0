@@ -325,6 +325,9 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
         // read the checks (or an overlapping pass) has already removed the row.
         // The claim stands if the resume fails, as wakePass's does: logged, not retried.
+        // Re-read first: an earlier send in this pass can take seconds, time enough for a peer
+        // wake or a portkey restore to start the session; it then gets the check by socket.
+        if ((await deps.live()).has(c.sessionId)) continue;
         if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
         if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
