@@ -285,11 +285,13 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
 }
 
 /**
- * What a running session receives: it arrives framed as a message from another session, so
- * the first line says it is the session's own note and wants no reply.
+ * What a running session receives. Wrapped like SendMessage's own deliveries: the session shows
+ * it as "Message from @claude0", and its queue entry reads as a peer's, not as a message the
+ * user queued (`isTeammateDelivery`, core/transcript.ts). The first line says it is the
+ * session's own note and wants no reply.
  */
 export function checkMessage(prompt: string): string {
-  return `[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}`;
+  return `<cross-session-message from="claude0">\n[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}\n</cross-session-message>`;
 }
 
 /**

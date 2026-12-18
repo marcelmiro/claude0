@@ -4,7 +4,7 @@
  * session closes the connection. It queues the text as a peer message for its next turn or tool
  * round, whatever its permission mode, and leaves the input box and any draft alone. The
  * protocol is Claude Code's own and undocumented, so receipt is read back from the `enqueue`
- * record the session writes to its transcript as the message arrives (docs/inbox.md, Checks).
+ * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
  */
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };

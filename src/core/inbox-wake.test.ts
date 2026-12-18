@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { checkCwd, checkPass, liveSessions, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { checkCwd, checkMessage, checkPass, liveSessions, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
 import type { SocketSend } from "./session-socket";
 import type { DispositionRow } from "./inbox-store";
@@ -151,6 +152,14 @@ describe("checkPass", () => {
     };
     await checkPass(store, NOW, deps);
     expect(calls.filter((c) => c.startsWith("send live"))).toEqual([]);
+  });
+});
+
+describe("checkMessage", () => {
+  test("reads as a peer delivery, never as a message the user queued, and carries the prompt", () => {
+    const m = checkMessage("check the deploy");
+    expect(isTeammateDelivery(m)).toBe(true);
+    expect(m).toContain("check the deploy");
   });
 });
 
