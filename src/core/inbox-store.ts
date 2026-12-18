@@ -273,13 +273,6 @@ export class InboxStore {
     return true;
   }
 
-  /** Put back a check whose resume threw before any window existed, for the next pass. */
-  restoreCheck(c: CheckRow): void {
-    this.db
-      .query("INSERT OR IGNORE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
-      .run(c.sessionId, c.at, c.prompt, c.createdAt);
-  }
-
   /**
    * An OBSERVED status edge and the status source that called it (Claude's native
    * file, the hook log, the pane scraper, or a script-wait hold).

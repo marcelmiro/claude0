@@ -256,8 +256,8 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
  * Deliver due checks: a snooze's wake prompt kept past a peer wake (`unparkForPeer`). A
  * session with claude running gets it typed in through `sendMessage`, whose input guards
  * refuse a dialog or a bare shell; a refusal is retried next pass. An exited session is
- * resumed with it; a resume that throws (tmux refused, so no window) keeps the check for the
- * next pass, and a booting resume counts as live then, so it isn't resumed twice.
+ * resumed with it, claimed first so a Done or an overlapping pass can't resume it again; a
+ * failed resume is logged, not retried.
  */
 const lastRefusal = new Map<string, string | null>();
 
@@ -276,19 +276,15 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
       } else {
         // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
         // read the checks (or an overlapping pass) has already removed the row.
+        // The claim stands if the resume fails, as wakePass's does: logged, not retried.
         if (!store.clearCheck(c.sessionId, now, "resumed")) continue;
+        if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
         // still the latest event, and the check_done above isn't one.
         store.unarchive(c.sessionId, now);
-        try {
-          if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
-        } catch (e) {
-          store.restoreCheck(c); // tmux refused, so no window exists: retry next pass
-          throw e;
-        }
       }
     } catch (e) {
-      deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : e}; retrying next pass`);
+      deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : e}`);
     }
   }
 }
