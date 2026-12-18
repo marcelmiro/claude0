@@ -894,8 +894,6 @@ export function Composer({ disabled, status }) {
     if (el && !(p.keepDraft && el.value.trim())) {
       // An empty prefill ("Chat about this") exists only to focus the box and raise the
       // keyboard — writing the "" would wipe whatever is typed and delete the saved draft.
-      // focus:true covers the bash-mode case, where the write rides the remount carry
-      // and the el.focus() below would land on the outgoing node.
       if (p.text) setComposerText(p.text, { focus: true });
       el.focus();
     }
