@@ -220,7 +220,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
 }
 
 export interface CheckDeps {
-  /** A tmux server is running: without one, neither a send nor a resume window can land. */
+  /** A tmux server has run for a minute: without one nothing lands, and a newer one may still be restoring. */
   tmuxUp: () => Promise<boolean>;
   /** Sessions with claude running right now. */
   live: () => Promise<Set<string>>;
@@ -254,7 +254,12 @@ export function checkCwd(sessionId: string, snapshotPath: string | undefined, pe
 
 function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
-    tmuxUp: async () => (await Bun.$`tmux list-sessions`.quiet().nothrow()).exitCode === 0,
+    // Under a minute, resurrect's restore may have typed `claude --resume` into a pane whose
+    // claude hasn't started yet: resuming the session now would start a second one.
+    tmuxUp: async () => {
+      const r = await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().nothrow();
+      return r.exitCode === 0 && Date.now() / 1000 - Number(r.text().trim()) >= 60;
+    },
     // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
     // its process: missing it would resume a second claude on the same transcript.
     live: async () => {

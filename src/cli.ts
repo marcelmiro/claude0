@@ -1668,7 +1668,11 @@ export async function restoreSessions(): Promise<void> {
   // window before this restore runs (tmux came back while the daemon kept running).
   const { liveSessions } = await import("./core/inbox-wake");
   const { loadNativeAddresses } = await import("./core/session-state");
-  const running = liveSessions(await loadNativeAddresses(), await findClaudeProcesses());
+  // Only records whose pid is a claude: a `<pid>.json` left by a killed claude survives a reboot,
+  // and its pid may since belong to another process.
+  const procs = await findClaudeProcesses();
+  const claudePids = new Set(procs.map((p) => p.pid));
+  const running = liveSessions((await loadNativeAddresses()).filter((a) => claudePids.has(a.pid)), procs);
 
   for (const { paneId, coord } of paneCoords) {
     const entry = map.sessions[coord];
