@@ -234,16 +234,25 @@ describe("a snooze's wake prompt is a check", () => {
     expect(s.checks()).toEqual([{ sessionId: "a", at: 5000, prompt: "check the deploy", createdAt: 1 }]);
   });
 
-  test("the check outlives a peer wake, a reply and an unsnooze, which only clear the snooze", () => {
+  test("the check outlives a peer wake, a reply and reopening the session, which only clear the snooze", () => {
     const s = fresh();
-    for (const id of ["peer", "reply", "unsnooze"]) s.snooze(id, 5000, 1, null, `check ${id}`);
+    for (const id of ["peer", "reply", "reopen"]) s.snooze(id, 5000, 1, null, `check ${id}`);
     s.archive("peer", 2, { reason: "pane-closed" });
     s.unparkForPeer("peer", 3);
     s.replyObserved("reply", 3);
-    s.clearDisposition("unsnooze", 3, "manual");
+    s.clearDisposition("reopen", 3, "manual"); // Enter on the parked row, portkey's restore
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);
-    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["peer", "reply", "unsnooze"]);
+    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["peer", "reopen", "reply"]);
+  });
+
+  test("an explicit Unsnooze cancels the check with the snooze", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    expect(s.unpark("a", 2)).toBe("snoozed");
+    expect(s.dispositions().has("a")).toBe(false);
+    expect(s.checks()).toEqual([]);
+    expect(s.unpark("a", 3)).toBeNull();
   });
 
   test("a newer snooze or block, or done, drops a pending check; a closed pane or a /clear doesn't", () => {

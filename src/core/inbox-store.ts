@@ -204,6 +204,18 @@ export class InboxStore {
     })();
   }
 
+  /**
+   * Explicit unpark (Unsnooze, Unblock): cancels a snooze's pending check with it. A reply, or
+   * reopening the session, clears only the disposition and leaves the check.
+   */
+  unpark(sessionId: string, now: number): DispositionKind | null {
+    return this.db.transaction(() => {
+      const was = this.clearDisposition(sessionId, now, "manual");
+      if (was === "snoozed") this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
+      return was;
+    })();
+  }
+
   /** Done. Clears any disposition; idempotent-refuses a second archive. */
   archive(sessionId: string, now: number, meta?: { reason: "pane-closed" | "replaced" }): boolean {
     return this.db.transaction(() => {
