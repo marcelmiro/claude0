@@ -10,7 +10,6 @@
  * in-process discovery loop leaks (~1.5 MB/s — JSC never returns
  * discovery's heap), so the long-lived daemon only spawns and reaps.
  */
-import { existsSync } from "node:fs";
 import { discoverSessions } from "./sessions";
 import { loadNameCache, getSessionName, nameOrder } from "./names";
 import { disambiguateByRepo, snippet } from "./session-label";
@@ -24,7 +23,7 @@ import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
-import { PEERS_DIR, recordPeerAddresses } from "./peer-wake";
+import { peerWakeClaimed, recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses } from "./session-state";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
@@ -160,7 +159,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
         inputAt = path ? await readLastInputAt(path) : null;
       } catch {}
     }
-    const peerWaking = !p?.real && eff === "running" && existsSync(`${PEERS_DIR}/waking-${s.id}`);
+    const peerWaking = !p?.real && eff === "running" && peerWakeClaimed(s.id);
     if (replyEdge(p?.real?.status, p?.since, eff, inputAt, peerWaking)) {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
       store.replyObserved(s.id, now);

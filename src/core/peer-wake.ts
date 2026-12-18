@@ -88,6 +88,17 @@ export function resolvePeerTarget(
   return { sessionId: hit.sessionId, cwd: hit.cwd, socket: live.find((a) => a.sessionId === hit.sessionId)?.socket ?? null };
 }
 
+const claimFile = (sessionId: string, dir = PEERS_DIR) => `${dir}/waking-${sessionId}`;
+
+/** A peer wake of the session is in progress: its claim exists and isn't stale. */
+export function peerWakeClaimed(sessionId: string, dir = PEERS_DIR): boolean {
+  try {
+    return Date.now() - statSync(claimFile(sessionId, dir)).mtimeMs <= STALE_CLAIM_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** At most one waker per session: an exclusive create, taken over once stale. */
 function claim(file: string): boolean {
   try {
@@ -118,7 +129,7 @@ export function log(line: string): void {
  */
 async function wake(sessionId: string, cwd: string, deadline: number): Promise<string | null> {
   mkdirSync(PEERS_DIR, { recursive: true });
-  const lock = `${PEERS_DIR}/waking-${sessionId}`;
+  const lock = claimFile(sessionId);
   const mine = claim(lock);
   if (mine) {
     let launched = false;
