@@ -62,7 +62,7 @@ describe("checkPass", () => {
     const calls: string[] = [];
     const deps: CheckDeps = {
       live: async () => new Set(live),
-      send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk),
+      send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk ? null : "no-input-box"),
       resume: async (id, prompt) => (calls.push(`resume ${id}: ${prompt}`), true),
       log: (line) => void calls.push(`log ${line}`),
     };
@@ -81,6 +81,7 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     await checkPass(store, NOW + 15_000, deps);
     expect(calls.filter((c) => c.startsWith("send live"))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith("log check live"))).toEqual(["log check live: send refused (no-input-box); retrying each pass"]);
     expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
   });
 

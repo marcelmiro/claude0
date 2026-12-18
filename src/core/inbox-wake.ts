@@ -222,8 +222,8 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
 export interface CheckDeps {
   /** Sessions with claude running right now. */
   live: () => Promise<Set<string>>;
-  /** Type the prompt into the running session; false = refused (a dialog, a busy input), retry later. */
-  send: (sessionId: string, prompt: string) => Promise<boolean>;
+  /** Type the prompt into the running session; null = sent, else why it was refused (retried next pass). */
+  send: (sessionId: string, prompt: string) => Promise<string | null>;
   /** Resume the exited session with the prompt, like a prompted snooze wake; false = no window reported back. */
   resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<boolean>;
   log: (line: string) => void;
@@ -238,7 +238,10 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       return new Set([...addresses.map((a) => a.sessionId), ...procs.flatMap((p) => (p.sessionId ? [p.sessionId] : []))]);
     },
     // Loaded here: session-api is heavy, and only a due check needs it.
-    send: async (sessionId, prompt) => (await (await import("./session-api")).sendMessage(sessionId, prompt)).ok,
+    send: async (sessionId, prompt) => {
+      const r = await (await import("./session-api")).sendMessage(sessionId, prompt);
+      return r.ok ? null : (r.reason ?? "refused");
+    },
     resume: async (sessionId, prompt, createdAt, now) => {
       const row = snapshotRow(store, sessionId);
       const home = process.env.HOME ?? "/";
@@ -260,6 +263,8 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
  * resumed with it; a resume that throws (tmux refused, so no window) keeps the check for the
  * next pass, and a booting resume counts as live then, so it isn't resumed twice.
  */
+const lastRefusal = new Map<string, string | null>();
+
 export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
   const due = store.checks().filter((c) => c.at <= now);
   if (!due.length) return;
@@ -267,7 +272,11 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
   for (const c of due) {
     try {
       if (live.has(c.sessionId)) {
-        if (await deps.send(c.sessionId, c.prompt)) store.clearCheck(c.sessionId, now, "sent");
+        const refused = await deps.send(c.sessionId, c.prompt);
+        if (!refused) store.clearCheck(c.sessionId, now, "sent");
+        // Logged when the reason changes, not every 15s pass.
+        else if (lastRefusal.get(c.sessionId) !== refused) deps.log(`check ${c.sessionId}: send refused (${refused}); retrying each pass`);
+        lastRefusal.set(c.sessionId, refused);
       } else {
         const up = await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
         store.clearCheck(c.sessionId, now, "resumed");
