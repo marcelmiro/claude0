@@ -227,7 +227,10 @@
         padding-top: var(--app-top-clearance);
         display: flex;
         flex-direction: column;
-        overflow: hidden;
+        /* clip, not hidden: a hidden box still scrolls programmatically, and the composer
+           button's scaled switch overhangs the dock by ~8px, so a focus change (the bash-mode
+           flip) scrolled the whole screen up by that much */
+        overflow: clip;
         background: var(--bg); /* guard against a white pre-paint flash on the root */
       }
       /* On iPhone, the scroll region reaches the viewport edge. Its initial
@@ -935,7 +938,6 @@
       .restore-btn { padding: 6px 14px; border-radius: 8px; font-size: 13px; }
       .restore-btn:disabled { opacity: 0.6; }
       .restore-err { color: var(--red); font-size: 12px; }
-      .composer textarea:disabled { opacity: 0.5; }
       .composerwrap { position: relative; } /* anchor for the absolute slash-menu */
       /* "/" slash-command menu — floats directly above the composer */
       .slash-menu {
@@ -974,48 +976,42 @@
         text-overflow: ellipsis;
       }
       .composer { display: flex; gap: 8px; align-items: flex-end; }
-      /* Invisible focus-holder for the bash-mode flip: keeps focus (and iOS's
-         above-keyboard pan) alive for the frame the keyed textarea swap takes.
-         Not display:none/visibility:hidden — iOS refuses to focus those. */
-      .focustramp {
-        position: absolute; bottom: 0; left: 0; width: 1px; height: 1px;
-        opacity: 0; border: 0; padding: 0; pointer-events: none;
-      }
-      .composer textarea {
-        font: inherit;
-        color: var(--fg);
-        background: var(--surface);
-        border: 1px solid var(--dim);
-        border-radius: 18px;
-        padding: 9px 14px;
-        width: 100%;
-        resize: none;
-        min-height: 40px;
-        max-height: 120px;
-        line-height: 1.35;
-      }
-      /* Bash mode: the field chrome moves to a wrapper so the "!" glyph sits INSIDE the
-         input at the exact first-character position — same border/radius/padding geometry
-         as the normal textarea. */
-      .bashfield {
-        display: flex; align-items: flex-start; width: 100%;
-        background: var(--surface); border: 1px solid rgba(255, 199, 153, 0.6);
+      /* The field's pill is drawn by the textarea's wrapper in both modes, so a bash-mode flip
+         restyles one node (border and ring transition) and the textarea itself carries only
+         text, which the flip fades (`flipBashMode`). */
+      .composer .field {
+        display: flex; align-items: flex-start; width: 100%; min-width: 0;
+        background: var(--surface); border: 1px solid var(--dim);
         border-radius: 18px; padding: 9px 14px; min-height: 40px;
+        transition: border-color 0.2s ease-out, box-shadow 0.2s ease-out;
       }
+      /* The browser's own focus ring, moved from the textarea to the pill. */
+      .composer .field:focus-within { outline: auto 1px -webkit-focus-ring-color; }
+      .composer .field:has(textarea:disabled) { opacity: 0.5; }
+      .composer textarea {
+        flex: 1; min-width: 0; width: 100%;
+        font: inherit; line-height: 1.35;
+        color: var(--fg);
+        background: none; border: none; border-radius: 0; padding: 0; outline: none;
+        resize: none;
+        max-height: 100px; /* the pill's 120px, less padding and border (grow() caps the same) */
+      }
+      /* Bash mode: the "!" glyph sits INSIDE the pill at the first-character position. The
+         ring is a box-shadow in the bash accent, since `outline: auto` ignores the color in
+         Chrome. */
+      .composer .bashfield { border-color: rgba(255, 199, 153, 0.6); }
+      .composer .bashfield:focus-within { outline: none; box-shadow: 0 0 0 3px rgba(255, 199, 153, 0.45); }
       /* Identical font box to the wrapped textarea (size/weight/line-height) so the glyph's
          first line and the field's first line share exact baseline metrics — bold or a
          larger size shifts the rendered baseline visibly. */
       .bashfield .bangglyph {
         flex: none; color: var(--peach); font-family: var(--mono); font-weight: 400;
         font-size: 13.5px; line-height: 1.35; padding-right: 8px; cursor: pointer;
+        animation: cb-fade 0.2s ease-out;
       }
-      /* Outranks `.composer textarea` (specificity), which would otherwise re-font the
-         wrapped field to the 15px system font and break the glyph/text baseline share. */
       .composer .bashfield textarea {
-        flex: 1; min-width: 0; border: none; background: none;
-        padding: 0; min-height: 0; border-radius: 0;
         font: 400 13.5px/1.35 var(--mono);
-        color: var(--peach); caret-color: var(--peach); outline: none;
+        color: var(--peach); caret-color: var(--peach);
       }
       .composer .send {
         flex: none;

@@ -114,14 +114,11 @@ export function Composer({ disabled, status }) {
   const stopArmed = useRef(false); // first Stop tap arms; a second within 3s fires (double-tap confirm)
   const disarmTimer = useRef(null);
   // Bash mode: a typed leading "!" flips the composer into command mode — the "!" lifts
-  // out of the text into an in-field glyph, and the textarea remounts (keyed by mode)
-  // with autocorrect/spellcheck off, since iOS only honors those attributes at focus
-  // time. `bashRef` mirrors the state for the native listeners; `carryRef` hands the
-  // draft text + focus across the remount (writing to the outgoing node would be lost).
+  // out of the text into an in-field glyph. `bashRef` mirrors the state for the native
+  // listeners.
   const [bashMode, setBashMode] = useState(false);
   const bashRef = useRef(false);
-  const carryRef = useRef(null); // { text, focus, scrollY } | null — applied by the effect below
-  const trampRef = useRef(null); // hidden focus-holder for the mode-flip remount (see flipBashMode)
+  const fadeText = useRef(false); // a flip is pending: fade the restyled text in once it paints
   // "/" slash-command menu. Kept in a ref (not state) so the once-attached native
   // beforeinput/keydown listeners below never read stale values; `rerender` repaints.
   // front: opened from the composer button's "All skills" — a pick goes to the draft's front.
@@ -143,7 +140,7 @@ export function Composer({ disabled, status }) {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 120) + "px";
+    el.style.height = Math.min(el.scrollHeight, 100) + "px"; // the CSS max-height
   }
   // The textarea is uncontrolled, so hasText must be resynced at EVERY site that mutates
   // el.value — onInput fires for keystrokes, but selectSlash() and the failed-send restore
@@ -169,23 +166,27 @@ export function Composer({ disabled, status }) {
   function retireMacUsed(sid, usedDraft) {
     if (usedDraft) sentMacUsed.current[sid] = usedDraft;
   }
-  // Flip the composer's bash mode (remounting the keyed textarea). Two iOS traps live
-  // here, both around the keyboard's above-keyboard pan of the page:
-  // - scrollY: with the keyboard up iOS PANS the window so the dock sits above it, and
-  //   a programmatic focus never re-applies that pan (only typing's caret-reveal does) —
-  //   so capture the correct offset NOW, while the outgoing field still has it, and
-  //   restore it after the swap.
-  // - trampoline: if focus drops to <body> for the frame the swap takes, iOS releases
-  //   the pan and re-applies it late — a visible vertical flicker. A hidden input inside
-  //   the dock holds focus (same location → same pan) until the new field mounts.
+  // Flip the composer's bash mode on the same textarea node: the flip only restyles it
+  // and swaps its attributes. Moving focus to a fresh autocorrect-off field made iPadOS
+  // drop and re-raise the keyboard twice (viewport trace, 2026-12-18), so the field keeps
+  // focus — and iOS reads autocorrect only at focus, so it stays as it was until the
+  // keyboard next opens (ADR 12).
   function flipBashMode(bang, text, focus) {
     bashRef.current = bang;
-    carryRef.current = { text, focus, scrollY: window.scrollY };
-    if (focus && trampRef.current) trampRef.current.focus({ preventScroll: true });
+    fadeText.current = true;
     setBashMode(bang);
+    const el = ref.current;
+    if (!el) return;
+    el.value = text;
+    grow();
+    syncHasText();
+    if (focus) {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }
-  function enterBash(carryText) {
-    flipBashMode(true, carryText, true);
+  function enterBash(text) {
+    flipBashMode(true, text, true);
   }
   function exitBash({ text = "", focus = true } = {}) {
     flipBashMode(false, text, focus);
@@ -196,8 +197,6 @@ export function Composer({ disabled, status }) {
   // send string is identical either way, so the mode is purely presentational to restore.
   function setComposerText(text, opts = {}) {
     const bang = text.startsWith("!");
-    // The mode flip remounts the keyed textarea, so the write must ride the carry
-    // effect instead of landing on the outgoing node.
     if (bang !== bashRef.current) return flipBashMode(bang, bang ? text.slice(1) : text, !!opts.focus);
     const el = ref.current;
     if (!el) return;
@@ -315,13 +314,14 @@ export function Composer({ disabled, status }) {
     disarmStop(); // typing cancels an armed Stop
     const el = ref.current;
     if (!el) return;
-    // A "!" opening an empty draft enters bash mode — typed, or pasted as the whole
-    // draft (`!cmd` into an empty field; pasteWasEmpty is stamped by beforeinput, since
-    // this event's e.data is null for pastes). Never mid-draft: a "!" typed or pasted
-    // into existing text keeps its literal meaning, matching the pane. The "!" lifts
-    // out of the text into the in-field glyph; the send string is identical either way.
-    if (!bashRef.current && el.value === "!" && e && e.inputType === "insertText" && e.data === "!") {
-      enterBash("");
+    // A "!" opening the draft enters bash mode — typed as its first character (into an
+    // empty field, or in front of a pasted command), or pasted as the whole draft (`!cmd`
+    // into an empty field; pasteWasEmpty is stamped by beforeinput, since this event's
+    // e.data is null for pastes). A "!" typed anywhere else, or pasted into existing text,
+    // keeps its literal meaning. The "!" lifts out of the text into the in-field glyph;
+    // the send string is identical either way.
+    if (!bashRef.current && e && e.inputType === "insertText" && e.data === "!" && el.selectionStart === 1 && el.value.startsWith("!")) {
+      enterBash(el.value.slice(1));
       return closeSlash();
     }
     if (!bashRef.current && e && e.inputType === "insertFromPaste" && pasteWasEmpty.current && el.value.startsWith("!")) {
@@ -728,6 +728,25 @@ export function Composer({ disabled, status }) {
       else saveDraft(sid, text);
     }
   }
+  // Bash mode's no-autocorrect attributes, set as attributes on whichever textarea is current.
+  // Not Preact props: Preact writes these as DOM properties, where clearing one turns
+  // spellcheck/autocorrect off instead of back to the default.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    for (const [name, off] of [["autocorrect", "off"], ["spellcheck", "false"], ["autocomplete", "off"]]) {
+      if (bashMode) el.setAttribute(name, off);
+      else el.removeAttribute(name);
+    }
+  });
+  // After a flip: re-measure (the flip's own grow() saw the outgoing font), and fade the text
+  // and placeholder in so the font, size and glyph-offset change doesn't jump.
+  useLayoutEffect(() => {
+    grow();
+    if (!fadeText.current) return;
+    fadeText.current = false;
+    ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+  }, [bashMode]);
   // Enter handling via NATIVE listeners (not Preact props) so the binding is unambiguous on
   // iOS. We act on `beforeinput` (inputType insertLineBreak/Paragraph) — the reliable Return
   // signal across iOS soft keyboards and hardware keyboards.
@@ -743,9 +762,9 @@ export function Composer({ disabled, status }) {
   // Plain Enter (no shift run) inserts a newline and arms; a second consecutive plain Enter
   // submits (stripping that newline). Never submits an empty message.
   //
-  // Bound to whichever textarea is current, not once: Preact replaces the node on a bash-mode
-  // flip, and an in-place session switch can rebuild the whole `.composer` row (seen with the
-  // session-keyed MacDraftRow beside it). A new node, or a new session, starts with no Enter armed.
+  // Bound to whichever textarea is current, not once: an in-place session switch can rebuild
+  // the whole `.composer` row (seen with the session-keyed MacDraftRow beside it). A new node,
+  // or a new session, starts with no Enter armed.
   useEffect(() => {
     const el = ref.current;
     if (!el || el === enterBoundTo.current) return;
@@ -826,31 +845,6 @@ export function Composer({ disabled, status }) {
     if (status !== "running") disarmStop();
   }, [status]);
   useEffect(() => () => clearTimeout(disarmTimer.current), []); // clear the disarm timer on unmount
-  // Apply the carried draft after a bash-mode flip: the keyed textarea was just recreated
-  // (iOS only honors autocorrect/spellcheck attributes at focus time, hence the remount),
-  // so text, caret and focus land on the NEW node here.
-  useEffect(() => {
-    const c = carryRef.current;
-    if (!c) return;
-    carryRef.current = null;
-    const el = ref.current;
-    if (!el) return;
-    el.value = c.text;
-    grow();
-    syncHasText();
-    if (c.focus) {
-      // Restore the keyboard pan captured at flip time (see enterBash): programmatic
-      // focus doesn't trigger iOS's caret-reveal pan, so without this the page sits
-      // shifted down with the composer under the keyboard until the next keystroke.
-      // Repeated because iOS applies its own (wrong) adjustment after focus returns.
-      el.focus({ preventScroll: true });
-      el.setSelectionRange(el.value.length, el.value.length);
-      const restore = () => window.scrollTo(0, c.scrollY || 0);
-      restore();
-      requestAnimationFrame(restore);
-      setTimeout(restore, 120);
-    }
-  }, [bashMode]);
   // Load the persisted draft when the composer (re)appears for a session — mount after
   // navigating back from the list, an app reload, or a PWA eviction. On an in-place
   // switch (notification tap, fork open) the outgoing session's text is already saved
@@ -931,7 +925,6 @@ export function Composer({ disabled, status }) {
   }
   return html`
     <div class="composerwrap">
-      <input ref=${trampRef} class="focustramp" tabindex="-1" aria-hidden="true" autocapitalize="none" autocorrect="off" />
       ${slash.current.open &&
       html`<div class="slash-menu">
         ${slash.current.filtered.map(
@@ -982,31 +975,18 @@ export function Composer({ disabled, status }) {
           onAllSkills=${openAllSkills}
           onFiles=${onFiles}
         />
-        ${bashMode
-          ? html`<div class="bashfield" key="bash">
-              <span class="bangglyph" onClick=${() => exitBash()} aria-label="Leave bash mode">!</span>
-              <textarea
-                ref=${ref}
-                rows="1"
-                placeholder="command…"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                autocomplete="off"
-                disabled=${disabled}
-                onInput=${onInput}
-              ></textarea>
-            </div>`
-          : html`<textarea
-              key="plain"
-              ref=${ref}
-              rows="1"
-              placeholder="Message…"
-              autocapitalize="none"
-              disabled=${disabled}
-              onInput=${onInput}
-              onPaste=${onPaste}
-            ></textarea>`}
+        <div class=${bashMode ? "field bashfield" : "field"}>
+          ${bashMode && html`<span class="bangglyph" onClick=${() => exitBash()} aria-label="Leave bash mode">!</span>`}
+          <textarea
+            ref=${ref}
+            rows="1"
+            placeholder=${bashMode ? "command…" : "Message…"}
+            autocapitalize="none"
+            disabled=${disabled}
+            onInput=${onInput}
+            onPaste=${bashMode ? undefined : onPaste}
+          ></textarea>
+        </div>
         ${!hasText && attachments.value.length === 0 && status === "running" && !disabled
           ? html`<button
               class=${"stop" + (stopArmed.current ? " armed" : "")}

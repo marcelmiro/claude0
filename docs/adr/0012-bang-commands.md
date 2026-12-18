@@ -1,7 +1,7 @@
 # 12. Portkey `!` bash commands: one folded turn, a composer bash mode, and a shell-mode send guard
 
 Date: 2026-07-31
-Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode); amended 2026-12-06 (a typed shell draft is stashed with Ctrl+S, or cut when the phone sends its "use" copy; refused only over a held stash)
+Status: accepted; amended 2026-08-05 (a `!` paste into an empty composer enters bash mode); amended 2026-12-06 (a typed shell draft is stashed with Ctrl+S, or cut when the phone sends its "use" copy; refused only over a held stash); amended 2026-12-18 (a `!` typed as the first character of a non-empty draft enters bash mode; the flip no longer remounts the textarea, so autocorrect turns off only from the next focus)
 
 How bangs are recorded, parsed, rendered and typed: [docs/bang-commands.md](../bang-commands.md).
 
@@ -30,10 +30,17 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
 - **Bash turns are rewind checkpoints; slash-command turns are not.** The asymmetry is
   deliberate: it mirrors Claude's own picker. Counting turns any other way lands the rewind
   on the wrong checkpoint.
-- **Composer bash mode enters on a `!` opening an empty draft, typed or pasted.** The mode
-  is the only "this will execute" signal on the phone, and it is what turns autocorrect off.
-  A `!` typed or pasted mid-draft never flips it, so a copied snippet containing `!` keeps
-  its meaning, as it would in the pane.
+- **Composer bash mode enters on a `!` opening the draft: typed as its first character, or
+  pasted into an empty composer.** The mode is the only "this will execute" signal on the
+  phone, and it sets autocorrect and spellcheck off on the field. Typing `!` in front of a pasted command is
+  the same intent as typing it first. A `!` typed anywhere else, or pasted into existing
+  text, never flips it, so a copied snippet containing `!` keeps its meaning.
+- **The flip restyles the focused textarea in place; it never moves focus.** iOS reads
+  autocorrect only when a field gains focus, so a command typed right after the flip can
+  still be autocorrected until the keyboard next opens. A pasted command, the common case,
+  is unaffected. Moving focus to a fresh autocorrect-off field instead made iPadOS drop
+  and re-raise the keyboard twice per flip, about two seconds of the page jumping by the
+  keyboard's height.
 - **Sends guard against a lingering shell prompt as their own step.** The `❯`-keyed draft
   guard can't see shell mode, so a plain message would be typed into a prompt that runs it
   as bash. An empty shell prompt (the queued-bang leftover, including one our own send
@@ -53,8 +60,10 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
 
 - **Rendering the records raw, or dropping them.** Raw tags read as noise, and dropping them
   makes a phone-sent command look lost (the same reasoning as for slash-command turns).
-- **A passive tint instead of a real composer mode.** It's too subtle on-device, and it
-  can't fix autocorrect, which needs the attribute remount.
+- **A passive tint instead of a real composer mode.** It's too subtle on-device.
+- **Remounting the textarea on each flip so autocorrect is off at once.** It was the
+  original design (with a hidden input holding focus across the swap). A viewport trace on
+  iPadOS showed the keyboard dropping and re-raising twice per flip.
 - **Entering bash mode on a mid-draft paste or a restored draft.** The `!` there is content,
   not a command prefix. Paste into an *empty* composer was also rejected at first ("the send
   string is identical either way"), then reversed: the visual signal is a real gain.

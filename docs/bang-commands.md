@@ -11,7 +11,7 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 | Bash turns are rewind checkpoints, slash-command turns aren't | the comment above `isPromptTurn` (`bridge/public/transcript.js`) |
 | The optimistic bubble retires on `"!"` + the trimmed command | `bangKey` (`transcript.js`) |
 | An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
-| Composer bash mode: a `!` opening an empty draft, typed or pasted | the composer's `onInput` (`composer.js`, `pasteWasEmpty`) |
+| Composer bash mode: a `!` typed as the draft's first character, or pasted into an empty draft | the composer's `onInput` (`composer.js`, `pasteWasEmpty`) |
 | The send: `"!"` + the trimmed field text | the composer's `send` (`composer.js`) |
 
 ## Claude Code facts the code doesn't record (CC ~2.1.230 unless noted)
@@ -30,7 +30,9 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 - The thread renders a bang like a terminal: a right-aligned peach mono command bubble,
   then the output as a full-width rail (stdout mint, stderr red). stdout over 8 lines
   (`BASH_CLAMP_LINES`) collapses behind an expander.
-- In bash mode the `!` becomes an in-field glyph, and the textarea is remounted with
-  autocorrect and spellcheck off, because iOS honors those attributes only at focus time.
+- In bash mode the `!` becomes an in-field glyph, and the same textarea gets autocorrect and
+  spellcheck off. iOS reads those only at focus, so they take effect from the next time the
+  keyboard opens; the field is never swapped, because a focus move made iPadOS drop and
+  re-raise the keyboard (`flipBashMode`).
   Backspace on the empty field, or a tap on the glyph, exits; sending exits after dispatch.
   A restored `!cmd` draft re-enters the mode (`setComposerText`).
