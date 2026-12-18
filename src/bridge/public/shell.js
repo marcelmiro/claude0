@@ -108,7 +108,7 @@ export function Shell() {
       <div class="dock">
         <div class="dock-inner">
           <div class="composer">
-            <div class="bashfield">
+            <div class="field bashfield">
               <span class="bangglyph">$</span>
               <textarea
                 ref=${ref}
