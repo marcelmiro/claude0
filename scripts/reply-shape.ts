@@ -6,10 +6,11 @@
  *
  *   bun scripts/reply-shape.ts [--days 14]
  *
- * Reads the main thread of every interactive terminal transcript (entrypoint "cli") modified
- * in the window. Each turn is counted under the instruction its session had been given when
- * it ran — the latest SessionStart hook output seen in the file: none, the v27 string, or
- * the session-context.md text — so a session resumed after a re-setup splits across groups.
+ * Reads the main thread of every interactive terminal transcript (entrypoint "cli") and counts
+ * the turns whose prompt falls in the window. Each turn is counted under the instruction its
+ * session had been given at its prompt — the latest SessionStart hook output seen before it:
+ * none, the v27 string, or the session-context.md text — so a session resumed after a
+ * re-setup splits across groups.
  */
 import { Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
@@ -62,8 +63,10 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   const path = `${root}/${rel}`;
   if (Bun.file(path).lastModified < cutoff) continue;
   let entry: string | undefined, instruction = "none", sid = rel;
-  let turn: Block[] = [];
+  // A turn counts under the instruction in force at its prompt, and only if that prompt is in the window.
+  let turn: Block[] = [], label = instruction, at = 0;
   const records: [string, Block[]][] = [];
+  const flush = () => { if (at >= cutoff) records.push([label, turn]); };
   try {
     for await (const line of jsonlLines(path)) {
       let r: any;
@@ -74,14 +77,16 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
         const out = `${r.attachment.stdout ?? ""}${r.attachment.content ?? ""}`;
         instruction = MARKERS.find(([, m]) => out.includes(m))?.[0] ?? instruction;
       } else if (isPrompt(r)) {
-        records.push([instruction, turn]);
+        flush();
         turn = [];
+        label = instruction;
+        at = Date.parse(r.timestamp) || 0;
       } else if (r.type === "assistant" && !r.isSidechain && Array.isArray(r.message?.content)) {
         turn.push(...r.message.content);
       }
     }
   } catch { continue; }
-  records.push([instruction, turn]);
+  flush();
   if (entry !== "cli") continue;
   files++;
   for (const [name, blocks] of records) {
