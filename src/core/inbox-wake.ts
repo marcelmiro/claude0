@@ -14,6 +14,7 @@ import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
+import { findClaudeProcesses } from "./process";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
@@ -228,7 +229,12 @@ export interface CheckDeps {
 
 function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
-    live: async () => new Set((await loadNativeAddresses()).map((a) => a.sessionId)),
+    // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
+    // its process: missing it would resume a second claude on the same transcript.
+    live: async () => {
+      const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
+      return new Set([...addresses.map((a) => a.sessionId), ...procs.flatMap((p) => (p.sessionId ? [p.sessionId] : []))]);
+    },
     // Loaded here: session-api is heavy, and only a due check needs it.
     send: async (sessionId, prompt) => (await (await import("./session-api")).sendMessage(sessionId, prompt)).ok,
     resume: async (sessionId, prompt, createdAt, now) => {
