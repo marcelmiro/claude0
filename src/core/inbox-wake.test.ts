@@ -113,4 +113,16 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     expect(store.isArchived("exited")).toBe(false);
   });
+
+  test("a check dropped by Done after the pass read it is not resumed", async () => {
+    const { store, calls, deps } = setup([]);
+    const live = deps.live;
+    deps.live = async () => {
+      store.archive("exited", NOW); // Done lands while the pass waits
+      return live();
+    };
+    await checkPass(store, NOW, deps);
+    expect(calls.filter((c) => c.startsWith("resume exited"))).toEqual([]);
+    expect(store.isArchived("exited")).toBe(true);
+  });
 });

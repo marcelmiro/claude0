@@ -274,12 +274,18 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         else if (lastRefusal.get(c.sessionId) !== refused) deps.log(`check ${c.sessionId}: send refused (${refused}); retrying each pass`);
         lastRefusal.set(c.sessionId, refused);
       } else {
-        const up = await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
-        store.clearCheck(c.sessionId, now, "resumed");
+        // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
+        // read the checks (or an overlapping pass) has already removed the row.
+        if (!store.clearCheck(c.sessionId, now, "resumed")) continue;
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
         // still the latest event, and the check_done above isn't one.
         store.unarchive(c.sessionId, now);
-        if (!up) deps.log(`check ${c.sessionId}: resume window didn't report back`);
+        try {
+          if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
+        } catch (e) {
+          store.restoreCheck(c); // tmux refused, so no window exists: retry next pass
+          throw e;
+        }
       }
     } catch (e) {
       deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : e}; retrying next pass`);

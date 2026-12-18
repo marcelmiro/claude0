@@ -266,11 +266,18 @@ export class InboxStore {
     return rows.map((r) => ({ sessionId: r.session_id, at: r.at, prompt: r.prompt, createdAt: r.created_at }));
   }
 
-  /** A check delivered (typed into the live session, or resumed with). */
-  clearCheck(sessionId: string, now: number, how: "sent" | "resumed"): void {
-    if (this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) {
-      this.event(sessionId, now, "check_done", { how });
-    }
+  /** A check delivered (typed into the live session, or resumed with). False = already gone: someone else claimed or dropped it. */
+  clearCheck(sessionId: string, now: number, how: "sent" | "resumed"): boolean {
+    if (!this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) return false;
+    this.event(sessionId, now, "check_done", { how });
+    return true;
+  }
+
+  /** Put back a check whose resume threw before any window existed, for the next pass. */
+  restoreCheck(c: CheckRow): void {
+    this.db
+      .query("INSERT OR IGNORE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
+      .run(c.sessionId, c.at, c.prompt, c.createdAt);
   }
 
   /**
