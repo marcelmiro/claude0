@@ -230,6 +230,17 @@ export interface CheckDeps {
 }
 
 /**
+ * Sessions claude runs right now: every live `<pid>.json`, plus a `--resume <id>` process that has
+ * none yet (booting). A process whose `<pid>.json` names another session has moved on (/clear
+ * rewrites it), so its command-line id is stale.
+ */
+export function liveSessions(addresses: { pid: number; sessionId: string }[], procs: { pid: number; sessionId?: string }[]): Set<string> {
+  const byPid = new Map(addresses.map((a) => [a.pid, a.sessionId]));
+  const booting = procs.flatMap((p) => (p.sessionId && !byPid.has(p.pid) ? [p.sessionId] : []));
+  return new Set([...addresses.map((a) => a.sessionId), ...booting]);
+}
+
+/**
  * Where to resume a check's session. A check can come due days after the snapshot dropped the
  * row; the session's peer record (kept 30 days after it was last live) still has its directory.
  */
@@ -244,7 +255,7 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
     // its process: missing it would resume a second claude on the same transcript.
     live: async () => {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
-      return new Set([...addresses.map((a) => a.sessionId), ...procs.flatMap((p) => (p.sessionId ? [p.sessionId] : []))]);
+      return liveSessions(addresses, procs);
     },
     // Loaded here: session-api is heavy, and only a due check needs it.
     send: async (sessionId, prompt) => {

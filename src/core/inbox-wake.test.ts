@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkCwd, checkPass, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { checkCwd, checkPass, liveSessions, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
 import { InboxStore } from "./inbox-store";
 import type { DispositionRow } from "./inbox-store";
 
@@ -135,5 +135,17 @@ describe("checkCwd", () => {
     expect(checkCwd("a", "/snap", peers, "/home")).toBe("/snap");
     expect(checkCwd("a", undefined, peers, "/home")).toBe("/new");
     expect(checkCwd("c", undefined, peers, "/home")).toBe("/home");
+  });
+});
+
+describe("liveSessions", () => {
+  test("a booting resume counts; a process whose pid record names another session (after /clear) doesn't", () => {
+    const addresses = [{ pid: 10, sessionId: "Y" }];
+    const procs = [
+      { pid: 10, sessionId: "X" }, // launched as claude -r X, then /clear made it Y
+      { pid: 20, sessionId: "B" }, // claude -r B still booting: no pid record yet
+      { pid: 30 },
+    ];
+    expect([...liveSessions(addresses, procs)].sort()).toEqual(["B", "Y"]);
   });
 });
