@@ -311,11 +311,11 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
     try {
       if (live.has(c.sessionId)) {
         // Re-read: a Done, snooze or block while this pass awaited may have dropped it.
-        if (!store.checks().some((x) => x.sessionId === c.sessionId)) continue;
+        if (!store.checks().some((x) => x.sessionId === c.sessionId && x.createdAt === c.createdAt)) continue;
         const r = await deps.send(c.sessionId, c.prompt);
         const refused = r.sent ? null : r.reason;
         if (r.sent) {
-          store.clearCheck(c.sessionId, now, "sent");
+          store.clearCheck(c.sessionId, c.createdAt, now, "sent");
           if (!r.confirmed) deps.log(`check ${c.sessionId}: sent to its socket, but its transcript shows no enqueue record`);
         }
         // Logged when the reason changes, not every 15s pass.
@@ -325,7 +325,7 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
         // read the checks (or an overlapping pass) has already removed the row.
         // The claim stands if the resume fails, as wakePass's does: logged, not retried.
-        if (!store.clearCheck(c.sessionId, now, "resumed")) continue;
+        if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
         if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
         // still the latest event, and the check_done above isn't one.

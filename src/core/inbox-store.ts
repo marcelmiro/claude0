@@ -268,12 +268,14 @@ export class InboxStore {
   /**
    * A check delivered (sent to the live session, or resumed with). It is its snooze's wake, so a
    * snooze still standing is marked auto-resumed: `wakePass` never reopens it a second time, and
-   * the run reads as a wake prompt's (`isWakePromptRun`). False = already gone: someone else
-   * claimed or dropped it.
+   * the run reads as a wake prompt's (`isWakePromptRun`). `createdAt` names the check: a newer
+   * one the session scheduled meanwhile is not this one. False = already gone: someone else
+   * claimed, dropped or replaced it.
    */
-  clearCheck(sessionId: string, now: number, how: "sent" | "resumed"): boolean {
+  clearCheck(sessionId: string, createdAt: number, now: number, how: "sent" | "resumed"): boolean {
     return this.db.transaction(() => {
-      if (!this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) return false;
+      const hit = this.db.query("DELETE FROM checks WHERE session_id = ? AND created_at = ?").run(sessionId, createdAt);
+      if (!hit.changes) return false;
       this.db.query("UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed'").run(sessionId);
       this.event(sessionId, now, "check_done", { how });
       return true;

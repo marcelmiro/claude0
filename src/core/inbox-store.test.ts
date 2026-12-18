@@ -275,9 +275,18 @@ describe("a snooze's wake prompt is a check", () => {
   test("delivering the check is its snooze's wake: the snooze is marked auto-resumed, once", () => {
     const s = fresh();
     s.snooze("a", 5000, 1, null, "check");
-    expect(s.clearCheck("a", 6000, "sent")).toBe(true);
+    expect(s.clearCheck("a", 1, 6000, "sent")).toBe(true);
     expect(s.checks()).toEqual([]);
     expect(s.dispositions().get("a")!.autoResumed).toBe(true);
-    expect(s.clearCheck("a", 6001, "sent")).toBe(false);
+    expect(s.clearCheck("a", 1, 6001, "sent")).toBe(false);
+  });
+
+  test("clearing a delivered check leaves a newer one the session scheduled meanwhile", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "old");
+    s.snooze("a", 9000, 2, null, "new"); // snooze-self again while the old one was being sent
+    expect(s.clearCheck("a", 1, 6000, "sent")).toBe(false);
+    expect(s.checks()).toEqual([{ sessionId: "a", at: 9000, prompt: "new", createdAt: 2 }]);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(false);
   });
 });

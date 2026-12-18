@@ -153,6 +153,17 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     expect(calls.filter((c) => c.startsWith("send live"))).toEqual([]);
   });
+
+  test("a check the session schedules while its last one is being sent survives the send", async () => {
+    const { store, deps } = setup(["live"]);
+    deps.send = async () => {
+      store.snooze("live", NOW + 3_600_000, NOW, null, "check again in an hour"); // snooze-self from the delivered turn
+      return { sent: true, confirmed: true };
+    };
+    await checkPass(store, NOW, deps);
+    expect(store.checks().find((c) => c.sessionId === "live")?.prompt).toBe("check again in an hour");
+    expect(store.dispositions().get("live")!.autoResumed).toBe(false);
+  });
 });
 
 describe("checkMessage", () => {
