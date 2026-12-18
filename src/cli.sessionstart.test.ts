@@ -70,18 +70,17 @@ test("the pane's own claude is told the reply conventions (stdout becomes sessio
   expect(out).toContain("<!-- chart: bar -->");
 });
 
-test("the context follows the checkout the claude0 command links to, not the one that first wrote the hook", async () => {
+test("the context survives a later setup from a checkout without the file (the claude0 link moved)", async () => {
   const link = `${TEST_HOME}/.local/bin/claude0`;
   const original = readlinkSync(link);
   const other = `${TEST_HOME}/other-checkout`;
+  rmSync(other, { recursive: true, force: true });
   mkdirSync(`${other}/bin`, { recursive: true });
-  mkdirSync(`${other}/src`, { recursive: true });
   writeFileSync(`${other}/bin/claude0.ts`, "");
-  writeFileSync(`${other}/src/session-context.md`, "other checkout's text\n");
   try {
     rmSync(link);
     symlinkSync(`${other}/bin/claude0.ts`, link);
-    expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" })).toBe("other checkout's text\n");
+    expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" })).toBe(readFileSync(contextPath, "utf8"));
   } finally {
     rmSync(link, { force: true });
     symlinkSync(original, link);

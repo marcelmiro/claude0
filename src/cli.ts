@@ -522,11 +522,10 @@ export const HOOK_VERSION = 28;
 // agree on what "a phone is watching" means.
 const CONSUMER_FRESH_S = 40;
 
-// What every Claude session in a tmux pane is told at start: session-start.sh cats
-// src/session-context.md from the checkout ~/.local/bin/claude0 links to — setup repoints that
-// link on every run, while the hook itself is rewritten only on a HOOK_VERSION bump — and
-// Claude Code adds a SessionStart hook's stdout to the context (docs/portkey.md § The thread
-// as reports).
+// What every Claude session in a tmux pane is told at start: setup copies src/session-context.md
+// to ~/.config/claude0/ on every run and session-start.sh cats the copy, so a later setup from a
+// checkout that predates the file leaves the text in place; Claude Code adds a SessionStart
+// hook's stdout to the context (docs/portkey.md § The thread as reports).
 
 // SessionStart pane→session mapper. Writes one file per pane (panes/<paneId> → sessionId)
 // atomically (temp+rename) — the hook OWNS the map, so there's no shared-file write race and
@@ -549,7 +548,7 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
   D=~/.config/claude0/panes
   mkdir -p "$D"
   printf '%s' "$SESSION_ID" > "$D/$PANE_ID.$$.tmp" && mv "$D/$PANE_ID.$$.tmp" "$D/$PANE_ID"
-  C0_BIN=$(readlink -f ~/.local/bin/claude0) && cat "\${C0_BIN%/bin/claude0.ts}/src/session-context.md"
+  cat ~/.config/claude0/session-context.md
 fi
 `;
 
@@ -1147,6 +1146,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
       if (installed > 0) scriptsUpdated = true;
     }
   }
+
+  await Bun.write(`${home}/.config/claude0/session-context.md`, Bun.file(`${import.meta.dir}/session-context.md`));
 
   // Ensure each event has exactly one Claude0 registration. Match on the
   // home-independent suffix of the script path, not the absolute path: a
