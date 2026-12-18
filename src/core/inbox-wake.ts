@@ -15,7 +15,7 @@ import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
 import { findClaudeProcesses } from "./process";
-import { log as peerWakeLog } from "./peer-wake";
+import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
@@ -229,6 +229,15 @@ export interface CheckDeps {
   log: (line: string) => void;
 }
 
+/**
+ * Where to resume a check's session. A check can come due days after the snapshot dropped the
+ * row; the session's peer record (kept 30 days after it was last live) still has its directory.
+ */
+export function checkCwd(sessionId: string, snapshotPath: string | undefined, peers: PeerRecord[], home: string): string {
+  const peer = peers.filter((r) => r.sessionId === sessionId).sort((a, b) => b.seenAt - a.seenAt)[0];
+  return snapshotPath ?? peer?.cwd ?? home;
+}
+
 function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
     // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
@@ -245,7 +254,8 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
     resume: async (sessionId, prompt, createdAt, now) => {
       const row = snapshotRow(store, sessionId);
       const home = process.env.HOME ?? "/";
-      const dir = (await resolveRestoreTarget(sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
+      const cwd = checkCwd(sessionId, row.repoPath, readPeerRecords(), home);
+      const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
       return !!(await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
     },
     log: peerWakeLog,

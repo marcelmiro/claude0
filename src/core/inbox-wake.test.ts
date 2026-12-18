@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkPass, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { checkCwd, checkPass, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
 import { InboxStore } from "./inbox-store";
 import type { DispositionRow } from "./inbox-store";
 
@@ -125,5 +125,15 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     expect(calls.filter((c) => c.startsWith("resume exited"))).toEqual([]);
     expect(store.isArchived("exited")).toBe(true);
+  });
+});
+
+describe("checkCwd", () => {
+  const peer = (sessionId: string, cwd: string, seenAt: number) => ({ pid: 1, sessionId, cwd, name: null, socket: "/s", headless: false, seenAt });
+  test("the snapshot's path wins; without it, the session's newest peer record; else home", () => {
+    const peers = [peer("a", "/old", 1), peer("a", "/new", 2), peer("b", "/b", 3)];
+    expect(checkCwd("a", "/snap", peers, "/home")).toBe("/snap");
+    expect(checkCwd("a", undefined, peers, "/home")).toBe("/new");
+    expect(checkCwd("c", undefined, peers, "/home")).toBe("/home");
   });
 });
