@@ -38,6 +38,8 @@ up() {
   for f in config.json names.json; do
     [ -f "$HOME/.config/claude0/$f" ] && cp "$HOME/.config/claude0/$f" "$C0DIR/"
   done
+  # session-start.sh cats the copy setup writes; the lab skips setup.
+  cp "$REPO/src/session-context.md" "$C0DIR/"
 
   # The installed hook scripts and registrations from this checkout, with every
   # ~/.config/claude0 path pointed at the lab, plus the user's statusLine (read only).
