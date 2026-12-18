@@ -54,6 +54,13 @@ describe("sendToSession", () => {
     f.server.stop(true);
   });
 
+  test("a line too big for one write is not sent, so the next pass retries it", async () => {
+    const f = fakeSession(false); // reads nothing until the client is done
+    const r = await sendToSession(f.socket, f.transcript, "x".repeat(8_000_000), 300);
+    expect(r).toEqual({ sent: false, reason: "socket: short write" });
+    f.server.stop(true);
+  });
+
   test("no listener, or no transcript, is not sent", async () => {
     dir = mkdtempSync(`${tmpdir()}/c0-sock-`);
     writeFileSync(`${dir}/t.jsonl`, "");

@@ -29,10 +29,10 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
     Bun.connect({
       unix: socket,
       socket: {
+        // Rejected before end(): Bun runs `close` inside end(), which would resolve first.
         open(s) {
-          const short = s.write(line) < Buffer.byteLength(line);
+          if (s.write(line) < Buffer.byteLength(line)) done(new Error("short write"));
           s.end();
-          if (short) done(new Error("short write"));
         },
         close: () => done(),
         error: (_s, e) => done(e),
