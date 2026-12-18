@@ -290,6 +290,8 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
   for (const c of due) {
     try {
       if (live.has(c.sessionId)) {
+        // Re-read: a Done, snooze or block while this pass awaited may have dropped it.
+        if (!store.checks().some((x) => x.sessionId === c.sessionId)) continue;
         const refused = await deps.send(c.sessionId, c.prompt);
         if (!refused) store.clearCheck(c.sessionId, now, "sent");
         // Logged when the reason changes, not every 15s pass.

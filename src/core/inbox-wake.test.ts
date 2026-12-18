@@ -126,6 +126,17 @@ describe("checkPass", () => {
     expect(calls.filter((c) => c.startsWith("resume exited"))).toEqual([]);
     expect(store.isArchived("exited")).toBe(true);
   });
+
+  test("a check dropped while the pass awaited liveness is not typed in", async () => {
+    const { store, calls, deps } = setup(["live"]);
+    const live = deps.live;
+    deps.live = async () => {
+      store.block("live", "waiting", NOW); // a newer park lands mid-pass
+      return live();
+    };
+    await checkPass(store, NOW, deps);
+    expect(calls.filter((c) => c.startsWith("send live"))).toEqual([]);
+  });
 });
 
 describe("checkCwd", () => {
