@@ -15,6 +15,8 @@ import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
 import { findClaudeProcesses } from "./process";
+import { resolveTranscriptPath } from "./last-turn";
+import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
@@ -25,26 +27,26 @@ export interface DueWake {
   snoozedAt: number;
   /** The portkey device that set the snooze — the wake push targets it. Null = Mac-set. */
   deviceId: string | null;
-  /** The session resumes with this as its next message; null = a plain resume at the prompt. */
-  wakePrompt: string | null;
 }
 
 /**
  * Which snoozes should wake right now. Pure — the daemon feeds it store reads
  * and the set of session ids that already have a live pane (a session the
- * user manually resumed mid-snooze must not get a second window).
+ * user manually resumed mid-snooze must not get a second window). A snooze
+ * with a wake prompt wakes through its check (`checkPass`), never here.
  */
 export function dueWakes(
   dispositions: Map<string, DispositionRow>,
   archived: Map<string, number>,
   liveSessionIds: Set<string>,
   now: number,
+  checked: Set<string>,
 ): DueWake[] {
   const due: DueWake[] = [];
   for (const [id, d] of dispositions) {
     if (d.kind !== "snoozed" || d.until === null || d.until > now) continue;
-    if (d.autoResumed || archived.has(id) || liveSessionIds.has(id)) continue;
-    due.push({ sessionId: id, snoozedAt: d.createdAt, deviceId: d.deviceId, wakePrompt: d.note });
+    if (d.autoResumed || archived.has(id) || liveSessionIds.has(id) || checked.has(id)) continue;
+    due.push({ sessionId: id, snoozedAt: d.createdAt, deviceId: d.deviceId });
   }
   return due;
 }
@@ -163,7 +165,8 @@ async function spawnWakeWindow(
  * stray second daemon — never double-spawns.
  */
 export async function wakePass(store: InboxStore, now = Date.now()): Promise<void> {
-  const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now);
+  const checked = new Set(store.checks().map((c) => c.sessionId));
+  const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now, checked);
   if (!due.length) return;
   const config = await loadConfig();
   for (const w of due) {
@@ -177,12 +180,9 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
         dir,
         row.repo ?? "wake",
         wakeBanner(w.snoozedAt, now),
-        w.wakePrompt,
+        null,
       );
       if (!win) continue;
-      // A prompted wake is a session at work, not an alarm: its own turn-complete
-      // attention alerts once the check is done, so neither ⚡ nor a wake alert here.
-      if (w.wakePrompt) continue;
       const stamped = await stampWakeAttention(win.paneId);
       // Alert tier: a wake is an alarm the user set, so it alerts like any
       // attention event. Only once the session is genuinely ready — a resume
@@ -224,8 +224,8 @@ export interface CheckDeps {
   tmuxUp: () => Promise<boolean>;
   /** Sessions with claude running right now. */
   live: () => Promise<Set<string>>;
-  /** Type the prompt into the running session; null = sent, else why it was refused (retried next pass). */
-  send: (sessionId: string, prompt: string) => Promise<string | null>;
+  /** Send the prompt to the running session through its messaging socket (`sendToSession`). */
+  send: (sessionId: string, prompt: string) => Promise<SocketSend>;
   /** Resume the exited session with the prompt, like a prompted snooze wake; false = no window reported back. */
   resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<boolean>;
   log: (line: string) => void;
@@ -266,10 +266,12 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
       return liveSessions(addresses, procs);
     },
-    // Loaded here: session-api is heavy, and only a due check needs it.
+    // A booting session has no record yet, so no socket: it gets the check once it has one.
     send: async (sessionId, prompt) => {
-      const r = await (await import("./session-api")).sendMessage(sessionId, prompt);
-      return r.ok ? null : (r.reason ?? "refused");
+      const addr = (await loadNativeAddresses()).find((a) => a.sessionId === sessionId);
+      const transcript = addr && (await resolveTranscriptPath(sessionId));
+      if (!addr || !transcript) return { sent: false, reason: addr ? "no transcript" : "no session record yet" };
+      return sendToSession(addr.socket, transcript, checkMessage(prompt));
     },
     resume: async (sessionId, prompt, createdAt, now) => {
       const row = snapshotRow(store, sessionId);
@@ -283,11 +285,19 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
 }
 
 /**
- * Deliver due checks: a snooze's wake prompt kept past a peer wake (`unparkForPeer`). A
- * session with claude running gets it typed in through `sendMessage`, whose input guards
- * refuse a dialog or a bare shell; a refusal is retried next pass. An exited session is
- * resumed with it, claimed first so a Done or an overlapping pass can't resume it again; a
- * failed resume is logged, not retried.
+ * What a running session receives: it arrives framed as a message from another session, so
+ * the first line says it is the session's own note and wants no reply.
+ */
+export function checkMessage(prompt: string): string {
+  return `[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}`;
+}
+
+/**
+ * Deliver due checks: the wake prompts sessions scheduled with `snooze-self`. A session with
+ * claude running gets it through its messaging socket; a failed connection is retried next
+ * pass, while one the session never confirmed is logged and not resent, since it may have
+ * landed. An exited session is resumed with it, claimed first so a Done or an overlapping
+ * pass can't resume it again; a failed resume is logged, not retried.
  */
 const lastRefusal = new Map<string, string | null>();
 
@@ -300,8 +310,12 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
       if (live.has(c.sessionId)) {
         // Re-read: a Done, snooze or block while this pass awaited may have dropped it.
         if (!store.checks().some((x) => x.sessionId === c.sessionId)) continue;
-        const refused = await deps.send(c.sessionId, c.prompt);
-        if (!refused) store.clearCheck(c.sessionId, now, "sent");
+        const r = await deps.send(c.sessionId, c.prompt);
+        const refused = r.sent ? null : r.reason;
+        if (r.sent) {
+          store.clearCheck(c.sessionId, now, "sent");
+          if (!r.confirmed) deps.log(`check ${c.sessionId}: sent to its socket, but its transcript shows no enqueue record`);
+        }
         // Logged when the reason changes, not every 15s pass.
         else if (lastRefusal.get(c.sessionId) !== refused) deps.log(`check ${c.sessionId}: send refused (${refused}); retrying each pass`);
         lastRefusal.set(c.sessionId, refused);

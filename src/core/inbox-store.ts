@@ -31,7 +31,7 @@ export interface DispositionRow {
   kind: DispositionKind;
   /** Wake timestamp (ms) — snoozed only. */
   until: number | null;
-  /** Blocked: the free-text reason. Snoozed: the wake prompt the session resumes with, or null
+  /** Blocked: the free-text reason. Snoozed: its wake prompt, which its check delivers, or null
    * for a plain snooze (docs/inbox.md, Daemon and wakes). Future: may hold a session ref (ADR 0013). */
   note: string | null;
   createdAt: number;
@@ -41,7 +41,7 @@ export interface DispositionRow {
   deviceId: string | null;
 }
 
-/** A snooze's wake prompt kept past a peer wake: delivered at `at` (`checkPass`, core/inbox-wake.ts). */
+/** A wake prompt a session scheduled for itself (`snooze-self`): delivered at `at` (`checkPass`, core/inbox-wake.ts). */
 export interface CheckRow {
   sessionId: string;
   at: number;
@@ -137,7 +137,11 @@ export class InboxStore {
 
   // ── verbs (each refuses invalid targets, mirrors ADR semantics) ──────────
 
-  /** Park until `until`. Re-snoozing re-arms the wake auto-reopen and replaces the wake prompt. */
+  /**
+   * Park until `until`. Re-snoozing re-arms the wake auto-reopen and replaces the wake prompt. A wake
+   * prompt is also scheduled as a check, which delivers it: unlike the snooze, it outlives a reply,
+   * an unpark or a peer wake.
+   */
   snooze(
     sessionId: string,
     until: number,
@@ -156,7 +160,11 @@ export class InboxStore {
              created_at=excluded.created_at, auto_resumed=0, device_id=excluded.device_id`,
         )
         .run(sessionId, until, wakePrompt, now, deviceId);
-      this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
+      if (wakePrompt)
+        this.db
+          .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
+          .run(sessionId, until, wakePrompt, now);
+      else this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
       this.event(sessionId, now, "snooze", wakePrompt ? { until, wakePrompt } : { until });
       return true;
     })();
@@ -238,20 +246,10 @@ export class InboxStore {
 
   /**
    * Unpark for a peer message (core/peer-wake.ts): clear the snooze, block or archive. A
-   * snooze whose wake prompt hasn't run yet keeps it as a check at the snooze's time, so the
-   * work the session scheduled for itself still happens.
+   * snooze's pending check stays, so the work the session scheduled for itself still happens.
    */
   unparkForPeer(sessionId: string, now: number): void {
     this.db.transaction(() => {
-      const d = this.db
-        .query("SELECT kind, until, note, auto_resumed FROM dispositions WHERE session_id = ?")
-        .get(sessionId) as { kind: DispositionKind; until: number | null; note: string | null; auto_resumed: number } | null;
-      if (d?.kind === "snoozed" && d.note && d.until !== null && !d.auto_resumed) {
-        this.db
-          .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
-          .run(sessionId, d.until, d.note, now);
-        this.event(sessionId, now, "check", { at: d.until });
-      }
       this.clearDisposition(sessionId, now, "peer-message");
       this.unarchive(sessionId, now);
     })();
@@ -267,11 +265,19 @@ export class InboxStore {
     return rows.map((r) => ({ sessionId: r.session_id, at: r.at, prompt: r.prompt, createdAt: r.created_at }));
   }
 
-  /** A check delivered (typed into the live session, or resumed with). False = already gone: someone else claimed or dropped it. */
+  /**
+   * A check delivered (sent to the live session, or resumed with). It is its snooze's wake, so a
+   * snooze still standing is marked auto-resumed: `wakePass` never reopens it a second time, and
+   * the run reads as a wake prompt's (`isWakePromptRun`). False = already gone: someone else
+   * claimed or dropped it.
+   */
   clearCheck(sessionId: string, now: number, how: "sent" | "resumed"): boolean {
-    if (!this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) return false;
-    this.event(sessionId, now, "check_done", { how });
-    return true;
+    return this.db.transaction(() => {
+      if (!this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) return false;
+      this.db.query("UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed'").run(sessionId);
+      this.event(sessionId, now, "check_done", { how });
+      return true;
+    })();
   }
 
   /**

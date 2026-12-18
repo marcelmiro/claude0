@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkCwd, checkPass, liveSessions, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
 import { InboxStore } from "./inbox-store";
+import type { SocketSend } from "./session-socket";
 import type { DispositionRow } from "./inbox-store";
 
 const NOW = 1_000_000;
@@ -20,7 +21,7 @@ describe("dueWakes", () => {
       snoozed("live", NOW - 1),
       ["blocked", { sessionId: "blocked", kind: "blocked" as const, until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null }] as [string, DispositionRow],
     ]);
-    const woken = dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW);
+    const woken = dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW, new Set());
     expect(woken.map((w) => w.sessionId).sort()).toEqual(["due", "exactly-now"]);
     expect(woken[0]!.snoozedAt).toBe(NOW - 5_000);
   });
@@ -30,16 +31,15 @@ describe("dueWakes", () => {
       snoozed("phone-set", NOW - 1, { deviceId: "dev-1" }),
       snoozed("mac-set", NOW - 1),
     ]);
-    const woken = dueWakes(disp, new Map(), new Set(), NOW);
+    const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set());
     expect(woken.find((w) => w.sessionId === "phone-set")!.deviceId).toBe("dev-1");
     expect(woken.find((w) => w.sessionId === "mac-set")!.deviceId).toBeNull();
   });
 
-  test("the wake prompt rides along; a plain snooze has none", () => {
+  test("a snooze with a pending check wakes through it, not here", () => {
     const disp = new Map([snoozed("prompted", NOW - 1, { note: "check the run" }), snoozed("plain", NOW - 1)]);
-    const woken = dueWakes(disp, new Map(), new Set(), NOW);
-    expect(woken.find((w) => w.sessionId === "prompted")!.wakePrompt).toBe("check the run");
-    expect(woken.find((w) => w.sessionId === "plain")!.wakePrompt).toBeNull();
+    const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set(["prompted"]));
+    expect(woken.map((w) => w.sessionId)).toEqual(["plain"]);
   });
 
   test("shellQuote survives quotes and shell metacharacters", async () => {
@@ -48,29 +48,27 @@ describe("dueWakes", () => {
   });
 
   test("empty inputs wake nothing", () => {
-    expect(dueWakes(new Map(), new Map(), new Set(), NOW)).toEqual([]);
+    expect(dueWakes(new Map(), new Map(), new Set(), NOW, new Set())).toEqual([]);
   });
 });
 
 describe("checkPass", () => {
-  function setup(live: string[], sendOk = true) {
+  function setup(live: string[], sent: SocketSend = { sent: true, confirmed: true }) {
     const store = new InboxStore(":memory:");
-    for (const id of ["live", "exited", "later"]) {
+    for (const id of ["live", "exited", "later"])
       store.snooze(id, id === "later" ? NOW + 60_000 : NOW - 1, NOW - 10_000, null, `check ${id}`);
-      store.unparkForPeer(id, NOW - 5_000);
-    }
     const calls: string[] = [];
     const deps: CheckDeps = {
       tmuxUp: async () => true,
       live: async () => new Set(live),
-      send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk ? null : "no-input-box"),
+      send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sent),
       resume: async (id, prompt) => (calls.push(`resume ${id}: ${prompt}`), true),
       log: (line) => void calls.push(`log ${line}`),
     };
     return { store, calls, deps };
   }
 
-  test("a due check is typed into a running session and resumes an exited one; a future one waits", async () => {
+  test("a due check is sent to a running session and resumes an exited one; a future one waits", async () => {
     const { store, calls, deps } = setup(["live", "later"]);
     await checkPass(store, NOW, deps);
     expect(calls.sort()).toEqual(["resume exited: check exited", "send live: check live"]);
@@ -84,13 +82,22 @@ describe("checkPass", () => {
     expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
   });
 
-  test("a refused send stays due for the next pass", async () => {
-    const { store, calls, deps } = setup(["live", "exited"], false);
+  test("a send that never connected stays due for the next pass", async () => {
+    const { store, calls, deps } = setup(["live", "exited"], { sent: false, reason: "socket: ECONNREFUSED" });
     await checkPass(store, NOW, deps);
     await checkPass(store, NOW + 15_000, deps);
     expect(calls.filter((c) => c.startsWith("send live"))).toHaveLength(2);
-    expect(calls.filter((c) => c.startsWith("log check live"))).toEqual(["log check live: send refused (no-input-box); retrying each pass"]);
+    expect(calls.filter((c) => c.startsWith("log check live"))).toEqual(["log check live: send refused (socket: ECONNREFUSED); retrying each pass"]);
     expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
+  });
+
+  test("a send the session never confirmed is logged and not resent: it may have landed", async () => {
+    const { store, calls, deps } = setup(["live"], { sent: true, confirmed: false });
+    await checkPass(store, NOW, deps);
+    await checkPass(store, NOW + 15_000, deps);
+    expect(calls.filter((c) => c.startsWith("send live"))).toHaveLength(1);
+    expect(calls).toContain("log check live: sent to its socket, but its transcript shows no enqueue record");
+    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
   });
 
   test("a resume that throws is logged and not retried; the session stays archived", async () => {
@@ -135,7 +142,7 @@ describe("checkPass", () => {
     expect(store.isArchived("exited")).toBe(true);
   });
 
-  test("a check dropped while the pass awaited liveness is not typed in", async () => {
+  test("a check dropped while the pass awaited liveness is not sent", async () => {
     const { store, calls, deps } = setup(["live"]);
     const live = deps.live;
     deps.live = async () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { peerWakeClaimed, readPeerRecords, recordPeerAddresses, resolvePeerTarget, type PeerRecord } from "./peer-wake";
+import { readPeerRecords, recordPeerAddresses, resolvePeerTarget, type PeerRecord } from "./peer-wake";
 import type { NativeAddress } from "./session-state";
 
 let dir: string;
@@ -98,13 +98,4 @@ test("a name several dead sessions held goes to the one that held it last", () =
   const newer = addr(200, "s2", "Fix Login");
   expect(resolvePeerTarget("Fix Login", [], [rec(newer, 5), rec(older, 1)])?.sessionId).toBe("s2");
   expect(resolvePeerTarget("Fix Login", [], [rec(older, 1), rec(newer, 5)])?.sessionId).toBe("s2");
-});
-
-test("peerWakeClaimed: a fresh waking claim counts, a stale one (a waker that died) or none doesn't", () => {
-  expect(peerWakeClaimed("s1", dir)).toBe(false);
-  writeFileSync(`${dir}/waking-s1`, "");
-  expect(peerWakeClaimed("s1", dir)).toBe(true);
-  const old = (Date.now() - 121_000) / 1000;
-  utimesSync(`${dir}/waking-s1`, old, old);
-  expect(peerWakeClaimed("s1", dir)).toBe(false);
 });

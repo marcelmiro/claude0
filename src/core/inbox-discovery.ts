@@ -23,7 +23,7 @@ import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
-import { peerWakeClaimed, recordPeerAddresses } from "./peer-wake";
+import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses } from "./session-state";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
@@ -159,8 +159,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
         inputAt = path ? await readLastInputAt(path) : null;
       } catch {}
     }
-    const peerWaking = !p?.real && eff === "running" && peerWakeClaimed(s.id);
-    if (replyEdge(p?.real?.status, p?.since, eff, inputAt, peerWaking)) {
+    if (replyEdge(p?.real?.status, p?.since, eff, inputAt)) {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
       store.replyObserved(s.id, now);
     }
@@ -307,19 +306,16 @@ const REPLACED = { reason: "replaced" } as const;
  * `/model` from portkey, a hand `/rename` — still flashes `running` for ~100–400ms, and a
  * background task's notification runs a turn nobody asked for. 1s of slack covers the
  * observation lag on `since`; a previous turn's input sits ≥1.5s before it (Claude reports
- * idle ~1.5s after a turn ends). First sight during a peer wake is no reply: a session snoozed
- * mid-turn reads running from its hook log until its `<pid>.json` exists. Pure; unit-tested.
+ * idle ~1.5s after a turn ends). Pure; unit-tested.
  */
 export function replyEdge(
   prevStatus: string | undefined,
   prevSince: number | undefined,
   status: string,
   inputAt: number | null,
-  peerWaking = false,
 ): boolean {
   if (status !== "running" || prevStatus === "running") return false;
-  if (prevStatus === undefined) return !peerWaking;
-  if (prevStatus === "waiting") return true;
+  if (prevStatus === undefined || prevStatus === "waiting") return true;
   return inputAt !== null && prevSince !== undefined && inputAt > prevSince - 1_000;
 }
 
