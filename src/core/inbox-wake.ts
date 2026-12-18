@@ -271,6 +271,9 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
       } else {
         const up = await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
         store.clearCheck(c.sessionId, now, "resumed");
+        // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
+        // still the latest event, and the check_done above isn't one.
+        store.unarchive(c.sessionId, now);
         if (!up) deps.log(`check ${c.sessionId}: resume window didn't report back`);
       }
     } catch (e) {

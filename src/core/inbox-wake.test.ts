@@ -105,4 +105,11 @@ describe("checkPass", () => {
     expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
     expect(calls).toContain("log check exited: resume window didn't report back");
   });
+
+  test("a resumed session whose pane was closed comes back unarchived", async () => {
+    const { store, deps } = setup([]);
+    store.archive("exited", NOW - 1_000, { reason: "pane-closed" });
+    await checkPass(store, NOW, deps);
+    expect(store.isArchived("exited")).toBe(false);
+  });
 });
