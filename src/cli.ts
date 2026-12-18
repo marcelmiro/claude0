@@ -522,11 +522,11 @@ export const HOOK_VERSION = 28;
 // agree on what "a phone is watching" means.
 const CONSUMER_FRESH_S = 40;
 
-// What every Claude session in a tmux pane is told at start: session-start.sh cats this file
-// from the checkout setup ran from, and Claude Code adds a SessionStart hook's stdout to the
-// context, so an edit reaches the next session without a re-setup (docs/portkey.md § The
-// thread as reports).
-export const SESSION_CONTEXT_PATH = `${import.meta.dir}/session-context.md`;
+// What every Claude session in a tmux pane is told at start: session-start.sh cats
+// src/session-context.md from the checkout ~/.local/bin/claude0 links to — setup repoints that
+// link on every run, while the hook itself is rewritten only on a HOOK_VERSION bump — and
+// Claude Code adds a SessionStart hook's stdout to the context (docs/portkey.md § The thread
+// as reports).
 
 // SessionStart pane→session mapper. Writes one file per pane (panes/<paneId> → sessionId)
 // atomically (temp+rename) — the hook OWNS the map, so there's no shared-file write race and
@@ -549,7 +549,7 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
   D=~/.config/claude0/panes
   mkdir -p "$D"
   printf '%s' "$SESSION_ID" > "$D/$PANE_ID.$$.tmp" && mv "$D/$PANE_ID.$$.tmp" "$D/$PANE_ID"
-  cat ${shellQuote(SESSION_CONTEXT_PATH)} 2>/dev/null
+  C0_BIN=$(readlink -f ~/.local/bin/claude0) && cat "\${C0_BIN%/bin/claude0.ts}/src/session-context.md"
 fi
 `;
 
