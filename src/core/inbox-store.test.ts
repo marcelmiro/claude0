@@ -240,7 +240,7 @@ describe("a snooze's wake prompt is a check", () => {
     s.archive("peer", 2, { reason: "pane-closed" });
     s.unparkForPeer("peer", 3);
     s.replyObserved("reply", 3);
-    s.clearDisposition("reopen", 3, "manual"); // Enter on the parked row, portkey's restore
+    s.clearDisposition("reopen", 3, "manual"); // Enter in the preview, portkey's restore
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);
     expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["peer", "reopen", "reply"]);
