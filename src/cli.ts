@@ -514,7 +514,7 @@ function isSubsequence(sub: string, str: string): boolean {
 // claude0 setup
 // ---------------------------------------------------------------------------
 
-export const HOOK_VERSION = 27;
+export const HOOK_VERSION = 28;
 
 // A bridge-consumer marker older than this is a dead phone connection: the bridge
 // touches it on SSE connect and every 15s heartbeat, so 40s tolerates one missed
@@ -522,11 +522,11 @@ export const HOOK_VERSION = 27;
 // agree on what "a phone is watching" means.
 const CONSUMER_FRESH_S = 40;
 
-// What every Claude session in a tmux pane is told at start: session-start.sh prints it, and
-// Claude Code adds a SessionStart hook's stdout to the context. Portkey folds the work behind
-// the final reply and draws a hinted table as a chart (docs/portkey.md § The thread as
-// reports, § Charts); the terminal shows the plain table.
-export const SESSION_CONTEXT = `Your replies are read in two places: a terminal (Claude Code) and a phone app that renders GitHub-flavored markdown. Lead with the finding, and make the final reply self-contained: repeat anything the user asked you to report along the way, because the phone folds away notes written between tool calls. When a trend or comparison is clearer as a shape than as numbers, put the data in a GFM markdown table and put a chart hint on its own line directly above it: <!-- chart: bar --> (also hbar or line; add "stacked" to a bar only when the columns are parts of one total, and then include every part so each row sums to its total, adding an Other column if needed). A hinted table has at least 3 rows; its first column holds the labels; every other column is a number in one shared unit (put a second unit in its own table), at most 4 of them (fold the rest into Other); no total row. Normal formatting such as 1,234, 12% and 14k is fine. bar = time on the x axis, up to about 12 rows; hbar = ranked categories, largest first; line = many evenly spaced points. One chart per comparison; never chart the same numbers twice. The phone draws the chart and keeps the table one tap away; the terminal shows the table. A plain text answer is still right when there is nothing to chart.`;
+// What every Claude session in a tmux pane is told at start: session-start.sh cats this file
+// from the checkout setup ran from, and Claude Code adds a SessionStart hook's stdout to the
+// context, so an edit reaches the next session without a re-setup (docs/portkey.md § The
+// thread as reports).
+export const SESSION_CONTEXT_PATH = `${import.meta.dir}/session-context.md`;
 
 // SessionStart pane→session mapper. Writes one file per pane (panes/<paneId> → sessionId)
 // atomically (temp+rename) — the hook OWNS the map, so there's no shared-file write race and
@@ -549,9 +549,7 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
   D=~/.config/claude0/panes
   mkdir -p "$D"
   printf '%s' "$SESSION_ID" > "$D/$PANE_ID.$$.tmp" && mv "$D/$PANE_ID.$$.tmp" "$D/$PANE_ID"
-  cat <<'C0_CONTEXT'
-${SESSION_CONTEXT}
-C0_CONTEXT
+  cat ${shellQuote(SESSION_CONTEXT_PATH)} 2>/dev/null
 fi
 `;
 

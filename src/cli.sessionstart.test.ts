@@ -12,7 +12,7 @@ import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect, beforeAll, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
-import { SESSION_CONTEXT, setup } from "./cli";
+import { SESSION_CONTEXT_PATH, setup } from "./cli";
 
 const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
 const stubBin = `${TEST_HOME}/stub-bin-ps`;
@@ -65,7 +65,8 @@ test("without CLAUDE_PID the hook still records the pane (no tty check possible)
 
 test("the pane's own claude is told the reply conventions (stdout becomes session context)", async () => {
   const out = await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" });
-  expect(out.trim()).toBe(SESSION_CONTEXT);
+  expect(out).toBe(readFileSync(SESSION_CONTEXT_PATH, "utf8"));
+  expect(out).toContain("<!-- chart: bar -->");
 });
 
 test("a nested tty-less claude and a claude outside tmux get no session context", async () => {
