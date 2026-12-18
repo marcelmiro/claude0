@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { dueWakes, shellQuote } from "./inbox-wake";
+import { checkPass, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { InboxStore } from "./inbox-store";
 import type { DispositionRow } from "./inbox-store";
 
 const NOW = 1_000_000;
@@ -48,5 +49,49 @@ describe("dueWakes", () => {
 
   test("empty inputs wake nothing", () => {
     expect(dueWakes(new Map(), new Map(), new Set(), NOW)).toEqual([]);
+  });
+});
+
+describe("checkPass", () => {
+  function setup(live: string[], sendOk = true) {
+    const store = new InboxStore(":memory:");
+    for (const id of ["live", "exited", "later"]) {
+      store.snooze(id, id === "later" ? NOW + 60_000 : NOW - 1, NOW - 10_000, null, `check ${id}`);
+      store.unparkForPeer(id, NOW - 5_000);
+    }
+    const calls: string[] = [];
+    const deps: CheckDeps = {
+      live: async () => new Set(live),
+      send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk),
+      resume: async (id, prompt) => void calls.push(`resume ${id}: ${prompt}`),
+    };
+    return { store, calls, deps };
+  }
+
+  test("a due check is typed into a running session and resumes an exited one; a future one waits", async () => {
+    const { store, calls, deps } = setup(["live", "later"]);
+    await checkPass(store, NOW, deps);
+    expect(calls.sort()).toEqual(["resume exited: check exited", "send live: check live"]);
+    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
+  });
+
+  test("a refused send stays due for the next pass", async () => {
+    const { store, calls, deps } = setup(["live", "exited"], false);
+    await checkPass(store, NOW, deps);
+    await checkPass(store, NOW + 15_000, deps);
+    expect(calls.filter((c) => c.startsWith("send live"))).toHaveLength(2);
+    expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
+  });
+
+  test("a resume is claimed before it spawns, so a failed spawn never repeats", async () => {
+    const { store, calls, deps } = setup([]);
+    deps.resume = async (id) => {
+      calls.push(`resume ${id}`);
+      throw new Error("tmux down");
+    };
+    await checkPass(store, NOW, deps);
+    await checkPass(store, NOW + 15_000, deps);
+    expect(calls.sort()).toEqual(["resume exited", "resume live"]);
+    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
   });
 });

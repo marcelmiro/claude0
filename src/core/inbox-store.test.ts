@@ -225,3 +225,47 @@ describe("cross-connection change detection", () => {
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
   });
 });
+
+describe("peer wake keeps a snooze's wake prompt as a check", () => {
+  test("a prompted snooze unparks and leaves its prompt scheduled at the snooze time", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check the deploy");
+    s.unparkForPeer("a", 2);
+    expect(s.dispositions().has("a")).toBe(false);
+    expect(s.checks()).toEqual([{ sessionId: "a", at: 5000, prompt: "check the deploy", createdAt: 2 }]);
+  });
+
+  test("a plain snooze, a block, an archive and an already-run prompted wake leave no check", () => {
+    const s = fresh();
+    s.snooze("plain", 5000, 1);
+    s.block("blocked", "waiting on review", 1);
+    s.archive("done", 1);
+    s.snooze("ran", 5000, 1, null, "check");
+    s.markAutoResumed("ran", 6000); // the wake already resumed it with the prompt
+    for (const id of ["plain", "blocked", "done", "ran"]) s.unparkForPeer(id, 7000);
+    expect(s.checks()).toEqual([]);
+    expect(s.dispositions().size).toBe(0);
+    expect(s.isArchived("done")).toBe(false);
+  });
+
+  test("a newer snooze or block, or done, drops a pending check; a closed pane doesn't", () => {
+    const s = fresh();
+    for (const id of ["resnoozed", "blocked", "done", "closed"]) {
+      s.snooze(id, 5000, 1, null, "check");
+      s.unparkForPeer(id, 2);
+    }
+    s.snooze("resnoozed", 9000, 3);
+    s.block("blocked", "x", 3);
+    s.archive("done", 3);
+    s.archive("closed", 3, { reason: "pane-closed" });
+    expect(s.checks().map((c) => c.sessionId)).toEqual(["closed"]);
+  });
+
+  test("clearCheck removes it once delivered", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    s.unparkForPeer("a", 2);
+    s.clearCheck("a", 6000, "sent");
+    expect(s.checks()).toEqual([]);
+  });
+});

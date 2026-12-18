@@ -13,6 +13,7 @@ import { USER_SHELL, nameArg } from "./launch-command";
 import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
+import { loadNativeAddresses } from "./session-state";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
@@ -212,6 +213,53 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
     } catch {
       // best-effort per session; the claim stands (no wake retry storm), the
       // row still resurfaces in Needs You via the sidebar's woken derivation
+    }
+  }
+}
+
+export interface CheckDeps {
+  /** Sessions with claude running right now. */
+  live: () => Promise<Set<string>>;
+  /** Type the prompt into the running session; false = refused (a dialog, a busy input), retry later. */
+  send: (sessionId: string, prompt: string) => Promise<boolean>;
+  /** Resume the exited session with the prompt, like a prompted snooze wake. */
+  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<void>;
+}
+
+function defaultCheckDeps(store: InboxStore): CheckDeps {
+  return {
+    live: async () => new Set((await loadNativeAddresses()).map((a) => a.sessionId)),
+    // Loaded here: session-api is heavy, and only a due check needs it.
+    send: async (sessionId, prompt) => (await (await import("./session-api")).sendMessage(sessionId, prompt)).ok,
+    resume: async (sessionId, prompt, createdAt, now) => {
+      const row = snapshotRow(store, sessionId);
+      const home = process.env.HOME ?? "/";
+      const dir = (await resolveRestoreTarget(sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
+      await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt);
+    },
+  };
+}
+
+/**
+ * Deliver due checks: a snooze's wake prompt kept past a peer wake (`unparkForPeer`). A
+ * session with claude running gets it typed in through `sendMessage`, whose input guards
+ * refuse a dialog or a bare shell; a refusal is retried next pass. An exited session is
+ * resumed with it, claimed first (the check is cleared) so a failed spawn never repeats.
+ */
+export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
+  const due = store.checks().filter((c) => c.at <= now);
+  if (!due.length) return;
+  const live = await deps.live();
+  for (const c of due) {
+    try {
+      if (live.has(c.sessionId)) {
+        if (await deps.send(c.sessionId, c.prompt)) store.clearCheck(c.sessionId, now, "sent");
+      } else {
+        store.clearCheck(c.sessionId, now, "resumed");
+        await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
+      }
+    } catch {
+      // best-effort per session, like wakePass
     }
   }
 }

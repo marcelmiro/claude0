@@ -41,6 +41,14 @@ export interface DispositionRow {
   deviceId: string | null;
 }
 
+/** A snooze's wake prompt kept past a peer wake: delivered at `at` (`checkPass`, core/inbox-wake.ts). */
+export interface CheckRow {
+  sessionId: string;
+  at: number;
+  prompt: string;
+  createdAt: number;
+}
+
 export interface InboxEvent {
   id: number;
   sessionId: string;
@@ -83,6 +91,12 @@ CREATE TABLE IF NOT EXISTS snapshot(
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS checks(
+  session_id TEXT PRIMARY KEY,
+  at         INTEGER NOT NULL,
+  prompt     TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `;
 
 export class InboxStore {
@@ -142,6 +156,7 @@ export class InboxStore {
              created_at=excluded.created_at, auto_resumed=0, device_id=excluded.device_id`,
         )
         .run(sessionId, until, wakePrompt, now, deviceId);
+      this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
       this.event(sessionId, now, "snooze", wakePrompt ? { until, wakePrompt } : { until });
       return true;
     })();
@@ -159,6 +174,7 @@ export class InboxStore {
              created_at=excluded.created_at, auto_resumed=0, device_id=NULL`,
         )
         .run(sessionId, note, now);
+      this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
       this.event(sessionId, now, "block", { note });
       return true;
     })();
@@ -185,6 +201,8 @@ export class InboxStore {
     return this.db.transaction(() => {
       if (this.isArchived(sessionId)) return false;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
+      // Done drops a pending check; a closed pane doesn't (the check resumes the session).
+      if (!meta) this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
       this.db.query("INSERT INTO archived(session_id, archived_at) VALUES (?, ?)").run(sessionId, now);
       this.event(sessionId, now, "archive", meta);
       return true;
@@ -215,6 +233,44 @@ export class InboxStore {
     if (!hit) return false;
     this.event(sessionId, now, "auto_resume");
     return true;
+  }
+
+  /**
+   * Unpark for a peer message (core/peer-wake.ts): clear the snooze, block or archive. A
+   * snooze whose wake prompt hasn't run yet keeps it as a check at the snooze's time, so the
+   * work the session scheduled for itself still happens.
+   */
+  unparkForPeer(sessionId: string, now: number): void {
+    this.db.transaction(() => {
+      const d = this.db
+        .query("SELECT kind, until, note, auto_resumed FROM dispositions WHERE session_id = ?")
+        .get(sessionId) as { kind: DispositionKind; until: number | null; note: string | null; auto_resumed: number } | null;
+      if (d?.kind === "snoozed" && d.note && d.until !== null && !d.auto_resumed) {
+        this.db
+          .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
+          .run(sessionId, d.until, d.note, now);
+        this.event(sessionId, now, "check", { at: d.until });
+      }
+      this.clearDisposition(sessionId, now, "peer-message");
+      this.unarchive(sessionId, now);
+    })();
+  }
+
+  checks(): CheckRow[] {
+    const rows = this.db.query("SELECT session_id, at, prompt, created_at FROM checks").all() as Array<{
+      session_id: string;
+      at: number;
+      prompt: string;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({ sessionId: r.session_id, at: r.at, prompt: r.prompt, createdAt: r.created_at }));
+  }
+
+  /** A check delivered (typed into the live session, or resumed with). */
+  clearCheck(sessionId: string, now: number, how: "sent" | "resumed"): void {
+    if (this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId).changes) {
+      this.event(sessionId, now, "check_done", { how });
+    }
   }
 
   /**

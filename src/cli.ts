@@ -1917,7 +1917,7 @@ export async function daemon(): Promise<void> {
     return;
   }
 
-  const { wakePass } = await import("./core/inbox-wake");
+  const { wakePass, checkPass } = await import("./core/inbox-wake");
 
   // Populate the config cache once for the daemon's lifetime: the sidebar
   // renderer's rows read ui.repoAbbreviations and its tmux wiring reads tmux.keys.
@@ -1928,6 +1928,7 @@ export async function daemon(): Promise<void> {
     const store = new InboxStore();
     try {
       await wakePass(store);
+      await checkPass(store);
     } finally {
       store.close();
     }
@@ -2019,6 +2020,7 @@ export async function daemon(): Promise<void> {
         const store = new InboxStore();
         try {
           await wakePass(store);
+          await checkPass(store);
         } finally {
           store.close();
         }
