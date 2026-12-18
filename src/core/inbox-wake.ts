@@ -7,8 +7,9 @@
  * only evaluates the status line while a client is attached, so a midnight
  * wake with no terminal open would silently not fire from there.
  */
+import { appendFileSync } from "node:fs";
 import type { DispositionRow, InboxStore } from "./inbox-store";
-import { loadConfig } from "./config";
+import { PATHS, loadConfig } from "./config";
 import { USER_SHELL, nameArg } from "./launch-command";
 import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
@@ -223,8 +224,9 @@ export interface CheckDeps {
   live: () => Promise<Set<string>>;
   /** Type the prompt into the running session; false = refused (a dialog, a busy input), retry later. */
   send: (sessionId: string, prompt: string) => Promise<boolean>;
-  /** Resume the exited session with the prompt, like a prompted snooze wake. */
-  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<void>;
+  /** Resume the exited session with the prompt, like a prompted snooze wake; false = no window reported back. */
+  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<boolean>;
+  log: (line: string) => void;
 }
 
 function defaultCheckDeps(store: InboxStore): CheckDeps {
@@ -241,7 +243,12 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       const row = snapshotRow(store, sessionId);
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
-      await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt);
+      return !!(await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
+    },
+    log: (line) => {
+      try {
+        appendFileSync(`${PATHS.dir}/peer-wake.log`, `${new Date().toISOString()} ${line}\n`);
+      } catch {}
     },
   };
 }
@@ -250,7 +257,8 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
  * Deliver due checks: a snooze's wake prompt kept past a peer wake (`unparkForPeer`). A
  * session with claude running gets it typed in through `sendMessage`, whose input guards
  * refuse a dialog or a bare shell; a refusal is retried next pass. An exited session is
- * resumed with it, claimed first (the check is cleared) so a failed spawn never repeats.
+ * resumed with it; a resume that throws (tmux refused, so no window) keeps the check for the
+ * next pass, and a booting resume counts as live then, so it isn't resumed twice.
  */
 export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
   const due = store.checks().filter((c) => c.at <= now);
@@ -261,11 +269,12 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
       if (live.has(c.sessionId)) {
         if (await deps.send(c.sessionId, c.prompt)) store.clearCheck(c.sessionId, now, "sent");
       } else {
+        const up = await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
         store.clearCheck(c.sessionId, now, "resumed");
-        await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
+        if (!up) deps.log(`check ${c.sessionId}: resume window didn't report back`);
       }
-    } catch {
-      // best-effort per session, like wakePass
+    } catch (e) {
+      deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : e}; retrying next pass`);
     }
   }
 }

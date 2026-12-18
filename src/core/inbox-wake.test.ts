@@ -63,7 +63,8 @@ describe("checkPass", () => {
     const deps: CheckDeps = {
       live: async () => new Set(live),
       send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sendOk),
-      resume: async (id, prompt) => void calls.push(`resume ${id}: ${prompt}`),
+      resume: async (id, prompt) => (calls.push(`resume ${id}: ${prompt}`), true),
+      log: (line) => void calls.push(`log ${line}`),
     };
     return { store, calls, deps };
   }
@@ -83,15 +84,25 @@ describe("checkPass", () => {
     expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
   });
 
-  test("a resume is claimed before it spawns, so a failed spawn never repeats", async () => {
+  test("a resume that throws (no window) keeps the check and logs; the next pass retries", async () => {
     const { store, calls, deps } = setup([]);
     deps.resume = async (id) => {
       calls.push(`resume ${id}`);
       throw new Error("tmux down");
     };
     await checkPass(store, NOW, deps);
+    expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
+    expect(calls).toContain("log check exited: tmux down; retrying next pass");
+    deps.resume = async (id) => (calls.push(`resume ${id} ok`), true);
     await checkPass(store, NOW + 15_000, deps);
-    expect(calls.sort()).toEqual(["resume exited", "resume live"]);
     expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
+  });
+
+  test("a resume whose window doesn't report back is logged, not retried", async () => {
+    const { store, calls, deps } = setup([]);
+    deps.resume = async () => false;
+    await checkPass(store, NOW, deps);
+    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
+    expect(calls).toContain("log check exited: resume window didn't report back");
   });
 });
