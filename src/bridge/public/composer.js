@@ -973,7 +973,8 @@ export function Composer({ disabled, status }) {
           onAllSkills=${openAllSkills}
           onFiles=${onFiles}
         />
-        <div class=${bashMode ? "field bashfield" : "field"}>
+        <!-- The pill's padding is the wrapper's, not the textarea's: a tap there still opens the field. -->
+        <div class=${bashMode ? "field bashfield" : "field"} onClick=${(e) => e.target === e.currentTarget && ref.current?.focus()}>
           ${bashMode && html`<span class="bangglyph" onClick=${() => exitBash()} aria-label="Leave bash mode">!</span>`}
           <textarea
             ref=${ref}
