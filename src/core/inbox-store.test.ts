@@ -248,9 +248,9 @@ describe("peer wake keeps a snooze's wake prompt as a check", () => {
     expect(s.isArchived("done")).toBe(false);
   });
 
-  test("a newer snooze or block, or done, drops a pending check; a closed pane doesn't", () => {
+  test("a newer snooze or block, or done, drops a pending check; a closed pane or a /clear doesn't", () => {
     const s = fresh();
-    for (const id of ["resnoozed", "blocked", "done", "closed"]) {
+    for (const id of ["resnoozed", "blocked", "done", "closed", "cleared"]) {
       s.snooze(id, 5000, 1, null, "check");
       s.unparkForPeer(id, 2);
     }
@@ -258,7 +258,8 @@ describe("peer wake keeps a snooze's wake prompt as a check", () => {
     s.block("blocked", "x", 3);
     s.archive("done", 3);
     s.archive("closed", 3, { reason: "pane-closed" });
-    expect(s.checks().map((c) => c.sessionId)).toEqual(["closed"]);
+    s.archive("cleared", 3, { reason: "replaced" });
+    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["cleared", "closed"]);
   });
 
   test("clearCheck removes it once delivered", () => {

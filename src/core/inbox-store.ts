@@ -197,11 +197,12 @@ export class InboxStore {
   }
 
   /** Done. Clears any disposition; idempotent-refuses a second archive. */
-  archive(sessionId: string, now: number, meta?: { reason: "pane-closed" }): boolean {
+  archive(sessionId: string, now: number, meta?: { reason: "pane-closed" | "replaced" }): boolean {
     return this.db.transaction(() => {
       if (this.isArchived(sessionId)) return false;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
-      // Done drops a pending check; a closed pane doesn't (the check resumes the session).
+      // An explicit Done drops a pending check; a closed pane or a /clear in it doesn't (the
+      // check resumes the session).
       if (!meta) this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
       this.db.query("INSERT INTO archived(session_id, archived_at) VALUES (?, ?)").run(sessionId, now);
       this.event(sessionId, now, "archive", meta);
