@@ -691,9 +691,10 @@ const cachedRepos = swrCache(REPOS_TTL, () => reposPayload());
  * hit serves the value; an EXPIRED hit serves the stale value immediately and kicks one
  * deduplicated background recompute (a failed recompute keeps the stale value); only a
  * cold miss (nothing cached for the key) blocks the request, deduped across concurrent
- * callers. The phone therefore never waits on git/gh past a key's very first request.
+ * callers. The phone therefore never waits on git/gh past a key's very first request —
+ * except for an expired value `servable` rejects, which blocks like a cold miss.
  */
-function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: string) => Promise<V> {
+function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>, servable = (_: V) => true): (key: string) => Promise<V> {
   const cache = new Map<string, { ts: number; value: V }>();
   const inflight = new Map<string, Promise<V>>();
   const start = (key: string): Promise<V> => {
@@ -712,7 +713,10 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>): (key: s
   return async (key: string): Promise<V> => {
     const hit = cache.get(key);
     if (!hit) return start(key); // cold miss — block, deduped
-    if (Date.now() - hit.ts >= ttl) start(key).catch(() => {}); // expired — revalidate behind the response
+    if (Date.now() - hit.ts >= ttl) {
+      if (!servable(hit.value)) return start(key);
+      start(key).catch(() => {}); // expired — revalidate behind the response
+    }
     return hit.value;
   };
 }
@@ -739,7 +743,14 @@ const prByNumber = swrCache(PR_TTL, (key) => {
   const i = key.lastIndexOf("#");
   return gh(pullRequestInRepo(key.slice(0, i), Number(key.slice(i + 1))));
 });
-const prByBranch = swrCache(PR_TTL, (key) => gh(branchPullRequest(key.slice(key.indexOf("\0") + 1))));
+// A stale "no PR" is never served: opening one is the change it would hide, and a PR the
+// transcript scan can't see (`gh pr create | tail -1` keeps only gh's trailing hint) would
+// stay missing from the PR card until the session next writes.
+const prByBranch = swrCache(
+  PR_TTL,
+  (key) => gh(branchPullRequest(key.slice(key.indexOf("\0") + 1))),
+  (v) => v.state !== "no-pr" && v.state !== "local-only",
+);
 const prSlug = swrCache(PR_TTL, (dir) => gh(repoSlug(dir)));
 // Caught here, after the cache, so a timed-out lookup is retried next request, not cached; like
 // the uncached lookups' own failures, it reads as unknown: a line may be missing, never wrong.

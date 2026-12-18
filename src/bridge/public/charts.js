@@ -1,7 +1,7 @@
 // Charts in assistant markdown (docs/portkey.md § Charts): a GFM table under a
 // `<!-- chart: bar|hbar|line [stacked] -->` hint draws as an SVG chart with the table one
 // tap away. The terminal shows the plain table; the hint is an HTML comment it ignores.
-// Claude learns the convention from the SessionStart hook (`SESSION_CONTEXT`, cli.ts).
+// Claude learns the convention from the SessionStart hook (src/session-context.md).
 import { browserMetrics, tableHtml } from "./table-layout.js";
 
 /** A hint line: the whole html token is the comment. */
@@ -151,7 +151,7 @@ export function chartSpecs(token, hint) {
   /** @type {Series[]} */
   const series = [];
   const col = (/** @type {number} */ k) => rows.map((r) => (r[k] ? num(cellText(r[k])) : null));
-  // Labels: the first column, as Claude is told (SESSION_CONTEXT), unless it is a 1, 2, 3…
+  // Labels: the first column, as Claude is told (src/session-context.md), unless it is a 1, 2, 3…
   // rank column, which the next column labels.
   const rank = (/** @type {number} */ k) => col(k).every((c, i) => !!c && c.v === i + 1);
   const labelCol = token.header.length > 2 && rank(0) && col(1).every((c) => !c) ? 1 : 0;

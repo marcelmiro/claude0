@@ -11,12 +11,13 @@
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect, beforeAll, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
-import { SESSION_CONTEXT, setup } from "./cli";
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, readlinkSync, symlinkSync } from "node:fs";
+import { setup } from "./cli";
 
 const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
 const stubBin = `${TEST_HOME}/stub-bin-ps`;
 const paneFile = `${TEST_HOME}/.config/claude0/panes/%1`;
+const contextPath = `${import.meta.dir}/session-context.md`;
 
 beforeAll(async () => {
   // Same staleness trap as cli.pretooluse.test.ts: setup() only rewrites a script whose
@@ -65,7 +66,25 @@ test("without CLAUDE_PID the hook still records the pane (no tty check possible)
 
 test("the pane's own claude is told the reply conventions (stdout becomes session context)", async () => {
   const out = await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" });
-  expect(out.trim()).toBe(SESSION_CONTEXT);
+  expect(out).toBe(readFileSync(contextPath, "utf8"));
+  expect(out).toContain("<!-- chart: bar -->");
+});
+
+test("the context survives a later setup from a checkout without the file (the claude0 link moved)", async () => {
+  const link = `${TEST_HOME}/.local/bin/claude0`;
+  const original = readlinkSync(link);
+  const other = `${TEST_HOME}/other-checkout`;
+  rmSync(other, { recursive: true, force: true });
+  mkdirSync(`${other}/bin`, { recursive: true });
+  writeFileSync(`${other}/bin/claude0.ts`, "");
+  try {
+    rmSync(link);
+    symlinkSync(`${other}/bin/claude0.ts`, link);
+    expect(await runHook({ CLAUDE_PID: "123", STUB_TTY: "pts/26" })).toBe(readFileSync(contextPath, "utf8"));
+  } finally {
+    rmSync(link, { force: true });
+    symlinkSync(original, link);
+  }
 });
 
 test("a nested tty-less claude and a claude outside tmux get no session context", async () => {

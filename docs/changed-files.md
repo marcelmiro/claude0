@@ -25,7 +25,7 @@ far it has travelled. `/diff` then serves one file's patch for a row the list re
 | Rename old path: the caller's `orig` wins, the cached list is the fallback, scoped to the tier | same route; the file list passes `orig` (`FilesView`, `files.js`) |
 | Ref-to-ref tiers → `rangeDiff`; the uncommitted tier → `fileDiff` with a start-ref override (it still needs the untracked fallback and the NFD/NFC retry) | `/diff` route, `core/repo-files.ts` |
 | `● N not pushed` is the distinct union of the two un-landed tiers | `syncTiers` (`unpushedCount`), `syncChip` (`files.js`) |
-| PR states, failing checks; how soon a new PR shows (the set is rebuilt from the transcript per request, so at once; each GitHub lookup is cached 60s; the phone refetches on each transcript revision) | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); `PR_TTL`, `prLookups` and `sessionPrs` (`bridge/server.ts`), `useSessionPrs` (`files.js`) |
+| PR states, failing checks; how soon a new PR shows (the set is rebuilt from the transcript per request, so at once; each GitHub lookup is cached 60s, except that a stale "no PR" branch answer is never served; the phone refetches on each transcript revision) | `PullRequestInfo`, `branchPullRequest` (`core/pull-request.ts`); `PR_TTL`, `prByBranch`, `prLookups` and `sessionPrs` (`bridge/server.ts`), `useSessionPrs` (`files.js`) |
 | Which PRs a session owns, across repos (tagged creates/edits, `gh pr create` output, worktrees edited in or pushed from; pinned once seen so cleanup can't lose them) | `core/session-prs.ts` header; merged looked up once per bridge process (`landed`) |
 
 **Untracked files are counted in-process** (`untrackedNumstat`), one streamed read at a time.
