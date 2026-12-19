@@ -11,7 +11,7 @@ How the baseline and change set are computed: [docs/changed-files.md](../changed
 ## Context
 
 "Changed files" has to be measured against something, and the phone shows the totals next to
-a session's conversation — which invites reading them as *what this session did*.
+a session's conversation — which invites reading them as _what this session did_.
 
 Three candidate baselines:
 
@@ -23,7 +23,7 @@ Three candidate baselines:
    the "PR view": everything on this branch that isn't on the base, committed or not.
 
 A fourth option is not a baseline at all: derive the change set from the `tool_use` file
-paths in the transcript, to show only what *this session* touched.
+paths in the transcript, to show only what _this session_ touched.
 
 ## Decision
 

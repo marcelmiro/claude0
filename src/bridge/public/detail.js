@@ -3,7 +3,34 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
-import { bubbleWidth, clarifying, deciding, decidingDialog, decidingQuestion, flash, flashKind, flashUndo, hiddenInterrupts, historySession, interruptRestore, lightbox, openSubagent, pendingImageSends, pendingSends, restoring, rewindFloor, selectedId, sendOrder, sentBangs, sessionMenu, sessions, showAgents, tick, transcript, transcriptFresh } from "./state.js";
+import {
+  bubbleWidth,
+  clarifying,
+  deciding,
+  decidingDialog,
+  decidingQuestion,
+  flash,
+  flashKind,
+  flashUndo,
+  hiddenInterrupts,
+  historySession,
+  interruptRestore,
+  lightbox,
+  openSubagent,
+  pendingImageSends,
+  pendingSends,
+  restoring,
+  rewindFloor,
+  selectedId,
+  sendOrder,
+  sentBangs,
+  sessionMenu,
+  sessions,
+  showAgents,
+  tick,
+  transcript,
+  transcriptFresh,
+} from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
 import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
@@ -43,8 +70,7 @@ export function Detail() {
   // Messages still sitting in Claude's input queue — sent mid-turn, not yet consumed.
   // Gated on a running/waiting status: on an idle session a surviving entry is a stale
   // leftover (interrupt/popAll edge), not something about to run.
-  const queued =
-    t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
+  const queued = t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
   const landed = landedSends(displayTurns);
   // Queue entries count as landed too: the outlined queued bubble renders them, so the
   // optimistic copy of the same text must stand down.
@@ -53,13 +79,10 @@ export function Detail() {
   // A compaction in flight renders as one live divider row (CompactingRow), standing in
   // for both the /compact sent from here (until its summary lands) and the bridge's
   // `compacting`. A summary newer than the PreCompact means it already landed.
-  const pendingCompact = pendingSends.value.find(
-    (p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after),
-  );
+  const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
   const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at)));
-  const compactingLive =
-    !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
+  const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
   // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
@@ -72,9 +95,7 @@ export function Detail() {
   const approval = optimisticHide ? null : t && t.approval;
   const dd = decidingDialog.value;
   const dialog =
-    optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog))
-      ? null
-      : t.dialog;
+    optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
   // While blocked on a question/approval/dialog, the structured answer UI takes the dock —
   // otherwise it's the free-text composer (this is the "replace the message box with
   // the question/answers" behavior).
@@ -86,16 +107,21 @@ export function Detail() {
     pendingImageSends.value.some((p) => p.fresh);
   const ownsLive = liveOwned(
     displayTurns,
-    { status, asked: !!(questions || approval), dialog: !!dialog, compacting: compactingLive, sending, pendingId: t && t.pendingTool ? t.pendingTool.toolUseId : undefined },
+    {
+      status,
+      asked: !!(questions || approval),
+      dialog: !!dialog,
+      compacting: compactingLive,
+      sending,
+      pendingId: t && t.pendingTool ? t.pendingTool.toolUseId : undefined,
+    },
     isPromptTurn,
   );
   // The in-flight tool's own chip renders live once its tool_use record is in the thread;
   // until then a stand-in chip (RunningTool) holds its place at the bottom.
   const liveInThread =
     !!(t && t.pendingTool) &&
-    displayTurns.some((turn) =>
-      (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool.toolUseId),
-    );
+    displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool.toolUseId));
   // An archived session has no live pane: sends/answers would fail with `no-pane`. When it's
   // not actually blocked (discovery can mislabel a live blocked session as archived — those
   // stay answerable), lock the composer and show a standing notice instead of a dead end.
@@ -122,7 +148,8 @@ export function Detail() {
     const w = win.current;
     if (w.id !== selectedId.value) win.current = { id: selectedId.value, from: newest, fresh: transcriptFresh.value, grown: false };
     // Re-anchoring moves the start later, removing turns above — only safe while pinned to the bottom.
-    else if (!w.fresh && transcriptFresh.value) win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
+    else if (!w.fresh && transcriptFresh.value)
+      win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
     else if (w.from > newest) w.from = newest;
   }
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
@@ -410,9 +437,7 @@ export function Detail() {
         }}
       >
         ${!t && html`<${ThreadSkeleton} />`}
-        ${t &&
-        t.partial &&
-        html`<div class="tail-loading">loading earlier messages…</div>`}
+        ${t && t.partial && html`<div class="tail-loading">loading earlier messages…</div>`}
         ${start > 0 && html`<${EarlierTurns} root=${scrollRef} onNear=${showEarlier} key=${start} />`}
         <!-- The turn list gets its own parent: as a bare array beside the queued/pending
              arrays and the working line, Preact inserted the turns added when the full
@@ -477,9 +502,10 @@ export function Detail() {
           // here (`sendOrder`): during a compaction a prompt stays an optimistic bubble while a
           // `!cmd` sent after it reaches the server queue, and two separate lists showed them
           // in the wrong order. Entries sent from elsewhere sort first.
-          ...queued.map((text, i) => ({ at: sendOrder.get(bangKey(text)) || 0, el:
-          text.trim().startsWith("!")
-            ? html`<div
+          ...queued.map((text, i) => ({
+            at: sendOrder.get(bangKey(text)) || 0,
+            el: text.trim().startsWith("!")
+              ? html`<div
                 class="bang-cmd queued"
                 key=${`q${i}`}
                 ...${lpProps(lpStartCopyOnly(text))}
@@ -487,43 +513,53 @@ export function Detail() {
                 <span class="glyph">!</span>${text.trim().slice(1)}
                 <div class="queuedtag">queued</div>
               </div>`
-            : html`<div
+              : html`<div
                 class="bubble user queued"
                 key=${`q${i}`}
                 ...${lpProps(lpStartCopyOnly(text))}
               >
                 ${isSlashCommand(text) ? commandBody(text) : text}
                 <div class="queuedtag">queued</div>
-              </div>` })),
+              </div>`,
+          })),
           ...pendingSends.value
-          .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
-          .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({ at: sendOrder.get(bangKey(text)) || Infinity, el:
-            // A `!cmd` echo renders as the bash command bubble (no output yet) so the
-            // optimistic bubble matches the folded turn it retires into.
-            // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
-            // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
-            // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
-            text.trim().startsWith("!")
-              ? html`<div
+            .filter((p) => p !== pendingCompact && !hasLanded(bangKey(p.text), p.after))
+            .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({
+              at: sendOrder.get(bangKey(text)) || Infinity,
+              el:
+                // A `!cmd` echo renders as the bash command bubble (no output yet) so the
+                // optimistic bubble matches the folded turn it retires into.
+                // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
+                // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
+                // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
+                text.trim().startsWith("!")
+                  ? html`<div
                   class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
                   key=${`p${i}`}
                   ...${lpProps(lpStartCopyOnly(text))}
                 >
                   <span class="glyph">!</span>${text.trim().slice(1)}
-                  ${queued
-                    ? html`<div class="queuedtag">queued</div>`
-                    : deliveredAt
-                      ? html`<${RunningTag} since=${deliveredAt} />`
-                      : html`<${SendingTag} since=${sentAt} />`}
+                  ${
+                    queued
+                      ? html`<div class="queuedtag">queued</div>`
+                      : deliveredAt
+                        ? html`<${RunningTag} since=${deliveredAt} />`
+                        : html`<${SendingTag} since=${sentAt} />`
+                  }
                 </div>`
-              : html`<div
+                  : html`<div
                   class=${`bubble user ${queued ? "queued" : deliveredAt || ackMs != null ? "" : "pending"}`}
                   key=${`p${i}`}
                   ...${lpProps(lpStartCopyOnly(text))}
-                >${isSlashCommand(text) ? commandBody(text) : text}${queued
-                  ? html`<div class="queuedtag">queued</div>`
-                  : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`}</div>` })),
-        ].sort((x, y) => x.at - y.at).map((x) => x.el)}
+                >${isSlashCommand(text) ? commandBody(text) : text}${
+                  queued
+                    ? html`<div class="queuedtag">queued</div>`
+                    : !deliveredAt && ackMs == null && html`<${SendingTag} since=${sentAt} />`
+                }</div>`,
+            })),
+        ]
+          .sort((x, y) => x.at - y.at)
+          .map((x) => x.el)}
         ${pendingImageSends.value
           .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
           .map(
@@ -534,9 +570,11 @@ export function Detail() {
               return html`<div class="turn sending" key=${`pi${i}`}>
               ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = u)} /></div>`)}
               ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
-              ${caption
-                ? html`<div class="bubble user" ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}<${SendingTag} /></div>`
-                : html`<${SendingTag} />`}
+              ${
+                caption
+                  ? html`<div class="bubble user" ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}<${SendingTag} /></div>`
+                  : html`<${SendingTag} />`
+              }
             </div>`;
             },
           )}
@@ -546,8 +584,9 @@ export function Detail() {
       </div>
       <div class="dock">
         <div class="dockbtns">
-          ${displayTurns.filter(isPromptTurn).length >= 2 &&
-          html`<div class=${`promptnav${showJump ? " show" : ""}`}>
+          ${
+            displayTurns.filter(isPromptTurn).length >= 2 &&
+            html`<div class=${`promptnav${showJump ? " show" : ""}`}>
             <button onClick=${() => jumpPrompt(-1)} aria-label="Previous prompt">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -560,7 +599,8 @@ export function Detail() {
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </button>
-          </div>`}
+          </div>`
+          }
           <button
             class=${`scrollbtn${showJump ? " show" : ""}`}
             onClick=${jumpToBottom}
@@ -573,33 +613,40 @@ export function Detail() {
           </button>
         </div>
         <div class=${"dock-inner" + (blocked ? " card" : "")}>
-          ${archived
-            ? session && (session.restorable === "yes" || session.restorable === "relocated")
-              ? html`<div class="flash archived restore-row">
+          ${
+            archived
+              ? session && (session.restorable === "yes" || session.restorable === "relocated")
+                ? html`<div class="flash archived restore-row">
                   <button
                     class="primary restore-btn"
                     disabled=${restoring.value}
                     onClick=${restoreSession}
                   >
-                    ${restoring.value
-                      ? "Restoring…"
-                      : session.restorable === "relocated"
-                        ? `⟲ Restore in ${session.repo}`
-                        : "⟲ Restore session"}
+                    ${
+                      restoring.value
+                        ? "Restoring…"
+                        : session.restorable === "relocated"
+                          ? `⟲ Restore in ${session.repo}`
+                          : "⟲ Restore session"
+                    }
                   </button>
-                  ${session.restorable === "relocated" &&
-                  !flash.value &&
-                  html`<span class="restore-note">worktree gone — resumes in the base repo</span>`}
+                  ${
+                    session.restorable === "relocated" &&
+                    !flash.value &&
+                    html`<span class="restore-note">worktree gone — resumes in the base repo</span>`
+                  }
                   ${flash.value && html`<span class="restore-err">${flash.value}</span>`}
                 </div>`
-              : session && session.restorable === "no"
-                ? html`<div class="flash archived">Repo folder is gone — readable, but nowhere to restore.</div>`
-                : html`<div class="flash archived">Archived — resume from your Mac to continue this session.</div>`
-            : flash.value &&
-              html`<div class=${"flash" + (flashKind.value ? ` ${flashKind.value}` : "")}>
+                : session && session.restorable === "no"
+                  ? html`<div class="flash archived">Repo folder is gone — readable, but nowhere to restore.</div>`
+                  : html`<div class="flash archived">Archived — resume from your Mac to continue this session.</div>`
+              : flash.value &&
+                html`<div class=${"flash" + (flashKind.value ? ` ${flashKind.value}` : "")}>
                 ${flash.value}
-                ${flashKind.value === "notice" && flashUndo.value &&
-                html`<button
+                ${
+                  flashKind.value === "notice" &&
+                  flashUndo.value &&
+                  html`<button
                   class="flashundo"
                   onClick=${() => {
                     const undo = flashUndo.value;
@@ -607,58 +654,73 @@ export function Detail() {
                     flashUndo.value = null;
                     undo();
                   }}
-                >Undo</button>`}
-              </div>`}
+                >Undo</button>`
+                }
+              </div>`
+          }
           <div class="navbar">
             <button class="iconbtn" onClick=${back} aria-label="Back to sessions">‹</button>
             <div class="navtitle">
               ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
               <span class="navname">${session ? listTitle(session) : "session"}</span>
-              ${percent != null &&
-              html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+              ${
+                percent != null &&
+                html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
                 >${percent}%</span
-              >`}
+              >`
+              }
               ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
               <${ConnPill} />
             </div>
             <!-- Right-aligned cluster, most changeable first: an item only moves when something
                  to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
-            ${otherAttention > 0 &&
-            html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
+            ${
+              otherAttention > 0 &&
+              html`<button class="attn" onClick=${gotoNextAttention} aria-label="Next session needing attention">
               ⚡ ${otherAttention} ›
-            </button>`}
-            ${(agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
-            html`<button
+            </button>`
+            }
+            ${
+              (agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
+              html`<button
               class="agentspill${shownLive > 0 ? "" : " archive"}"
               onClick=${() => (showAgents.value = true)}
               aria-label=${`Background work: ${pillLabel}`}
               aria-haspopup="dialog"
               aria-expanded=${showAgents.value}
             >
-              ${shownLive > 0
-                ? html`${workflowsLive.length > 0 &&
-                    html`<span class="slot">🧩<span class="run${workflowsStalled > 0 ? " stalled" : ""}">${workflowsLive.length}</span></span>`}${runningAgents > 0 &&
-                    html`<span class="slot">🤖<span class="run">${runningAgents}</span></span>`}${waits > 0 &&
-                    html`<span class="slot">⏳<span class="run">${waits}</span></span>`}${services > 0 &&
-                    html`<span class="slot">◉<span class="run">${services}</span></span>`}`
-                : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`}<span class="more" aria-hidden="true">+</span>
-            </button>`}
-            ${session &&
-            html`<button
+              ${
+                shownLive > 0
+                  ? html`${
+                      workflowsLive.length > 0 &&
+                      html`<span class="slot">🧩<span class="run${workflowsStalled > 0 ? " stalled" : ""}">${workflowsLive.length}</span></span>`
+                    }${runningAgents > 0 && html`<span class="slot">🤖<span class="run">${runningAgents}</span></span>`}${
+                      waits > 0 && html`<span class="slot">⏳<span class="run">${waits}</span></span>`
+                    }${services > 0 && html`<span class="slot">◉<span class="run">${services}</span></span>`}`
+                  : html`<span class="slot">${agents.length > 0 ? "🤖" : "🧩"}</span>`
+              }<span class="more" aria-hidden="true">+</span>
+            </button>`
+            }
+            ${
+              session &&
+              html`<button
               class="iconbtn morebtn"
               onClick=${() => (sessionMenu.value = session)}
               aria-label="Session actions"
             >
               ⋯
-            </button>`}
+            </button>`
+            }
           </div>
-          ${questions
-            ? html`<${QuestionCard} questions=${questions} toolUseId=${t.pendingTool && t.pendingTool.toolUseId} />`
-            : approval
-              ? html`<${ApprovalCard} approval=${approval} />`
-              : dialog
-                ? html`<${DialogCard} dialog=${dialog} />`
-                : html`<${Composer} disabled=${archived} status=${status} />`}
+          ${
+            questions
+              ? html`<${QuestionCard} questions=${questions} toolUseId=${t.pendingTool && t.pendingTool.toolUseId} />`
+              : approval
+                ? html`<${ApprovalCard} approval=${approval} />`
+                : dialog
+                  ? html`<${DialogCard} dialog=${dialog} />`
+                  : html`<${Composer} disabled=${archived} status=${status} />`
+          }
         </div>
       </div>
     </div>

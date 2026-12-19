@@ -116,7 +116,12 @@ export const FIXTURE_SESSIONS = [
     pendingScripts: 2,
     // Its lead task names itself on the sub-line: its stalled workflow, which outranks the
     // newer healthy one, so Home matches the sheet.
-    background: { kind: "workflow", label: "migrate-fixtures", launchedAt: ago(48 * 60_000), progress: { phase: "Migrate", done: 12, lastAt: Date.now() - 20 * 60_000 } },
+    background: {
+      kind: "workflow",
+      label: "migrate-fixtures",
+      launchedAt: ago(48 * 60_000),
+      progress: { phase: "Migrate", done: 12, lastAt: Date.now() - 20 * 60_000 },
+    },
     inbox: { section: "running", since: agoMs(11 * 60_000) },
   },
   {
@@ -496,7 +501,14 @@ export const FIXTURE_TRANSCRIPT = {
       taskId: "wfixture1",
       launchedAt: new Date(Date.now() - 21 * 60_000).toISOString(),
       runDir: "/fixture/subagents/workflows/wf_fixture",
-      progress: { phase: "Verify", done: 91, total: 165, get lastAt() { return Date.now() - 20_000; } },
+      progress: {
+        phase: "Verify",
+        done: 91,
+        total: 165,
+        get lastAt() {
+          return Date.now() - 20_000;
+        },
+      },
     },
     // A stalled workflow: no agent finished past the stall threshold.
     {
@@ -602,7 +614,7 @@ const FIXTURE_APPROVAL_COMMAND = [
   "const rows: unknown[] = [];",
   "let refused = 0;",
   "for (const id of ids) {",
-  "  const envelope = JSON.parse(readFileSync(`${dir}/${id}.json`, \"utf8\"));",
+  '  const envelope = JSON.parse(readFileSync(`${dir}/${id}.json`, "utf8"));',
   "  if (!envelope.segments) { refused++; continue; }",
   "  rows.push({ call_id: id, chars: envelope.chars, segments: envelope.segments.length });",
   "}",
@@ -621,13 +633,41 @@ const FIXTURE_APPROVAL = {
 
 export const FIXTURE_REPOS = [
   { name: "throxy", path: "/Users/throxy/dev/throxy", branch: "main", isWorktree: false, recent: 0 },
-  { name: "throxy", path: "/Users/throxy/dev/throxy/.claude/worktrees/add-tomba-as-enrichment-provider", branch: "marcelmiro/tf-1498-add-tomba-as-enrichment-provider", isWorktree: true, head: "3f9a1c0e5b7d2a41c8e0f6b19d2a7c4e5f3b8a10", committedAt: agoMs(2 * 3600_000) },
-  { name: "throxy", path: "/Users/throxy/dev/throxy/.claude/worktrees/second-ask", branch: "detached", isWorktree: true, head: "9b2e4d1a7c3f5e8b0a6d2c4f1e3b5a7d9c0e2f4b", committedAt: agoMs(26 * 3600_000) },
-  { name: "throxy", path: "/Users/throxy/dev/throxy/.claude/worktrees/workspace-cleanup", branch: "feature/workspace-context-cleanup", isWorktree: true, head: "c4e5f3b8a103f9a1c0e5b7d2a41c8e0f6b19d2a7", committedAt: agoMs(5 * 86400_000) },
+  {
+    name: "throxy",
+    path: "/Users/throxy/dev/throxy/.claude/worktrees/add-tomba-as-enrichment-provider",
+    branch: "marcelmiro/tf-1498-add-tomba-as-enrichment-provider",
+    isWorktree: true,
+    head: "3f9a1c0e5b7d2a41c8e0f6b19d2a7c4e5f3b8a10",
+    committedAt: agoMs(2 * 3600_000),
+  },
+  {
+    name: "throxy",
+    path: "/Users/throxy/dev/throxy/.claude/worktrees/second-ask",
+    branch: "detached",
+    isWorktree: true,
+    head: "9b2e4d1a7c3f5e8b0a6d2c4f1e3b5a7d9c0e2f4b",
+    committedAt: agoMs(26 * 3600_000),
+  },
+  {
+    name: "throxy",
+    path: "/Users/throxy/dev/throxy/.claude/worktrees/workspace-cleanup",
+    branch: "feature/workspace-context-cleanup",
+    isWorktree: true,
+    head: "c4e5f3b8a103f9a1c0e5b7d2a41c8e0f6b19d2a7",
+    committedAt: agoMs(5 * 86400_000),
+  },
   { name: "chat", path: "/Users/throxy/dev/chat", branch: "main", isWorktree: false, recent: 3 },
   { name: "claude0", path: "/Users/throxy/dev/claude0", branch: "main", isWorktree: false, recent: 1 },
   { name: "customeros", path: "/Users/throxy/dev/customeros", branch: "main", isWorktree: false, recent: 2 },
-  { name: "customeros", path: "/Users/throxy/dev/customeros/.claude/worktrees/ticket-output-piping", branch: "ticket-output-piping", isWorktree: true, head: "e0f6b19d2a7c4e5f3b8a103f9a1c0e5b7d2a41c8", committedAt: agoMs(3 * 86400_000) },
+  {
+    name: "customeros",
+    path: "/Users/throxy/dev/customeros/.claude/worktrees/ticket-output-piping",
+    branch: "ticket-output-piping",
+    isWorktree: true,
+    head: "e0f6b19d2a7c4e5f3b8a103f9a1c0e5b7d2a41c8",
+    committedAt: agoMs(3 * 86400_000),
+  },
   { name: "falcon", path: "/Users/throxy/dev/falcon", branch: "feat/client-channel-drafts", isWorktree: false },
   { name: "ink", path: "/Users/throxy/dev/ink", branch: "main", isWorktree: false, recent: 4 },
   { name: "maestro", path: "/Users/throxy/dev/maestro", branch: "main", isWorktree: false, recent: 5 },
@@ -636,13 +676,34 @@ export const FIXTURE_REPOS = [
 
 // A session's PRs (core/session-prs.ts): the measured branch's own PR, one in another repo
 // with failing checks, and a merged one — which the thread card hides while any is open.
-const fxPr = (repo: string, number: number, state: "open" | "merged", title: string, extra: { failing?: boolean; here?: boolean } = {}) => ({
-  repo, number, title, state, url: `https://github.com/${repo}/pull/${number}`,
-  failing: extra.failing ?? false, changesRequested: false, here: extra.here ?? false,
+const fxPr = (
+  repo: string,
+  number: number,
+  state: "open" | "merged",
+  title: string,
+  extra: { failing?: boolean; here?: boolean } = {},
+) => ({
+  repo,
+  number,
+  title,
+  state,
+  url: `https://github.com/${repo}/pull/${number}`,
+  failing: extra.failing ?? false,
+  changesRequested: false,
+  here: extra.here ?? false,
 });
 const FIXTURE_PRS = {
   repo: "throxy/claude0",
-  branch: { state: "open", branch: "eng-2687-cookie-auth", number: 412, title: "", url: "https://github.com/throxy/claude0/pull/412", add: 387, del: 15, failing: false },
+  branch: {
+    state: "open",
+    branch: "eng-2687-cookie-auth",
+    number: 412,
+    title: "",
+    url: "https://github.com/throxy/claude0/pull/412",
+    add: 387,
+    del: 15,
+    failing: false,
+  },
   prs: [
     fxPr("throxy/claude0", 412, "open", "feat(bridge): the cookie replaces the token on connect", { here: true }),
     fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins", { failing: true }),
@@ -690,7 +751,7 @@ const FIXTURE_DIFF = {
     "   return handler(req);",
     "@@ -80,3 +82,4 @@ function routes() {",
     '   res.set("cache-control", "no-cache");',
-    "+  res.set(\"set-cookie\", `claude0=${tok}; HttpOnly; SameSite=Strict`);",
+    '+  res.set("set-cookie", `claude0=${tok}; HttpOnly; SameSite=Strict`);',
     " }",
   ].join("\n"),
 };
@@ -805,7 +866,8 @@ const FIXTURE_HISTORY_SEARCH = {
 // Shell-sheet scrollback: a successful account switch and a failing command.
 const FIXTURE_SHELL_RUNS = [
   {
-    command: "d=$CLAUDE_CONFIG_DIR; [ -n \"$d\" ] || d=$HOME/.claude; f=$d/.credentials.json; n='{\"claudeAiOauth\":{\"accessToken\":\"sk-ant-…\"}}'; echo 'switched to vibes.claudio5@throxy.us'",
+    command:
+      'd=$CLAUDE_CONFIG_DIR; [ -n "$d" ] || d=$HOME/.claude; f=$d/.credentials.json; n=\'{"claudeAiOauth":{"accessToken":"sk-ant-…"}}\'; echo \'switched to vibes.claudio5@throxy.us\'',
     exit: 0,
     stdout: "switched to vibes.claudio5@throxy.us\n",
     stderr: "",
@@ -813,7 +875,15 @@ const FIXTURE_SHELL_RUNS = [
     truncated: false,
     at: Date.now() - 90_000,
   },
-  { command: "git -C ~/dev/claude0 stauts", exit: 1, stdout: "", stderr: "git: 'stauts' is not a git command. See 'git --help'.\n", ms: 12, truncated: false, at: Date.now() - 30_000 },
+  {
+    command: "git -C ~/dev/claude0 stauts",
+    exit: 1,
+    stdout: "",
+    stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
+    ms: 12,
+    truncated: false,
+    at: Date.now() - 30_000,
+  },
 ];
 
 export function fixtureData(method: string, path: string, params?: URLSearchParams): unknown | undefined {
@@ -829,19 +899,36 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && tm) {
     // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
     // at once, so the canned queued prompt stays on the running fixture alone.
-    const tx = FIXTURE_SESSIONS.find((s) => s.id === tm[1])?.status === "running" ? FIXTURE_TRANSCRIPT : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
+    const tx =
+      FIXTURE_SESSIONS.find((s) => s.id === tm[1])?.status === "running"
+        ? FIXTURE_TRANSCRIPT
+        : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
     if (tm[1] === "fix-dialog") return { ...tx, openQuestion: null, dialog: FIXTURE_DIALOG };
     if (tm[1] === "fix-approval") return { ...tx, openQuestion: null, approval: FIXTURE_APPROVAL };
     // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
     // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
     if (tm[1] === "push-retry") {
-      return { ...tx, openQuestion: null, macDraft: { text: "skip #1. how would you do #2? and keep the retry budget per device, not global", stashed: false, shell: false, macOnly: false } };
+      return {
+        ...tx,
+        openQuestion: null,
+        macDraft: {
+          text: "skip #1. how would you do #2? and keep the retry budget per device, not global",
+          stashed: false,
+          shell: false,
+          macOnly: false,
+        },
+      };
     }
     if (tm[1] === "ingest") {
-      return { ...tx, openQuestion: null, macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true } };
+      return {
+        ...tx,
+        openQuestion: null,
+        macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true },
+      };
     }
     if (tm[1] === "docs-pass") return { ...tx, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, macOnly: false } };
-    if (tm[1] === "api-refactor") return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false } };
+    if (tm[1] === "api-refactor")
+      return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false } };
     return tm[1] === "fix-auth" ? tx : { ...tx, openQuestion: null };
   }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
@@ -853,8 +940,10 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id };
   // Dictation: a raw transcript with a mis-heard term, then the cleanup that fixes it.
   if (method === "GET" && path === "/dictation") return { available: true };
-  if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path)) return { ok: true, id: "fx-dictation", text: "Run the PR triage skill on this branch, then do a clean up of the work tree." };
-  if (method === "POST" && path === "/dictation/fx-dictation/clean") return { ok: true, text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.", guarded: false };
+  if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path))
+    return { ok: true, id: "fx-dictation", text: "Run the PR triage skill on this branch, then do a clean up of the work tree." };
+  if (method === "POST" && path === "/dictation/fx-dictation/clean")
+    return { ok: true, text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.", guarded: false };
   if (method === "POST" && path === "/dictation/outcome") return { ok: true, learned: [{ heard: "PR triage", meant: "pr-triage" }] };
   if (method === "POST" && path === "/dictation/forget") return { ok: true };
   if (

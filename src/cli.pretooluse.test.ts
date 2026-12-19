@@ -59,10 +59,10 @@ interface HookResult {
  * makes the stubbed session attached with that keystroke epoch.
  */
 async function runHook(
-  payload: object,
+  payload: { session_id: string },
   opts: { timeoutMs?: number; phoneWatching?: boolean; clientActivity?: number } = {},
 ): Promise<HookResult> {
-  const sessionId = (payload as any).session_id;
+  const sessionId = payload.session_id;
   rmSync(`${pendingDir}/${sessionId}.json`, { force: true });
   const consumerMarker = `${TEST_HOME}/.config/claude0/bridge-consumer`;
   if (opts.phoneWatching === false) rmSync(consumerMarker, { force: true });
@@ -155,10 +155,10 @@ test("detached + auto mode never blocks, even for Bash", async () => {
 });
 
 test("no watching phone (no bridge-consumer marker) never blocks — desk prompt + push instead", async () => {
-  const r = await runHook(
-    base({ tool_name: "Bash", session_id: "itest-nophone", tool_input: { command: "echo hi" } }),
-    { timeoutMs: 5000, phoneWatching: false },
-  );
+  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-nophone", tool_input: { command: "echo hi" } }), {
+    timeoutMs: 5000,
+    phoneWatching: false,
+  });
   expect(r.exitCode).toBe(0);
   expect(r.stdout.trim()).toBe("");
   expect(r.pendingWritten).toBe(false);
@@ -166,19 +166,19 @@ test("no watching phone (no bridge-consumer marker) never blocks — desk prompt
 
 test("attached-but-idle desk + watching phone blocks for the phone", async () => {
   const staleKeystroke = Math.floor(Date.now() / 1000) - 300;
-  const r = await runHook(
-    base({ tool_name: "Bash", session_id: "itest-idle", tool_input: { command: "echo hi" } }),
-    { timeoutMs: 2000, clientActivity: staleKeystroke },
-  );
+  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-idle", tool_input: { command: "echo hi" } }), {
+    timeoutMs: 2000,
+    clientActivity: staleKeystroke,
+  });
   expect(r.pendingWritten).toBe(true);
 });
 
 test("a recent desk keystroke wins over a watching phone — no block", async () => {
   const freshKeystroke = Math.floor(Date.now() / 1000) - 5;
-  const r = await runHook(
-    base({ tool_name: "Bash", session_id: "itest-fresh", tool_input: { command: "echo hi" } }),
-    { timeoutMs: 5000, clientActivity: freshKeystroke },
-  );
+  const r = await runHook(base({ tool_name: "Bash", session_id: "itest-fresh", tool_input: { command: "echo hi" } }), {
+    timeoutMs: 5000,
+    clientActivity: freshKeystroke,
+  });
   expect(r.exitCode).toBe(0);
   expect(r.pendingWritten).toBe(false);
 });
@@ -215,10 +215,7 @@ test("detached + Bash (default mode) STILL block-polls and honors an allow decis
   const sid = "itest-bash";
   mkdirSync(decisionsDir, { recursive: true });
   writeFileSync(`${decisionsDir}/${sid}.json`, JSON.stringify({ decision: "allow" }));
-  const r = await runHook(
-    base({ tool_name: "Bash", session_id: sid, tool_input: { command: "echo hi" } }),
-    { timeoutMs: 5000 },
-  );
+  const r = await runHook(base({ tool_name: "Bash", session_id: sid, tool_input: { command: "echo hi" } }), { timeoutMs: 5000 });
   expect(r.exitCode).toBe(0);
   expect(r.stdout).toContain('"permissionDecision":"allow"');
 });

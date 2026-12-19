@@ -55,10 +55,7 @@ interface ExtendedIndexEntry extends SessionIndexEntry {
  * No time cutoff. Skips sidechains and AI-naming sessions.
  * Cross-references with active sessions to mark them.
  */
-export async function loadAllSessions(
-  nameCache: NameCache,
-  activeSessions: Session[],
-): Promise<SearchEntry[]> {
+export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[]): Promise<SearchEntry[]> {
   // Build active session lookup
   const activeById = new Map<string, Session>();
   for (const s of activeSessions) {
@@ -109,7 +106,10 @@ export async function loadAllSessions(
     const jsonlGlob = new Bun.Glob("*/*.jsonl");
     const looseJsonlPaths: string[] = [];
     for await (const path of jsonlGlob.scan({ cwd: projectsDir, absolute: true })) {
-      const sessionId = path.split("/").pop()!.replace(/\.jsonl$/, "");
+      const sessionId = path
+        .split("/")
+        .pop()!
+        .replace(/\.jsonl$/, "");
       // Skip subagent files (contain "/" in relative portion beyond project dir)
       if (path.includes("/subagents/")) continue;
       if (!seen.has(sessionId)) {
@@ -119,9 +119,7 @@ export async function loadAllSessions(
     }
 
     // Parse loose JSONL headers in parallel (reads first 32KB each)
-    const looseEntries = await Promise.all(
-      looseJsonlPaths.map((path) => parseJsonlHeader(path)),
-    );
+    const looseEntries = await Promise.all(looseJsonlPaths.map((path) => parseJsonlHeader(path)));
     for (const entry of looseEntries) {
       if (entry) rawEntries.push(entry);
     }
@@ -447,7 +445,10 @@ async function parseJsonlHeader(filePath: string): Promise<ExtendedIndexEntry | 
     if (isSidechain) return null;
     if (firstPromptDisplay?.startsWith("Name this coding session in 2-4 words")) return null;
 
-    const sessionId = filePath.split("/").pop()!.replace(/\.jsonl$/, "");
+    const sessionId = filePath
+      .split("/")
+      .pop()!
+      .replace(/\.jsonl$/, "");
 
     // Last-turn artifacts come from the shared supplement pass in loadAllSessions
     // (readSearchArtifacts) — no separate content read here.
@@ -554,10 +555,6 @@ export function addContentSnippets(rows: SearchEntry[], index: ContentIndex = se
 }
 
 /** searchEntries without the total, for callers that only render the page. */
-export function filterAndRankEntries(
-  entries: SearchEntry[],
-  query: string,
-  limit = 50,
-): SearchEntry[] {
+export function filterAndRankEntries(entries: SearchEntry[], query: string, limit = 50): SearchEntry[] {
   return searchEntries(entries, query, limit).results;
 }

@@ -2,7 +2,15 @@ import { test, expect } from "bun:test";
 import { fetchFailure, streamGap, appendCapped, waitEntry, NET_TRACE_CAP } from "./net-trace.js";
 
 const T0 = Date.parse("2026-11-19T23:14:00Z");
-const base = { url: "https://vm.example:8473/sessions?q=secret", method: "GET", startedAt: T0, now: T0 + 12_000, hidden: false, foregroundAt: T0 - 5_000, online: true };
+const base = {
+  url: "https://vm.example:8473/sessions?q=secret",
+  method: "GET",
+  startedAt: T0,
+  now: T0 + 12_000,
+  hidden: false,
+  foregroundAt: T0 - 5_000,
+  online: true,
+};
 
 test("a rejected fetch records its error kind, duration and foreground context", () => {
   const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
@@ -59,7 +67,15 @@ test("the queue keeps only the newest entries", () => {
 });
 
 test("a wait records its duration, steps, outcome and what it was", () => {
-  const e = waitEntry({ what: "open", startedAt: T0, now: T0 + 840, marks: { paint: 120 }, ctx: { cached: false }, foregroundAt: T0 - 5_000, online: true });
+  const e = waitEntry({
+    what: "open",
+    startedAt: T0,
+    now: T0 + 840,
+    marks: { paint: 120 },
+    ctx: { cached: false },
+    foregroundAt: T0 - 5_000,
+    online: true,
+  });
   expect(e).toEqual({
     kind: "wait",
     what: "open",

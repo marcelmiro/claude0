@@ -3,7 +3,28 @@ import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { getSessionName, loadNameCache, normalizeName, slugify, looksLikeCliError, looksLikeRefusal, salvageName, pruneNameCache, needsNaming, inNamingCooldown, shouldRebaseline, inheritName, nameOrder, pickConsensusName, buildNamingPrompt, saveNameCache, acquireNamingLock, releaseNamingLock, BACKGROUND_NAMING_TIMEOUT_MS, type NameCache } from "./names";
+import {
+  getSessionName,
+  loadNameCache,
+  normalizeName,
+  slugify,
+  looksLikeCliError,
+  looksLikeRefusal,
+  salvageName,
+  pruneNameCache,
+  needsNaming,
+  inNamingCooldown,
+  shouldRebaseline,
+  inheritName,
+  nameOrder,
+  pickConsensusName,
+  buildNamingPrompt,
+  saveNameCache,
+  acquireNamingLock,
+  releaseNamingLock,
+  BACKGROUND_NAMING_TIMEOUT_MS,
+  type NameCache,
+} from "./names";
 
 const CACHE_FILE = join(CONFIG_DIR, "names.json");
 function writeCache(obj: unknown) {
@@ -70,7 +91,13 @@ test("slugify: em-dash-joined words split into separate slug parts (not merged)"
 test("looksLikeCliError: rejects CLI error text, keeps names that share its words", () => {
   expect(looksLikeCliError('API Error: 529 {"type":"overloaded_error"}')).toBe(true);
   expect(looksLikeCliError("Credit balance is too low")).toBe(true);
-  for (const name of ["YC Credits Audit", "Platform Credits Inventory", "Error Boundary", "Balance Sheet Import", "Rate Limit Middleware"]) {
+  for (const name of [
+    "YC Credits Audit",
+    "Platform Credits Inventory",
+    "Error Boundary",
+    "Balance Sheet Import",
+    "Rate Limit Middleware",
+  ]) {
     expect(looksLikeCliError(name)).toBe(false);
   }
 });
@@ -231,8 +258,7 @@ test("buildNamingPrompt: sibling names are listed, capped, and never echo the cu
 
 test("pickConsensusName: returns the draw the others agree with most", () => {
   // two draws share the subject, the third is an outlier — consensus wins
-  expect(pickConsensusName(["Contact Self-Heal Flow", "Contact Self-Heal", "SNS Restructure"]))
-    .toBe("Contact Self-Heal Flow");
+  expect(pickConsensusName(["Contact Self-Heal Flow", "Contact Self-Heal", "SNS Restructure"])).toBe("Contact Self-Heal Flow");
   expect(pickConsensusName(["", "Web Push Notifications", ""])).toBe("Web Push Notifications");
   expect(pickConsensusName(["", "", ""])).toBe("");
   // no overlap at all: first draw, deterministically
@@ -266,7 +292,11 @@ test("saveNameCache: round-trips atomically with no temp file left behind", asyn
 
 test("inNamingCooldown: unnamed sessions retry early, named ones hold the full TTL", () => {
   const named = cache({ names: { s1: "Fix Auth" } });
-  const skips = new Map([["s1", 90_000], ["s2", 90_000], ["s3", 30_000]]);
+  const skips = new Map([
+    ["s1", 90_000],
+    ["s2", 90_000],
+    ["s3", 30_000],
+  ]);
   expect(inNamingCooldown(skips, "s1", named)).toBe(true); // named: 90s < 5min
   expect(inNamingCooldown(skips, "s2", named)).toBe(false); // unnamed: 90s > 60s retry
   expect(inNamingCooldown(skips, "s3", named)).toBe(true); // unnamed: 30s < 60s
@@ -294,7 +324,10 @@ test("nameOrder: ranks sessions by when they were first named; a rename keeps th
   cache.names["a-newer"] = "Two";
   cache.names["b-older"] = "Renamed";
   const round = JSON.parse(JSON.stringify(cache)) as NameCache; // every surface reads it from disk
-  expect([...nameOrder(round)]).toEqual([["b-older", 0], ["a-newer", 1]]);
+  expect([...nameOrder(round)]).toEqual([
+    ["b-older", 0],
+    ["a-newer", 1],
+  ]);
 });
 
 test("inheritName: the fork takes the parent's name, ranks after it, and drifts on its own first prompt", () => {

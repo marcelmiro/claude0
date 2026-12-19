@@ -87,10 +87,7 @@ function mkEntry(over: Partial<SearchEntry>): SearchEntry {
     isDeletedWorktree: false,
     ...over,
   };
-  base.searchText = [base.summary, base.firstPrompt, base.name, base.branch, base.repo]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+  base.searchText = [base.summary, base.firstPrompt, base.name, base.branch, base.repo].filter(Boolean).join(" ").toLowerCase();
   return base;
 }
 

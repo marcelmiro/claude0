@@ -10,7 +10,14 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { liveProcessStartedAt, loadNativeStatuses, nativeFilePending, nativeSessionIdByPid, parkedJobSessions, resolveStatus } from "./session-state";
+import {
+  liveProcessStartedAt,
+  loadNativeStatuses,
+  nativeFilePending,
+  nativeSessionIdByPid,
+  parkedJobSessions,
+  resolveStatus,
+} from "./session-state";
 
 let dir: string;
 

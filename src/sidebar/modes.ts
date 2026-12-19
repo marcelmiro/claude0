@@ -36,8 +36,7 @@ export function hitSection(id: string, sessions: InboxSession[], now: number): S
  */
 export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (r: RepoRow) =>
-    words.every((w) => `${r.name} ${r.branch} ${r.path.split("/").pop() ?? ""}`.toLowerCase().includes(w));
+  const matches = (r: RepoRow) => words.every((w) => `${r.name} ${r.branch} ${r.path.split("/").pop() ?? ""}`.toLowerCase().includes(w));
   const out: RepoRow[] = [];
   const viaWorktree: RepoRow[] = [];
   let base: RepoRow | null = null;
@@ -119,12 +118,7 @@ function repoLine(r: RepoRow, selected: boolean, width: number): string {
   return selected ? bg(C.sel, `${line} `) : line;
 }
 
-export function renderMode(
-  sessions: InboxSession[],
-  vs: ViewState,
-  dims: { width: number; height: number },
-  now: number,
-): RenderedView {
+export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { width: number; height: number }, now: number): RenderedView {
   const width = dims.width - 1;
   const search = vs.mode === "search";
   const repos = search ? [] : filterRepos(vs.repos, vs.query);

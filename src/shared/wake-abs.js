@@ -34,9 +34,7 @@ function localDayDiff(now, until) {
 export function formatWakeAbs(until, now) {
   const dt = new Date(until);
   const mins = dt.getMinutes();
-  const time = `${((dt.getHours() + 11) % 12) + 1}${
-    mins ? `:${String(mins).padStart(2, "0")}` : ""
-  }${dt.getHours() < 12 ? "AM" : "PM"}`;
+  const time = `${((dt.getHours() + 11) % 12) + 1}${mins ? `:${String(mins).padStart(2, "0")}` : ""}${dt.getHours() < 12 ? "AM" : "PM"}`;
   const days = localDayDiff(now, until);
   if (days === 0) return time;
   if (days < 7) return `${WEEKDAYS[dt.getDay()]} ${time}`;

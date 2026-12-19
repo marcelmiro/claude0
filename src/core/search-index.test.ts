@@ -23,15 +23,29 @@ const reply = (text: string, sessionId = ID) =>
   JSON.stringify({
     type: "assistant",
     sessionId,
-    message: { role: "assistant", content: [{ type: "thinking", thinking: "secretthought" }, { type: "text", text }, { type: "tool_use", id: "t", name: "Bash", input: { command: "toolinputword" } }] },
+    message: {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "secretthought" },
+        { type: "text", text },
+        { type: "tool_use", id: "t", name: "Bash", input: { command: "toolinputword" } },
+      ],
+    },
   });
 const toolResult = (text: string) =>
-  JSON.stringify({ type: "user", sessionId: ID, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: text }] } });
+  JSON.stringify({
+    type: "user",
+    sessionId: ID,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: text }] },
+  });
 const index = () => indexOnce({ projectsDir: projects });
 const hits = (word: string) => [...(searchIndex.hits(word) ?? [])];
 
 test("prose is indexed; tool traffic and thinking are not", async () => {
-  writeFileSync(file(), [user("please fix the zeppelin"), reply("fixed the zeppelin mooring"), toolResult("tooloutputword")].join("\n") + "\n");
+  writeFileSync(
+    file(),
+    [user("please fix the zeppelin"), reply("fixed the zeppelin mooring"), toolResult("tooloutputword")].join("\n") + "\n",
+  );
   await index();
   expect(hits("zeppelin")).toEqual([ID]);
   expect(hits("moor")).toEqual([ID]); // prefix

@@ -57,10 +57,7 @@ async function drain(stream: ReadableStream<Uint8Array> | null, cap: number): Pr
  * a process-group leader so a timeout kills everything it spawned, not just the shell;
  * without it (macOS) only the shell pid is killed.
  */
-export async function runShell(
-  command: string,
-  opts: { timeoutMs?: number; cap?: number } = {},
-): Promise<ShellRun> {
+export async function runShell(command: string, opts: { timeoutMs?: number; cap?: number } = {}): Promise<ShellRun> {
   const timeoutMs = opts.timeoutMs ?? SHELL_TIMEOUT_MS;
   const cap = opts.cap ?? SHELL_OUTPUT_CAP;
   const shell = process.env.SHELL || "/bin/sh";
@@ -92,7 +89,10 @@ export async function runShell(
     }
   };
   const timer = setTimeout(kill, timeoutMs);
-  const [out, err] = await Promise.all([drain(proc.stdout as ReadableStream<Uint8Array>, cap), drain(proc.stderr as ReadableStream<Uint8Array>, cap)]);
+  const [out, err] = await Promise.all([
+    drain(proc.stdout as ReadableStream<Uint8Array>, cap),
+    drain(proc.stderr as ReadableStream<Uint8Array>, cap),
+  ]);
   // Output past the cap is discarded, not a reason to stop: a noisy command still finishes.
   const exit = await proc.exited;
   clearTimeout(timer);

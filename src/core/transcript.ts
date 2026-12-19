@@ -40,8 +40,7 @@ interface RawBlock {
  * as `user` turns wrapped in reserved tags and renders them as a command pill, not
  * raw text. We drop them so the transcript shows conversation, not the plumbing.
  */
-const LOCAL_COMMAND_META =
-  /^\s*<(?:local-command-caveat|local-command-stdout|command-name|command-message|command-args|command-contents)>/;
+const LOCAL_COMMAND_META = /^\s*<(?:local-command-caveat|local-command-stdout|command-name|command-message|command-args|command-contents)>/;
 
 /**
  * Async-subagent completion reports. When a background `Agent`/Task finishes, Claude
@@ -122,10 +121,7 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
       } catch {} // non-JSON payload — no summary to lift
     }
     msgs.push({
-      id:
-        attrs.match(/(?:teammate_id|from-name)="([^"]*)"/)?.[1] ??
-        attrs.match(/from="([^"]*)"/)?.[1] ??
-        "teammate",
+      id: attrs.match(/(?:teammate_id|from-name)="([^"]*)"/)?.[1] ?? attrs.match(/from="([^"]*)"/)?.[1] ?? "teammate",
       color: attrs.match(/color="([^"]*)"/)?.[1],
       summary,
       body: handbackReport(body) ?? body,
@@ -169,15 +165,8 @@ interface RawRecord {
  * Exported as THE gate for this record kind — `last-turn.ts`'s prompt-boundary scan
  * reuses it so the thread and the "since your last prompt" boundary can't drift apart.
  */
-export function isQueuedPromptAttachment(record: {
-  type?: string;
-  attachment?: { type?: string; commandMode?: string };
-}): boolean {
-  return (
-    record.type === "attachment" &&
-    record.attachment?.type === "queued_command" &&
-    record.attachment.commandMode === "prompt"
-  );
+export function isQueuedPromptAttachment(record: { type?: string; attachment?: { type?: string; commandMode?: string } }): boolean {
+  return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";
 }
 
 /**
@@ -235,10 +224,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
       : Array.isArray(content)
         ? (content as RawBlock[]).map((b, i) => toBlock(b, record.uuid, i)).filter((b): b is TranscriptBlock => b !== null)
         : [];
-  const blocks =
-    record.type === "user"
-      ? raw.map((b) => (b.type === "text" ? { ...b, text: unwrapPastedContent(b.text) } : b))
-      : raw;
+  const blocks = record.type === "user" ? raw.map((b) => (b.type === "text" ? { ...b, text: unwrapPastedContent(b.text) } : b)) : raw;
 
   // An executed slash command's runner record (`<command-name>…`): map to a command turn
   // instead of dropping it — the terminal echoes the command as your prompt line; dropping
@@ -250,9 +236,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     .map((b) => b.text)
     .join("\n");
   const name =
-    record.type === "user" && /^\s*<command-/.test(joined)
-      ? joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim()
-      : undefined;
+    record.type === "user" && /^\s*<command-/.test(joined) ? joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim() : undefined;
   if (name) {
     const args = joined.match(/<command-args>([^<]+)<\/command-args>/)?.[1]?.trim();
     return { role: record.type, content: [], command: args ? `${name} ${args}` : name };
@@ -273,7 +257,11 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
       // Claude Code XML-escapes the summary.
       const summary = joined
         .match(/<summary>([\s\S]*?)<\/summary>/)?.[1]
-        ?.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&")
+        ?.replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, "&")
         .trim();
       return { role: "user", content: [], taskNotice: summary || "Background task finished" };
     }
@@ -294,10 +282,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     if (teammate) return { role: "user", content: [], teammate };
   }
 
-  const visible = blocks.filter(
-    (b) =>
-      !(b.type === "text" && (LOCAL_COMMAND_META.test(b.text) || TASK_NOTIFICATION.test(b.text))),
-  );
+  const visible = blocks.filter((b) => !(b.type === "text" && (LOCAL_COMMAND_META.test(b.text) || TASK_NOTIFICATION.test(b.text))));
   if (visible.length === 0 && blocks.length > 0) return null;
 
   // "No response requested." is a sentinel the terminal suppresses, in both its forms:
@@ -306,12 +291,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
   // needs no answer (e.g. after a `!` command's output). Drop it so neither renders as
   // a real assistant bubble.
   const only = visible[0];
-  if (
-    record.type === "assistant" &&
-    visible.length === 1 &&
-    only?.type === "text" &&
-    only.text.trim() === "No response requested."
-  ) {
+  if (record.type === "assistant" && visible.length === 1 && only?.type === "text" && only.text.trim() === "No response requested.") {
     return null;
   }
 
@@ -432,11 +412,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     // A queued-prompt attachment is leaf-eligible too: between its `remove` op and the
     // next assistant append it IS the deepest node of the active branch — without this
     // the just-consumed message would vanish from the transcript for one poll cycle.
-    if (
-      (conversational || isQueuedPromptAttachment(record)) &&
-      !record.isSidechain &&
-      typeof record.uuid === "string"
-    ) {
+    if ((conversational || isQueuedPromptAttachment(record)) && !record.isSidechain && typeof record.uuid === "string") {
       mainline.push({ uuid: record.uuid, idx }); // newest wins — the active tip is written last
     }
   }
@@ -448,7 +424,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
 
   const chain: RawRecord[] = [];
   const seen = new Set<string>();
-  for (let id: string | null = leaf; id && byId.has(id) && !seen.has(id); ) {
+  for (let id: string | null = leaf; id && byId.has(id) && !seen.has(id);) {
     seen.add(id);
     const record: RawRecord = byId.get(id)!;
     if (!record.isSidechain) chain.push(record);
@@ -544,11 +520,7 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
  * Only while the process that wrote them still runs (`liveSince`: its start, epoch ms) —
  * a resume rebuilds from the parent chain and drops them from Claude's own conversation.
  */
-function withInterruptSubmissions(
-  chain: RawRecord[],
-  children: Map<string, RawRecord[]>,
-  liveSince: number | null,
-): RawRecord[] {
+function withInterruptSubmissions(chain: RawRecord[], children: Map<string, RawRecord[]>, liveSince: number | null): RawRecord[] {
   const onChain = new Set(chain.map((r) => r.uuid));
   const out: RawRecord[] = [];
   for (let i = 0; i < chain.length; i++) {

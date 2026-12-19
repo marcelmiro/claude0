@@ -21,7 +21,7 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 
 ## Reading the current values (`parseStatusline`)
 
-- Current *effort* depends on the user's `~/.claude/statusline.sh` rendering
+- Current _effort_ depends on the user's `~/.claude/statusline.sh` rendering
   `.effort.level` as the final word of some `•`-delimited segment, bare or parenthesized
   (`• Opus 5.5 (high)`). Without that statusline edit the switcher still works; the sheet
   just can't pre-mark the active level. No structured source exists: the native
@@ -29,7 +29,6 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 - Token-scan rules and Opus version mapping (the current Opus marks the `opus[1m]` row; an
   older Opus keeps its full id and marks none): `parseStatusline`'s docblock.
 - Family aliases are version-free, so a family's version bump is a sub-label edit.
-
 
 ## Applying a change (`setSessionModelEffort`)
 

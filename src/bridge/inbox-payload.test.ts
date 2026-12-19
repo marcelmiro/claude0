@@ -38,11 +38,7 @@ describe("orderInboxRows", () => {
   });
 
   test("a woken snooze files under needs-you with the woken mark, since = the wake moment", () => {
-    const rows = orderInboxRows(
-      [sess({ id: "woke", disposition: { kind: "snoozed", until: NOW - 5 * 60_000, at: 0 } })],
-      new Map(),
-      NOW,
-    );
+    const rows = orderInboxRows([sess({ id: "woke", disposition: { kind: "snoozed", until: NOW - 5 * 60_000, at: 0 } })], new Map(), NOW);
     expect(rows[0]!.meta).toEqual({ section: "needs-you", since: NOW - 5 * 60_000, woken: true });
   });
 
@@ -91,20 +87,12 @@ describe("orderInboxRows", () => {
   });
 
   test("a newborn with a discovery age anchor keeps it, so recomputes stay byte-stable", () => {
-    const rows = orderInboxRows(
-      [],
-      new Map([["born", seen({ status: "ready", since: NOW - 5 * 60_000 })]]),
-      NOW,
-    );
+    const rows = orderInboxRows([], new Map([["born", seen({ status: "ready", since: NOW - 5 * 60_000 })]]), NOW);
     expect(rows[0]!.meta).toEqual({ section: "needs-you", since: NOW - 5 * 60_000 });
   });
 
   test("discovery ids already in the inbox are never duplicated as newborns", () => {
-    const rows = orderInboxRows(
-      [sess({ id: "a" })],
-      new Map([["a", seen({ status: "running" })]]),
-      NOW,
-    );
+    const rows = orderInboxRows([sess({ id: "a" })], new Map([["a", seen({ status: "running" })]]), NOW);
     expect(rows.map((r) => r.id)).toEqual(["a"]);
     expect(rows[0]!.meta.section).toBe("needs-you"); // store wins over discovery
   });

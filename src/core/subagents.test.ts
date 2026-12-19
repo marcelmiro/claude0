@@ -16,13 +16,7 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  subagentsDir,
-  isValidAgentId,
-  listSubagents,
-  getSubagentTranscript,
-  capOpeningTurn,
-} from "./session-api";
+import { subagentsDir, isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./session-api";
 import { subagentStatus } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
@@ -37,8 +31,7 @@ beforeEach(() => {
 // --- record/block builders (only the fields subagentStatus/parseTranscript read) ---
 const asst = (blocks: unknown[], extra: object = {}) =>
   JSON.stringify({ type: "assistant", message: { role: "assistant", content: blocks, ...extra } });
-const usr = (blocks: unknown[]) =>
-  JSON.stringify({ type: "user", message: { role: "user", content: blocks } });
+const usr = (blocks: unknown[]) => JSON.stringify({ type: "user", message: { role: "user", content: blocks } });
 const txt = (t: string) => ({ type: "text", text: t });
 const think = (t: string) => ({ type: "thinking", thinking: t });
 const tuse = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });
@@ -103,7 +96,10 @@ test("subagentStatus: tool_result user tail → running", async () => {
 
 test("subagentStatus: SubagentHandback call answered by its tool_result → done", async () => {
   const p = join(WORK, "hb.jsonl");
-  writeFileSync(p, asst([tuse("1", "Bash")]) + "\n" + usr([tres("1")]) + "\n" + asst([tuse("2", "SubagentHandback")]) + "\n" + usr([tres("2")]) + "\n");
+  writeFileSync(
+    p,
+    asst([tuse("1", "Bash")]) + "\n" + usr([tres("1")]) + "\n" + asst([tuse("2", "SubagentHandback")]) + "\n" + usr([tres("2")]) + "\n",
+  );
   expect(await subagentStatus(p)).toBe("done");
 });
 
@@ -122,7 +118,10 @@ test("subagentStatus: a failed SubagentHandback → running (the agent carries o
 test("subagentStatus: handback called in parallel with another tool → done", async () => {
   // Two assistant records (one per call), then their two results.
   const p = join(WORK, "hb-parallel.jsonl");
-  writeFileSync(p, [asst([tuse("1", "Bash")]), asst([tuse("2", "SubagentHandback")]), usr([tres("1")]), usr([tres("2")])].join("\n") + "\n");
+  writeFileSync(
+    p,
+    [asst([tuse("1", "Bash")]), asst([tuse("2", "SubagentHandback")]), usr([tres("1")]), usr([tres("2")])].join("\n") + "\n",
+  );
   expect(await subagentStatus(p)).toBe("done");
 });
 
@@ -134,7 +133,15 @@ test("subagentStatus: a workflow agent's StructuredOutput answered → done", as
 
 test("subagentStatus: an agent that died on an API error → stopped (no report)", async () => {
   const p = join(WORK, "apierr.jsonl");
-  writeFileSync(p, asst([tuse("1", "Bash")]) + "\n" + usr([tres("1")]) + "\n" + JSON.stringify({ type: "assistant", isApiErrorMessage: true, message: { content: [txt("API Error: Unable to connect to API")] } }) + "\n");
+  writeFileSync(
+    p,
+    asst([tuse("1", "Bash")]) +
+      "\n" +
+      usr([tres("1")]) +
+      "\n" +
+      JSON.stringify({ type: "assistant", isApiErrorMessage: true, message: { content: [txt("API Error: Unable to connect to API")] } }) +
+      "\n",
+  );
   expect(await subagentStatus(p)).toBe("stopped");
 });
 

@@ -54,8 +54,7 @@ export function parseInput(data: string): InputEvent[] {
           const [code, mod] = final === "u" ? [p[0], p[1]] : [p[2], p[1]];
           const name = code !== undefined ? CTRL_SHIFT_KEYS[code] : undefined;
           if (name && mod === CTRL_SHIFT) events.push({ type: "key", name, ctrl: true, shift: true });
-        }
-        else if ((final === "M" || final === "m") && body.startsWith("<")) {
+        } else if ((final === "M" || final === "m") && body.startsWith("<")) {
           const [b, x, y] = body.slice(1).split(";").map(Number);
           if (b !== undefined && x !== undefined && y !== undefined) {
             if (b === 64) events.push({ type: "wheel", dir: -1 });

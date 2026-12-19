@@ -81,9 +81,7 @@ async function scanRecords(dir: string): Promise<Record<string, unknown>[]> {
  * `kind === "interactive"` entries with a live pid and a known `status`. On
  * duplicate sessionId, newest `updatedAt` wins. Pure on `dir` for tests.
  */
-export async function loadNativeStatuses(
-  dir: string = NATIVE_STATUS_DIR,
-): Promise<Map<string, SessionStatus>> {
+export async function loadNativeStatuses(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, SessionStatus>> {
   const result = new Map<string, SessionStatus>();
   const updatedAtBySession = new Map<string, number>();
   for (const parsed of await scanRecords(dir)) {
@@ -118,9 +116,7 @@ export async function loadNativeStatuses(
  * Only live-pid jobs are returned: once the job process exits, its transcript's
  * pending entries are orphans that no notification will ever retire.
  */
-export async function parkedJobSessions(
-  dir: string = NATIVE_STATUS_DIR,
-): Promise<Map<string, string>> {
+export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, string>> {
   const records = await scanRecords(dir);
   const jobSessions = new Map<string, string>();
   for (const r of records) {
@@ -152,10 +148,7 @@ export async function parkedJobSessions(
  * Pure on `dir` for tests (points at Claude's home, not Claude0's — see the note on
  * `loadNativeStatuses`).
  */
-export async function nativeSessionIdByPid(
-  pid: number,
-  dir: string = NATIVE_STATUS_DIR,
-): Promise<string | null> {
+export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<string | null> {
   try {
     const parsed = JSON.parse(await Bun.file(`${dir}/${pid}.json`).text());
     if (parsed?.kind !== "interactive") return null;

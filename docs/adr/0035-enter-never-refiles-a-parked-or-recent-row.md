@@ -7,8 +7,9 @@ Status: accepted; amended 2026-11-05 — search's Enter previews, the preview's 
 
 Enter on a PARKED or RECENT row used to **peek**. It resumed `claude` in a provisional window
 while the disposition or archive stayed in place, and a reaper killed the window if nobody
-viewed it for 60s. Peek did two jobs, *looking* at a session and *re-entering* it, and only
+viewed it for 60s. Peek did two jobs, _looking_ at a session and _re-entering_ it, and only
 re-entering needs a process. Its reaper shipped with four bugs fixed within a day:
+
 - a window reaped mid-turn;
 - an unrelated window killed after tmux reused its `@N` id;
 - zero grace on a re-peek;
@@ -33,10 +34,10 @@ You row to archive again by hand. It would also wipe a snooze's wake time on a s
   - sidebar `b` (unpark) and `e` (restore), both then resuming the session into a new window;
   - the preview's Enter, once its window has spawned;
   - portkey's Restore, once `restoreSession` succeeds.
-  Clearing only after a successful spawn means a failed open keeps the snooze or block. None of
-  them relies on discovery reading a `claude -r` boot spinner as a reply. That side
-  effect is accidental. It also hides a session whose archive is older than 24h: the session
-  goes live, but its old `archivedAt` keeps it off the sidebar.
+    Clearing only after a successful spawn means a failed open keeps the snooze or block. None of
+    them relies on discovery reading a `claude -r` boot spinner as a reply. That side
+    effect is accidental. It also hides a session whose archive is older than 24h: the session
+    goes live, but its old `archivedAt` keeps it off the sidebar.
 
 ## Consequences
 

@@ -66,7 +66,10 @@ export async function scanEditDir(
     for await (const line of jsonlLines(path, scan.offset)) {
       const prOp = prUrl !== null && line.includes('"gitOperation"');
       if (!prOp && !line.includes('"tool_use"')) continue;
-      let rec: { message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { number?: unknown; url?: unknown; action?: unknown } } } };
+      let rec: {
+        message?: { content?: unknown };
+        toolUseResult?: { gitOperation?: { pr?: { number?: unknown; url?: unknown; action?: unknown } } };
+      };
       try {
         rec = JSON.parse(line);
       } catch {

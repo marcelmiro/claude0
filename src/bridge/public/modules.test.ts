@@ -9,7 +9,10 @@ async function localImports(): Promise<Map<string, string[]>> {
   for (const file of new Bun.Glob("*.js").scanSync(import.meta.dir)) {
     if (file === "sw.js") continue;
     const src = await Bun.file(`${import.meta.dir}/${file}`).text();
-    graph.set(file, [...src.matchAll(/^import [^;]* from "\.\/([^"]+)";/gm)].map((m) => m[1]!));
+    graph.set(
+      file,
+      [...src.matchAll(/^import [^;]* from "\.\/([^"]+)";/gm)].map((m) => m[1]!),
+    );
   }
   return graph;
 }

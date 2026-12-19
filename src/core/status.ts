@@ -10,20 +10,20 @@ export interface StatusResult {
 }
 
 const RUNNING_PATTERNS = [
-  /^ *[·✢✳✶∗✻✽] .*…/m,             // Spinner char + active verb with ellipsis (e.g. "✳ Adding…")
-  /^ *·\s*$/m,                     // Standalone middle dot (initial thinking state, no text yet)
-  /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/,               // Legacy braille spinner characters
+  /^ *[·✢✳✶∗✻✽] .*…/m, // Spinner char + active verb with ellipsis (e.g. "✳ Adding…")
+  /^ *·\s*$/m, // Standalone middle dot (initial thinking state, no text yet)
+  /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, // Legacy braille spinner characters
 ];
 
 const WAITING_PATTERNS = [
-  /Do you want to /i,            // Tool confirmation prompts (proceed, make this edit, etc.)
-  /Claude wants to/,            // Tool use confirmation
-  /Allow\s+Deny/,               // Permission buttons
-  /Always allow/,               // Permission option
-  /\(y\/n\)/i,                  // "(y/n)" confirmation
-  /\[Y\/n\]/,                   // "[Y/n]" confirmation
-  /\[y\/N\]/,                   // "[y/N]" confirmation
-  /Would you like to proceed/i,  // Plan mode approval prompt
+  /Do you want to /i, // Tool confirmation prompts (proceed, make this edit, etc.)
+  /Claude wants to/, // Tool use confirmation
+  /Allow\s+Deny/, // Permission buttons
+  /Always allow/, // Permission option
+  /\(y\/n\)/i, // "(y/n)" confirmation
+  /\[Y\/n\]/, // "[Y/n]" confirmation
+  /\[y\/N\]/, // "[y/N]" confirmation
+  /Would you like to proceed/i, // Plan mode approval prompt
 ];
 
 // The AskUserQuestion widget's own tells, safe against look-alikes: the option-list
@@ -55,9 +55,9 @@ export function questionPickerVisible(capturedOutput: string): boolean {
 // instant desk prompt shows) and never writes a pending file, so the live pane is the only
 // authoritative source that a decision is genuinely required.
 const PERMISSION_PROMPT_PATTERNS = [
-  /Do you want to /i,            // "Do you want to proceed? / make this edit?"
-  /Would you like to proceed/i,  // Plan-mode approval prompt
-  /^\s*❯?\s*1\.\s*Yes\b/m,       // The numbered "1. Yes" affirmative option
+  /Do you want to /i, // "Do you want to proceed? / make this edit?"
+  /Would you like to proceed/i, // Plan-mode approval prompt
+  /^\s*❯?\s*1\.\s*Yes\b/m, // The numbered "1. Yes" affirmative option
 ];
 
 /**
@@ -74,9 +74,9 @@ export function isPermissionPrompt(capturedOutput: string): boolean {
 }
 
 const SEPARATOR_RE = /^[─━═─\-▪][─━═─\-\s▪]{3,}/;
-const TIP_RE = /^⎿\s+Tip:/;  // UI tip lines shown during running — skip like separators
-const TASK_RE = /^(?:⎿\s+)?[✔◼◻☐]\s/;  // Task list items (completed/in-progress/pending) — skip to reach spinner
-const TASK_SUMMARY_RE = /^…\s+\+\d+/;  // Collapsed task summary (e.g. "… +6 completed") — skip to reach spinner
+const TIP_RE = /^⎿\s+Tip:/; // UI tip lines shown during running — skip like separators
+const TASK_RE = /^(?:⎿\s+)?[✔◼◻☐]\s/; // Task list items (completed/in-progress/pending) — skip to reach spinner
+const TASK_SUMMARY_RE = /^…\s+\+\d+/; // Collapsed task summary (e.g. "… +6 completed") — skip to reach spinner
 
 /**
  * Extract content lines immediately above the ❯ prompt.
@@ -103,7 +103,10 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
     if (!lines[i].includes("❯")) continue;
     let prev = -1;
     for (let j = i - 1; j >= 0 && j >= i - 3; j--) {
-      if (lines[j].trim()) { prev = j; break; }
+      if (lines[j].trim()) {
+        prev = j;
+        break;
+      }
     }
     if (prev !== -1 && SEPARATOR_RE.test(lines[prev].trim())) {
       promptIdx = i;
@@ -113,7 +116,10 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   // Fallback: last ❯ (handles edge cases where the separator is missing or off-screen)
   if (promptIdx === -1) {
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].includes("❯")) { promptIdx = i; break; }
+      if (lines[i].includes("❯")) {
+        promptIdx = i;
+        break;
+      }
     }
   }
   if (promptIdx === -1) return { statusLine: "", nearbyLines: "" };
@@ -137,7 +143,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
       spinnerLine = "";
       continue;
     }
-    if (!spinnerLine && RUNNING_PATTERNS.some(p => p.test(trimmed))) {
+    if (!spinnerLine && RUNNING_PATTERNS.some((p) => p.test(trimmed))) {
       // Spinner marks the bottom of the active region — older content above it
       // is pre-spinner history (past assistant messages, user answers, etc.) and
       // must not pollute nearbyLines, or stray "do you want to" text from
@@ -155,10 +161,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   };
 }
 
-export function detectStatus(
-  capturedOutput: string,
-  hasProcess: boolean,
-): StatusResult {
+export function detectStatus(capturedOutput: string, hasProcess: boolean): StatusResult {
   if (!hasProcess) {
     return { status: "idle" };
   }

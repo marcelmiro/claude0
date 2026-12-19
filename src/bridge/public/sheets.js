@@ -5,7 +5,16 @@ import { configSheet, menuText, selectedId, sessionMenu, sessions, transcript } 
 import { notify } from "./feedback.js";
 import { activityAt, dotStyle, formatAge, listTitle, subLine } from "./session-format.js";
 import { open } from "./data.js";
-import { actionJson, archiveSession, blockSession, forkSession, rewind, snoozeSession, unarchiveSession, unparkSession } from "./actions.js";
+import {
+  actionJson,
+  archiveSession,
+  blockSession,
+  forkSession,
+  rewind,
+  snoozeSession,
+  unarchiveSession,
+  unparkSession,
+} from "./actions.js";
 import { copyMessage, copyText } from "./clipboard.js";
 
 // Long-press action sheet for a user message: copy, or rewind to before it via Claude's
@@ -26,39 +35,44 @@ export function ActionSheet() {
       <div class="sheet" onClick=${(e) => e.stopPropagation()}>
         <div class="sheetgroup">
           <div class="sheetpreview">${m.text}</div>
-          ${confirm
-            ? html`
+          ${
+            confirm
+              ? html`
                 <div class="sheethint">
-                  ${confirm === "both"
-                    ? "Removes everything after this message and resets code files to that point — changes made since are discarded. The message returns to the composer."
-                    : "Removes everything after this message from the conversation. The message returns to the composer; code files stay as they are."}
+                  ${
+                    confirm === "both"
+                      ? "Removes everything after this message and resets code files to that point — changes made since are discarded. The message returns to the composer."
+                      : "Removes everything after this message from the conversation. The message returns to the composer; code files stay as they are."
+                  }
                 </div>
                 <button class="danger-fill" onClick=${() => rewind(confirm)}>
                   ${confirm === "both" ? "Rewind code + conversation" : "Rewind conversation"}
                 </button>
                 <button class="sheetcancel" onClick=${() => setConfirm(null)}>Cancel</button>`
-            : html`
+              : html`
                 <button class="vrow" onClick=${() => copyMessage(m.text)}>
                   <span class="vg">${vicon(VICONS.copy)}</span>Copy
                 </button>
-                ${!m.assistant &&
-                !busy &&
-                m.upCount > 0 &&
-                html`<button class="vrow danger" onClick=${() => setConfirm("conversation")}>
+                ${
+                  !m.assistant &&
+                  !busy &&
+                  m.upCount > 0 &&
+                  html`<button class="vrow danger" onClick=${() => setConfirm("conversation")}>
                   <span class="vg">${vicon(VICONS.undo)}</span>Rewind conversation to here
-                </button>`}
-                ${!m.assistant &&
-                !busy &&
-                m.upCount > 0 &&
-                m.canCode &&
-                html`<button class="vrow danger" onClick=${() => setConfirm("both")}>
+                </button>`
+                }
+                ${
+                  !m.assistant &&
+                  !busy &&
+                  m.upCount > 0 &&
+                  m.canCode &&
+                  html`<button class="vrow danger" onClick=${() => setConfirm("both")}>
                   <span class="vg">${vicon(VICONS.code)}</span>Rewind code + conversation
-                </button>`}
-                ${!m.assistant &&
-                !m.copyOnly &&
-                busy &&
-                html`<div class="sheethint">Rewind is available at the prompt.</div>`}
-                <button class="sheetcancel" onClick=${close}>Cancel</button>`}
+                </button>`
+                }
+                ${!m.assistant && !m.copyOnly && busy && html`<div class="sheethint">Rewind is available at the prompt.</div>`}
+                <button class="sheetcancel" onClick=${close}>Cancel</button>`
+          }
         </div>
       </div>
     </div>
@@ -138,24 +152,27 @@ export function SessionSheet() {
             </span>
             <span class="age">${formatAge(activityAt(s))}</span>
           </div>
-          ${confirm === "archive"
-            ? html`
+          ${
+            confirm === "archive"
+              ? html`
                 <div class="sheethint">
-                  ${s.paneId
-                    ? "This ends the live Claude session. Your conversation is saved — resume it from your Mac anytime."
-                    : "Marks the session done. Your conversation is saved — resume it anytime."}
+                  ${
+                    s.paneId
+                      ? "This ends the live Claude session. Your conversation is saved — resume it from your Mac anytime."
+                      : "Marks the session done. Your conversation is saved — resume it anytime."
+                  }
                 </div>
                 <button class="danger-fill" onClick=${archiveSession}>Archive session</button>
                 <button class="sheetcancel" onClick=${() => setConfirm(null)}>Keep running</button>`
-            : confirm === "fork"
-              ? html`
+              : confirm === "fork"
+                ? html`
                   <div class="sheethint">
                     Forks this conversation into a new session on your Mac. The original keeps running untouched.
                   </div>
                   <button class="accent-fill" onClick=${forkSession}>Fork session</button>
                   <button class="sheetcancel" onClick=${() => setConfirm(null)}>Cancel</button>`
-              : confirm === "snooze"
-                ? html`
+                : confirm === "snooze"
+                  ? html`
                     <div class="sheethint">
                       Claude is mid-turn — snoozing ends the run and parks the session until it
                       wakes.
@@ -167,8 +184,8 @@ export function SessionSheet() {
                     <button class="sheetcancel" onClick=${() => (setConfirm(null), setPendingPreset(null))}>
                       Cancel
                     </button>`
-                : confirm === "block"
-                ? html`
+                  : confirm === "block"
+                    ? html`
                     <div class="sheethint">
                       Parks the session until you unblock it. The pane ends; the note says what it waits on.
                     </div>
@@ -181,13 +198,16 @@ export function SessionSheet() {
                     />
                     <button class="accent-fill" onClick=${() => blockSession(note)}>Block</button>
                     <button class="sheetcancel" onClick=${() => setConfirm(null)}>Cancel</button>`
-                : html`
-                    ${selectedId.value !== s.id &&
-                    html`<button class="vrow" onClick=${() => (close(), open(s.id))}>
+                    : html`
+                    ${
+                      selectedId.value !== s.id &&
+                      html`<button class="vrow" onClick=${() => (close(), open(s.id))}>
                       <span class="vg">${vicon(VICONS.open)}</span>Open
-                    </button>`}
-                    ${canPark &&
-                    html`<div class="snoozerow">
+                    </button>`
+                    }
+                    ${
+                      canPark &&
+                      html`<div class="snoozerow">
                       <span class="vg" title="snooze until…">${vicon(VICONS.moon)}</span>
                       ${SNOOZE_PRESETS.map(
                         // A running session gets a confirm interposed — one tap would
@@ -197,44 +217,54 @@ export function SessionSheet() {
                           html`<button
                             key=${preset}
                             onClick=${() =>
-                              s.status === "running"
-                                ? (setPendingPreset(preset), setConfirm("snooze"))
-                                : snoozeSession(preset)}
+                              s.status === "running" ? (setPendingPreset(preset), setConfirm("snooze")) : snoozeSession(preset)}
                           >
                             ${label}
                           </button>`,
                       )}
-                    </div>`}
-                    ${canPark &&
-                    html`<button class="vrow" onClick=${() => setConfirm("block")}>
+                    </div>`
+                    }
+                    ${
+                      canPark &&
+                      html`<button class="vrow" onClick=${() => setConfirm("block")}>
                       <span class="vg">${vicon(VICONS.block)}</span>Block…
-                    </button>`}
-                    ${parked &&
-                    html`<button class="vrow" onClick=${unparkSession}>
+                    </button>`
+                    }
+                    ${
+                      parked &&
+                      html`<button class="vrow" onClick=${unparkSession}>
                       <span class="vg">${vicon(VICONS.undo)}</span>${s.inbox.note != null ? "Unblock" : "Unsnooze"}
-                    </button>`}
-                    ${section === "done" &&
-                    html`<button class="vrow" onClick=${unarchiveSession}>
+                    </button>`
+                    }
+                    ${
+                      section === "done" &&
+                      html`<button class="vrow" onClick=${unarchiveSession}>
                       <span class="vg">${vicon(VICONS.undo)}</span>Un-archive
-                    </button>`}
-                    ${selectedId.value === s.id &&
-                    s.paneId &&
-                    html`<button class="vrow" onClick=${() => (close(), (configSheet.value = true))}>
+                    </button>`
+                    }
+                    ${
+                      selectedId.value === s.id &&
+                      s.paneId &&
+                      html`<button class="vrow" onClick=${() => (close(), (configSheet.value = true))}>
                       <span class="vg">${vicon(VICONS.sliders)}</span>
                       <span class="grow">Model · effort</span>
                       <span class="cfgval">${configLabel(transcript.value)}</span>
-                    </button>`}
+                    </button>`
+                    }
                     <button class="vrow" onClick=${() => setConfirm("fork")}>
                       <span class="vg">${vicon(VICONS.fork)}</span>Fork session…
                     </button>
                     <button class="vrow" onClick=${() => (close(), copyText(s.id))}>
                       <span class="vg">${vicon(VICONS.copy)}</span>Copy session ID
                     </button>
-                    ${section !== "done" &&
-                    html`<button class="vrow danger" onClick=${() => setConfirm("archive")}>
+                    ${
+                      section !== "done" &&
+                      html`<button class="vrow danger" onClick=${() => setConfirm("archive")}>
                       <span class="vg">${vicon(VICONS.done)}</span>Archive session…
-                    </button>`}
-                    <button class="sheetcancel" onClick=${close}>Cancel</button>`}
+                    </button>`
+                    }
+                    <button class="sheetcancel" onClick=${close}>Cancel</button>`
+          }
         </div>
       </div>
     </div>

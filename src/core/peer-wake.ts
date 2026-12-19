@@ -7,7 +7,19 @@
  * address back to its session, resumes it, and rewrites `to` to the new socket, so the
  * message still arrives through Claude's own peer protocol (sender identity, reply address).
  */
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { PATHS } from "./config";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
 

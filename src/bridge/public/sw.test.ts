@@ -260,11 +260,13 @@ const SHELL_COUNT = async () =>
   1 + [...(await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"\//g)].length;
 
 // What the bridge serves at install time: every path, tagged with the build it belongs to.
-const served = (build = BUILD, override: Record<string, () => Promise<Response>> = {}) => async (req: unknown) => {
-  const path = typeof req === "string" ? req : new URL((req as { url: string }).url).pathname;
-  if (override[path]) return override[path]!();
-  return new Response(`${path} @ ${build}`, { headers: { "x-claude0-build": build } });
-};
+const served =
+  (build = BUILD, override: Record<string, () => Promise<Response>> = {}) =>
+  async (req: unknown) => {
+    const path = typeof req === "string" ? req : new URL((req as { url: string }).url).pathname;
+    if (override[path]) return override[path]!();
+    return new Response(`${path} @ ${build}`, { headers: { "x-claude0-build": build } });
+  };
 
 // Install outcome: resolved, or the rejection the browser would see (the worker stays old).
 async function install(h: Awaited<ReturnType<typeof loadWorker>>) {
@@ -290,7 +292,9 @@ test("install downloads the whole shell of its build into its own cache, then ta
 
 test("install fails, keeping the old worker, when a file is from another build", async () => {
   // A deploy landing mid-download: mixing it in would leave a cache of two versions.
-  const h = await loadWorker({ fetch: served(BUILD, { "/app.js": async () => new Response("new", { headers: { "x-claude0-build": "b2" } }) }) });
+  const h = await loadWorker({
+    fetch: served(BUILD, { "/app.js": async () => new Response("new", { headers: { "x-claude0-build": "b2" } }) }),
+  });
   expect(await install(h)).toBe("incomplete shell download");
   expect(h.cacheFor(SHELL).size).toBe(0);
   expect(h.skipped()).toBe(0);
@@ -359,9 +363,7 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map", async () => {
   const sw = await Bun.file(SW_PATH).text();
   const staticBlock = server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!;
   const staticPaths = [...staticBlock.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
-  const shellPaths = [...sw.match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"(\/[^"]*)"/g)].map(
-    (m) => m[1]!,
-  );
+  const shellPaths = [...sw.match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]!);
 
   expect(staticPaths.length).toBeGreaterThan(10); // regex actually found the map
   for (const p of staticPaths) {
@@ -396,9 +398,7 @@ async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }
 // map lacks would break the app on load.
 test("every module the page imports is in the server's STATIC allow-map", async () => {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
-  const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map(
-    (m) => m[1]!,
-  );
+  const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
   const { all } = await importedPaths();
 
   expect(all.size).toBeGreaterThan(20); // regex actually found the imports

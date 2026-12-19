@@ -92,7 +92,6 @@ export function displaySection(section, status, pendingScripts) {
   return section;
 }
 
-
 const atMs = (turn) => (turn && turn.at ? Date.parse(turn.at) || 0 : 0);
 
 /**
@@ -120,7 +119,10 @@ export function newestTurnAt(turns) {
  * @returns {string}
  */
 export function sendKey(text) {
-  return String(text || "").replace(/[\t\p{Cf}]/gu, "").replace(/\u2028/g, "\n").trim();
+  return String(text || "")
+    .replace(/[\t\p{Cf}]/gu, "")
+    .replace(/\u2028/g, "\n")
+    .trim();
 }
 
 /**

@@ -23,19 +23,13 @@ beforeAll(() => {
 
   // (a) normal skill with frontmatter
   mkdirSync(join(skills, "my-skill"));
-  writeFileSync(
-    join(skills, "my-skill", "SKILL.md"),
-    "---\nname: my-skill\ndescription: Do a specific thing\n---\n\nbody\n",
-  );
+  writeFileSync(join(skills, "my-skill", "SKILL.md"), "---\nname: my-skill\ndescription: Do a specific thing\n---\n\nbody\n");
   // (e) missing description → "" ; (a) name still parses
   mkdirSync(join(skills, "bare-skill"));
   writeFileSync(join(skills, "bare-skill", "SKILL.md"), "---\nname: bare-skill\n---\nbody\n");
   // multi-line description → only the first line is kept (locks line-based behavior)
   mkdirSync(join(skills, "wordy"));
-  writeFileSync(
-    join(skills, "wordy", "SKILL.md"),
-    "---\nname: wordy\ndescription: First line here\n  continued second line\n---\nbody\n",
-  );
+  writeFileSync(join(skills, "wordy", "SKILL.md"), "---\nname: wordy\ndescription: First line here\n  continued second line\n---\nbody\n");
   // lowercase filename is still recognized; bundled ref .md in a subdir is ignored
   mkdirSync(join(skills, "lower"));
   writeFileSync(join(skills, "lower", "skill.md"), "---\nname: lower\ndescription: lc\n---\n");
@@ -77,10 +71,7 @@ beforeAll(() => {
     "proj-off@mk": [plugin("proj-off", { "skills/hidden/SKILL.md": "---\nname: hidden\n---\n" })],
   };
   writeFileSync(join(HOME, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: installed }));
-  writeFileSync(
-    join(HOME, "settings.json"),
-    JSON.stringify({ enabledPlugins: { "demo@mk": true, "off@mk": false, "proj-off@mk": true } }),
-  );
+  writeFileSync(join(HOME, "settings.json"), JSON.stringify({ enabledPlugins: { "demo@mk": true, "off@mk": false, "proj-off@mk": true } }));
   writeFileSync(join(PROJ, ".claude", "settings.json"), JSON.stringify({ enabledPlugins: { "proj-off@mk": false } }));
 });
 

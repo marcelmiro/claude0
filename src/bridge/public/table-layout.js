@@ -31,20 +31,33 @@ export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
   }
   return out;
 }
-const unescapeHtml = (s) => String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const unescapeHtml = (s) =>
+  String(s)
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
 
 // Runs → unbreakable words (a code span glued to punctuation is one word), each with the
 // width of the space before it. Code wraps at its spaces too; each code word carries the
 // span's full padding (a wrapped span pads both ends of its lines on screen).
 function wordsOf(runs, face, measure, box) {
   const words = [];
-  let cur = 0, open = false;
+  let cur = 0,
+    open = false;
   const space = measure(face, " ", false);
   for (const r of runs) {
     for (const piece of r.text.split(/(\s+)/)) {
       if (!piece) continue;
-      if (/^\s+$/.test(piece)) { if (open) words.push(cur); cur = 0; open = false; }
-      else { cur += measure(face, piece, !!r.code) + (r.code ? box.codePad : 0); open = true; }
+      if (/^\s+$/.test(piece)) {
+        if (open) words.push(cur);
+        cur = 0;
+        open = false;
+      } else {
+        cur += measure(face, piece, !!r.code) + (r.code ? box.codePad : 0);
+        open = true;
+      }
     }
   }
   if (open) words.push(cur);
@@ -55,17 +68,29 @@ const longest = (c) => Math.max(0, ...c.words);
 // Greedy fill, as the browser wraps; a word wider than the line breaks across lines.
 function lineCount(c, width) {
   if (!c.words.length) return 1;
-  let lines = 1, x = 0;
+  let lines = 1,
+    x = 0;
   for (const w of c.words) {
-    if (w > width) { lines += (x > 0 ? 1 : 0) + Math.ceil(w / width) - 1; x = w % width; continue; }
+    if (w > width) {
+      lines += (x > 0 ? 1 : 0) + Math.ceil(w / width) - 1;
+      x = w % width;
+      continue;
+    }
     const need = x > 0 ? x + c.space + w : w;
     if (need <= width) x = need;
-    else { lines++; x = w; }
+    else {
+      lines++;
+      x = w;
+    }
   }
   return lines;
 }
 
-const plainLen = (runs) => runs.map((r) => r.text).join("").trim().length;
+const plainLen = (runs) =>
+  runs
+    .map((r) => r.text)
+    .join("")
+    .trim().length;
 
 /**
  * Pick a table's form for an assistant bubble `avail` px wide (content box).
@@ -77,7 +102,7 @@ const plainLen = (runs) => runs.map((r) => r.text).join("").trim().length;
  */
 export function layoutTable({ head, rows }, avail, measure, box) {
   const ncol = head.length;
-  const cell = (r, c, face) => wordsOf((r[c] || []), face, measure, box);
+  const cell = (r, c, face) => wordsOf(r[c] || [], face, measure, box);
   const grid = [head.map((_, c) => cell(head, c, "th")), ...rows.map((r) => head.map((_, c) => cell(r, c, "td")))];
   // Whole px, rounded up: a column a fraction narrower than its text wraps that text.
   const colNat = head.map((_, c) => Math.ceil(Math.max(...grid.map((r) => natural(r[c]))) + box.cellPad));
@@ -97,7 +122,9 @@ export function layoutTable({ head, rows }, avail, measure, box) {
       // Hand out the spare width STEP px at a time to the column that saves the most
       // lines across the table; ties go to the column whose text is still most squeezed.
       for (let left = budget - sum(widths); left >= STEP; left -= STEP) {
-        let best = -1, bestGain = -Infinity, bestLines = /** @type {number[]} */ ([]);
+        let best = -1,
+          bestGain = -Infinity,
+          bestLines = /** @type {number[]} */ ([]);
         for (let c = 0; c < ncol; c++) {
           if (widths[c] >= colNat[c]) continue;
           const next = lines(c, widths[c] + STEP);
@@ -107,7 +134,11 @@ export function layoutTable({ head, rows }, avail, measure, box) {
             for (let k = 0; k < ncol; k++) if (k !== c && cur[k][i] > m) m = cur[k][i];
             gain += rowLines[i] - m;
           }
-          if (gain > bestGain) { bestGain = gain; best = c; bestLines = next; }
+          if (gain > bestGain) {
+            bestGain = gain;
+            best = c;
+            bestLines = next;
+          }
         }
         if (best < 0) break;
         widths[best] = Math.min(colNat[best], widths[best] + STEP);
@@ -147,7 +178,20 @@ export function sizedTables(width, metrics = browserMetrics) {
   return {
     hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => t.type === "table" && topLevel.add(t)), tokens) },
     // marked calls an extension's renderer only with tokens of its `name`'s type.
-    extensions: [{ name: "table", renderer(token) { const w = width(); return (w && topLevel.has(token) && tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), w, metrics())) || false; } }],
+    extensions: [
+      {
+        name: "table",
+        renderer(token) {
+          const w = width();
+          return (
+            (w &&
+              topLevel.has(token) &&
+              tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), w, metrics())) ||
+            false
+          );
+        },
+      },
+    ],
   };
 }
 
@@ -169,20 +213,30 @@ export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
   const b = token.rows.map((r) => r.map((c) => inline(c.tokens)));
   if (form.kind === "grid") {
     const total = form.widths.reduce((s, x) => s + x, 0);
-    return `<table class="sized" style="width:${total}px"><colgroup>${form.widths.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>` +
+    return (
+      `<table class="sized" style="width:${total}px"><colgroup>${form.widths.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>` +
       `<thead><tr>${h.map((x) => `<th>${x}</th>`).join("")}</tr></thead>` +
-      `<tbody>${b.map((r) => `<tr>${h.map((_, c) => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`).join("")}</tbody></table>\n`;
+      `<tbody>${b.map((r) => `<tr>${h.map((_, c) => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`).join("")}</tbody></table>\n`
+    );
   }
   const first = form.joinFirst ? 2 : 1;
   const titleLabel = form.joinFirst ? [h[0], h[1]].filter((x) => x.trim()).join(" · ") : h[0];
-  const records = b.map((r) => {
-    const title = form.joinFirst ? [r[0], r[1]].filter((x) => x && x.trim()).join(" · ") : r[0];
-    const fields = h.slice(first).map((label, i) => {
-      const c = i + first, v = r[c];
-      return v && v.trim() ? `<div class="rf${form.above.includes(c) ? " above" : ""}"><span class="rk">${label}</span><span class="rv">${v}</span></div>` : "";
-    }).join("");
-    return `<div class="rrow"><div class="rt">${titleLabel.trim() ? `<div class="rtk">${titleLabel}</div>` : ""}<div class="rtv">${title}</div></div>${fields}</div>`;
-  }).join("");
+  const records = b
+    .map((r) => {
+      const title = form.joinFirst ? [r[0], r[1]].filter((x) => x && x.trim()).join(" · ") : r[0];
+      const fields = h
+        .slice(first)
+        .map((label, i) => {
+          const c = i + first,
+            v = r[c];
+          return v && v.trim()
+            ? `<div class="rf${form.above.includes(c) ? " above" : ""}"><span class="rk">${label}</span><span class="rv">${v}</span></div>`
+            : "";
+        })
+        .join("");
+      return `<div class="rrow"><div class="rt">${titleLabel.trim() ? `<div class="rtk">${titleLabel}</div>` : ""}<div class="rtv">${title}</div></div>${fields}</div>`;
+    })
+    .join("");
   return `<div class="trec" style="--kw:${form.labelWidth}px">${records}</div>\n`;
 }
 
@@ -204,11 +258,29 @@ export function browserMetrics() {
   probe.innerHTML = `<table><tr><th><span>${S}</span></th><td><span>${S}</span><code>${S}</code></td></tr></table><div class="trec"><div class="rf"><span class="rk"><span>${S}</span></span><span class="rv"><span>${S}</span><code>${S}</code></span></div></div>`;
   document.body.appendChild(probe);
   const q = (sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
-  const pad = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight); };
-  const els = { th: q("th > span"), td: q("td > span"), tdCode: q("td > code"), rk: q(".rk > span"), rv: q(".rv > span"), rvCode: q(".rv > code") };
-  const border = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth); };
+  const pad = (el) => {
+    const cs = getComputedStyle(el);
+    return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  };
+  const els = {
+    th: q("th > span"),
+    td: q("td > span"),
+    tdCode: q("td > code"),
+    rk: q(".rk > span"),
+    rv: q(".rv > span"),
+    rvCode: q(".rv > code"),
+  };
+  const border = (el) => {
+    const cs = getComputedStyle(el);
+    return parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+  };
   // A collapsed-border column owns half of each vertical rule.
-  const box = { cellPad: pad(q("td")) + border(q("td")) / 2, codePad: pad(els.tdCode), recPad: pad(q(".trec .rf")) + border(q(".trec")), labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap) };
+  const box = {
+    cellPad: pad(q("td")) + border(q("td")) / 2,
+    codePad: pad(els.tdCode),
+    recPad: pad(q(".trec .rf")) + border(q(".trec")),
+    labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap),
+  };
   const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
   const charW = new Map();
   const raw = (font, text) => {
@@ -217,7 +289,11 @@ export function browserMetrics() {
     let w = 0;
     for (const ch of text) {
       let v = m.get(ch);
-      if (v === undefined) { ctx.font = font; v = ctx.measureText(ch).width; m.set(ch, v); }
+      if (v === undefined) {
+        ctx.font = font;
+        v = ctx.measureText(ch).width;
+        m.set(ch, v);
+      }
       w += v;
     }
     return w;
@@ -238,6 +314,9 @@ export function browserMetrics() {
   };
   probe.remove();
   /** @type {Measure} */
-  const measure = (f, text, code) => { const { font, scale } = faces[f][code ? 1 : 0]; return raw(font, text) * scale; };
+  const measure = (f, text, code) => {
+    const { font, scale } = faces[f][code ? 1 : 0];
+    return raw(font, text) * scale;
+  };
   return (browser = { measure, box });
 }

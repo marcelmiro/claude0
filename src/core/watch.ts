@@ -13,10 +13,7 @@
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { EVENTS_DIR } from "./hook-events";
 
-export function watchEvents(
-  cb: (sessionId: string) => void,
-  debounceMs = 150,
-): () => void {
+export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): () => void {
   if (!existsSync(EVENTS_DIR)) return () => {};
 
   const timers = new Map<string, ReturnType<typeof setTimeout>>();

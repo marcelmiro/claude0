@@ -149,32 +149,26 @@ async function untrackedNumstat(abs: string): Promise<{ add: number; del: number
  * is the short base-branch name for the UI ("" when falling back to HEAD/empty).
  */
 export async function baseRef(root: string): Promise<{ ref: string; label: string }> {
-  const headOk =
-    (await Bun.$`git -C ${root} rev-parse --verify HEAD`.nothrow().quiet()).exitCode === 0;
+  const headOk = (await Bun.$`git -C ${root} rev-parse --verify HEAD`.nothrow().quiet()).exitCode === 0;
   if (!headOk) return { ref: EMPTY_TREE, label: "" };
   let def = "";
-  const sym = await Bun.$`git -C ${root} symbolic-ref --quiet refs/remotes/origin/HEAD`
-    .nothrow()
-    .quiet();
+  const sym = await Bun.$`git -C ${root} symbolic-ref --quiet refs/remotes/origin/HEAD`.nothrow().quiet();
   if (sym.exitCode === 0) {
-    const named = sym.stdout.toString().trim().replace(/^refs\/remotes\//, ""); // e.g. "origin/main"
+    const named = sym.stdout
+      .toString()
+      .trim()
+      .replace(/^refs\/remotes\//, ""); // e.g. "origin/main"
     // The symref survives a default-branch rename (master → main) pointing at a ref that no
     // longer exists. Trusting it blind makes `merge-base` fail and silently collapses the PR
     // view to uncommitted-only — every commit the agent made vanishes from the phone. Verify
     // before use, and fall through to the candidates when it's dangling.
-    if (
-      named &&
-      (await Bun.$`git -C ${root} rev-parse --verify --quiet ${named}`.nothrow().quiet()).exitCode === 0
-    ) {
+    if (named && (await Bun.$`git -C ${root} rev-parse --verify --quiet ${named}`.nothrow().quiet()).exitCode === 0) {
       def = named;
     }
   }
   if (!def) {
     for (const cand of ["origin/main", "origin/master", "origin/develop", "origin/trunk", "main", "master", "develop", "trunk"]) {
-      if (
-        (await Bun.$`git -C ${root} rev-parse --verify --quiet ${cand}`.nothrow().quiet())
-          .exitCode === 0
-      ) {
+      if ((await Bun.$`git -C ${root} rev-parse --verify --quiet ${cand}`.nothrow().quiet()).exitCode === 0) {
         def = cand;
         break;
       }
@@ -213,13 +207,9 @@ export async function fileDiff(
   // as a fresh add. `changedFiles` supplies `orig` (the old path) for its status-R rows.
   if (orig && orig !== rel) {
     const [origSpec, relSpec] = [literal(orig), literal(rel)];
-    const patch = (
-      await Bun.$`git -C ${root} diff -M ${ref} -- ${origSpec} ${relSpec}`.nothrow().quiet()
-    ).stdout.toString();
+    const patch = (await Bun.$`git -C ${root} diff -M ${ref} -- ${origSpec} ${relSpec}`.nothrow().quiet()).stdout.toString();
     if (patch.trim()) {
-      const numstat = (
-        await Bun.$`git -C ${root} diff -M --numstat ${ref} -- ${origSpec} ${relSpec}`.nothrow().quiet()
-      ).stdout.toString();
+      const numstat = (await Bun.$`git -C ${root} diff -M --numstat ${ref} -- ${origSpec} ${relSpec}`.nothrow().quiet()).stdout.toString();
       const { add, del, binary } = parseNumstat(numstat);
       if (binary) return { branch, base: label, status: "R", orig, add, del, binary: true };
       if (patch.length > SIZE_CAP) return { branch, base: label, status: "R", orig, add, del, tooLarge: true };
@@ -235,25 +225,15 @@ export async function fileDiff(
     // `literal()` here rather than at the call sites: the NFD/NFC retry below feeds this a
     // re-normalized path, and the pathspec magic has to wrap whichever form is actually used.
     const spec = literal(pathspec);
-    let patch = (
-      await Bun.$`git -C ${root} diff --no-renames ${ref} -- ${spec}`.nothrow().quiet()
-    ).stdout.toString();
-    let numstat = (
-      await Bun.$`git -C ${root} diff --no-renames --numstat ${ref} -- ${spec}`.nothrow().quiet()
-    ).stdout.toString();
+    let patch = (await Bun.$`git -C ${root} diff --no-renames ${ref} -- ${spec}`.nothrow().quiet()).stdout.toString();
+    let numstat = (await Bun.$`git -C ${root} diff --no-renames --numstat ${ref} -- ${spec}`.nothrow().quiet()).stdout.toString();
     const untracked =
       !patch.trim() &&
-      (await Bun.$`git -C ${root} ls-files --others --exclude-standard -- ${spec}`.nothrow().quiet())
-        .stdout.toString()
-        .trim() !== "";
+      (await Bun.$`git -C ${root} ls-files --others --exclude-standard -- ${spec}`.nothrow().quiet()).stdout.toString().trim() !== "";
     if (untracked) {
-      patch = (
-        await Bun.$`git -C ${root} diff --no-index --no-renames -- /dev/null ${absPath}`.nothrow().quiet()
-      ).stdout.toString();
+      patch = (await Bun.$`git -C ${root} diff --no-index --no-renames -- /dev/null ${absPath}`.nothrow().quiet()).stdout.toString();
       numstat = (
-        await Bun.$`git -C ${root} diff --no-index --numstat --no-renames -- /dev/null ${absPath}`
-          .nothrow()
-          .quiet()
+        await Bun.$`git -C ${root} diff --no-index --numstat --no-renames -- /dev/null ${absPath}`.nothrow().quiet()
       ).stdout.toString();
     }
     return patch.trim() ? { patch, numstat, untracked } : null;
@@ -292,13 +272,7 @@ const shortRef = (r: string) => (/^[0-9a-f]{40}$/.test(r) ? r.slice(0, 7) : r);
  * applies here (an untracked file is by definition in neither ref, and the NFD/NFC pathspec
  * retry exists because git matches the pathspec against the working copy, not a ref).
  */
-export async function rangeDiff(
-  root: string,
-  from: string,
-  to: string,
-  rel: string,
-  orig?: string,
-): Promise<FileDiff> {
+export async function rangeDiff(root: string, from: string, to: string, rel: string, orig?: string): Promise<FileDiff> {
   const branch = await currentBranch(root);
   const label = `${shortRef(from)}…${shortRef(to)}`;
   const range = `${from}...${to}`;
@@ -306,17 +280,9 @@ export async function rangeDiff(
   const specs = isRename ? [literal(orig!), literal(rel)] : [literal(rel)];
   const patch = (await Bun.$`git -C ${root} diff -M ${range} -- ${specs}`.nothrow().quiet()).stdout.toString();
   if (!patch.trim()) return { branch, base: label, add: 0, del: 0, empty: true };
-  const numstat = (
-    await Bun.$`git -C ${root} diff -M --numstat ${range} -- ${specs}`.nothrow().quiet()
-  ).stdout.toString();
+  const numstat = (await Bun.$`git -C ${root} diff -M --numstat ${range} -- ${specs}`.nothrow().quiet()).stdout.toString();
   const { add, del, binary } = parseNumstat(numstat);
-  const status = isRename
-    ? "R"
-    : /^new file mode/m.test(patch)
-      ? "A"
-      : /^deleted file mode/m.test(patch)
-        ? "D"
-        : "M";
+  const status = isRename ? "R" : /^new file mode/m.test(patch) ? "A" : /^deleted file mode/m.test(patch) ? "D" : "M";
   const head = { branch, base: label, status, add, del, ...(isRename ? { orig } : {}) };
   if (binary) return { ...head, binary: true };
   if (patch.length > SIZE_CAP) return { ...head, tooLarge: true };
@@ -362,7 +328,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
 
   const origByPath = new Map<string, string>(); // new path → old path (renames only)
   const statusByPath = new Map<string, string>();
-  for (let i = 0; i < stTokens.length; ) {
+  for (let i = 0; i < stTokens.length;) {
     const st = stTokens[i++]!;
     if (st[0] === "R" || st[0] === "C") {
       const oldP = stTokens[i++]!;
@@ -375,7 +341,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
     }
   }
   const map = new Map<string, ChangedFile>();
-  for (let i = 0; i < nsTokens.length; ) {
+  for (let i = 0; i < nsTokens.length;) {
     const parts = nsTokens[i++]!.split("\t");
     const [a, d] = parts;
     // A rename's counts token has an EMPTY third field, with the old + new paths as the next
@@ -398,9 +364,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
   }
   if (to) return [...map.values()]; // ref-to-ref range: the working tree isn't an endpoint
   // Untracked new files aren't in `git diff <ref>`; add them as all-additions (status A).
-  const untracked = (
-    await Bun.$`git -C ${root} ls-files -z --others --exclude-standard`.nothrow().quiet()
-  ).stdout
+  const untracked = (await Bun.$`git -C ${root} ls-files -z --others --exclude-standard`.nothrow().quiet()).stdout
     .toString()
     .split("\0")
     .filter(Boolean);
@@ -474,8 +438,7 @@ export async function syncTiers(
   if ((await Bun.$`git -C ${root} rev-parse --verify --quiet HEAD`.nothrow().quiet()).exitCode !== 0) return null;
 
   const remote = `origin/${branch}`;
-  const pushed =
-    (await Bun.$`git -C ${root} rev-parse --verify --quiet ${remote}`.nothrow().quiet()).exitCode === 0;
+  const pushed = (await Bun.$`git -C ${root} rev-parse --verify --quiet ${remote}`.nothrow().quiet()).exitCode === 0;
   // Never pushed → the "committed, not pushed" tier starts at the base instead: every commit
   // on this branch is unpushed, and the pushed tier is empty. Same chain, one link missing.
   const landed = pushed ? remote : base;

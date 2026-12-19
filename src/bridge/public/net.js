@@ -54,7 +54,15 @@ window.fetch = (input, init = {}) => {
   const startedAt = Date.now();
   const opts = withTimeout({ ...init, headers }, API_TIMEOUT_MS);
   const traced = (extra) => {
-    const failure = fetchFailure({ url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url, method: init.method || "GET", startedAt, now: Date.now(), signal: opts.signal, ...extra, ...pageContext() });
+    const failure = fetchFailure({
+      url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      method: init.method || "GET",
+      startedAt,
+      now: Date.now(),
+      signal: opts.signal,
+      ...extra,
+      ...pageContext(),
+    });
     traceNet(failure);
     return failure;
   };
@@ -152,7 +160,18 @@ export function endWait(what, outcome = "ok") {
   const w = waits.get(what);
   if (!w) return;
   waits.delete(what);
-  traceNet(waitEntry({ what, startedAt: w.startedAt, now: Date.now(), outcome, marks: w.marks, ctx: w.ctx, foregroundAt, online: navigator.onLine }));
+  traceNet(
+    waitEntry({
+      what,
+      startedAt: w.startedAt,
+      now: Date.now(),
+      outcome,
+      marks: w.marks,
+      ctx: w.ctx,
+      foregroundAt,
+      online: navigator.onLine,
+    }),
+  );
 }
 // End once the frame after the current render is on screen, so `ms` counts drawing; a
 // newer wait of the same kind started meanwhile is left alone.
@@ -169,7 +188,18 @@ export function sendWait(p, outcome) {
   const t = p.text.trim();
   const sort = t.startsWith("!") ? "bash" : isSlashCommand(t) ? "command" : "prompt";
   const ctx = { sort, queued: !!p.queued, ...(outcome === "left" && { miss: sendMiss(p) }) };
-  traceNet(waitEntry({ what: "send", startedAt: p.sentAt, now: Date.now(), outcome, marks: p.ackMs != null ? { ack: p.ackMs } : {}, ctx, foregroundAt, online: navigator.onLine }));
+  traceNet(
+    waitEntry({
+      what: "send",
+      startedAt: p.sentAt,
+      now: Date.now(),
+      outcome,
+      marks: p.ackMs != null ? { ack: p.ackMs } : {},
+      ctx,
+      foregroundAt,
+      online: navigator.onLine,
+    }),
+  );
 }
 // Why a send never retired, against the transcript still held (call before swapping it):
 // `landed` is its key's newest turn `at` minus the send's anchor (null: the key never

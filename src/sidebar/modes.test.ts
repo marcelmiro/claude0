@@ -48,8 +48,22 @@ const hit = (id: string, over: Partial<SearchHit> = {}): SearchHit => ({
 });
 
 const SESSIONS: InboxSession[] = [
-  { id: "live", repo: "claude0", name: "live one", reason: "turn-done", since: NOW - H, real: { paneId: "%1", status: "ready" } } as InboxSession,
-  { id: "snz", repo: "claude0", name: "snoozed one", reason: "turn-done", since: NOW - H, disposition: { kind: "snoozed", until: NOW + 30 * H, at: NOW - H } } as InboxSession,
+  {
+    id: "live",
+    repo: "claude0",
+    name: "live one",
+    reason: "turn-done",
+    since: NOW - H,
+    real: { paneId: "%1", status: "ready" },
+  } as InboxSession,
+  {
+    id: "snz",
+    repo: "claude0",
+    name: "snoozed one",
+    reason: "turn-done",
+    since: NOW - H,
+    disposition: { kind: "snoozed", until: NOW + 30 * H, at: NOW - H },
+  } as InboxSession,
 ];
 
 describe("search mode", () => {
@@ -149,11 +163,7 @@ describe("new-session mode", () => {
       { name: "maestro", path: "/d/maestro/.claude/worktrees/pulse-fwd", branch: "pulse-fwd", worktree: true },
       { name: "pulse", path: "/d/pulse", branch: "main", worktree: false },
     ];
-    expect(filterRepos(repos, "pulse").map((r) => r.path)).toEqual([
-      "/d/pulse",
-      "/d/maestro",
-      "/d/maestro/.claude/worktrees/pulse-fwd",
-    ]);
+    expect(filterRepos(repos, "pulse").map((r) => r.path)).toEqual(["/d/pulse", "/d/maestro", "/d/maestro/.claude/worktrees/pulse-fwd"]);
   });
 
   test("every word must match", () => {
