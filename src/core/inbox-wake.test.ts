@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkCwd, checkMessage, checkPass, liveSessions, dueWakes, shellQuote, type CheckDeps } from "./inbox-wake";
+import { checkCwd, checkMessage, checkPass, claudeRecords, liveSessions, dueWakes, sendToAny, shellQuote, type CheckDeps } from "./inbox-wake";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
 import type { SocketSend } from "./session-socket";
@@ -177,6 +177,24 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     expect(store.checks().find((c) => c.sessionId === "live")?.prompt).toBe("check again in an hour");
     expect(store.dispositions().get("live")!.autoResumed).toBe(false);
+  });
+});
+
+describe("stale session records", () => {
+  test("only records whose pid is a claude count; with no processes at all every record does", () => {
+    const records = [{ pid: 1, sessionId: "stale" }, { pid: 2, sessionId: "live" }];
+    expect(claudeRecords(records, [{ pid: 2 }]).map((r) => r.sessionId)).toEqual(["live"]);
+    expect(claudeRecords(records, [])).toEqual(records);
+  });
+
+  test("a send tries each of the session's sockets until one takes it", async () => {
+    const tried: string[] = [];
+    const send = async (s: string): Promise<SocketSend> =>
+      (tried.push(s), s === "new.sock" ? { sent: true, confirmed: true } : { sent: false, reason: "socket: ENOENT" });
+    expect(await sendToAny(["stale.sock", "new.sock"], send)).toEqual({ sent: true, confirmed: true });
+    expect(tried).toEqual(["stale.sock", "new.sock"]);
+    expect(await sendToAny(["stale.sock"], send)).toEqual({ sent: false, reason: "socket: ENOENT" });
+    expect(await sendToAny([], send)).toEqual({ sent: false, reason: "no session record yet" });
   });
 });
 

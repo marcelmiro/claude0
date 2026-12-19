@@ -244,6 +244,24 @@ export function liveSessions(addresses: { pid: number; sessionId: string }[], pr
 }
 
 /**
+ * Records whose pid is a claude: a `<pid>.json` a killed claude left survives a reboot, and its
+ * pid may since belong to another process. No claude process at all (a `ps` failure) keeps every
+ * record, so a failed scan never reads running sessions as exited.
+ */
+export function claudeRecords<T extends { pid: number }>(addresses: T[], procs: { pid: number }[]): T[] {
+  if (!procs.length) return addresses;
+  const pids = new Set(procs.map((p) => p.pid));
+  return addresses.filter((a) => pids.has(a.pid));
+}
+
+/** Try each of a session's sockets in turn: after a reboot a stale record can sit beside the live one. */
+export async function sendToAny(sockets: string[], send: (socket: string) => Promise<SocketSend>): Promise<SocketSend> {
+  let r: SocketSend = { sent: false, reason: "no session record yet" };
+  for (const socket of sockets) if ((r = await send(socket)).sent) break;
+  return r;
+}
+
+/**
  * Where to resume a check's session. A check can come due days after the snapshot dropped the
  * row; the session's peer record (kept 30 days after it was last live) still has its directory.
  */
@@ -264,14 +282,14 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
     // its process: missing it would resume a second claude on the same transcript.
     live: async () => {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
-      return liveSessions(addresses, procs);
+      return liveSessions(claudeRecords(addresses, procs), procs);
     },
     // A booting session has no record yet, so no socket: it gets the check once it has one.
     send: async (sessionId, prompt) => {
-      const addr = (await loadNativeAddresses()).find((a) => a.sessionId === sessionId);
-      const transcript = addr && (await resolveTranscriptPath(sessionId));
-      if (!addr || !transcript) return { sent: false, reason: addr ? "no transcript" : "no session record yet" };
-      return sendToSession(addr.socket, transcript, checkMessage(prompt));
+      const sockets = (await loadNativeAddresses()).filter((a) => a.sessionId === sessionId).map((a) => a.socket);
+      const transcript = sockets.length ? await resolveTranscriptPath(sessionId) : null;
+      if (sockets.length && !transcript) return { sent: false, reason: "no transcript" };
+      return sendToAny(sockets, (socket) => sendToSession(socket, transcript!, checkMessage(prompt)));
     },
     resume: async (sessionId, prompt, createdAt, now) => {
       const row = snapshotRow(store, sessionId);
