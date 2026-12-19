@@ -28,6 +28,18 @@ const MARKERS: [string, string][] = [
 ];
 
 type Block = { type: string; text?: string };
+/** One transcript line, as far as this script reads it. */
+type TranscriptRecord = {
+  type?: string;
+  isMeta?: boolean;
+  isSidechain?: boolean;
+  isCompactSummary?: boolean;
+  entrypoint?: string;
+  sessionId?: string;
+  timestamp?: string;
+  message?: { content?: string | Block[] };
+  attachment?: { hookEvent?: string; stdout?: string; content?: string };
+};
 type Group = { sessions: Set<string>; turns: number; replyless: number; withNotes: number; notes: number;
   firstLines: number[]; finals: string[] };
 const groups = new Map<string, Group>();
@@ -37,7 +49,7 @@ const group = (name: string) => {
   return g;
 };
 
-function isPrompt(r: any): boolean {
+function isPrompt(r: TranscriptRecord): boolean {
   if (r.type !== "user" || r.isMeta || r.isSidechain || r.isCompactSummary) return false;
   const c = r.message?.content;
   if (typeof c === "string") return !c.startsWith("<");
@@ -69,7 +81,7 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   const flush = () => { if (at >= cutoff) records.push([label, turn]); };
   try {
     for await (const line of jsonlLines(path)) {
-      let r: any;
+      let r: TranscriptRecord;
       try { r = JSON.parse(line); } catch { continue; }
       entry ??= r.entrypoint;
       sid = r.sessionId ?? sid;
@@ -80,7 +92,7 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
         flush();
         turn = [];
         label = instruction;
-        at = Date.parse(r.timestamp) || 0;
+        at = Date.parse(r.timestamp ?? "") || 0;
       } else if (r.type === "assistant" && !r.isSidechain && Array.isArray(r.message?.content)) {
         turn.push(...r.message.content);
       }

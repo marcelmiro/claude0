@@ -32,7 +32,7 @@ import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
 import { renderView, seedFallback, SNOOZE_UNITS, type ViewState, type VisibleRow } from "./rows";
 import { filterRepos, jumpRepo, type Mode } from "./modes";
-import type { SearchHit, SearchRequest, SearchResponse } from "./search-worker";
+import type {  SearchRequest, SearchResponse } from "./search-worker";
 import { C, fmtWakeAbs } from "./ansi";
 import { popupGeometry, previewPath, type PreviewFile } from "../preview/viewer";
 import { wakeLatch } from "../core/wake-latch";

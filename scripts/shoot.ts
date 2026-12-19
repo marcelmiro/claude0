@@ -59,8 +59,8 @@ async function waitFor(fn: () => Promise<boolean>, label: string, tries = 80, ga
 // --- Minimal CDP client over the page target's WebSocket (request/response + events) ---
 class CDP {
   private id = 0;
-  private pending = new Map<number, (v: any) => void>();
-  private events = new Map<string, Array<(p: any) => void>>();
+  private pending = new Map<number, (v: unknown) => void>();
+  private events = new Map<string, Array<(p: unknown) => void>>();
   constructor(private ws: WebSocket) {
     ws.addEventListener("message", (e) => {
       const msg = JSON.parse(String((e as MessageEvent).data));
@@ -72,16 +72,17 @@ class CDP {
       }
     });
   }
-  send(method: string, params: Record<string, unknown> = {}): Promise<any> {
+  // CDP results and event params are untyped JSON: the caller names the shape it reads.
+  send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((res) => this.pending.set(id, res));
+    return new Promise((res) => this.pending.set(id, (v) => res(v as T)));
   }
-  once(method: string): Promise<any> {
+  once<T = unknown>(method: string): Promise<T> {
     return new Promise((res) => {
-      const cb = (p: any) => {
+      const cb = (p: unknown) => {
         this.events.set(method, (this.events.get(method) ?? []).filter((c) => c !== cb));
-        res(p);
+        res(p as T);
       };
       this.events.set(method, [...(this.events.get(method) ?? []), cb]);
     });
@@ -89,8 +90,8 @@ class CDP {
 }
 
 async function openCDP(): Promise<CDP> {
-  const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
-  const page = targets.find((t: any) => t.type === "page") ?? targets[0];
+  const targets: Array<{ type: string; webSocketDebuggerUrl: string }> = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+  const page = targets.find((t) => t.type === "page") ?? targets[0];
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise<void>((res, rej) => {
     ws.addEventListener("open", () => res());
@@ -107,7 +108,7 @@ async function navigate(cdp: CDP, url: string) {
 
 async function shoot(cdp: CDP, file: string, settleMs = 700) {
   await Bun.sleep(settleMs); // let the SPA fetch + render + finish entry animations
-  const { data } = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   await Bun.write(join(OUT, file), Buffer.from(data, "base64")); // Bun.write makes parent dirs
   log(`wrote ${join(OUT, file)}`);
 }

@@ -34,15 +34,15 @@ const turn = (type: "user" | "assistant", timestamp: string) => ({
   message: { role: type, content: "hi" },
 });
 
-test("returns the last conversational turn's timestamp", () => {
+test("returns the last conversational turn's timestamp", async () => {
   const path = transcript([
     turn("user", "2026-07-18T10:00:00.000Z"),
     turn("assistant", "2026-07-18T10:05:00.000Z"),
   ]);
-  expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
+  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
 });
 
-test("ignores trailing bookkeeping records that bump file mtime", () => {
+test("ignores trailing bookkeeping records that bump file mtime", async () => {
   // The real-world shape: a session that stopped talking days ago, then had `mode`,
   // `last-prompt` and friends appended — the writes that made mtime lie.
   const path = transcript([
@@ -53,10 +53,10 @@ test("ignores trailing bookkeeping records that bump file mtime", () => {
     { type: "file-history-snapshot", messageId: "x" },
     { type: "last-prompt", prompt: "..." },
   ]);
-  expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
+  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
 });
 
-test("ignores a /rename's records", () => {
+test("ignores a /rename's records", async () => {
   // Claude Code 2.1.333's /rename shape: two system local_command records and a timestamped
   // isMeta user reminder. Counting the reminder would make a renamed idle session look active.
   const path = transcript([
@@ -70,18 +70,18 @@ test("ignores a /rename's records", () => {
       message: { role: "user", content: '<system-reminder>\nThe user named this session "Fix Auth".\n</system-reminder>' },
     },
   ]);
-  expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
+  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T17:31:02.000Z"));
 });
 
-test("null when no record carries a timestamp (caller falls back to mtime)", () => {
+test("null when no record carries a timestamp (caller falls back to mtime)", async () => {
   const path = transcript([{ type: "mode" }, { type: "last-prompt" }]);
-  expect(readLastTurnAt(path)).resolves.toBeNull();
+  await expect(readLastTurnAt(path)).resolves.toBeNull();
 });
 
-test("tolerates a truncated final line", () => {
+test("tolerates a truncated final line", async () => {
   const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z")]);
   writeFileSync(path, `${JSON.stringify(turn("assistant", "2026-07-18T10:05:00.000Z"))}\n{"type":"us`);
-  expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
+  await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
 });
 
 test("null for a missing file", async () => {
@@ -129,7 +129,7 @@ test("isPromptRecord: typed prompts yes; plumbing user records no", () => {
   expect(isPromptRecord(turn("assistant", "t"))).toBe(false);
 });
 
-test("readLastPromptAt: newest REAL prompt, skipping tool_results and notifications behind it", () => {
+test("readLastPromptAt: newest REAL prompt, skipping tool_results and notifications behind it", async () => {
   const path = transcript([
     prompt("first ask", "2026-07-18T10:00:00.000Z"),
     turn("assistant", "2026-07-18T10:01:00.000Z"),
@@ -138,7 +138,7 @@ test("readLastPromptAt: newest REAL prompt, skipping tool_results and notificati
     prompt("<task-notification>\n<task-id>b1</task-id>", "2026-07-18T11:30:00.000Z"),
     turn("assistant", "2026-07-18T11:31:00.000Z"),
   ]);
-  expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T11:00:00.000Z"));
+  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T11:00:00.000Z"));
 });
 
 // A message consumed from the input queue mid-turn — never a `user` record, only this.
@@ -155,19 +155,19 @@ test("isPromptRecord: queued-prompt attachments count; task-notification mode do
   expect(isPromptRecord(queuedPrompt("<command-message>/foo</command-message>", "t"))).toBe(false);
 });
 
-test("readLastPromptAt: a queued prompt consumed mid-turn moves the boundary", () => {
+test("readLastPromptAt: a queued prompt consumed mid-turn moves the boundary", async () => {
   const path = transcript([
     prompt("first ask", "2026-07-18T10:00:00.000Z"),
     turn("assistant", "2026-07-18T10:01:00.000Z"),
     queuedPrompt("also fix the tests", "2026-07-18T10:30:00.000Z"),
     turn("assistant", "2026-07-18T10:31:00.000Z"),
   ]);
-  expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T10:30:00.000Z"));
+  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-07-18T10:30:00.000Z"));
 });
 
-test("readLastPromptAt: null when the transcript holds no typed prompt", () => {
+test("readLastPromptAt: null when the transcript holds no typed prompt", async () => {
   const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z"), { type: "mode" }]);
-  expect(readLastPromptAt(path)).resolves.toBeNull();
+  await expect(readLastPromptAt(path)).resolves.toBeNull();
 });
 
 test("re-reads once the file changes, serves the memo while it doesn't", async () => {

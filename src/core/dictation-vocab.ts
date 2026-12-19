@@ -39,12 +39,12 @@ export function humanPromptText(line: string): string | null {
   }
   text = text.trim();
   // Injected turns (skill bodies, teammate messages, hook notices) ride the user role too.
-  if (!text || /^[<\[]/.test(text) || text.length > 2500 || INJECTED.test(text)) return null;
+  if (!text || /^[<[]/.test(text) || text.length > 2500 || INJECTED.test(text)) return null;
   return text;
 }
 
 export function countTerms(text: string, stats: TermStats): void {
-  for (const w of text.match(/[A-Za-z][\w.\-]*[A-Za-z0-9]/g) ?? []) {
+  for (const w of text.match(/[A-Za-z][\w.-]*[A-Za-z0-9]/g) ?? []) {
     if (w.length > 30) continue;
     const k = w.toLowerCase();
     const s = stats.get(k) ?? { total: 0, forms: new Map<string, number>() };

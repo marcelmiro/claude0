@@ -12,6 +12,8 @@ ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".c
 [lint.rules]
 # The terminal-capture code strips ANSI escapes, which are control characters by design.
 "no-control-regex" = "off"
+# Best-effort cleanup (kill a child, remove a temp file) swallows its error on purpose.
+"no-empty" = ["warn", { allowEmptyCatch = true }]
 
 [fmt]
 printWidth = 140

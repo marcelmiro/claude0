@@ -2179,7 +2179,10 @@ export function parseDialog(capture: string): PaneDialog | null {
       for (let i = cursorRow + 1; i < region.length && (option(region[i]!) !== null || within(region[i]!)); i++) if (option(region[i]!) !== null) b = i;
       for (let i = a; i <= b; i++) {
         const label = option(region[i]!);
-        if (label !== null) (rows.push(i), labels.push(norm(label)));
+        if (label !== null) {
+          rows.push(i);
+          labels.push(norm(label));
+        }
       }
     } else {
       const col = region[cursorRow]!.indexOf(m[3]!);
@@ -2189,7 +2192,10 @@ export function parseDialog(capture: string): PaneDialog | null {
       let b = cursorRow;
       while (sibling(region[a - 1])) a--;
       while (sibling(region[b + 1])) b++;
-      for (let i = a; i <= b; i++) (rows.push(i), labels.push(norm(region[i]!.slice(col))));
+      for (let i = a; i <= b; i++) {
+        rows.push(i);
+        labels.push(norm(region[i]!.slice(col)));
+      }
     }
   }
   const tail = region[region.length - 1]!.trim();
