@@ -11,7 +11,9 @@
     "setup": "bun install && bun bin/claude0.ts setup",
     "status": "bun run src/monitor.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "bun scripts/require-bun.ts && bun check --no-script && bun check --no-script -p tsconfig.web.json",
+    "lint": "bun scripts/require-bun.ts && bun lint --no-script",
+    "fmt": "bun scripts/require-bun.ts && bun fmt --no-script",
     "check": "bun run typecheck && bun test",
     "shoot": "bun run scripts/shoot.ts"
   },
@@ -21,7 +23,6 @@
     "htm": "3.1.1",
     "husky": "^9.1.7",
     "marked": "12.0.2",
-    "preact": "^10.29.8",
-    "typescript": "5.9.2"
+    "preact": "^10.29.8"
   }
 }
