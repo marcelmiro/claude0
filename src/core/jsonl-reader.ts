@@ -54,12 +54,20 @@ export interface PendingQuestion {
   toolUseId: string;
 }
 
+/** One `AskUserQuestion` question as Claude Code logs it: parsed JSON, so any field may be missing. */
+export interface RawQuestion {
+  question?: string;
+  header?: string;
+  options?: Array<{ label?: string; description?: string; preview?: string }>;
+  multiSelect?: boolean;
+}
+
 /** Map one raw `AskUserQuestion` question object into a `PendingQuestion`. */
-export function toPendingQuestion(raw: any, toolUseId: string): PendingQuestion {
+export function toPendingQuestion(raw: RawQuestion | undefined, toolUseId: string): PendingQuestion {
   return {
     question: raw?.question || "",
     header: raw?.header || "",
-    options: (raw?.options || []).map((o: any) => ({
+    options: (raw?.options || []).map((o) => ({
       label: o.label || "",
       description: o.description,
       preview: o.preview,

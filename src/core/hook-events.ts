@@ -17,7 +17,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSyn
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import type { PendingToolCall } from "./jsonl-reader";
-import { toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
+import { toPendingQuestion, WAITS_ON_USER, type RawQuestion } from "./jsonl-reader";
 import type { HookEvent } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
@@ -248,7 +248,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   }
   if (!pre?.tool_name) return null;
 
-  const input = (pre.tool_input ?? {}) as Record<string, any>;
+  const input = (pre.tool_input ?? {}) as Record<string, unknown> & { questions?: RawQuestion[] };
   const toolUseId = pre.tool_use_id ?? "";
   const call: PendingToolCall = { name: pre.tool_name, toolUseId };
   if (WAITS_ON_USER.has(pre.tool_name) && typeof pre.logged_at === "number") call.waitingSince = pre.logged_at * 1000;
@@ -262,7 +262,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   } else if (pre.tool_name === "Write") {
     if (typeof input.content === "string") call.content = input.content.slice(0, 500);
   } else if (pre.tool_name === "AskUserQuestion" && input.questions?.[0]) {
-    const questions = input.questions.map((q: any) => toPendingQuestion(q, toolUseId));
+    const questions = input.questions.map((q) => toPendingQuestion(q, toolUseId));
     call.questions = questions;
     call.question = questions[0];
   }

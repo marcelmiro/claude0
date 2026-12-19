@@ -137,7 +137,7 @@ export function validateConfig(value: unknown): Config {
     try {
       pbsKeyEquivalent(imagePasteKey);
     } catch (error) {
-      throw new Error(`terminal.imagePasteKey: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`terminal.imagePasteKey: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
   }
 
@@ -322,7 +322,7 @@ export function parseConfigJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 
@@ -349,13 +349,13 @@ export async function loadConfig(): Promise<Config> {
     raw = parseConfigJson(text);
   } catch (error) {
     const detail = error instanceof Error ? error.message.replace(/^Invalid JSON:\s*/, "") : String(error);
-    throw new Error(`Invalid JSON in ${PATHS.config}: ${detail}`);
+    throw new Error(`Invalid JSON in ${PATHS.config}: ${detail}`, { cause: error });
   }
 
   try {
     return (cachedConfig = validateConfig(raw));
   } catch (error) {
-    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 

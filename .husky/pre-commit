@@ -1,1 +1,3 @@
 bun run typecheck
+# Lint only what this commit stages: other sessions' uncommitted work in this shared checkout isn't its to fix.
+bun lint --no-script --staged --max-warnings=0

@@ -160,8 +160,9 @@ afterEach(() => {
 
 function stubFetch(status: number): { calls: { url: string; headers: Record<string, string> }[] } {
   const calls: { url: string; headers: Record<string, string> }[] = [];
-  globalThis.fetch = (async (url: any, init: any) => {
-    calls.push({ url: String(url), headers: init.headers });
+  // sendWebPush passes its headers as a plain object.
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), headers: init?.headers as Record<string, string> });
     return new Response(null, { status });
   }) as typeof fetch;
   return { calls };

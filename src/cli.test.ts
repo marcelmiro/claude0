@@ -108,21 +108,28 @@ test("setup bakes terminal.* into the launcher and re-renders when config change
   expect(readFileSync(`${configDir}/terminal-launcher`, "utf8")).toContain("'vm2.tailnet.ts.net'");
 });
 
+/** A written settings.json, as far as these tests read it. */
+type SettingsFile = { hooks: Record<string, SettingsEntry[]>; model?: string };
+type SettingsEntry = { matcher?: string; hooks?: Array<{ type?: string; command: string; timeout?: number }> };
+type Registration = SettingsEntry & { hooks: NonNullable<SettingsEntry["hooks"]> };
+
 /** Count Claude0 registrations (command points into the Claude0 hooks dir) for an event. */
-function hookEntries(settings: any, event: string): any[] {
+function hookEntries(settings: SettingsFile, event: string): Registration[] {
   const entries = settings.hooks?.[event] ?? [];
   return entries.filter(
-    (e: any) =>
+    (e): e is Registration =>
       Array.isArray(e.hooks) &&
-      e.hooks.some((h: any) => typeof h.command === "string" && h.command.includes(hooksDir)),
+      e.hooks.some((h) => typeof h.command === "string" && h.command.includes(hooksDir)),
   );
 }
 
 /** The Claude0 registration for an event whose command runs the given script. */
-function hookEntry(settings: any, event: string, script: string): any {
-  return hookEntries(settings, event).find((e: any) =>
-    e.hooks.some((h: any) => typeof h.command === "string" && h.command.includes(script)),
+function hookEntry(settings: SettingsFile, event: string, script: string): Registration {
+  const entry = hookEntries(settings, event).find((e) =>
+    e.hooks.some((h) => typeof h.command === "string" && h.command.includes(script)),
   );
+  if (!entry) throw new Error(`no Claude0 ${event} registration runs ${script}`);
+  return entry;
 }
 
 test("a $HOME-portable registration is recognized, kept verbatim, and not duplicated", async () => {
@@ -142,8 +149,8 @@ test("a $HOME-portable registration is recognized, kept verbatim, and not duplic
 
   await setup();
 
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-  const commands = settings.hooks.SessionStart.flatMap((e: any) => e.hooks.map((h: any) => h.command));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const commands = settings.hooks.SessionStart.flatMap((e) => (e.hooks ?? []).map((h) => h.command));
   expect(commands.filter((c: string) => c.includes("session-start.sh"))).toEqual([
     'bash "$HOME/.config/claude0/hooks/session-start.sh"',
   ]);
@@ -185,7 +192,7 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   await setup();
   await setup();
 
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
 
   // Other top-level keys preserved.
   expect(settings.model).toBe("opus");
@@ -199,7 +206,7 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
 
   // The pre-existing user hook on SessionStart survives alongside the Claude0 one.
   const userHook = settings.hooks.SessionStart.some(
-    (e: any) => e.hooks.some((h: any) => h.command === "/usr/local/bin/my-own-hook"),
+    (e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"),
   );
   expect(userHook).toBe(true);
   expect(settings.hooks.SessionStart.length).toBe(2); // user + Claude0
@@ -222,23 +229,23 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
   // is up. If the kill isn't strictly later, it lands first and the hook dies before the
   // cleanup that un-registers its marker — the orphan the pid gate then has to catch.
   await setup();
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-  const registered = hookEntries(settings, "PreToolUse")[0].hooks[0].timeout * 1000;
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const registered = hookEntries(settings, "PreToolUse")[0].hooks[0].timeout! * 1000;
   expect(registered).toBeGreaterThan(HOLD_WINDOW_MS);
   // The peer hook's socket wait must end before its kill, or the reroute is never printed.
-  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0].timeout * 1000).toBeGreaterThan(PEER_WAIT_MS);
+  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0].timeout! * 1000).toBeGreaterThan(PEER_WAIT_MS);
 });
 
 test("setup() repairs a stale timeout on an already-registered hook", async () => {
   // The registration is matched on command path, so without an explicit reconcile an
   // install from an older version would keep its old kill deadline forever.
   await setup();
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   hookEntries(settings, "PreToolUse")[0].hooks[0].timeout = 600; // as an older version left it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
-  const after = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0].timeout).toBe(615);
   expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
 });
@@ -279,7 +286,7 @@ test("setup() registers hook commands as explicit quoted bash invocations", asyn
   // Claude runs hook commands via /bin/sh -c — dash on Debian-family hosts — so the
   // registration must name bash itself, and quote the path against spaces.
   await setup();
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   for (const event of EVENTS) {
     for (const entry of hookEntries(settings, event)) {
       for (const h of entry.hooks) {
@@ -291,13 +298,13 @@ test("setup() registers hook commands as explicit quoted bash invocations", asyn
 
 test("setup() upgrades a bare-path command from an older install to the bash form", async () => {
   await setup();
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const entry = hookEntry(settings, "SessionStart", "/session-start.sh");
   entry.hooks[0].command = `${hooksDir}/session-start.sh`; // as an older version registered it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
-  const after = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const upgraded = hookEntry(after, "SessionStart", "/session-start.sh");
   expect(upgraded.hooks[0].command).toBe(`bash "${hooksDir}/session-start.sh"`);
   expect(hookEntries(after, "SessionStart")).toHaveLength(1); // upgraded, not duplicated
@@ -419,11 +426,11 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
 
   // No fresh hooks: scripts absent, settings carry only the user's own hook.
   expect(existsSync(`${TEST_HOME}/.config/claude0/hooks/session-start.sh`)).toBe(false);
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const commands = Object.values(settings.hooks ?? {})
     .flat()
-    .flatMap((entry: any) => entry.hooks ?? [])
-    .map((h: any) => h.command);
+    .flatMap((entry) => entry.hooks ?? [])
+    .map((h) => h.command);
   expect(commands).toEqual(["/usr/local/bin/my-own-hook"]);
 
   // No daemon plist, no sidebar autostart marker.

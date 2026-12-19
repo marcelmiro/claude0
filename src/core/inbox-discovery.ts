@@ -94,13 +94,12 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     let since = !p ? (s.lastTurnAt ? +s.lastTurnAt : now) : statusChanged ? now : p.since;
     // released by the cap: the turn ended when the wait began, so Needs You ages from then
     if (statusChanged && waitSince !== undefined && eff === "ready") since = waitSince;
-    let promptAt: number | null = null;
     if (eff === "running" && statusChanged && p?.real?.status === "waiting" && p.runFrom !== undefined) {
       since = p.runFrom; // an approval or an answer resumes the run it paused
     } else if (eff === "running" && (!p || (statusChanged && p.real?.status !== "running"))) {
       try {
         const path = await resolveTranscriptPath(s.id);
-        promptAt = path ? await readLastPromptAt(path) : null;
+        const promptAt = path ? await readLastPromptAt(path) : null;
         if (promptAt && promptStartedRun(p?.real?.status, p?.since, promptAt)) since = promptAt;
       } catch {}
     }

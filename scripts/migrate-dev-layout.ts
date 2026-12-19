@@ -373,7 +373,7 @@ async function rewriteKnownState(
     try {
       if (await rewriteFile(file, mappings, backupRoot, home)) changed++;
     } catch (error) {
-      throw new Error(`failed to rewrite ${file}: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`failed to rewrite ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
   }
   return changed;
