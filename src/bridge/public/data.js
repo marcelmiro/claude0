@@ -1,7 +1,7 @@
 // The client's copy of server state: the session list with its optimistic status
 // overlays, the open session's transcript and subscription, read clears, and switching
 // which session is open.
-import { effect, signal } from "@preact/signals";
+import { effect } from "@preact/signals";
 import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withAppend, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";

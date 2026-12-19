@@ -59,10 +59,10 @@ interface HookResult {
  * makes the stubbed session attached with that keystroke epoch.
  */
 async function runHook(
-  payload: object,
+  payload: { session_id: string },
   opts: { timeoutMs?: number; phoneWatching?: boolean; clientActivity?: number } = {},
 ): Promise<HookResult> {
-  const sessionId = (payload as any).session_id;
+  const sessionId = payload.session_id;
   rmSync(`${pendingDir}/${sessionId}.json`, { force: true });
   const consumerMarker = `${TEST_HOME}/.config/claude0/bridge-consumer`;
   if (opts.phoneWatching === false) rmSync(consumerMarker, { force: true });

@@ -23,8 +23,9 @@ import { eventSourcedStatus, logQuestionClosed } from "./core/hook-events";
 import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
 import { loadNameCache, getSessionName, slugify } from "./core/names";
 import { PATHS, DEFAULT_CONFIG, loadConfig, saveConfig, ensureUserConfig, tmuxKeys, resolveRole } from "./core/config";
-import { renderTmuxFragment, renderTerminalLauncher, importAccepted, installedHookVersion, runDoctor, envValue, REQUIRED_TOOLS, CLIENT_TOOLS } from "./core/doctor";
-import type { Config, DeploymentRole, SessionNotificationState } from "./types";
+import { renderTmuxFragment, renderTerminalLauncher, importAccepted, installedHookVersion, runDoctor, REQUIRED_TOOLS, CLIENT_TOOLS } from "./core/doctor";
+import type { Config, DeploymentRole, HookEvent, SessionNotificationState } from "./types";
+import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import { pickSavedCwd, resolveRestoreTarget, resolveResurrect, resurrectOptionSet, resurrectRenderDir, resurrectCommand, cloneResurrectCommands, RESURRECT_COMMIT, daemonSaveCommand, RESURRECT_SAVE_INTERVAL_MS } from "./core/resurrect";
 import { pickRepoPath } from "./core/sessions";
@@ -628,29 +629,29 @@ const PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
 # (AskUserQuestion is delegated to question-pretooluse.sh).
 ${LOG_EVENT_SNIPPET}
 
-# Derive the session from \$TMUX_PANE (A6). Outside tmux → neutral, never block.
-[ -z "\$TMUX_PANE" ] && exit 0
-SESS=$(tmux display-message -p -t "\$TMUX_PANE" '#{session_name}' 2>/dev/null)
-[ -z "\$SESS" ] && exit 0
-[ -z "\$SESSION_ID" ] && exit 0
+# Derive the session from $TMUX_PANE (A6). Outside tmux → neutral, never block.
+[ -z "$TMUX_PANE" ] && exit 0
+SESS=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null)
+[ -z "$SESS" ] && exit 0
+[ -z "$SESSION_ID" ] && exit 0
 
 # Tool + tool_use_id, derived once for the approval block-poll below.
-TOOL=$(printf '%s' "\$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
-TUID=$(printf '%s' "\$INPUT" | grep -oE '"tool_use_id"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
+TOOL=$(printf '%s' "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
+TUID=$(printf '%s' "$INPUT" | grep -oE '"tool_use_id"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
 
 # Subagents share their parent session_id and can execute concurrently. The approval IPC
 # has one pending/decision slot per session, so holding subagent calls here lets them
 # overwrite one another and strand pollers until the 600s deadline. Exit neutral — this
 # does not approve the tool; Claude's own permission handling remains authoritative.
-AGENT_ID=$(printf '%s' "\$INPUT" | grep -oE '"agent_id"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4)
-[ -n "\$AGENT_ID" ] && exit 0
+AGENT_ID=$(printf '%s' "$INPUT" | grep -oE '"agent_id"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | cut -d'"' -f4)
+[ -n "$AGENT_ID" ] && exit 0
 
 # AskUserQuestion is handled by question-pretooluse.sh — a separate, matcher-scoped
 # registration whose kill timeout matches the hours-long question hold. This script's
 # short timeout must keep applying to every ordinary tool call (a hung approval hook
 # blocks the whole session), so the question path exits here — AFTER the log above,
 # which is the event line portkey mirrors, written exactly once.
-[ "\$TOOL" = "AskUserQuestion" ] && exit 0
+[ "$TOOL" = "AskUserQuestion" ] && exit 0
 
 # Presence → fall through to the instant desk TUI prompt (no lag). An attached
 # client alone is NOT presence — on a remote host a persistent SSH attach is the
@@ -658,8 +659,8 @@ AGENT_ID=$(printf '%s' "\$INPUT" | grep -oE '"agent_id"[[:space:]]*:[[:space:]]*
 # the window; attached-but-idle falls through to the phone hold. Unreadable
 # activity fails toward the desk prompt — a wrong "away" strands every tool call
 # in the block-poll below.
-CL=$(tmux list-clients -t "\$SESS" 2>/dev/null)
-if [ -n "\$CL" ]; then
+CL=$(tmux list-clients -t "$SESS" 2>/dev/null)
+if [ -n "$CL" ]; then
   ${PRESENCE_CHECK_SNIPPET}
 fi
 
@@ -669,10 +670,10 @@ fi
 # portkey is open: hold for it. Stale/absent → nobody can answer a hold; fall
 # through so the desk prompt renders and flips status to waiting, which is what
 # fires the Web Push to the phone (a held call reads as running and never pushes).
-M="\$HOME/.config/claude0/bridge-consumer"
-MT=$(stat -c %Y "\$M" 2>/dev/null || stat -f %m "\$M" 2>/dev/null || echo 0)
-case "\$MT" in ''|*[!0-9]*) MT=0 ;; esac
-if [ "\$MT" = 0 ] || [ \$(( \$(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
+M="$HOME/.config/claude0/bridge-consumer"
+MT=$(stat -c %Y "$M" 2>/dev/null || stat -f %m "$M" 2>/dev/null || echo 0)
+case "$MT" in ''|*[!0-9]*) MT=0 ;; esac
+if [ "$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
 
 # Phone watching → register the pending approval and block-poll for a decision.
 # Don't block on calls Claude would auto-approve anyway, or a detached
@@ -680,39 +681,39 @@ if [ "\$MT" = 0 ] || [ \$(( \$(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then
 # never prompts; auto mode's classifier approves on its own (and a remote deny just
 # terminates the turn, so a phone hold buys nothing); read-only tools never prompt
 # in any mode. Only tools that could actually raise a prompt reach the block-poll below.
-PERM=$(printf '%s' "\$INPUT" | grep -oE '"permission_mode"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
-case "\$PERM" in bypassPermissions|auto) exit 0 ;; esac
-case "\$TOOL" in
+PERM=$(printf '%s' "$INPUT" | grep -oE '"permission_mode"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
+case "$PERM" in bypassPermissions|auto) exit 0 ;; esac
+case "$TOOL" in
   Read|Glob|Grep|NotebookRead|TodoWrite|Agent) exit 0 ;;
 esac
 
 TS=$(( $(date +%s) * 1000 ))
 PDIR=~/.config/claude0/pending
-DFILE=~/.config/claude0/decisions/"\$SESSION_ID".json
-mkdir -p "\$PDIR"
-# \$\$ stamps the poller's pid: readers treat a marker whose process is gone as abandoned
+DFILE=~/.config/claude0/decisions/"$SESSION_ID".json
+mkdir -p "$PDIR"
+# $$ stamps the poller's pid: readers treat a marker whose process is gone as abandoned
 # (killed hook) and drive the on-screen prompt instead of writing a decision nobody reads.
-printf '{"sessionId":"%s","ts":%s,"pid":%s,"tool":"%s","tool_use_id":"%s"}\\n' "\$SESSION_ID" "\$TS" "\$\$" "\$TOOL" "\$TUID" > "\$PDIR/\$SESSION_ID".json
+printf '{"sessionId":"%s","ts":%s,"pid":%s,"tool":"%s","tool_use_id":"%s"}\\n' "$SESSION_ID" "$TS" "$$" "$TOOL" "$TUID" > "$PDIR/$SESSION_ID".json
 
 # Poll to a DEADLINE, not an iteration count: each pass forks several greps, so a counted
 # loop runs well past the window and gets killed by the hook timeout before it can reach
 # the cleanup below — which is what strands a marker and makes readers see a phantom hold.
-END=\$(( \$(date +%s) + ${HOLD_WINDOW_MS / 1000} ))
-while [ "\$(date +%s)" -lt "\$END" ]; do
-  if [ -f "\$DFILE" ]; then
-    KIND=$(grep -oE '"kind"[[:space:]]*:[[:space:]]*"[^"]*"' "\$DFILE" | head -1 | cut -d'"' -f4)
-    DTUID=$(grep -oE '"tool_use_id"[[:space:]]*:[[:space:]]*"[^"]*"' "\$DFILE" | head -1 | cut -d'"' -f4)
+END=$(( $(date +%s) + ${HOLD_WINDOW_MS / 1000} ))
+while [ "$(date +%s)" -lt "$END" ]; do
+  if [ -f "$DFILE" ]; then
+    KIND=$(grep -oE '"kind"[[:space:]]*:[[:space:]]*"[^"]*"' "$DFILE" | head -1 | cut -d'"' -f4)
+    DTUID=$(grep -oE '"tool_use_id"[[:space:]]*:[[:space:]]*"[^"]*"' "$DFILE" | head -1 | cut -d'"' -f4)
     # Consume only our OWN approval decision: skip a stale question decision, and skip
     # an approval whose tool_use_id (when present) belongs to a different call.
-    if [ "\$KIND" != "question" ] && { [ -z "\$DTUID" ] || [ "\$DTUID" = "\$TUID" ]; }; then
-      DECISION=$(grep -oE '"decision"[[:space:]]*:[[:space:]]*"[^"]*"' "\$DFILE" | head -1 | cut -d'"' -f4)
-      REASON=$(grep -oE '"reason"[[:space:]]*:[[:space:]]*"[^"]*"' "\$DFILE" | head -1 | cut -d'"' -f4)
-      rm -f "\$DFILE" "\$PDIR/\$SESSION_ID".json
-      if [ "\$DECISION" = "allow" ]; then
+    if [ "$KIND" != "question" ] && { [ -z "$DTUID" ] || [ "$DTUID" = "$TUID" ]; }; then
+      DECISION=$(grep -oE '"decision"[[:space:]]*:[[:space:]]*"[^"]*"' "$DFILE" | head -1 | cut -d'"' -f4)
+      REASON=$(grep -oE '"reason"[[:space:]]*:[[:space:]]*"[^"]*"' "$DFILE" | head -1 | cut -d'"' -f4)
+      rm -f "$DFILE" "$PDIR/$SESSION_ID".json
+      if [ "$DECISION" = "allow" ]; then
         printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}\\n'
         exit 0
-      elif [ "\$DECISION" = "deny" ]; then
-        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n' "\$REASON"
+      elif [ "$DECISION" = "deny" ]; then
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n' "$REASON"
         exit 0
       fi
     fi
@@ -721,7 +722,7 @@ while [ "\$(date +%s)" -lt "\$END" ]; do
 done
 
 # Timeout → neutral fallthrough to the desk TUI prompt (nothing stranded).
-rm -f "\$PDIR/\$SESSION_ID".json
+rm -f "$PDIR/$SESSION_ID".json
 exit 0
 `;
 
@@ -737,17 +738,17 @@ const QUESTION_PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 # Claude0 AskUserQuestion handler — focus-aware intercept (event logging stays in pretooluse.sh).
 INPUT=$(cat)
-[ -z "\$TMUX_PANE" ] && exit 0
-SESS=$(tmux display-message -p -t "\$TMUX_PANE" '#{session_name}' 2>/dev/null)
-[ -z "\$SESS" ] && exit 0
+[ -z "$TMUX_PANE" ] && exit 0
+SESS=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null)
+[ -z "$SESS" ] && exit 0
 
 # 1. Claude0-tracked pane (rules out an ad-hoc bare-terminal claude).
-[ -f "\$HOME/.config/claude0/panes/\$TMUX_PANE" ] || exit 0
+[ -f "$HOME/.config/claude0/panes/$TMUX_PANE" ] || exit 0
 # 2. Live bridge consumer: marker mtime <=${CONSUMER_FRESH_S}s (tolerates one missed 15s heartbeat).
 #    Stale/absent → nobody can answer → native widget, no long stall.
-M="\$HOME/.config/claude0/bridge-consumer"
-MT=$(stat -c %Y "\$M" 2>/dev/null || stat -f %m "\$M" 2>/dev/null || echo 0)
-if [ "\$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
+M="$HOME/.config/claude0/bridge-consumer"
+MT=$(stat -c %Y "$M" 2>/dev/null || stat -f %m "$M" 2>/dev/null || echo 0)
+if [ "$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
 # 3. Focus (three-part): active window + attached client (cheap tmux), and only then
 #    the presence probe. Same probes as atDeskFocus() in core/tmux.ts (the hold's
 #    release check) — keep the two in sync, but note the OPPOSITE failure polarity:
@@ -755,14 +756,14 @@ if [ "\$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then e
 #    (a remote host's persistent attach is the steady state), so presence = a client
 #    keystroke within the window (attached-but-idle ⇒ user away ⇒ intercept for the
 #    phone).
-WA=$(tmux display-message -p -t "\$TMUX_PANE" '#{window_active}' 2>/dev/null)
-CL=$(tmux list-clients -t "\$SESS" 2>/dev/null)
-if [ "\$WA" = "1" ] && [ -n "\$CL" ]; then
+WA=$(tmux display-message -p -t "$TMUX_PANE" '#{window_active}' 2>/dev/null)
+CL=$(tmux list-clients -t "$SESS" 2>/dev/null)
+if [ "$WA" = "1" ] && [ -n "$CL" ]; then
   ${PRESENCE_CHECK_SNIPPET}
 fi
 # All gates passed → hold and answer via the file channel (releases early on refocus).
-printf '%s' "\$INPUT" | claude0 question-hook
-exit \$?
+printf '%s' "$INPUT" | claude0 question-hook
+exit $?
 `;
 
 // Claude0 SendMessage handler — a message to a session that has exited wakes it (core/peer-wake.ts).
@@ -1036,6 +1037,19 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
+/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`; read from disk, so unvalidated. */
+interface SettingsHook {
+  type?: string;
+  command?: string;
+  timeout?: number;
+}
+
+/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
+interface SettingsHookEntry {
+  matcher?: string;
+  hooks?: SettingsHook[];
+}
+
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1095,7 +1109,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
   // Load existing settings (or start fresh)
-  let settings: Record<string, any> = {};
+  let settings: { hooks?: Record<string, SettingsHookEntry[]> } & Record<string, unknown> = {};
   try {
     settings = JSON.parse(await Bun.file(settingsPath).text());
   } catch {
@@ -1159,8 +1173,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     const pathSuffix = `/.config/claude0/hooks/${script}`;
     if (!Array.isArray(settings.hooks[event])) settings.hooks[event] = [];
     const existing = settings.hooks[event]
-      .flatMap((entry: any) => (Array.isArray(entry.hooks) ? entry.hooks : []))
-      .find((h: any) => typeof h.command === "string" && h.command.includes(pathSuffix));
+      .flatMap((entry) => (Array.isArray(entry.hooks) ? entry.hooks : []))
+      .find((h): h is SettingsHook & { command: string } => typeof h.command === "string" && h.command.includes(pathSuffix));
     // Explicit `bash` + quoted path: Claude runs hook commands via `/bin/sh -c`, which is
     // dash on Debian-family hosts — the scripts are bash, and a bare shebang-reliant path
     // has been seen to fail there. Quoting keeps a path with spaces from silently exiting 127.
@@ -1171,9 +1185,9 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     const commandOk = (cmd: string) => cmd.startsWith('bash "') && cmd.endsWith(`${pathSuffix}"`);
     if (!existing) {
       if (role === "client") continue; // never register fresh on a client — reconcile existing only
-      const hook: Record<string, unknown> = { type: "command", command: desiredCommand };
+      const hook: SettingsHook = { type: "command", command: desiredCommand };
       if (timeout !== undefined) hook.timeout = timeout;
-      const entry: Record<string, unknown> = { hooks: [hook] };
+      const entry: SettingsHookEntry = { hooks: [hook] };
       if (matcher !== undefined) entry.matcher = matcher; // omit matcher → all events/tools
       settings.hooks[event].push(entry);
       settingsChanged = true;
@@ -1783,7 +1797,7 @@ export async function resurrect(action?: string): Promise<void> {
  * text needs real JSON escaping.
  */
 export async function questionHook(): Promise<void> {
-  let input: any;
+  let input: (HookEvent & { tool_input?: { questions?: RawQuestion[] } }) | undefined;
   try {
     input = JSON.parse(await Bun.stdin.text());
   } catch {
@@ -1792,7 +1806,7 @@ export async function questionHook(): Promise<void> {
   const sessionId: string = input?.session_id ?? "";
   const toolUseId: string = input?.tool_use_id ?? "";
   const questions = input?.tool_input?.questions;
-  if (!sessionId || !toolUseId || !Array.isArray(questions)) process.exit(0);
+  if (!input || !sessionId || !toolUseId || !Array.isArray(questions)) process.exit(0);
 
   const pendingFile = `${PENDING_DIR}/${sessionId}.json`;
   const decisionFile = `${DECISIONS_DIR}/${sessionId}.json`;
@@ -1843,7 +1857,7 @@ export async function questionHook(): Promise<void> {
         if (raw.clarify === true) {
           // "Chat about this": deny the tool so the agent yields the turn and waits for
           // the user's message, instead of picking an option (mirrors the native widget).
-          const asked = questions.map((q: any) => `- "${q.question}"`).join("\n");
+          const asked = questions.map((q) => `- "${q.question}"`).join("\n");
           const reason =
             "The user wants to discuss these questions before answering, rather than pick one of the " +
             "offered options. Do NOT re-ask or restate the question yet. Wait for the user's next " +

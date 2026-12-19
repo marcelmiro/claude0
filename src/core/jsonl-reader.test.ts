@@ -57,6 +57,6 @@ describe("jsonlLines", () => {
   });
 
   test("missing file throws (callers catch and fall back)", async () => {
-    expect(collect(join(tmpdir(), "jsonl-nope-does-not-exist.jsonl"))).rejects.toThrow();
+    await expect(collect(join(tmpdir(), "jsonl-nope-does-not-exist.jsonl"))).rejects.toThrow();
   });
 });

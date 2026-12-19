@@ -11,7 +11,7 @@ export const USER_SHELL = process.env.SHELL?.split("/").pop() || "zsh";
 
 /** Shell-quote a string for safe embedding in a compound shell command. */
 export function shellQuote(s: string): string {
-  if (/^[a-zA-Z0-9._\-\/]+$/.test(s)) return s;
+  if (/^[a-zA-Z0-9._\-/]+$/.test(s)) return s;
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
 

@@ -161,7 +161,6 @@ switch (cmd) {
   }
   case "terminal": {
     const args = process.argv.slice(3);
-    const subcommand = args[0];
     if (args.some((arg) => arg === "-h" || arg === "--help" || arg === "help")) {
       terminalHelp();
       break;
