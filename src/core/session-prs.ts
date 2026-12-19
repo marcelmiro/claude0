@@ -67,7 +67,8 @@ const GIT_PUSH = /^git(?:\s+-C\s+(\S+))?\s+push\b/;
 const PR_CREATE = /^gh\s+pr\s+create\b/;
 const CD = /^cd\s+(\S+)/;
 const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, "$2");
-const shellPath = (s: string) => unquote(s).replace(/^~(?=\/|$)/, homedir());
+// The shell expands only an unquoted ~.
+const shellPath = (s: string) => (/^['"]/.test(s) ? unquote(s) : s.replace(/^~(?=\/|$)/, homedir()));
 
 /** The worktree checkout a path sits in (`…/.claude/worktrees/<name>`), null outside one. */
 export function worktreeOf(filePath: string): string | null {

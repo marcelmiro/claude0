@@ -105,6 +105,7 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   const home = `${homedir()}/dev/api/.claude/worktrees`;
   expect(bashClaims("cd ~/dev/api/.claude/worktrees/g && gh pr create --title x 2>&1 | tail -1")).toEqual({ worktrees: [`${home}/g`], creates: true });
   expect(bashClaims("git -C ~/dev/api/.claude/worktrees/h push")).toEqual({ worktrees: [`${home}/h`], creates: false });
+  expect(bashClaims(`cd "~/dev/api/.claude/worktrees/i" && git push`)).toEqual({ worktrees: ["~/dev/api/.claude/worktrees/i"], creates: false });
 });
 
 test("scanSessionPrs: a plain git push claims the worktree the line's cwd names", async () => {
