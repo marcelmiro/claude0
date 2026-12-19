@@ -1184,7 +1184,7 @@ export function runSidebarRenderer(): void {
         // on a PARKED row, b is the undo: unpark, reopen, back into Needs You
         if (row.section === "parked") {
           const s = findSession(row.id);
-          const was = applyVerb(() => store.clearDisposition(row.id, Date.now(), "manual") !== null);
+          const was = applyVerb(() => store.unpark(row.id, Date.now()) !== null);
           if (was && s) {
             showFlash(win, "unparked — reopening");
             await reopenInSidebar(win, s, "unparked");

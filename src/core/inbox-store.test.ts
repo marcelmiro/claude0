@@ -225,3 +225,77 @@ describe("cross-connection change detection", () => {
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
   });
 });
+
+describe("a snooze's wake prompt is a check", () => {
+  test("a prompted snooze schedules its prompt at the wake time; a plain one schedules nothing", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check the deploy");
+    s.snooze("plain", 5000, 1);
+    expect(s.checks()).toEqual([{ sessionId: "a", at: 5000, prompt: "check the deploy", createdAt: 1 }]);
+  });
+
+  test("the check outlives a peer wake, a reply and reopening the session, which only clear the snooze", () => {
+    const s = fresh();
+    for (const id of ["peer", "reply", "reopen"]) s.snooze(id, 5000, 1, null, `check ${id}`);
+    s.archive("peer", 2, { reason: "pane-closed" });
+    s.unparkForPeer("peer", 3);
+    s.replyObserved("reply", 3);
+    s.clearDisposition("reopen", 3, "manual"); // Enter in the preview, portkey's restore
+    expect(s.dispositions().size).toBe(0);
+    expect(s.isArchived("peer")).toBe(false);
+    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["peer", "reopen", "reply"]);
+  });
+
+  test("an explicit Unsnooze cancels the check with the snooze", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    expect(s.unpark("a", 2)).toBe("snoozed");
+    expect(s.dispositions().has("a")).toBe(false);
+    expect(s.checks()).toEqual([]);
+    expect(s.unpark("a", 3)).toBeNull();
+  });
+
+  test("a newer snooze or block, or done, drops a pending check; a closed pane or a /clear doesn't", () => {
+    const s = fresh();
+    for (const id of ["resnoozed", "blocked", "done", "closed", "cleared"]) s.snooze(id, 5000, 1, null, "check");
+    s.snooze("resnoozed", 9000, 3);
+    s.block("blocked", "x", 3);
+    s.archive("done", 3);
+    s.archive("closed", 3, { reason: "pane-closed" });
+    s.archive("cleared", 3, { reason: "replaced" });
+    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["cleared", "closed"]);
+  });
+
+  test("a re-snooze with a new prompt replaces the check", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "old");
+    s.snooze("a", 9000, 2, null, "new");
+    expect(s.checks()).toEqual([{ sessionId: "a", at: 9000, prompt: "new", createdAt: 2 }]);
+  });
+
+  test("Done on a row a closed pane already archived still drops its check", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    s.archive("a", 3, { reason: "pane-closed" });
+    s.archive("a", 4); // Done from the sidebar or portkey
+    expect(s.checks()).toEqual([]);
+  });
+
+  test("delivering the check is its snooze's wake: the snooze is marked auto-resumed, once", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "check");
+    expect(s.clearCheck("a", 1, 6000, "sent")).toBe(true);
+    expect(s.checks()).toEqual([]);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(true);
+    expect(s.clearCheck("a", 1, 6001, "sent")).toBe(false);
+  });
+
+  test("clearing a delivered check leaves a newer one the session scheduled meanwhile", () => {
+    const s = fresh();
+    s.snooze("a", 5000, 1, null, "old");
+    s.snooze("a", 9000, 2, null, "new"); // snooze-self again while the old one was being sent
+    expect(s.clearCheck("a", 1, 6000, "sent")).toBe(false);
+    expect(s.checks()).toEqual([{ sessionId: "a", at: 9000, prompt: "new", createdAt: 2 }]);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(false);
+  });
+});

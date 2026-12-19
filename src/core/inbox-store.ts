@@ -31,7 +31,7 @@ export interface DispositionRow {
   kind: DispositionKind;
   /** Wake timestamp (ms) — snoozed only. */
   until: number | null;
-  /** Blocked: the free-text reason. Snoozed: the wake prompt the session resumes with, or null
+  /** Blocked: the free-text reason. Snoozed: its wake prompt, which its check delivers, or null
    * for a plain snooze (docs/inbox.md, Daemon and wakes). Future: may hold a session ref (ADR 0013). */
   note: string | null;
   createdAt: number;
@@ -39,6 +39,14 @@ export interface DispositionRow {
   autoResumed: boolean;
   /** The portkey device that set a snooze (wake push routes to it) — null = Mac-set. */
   deviceId: string | null;
+}
+
+/** A wake prompt a session scheduled for itself (`snooze-self`): delivered at `at` (`checkPass`, core/inbox-wake.ts). */
+export interface CheckRow {
+  sessionId: string;
+  at: number;
+  prompt: string;
+  createdAt: number;
 }
 
 export interface InboxEvent {
@@ -83,6 +91,12 @@ CREATE TABLE IF NOT EXISTS snapshot(
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS checks(
+  session_id TEXT PRIMARY KEY,
+  at         INTEGER NOT NULL,
+  prompt     TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `;
 
 export class InboxStore {
@@ -123,7 +137,11 @@ export class InboxStore {
 
   // ── verbs (each refuses invalid targets, mirrors ADR semantics) ──────────
 
-  /** Park until `until`. Re-snoozing re-arms the wake auto-reopen and replaces the wake prompt. */
+  /**
+   * Park until `until`. Re-snoozing re-arms the wake auto-reopen and replaces the wake prompt. A wake
+   * prompt is also scheduled as a check, which delivers it: unlike the snooze, it outlives a reply,
+   * an unpark or a peer wake.
+   */
   snooze(
     sessionId: string,
     until: number,
@@ -142,6 +160,11 @@ export class InboxStore {
              created_at=excluded.created_at, auto_resumed=0, device_id=excluded.device_id`,
         )
         .run(sessionId, until, wakePrompt, now, deviceId);
+      if (wakePrompt)
+        this.db
+          .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
+          .run(sessionId, until, wakePrompt, now);
+      else this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
       this.event(sessionId, now, "snooze", wakePrompt ? { until, wakePrompt } : { until });
       return true;
     })();
@@ -159,6 +182,7 @@ export class InboxStore {
              created_at=excluded.created_at, auto_resumed=0, device_id=NULL`,
         )
         .run(sessionId, note, now);
+      this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
       this.event(sessionId, now, "block", { note });
       return true;
     })();
@@ -180,9 +204,24 @@ export class InboxStore {
     })();
   }
 
-  /** Done. Clears any disposition; idempotent-refuses a second archive. */
-  archive(sessionId: string, now: number, meta?: { reason: "pane-closed" }): boolean {
+  /**
+   * Explicit unpark (Unsnooze, Unblock): cancels a snooze's pending check with it. A reply, or
+   * reopening the session, clears only the disposition and leaves the check.
+   */
+  unpark(sessionId: string, now: number): DispositionKind | null {
     return this.db.transaction(() => {
+      const was = this.clearDisposition(sessionId, now, "manual");
+      if (was === "snoozed") this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
+      return was;
+    })();
+  }
+
+  /** Done. Clears any disposition; idempotent-refuses a second archive. */
+  archive(sessionId: string, now: number, meta?: { reason: "pane-closed" | "replaced" }): boolean {
+    return this.db.transaction(() => {
+      // An explicit Done drops a pending check, even on a row a closed pane already archived;
+      // a closed pane or a /clear in it doesn't (the check resumes the session).
+      if (!meta) this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
       if (this.isArchived(sessionId)) return false;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
       this.db.query("INSERT INTO archived(session_id, archived_at) VALUES (?, ?)").run(sessionId, now);
@@ -215,6 +254,44 @@ export class InboxStore {
     if (!hit) return false;
     this.event(sessionId, now, "auto_resume");
     return true;
+  }
+
+  /**
+   * Unpark for a peer message (core/peer-wake.ts): clear the snooze, block or archive. A
+   * snooze's pending check stays, so the work the session scheduled for itself still happens.
+   */
+  unparkForPeer(sessionId: string, now: number): void {
+    this.db.transaction(() => {
+      this.clearDisposition(sessionId, now, "peer-message");
+      this.unarchive(sessionId, now);
+    })();
+  }
+
+  checks(): CheckRow[] {
+    const rows = this.db.query("SELECT session_id, at, prompt, created_at FROM checks").all() as Array<{
+      session_id: string;
+      at: number;
+      prompt: string;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({ sessionId: r.session_id, at: r.at, prompt: r.prompt, createdAt: r.created_at }));
+  }
+
+  /**
+   * A check delivered (sent to the live session, or resumed with). It is its snooze's wake, so a
+   * snooze still standing is marked auto-resumed: `wakePass` never reopens it a second time, and
+   * the run reads as a wake prompt's (`isWakePromptRun`). `createdAt` names the check: a newer
+   * one the session scheduled meanwhile is not this one. False = already gone: someone else
+   * claimed, dropped or replaced it.
+   */
+  clearCheck(sessionId: string, createdAt: number, now: number, how: "sent" | "resumed"): boolean {
+    return this.db.transaction(() => {
+      const hit = this.db.query("DELETE FROM checks WHERE session_id = ? AND created_at = ?").run(sessionId, createdAt);
+      if (!hit.changes) return false;
+      this.db.query("UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed'").run(sessionId);
+      this.event(sessionId, now, "check_done", { how });
+      return true;
+    })();
   }
 
   /**

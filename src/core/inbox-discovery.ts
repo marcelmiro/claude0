@@ -195,7 +195,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // leaving it to vanish with the snapshot replace. Compared against the persisted
   // snapshot because each tick is a fresh process (no in-memory id-change signal).
   for (const id of replacedInPane(prevRows, byId)) {
-    if (store.archive(id, now)) arch.set(id, now);
+    if (store.archive(id, now, REPLACED)) arch.set(id, now);
   }
   // closing a pane by hand is the done verb (ADR 13): it archives into RECENT. A parked
   // row's pane was killed by its park verb — that's not done.
@@ -291,6 +291,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
 
 
 const PANE_CLOSED = { reason: "pane-closed" } as const;
+const REPLACED = { reason: "replaced" } as const;
 
 /**
  * Whether the run that just started is a wake prompt working, not the user's

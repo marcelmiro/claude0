@@ -13,6 +13,11 @@ import { USER_SHELL, nameArg } from "./launch-command";
 import { snoozeSpan, wakeBanner } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
+import { loadNativeAddresses } from "./session-state";
+import { findClaudeProcesses } from "./process";
+import { resolveTranscriptPath } from "./last-turn";
+import { sendToSession, type SocketSend } from "./session-socket";
+import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
@@ -22,26 +27,26 @@ export interface DueWake {
   snoozedAt: number;
   /** The portkey device that set the snooze — the wake push targets it. Null = Mac-set. */
   deviceId: string | null;
-  /** The session resumes with this as its next message; null = a plain resume at the prompt. */
-  wakePrompt: string | null;
 }
 
 /**
  * Which snoozes should wake right now. Pure — the daemon feeds it store reads
  * and the set of session ids that already have a live pane (a session the
- * user manually resumed mid-snooze must not get a second window).
+ * user manually resumed mid-snooze must not get a second window). A snooze
+ * with a wake prompt wakes through its check (`checkPass`), never here.
  */
 export function dueWakes(
   dispositions: Map<string, DispositionRow>,
   archived: Map<string, number>,
   liveSessionIds: Set<string>,
   now: number,
+  checked: Set<string>,
 ): DueWake[] {
   const due: DueWake[] = [];
   for (const [id, d] of dispositions) {
     if (d.kind !== "snoozed" || d.until === null || d.until > now) continue;
-    if (d.autoResumed || archived.has(id) || liveSessionIds.has(id)) continue;
-    due.push({ sessionId: id, snoozedAt: d.createdAt, deviceId: d.deviceId, wakePrompt: d.note });
+    if (d.autoResumed || archived.has(id) || liveSessionIds.has(id) || checked.has(id)) continue;
+    due.push({ sessionId: id, snoozedAt: d.createdAt, deviceId: d.deviceId });
   }
   return due;
 }
@@ -160,7 +165,8 @@ async function spawnWakeWindow(
  * stray second daemon — never double-spawns.
  */
 export async function wakePass(store: InboxStore, now = Date.now()): Promise<void> {
-  const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now);
+  const checked = new Set(store.checks().map((c) => c.sessionId));
+  const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now, checked);
   if (!due.length) return;
   const config = await loadConfig();
   for (const w of due) {
@@ -174,12 +180,9 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
         dir,
         row.repo ?? "wake",
         wakeBanner(w.snoozedAt, now),
-        w.wakePrompt,
+        null,
       );
       if (!win) continue;
-      // A prompted wake is a session at work, not an alarm: its own turn-complete
-      // attention alerts once the check is done, so neither ⚡ nor a wake alert here.
-      if (w.wakePrompt) continue;
       const stamped = await stampWakeAttention(win.paneId);
       // Alert tier: a wake is an alarm the user set, so it alerts like any
       // attention event. Only once the session is genuinely ready — a resume
@@ -212,6 +215,150 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
     } catch {
       // best-effort per session; the claim stands (no wake retry storm), the
       // row still resurfaces in Needs You via the sidebar's woken derivation
+    }
+  }
+}
+
+export interface CheckDeps {
+  /** A tmux server has run for a minute: without one nothing lands, and a newer one may still be restoring. */
+  tmuxUp: () => Promise<boolean>;
+  /** Sessions with claude running right now. */
+  live: () => Promise<Set<string>>;
+  /** Send the prompt to the running session through its messaging socket (`sendToSession`). */
+  send: (sessionId: string, prompt: string) => Promise<SocketSend>;
+  /** Resume the exited session with the prompt, like a prompted snooze wake; false = no window reported back. */
+  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<boolean>;
+  log: (line: string) => void;
+}
+
+/**
+ * Sessions claude runs right now: every live `<pid>.json`, plus a `--resume <id>` process on a
+ * terminal where no claude has one yet (booting). Once one does, that record is the truth: /clear
+ * rewrites it, while the command lines (claude's and its `$SHELL -c` wrapper's) keep the old id.
+ */
+export function liveSessions(addresses: { pid: number; sessionId: string }[], procs: { pid: number; tty: string; sessionId?: string }[]): Set<string> {
+  const recorded = new Set(addresses.map((a) => a.pid));
+  const settled = new Set(procs.filter((p) => recorded.has(p.pid)).map((p) => p.tty));
+  const booting = procs.flatMap((p) => (p.sessionId && !settled.has(p.tty) ? [p.sessionId] : []));
+  return new Set([...addresses.map((a) => a.sessionId), ...booting]);
+}
+
+/**
+ * Records whose pid is a claude: a `<pid>.json` a killed claude left survives a reboot, and its
+ * pid may since belong to another process. No claude process at all (a `ps` failure) keeps every
+ * record, so a failed scan never reads running sessions as exited.
+ */
+export function claudeRecords<T extends { pid: number }>(addresses: T[], procs: { pid: number }[]): T[] {
+  if (!procs.length) return addresses;
+  const pids = new Set(procs.map((p) => p.pid));
+  return addresses.filter((a) => pids.has(a.pid));
+}
+
+/** Try each of a session's sockets in turn: after a reboot a stale record can sit beside the live one. */
+export async function sendToAny(sockets: string[], send: (socket: string) => Promise<SocketSend>): Promise<SocketSend> {
+  const reasons: string[] = [];
+  for (const socket of sockets) {
+    const r = await send(socket);
+    if (r.sent) return r;
+    reasons.push(r.reason); // every socket's: a stale record's ENOENT mustn't hide the live one's
+  }
+  return { sent: false, reason: reasons.join("; ") || "no session record yet" };
+}
+
+/**
+ * Where to resume a check's session. A check can come due days after the snapshot dropped the
+ * row; the session's peer record (kept 30 days after it was last live) still has its directory.
+ */
+export function checkCwd(sessionId: string, snapshotPath: string | undefined, peers: PeerRecord[], home: string): string {
+  const peer = peers.filter((r) => r.sessionId === sessionId).sort((a, b) => b.seenAt - a.seenAt)[0];
+  return snapshotPath ?? peer?.cwd ?? home;
+}
+
+function defaultCheckDeps(store: InboxStore): CheckDeps {
+  return {
+    // Under a minute, resurrect's restore may have typed `claude --resume` into a pane whose
+    // claude hasn't started yet: resuming the session now would start a second one.
+    tmuxUp: async () => {
+      const r = await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().nothrow();
+      return r.exitCode === 0 && Date.now() / 1000 - Number(r.text().trim()) >= 60;
+    },
+    // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
+    // its process: missing it would resume a second claude on the same transcript.
+    live: async () => {
+      const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
+      return liveSessions(claudeRecords(addresses, procs), procs);
+    },
+    // A booting session has no record yet, so no socket: it gets the check once it has one.
+    send: async (sessionId, prompt) => {
+      const sockets = (await loadNativeAddresses()).filter((a) => a.sessionId === sessionId).map((a) => a.socket);
+      if (!sockets.length) return { sent: false, reason: "no session record yet" };
+      const transcript = await resolveTranscriptPath(sessionId);
+      if (!transcript) return { sent: false, reason: "no transcript" };
+      return sendToAny(sockets, (socket) => sendToSession(socket, transcript, checkMessage(prompt)));
+    },
+    resume: async (sessionId, prompt, createdAt, now) => {
+      const row = snapshotRow(store, sessionId);
+      const home = process.env.HOME ?? "/";
+      const cwd = checkCwd(sessionId, row.repoPath, readPeerRecords(), home);
+      const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
+      return !!(await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
+    },
+    log: peerWakeLog,
+  };
+}
+
+/**
+ * What a running session receives. Wrapped like SendMessage's own deliveries: the session shows
+ * it as "Message from @claude0", and its queue entry reads as a peer's, not as a message the
+ * user queued (`isTeammateDelivery`, core/transcript.ts). The first line says it is the
+ * session's own note and wants no reply.
+ */
+export function checkMessage(prompt: string): string {
+  return `<cross-session-message from="claude0">\n[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}\n</cross-session-message>`;
+}
+
+/**
+ * Deliver due checks: the wake prompts sessions scheduled with `snooze-self`. A session with
+ * claude running gets it through its messaging socket; a failed connection is retried next
+ * pass, while one the session never confirmed is logged and not resent, since it may have
+ * landed. An exited session is resumed with it, claimed first so a Done or an overlapping
+ * pass can't resume it again; a failed resume is logged, not retried.
+ */
+const lastRefusal = new Map<string, string | null>();
+
+export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
+  const due = store.checks().filter((c) => c.at <= now);
+  if (!due.length || !(await deps.tmuxUp())) return; // tmux down: keep every check for when it's back
+  const live = await deps.live();
+  for (const c of due) {
+    try {
+      if (live.has(c.sessionId)) {
+        // Re-read: a Done, snooze or block while this pass awaited may have dropped it.
+        if (!store.checks().some((x) => x.sessionId === c.sessionId && x.createdAt === c.createdAt)) continue;
+        const r = await deps.send(c.sessionId, c.prompt);
+        const refused = r.sent ? null : r.reason;
+        if (r.sent) {
+          store.clearCheck(c.sessionId, c.createdAt, now, "sent");
+          if (!r.confirmed) deps.log(`check ${c.sessionId}: sent to its socket, but its transcript shows no enqueue record`);
+        }
+        // Logged when the reason changes, not every 15s pass.
+        else if (lastRefusal.get(c.sessionId) !== refused) deps.log(`check ${c.sessionId}: send refused (${refused}); retrying each pass`);
+        lastRefusal.set(c.sessionId, refused);
+      } else {
+        // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
+        // read the checks (or an overlapping pass) has already removed the row.
+        // The claim stands if the resume fails, as wakePass's does: logged, not retried.
+        // Re-read first: an earlier send in this pass can take seconds, time enough for a peer
+        // wake or a portkey restore to start the session; it then gets the check by socket.
+        if ((await deps.live()).has(c.sessionId)) continue;
+        if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
+        if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
+        // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
+        // still the latest event, and the check_done above isn't one.
+        store.unarchive(c.sessionId, now);
+      }
+    } catch (e) {
+      deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : e}`);
     }
   }
 }

@@ -1664,11 +1664,20 @@ export async function restoreSessions(): Promise<void> {
   // A session id can sit at two coordinates (e.g. it was resumed into a second pane before
   // the last save). Resuming it twice leaves two processes fighting over one transcript.
   const launched = new Set<string>();
+  // Running or booting elsewhere: a due check or snooze wake can resume a session into a new
+  // window before this restore runs (tmux came back while the daemon kept running).
+  const { liveSessions } = await import("./core/inbox-wake");
+  const { loadNativeAddresses } = await import("./core/session-state");
+  // Only records whose pid is a claude: a `<pid>.json` left by a killed claude survives a reboot,
+  // and its pid may since belong to another process.
+  const procs = await findClaudeProcesses();
+  const claudePids = new Set(procs.map((p) => p.pid));
+  const running = liveSessions((await loadNativeAddresses()).filter((a) => claudePids.has(a.pid)), procs);
 
   for (const { paneId, coord } of paneCoords) {
     const entry = map.sessions[coord];
     if (!entry) continue;
-    if (launched.has(entry.sessionId)) {
+    if (launched.has(entry.sessionId) || running.has(entry.sessionId)) {
       skipped++;
       continue;
     }
@@ -1916,7 +1925,7 @@ export async function daemon(): Promise<void> {
     return;
   }
 
-  const { wakePass } = await import("./core/inbox-wake");
+  const { wakePass, checkPass } = await import("./core/inbox-wake");
 
   // Populate the config cache once for the daemon's lifetime: the sidebar
   // renderer's rows read ui.repoAbbreviations and its tmux wiring reads tmux.keys.
@@ -1927,6 +1936,7 @@ export async function daemon(): Promise<void> {
     const store = new InboxStore();
     try {
       await wakePass(store);
+      await checkPass(store);
     } finally {
       store.close();
     }
@@ -2018,6 +2028,7 @@ export async function daemon(): Promise<void> {
         const store = new InboxStore();
         try {
           await wakePass(store);
+          await checkPass(store);
         } finally {
           store.close();
         }

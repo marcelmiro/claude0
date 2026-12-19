@@ -2149,7 +2149,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(unpark[1]!);
     const store = getInboxStore();
     if (!store) return json({ ok: false, reason: "no-store" }, 500);
-    if (store.clearDisposition(id, Date.now(), "manual") === null) {
+    if (store.unpark(id, Date.now()) === null) {
       return json({ ok: false, reason: "not-parked" }, 409);
     }
     kickSessionsPush(id);
