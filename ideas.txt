@@ -67,6 +67,8 @@ Lifecycle model locked 2026-08-02 (see docs/adr/0013 + GLOSSARY.md terms). Phase
 - Deferred in favor of the global "Chat about this" (decline→clarify→chat) flow, which covers redirect/clarify/dislike-options via a real conversation. This is the narrower one-shot-custom-answer case — additive later.
 
 ## Mobile bridge (portkey)
+- Review the reports in Needs you in one pass, including sessions already read. Show the outstanding question or request alongside the report. Reply, snooze or archive to advance, or skip for this pass and leave it in Needs you. The prototype tried Reader (one full report at a time), Briefing (all requests on one page) and Focus (your prompt and the request, with the report on demand). Deferred to prioritize grouping and launching connected sessions.
+- Show agent screenshots and images inline in portkey reports, with tap to enlarge. In Claude Code, show a private link to the same image (e.g. through the Tailscale bridge). In claude0's SessionStart instructions (src/session-context.md), tell agents to capture and include an image when it helps the user decide. The motivating example from T3 Code was comparing proposed UI changes directly in the answer, without building or visiting a prototype.
 - A better PR reviewer for mobile phones — GitHub's mobile review UI wastes small-screen space and is bad for reading diffs
 - Voice dictation mode with conversation context — iOS's built-in keyboard dictation doesn't know the conversation's vocabulary, so domain keywords like "CustomerOS" or "PR" get mis-transcribed
 
