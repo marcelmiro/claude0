@@ -4,3 +4,15 @@
 # would freeze PATHS.dir to the real ~/.config/claude0 for the whole run — and
 # config.test.ts rmSync()s PATHS.dir.
 preload = ["./test/helpers/home.ts"]
+
+# bun lint and bun fmt don't read the global git ignore (.scratch/, .plans/), hence those patterns.
+[lint]
+ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".claude/worktrees/**"]
+
+[lint.rules]
+# The terminal-capture code strips ANSI escapes, which are control characters by design.
+"no-control-regex" = "off"
+
+[fmt]
+printWidth = 140
+ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".claude/worktrees/**"]
