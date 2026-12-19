@@ -1,3 +1,4 @@
 bun run typecheck
-# Lint only what this commit stages: other sessions' uncommitted work in this shared checkout isn't its to fix.
+# Format and lint only what this commit stages: other sessions' uncommitted work in this shared checkout isn't its to fix.
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' '*.json' '*.md' '*.html' '*.toml' | xargs -0 -r bun fmt --no-script --check
 git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' | xargs -0 -r bun lint --no-script --max-warnings=0 --no-error-on-unmatched-pattern

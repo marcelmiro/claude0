@@ -14,11 +14,11 @@ This file is the map. Vocabulary lives in [GLOSSARY.md](GLOSSARY.md).
 
 ```sh
 bun run status            # Tmux status-right monitor
-bun run check             # Before calling it done: typecheck, lint, then bun test
+bun run check             # Before calling it done: typecheck, lint, format check, then bun test
 bun test                  # Run tests (bun:test)
 bun run typecheck         # bun check on the TS, then on portkey's JS (tsconfig.web.json); bun runs none itself, the pre-commit hook does
 bun run lint              # bun lint, rules in bunfig.toml [lint]; a warning fails it. The pre-commit hook lints the staged files
-bun run fmt               # bun fmt, writes in place; options in bunfig.toml [fmt]
+bun run fmt               # bun fmt, writes in place; options in bunfig.toml [fmt]. The pre-commit hook checks the staged files
 bun run bin/claude0.ts <cmd>   # Test any subcommand without installing (e.g. `list`)
 ```
 
