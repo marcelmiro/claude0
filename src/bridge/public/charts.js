@@ -61,7 +61,8 @@ const SERIES = ["#338ced", "#e24d8b", "#d28e05", "#9887ef"];
  */
 export function scale(max) {
   if (!(max > 0)) return { max: 1, ticks: [0, 1] };
-  const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const raw = max / 3,
+    p = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = /** @type {number} */ ([1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw));
   const top = Math.ceil(max / step - 1e-9) * step;
   const ticks = [];
@@ -224,7 +225,13 @@ const T = (/** @type {number} */ x, /** @type {number} */ y, /** @type {string} 
   `<text x="${x}" y="${y}" text-anchor="${a}" class="${cls}">${esc(t)}</text>`;
 
 // A bar whose data end (top) is rounded and whose baseline end is square.
-const topRounded = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ w, /** @type {number} */ h, /** @type {number} */ r) => {
+const topRounded = (
+  /** @type {number} */ x,
+  /** @type {number} */ y,
+  /** @type {number} */ w,
+  /** @type {number} */ h,
+  /** @type {number} */ r,
+) => {
   const rr = Math.min(r, w / 2, h);
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
 };
@@ -233,14 +240,23 @@ const topRounded = (/** @type {number} */ x, /** @type {number} */ y, /** @type 
 function bar(s, series, W) {
   const { unit } = s;
   const n = s.x.length;
-  const H = 190, top = 18, bottom = 22, left = 34;
-  const ph = H - top - bottom, pw = W - left;
-  const totals = s.x.map((_, i) => (s.stacked ? series.reduce((a, x) => a + (x.values[i] || 0), 0) : Math.max(...series.map((x) => x.values[i] || 0))));
+  const H = 190,
+    top = 18,
+    bottom = 22,
+    left = 34;
+  const ph = H - top - bottom,
+    pw = W - left;
+  const totals = s.x.map((_, i) =>
+    s.stacked ? series.reduce((a, x) => a + (x.values[i] || 0), 0) : Math.max(...series.map((x) => x.values[i] || 0)),
+  );
   const { max, ticks } = scale(Math.max(...totals));
   const y = (/** @type {number} */ v) => top + ph - (v / max) * ph;
   let g = "";
-  for (const t of ticks) g += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
-  const slot = pw / n, bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
+  for (const t of ticks)
+    g +=
+      `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
+  const slot = pw / n,
+    bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(pw / (Math.max(...s.x.map((l) => textW(l, 11))) + 12)))));
   // Selective direct labels: the peak and the latest bar; a tap reveals any other.
   const keep = new Set([totals.indexOf(Math.max(...totals)), n - 1]);
@@ -255,7 +271,11 @@ function bar(s, series, W) {
         const v = x.values[i] || 0;
         // 2px surface gap between stacked fills; only the top segment gets the rounded end.
         const h = Math.max(0, y(acc) - y(acc + v) - (j === last ? 0 : 2));
-        if (h > 0) marks += j === last ? `<path d="${topRounded(x0, y(acc + v), bw, h, 4)}" fill="${x.color}"/>` : `<rect x="${x0}" y="${y(acc + v) + 2}" width="${bw}" height="${h}" fill="${x.color}"/>`;
+        if (h > 0)
+          marks +=
+            j === last
+              ? `<path d="${topRounded(x0, y(acc + v), bw, h, 4)}" fill="${x.color}"/>`
+              : `<rect x="${x0}" y="${y(acc + v) + 2}" width="${bw}" height="${h}" fill="${x.color}"/>`;
         acc += v;
       });
       if (!pctStack) marks += T(x0 + bw / 2, y(acc) - 5, fmt(acc, unit), "middle", keep.has(i) ? "val" : "val tap");
@@ -264,14 +284,16 @@ function bar(s, series, W) {
       series.forEach((x, k) => {
         const v = x.values[i] || 0;
         const h = y(0) - y(v);
-        if (h > 0) marks += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 4)}" fill="${x.color}"/>`;
+        if (h > 0)
+          marks += `<path d="${topRounded(x0 + k * sw, y(v), Math.max(1, sw - (series.length > 1 ? 2 : 0)), h, 4)}" fill="${x.color}"/>`;
         marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", keep.has(i) && series.length === 1 ? "val" : "val tap");
       });
     }
     // The x label lives in the bar's group: selecting a bar shows only its label, so a
     // label normally skipped for room still appears without colliding. A label that would
     // run past the figure's 12px padding ends there instead of centring under its bar.
-    const cx = x0 + bw / 2, past = cx + textW(lab, 11) / 2 > W + 12;
+    const cx = x0 + bw / 2,
+      past = cx + textW(lab, 11) / 2 > W + 12;
     const xl = T(past ? W + 12 : cx, H - 6, lab, past ? "end" : "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
     // A full-height hit area wider than the bar: tapping anywhere in the column selects it.
     const vals = esc(series.map((x) => fmt(x.values[i] || 0, unit)).join("|"));
@@ -307,13 +329,21 @@ function hbar(s, series, W) {
 function line(s, series, W) {
   const { unit } = s;
   const n = s.x.length;
-  const H = 180, top = 14, bottom = 22, left = 34, right = 38;
-  const ph = H - top - bottom, pw = W - left - right;
+  const H = 180,
+    top = 14,
+    bottom = 22,
+    left = 34,
+    right = 38;
+  const ph = H - top - bottom,
+    pw = W - left - right;
   const { max, ticks } = scale(Math.max(...series.flatMap((x) => x.values)));
   const y = (/** @type {number} */ v) => top + ph - (v / max) * ph;
   const x = (/** @type {number} */ i) => left + (n > 1 ? (i / (n - 1)) * pw : pw / 2);
   let g = "";
-  for (const t of ticks) g += `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` + T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
+  for (const t of ticks)
+    g +=
+      `<line x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>` +
+      T(left - 6, y(t) + 3.5, fmt(t, unit, true), "end", "tick");
   /** @type {{ y: number, v: number, li: number }[]} */
   const ends = [];
   for (const sr of series) {
@@ -329,7 +359,8 @@ function line(s, series, W) {
   ends.sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
   for (const e of ends) g += T(x(e.li) + 6, e.y, fmt(e.v, unit), "start", "val");
-  for (const i of [...new Set([0, Math.floor((n - 1) / 2), n - 1])]) g += T(x(i), H - 6, s.x[i], i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
+  for (const i of [...new Set([0, Math.floor((n - 1) / 2), n - 1])])
+    g += T(x(i), H - 6, s.x[i], i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
@@ -348,7 +379,8 @@ export function chartTap(e) {
   if (on) b.classList.add("on");
   const leg = svg.previousElementSibling;
   if (leg && leg.classList.contains("ch-legend")) {
-    const vals = on ? (/** @type {HTMLElement} */ (b).dataset.v || "").split("|") : [];
+    const barEl = /** @type {HTMLElement} */ (b);
+    const vals = on ? (barEl.dataset.v || "").split("|") : [];
     leg.querySelectorAll("b").forEach((el, k) => (el.textContent = vals[k] || ""));
   }
   return true;

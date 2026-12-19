@@ -166,19 +166,23 @@ test("timezone: defaults to the wanted zone, runs only on mismatch, blocked with
 test("needrestart and apparmor keep their compound guards", () => {
   // needrestart: dir present ∧ conf absent is the only run case
   expect(step(planProvision(satisfied({ needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe("run");
-  expect(step(planProvision(satisfied({ needrestartDirPresent: false, needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe("done");
-  // apparmor: parser missing drops the reload but still writes the profile
-  const noParser = step(
-    planProvision(satisfied({ apparmorProfilePresent: false, apparmorParserPresent: false }), ctx),
-    "apparmor",
+  expect(step(planProvision(satisfied({ needrestartDirPresent: false, needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe(
+    "done",
   );
+  // apparmor: parser missing drops the reload but still writes the profile
+  const noParser = step(planProvision(satisfied({ apparmorProfilePresent: false, apparmorParserPresent: false }), ctx), "apparmor");
   expect(noParser.commands.map((c) => c.argv)).toEqual([["sudo", "tee", "/etc/apparmor.d/bwrap"]]);
-  expect(step(planProvision(satisfied({ apparmorDirPresent: false, apparmorProfilePresent: false }), ctx), "apparmor").verdict).toBe("done");
+  expect(step(planProvision(satisfied({ apparmorDirPresent: false, apparmorProfilePresent: false }), ctx), "apparmor").verdict).toBe(
+    "done",
+  );
 });
 
 test("tailscale: installer only when missing; serve is guided-stop when not up, runs when up and unserved", () => {
   expect(step(planProvision(satisfied(), ctx), "tailscale-install").verdict).toBe("done");
-  const install = step(planProvision(satisfied({ tailscalePresent: false, tailscaleUp: false, tailscaleServing: false }), ctx), "tailscale-install");
+  const install = step(
+    planProvision(satisfied({ tailscalePresent: false, tailscaleUp: false, tailscaleServing: false }), ctx),
+    "tailscale-install",
+  );
   expect(install.commands[0].argv[2]).toContain("https://tailscale.com/install.sh");
   expect(install.commands[0].argv[2]).toStartWith("set -o pipefail; ");
   expect(step(planProvision(satisfied({ tailscaleUp: false, tailscaleServing: false }), ctx), "tailscale-serve").verdict).toBe("blocked");

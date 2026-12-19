@@ -16,7 +16,10 @@ import { resolveVerdicts, runnersAlive, type ProbeTarget } from "./runner-verdic
 import { desiredPrefix, stripAllPrefixes, ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX } from "./notifications";
 
 const VERDICTS_DIR = join(CONFIG_DIR, "verdicts");
-const storedKeys = () => readdirSync(VERDICTS_DIR).filter((f) => !f.endsWith(".tmp")).sort();
+const storedKeys = () =>
+  readdirSync(VERDICTS_DIR)
+    .filter((f) => !f.endsWith(".tmp"))
+    .sort();
 
 beforeEach(() => {
   mkdirSync(CONFIG_DIR, { recursive: true });
@@ -75,12 +78,25 @@ test("one live among dead is enough", () => {
     { key: "dead", outputPath: "/tmp/dead.output" },
     { key: "live", outputPath: "/tmp/live.output" },
   ]);
-  expect(keys(e, new Map([["dead", false], ["live", true]]))).toEqual(["live"]);
+  expect(
+    keys(
+      e,
+      new Map([
+        ["dead", false],
+        ["live", true],
+      ]),
+    ),
+  ).toEqual(["live"]);
 });
 
 test("waitKind: any live wait → wait; only services → service; nothing live → null", () => {
   expect(waitKind([{ key: "ci" }, { key: "dev", service: true }])).toBe("wait");
-  expect(waitKind([{ key: "dev", service: true }, { key: "tunnel", service: true }])).toBe("service");
+  expect(
+    waitKind([
+      { key: "dev", service: true },
+      { key: "tunnel", service: true },
+    ]),
+  ).toBe("service");
   expect(waitKind([])).toBeNull();
 });
 
@@ -109,7 +125,10 @@ test("verdicts survive across processes — a fresh caller pays no probe", async
   await resolveVerdicts([target("t1"), target("t2")], 1000, probeAll(false));
   // Simulates the next `display-popup` launch: nothing in memory, everything on disk.
   expect(await resolveVerdicts([target("t1"), target("t2")], 2000, boom)).toEqual(
-    new Map([["t1", false], ["t2", false]]),
+    new Map([
+      ["t1", false],
+      ["t2", false],
+    ]),
   );
 });
 
@@ -346,5 +365,7 @@ test("an agent's script launched while the session's transcript sits still is pi
   transcript("lead", "bmate", "Wait for CI to settle", "lead/subagents/agent-a2.jsonl");
   const alive = async (paths: string[]) => new Map(paths.map((p) => [p, p.includes("bmate")]));
   expect(await detectScriptWaits(["lead"], alive, PROJECTS, new Map())).toEqual(new Map([["lead", "wait"]]));
-  expect(readCache().lead.agents.pending.map((t: { taskId: string; src: string }) => [t.taskId, t.src])).toEqual([["bmate", "proj/lead/subagents/agent-a2.jsonl"]]);
+  expect(readCache().lead.agents.pending.map((t: { taskId: string; src: string }) => [t.taskId, t.src])).toEqual([
+    ["bmate", "proj/lead/subagents/agent-a2.jsonl"],
+  ]);
 });

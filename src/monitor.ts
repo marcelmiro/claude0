@@ -15,8 +15,29 @@ import { nativeStatus, resolveStatus, hasParkedJob, liveProcessStartedAt } from 
 import { reapDeadSessionFiles } from "./core/approval";
 import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog } from "./core/debug";
-import { loadState, saveState, computeAggregate, buildSessionStates, loadPaneSessions, savePaneSessions, processHookEvents } from "./core/state";
-import { detectTransitions, dispatchNotifications, dispatchHeldApprovalPushes, dispatchAttentionPushes, syncWindowPrefix, ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX, stripAllPrefixes, desiredPrefix, buildBaseName, abbreviateRepo } from "./core/notifications";
+import {
+  loadState,
+  saveState,
+  computeAggregate,
+  buildSessionStates,
+  loadPaneSessions,
+  savePaneSessions,
+  processHookEvents,
+} from "./core/state";
+import {
+  detectTransitions,
+  dispatchNotifications,
+  dispatchHeldApprovalPushes,
+  dispatchAttentionPushes,
+  syncWindowPrefix,
+  ATTENTION_PREFIX,
+  RUNNING_PREFIX,
+  SCRIPT_PREFIX,
+  stripAllPrefixes,
+  desiredPrefix,
+  buildBaseName,
+  abbreviateRepo,
+} from "./core/notifications";
 import { clearSource } from "./core/input-source";
 import { classifyActivity } from "./core/presence";
 import { loadViewing, nextViewing, READ_DWELL_MS, saveViewing } from "./core/viewing";
@@ -25,7 +46,23 @@ import { hasOwnWait, holdsAlert, readTurnEnd, stepHold, stillHolds } from "./cor
 import { resolveTranscriptPath } from "./core/last-turn";
 import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
-import { loadNameCache, saveNameCache, generateAIName, getSessionName, nameOrder, slugify, acquireNamingLock, releaseNamingLock, pruneNameCacheIfLarge, loadNamingSkips, setNamingSkip, needsNaming, inNamingCooldown, shouldRebaseline, type NameCache } from "./core/names";
+import {
+  loadNameCache,
+  saveNameCache,
+  generateAIName,
+  getSessionName,
+  nameOrder,
+  slugify,
+  acquireNamingLock,
+  releaseNamingLock,
+  pruneNameCacheIfLarge,
+  loadNamingSkips,
+  setNamingSkip,
+  needsNaming,
+  inNamingCooldown,
+  shouldRebaseline,
+  type NameCache,
+} from "./core/names";
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import { homedir } from "os";
@@ -46,10 +83,7 @@ import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, Tran
 async function quickDiscoverActive(
   paneSessionMap: Record<string, string>,
 ): Promise<{ sessions: Session[]; allPanes: PaneInfo[]; resumeIds: Record<string, string>; forkPaneIds: Set<string> }> {
-  const [panes, processes] = await Promise.all([
-    listPanes(),
-    findClaudeProcesses(),
-  ]);
+  const [panes, processes] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   // Build TTY→process map (prefer processes with sessionId from --resume flag)
   const claudeTtyMap = new Map<string, ClaudeProcess>();
@@ -146,7 +180,11 @@ function acquireMonitorLock(): boolean {
       try {
         const { pid, ts } = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
         let alive = true;
-        try { process.kill(pid, 0); } catch { alive = false; }
+        try {
+          process.kill(pid, 0);
+        } catch {
+          alive = false;
+        }
         if (alive && Date.now() - ts < 20_000) return false;
         unlinkSync(MONITOR_LOCK);
       } catch {
@@ -158,7 +196,9 @@ function acquireMonitorLock(): boolean {
 }
 
 function releaseMonitorLock(): void {
-  try { unlinkSync(MONITOR_LOCK); } catch {}
+  try {
+    unlinkSync(MONITOR_LOCK);
+  } catch {}
 }
 
 function formatStatus(aggregate: AggregateStatus): string {
@@ -212,7 +252,11 @@ async function main(): Promise<void> {
     if (client) {
       // client_activity leads the format (window_name may itself contain colons, so it
       // must stay the greedy tail) and rides the same display-message call — no extra fork.
-      const info = (await Bun.$`tmux display-message -c ${client} -p '#{client_activity}:#{pane_id}:#{m:*sidebar-pane*,#{pane_start_command}}:#{window_index}:#{session_name}:#{window_name}'`.quiet().text()).trim();
+      const info = (
+        await Bun.$`tmux display-message -c ${client} -p '#{client_activity}:#{pane_id}:#{m:*sidebar-pane*,#{pane_start_command}}:#{window_index}:#{session_name}:#{window_name}'`
+          .quiet()
+          .text()
+      ).trim();
       const colonIdx0 = info.indexOf(":");
       const colonIdx1 = info.indexOf(":", colonIdx0 + 1);
       const colonIdx2 = info.indexOf(":", colonIdx1 + 1);
@@ -232,8 +276,14 @@ async function main(): Promise<void> {
       viewedPaneId = activePaneId;
       if (inSidebar) {
         // tmux records no last pane in a window never switched within: then its first work pane
-        const panes = (await Bun.$`tmux list-panes -t ${activePaneId} -F '#{pane_last} #{m:*sidebar-pane*,#{pane_start_command}} #{pane_id}'`.quiet().text())
-          .trim().split("\n").map((l) => l.split(" "));
+        const panes = (
+          await Bun.$`tmux list-panes -t ${activePaneId} -F '#{pane_last} #{m:*sidebar-pane*,#{pane_start_command}} #{pane_id}'`
+            .quiet()
+            .text()
+        )
+          .trim()
+          .split("\n")
+          .map((l) => l.split(" "));
         viewedPaneId = (panes.find((p) => p[0] === "1") ?? panes.find((p) => p[1] === "0"))?.[2] ?? activePaneId;
       }
       // The dwell's two ends are runs tmux starts on cue — a switch runs one (hooks in
@@ -254,16 +304,10 @@ async function main(): Promise<void> {
       if (readDwellMet && activeWindowName?.startsWith(ATTENTION_PREFIX)) {
         const otherPanesHaveAttention = Object.values(state.sessions).some(
           (s) =>
-            s.needsAttention &&
-            s.tmuxPane !== viewedPaneId &&
-            s.tmuxSession === activeSession &&
-            String(s.tmuxWindow) === activeWindow,
+            s.needsAttention && s.tmuxPane !== viewedPaneId && s.tmuxSession === activeSession && String(s.tmuxWindow) === activeWindow,
         );
         const anyRunning = Object.values(state.sessions).some(
-          (s) =>
-            s.tmuxSession === activeSession &&
-            String(s.tmuxWindow) === activeWindow &&
-            s.status === "running",
+          (s) => s.tmuxSession === activeSession && String(s.tmuxWindow) === activeWindow && s.status === "running",
         );
         await debugLog(`auto-clear ⚡ on active window ${activeSession}:${activeWindow} (${activeWindowName})`);
         await syncWindowPrefix(activeSession!, parseInt(activeWindow!, 10), otherPanesHaveAttention, anyRunning);
@@ -278,7 +322,9 @@ async function main(): Promise<void> {
 
   // Quick poll active sessions (event-sourced status when a hook log exists)
   const { sessions, allPanes, resumeIds, forkPaneIds } = await quickDiscoverActive(paneSessionMap);
-  await debugLog(`discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane!.paneId}=${s.status}`).join(", ") || "(none)"}`);
+  await debugLog(
+    `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane!.paneId}=${s.status}`).join(", ") || "(none)"}`,
+  );
 
   // Seed paneSessionMap with --resume IDs as fallbacks (don't overwrite hook events,
   // which are more authoritative — e.g. after /clear the process still has stale --resume <old-id>)
@@ -327,8 +373,7 @@ async function main(): Promise<void> {
   // for tens of minutes). It feeds the ⏳ window prefix and holds turn-end alerts
   // (core/turn-hold.ts), never the status-right counts. paneSessionMap is consulted
   // first — quickDiscoverActive resolved ids before hook events / fork correction.
-  const sidOf = (s: Session): string =>
-    (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
+  const sidOf = (s: Session): string => (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
   const readyIds = [...new Set(sessions.filter((s) => s.status === "ready" && sidOf(s)).map(sidOf))];
   const liveTasks: Map<string, ScriptWaitEntry["pending"]> = readyIds.length > 0 ? await liveScriptTasks(readyIds) : new Map();
   const scriptWaitIds = new Map<string, ScriptWait>();
@@ -385,13 +430,17 @@ async function main(): Promise<void> {
   for (const [key, prev] of Object.entries(state.sessions)) {
     if (!prev.held) continue;
     const s = sessionByPane.get(key);
-    const step = stepHold(prev.held, {
-      sessionId: s ? sidOf(s) : undefined,
-      status: s?.status,
-      viewed: terminalFocused && key === viewedPaneId,
-      ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
-      turnHolds: s?.status === "ready" ? stillHolds(await readTurn(sidOf(s))) : false,
-    }, now);
+    const step = stepHold(
+      prev.held,
+      {
+        sessionId: s ? sidOf(s) : undefined,
+        status: s?.status,
+        viewed: terminalFocused && key === viewedPaneId,
+        ownWait: s?.status === "ready" ? await ownWait(sidOf(s)) : false,
+        turnHolds: s?.status === "ready" ? stillHolds(await readTurn(sidOf(s))) : false,
+      },
+      now,
+    );
     if (step.kind === "keep") {
       holds.set(key, step.held);
     } else {
@@ -408,9 +457,7 @@ async function main(): Promise<void> {
   // Add new attention from transitions. Exclude the viewed pane only when the
   // terminal is focused — the user is actually looking at it. When unfocused,
   // the viewed pane should still get attention + notifications.
-  const notable = transitions.filter(
-    (e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId),
-  );
+  const notable = transitions.filter((e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId));
   for (const event of notable) {
     if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
       await debugLog(`hold ${event.sessionKey}: turn end held`);
@@ -440,12 +487,16 @@ async function main(): Promise<void> {
   // Dispatch notifications only for sessions that still have attention
   const notableWithAttention = [...notable, ...released].filter((e) => needsAttention.has(e.sessionKey));
   if (notableWithAttention.length > 0) {
-    await dispatchNotifications(notableWithAttention, {
-      statusMonitor: config.ui.statusMonitor,
-      windowPrefix: config.ui.windowPrefix,
-      nativeNotification: config.notifications.native,
-      terminalBundleId: config.notifications.terminalBundleId,
-    }, nameCache);
+    await dispatchNotifications(
+      notableWithAttention,
+      {
+        statusMonitor: config.ui.statusMonitor,
+        windowPrefix: config.ui.windowPrefix,
+        nativeNotification: config.notifications.native,
+        terminalBundleId: config.notifications.terminalBundleId,
+      },
+      nameCache,
+    );
   }
 
   // Tier-4 pushes run off the attention SET, not the transition edge, so one that the
@@ -466,7 +517,18 @@ async function main(): Promise<void> {
 
   // Sync prefixes on tmux window names.
   // Group sessions by window, compute desired prefix + name-aware base name.
-  const windowMap = new Map<string, { sessionName: string; windowIndex: number; windowName: string; hasAttention: boolean; hasRunning: boolean; hasScriptWait: boolean; paneIds: string[] }>();
+  const windowMap = new Map<
+    string,
+    {
+      sessionName: string;
+      windowIndex: number;
+      windowName: string;
+      hasAttention: boolean;
+      hasRunning: boolean;
+      hasScriptWait: boolean;
+      paneIds: string[];
+    }
+  >();
   for (const session of sessions) {
     if (!session.tmuxPane) continue;
     const hasScriptWait = session.status === "ready" && scriptWaitIds.has(sidOf(session));
@@ -495,17 +557,17 @@ async function main(): Promise<void> {
     const prefix = desiredPrefix(win.hasAttention, win.hasRunning, win.hasScriptWait);
 
     // Resolve repo name(s) for this window's panes
-    const paneRepos = win.paneIds.map(id => {
-      const s = sessions.find(s => s.tmuxPane?.paneId === id);
+    const paneRepos = win.paneIds.map((id) => {
+      const s = sessions.find((s) => s.tmuxPane?.paneId === id);
       return s ? repoNameFromPath(s.baseRepoPath) : "unknown";
     });
-    const uniqueRepos = [...new Set(paneRepos)].filter(r => r !== "unknown");
+    const uniqueRepos = [...new Set(paneRepos)].filter((r) => r !== "unknown");
     const repo = uniqueRepos.length > 0 ? uniqueRepos[0] : "unknown";
 
     let baseName: string;
 
     // If any pane in this window just had /clear, reset to repo name
-    const hasCleared = win.paneIds.some(id => clearPaneIds.has(id));
+    const hasCleared = win.paneIds.some((id) => clearPaneIds.has(id));
     if (hasCleared) {
       baseName = abbreviateRepo(repo);
     } else if (win.paneIds.length === 1) {
@@ -515,9 +577,7 @@ async function main(): Promise<void> {
       baseName = buildBaseName(repo, aiName ? slugify(aiName) || undefined : undefined);
     } else {
       // Multi-pane: show all unique repos joined with "+"
-      baseName = uniqueRepos.length > 1
-        ? uniqueRepos.map(abbreviateRepo).join("+")
-        : abbreviateRepo(repo);
+      baseName = uniqueRepos.length > 1 ? uniqueRepos.map(abbreviateRepo).join("+") : abbreviateRepo(repo);
     }
 
     const desired = `${prefix}${baseName}`;
@@ -576,11 +636,7 @@ async function main(): Promise<void> {
  * and fed the same per-repo session set the bridge uses, so tmux and the phone
  * assign identical " 2"/" 3" suffixes.
  */
-function buildRepoDnMap(
-  sessions: Session[],
-  paneSessionMap: Record<string, string>,
-  cache: NameCache,
-): Map<string, string> {
+function buildRepoDnMap(sessions: Session[], paneSessionMap: Record<string, string>, cache: NameCache): Map<string, string> {
   const items: Array<{ id: string; name: string; repo: string }> = [];
   for (const s of sessions) {
     if (!s.tmuxPane) continue;
@@ -605,7 +661,7 @@ async function phase2(
   let mapChanged = hookChanged;
 
   // Clean stale pane entries (panes that no longer have sessions)
-  const activePaneIds = new Set(sessions.map(s => s.tmuxPane?.paneId).filter(Boolean));
+  const activePaneIds = new Set(sessions.map((s) => s.tmuxPane?.paneId).filter(Boolean));
   for (const paneId of Object.keys(paneSessionMap)) {
     if (!activePaneIds.has(paneId)) {
       delete paneSessionMap[paneId];
@@ -628,7 +684,7 @@ async function phase2(
   // thrash regenerations — it is not auto-cleared when a name exists.
   const namingSkips = await loadNamingSkips();
 
-  const unnamed = sessions.find(s => {
+  const unnamed = sessions.find((s) => {
     if (!s.tmuxPane) return false;
     const sessionId = paneSessionMap[s.tmuxPane.paneId];
     if (!sessionId || inNamingCooldown(namingSkips, sessionId, nameCache)) return false;
@@ -637,7 +693,7 @@ async function phase2(
 
   if (unnamed?.tmuxPane) {
     const sessionId = paneSessionMap[unnamed.tmuxPane.paneId];
-    if (sessionId && await acquireNamingLock()) {
+    if (sessionId && (await acquireNamingLock())) {
       try {
         await debugLog(`phase2: generating name for session ${sessionId}`);
         const info = await findActiveSessionInfo(projectsDir, unnamed.repoPath, sessionId);
@@ -647,7 +703,9 @@ async function phase2(
         if (firstPrompt || summary || lastPrompt) {
           // Get branch for naming context
           let branch = "";
-          try { branch = (await Bun.$`git -C ${unnamed.repoPath} branch --show-current`.quiet().text()).trim(); } catch {}
+          try {
+            branch = (await Bun.$`git -C ${unnamed.repoPath} branch --show-current`.quiet().text()).trim();
+          } catch {}
           const { transcriptBytes, ...extras } = await readNamingExtras(unnamed.repoPath, sessionId);
           // Anchor on the existing name so a delivery-phase tail can't rename a
           // good session — unless the transcript has outgrown it, in which case
@@ -661,7 +719,16 @@ async function phase2(
             .filter((s) => s.repoPath === unnamed.repoPath && s.tmuxPane && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
             .map((s) => nameCache.names[paneSessionMap[s.tmuxPane!.paneId]] ?? "")
             .filter(Boolean);
-          const name = await generateAIName({ sessionId, firstPrompt, summary, lastPrompt, ...extras, branch: extras.dominantBranch || branch, currentName: anchor, siblingNames });
+          const name = await generateAIName({
+            sessionId,
+            firstPrompt,
+            summary,
+            lastPrompt,
+            ...extras,
+            branch: extras.dominantBranch || branch,
+            currentName: anchor,
+            siblingNames,
+          });
           if (name) {
             // Reload: names the bridge wrote (or pruned) during the ≤15s claude -p
             // run must not be clobbered or resurrected by this stale in-memory copy —
@@ -684,12 +751,20 @@ async function phase2(
             // running the same per-repo disambiguation as the sync loop so a fresh
             // collision gets its " 2" now, not one tick later.
             const currentWindowName = unnamed.tmuxPane.windowName;
-            const prefix = currentWindowName.startsWith(ATTENTION_PREFIX) ? ATTENTION_PREFIX
-              : currentWindowName.startsWith(RUNNING_PREFIX) ? RUNNING_PREFIX
-              : currentWindowName.startsWith(SCRIPT_PREFIX) ? SCRIPT_PREFIX : "";
+            const prefix = currentWindowName.startsWith(ATTENTION_PREFIX)
+              ? ATTENTION_PREFIX
+              : currentWindowName.startsWith(RUNNING_PREFIX)
+                ? RUNNING_PREFIX
+                : currentWindowName.startsWith(SCRIPT_PREFIX)
+                  ? SCRIPT_PREFIX
+                  : "";
             const repo = repoNameFromPath(unnamed.baseRepoPath);
             const dn = buildRepoDnMap(sessions, paneSessionMap, nameCache).get(sessionId) ?? name;
-            await renameWindow(unnamed.tmuxPane.sessionName, unnamed.tmuxPane.windowIndex, `${prefix}${buildBaseName(repo, slugify(dn) || undefined)}`);
+            await renameWindow(
+              unnamed.tmuxPane.sessionName,
+              unnamed.tmuxPane.windowIndex,
+              `${prefix}${buildBaseName(repo, slugify(dn) || undefined)}`,
+            );
           } else {
             // AI naming returned empty — skip for a while
             await setNamingSkip(sessionId);

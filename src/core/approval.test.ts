@@ -71,10 +71,7 @@ test("buildAnswersMap: single-select → label; multi-select → comma-joined; m
 
 test("decideQuestion writes a matching question decision and returns true", () => {
   const id = "q-hold";
-  writeFileSync(
-    `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }),
-  );
+  writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }));
   expect(decideQuestion(id, "tu_q", { Pick: "B" })).toBe(true);
   const dec = JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"));
   expect(dec.kind).toBe("question");
@@ -87,20 +84,14 @@ test("decideQuestion returns false (no channel) when no hook is holding — driv
   expect(decideQuestion("q-absent", "tu_q", { Pick: "B" })).toBe(false);
   // Pending file exists but tool_use_id mismatches → still false (stale hold).
   const id = "q-mismatch";
-  writeFileSync(
-    `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_other" }),
-  );
+  writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_other" }));
   expect(decideQuestion(id, "tu_q", { Pick: "B" })).toBe(false);
   expect(existsSync(`${DECISIONS_DIR}/${id}.json`)).toBe(false);
 });
 
 test("declineQuestion writes a clarify decision (no answers) and returns true", () => {
   const id = "q-decline";
-  writeFileSync(
-    `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }),
-  );
+  writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }));
   expect(declineQuestion(id, "tu_q")).toBe(true);
   const dec = JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"));
   expect(dec.kind).toBe("question");
@@ -137,10 +128,7 @@ test("a hold from a live hook still answers via the file channel", () => {
 
 test("questionHeld: only a live question hold counts — not an approval hold, not a dead hook", async () => {
   const hold = (id: string, kind: string, pid: number) =>
-    writeFileSync(
-      `${PENDING_DIR}/${id}.json`,
-      JSON.stringify({ sessionId: id, kind, tool_use_id: "tu", ts: Date.now(), pid }),
-    );
+    writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind, tool_use_id: "tu", ts: Date.now(), pid }));
   hold("qh-live", "question", process.pid);
   hold("qh-approval", "approval", process.pid);
   hold("qh-dead", "question", await deadPid());
@@ -212,10 +200,7 @@ test("listPendingApprovals skips and reaps an approval whose hook process is gon
 test("declineQuestion returns false when no matching hold (absent or mismatched tool_use_id)", () => {
   expect(declineQuestion("q-absent", "tu_q")).toBe(false);
   const id = "q-decline-mismatch";
-  writeFileSync(
-    `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_other" }),
-  );
+  writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_other" }));
   expect(declineQuestion(id, "tu_q")).toBe(false);
   expect(existsSync(`${DECISIONS_DIR}/${id}.json`)).toBe(false);
 });
@@ -231,10 +216,7 @@ test("listPendingApprovals skips kind:question records (they're not approvals)",
 test("listPendingApprovals enriches `input` from the logged PreToolUse event", () => {
   const id = "sess-pending";
   // The shell writes a MINIMAL record — no `input`.
-  writeFileSync(
-    `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, ts: 123, tool: "Bash", tool_use_id: "tu_9" }),
-  );
+  writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, ts: 123, tool: "Bash", tool_use_id: "tu_9" }));
   // The full tool_input lives only in the event log.
   const pre: HookEvent = {
     session_id: id,

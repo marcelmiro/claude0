@@ -165,7 +165,12 @@ export function AgentList() {
     const kind = sc.service ? "service" : monitor ? "monitor" : "script";
     return inert(
       sc.toolUseId,
-      [sc.label, sc.service ? "service, up" : `${kind}, running`, monitor && sc.lastEvent && `last event: ${sc.lastEvent}`, `${elapsed(sc.launchedAt)} elapsed`],
+      [
+        sc.label,
+        sc.service ? "service, up" : `${kind}, running`,
+        monitor && sc.lastEvent && `last event: ${sc.lastEvent}`,
+        `${elapsed(sc.launchedAt)} elapsed`,
+      ],
       "var(--mint)",
       sc.label,
       monitor && sc.lastEvent ? `${kind} · ${sc.lastEvent}` : kind,
@@ -205,7 +210,11 @@ export function AgentList() {
     const outcome = stopped ? "stopped" : failed ? "failed" : "completed";
     return inert(
       wf.toolUseId,
-      [wf.label, `workflow ${outcome}${wf.endedAt ? ` ${ago(wf.endedAt)} ago` : ""}`, !failed && o && o.failed > 0 && `${o.failed} agents failed`],
+      [
+        wf.label,
+        `workflow ${outcome}${wf.endedAt ? ` ${ago(wf.endedAt)} ago` : ""}`,
+        !failed && o && o.failed > 0 && `${o.failed} agents failed`,
+      ],
       failed ? "var(--red)" : isFresh ? "var(--fg)" : "var(--dim)",
       wf.label,
       html`🧩 ${join([failed ? bad(outcome) : outcome, !failed && o && o.failed > 0 && bad(`${o.failed} failed`)])}`,
@@ -229,16 +238,19 @@ export function AgentList() {
         <div class="sheetgroup">
           <h2 class="vh" id="bgwork-title" tabindex="-1" ref=${titleRef}>Background work</h2>
           <div class="agents-sheet">
-            ${liveCount > 0 &&
-            html`<div class="bgsec run">
+            ${
+              liveCount > 0 &&
+              html`<div class="bgsec run">
               running · ${liveCount}${stalledCount > 0 && html`<span class="warn"> · ${stalledCount} stalled</span>`}
-            </div>`}
+            </div>`
+            }
             ${[...workflows].sort((x, y) => Number(workflowStalled(y.progress, now)) - Number(workflowStalled(x.progress, now))).map(workflowRow)}
             ${scripts.map(scriptRow)} ${running.map((a) => agentRow(a, true))}
             ${finishedCount > 0 && html`<div class="bgsec">finished · ${finishedCount}</div>`}
             ${fresh.map((f) => finishedRow(f, true))} ${recent.map((f) => finishedRow(f, false))}
-            ${olderCount > 0 &&
-            html`<button
+            ${
+              olderCount > 0 &&
+              html`<button
               type="button"
               class="agent-row older-toggle"
               aria-expanded=${showOlder}
@@ -246,7 +258,8 @@ export function AgentList() {
             >
               <span class="dot" aria-hidden="true"></span>
               <span class="grow"><span aria-hidden="true">${showOlder ? "▾" : "▸"} </span>${olderCount} earlier</span>
-            </button>`}
+            </button>`
+            }
             ${showOlder && older.map((f) => finishedRow(f, false))}
           </div>
           <button class="sheetcancel" onClick=${close}>Close</button>
@@ -305,27 +318,37 @@ export function SubagentView() {
       </div>
       <div class="scroll" ref=${scrollRef}>
         ${!data && html`<div class="sub" style="padding:8px">loading…</div>`}
-        ${opening &&
-        html`<div class="brief">
+        ${
+          opening &&
+          html`<div class="brief">
           <button class="brief-toggle" onClick=${() => setShowBrief(!showBrief)}>
             ${showBrief ? "▾" : "▸"} Brief
           </button>
           ${showBrief && html`<${Turn} turn=${opening} upCount=${0} canCode=${false} />`}
-        </div>`}
+        </div>`
+        }
         ${body.map((turn, i) => html`<${Turn} key=${i} turn=${turn} upCount=${0} canCode=${false} />`)}
-        ${data &&
-        turns.length === 0 &&
-        html`<div class="sub" style="padding:8px">${data.unavailable ? "transcript unavailable" : "no conversation"}</div>`}
+        ${
+          data &&
+          turns.length === 0 &&
+          html`<div class="sub" style="padding:8px">${data.unavailable ? "transcript unavailable" : "no conversation"}</div>`
+        }
       </div>
-      ${(prev || next) &&
-      html`<div class="subagent-foot">
-        ${prev
-          ? html`<button class="sibnav" onClick=${() => openAgent(prev, sibs)}><span aria-hidden="true">‹ </span>${prev.description || prev.agentType}</button>`
-          : html`<span class="sibnav-spacer"></span>`}
-        ${next
-          ? html`<button class="sibnav" onClick=${() => openAgent(next, sibs)}>${next.description || next.agentType}<span aria-hidden="true"> ›</span></button>`
-          : html`<span class="sibnav-spacer"></span>`}
-      </div>`}
+      ${
+        (prev || next) &&
+        html`<div class="subagent-foot">
+        ${
+          prev
+            ? html`<button class="sibnav" onClick=${() => openAgent(prev, sibs)}><span aria-hidden="true">‹ </span>${prev.description || prev.agentType}</button>`
+            : html`<span class="sibnav-spacer"></span>`
+        }
+        ${
+          next
+            ? html`<button class="sibnav" onClick=${() => openAgent(next, sibs)}>${next.description || next.agentType}<span aria-hidden="true"> ›</span></button>`
+            : html`<span class="sibnav-spacer"></span>`
+        }
+      </div>`
+      }
     </div>
   `;
 }

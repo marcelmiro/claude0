@@ -4,9 +4,53 @@
 import { effect } from "@preact/signals";
 import { applyTranscriptEvent, overlayResolved, landedSends, sendKey, withAppend, withBangPrefix } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
-import { attachments, authed, clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, diffView, error, filesView, flash, hiddenInterrupts, historySession, inboxAware, inboxStale, interruptRestore, launchNotice, openSubagent, pendingImageSends, pendingSends, rewindFloor, selectedId, sentBangs, sessions, showAgents, showHistory, subTranscript, transcript, transcriptFresh } from "./state.js";
+import {
+  attachments,
+  authed,
+  clarifying,
+  composerPrefill,
+  deciding,
+  decidingDialog,
+  decidingQuestion,
+  diffView,
+  error,
+  filesView,
+  flash,
+  hiddenInterrupts,
+  historySession,
+  inboxAware,
+  inboxStale,
+  interruptRestore,
+  launchNotice,
+  openSubagent,
+  pendingImageSends,
+  pendingSends,
+  rewindFloor,
+  selectedId,
+  sentBangs,
+  sessions,
+  showAgents,
+  showHistory,
+  subTranscript,
+  transcript,
+  transcriptFresh,
+} from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
-import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, endWait, endWaitAfterPaint, linkDeadSince, markWait, noteWait, NO_RESPONSE, onRequestSettled, sendWait, startWait, traceNet } from "./net.js";
+import {
+  API_TIMEOUT_MS,
+  apiInFlight,
+  apiSettledAt,
+  endWait,
+  endWaitAfterPaint,
+  linkDeadSince,
+  markWait,
+  noteWait,
+  NO_RESPONSE,
+  onRequestSettled,
+  sendWait,
+  startWait,
+  traceNet,
+} from "./net.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
@@ -130,7 +174,13 @@ async function restoreSaved(id) {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) flushSaved();
 });
-setTimeout(() => savedStore().then((store) => store && pruneSaved(store)).catch((e) => traceSavedFailure("prune", e)), 10_000); // after boot's own work
+setTimeout(
+  () =>
+    savedStore()
+      .then((store) => store && pruneSaved(store))
+      .catch((e) => traceSavedFailure("prune", e)),
+  10_000,
+); // after boot's own work
 
 // --- optimistic status overlays (versioned state push) -----------------------
 // A verb whose effect the server hasn't observed yet gets a client-side status
@@ -347,7 +397,11 @@ export async function refreshTranscript() {
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     // Whether the held copy was current, and what the link carried (compressed bytes).
     const kind = data.unchanged ? "unchanged" : data.append ? "delta" : heldRev ? "changed" : "full";
-    const get = { get: kind, getBytes: Number(r.headers.get("content-length")) || null, ...(data.append && { deltaTurns: data.append.newTurns.length }) };
+    const get = {
+      get: kind,
+      getBytes: Number(r.headers.get("content-length")) || null,
+      ...(data.append && { deltaTurns: data.append.newTurns.length }),
+    };
     noteWait("open", get);
     noteWait("resume", get);
     if (data.unchanged) {
@@ -401,7 +455,8 @@ function applyTranscript(id, data) {
   if (id === selectedId.value) {
     threadUnconfirmedSince = 0;
     markRead(id); // the read grace waits for a confirmed thread (markRead)
-    if (data.partial) markWait("open", "paint"); // the tail slice — the thread has something to read
+    if (data.partial)
+      markWait("open", "paint"); // the tail slice — the thread has something to read
     else {
       for (const w of ["open", "resume"]) {
         markWait(w, "applied");
@@ -447,13 +502,8 @@ function applyTranscript(id, data) {
     const txt = ir.text.trim();
     const turns = transcript.value.turns || [];
     const last = turns[turns.length - 1];
-    const reverted =
-      last &&
-      isPromptTurn(last) &&
-      (last.content || []).some((b) => b.type === "text" && (b.text || "").trim() === txt);
-    const present =
-      sendLanded(landedSends(turns), txt, ir.after) ||
-      (transcript.value.queuedPending || []).some((q) => q.trim() === txt);
+    const reverted = last && isPromptTurn(last) && (last.content || []).some((b) => b.type === "text" && (b.text || "").trim() === txt);
+    const present = sendLanded(landedSends(turns), txt, ir.after) || (transcript.value.queuedPending || []).some((q) => q.trim() === txt);
     if (present) ir.seen = true;
     // A Stop tapped right after Send can beat the prompt into the JSONL; "absent" then
     // means not-yet-written, and resolving it as gone skips the hide and the pane clear
@@ -461,10 +511,7 @@ function applyTranscript(id, data) {
     const gone = !present && (ir.seen || Date.now() > ir.settleAt);
     if (reverted || gone) {
       if (reverted) {
-        hiddenInterrupts.value = [
-          ...hiddenInterrupts.value,
-          { sessionId: id, index: turns.length - 1, text: txt, at: last.at },
-        ];
+        hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, index: turns.length - 1, text: txt, at: last.at }];
         // The revert parked the same text in the Mac pane's input box. Clear it (the
         // text now lives in this composer): a lingering occupied input silently flips
         // every future pre-stream interrupt from revert to keep, and feeds the next
@@ -561,11 +608,14 @@ function coalesce(fn, ms = 300) {
       last = now;
       fn();
     } else if (!timer) {
-      timer = setTimeout(() => {
-        timer = null;
-        last = Date.now();
-        fn();
-      }, ms - (now - last));
+      timer = setTimeout(
+        () => {
+          timer = null;
+          last = Date.now();
+          fn();
+        },
+        ms - (now - last),
+      );
     }
   };
 }
@@ -659,7 +709,13 @@ export function open(id, { tap = false, restored = false } = {}) {
   abortPrefetch();
   const row = sessions.value.find((s) => s.id === id);
   const cached = transcriptCache.get(id);
-  startWait("open", { cached: !!cached, ...(row?.unread && { unread: true }), ...(prefetchedCopies.has(cached) && { prefetched: true }), ...(tap && { tap }), ...(restored && { restored }) });
+  startWait("open", {
+    cached: !!cached,
+    ...(row?.unread && { unread: true }),
+    ...(prefetchedCopies.has(cached) && { prefetched: true }),
+    ...(tap && { tap }),
+    ...(restored && { restored }),
+  });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   transcript.value = cached ?? null;
@@ -768,7 +824,7 @@ function abortPrefetch() {
 effect(() => {
   // Read up front: schedulePrefetch can return before reading them, and an effect only
   // re-runs on the signals its last run read.
-  void sessions.value, selectedId.value, linkDeadSince.value;
+  (void sessions.value, selectedId.value, linkDeadSince.value);
   schedulePrefetch();
 });
 onRequestSettled(schedulePrefetch); // the app's own requests went quiet
@@ -793,9 +849,7 @@ function followClearedSession() {
   }
   // The open session is archived/gone. Follow to a live session on the same pane, if any.
   if (!openSessionPane || openSessionPane.id !== id) return;
-  const succ = sessions.value.find(
-    (s) => s.paneId === openSessionPane.paneId && s.id !== id && s.status !== "archived",
-  );
+  const succ = sessions.value.find((s) => s.paneId === openSessionPane.paneId && s.id !== id && s.status !== "archived");
   if (succ) open(succ.id);
 }
 

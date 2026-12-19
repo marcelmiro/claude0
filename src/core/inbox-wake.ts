@@ -117,10 +117,7 @@ export async function stampWakeAttention(paneId: string): Promise<boolean> {
 }
 
 /** Best-effort repo/name/path for a session from the store's activity snapshot. */
-function snapshotRow(
-  store: InboxStore,
-  sessionId: string,
-): { repo?: string; repoPath?: string; name?: string } {
+function snapshotRow(store: InboxStore, sessionId: string): { repo?: string; repoPath?: string; name?: string } {
   for (const r of store.loadSnapshot()) {
     if (r.sessionId !== sessionId) continue;
     try {
@@ -175,13 +172,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const row = snapshotRow(store, w.sessionId);
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
-      const win = await spawnWakeWindow(
-        w.sessionId,
-        dir,
-        row.repo ?? "wake",
-        wakeBanner(w.snoozedAt, now),
-        null,
-      );
+      const win = await spawnWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now), null);
       if (!win) continue;
       const stamped = await stampWakeAttention(win.paneId);
       // Alert tier: a wake is an alarm the user set, so it alerts like any
@@ -203,12 +194,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
         if (process.platform === "darwin") sendNativeNotification(title, body, win, config.notifications.terminalBundleId);
         try {
           const { getSubscription, listDeviceIds, sendWebPush } = await import("./web-push");
-          const targets =
-            w.deviceId && getSubscription(w.deviceId)
-              ? [w.deviceId]
-              : process.platform === "darwin"
-                ? []
-                : listDeviceIds();
+          const targets = w.deviceId && getSubscription(w.deviceId) ? [w.deviceId] : process.platform === "darwin" ? [] : listDeviceIds();
           await Promise.all(targets.map((id) => sendWebPush(id, { title, body, sessionId: w.sessionId })));
         } catch {}
       }
@@ -236,7 +222,10 @@ export interface CheckDeps {
  * terminal where no claude has one yet (booting). Once one does, that record is the truth: /clear
  * rewrites it, while the command lines (claude's and its `$SHELL -c` wrapper's) keep the old id.
  */
-export function liveSessions(addresses: { pid: number; sessionId: string }[], procs: { pid: number; tty: string; sessionId?: string }[]): Set<string> {
+export function liveSessions(
+  addresses: { pid: number; sessionId: string }[],
+  procs: { pid: number; tty: string; sessionId?: string }[],
+): Set<string> {
   const recorded = new Set(addresses.map((a) => a.pid));
   const settled = new Set(procs.filter((p) => recorded.has(p.pid)).map((p) => p.tty));
   const booting = procs.flatMap((p) => (p.sessionId && !settled.has(p.tty) ? [p.sessionId] : []));
@@ -352,7 +341,8 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         // wake or a portkey restore to start the session; it then gets the check by socket.
         if ((await deps.live()).has(c.sessionId)) continue;
         if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
-        if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now))) deps.log(`check ${c.sessionId}: resume window didn't report back`);
+        if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now)))
+          deps.log(`check ${c.sessionId}: resume window didn't report back`);
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
         // still the latest event, and the check_done above isn't one.
         store.unarchive(c.sessionId, now);

@@ -3,19 +3,7 @@
 import { createHash } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  readlink,
-  rename,
-  symlink,
-  unlink,
-  writeFile,
-  link,
-} from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, unlink, writeFile, link } from "node:fs/promises";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -88,12 +76,8 @@ export function parseWorktreePorcelain(output: string): WorktreeRecord[] {
 
 function targetWorktreeName(record: WorktreeRecord, repoName: string, used: Set<string>): string {
   const currentName = basename(record.path);
-  const friendly = currentName.startsWith(`${repoName}-`)
-    ? currentName.slice(repoName.length + 1)
-    : currentName;
-  let result = friendly
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "worktree";
+  const friendly = currentName.startsWith(`${repoName}-`) ? currentName.slice(repoName.length + 1) : currentName;
+  let result = friendly.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "worktree";
   if (used.has(result)) {
     result = `${result}-${createHash("sha256").update(record.path).digest("hex").slice(0, 8)}`;
   }
@@ -125,13 +109,10 @@ async function initializedSubmodules(worktree: string): Promise<boolean> {
 }
 
 async function hasDirtySubmodules(worktree: string): Promise<boolean> {
-  const status = git([
-    "submodule",
-    "foreach",
-    "--recursive",
-    "--quiet",
-    'test -z "$(git status --porcelain)" || { echo "$sm_path"; exit 1; }',
-  ], worktree);
+  const status = git(
+    ["submodule", "foreach", "--recursive", "--quiet", 'test -z "$(git status --porcelain)" || { echo "$sm_path"; exit 1; }'],
+    worktree,
+  );
   return !status.ok || status.stdout.trim().length > 0;
 }
 
@@ -170,8 +151,9 @@ async function projectDirPlans(
   const plans: ProjectDirPlan[] = [];
   for (const entry of await readdir(projectsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const targetName = exact.get(entry.name)
-      ?? (entry.name === sourcePrefix || entry.name.startsWith(`${sourcePrefix}-`)
+    const targetName =
+      exact.get(entry.name) ??
+      (entry.name === sourcePrefix || entry.name.startsWith(`${sourcePrefix}-`)
         ? `${targetPrefix}${entry.name.slice(sourcePrefix.length)}`
         : entry.name);
     if (targetName !== entry.name) plans.push({ sourceName: entry.name, targetName });
@@ -199,8 +181,8 @@ export async function buildManifest(options: {
     const targetPath = join(targetRoot, name);
     const targetBeforeAccountRename = replacePathPrefix(targetPath, targetHome, sourceHome);
     if (
-      (targetPath !== sourcePath && await exists(targetPath))
-      || (targetBeforeAccountRename !== sourcePath && await exists(targetBeforeAccountRename))
+      (targetPath !== sourcePath && (await exists(targetPath))) ||
+      (targetBeforeAccountRename !== sourcePath && (await exists(targetBeforeAccountRename)))
     ) {
       blockers.push(`repository destination already exists: ${targetPath}`);
     }
@@ -217,13 +199,13 @@ export async function buildManifest(options: {
       const wtName = targetWorktreeName(record, name, used);
       const wtTarget = join(targetPath, ".claude", "worktrees", wtName);
       const initialized = await initializedSubmodules(record.path);
-      if (initialized && await hasDirtySubmodules(record.path)) {
+      if (initialized && (await hasDirtySubmodules(record.path))) {
         blockers.push(`dirty or unreadable initialized submodule in ${record.path}`);
       }
       const wtTargetBeforeAccountRename = replacePathPrefix(wtTarget, targetHome, sourceHome);
       if (
-        (wtTarget !== record.path && await exists(wtTarget))
-        || (wtTargetBeforeAccountRename !== record.path && await exists(wtTargetBeforeAccountRename))
+        (wtTarget !== record.path && (await exists(wtTarget))) ||
+        (wtTargetBeforeAccountRename !== record.path && (await exists(wtTargetBeforeAccountRename)))
       ) {
         blockers.push(`worktree destination already exists: ${wtTarget}`);
       }
@@ -251,8 +233,8 @@ export async function buildManifest(options: {
     if (targetNames.has(plan.targetName)) blockers.push(`multiple Claude project directories map to ${plan.targetName}`);
     targetNames.add(plan.targetName);
     if (
-      await exists(join(sourceHome, ".claude", "projects", plan.targetName))
-      || await exists(join(targetHome, ".claude", "projects", plan.targetName))
+      (await exists(join(sourceHome, ".claude", "projects", plan.targetName))) ||
+      (await exists(join(targetHome, ".claude", "projects", plan.targetName)))
     ) {
       blockers.push(`Claude project destination already exists: ${plan.targetName}`);
     }
@@ -290,9 +272,7 @@ function allPathMappings(manifest: MigrationManifest): Array<[string, string]> {
   mappings.push([currentLocation(manifest.sourceRoot, manifest), manifest.targetRoot]);
   mappings.push(["~/Documents", "~/dev"]);
   mappings.push([manifest.sourceHome, manifest.targetHome]);
-  return mappings
-    .filter(([from, to]) => from !== to)
-    .sort((a, b) => b[0].length - a[0].length);
+  return mappings.filter(([from, to]) => from !== to).sort((a, b) => b[0].length - a[0].length);
 }
 
 export function rewritePaths(text: string, mappings: Array<[string, string]>): string {
@@ -346,11 +326,7 @@ async function collectTextFiles(path: string, result: string[], direct = true): 
   for (const entry of await readdir(path)) await collectTextFiles(join(path, entry), result, false);
 }
 
-async function rewriteKnownState(
-  manifest: MigrationManifest,
-  backupRoot: string,
-  renamedProjectDirs: string[],
-): Promise<number> {
+async function rewriteKnownState(manifest: MigrationManifest, backupRoot: string, renamedProjectDirs: string[]): Promise<number> {
   const home = manifest.targetHome;
   const mappings = allPathMappings(manifest);
   const files: string[] = [];
@@ -419,13 +395,13 @@ async function applyManifest(manifestPath: string): Promise<void> {
   for (const repo of manifest.repos) {
     const sourceBase = currentLocation(repo.sourcePath, manifest);
     const finalBase = repo.targetPath;
-    const baseBeforeMove = await isDirectory(sourceBase) ? sourceBase : finalBase;
+    const baseBeforeMove = (await isDirectory(sourceBase)) ? sourceBase : finalBase;
     if (!(await isDirectory(baseBeforeMove))) throw new Error(`repository missing: ${sourceBase} (or ${finalBase})`);
 
     const existingSources: string[] = [];
     for (const wt of repo.worktrees) {
       const path = currentLocation(wt.sourcePath, manifest);
-      if (path !== baseBeforeMove && await isDirectory(path)) existingSources.push(path);
+      if (path !== baseBeforeMove && (await isDirectory(path))) existingSources.push(path);
     }
     if (existingSources.length) {
       const initialRepair = git(["worktree", "repair", ...existingSources], baseBeforeMove);
@@ -459,7 +435,7 @@ async function applyManifest(manifestPath: string): Promise<void> {
     if (!repair.ok) throw new Error(`cannot repair ${finalBase}: ${repair.stderr}`);
     await mkdir(join(finalBase, ".git", "info"), { recursive: true });
     const excludePath = join(finalBase, ".git", "info", "exclude");
-    const exclude = await exists(excludePath) ? await readFile(excludePath, "utf8") : "";
+    const exclude = (await exists(excludePath)) ? await readFile(excludePath, "utf8") : "";
     if (!exclude.split("\n").includes("/.claude/worktrees/")) {
       await writeFile(excludePath, `${exclude}${exclude && !exclude.endsWith("\n") ? "\n" : ""}/.claude/worktrees/\n`);
     }
@@ -503,7 +479,10 @@ async function applyManifest(manifestPath: string): Promise<void> {
 async function latestManifest(home: string): Promise<string | undefined> {
   const root = join(home, ".config", "claude0", "migrations");
   if (!(await isDirectory(root))) return undefined;
-  const files = (await readdir(root)).filter((name) => name.endsWith("-manifest.json")).sort().reverse();
+  const files = (await readdir(root))
+    .filter((name) => name.endsWith("-manifest.json"))
+    .sort()
+    .reverse();
   return files[0] ? join(root, files[0]) : undefined;
 }
 
@@ -540,7 +519,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "apply") {
-    const manifestPath = value(args, "--manifest") ?? await latestManifest(homedir());
+    const manifestPath = value(args, "--manifest") ?? (await latestManifest(homedir()));
     if (!manifestPath) throw new Error("no migration manifest found; run preflight first");
     await applyManifest(resolve(manifestPath));
     return;

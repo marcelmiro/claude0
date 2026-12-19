@@ -51,7 +51,14 @@ const width = (s: string) => Bun.stringWidth(s);
 export const plain = (l: Line): string => l.spans.map((s) => s.t).join("");
 
 function sameStyle(a: Style, b: Style): boolean {
-  return a.fg === b.fg && a.bg === b.bg && !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.under === !!b.under && !!a.strike === !!b.strike;
+  return (
+    a.fg === b.fg &&
+    a.bg === b.bg &&
+    !!a.bold === !!b.bold &&
+    !!a.italic === !!b.italic &&
+    !!a.under === !!b.under &&
+    !!a.strike === !!b.strike
+  );
 }
 
 /**
@@ -192,7 +199,14 @@ function table(t: Token, max: number): Line[] {
   const gap = 2;
   if (widths.reduce((a, b) => a + b, 0) + gap * (cols - 1) > max) {
     // too wide to align: one wrapped line per row, cells joined by a dim dot
-    return all.flatMap((r) => body(wrap(r.flatMap((c, i) => (i ? [{ t: " · ", fg: C.dim }, ...c] : c)), max)));
+    return all.flatMap((r) =>
+      body(
+        wrap(
+          r.flatMap((c, i) => (i ? [{ t: " · ", fg: C.dim }, ...c] : c)),
+          max,
+        ),
+      ),
+    );
   }
   const line = (r: Span[][]): Line => ({
     spans: r.flatMap((c, i) => {
@@ -223,7 +237,12 @@ function blocks(tokens: Token[], max: number): Line[] {
         break;
       case "code":
         blank();
-        out.push(...body(wrap([{ t: (t.text ?? "").replace(/\n+$/, ""), fg: C.mint }], max - 2)).map((l) => ({ spans: [{ t: " " }, ...l.spans], band: C.surface })));
+        out.push(
+          ...body(wrap([{ t: (t.text ?? "").replace(/\n+$/, ""), fg: C.mint }], max - 2)).map((l) => ({
+            spans: [{ t: " " }, ...l.spans],
+            band: C.surface,
+          })),
+        );
         blank();
         break;
       case "list": {
@@ -237,7 +256,12 @@ function blocks(tokens: Token[], max: number): Line[] {
         break;
       }
       case "blockquote":
-        out.push(...indentLines(blocks(t.tokens ?? [], max - 2), [{ t: "│ ", fg: C.dim }]).map((l) => ({ ...l, spans: l.spans.map((s, i) => (i === 0 ? s : { ...s, fg: s.fg ?? C.muted, italic: true })) })));
+        out.push(
+          ...indentLines(blocks(t.tokens ?? [], max - 2), [{ t: "│ ", fg: C.dim }]).map((l) => ({
+            ...l,
+            spans: l.spans.map((s, i) => (i === 0 ? s : { ...s, fg: s.fg ?? C.muted, italic: true })),
+          })),
+        );
         break;
       case "hr":
         out.push({ spans: [{ t: "─".repeat(Math.min(max, 40)), fg: C.dim }] });
@@ -307,7 +331,15 @@ function toolLines(b: Tool, o: RenderOpts): Line[] {
   ];
   const lines: Line[] = [{ spans: clip(spans, o.width) }];
   if (b.result && !b.result.ok && b.result.head) {
-    lines.push({ spans: clip([{ t: "  ⎿ ", fg: C.dim }, { t: b.result.head, fg: C.red }], o.width) });
+    lines.push({
+      spans: clip(
+        [
+          { t: "  ⎿ ", fg: C.dim },
+          { t: b.result.head, fg: C.red },
+        ],
+        o.width,
+      ),
+    });
   }
   return lines;
 }
@@ -348,7 +380,12 @@ function burstLine(turns: TranscriptTurn[], max: number): Line {
 function teammateHead(m: NonNullable<TranscriptTurn["teammate"]>[number]): string {
   if (m.summary) return m.summary;
   if (/"type"\s*:\s*"idle_notification"/.test(m.body)) return "idle";
-  return m.body.split("\n").find((l) => l.trim())?.trim() ?? "";
+  return (
+    m.body
+      .split("\n")
+      .find((l) => l.trim())
+      ?.trim() ?? ""
+  );
 }
 
 /** A turn that is nothing but tool calls (an answered question is conversation). */
@@ -388,7 +425,17 @@ function promptLines(text: string, o: RenderOpts, lead: Span = { t: "❯ ", fg: 
 function bashLines(bash: NonNullable<TranscriptTurn["bash"]>, o: RenderOpts): Line[] {
   const lines = promptLines(bash.command, o, { t: "! ", fg: C.peach });
   const output = `${bash.stdout}\n${bash.stderr}`.split("\n").filter((l) => l.trim());
-  output.slice(0, 3).forEach((l, i) => lines.push({ spans: clip([{ t: i === 0 ? "  ⎿ " : "    ", fg: C.dim }, { t: l, fg: C.muted }], o.width) }));
+  output.slice(0, 3).forEach((l, i) =>
+    lines.push({
+      spans: clip(
+        [
+          { t: i === 0 ? "  ⎿ " : "    ", fg: C.dim },
+          { t: l, fg: C.muted },
+        ],
+        o.width,
+      ),
+    }),
+  );
   if (output.length > 3) lines.push({ spans: [{ t: `    … +${output.length - 3} lines`, fg: C.dim }] });
   return lines;
 }
@@ -410,13 +457,19 @@ function turnItems(t: TranscriptTurn, o: RenderOpts): { lines: Line[]; prompt?: 
     const text = texts.join("\n\n").trim();
     if (!text) return [];
     // A files-only send ("[File: …]") is bracketed too, but it's the user's message.
-    if (MARKER.test(text) && stripAttachmentPrefix(text) === text) return [{ lines: [{ spans: clip([{ t: `⊘ ${text.slice(1, -1)}`, fg: C.dim }], o.width) }] }];
+    if (MARKER.test(text) && stripAttachmentPrefix(text) === text)
+      return [{ lines: [{ spans: clip([{ t: `⊘ ${text.slice(1, -1)}`, fg: C.dim }], o.width) }] }];
     return [{ lines: promptLines(text, o), prompt: true }];
   }
   const items: { lines: Line[] }[] = [];
   for (const b of t.content) {
     if (b.type === "text" && b.text.trim()) {
-      items.push({ lines: prefixed([{ t: "● " }], markdown(b.text, o.width - 2).map((l) => l.spans)) });
+      items.push({
+        lines: prefixed(
+          [{ t: "● " }],
+          markdown(b.text, o.width - 2).map((l) => l.spans),
+        ),
+      });
     } else if (b.type === "tool_use") items.push({ lines: toolLines(b, o) });
     else if (b.type === "image") items.push({ lines: [{ spans: [{ t: "● [image]", fg: C.dim }] }] });
   }

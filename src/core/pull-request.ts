@@ -63,9 +63,10 @@ export const repoSlug = async (root: string) => githubSlug(await git(root, ["rem
  */
 async function ghView(slug: string, ref: string): Promise<string | null> {
   try {
-    const r = await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName,statusCheckRollup`
-      .nothrow()
-      .quiet();
+    const r =
+      await Bun.$`gh pr view ${ref} -R ${slug} --json number,state,isDraft,title,url,reviewDecision,additions,deletions,headRefName,statusCheckRollup`
+        .nothrow()
+        .quiet();
     if (r.exitCode === 0) return r.stdout.toString().trim();
     return r.stderr.toString().includes("no pull requests found") ? "" : null;
   } catch {
@@ -76,7 +77,14 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
 // A CheckRun's `conclusion` or a StatusContext's `state` that means the check failed.
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
-type Check = { name?: string; workflowName?: string; context?: string; conclusion?: string | null; state?: string | null; startedAt?: string | null };
+type Check = {
+  name?: string;
+  workflowName?: string;
+  context?: string;
+  conclusion?: string | null;
+  state?: string | null;
+  startedAt?: string | null;
+};
 
 /** The rollup keeps every run of a check on the head, re-runs included: only the newest of each counts. */
 function latestChecks(rollup: Check[]): Check[] {

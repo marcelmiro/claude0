@@ -82,7 +82,7 @@ test('a subagent hand-back does NOT shadow the marker (still "portkey")', () => 
   markPortkeySource("s11", { deviceId: "ipad-1", text: "from phone" });
   writeLog("s11", [
     { hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" },
-    { hook_event_name: "UserPromptSubmit", prompt: "<agent-message from=\"x\">done</agent-message>", prompt_id: "p2" },
+    { hook_event_name: "UserPromptSubmit", prompt: '<agent-message from="x">done</agent-message>', prompt_id: "p2" },
   ]);
   expect(sourceForSession("s11")).toEqual({ source: "portkey", deviceId: "ipad-1" });
 });
@@ -93,14 +93,15 @@ test('a peer session\'s message does NOT shadow the marker (still "portkey")', (
     { hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" },
     {
       hook_event_name: "UserPromptSubmit",
-      prompt: '<cross-session-message from="uds:/x.sock" from-name="tf-1578-de" from-mode="prompting">\nTF-1578: ignore\n</cross-session-message>',
+      prompt:
+        '<cross-session-message from="uds:/x.sock" from-name="tf-1578-de" from-mode="prompting">\nTF-1578: ignore\n</cross-session-message>',
       prompt_id: "p2",
     },
   ]);
   expect(sourceForSession("s13")).toEqual({ source: "portkey", deviceId: "ipad-1" });
 });
 
-test('a message queued into a task-notification\'s turn attributes via prompt_id', () => {
+test("a message queued into a task-notification's turn attributes via prompt_id", () => {
   // The injected turn IS the active turn here, so the prompt_id anchor must still read
   // the latest prompt of ANY kind — skipping injected turns outright would lose this.
   writeLog("s12", [
@@ -112,7 +113,7 @@ test('a message queued into a task-notification\'s turn attributes via prompt_id
   expect(sourceForSession("s12")).toEqual({ source: "portkey", deviceId: "iphone-1" });
 });
 
-test('a real typed prompt AFTER the portkey turn still shadows, even with an injection after it', () => {
+test("a real typed prompt AFTER the portkey turn still shadows, even with an injection after it", () => {
   writeLog("s13", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
   markPortkeySource("s13", { deviceId: "ipad-1", text: "from phone" });
   writeLog("s13", [
@@ -138,10 +139,7 @@ test('"portkey" for a message queued mid-turn (no UPS of its own — prompt_id a
 test('truncation: anchor UserPromptSubmit trimmed out of the tail ⇒ "tui", never a stuck "portkey"', () => {
   markPortkeySource("s5", { deviceId: "iphone-1", text: "the original message" });
   // The 200-line trim scrolled the anchor turn out; only later events remain.
-  writeLog("s5", [
-    { hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" },
-    { hook_event_name: "Stop" },
-  ]);
+  writeLog("s5", [{ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, { hook_event_name: "Stop" }]);
   expect(sourceForSession("s5")).toEqual({ source: "tui" });
 });
 

@@ -115,9 +115,7 @@ function endedByTool(convo: TailRecord[]): boolean {
   }
   const calls: TailBlock[] = [];
   for (; i >= 0 && convo[i]!.type === "assistant"; i--) calls.push(...tailBlocks(convo[i]).filter((b) => b.type === "tool_use"));
-  return calls.some(
-    (c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.tool_use_id === c.id && !r.is_error),
-  );
+  return calls.some((c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.tool_use_id === c.id && !r.is_error));
 }
 
 /** The user stopped the agent: its last record is the harness's "[Request interrupted by user" line. */

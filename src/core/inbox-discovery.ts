@@ -81,8 +81,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // Needs You regardless: the monitor holds a waiting turn's ⚡ unless that turn
     // asked you something or its hold ran out (core/turn-hold.ts).
     const scriptWait = s.status === "ready" ? scriptWaits.get(s.id) : undefined;
-    const waitSince =
-      scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
+    const waitSince = scriptWait === "wait" ? (p?.scriptSince ?? (p ? now : s.lastTurnAt ? +s.lastTurnAt : now)) : undefined;
     const unread = state.sessions[s.tmuxPane.paneId]?.needsAttention === true;
     const eff = waitSince !== undefined && now - waitSince < SCRIPT_WAIT_CAP_MS && !unread ? "running" : s.status;
     const statusChanged = p?.real?.status !== eff;
@@ -125,12 +124,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       // the session better than a branch name or a raw id.
       name: getSessionName(s.id, nameCache) || s.name || snippet(s.firstPrompt) || s.branch,
       empty: !s.firstPrompt || undefined,
-      reason:
-        pending?.name === "AskUserQuestion" && pending.question
-          ? "question"
-          : s.status === "waiting"
-            ? "approval"
-            : "turn-done",
+      reason: pending?.name === "AskUserQuestion" && pending.question ? "question" : s.status === "waiting" ? "approval" : "turn-done",
       since,
       running: eff === "running" ? { finishAt: Number.MAX_SAFE_INTEGER } : undefined,
       script: scriptWait ? true : undefined,
@@ -222,10 +216,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       continue;
     }
     const ev = store.latestEvent(p.id);
-    if (
-      ev?.type === "unarchive" ||
-      (ev?.type === "unpark" && (ev.meta as { reason?: string } | null)?.reason === "manual")
-    ) {
+    if (ev?.type === "unarchive" || (ev?.type === "unpark" && (ev.meta as { reason?: string } | null)?.reason === "manual")) {
       rows.push(kept);
     }
   }
@@ -249,9 +240,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // workPullRequest) stands in — merged is the "clear me" cue, so it must outlive cleanup.
   // `branch` is set only for a live worktree the pane isn't in: the branch label shows
   // where the session works now, never a landed PR's head.
-  const pathsById = new Map(
-    sessions.filter((s) => byId.has(s.id)).map((s) => [s.id, { pane: s.repoPath, base: s.baseRepoPath }]),
-  );
+  const pathsById = new Map(sessions.filter((s) => byId.has(s.id)).map((s) => [s.id, { pane: s.repoPath, base: s.baseRepoPath }]));
   const slugByBase = new Map<string, string>();
   for (const { base } of pathsById.values()) if (!slugByBase.has(base)) slugByBase.set(base, await repoSlug(base));
   const prStale = [...pathsById.keys()]
@@ -288,7 +277,6 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   recordPeerAddresses(await loadNativeAddresses());
 }
 
-
 const PANE_CLOSED = { reason: "pane-closed" } as const;
 const REPLACED = { reason: "replaced" } as const;
 
@@ -307,12 +295,7 @@ const REPLACED = { reason: "replaced" } as const;
  * observation lag on `since`; a previous turn's input sits ≥1.5s before it (Claude reports
  * idle ~1.5s after a turn ends). Pure; unit-tested.
  */
-export function replyEdge(
-  prevStatus: string | undefined,
-  prevSince: number | undefined,
-  status: string,
-  inputAt: number | null,
-): boolean {
+export function replyEdge(prevStatus: string | undefined, prevSince: number | undefined, status: string, inputAt: number | null): boolean {
   if (status !== "running" || prevStatus === "running") return false;
   if (prevStatus === undefined || prevStatus === "waiting") return true;
   return inputAt !== null && prevSince !== undefined && inputAt > prevSince - 1_000;

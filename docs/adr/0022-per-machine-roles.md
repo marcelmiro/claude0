@@ -19,7 +19,7 @@ single-purpose, and easy to defeat.
   config.json. `local` = both roles on one machine, the zero-question default
   for new users. Resolution: flag > config > inference (linux → host, darwin
   with a remote `defaultTarget` → client, else local). Setup persists explicit
-  flags and host/client resolutions; an *inferred* `local` is deliberately not
+  flags and host/client resolutions; an _inferred_ `local` is deliberately not
   pinned, so setup keeps following `defaultTarget` drift and still retires a
   stale launchd daemon. Inference resolving host/client for the first time is
   confirmed interactively (TTY only); a pinned role is that confirmation and is

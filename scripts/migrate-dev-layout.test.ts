@@ -13,7 +13,11 @@ function runGit(cwd: string, ...args: string[]): string {
 
 describe("dev-layout migration path handling", () => {
   test("parses main, branches, and detached worktrees", () => {
-    expect(parseWorktreePorcelain(`worktree /Users/throxy/Documents/claude0\nHEAD abc\nbranch refs/heads/main\n\nworktree /Users/throxy/Documents/claude0-feature\nHEAD def\nbranch refs/heads/feature/x\n\nworktree /tmp/detached\nHEAD 123\ndetached\n`)).toEqual([
+    expect(
+      parseWorktreePorcelain(
+        `worktree /Users/throxy/Documents/claude0\nHEAD abc\nbranch refs/heads/main\n\nworktree /Users/throxy/Documents/claude0-feature\nHEAD def\nbranch refs/heads/feature/x\n\nworktree /tmp/detached\nHEAD 123\ndetached\n`,
+      ),
+    ).toEqual([
       { path: "/Users/throxy/Documents/claude0", branch: "main" },
       { path: "/Users/throxy/Documents/claude0-feature", branch: "feature/x" },
       { path: "/tmp/detached", branch: null },

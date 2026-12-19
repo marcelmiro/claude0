@@ -60,7 +60,9 @@ const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</spa
 function WorkFold({ ex, k, ms, last }) {
   const [open, setOpen] = useOpen(k);
   if (!ex.work.length) return null;
-  const bits = [dur(ms) && `Worked ${dur(ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
+  const bits = [dur(ms) && `Worked ${dur(ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(
+    Boolean,
+  );
   return html`<div class="wfold-wrap">
     <div class="wfold" onClick=${() => setOpen(!open)}>
       <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
@@ -68,8 +70,6 @@ function WorkFold({ ex, k, ms, last }) {
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} collapsed=${!last} /></div>`}
   </div>`;
 }
-
-
 
 // The running exchange: elapsed (waits on you left out), the tool count, the newest call
 // and Claude's latest note. Waiting on you, that note shows whole — it's what you decide on.
@@ -86,13 +86,17 @@ function LiveWork({ ex, k, needsYou, width }) {
   // while Claude works on: its result in the thread ends the wait.
   const pt = t && t.pendingTool;
   const answered = !!pt && toolUses(ex.body).some((b) => b.id === pt.toolUseId && !!b.result);
-  const spans = waitSpans(ex.body.map((x) => x.turn), pt && pt.waitingSince && !answered ? [pt.waitingSince, now] : null);
+  const spans = waitSpans(
+    ex.body.map((x) => x.turn),
+    pt && pt.waitingSince && !answered ? [pt.waitingSince, now] : null,
+  );
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((now - start - waitedWithin(spans, start, now)) / 1000)));
   const tools = toolUses(ex.body).length;
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  for (const b of toolUses(ex.body)) cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
+  for (const b of toolUses(ex.body))
+    cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
   if (pt && !answered) cur = { name: pt.name, detail: toolLabel(pt, t), live: true, failed: false };
   let note = "";
   for (const it of ex.body) {
@@ -108,13 +112,15 @@ function LiveWork({ ex, k, needsYou, width }) {
         <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
         <span class=${`chev${open ? " open" : ""}`}></span>
       </div>
-      ${!open &&
-      cur &&
-      !needsYou &&
-      html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
+      ${
+        !open &&
+        cur &&
+        !needsYou &&
+        html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
         <span class="lt-name">${cur.name}</span>
         <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>
-      </div>`}
+      </div>`
+      }
       ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
     </div>
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} /></div>`}
@@ -180,14 +186,21 @@ export function Thread({ items, live, finished, needsYou, upBy, editAfter, parti
       const isLast = n === exs.length - 1;
       // Time-gap labels: before the first stamped exchange and after a pause over 5 minutes.
       const at = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
-      const gap = !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
-      const stamps = [ex.prompt, ...ex.body].filter(Boolean).map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN)).filter((v) => !Number.isNaN(v));
+      const gap =
+        !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
+      const stamps = [ex.prompt, ...ex.body]
+        .filter(Boolean)
+        .map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN))
+        .filter((v) => !Number.isNaN(v));
       if (stamps.length) prevAt = stamps[stamps.length - 1];
       const pi = ex.prompt ? ex.prompt.i : -1;
       // While the copy is a tail slice, offer no rewind: the floor it would set is an
       // absolute index, wrong the moment the full branch replaces the slice.
-      const prompt = ex.prompt && html`<${Clamp} k=${key}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`;
-      if (live && isLast) return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} /></div>`;
+      const prompt =
+        ex.prompt &&
+        html`<${Clamp} k=${key}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`;
+      if (live && isLast)
+        return html`<div class="ex" key=${key}>${gap}${prompt}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} /></div>`;
       const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
       const ms = Number.isNaN(ex.ms) ? NaN : Math.max(0, ex.ms - waitedWithin(spans, first, first + ex.ms));
       return html`<div class="ex" key=${key}>

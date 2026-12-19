@@ -1,6 +1,21 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { AUDIO_DIR, LEARNED_PATH, audioExt, buildContext, corrections, forgetCorrections, guardCleanup, keepDictationAudio, mergeCorrections, readLearned, recordCorrections, rememberDictation, takeDictation, transcribe } from "./dictation";
+import {
+  AUDIO_DIR,
+  LEARNED_PATH,
+  audioExt,
+  buildContext,
+  corrections,
+  forgetCorrections,
+  guardCleanup,
+  keepDictationAudio,
+  mergeCorrections,
+  readLearned,
+  recordCorrections,
+  rememberDictation,
+  takeDictation,
+  transcribe,
+} from "./dictation";
 import type { TranscriptTurn } from "../types";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -19,7 +34,8 @@ describe("audioExt", () => {
 });
 
 describe("guardCleanup", () => {
-  const raw = "TUI offers a global option only. Can you test out this Chat with me option to check out what JSONL stores and how it works internally to copy it for portkey?";
+  const raw =
+    "TUI offers a global option only. Can you test out this Chat with me option to check out what JSONL stores and how it works internally to copy it for portkey?";
   test("keeps term fixes", () => {
     const fixed = raw.replace("portkey", "Portkey");
     expect(guardCleanup(raw, fixed)).toEqual({ final: fixed, guarded: false });
@@ -39,19 +55,27 @@ describe("guardCleanup", () => {
     expect(guardCleanup(dictated, cleaned).guarded).toBe(false);
   });
   test("term fixes, 'iff' and a spoken list in a short dictation are not a loss", () => {
-    const dictated = "Um, so two things. Number one is, can you check the Betsec incidents? And two is, run the PR triage skill if and only if CI is green.";
+    const dictated =
+      "Um, so two things. Number one is, can you check the Betsec incidents? And two is, run the PR triage skill if and only if CI is green.";
     const cleaned = "Two things:\n1. Can you check the betterstack incidents?\n2. Run the pr-triage skill iff CI is green.";
     expect(guardCleanup(dictated, cleaned).guarded).toBe(false);
   });
   test("a cleanup that answers instead of cleaning is discarded", () => {
-    expect(guardCleanup("Can you check the betterstack incidents and tell me which are open?", "Sure — I'll check them now.").guarded).toBe(true);
+    expect(guardCleanup("Can you check the betterstack incidents and tell me which are open?", "Sure — I'll check them now.").guarded).toBe(
+      true,
+    );
   });
   test("a cleanup that keeps the message but appends a reply is discarded", () => {
     const raw = "Can you check the betterstack incidents and tell me which are open?";
     expect(guardCleanup(raw, `${raw}\n\nSure, I'll look at them now and report back.`).guarded).toBe(true);
   });
   test("a multi-word term fix is not an addition", () => {
-    expect(guardCleanup("Run the PR triage skill if and only if CI is green for Claude Dash P.", "Run the pr-triage skill iff CI is green for claude -p.").guarded).toBe(false);
+    expect(
+      guardCleanup(
+        "Run the PR triage skill if and only if CI is green for Claude Dash P.",
+        "Run the pr-triage skill iff CI is green for claude -p.",
+      ).guarded,
+    ).toBe(false);
   });
   test("a single-term fix in a short dictation is not a loss", () => {
     expect(guardCleanup("Can you check the Betsec incidents?", "Can you check the betterstack incidents?").guarded).toBe(false);
@@ -68,9 +92,21 @@ describe("guardCleanup", () => {
 describe("buildContext", () => {
   const turns: TranscriptTurn[] = [
     { role: "user", content: [{ type: "text", text: "add LinkedIn identifiers to the DNC table" }] },
-    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/repo/src/core/dnc-sync.ts" } }, { type: "text", text: "Done — dnc-sync.ts now derives contacts." }] },
+    {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/repo/src/core/dnc-sync.ts" } },
+        { type: "text", text: "Done — dnc-sync.ts now derives contacts." },
+      ],
+    },
   ];
-  const ctx = buildContext({ repo: "throxy", branch: "dnc-linkedin", skills: ["pr-triage"], turns, personal: ["Maestro", "EmailBison", "throxy"] });
+  const ctx = buildContext({
+    repo: "throxy",
+    branch: "dnc-linkedin",
+    skills: ["pr-triage"],
+    turns,
+    personal: ["Maestro", "EmailBison", "throxy"],
+  });
 
   test("session terms come before personal terms, deduped", () => {
     expect(ctx.vocab).toEqual(["throxy", "dnc-linkedin", "pr-triage", "dnc-sync.ts", "Maestro", "EmailBison"]);
@@ -89,13 +125,18 @@ describe("buildContext", () => {
 
 describe("corrections", () => {
   test("a short swap you typed over the dictation is a correction", () => {
-    expect(corrections("Can you check and handle the Betsec incidents that have just appeared?", "Can you check and handle the betterstack incidents that have just appeared?")).toEqual([
-      { heard: "Betsec", meant: "betterstack" },
-    ]);
+    expect(
+      corrections(
+        "Can you check and handle the Betsec incidents that have just appeared?",
+        "Can you check and handle the betterstack incidents that have just appeared?",
+      ),
+    ).toEqual([{ heard: "Betsec", meant: "betterstack" }]);
   });
   test("restructuring a dictated message into a list proposes no corrections", () => {
-    const raw = "Um, questions. Number one is, are you using the right styles? The correct styles for the button, for the microphone button, has this plus icon. And three is, what model are you using?";
-    const sent = "questions:\n1. are you using the right styles? That is the correct styles for the microphone button as the plus icon.\n3. what model are you using?";
+    const raw =
+      "Um, questions. Number one is, are you using the right styles? The correct styles for the button, for the microphone button, has this plus icon. And three is, what model are you using?";
+    const sent =
+      "questions:\n1. are you using the right styles? That is the correct styles for the microphone button as the plus icon.\n3. what model are you using?";
     expect(corrections(raw, sent)).toEqual([]);
   });
   test("additions, case/punctuation-only edits and long rewrites are not corrections", () => {
@@ -111,18 +152,48 @@ describe("corrections", () => {
   });
   test("repeats bump the count and the newest leads", () => {
     const a = mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }], 1);
-    const b = mergeCorrections(a, [{ heard: "Pettystack", meant: "betterstack" }, { heard: "betsec", meant: "BetterStack" }], 2);
-    expect(b.map((c) => [c.heard, c.count])).toEqual([["betsec", 2], ["Pettystack", 1]]);
+    const b = mergeCorrections(
+      a,
+      [
+        { heard: "Pettystack", meant: "betterstack" },
+        { heard: "betsec", meant: "BetterStack" },
+      ],
+      2,
+    );
+    expect(b.map((c) => [c.heard, c.count])).toEqual([
+      ["betsec", 2],
+      ["Pettystack", 1],
+    ]);
   });
   test("only a pair new to the learned file reaches the notice, so its Undo can't delete a kept rule", () => {
     mkdirSync(dirname(LEARNED_PATH), { recursive: true });
     writeFileSync(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }], 1) }));
-    expect(recordCorrections([{ heard: "betsec", meant: "betterstack" }, { heard: "Airtio", meant: "Attio" }])).toEqual([{ heard: "Airtio", meant: "Attio" }]);
-    expect(readLearned().map((c) => [c.heard, c.count])).toEqual([["betsec", 2], ["Airtio", 1]]);
+    expect(
+      recordCorrections([
+        { heard: "betsec", meant: "betterstack" },
+        { heard: "Airtio", meant: "Attio" },
+      ]),
+    ).toEqual([{ heard: "Airtio", meant: "Attio" }]);
+    expect(readLearned().map((c) => [c.heard, c.count])).toEqual([
+      ["betsec", 2],
+      ["Airtio", 1],
+    ]);
   });
   test("the notice's Undo forgets just the pairs it showed, whatever their case", () => {
     mkdirSync(dirname(LEARNED_PATH), { recursive: true });
-    writeFileSync(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections([], [{ heard: "Betsec", meant: "betterstack" }, { heard: "loading", meant: "pre-loading" }], 1) }));
+    writeFileSync(
+      LEARNED_PATH,
+      JSON.stringify({
+        corrections: mergeCorrections(
+          [],
+          [
+            { heard: "Betsec", meant: "betterstack" },
+            { heard: "loading", meant: "pre-loading" },
+          ],
+          1,
+        ),
+      }),
+    );
     expect(forgetCorrections([{ heard: "Loading", meant: "pre-loading" }])).toBe(true);
     expect(readLearned().map((c) => c.heard)).toEqual(["Betsec"]);
   });
@@ -137,7 +208,13 @@ describe("corrections", () => {
     }
   });
   test("corrected terms lead the vocabulary and reach cleanup as mis-hearings", () => {
-    const ctx = buildContext({ repo: "throxy", skills: [], turns: [], personal: ["Maestro"], learned: [{ heard: "Betsec", meant: "betterstack", count: 1, at: 1 }] });
+    const ctx = buildContext({
+      repo: "throxy",
+      skills: [],
+      turns: [],
+      personal: ["Maestro"],
+      learned: [{ heard: "Betsec", meant: "betterstack", count: 1, at: 1 }],
+    });
     expect(ctx.sttVocab.slice(0, 2)).toEqual(["betterstack", "throxy"]);
     expect(ctx.mishearings).toEqual(["Betsec → betterstack"]);
   });

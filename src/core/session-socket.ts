@@ -60,7 +60,7 @@ export async function sendToSession(socket: string, transcript: string, text: st
   } catch (e) {
     return { sent: false, reason: `socket: ${e instanceof Error ? e.message : e}` };
   }
-  for (const end = Date.now() + confirmMs; Date.now() < end; ) {
+  for (const end = Date.now() + confirmMs; Date.now() < end;) {
     await Bun.sleep(100);
     try {
       const size = (await file.stat()).size;

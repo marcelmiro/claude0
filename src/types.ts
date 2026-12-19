@@ -172,15 +172,15 @@ export interface EncryptSeams {
 // --- Repo discovery types ---
 
 export interface WizardRepo {
-  name: string;           // base repo name (last path component; worktrees inherit their base's name)
-  path: string;           // absolute repo/worktree path
-  currentBranch: string;  // checked-out branch
-  isWorktree?: boolean;   // true = a linked worktree row nested under its base repo
+  name: string; // base repo name (last path component; worktrees inherit their base's name)
+  path: string; // absolute repo/worktree path
+  currentBranch: string; // checked-out branch
+  isWorktree?: boolean; // true = a linked worktree row nested under its base repo
   isLastWorktree?: boolean; // true = last worktree child of its base (tree connector)
-  hasSession?: boolean;   // true = base repo has an active/recent session (sorts to top)
+  hasSession?: boolean; // true = base repo has an active/recent session (sorts to top)
   worktreeCount?: number; // linked worktrees under this base (from git worktree list); drives the collapsed-row badge
-  head?: string;          // worktree rows: checked-out commit sha
-  committedAt?: number;   // worktree rows: that commit's time (epoch ms)
+  head?: string; // worktree rows: checked-out commit sha
+  committedAt?: number; // worktree rows: that commit's time (epoch ms)
 }
 
 /** The three configurable tmux bindings, resolved (defaults filled) by `tmuxKeys()`. */
@@ -205,7 +205,7 @@ export interface Config {
     role: DeploymentRole;
   };
   repositories: {
-    roots: string[];          // dirs to scan 1-level deep for canonical git repos
+    roots: string[]; // dirs to scan 1-level deep for canonical git repos
   };
   terminal: {
     defaultTarget: "local" | "remote";

@@ -39,7 +39,9 @@ test("terminal.imagePasteKey is validated through the pbs mapping and stays opti
   expect(validateConfig(withKey).terminal.imagePasteKey).toBe("cmd+alt+i");
   const { imagePasteKey: _absent, ...terminal } = DEFAULT_CONFIG.terminal;
   expect(validateConfig({ ...DEFAULT_CONFIG, terminal }).terminal.imagePasteKey).toBeUndefined();
-  expect(() => validateConfig({ ...DEFAULT_CONFIG, terminal: { ...terminal, imagePasteKey: "meta+v" } })).toThrow("terminal.imagePasteKey: unknown modifier");
+  expect(() => validateConfig({ ...DEFAULT_CONFIG, terminal: { ...terminal, imagePasteKey: "meta+v" } })).toThrow(
+    "terminal.imagePasteKey: unknown modifier",
+  );
   expect(() => validateConfig({ ...DEFAULT_CONFIG, terminal: { ...terminal, imagePasteKey: "" } })).toThrow("non-empty string");
 });
 
@@ -85,19 +87,29 @@ test("imagePasteManifest resolves paths, chord and terminal app from config with
   ]);
   expect(install.keyEquivalent).toBe("@$v");
   expect(install.files[0]!.content).toContain("com.mitchellh.ghostty");
-  const custom = imagePasteManifest("/Users/x", {
-    ...DEFAULT_CONFIG,
-    terminal: { ...DEFAULT_CONFIG.terminal, imagePasteKey: "ctrl+alt+p" },
-    notifications: { ...DEFAULT_CONFIG.notifications, terminalBundleId: "net.kovidgoyal.kitty" },
-  }, templates);
+  const custom = imagePasteManifest(
+    "/Users/x",
+    {
+      ...DEFAULT_CONFIG,
+      terminal: { ...DEFAULT_CONFIG.terminal, imagePasteKey: "ctrl+alt+p" },
+      notifications: { ...DEFAULT_CONFIG.notifications, terminalBundleId: "net.kovidgoyal.kitty" },
+    },
+    templates,
+  );
   expect(custom.keyEquivalent).toBe("^~p");
   expect(custom.files[0]!.content).toContain("net.kovidgoyal.kitty");
 });
 
 test("decidePaste: host, image, and size gate before a push", () => {
-  expect(decidePaste({ remoteHost: null, imageBytes: 10 })).toMatchObject({ action: "notify", message: expect.stringContaining("terminal.remoteHost") });
+  expect(decidePaste({ remoteHost: null, imageBytes: 10 })).toMatchObject({
+    action: "notify",
+    message: expect.stringContaining("terminal.remoteHost"),
+  });
   expect(decidePaste({ remoteHost: "vm", imageBytes: null })).toEqual({ action: "notify", message: "No image on the clipboard" });
-  expect(decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES + 1 })).toMatchObject({ action: "notify", message: expect.stringContaining("20 MB") });
+  expect(decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES + 1 })).toMatchObject({
+    action: "notify",
+    message: expect.stringContaining("20 MB"),
+  });
   expect(decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES })).toEqual({ action: "push", host: "vm" });
 });
 

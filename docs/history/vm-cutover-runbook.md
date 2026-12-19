@@ -115,7 +115,7 @@ clipboard), **7** (phone lists sessions, resume works, push round-trips).
   `shell-integration-features = ssh-env,ssh-terminfo`, `clipboard-write = allow`.
 - Mac teardown: stop the launchd bridge / `caffeinate` wrapper, remove the plist,
   stop the monitor, and boot out the inbox daemon (`launchctl bootout
-  gui/$UID/com.claude0.daemon` + delete `~/Library/LaunchAgents/com.claude0.daemon.plist`
+gui/$UID/com.claude0.daemon` + delete `~/Library/LaunchAgents/com.claude0.daemon.plist`
   — two daemons against two tmux servers means two divergent inboxes). Leave
   `~/.config/claude0` and repos in place as the rollback seed.
 - Flip CLAUDE.md's "Bridge restarts" section to the systemd procedure

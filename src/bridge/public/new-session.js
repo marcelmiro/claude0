@@ -83,7 +83,11 @@ export function NewSession() {
   // Screen readers land on the heading; leaving returns focus to Home's + button.
   useEffect(() => {
     headRef.current?.focus({ preventScroll: true });
-    return () => setTimeout(() => /** @type {HTMLElement | null} */ (document.querySelector('[aria-label="New session"]'))?.focus({ preventScroll: true }), 0);
+    return () =>
+      setTimeout(
+        () => /** @type {HTMLElement | null} */ (document.querySelector('[aria-label="New session"]'))?.focus({ preventScroll: true }),
+        0,
+      );
   }, []);
 
   const groups = [];
@@ -114,7 +118,8 @@ export function NewSession() {
     for (const g of results) targets.push(...(g.baseHit ? [g.base] : g.hits));
   }
   const enterTarget =
-    targets.length === 1 || (targets[0] && !targets[0].isWorktree && words.length === 1 && targets[0].name.toLowerCase().startsWith(words[0]))
+    targets.length === 1 ||
+    (targets[0] && !targets[0].isWorktree && words.length === 1 && targets[0].name.toLowerCase().startsWith(words[0]))
       ? targets[0]
       : null;
 
@@ -159,7 +164,7 @@ export function NewSession() {
       if (i !== -1) on.fill(true, i, i + w.length);
     }
     const parts = [];
-    for (let i = 0; i < text.length; ) {
+    for (let i = 0; i < text.length;) {
       let j = i;
       while (j < text.length && on[j] === on[i]) j++;
       parts.push(on[i] ? html`<b>${text.slice(i, j)}</b>` : text.slice(i, j));
@@ -180,10 +185,12 @@ export function NewSession() {
     return html`
       <button type="button" class="nswt" key=${w.path} disabled=${busy && !st} onClick=${() => launchSession(w)}>
         <span class="nstext"><span class="nsname">${label}</span>${st?.error && errLine(st)}</span>
-        ${st && !st.error
-          ? spinner
-          : w.committedAt &&
-            html`<span class="nsage"><span class="vh">, committed </span>${formatTimeAgo(w.committedAt, { now: tick.value })}<span class="vh"> ago</span></span>`}
+        ${
+          st && !st.error
+            ? spinner
+            : w.committedAt &&
+              html`<span class="nsage"><span class="vh">, committed </span>${formatTimeAgo(w.committedAt, { now: tick.value })}<span class="vh"> ago</span></span>`
+        }
       </button>
     `;
   };
@@ -203,18 +210,21 @@ export function NewSession() {
       <div class=${"nsrow" + (opened ? " open" : "")} key=${b.path}>
         <button type="button" class="nsmain" disabled=${busy && !st} onClick=${() => launchSession(b)}>
           <span class="nsname">${hl(b.name)}</span>
-          ${st?.error
-            ? errLine(st)
-            : b.branch &&
-              b.branch !== "main" &&
-              b.branch !== "master" &&
-              html`<span class="nssub nswarn"><span class="vh">, </span>on ${b.branch}</span>`}
+          ${
+            st?.error
+              ? errLine(st)
+              : b.branch &&
+                b.branch !== "main" &&
+                b.branch !== "master" &&
+                html`<span class="nssub nswarn"><span class="vh">, </span>on ${b.branch}</span>`
+          }
         </button>
-        ${st && !st.error
-          ? spinner
-          : disclose &&
-            total > 0 &&
-            html`<button
+        ${
+          st && !st.error
+            ? spinner
+            : disclose &&
+              total > 0 &&
+              html`<button
               type="button"
               class="nsdisc"
               aria-expanded=${opened}
@@ -223,7 +233,8 @@ export function NewSession() {
               onClick=${() => toggle(g)}
             >
               ${total}<svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5" /></svg>
-            </button>`}
+            </button>`
+        }
       </div>
       ${opened && wtList(b, g.wts)}
     `;
@@ -260,20 +271,26 @@ export function NewSession() {
         ${error.value && error.value !== NO_RESPONSE && html`<div class="err">${error.value}</div>`}
         ${list === null && html`<div class="nsload" role="img" aria-label="loading repos"></div>`}
         ${list && list.length === 0 && html`<div class="nsempty">No repos found</div>`}
-        ${words.length > 0 &&
-        list &&
-        (results.length
-          ? html`<h2 class="repo">results</h2>
+        ${
+          words.length > 0 &&
+          list &&
+          (results.length
+            ? html`<h2 class="repo">results</h2>
               <div class="nsgroup">${results.map((g) => html`${baseRow(g, false)}${g.hits.length > 0 && wtList(g.base, g.hits)}`)}</div>`
-          : html`<div class="nsempty">No repo or branch matches<br /><b>“${query.trim()}”</b></div>`)}
-        ${!words.length &&
-        list &&
-        list.length > 0 &&
-        html`${recent.length > 0 &&
-          html`<h2 class="repo">recent</h2>
-            <div class="nsgroup">${recent.map((g) => baseRow(g, false))}</div>`}
+            : html`<div class="nsempty">No repo or branch matches<br /><b>“${query.trim()}”</b></div>`)
+        }
+        ${
+          !words.length &&
+          list &&
+          list.length > 0 &&
+          html`${
+            recent.length > 0 &&
+            html`<h2 class="repo">recent</h2>
+            <div class="nsgroup">${recent.map((g) => baseRow(g, false))}</div>`
+          }
           <h2 class="repo nsallcap">all</h2>
-          <div class="nsgroup">${all.map((g) => baseRow(g, true))}</div>`}
+          <div class="nsgroup">${all.map((g) => baseRow(g, true))}</div>`
+        }
       </main>
     </div>
   `;

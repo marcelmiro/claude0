@@ -74,7 +74,10 @@ const prOp = (action: string, url: string) =>
 const skillBody = (text: string) => JSON.stringify({ type: "user", message: { content: [{ type: "text", text }] } }) + "\n";
 
 test("scanEditDir: keeps the last same-repo PR the session created or edited, ignoring other repos' PRs", async () => {
-  appendFileSync(transcript, prOp("created", "https://github.com/acme/repo/pull/41") + prOp("created", "https://github.com/acme/other/pull/99"));
+  appendFileSync(
+    transcript,
+    prOp("created", "https://github.com/acme/repo/pull/41") + prOp("created", "https://github.com/acme/other/pull/99"),
+  );
   const first = await scanEditDir(SID, REPO, undefined, dir);
   expect(first?.lastPr).toBe(41);
   appendFileSync(transcript, prOp("edited", "https://github.com/acme/repo/pull/42"));
@@ -95,8 +98,11 @@ test("scanEditDir: a PR url that is only mentioned — skill body, prose, a comm
 test("workPullRequest: a live worktree's PR is pinned as lastPr so it outlives the worktree's cleanup", async () => {
   const scan: EditScan = { path: "p", offset: 0, dir };
   const byBranch = async (root: string) =>
-    root === dir ? ({ state: "open", branch: "tf-1", number: 5, title: "", url: "", add: 0, del: 0, failing: false } as const) : ({ state: "none" } as const);
-  const byNumber = async (_root: string, n: number) => ({ state: "merged", branch: "tf-1", number: n, title: "", url: "", add: 0, del: 0, failing: false }) as const;
+    root === dir
+      ? ({ state: "open", branch: "tf-1", number: 5, title: "", url: "", add: 0, del: 0, failing: false } as const)
+      : ({ state: "none" } as const);
+  const byNumber = async (_root: string, n: number) =>
+    ({ state: "merged", branch: "tf-1", number: n, title: "", url: "", add: 0, del: 0, failing: false }) as const;
   const live = await workPullRequest(scan, BASE, { byBranch, byNumber });
   expect(live.pr.state).toBe("open");
   expect(live.dir).toBe(dir);

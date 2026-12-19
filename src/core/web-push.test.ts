@@ -50,31 +50,17 @@ async function vectorSenderKeys(): Promise<CryptoKeyPair> {
     y: b64url(pub.slice(33, 65)),
     d: VECTOR.asPrivate,
   };
-  const privateKey = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    ["deriveBits"],
-  );
+  const privateKey = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
   delete jwk.d;
-  const publicKey = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDH", namedCurve: "P-256" },
-    true,
-    [],
-  );
+  const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
   return { privateKey, publicKey };
 }
 
 test("encryptPayload reproduces the RFC 8291 §5 ciphertext exactly", async () => {
-  const out = await encryptPayload(
-    new TextEncoder().encode(VECTOR.plaintext),
-    fromB64url(VECTOR.uaPublic),
-    fromB64url(VECTOR.auth),
-    { salt: fromB64url(VECTOR.salt), senderKeys: await vectorSenderKeys() },
-  );
+  const out = await encryptPayload(new TextEncoder().encode(VECTOR.plaintext), fromB64url(VECTOR.uaPublic), fromB64url(VECTOR.auth), {
+    salt: fromB64url(VECTOR.salt),
+    senderKeys: await vectorSenderKeys(),
+  });
   expect(b64url(out)).toBe(VECTOR.expected);
 });
 
@@ -103,13 +89,9 @@ test("vapidAuthHeader emits a verifiable ES256 JWT with aud/exp/sub", async () =
   expect(claims.sub).toBe("mailto:x@y.z");
   expect(claims.exp).toBe(1_700_000_000 + 12 * 3600);
   // Signature verifies against the persisted public key
-  const pub = await crypto.subtle.importKey(
-    "raw",
-    fromB64url(m![2]!) as BufferSource,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["verify"],
-  );
+  const pub = await crypto.subtle.importKey("raw", fromB64url(m![2]!) as BufferSource, { name: "ECDSA", namedCurve: "P-256" }, false, [
+    "verify",
+  ]);
   const ok = await crypto.subtle.verify(
     { name: "ECDSA", hash: "SHA-256" },
     pub,

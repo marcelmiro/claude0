@@ -64,10 +64,7 @@ function parseFrontmatter(text: string): { name?: string; description?: string }
  * their folder; commands are `commands/**\/*.md` named by their path (namespaced dirs
  * joined with `:`). Per-file failures are skipped; the whole thing never throws.
  */
-async function readClaudeDir(
-  claudeDir: string,
-  source: "plugin" | "user" | "project",
-): Promise<SlashCommand[]> {
+async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "project"): Promise<SlashCommand[]> {
   const out: SlashCommand[] = [];
 
   const skillsDir = `${claudeDir}/skills`;
@@ -135,9 +132,8 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
     Object.assign(enabled, (await readJson<{ enabledPlugins?: Record<string, boolean> }>(file))?.enabledPlugins);
   }
   const installed =
-    (await readJson<{ plugins?: Record<string, { installPath: string }[]> }>(
-      join(claudeHome, "plugins", "installed_plugins.json"),
-    ))?.plugins ?? {};
+    (await readJson<{ plugins?: Record<string, { installPath: string }[]> }>(join(claudeHome, "plugins", "installed_plugins.json")))
+      ?.plugins ?? {};
 
   const out: SlashCommand[] = [];
   for (const [id, on] of Object.entries(enabled)) {
@@ -165,10 +161,7 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
  * project > user > plugin > builtin — a later source shadows an earlier one of the same
  * name, keeping one row.
  */
-export async function listSlashCommands(
-  projectDir?: string,
-  claudeHome = join(homedir(), ".claude"),
-): Promise<SlashCommand[]> {
+export async function listSlashCommands(projectDir?: string, claudeHome = join(homedir(), ".claude")): Promise<SlashCommand[]> {
   const builtin: SlashCommand[] = BUILTIN_COMMANDS.map((c) => ({ ...c, source: "builtin" }));
   const plugin = await readPlugins(claudeHome, projectDir);
   const user = await readClaudeDir(claudeHome, "user");

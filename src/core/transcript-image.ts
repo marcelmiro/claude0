@@ -24,11 +24,7 @@ export interface TranscriptImage {
 }
 
 /** The image block at `ref` in this session's transcript files, or null when absent or not an image. */
-export async function readTranscriptImage(
-  sessionId: string,
-  ref: string,
-  projectsDir?: string,
-): Promise<TranscriptImage | null> {
+export async function readTranscriptImage(sessionId: string, ref: string, projectsDir?: string): Promise<TranscriptImage | null> {
   const m = ref.match(/^([A-Za-z0-9-]{1,100})\/(\d{1,3})$/);
   if (!m || !isValidSessionId(sessionId)) return null;
   const uuid = m[1]!;

@@ -81,7 +81,10 @@ class CDP {
   once<T = unknown>(method: string): Promise<T> {
     return new Promise((res) => {
       const cb = (p: unknown) => {
-        this.events.set(method, (this.events.get(method) ?? []).filter((c) => c !== cb));
+        this.events.set(
+          method,
+          (this.events.get(method) ?? []).filter((c) => c !== cb),
+        );
         res(p as T);
       };
       this.events.set(method, [...(this.events.get(method) ?? []), cb]);

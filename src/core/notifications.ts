@@ -21,7 +21,7 @@ export const NAME_SEPARATOR = "/";
  *  double-prefixed name can never keep a stale marker). */
 export function stripAllPrefixes(name: string): string {
   let out = name;
-  for (let stripped = true; stripped; ) {
+  for (let stripped = true; stripped;) {
     stripped = false;
     for (const p of [ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX]) {
       if (out.startsWith(p)) {
@@ -81,10 +81,7 @@ export function extractRepoFromWindowName(windowName: string): string {
  * Detect status transitions between refresh cycles.
  * Pure function — compares previous status map with current sessions.
  */
-export function detectTransitions(
-  previousStatuses: Map<string, SessionStatus>,
-  sessions: Session[],
-): TransitionEvent[] {
+export function detectTransitions(previousStatuses: Map<string, SessionStatus>, sessions: Session[]): TransitionEvent[] {
   const events: TransitionEvent[] = [];
 
   for (const session of sessions) {
@@ -113,10 +110,7 @@ export function detectTransitions(
  * running → ready = turnComplete (Claude finished its turn)
  * anything else = none
  */
-export function classifyTransition(
-  prev: string,
-  current: string,
-): "blocked" | "turnComplete" | "none" {
+export function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
   if (prev === "running" && current === "waiting") return "blocked";
   if (prev === "ready" && current === "waiting") return "blocked";
   if (prev === "running" && current === "ready") return "turnComplete";
@@ -190,18 +184,24 @@ export function sendNativeNotification(
       const bundleId = terminalBundleId ?? DEFAULT_CONFIG.notifications.terminalBundleId;
       const switchCmd = `tmux select-window -t '${pane.sessionName}:${pane.windowIndex}' && tmux select-pane -t '${pane.paneId}'`;
       const activate = bundleId ? ` -activate "$CLAUDE0_BUNDLE"` : "";
-      Bun.spawn(["bash", "-c",
-        `terminal-notifier -title "$CLAUDE0_TITLE" -message "$CLAUDE0_BODY" -sound Ping${activate} -execute "$CLAUDE0_SWITCH"`,
-      ], {
-        stdout: "ignore",
-        stderr: "ignore",
-        env: { ...process.env, CLAUDE0_TITLE: title, CLAUDE0_BODY: body, CLAUDE0_SWITCH: switchCmd, CLAUDE0_BUNDLE: bundleId },
-      });
+      Bun.spawn(
+        [
+          "bash",
+          "-c",
+          `terminal-notifier -title "$CLAUDE0_TITLE" -message "$CLAUDE0_BODY" -sound Ping${activate} -execute "$CLAUDE0_SWITCH"`,
+        ],
+        {
+          stdout: "ignore",
+          stderr: "ignore",
+          env: { ...process.env, CLAUDE0_TITLE: title, CLAUDE0_BODY: body, CLAUDE0_SWITCH: switchCmd, CLAUDE0_BUNDLE: bundleId },
+        },
+      );
     } else {
       const escaped = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      Bun.spawn(["bash", "-c",
-        `osascript -e 'display notification "${escaped(body)}" with title "${escaped(title)}" sound name "Ping"'`,
-      ], { stdout: "ignore", stderr: "ignore" });
+      Bun.spawn(["bash", "-c", `osascript -e 'display notification "${escaped(body)}" with title "${escaped(title)}" sound name "Ping"'`], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
     }
   })().catch(() => {
     // Non-fatal
@@ -214,11 +214,7 @@ export function sendNativeNotification(
  * Tier 2 (window ⚡ prefix) is dispatched here.
  * Tier 3 (macOS native notification) is dispatched here.
  */
-export async function dispatchNotifications(
-  events: TransitionEvent[],
-  config: NotificationConfig,
-  nameCache?: NameCache,
-): Promise<void> {
+export async function dispatchNotifications(events: TransitionEvent[], config: NotificationConfig, nameCache?: NameCache): Promise<void> {
   for (const event of events) {
     if (event.classification === "none") continue;
 
@@ -230,11 +226,7 @@ export async function dispatchNotifications(
       const currentName = session.name || session.tmuxPane.windowName;
       if (!currentName.startsWith(ATTENTION_PREFIX)) {
         const baseName = stripAllPrefixes(currentName);
-        await renameWindow(
-          session.tmuxPane.sessionName,
-          session.tmuxPane.windowIndex,
-          `${ATTENTION_PREFIX}${baseName}`,
-        );
+        await renameWindow(session.tmuxPane.sessionName, session.tmuxPane.windowIndex, `${ATTENTION_PREFIX}${baseName}`);
       }
     }
 
@@ -242,9 +234,7 @@ export async function dispatchNotifications(
     // form, falling back to the stripped window name for unresolved sessions.
     if (config.nativeNotification) {
       const nativeTitle = nameCache && session.id ? getSessionName(session.id, nameCache) : "";
-      const name = nativeTitle
-        ? `${session.repo} · ${nativeTitle}`
-        : stripAllPrefixes(session.name || session.tmuxPane.windowName);
+      const name = nativeTitle ? `${session.repo} · ${nativeTitle}` : stripAllPrefixes(session.name || session.tmuxPane.windowName);
       const pane = {
         sessionName: session.tmuxPane.sessionName,
         windowIndex: session.tmuxPane.windowIndex,

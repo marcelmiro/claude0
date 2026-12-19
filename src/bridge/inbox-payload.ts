@@ -6,13 +6,7 @@
  * inbox meta the phone renders, so the sidebar and the phone can't disagree
  * about what section a session is in.
  */
-import {
-  deriveSections,
-  effectiveSince,
-  showsWokeMark,
-  type InboxSession,
-  type Section,
-} from "../core/inbox-model";
+import { deriveSections, effectiveSince, showsWokeMark, type InboxSession, type Section } from "../core/inbox-model";
 
 export interface InboxRowMeta {
   section: Section;
@@ -57,8 +51,8 @@ function metaOf(s: InboxSession, section: Section, now: number): InboxRowMeta {
         : section === "parked" && s.disposition
           ? s.disposition.at
           : section === "running" && s.scriptSince
-          ? s.scriptSince
-          : effectiveSince(s, now),
+            ? s.scriptSince
+            : effectiveSince(s, now),
   };
   if (s.disposition?.kind === "snoozed" && s.disposition.until > now) m.wakeAt = s.disposition.until;
   if (s.disposition?.kind === "blocked") m.note = s.disposition.note;
@@ -83,11 +77,7 @@ export interface InboxRow {
  * flagged pending/unread (a plain 24h-window archived row) is History's
  * business, not the inbox's.
  */
-export function orderInboxRows(
-  composed: InboxSession[],
-  discovery: Map<string, DiscoverySeen>,
-  now: number,
-): InboxRow[] {
+export function orderInboxRows(composed: InboxSession[], discovery: Map<string, DiscoverySeen>, now: number): InboxRow[] {
   const sections = deriveSections(composed, now);
   const inInbox = new Set(composed.map((s) => s.id));
   type Newborn = { id: string; since: number };

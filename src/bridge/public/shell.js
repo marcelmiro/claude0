@@ -39,10 +39,12 @@ function ShellRunRow({ run, latest }) {
   return html`<div class="turn shellrun">
     <div class="bang-cmd"><span class="glyph">$</span>${run.command}</div>
     ${shown && html`<div class="bang-out"><pre>${shown}</pre></div>`}
-    ${clamped &&
-    html`<div class="bang-more" onClick=${() => setExpanded(true)}>
+    ${
+      clamped &&
+      html`<div class="bang-more" onClick=${() => setExpanded(true)}>
       … +${lines.length - BASH_CLAMP_LINES} lines
-    </div>`}
+    </div>`
+    }
     ${run.stderr && html`<div class="bang-out err"><pre>${run.stderr.replace(/\n$/, "")}</pre></div>`}
     <div class=${"shellfoot" + (status ? " bad" : "")}>${foot}</div>
     <div class="bang-gap"></div>
@@ -98,12 +100,14 @@ export function Shell() {
         ${runs === null && html`<div class="sub" style="padding:8px">loading…</div>`}
         ${runs && runs.length === 0 && !pending && html`<div class="shellhint">one command at a time, run on the host as you from your home directory · no tty, 30s limit · output stays until the bridge restarts</div>`}
         ${runs && runs.map((r, i) => html`<${ShellRunRow} run=${r} latest=${!pending && i === runs.length - 1} key=${r.at} />`)}
-        ${pending &&
-        html`<div class="turn shellrun">
+        ${
+          pending &&
+          html`<div class="turn shellrun">
           <div class="bang-cmd pending"><span class="glyph">$</span>${pending}</div>
           <div class="shellfoot">running…</div>
           <div class="bang-gap"></div>
-        </div>`}
+        </div>`
+        }
       </div>
       <div class="dock">
         <div class="dock-inner">

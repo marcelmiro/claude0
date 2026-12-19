@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyByShape, countTerms, humanPromptText, parseKept, shortJsonlLines, type TermStats } from "./dictation-vocab";
 
-const userLine = (content: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "user", userType: "external", message: { role: "user", content }, ...extra });
+const userLine = (content: unknown, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ type: "user", userType: "external", message: { role: "user", content }, ...extra });
 
 describe("humanPromptText", () => {
   test("returns a typed prompt, string or text blocks", () => {
@@ -27,9 +28,12 @@ describe("humanPromptText", () => {
 
 describe("classifyByShape", () => {
   const stats: TermStats = new Map();
-  const say = (text: string, times: number) => { for (let i = 0; i < times; i++) countTerms(text, stats); };
+  const say = (text: string, times: number) => {
+    for (let i = 0; i < times; i++) countTerms(text, stats);
+  };
   say("block the DNC row", 20); // acronym used in caps
-  say("THE plan is NOW", 1); say("the plan is now", 30); // shouting, not acronyms
+  say("THE plan is NOW", 1);
+  say("the plan is now", 30); // shouting, not acronyms
   say("run pr-triage then claude0", 20); // identifier-shaped
   say("sync maestro", 20); // plain word → needs judging
   say("rare zorblax", 3); // under the use threshold
@@ -69,7 +73,10 @@ describe("shortJsonlLines", () => {
 describe("parseKept", () => {
   const batch = [{ key: "maestro" }, { key: "emailbison" }, { key: "session" }];
   test("maps canonical spellings back to candidates, ignoring list markers", () => {
-    expect([...parseKept("- Maestro\n2. EmailBison\n", batch)]).toEqual([["maestro", "Maestro"], ["emailbison", "EmailBison"]]);
+    expect([...parseKept("- Maestro\n2. EmailBison\n", batch)]).toEqual([
+      ["maestro", "Maestro"],
+      ["emailbison", "EmailBison"],
+    ]);
   });
   test("drops anything that wasn't in the batch", () => {
     expect([...parseKept("Maestro\nKubernetes\nHere are the terms:", batch)]).toEqual([["maestro", "Maestro"]]);

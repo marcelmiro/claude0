@@ -9,7 +9,16 @@ import "../../test/helpers/home";
 import { TEST_HOME, CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
-import { doctorChecks, summarize, runDoctor, renderTmuxFragment, renderTerminalLauncher, resurrectDoubleLoad, probe, servesPortkey } from "./doctor";
+import {
+  doctorChecks,
+  summarize,
+  runDoctor,
+  renderTmuxFragment,
+  renderTerminalLauncher,
+  resurrectDoubleLoad,
+  probe,
+  servesPortkey,
+} from "./doctor";
 import { imagePasteManifest, readServiceTemplates } from "./image-paste";
 import type { DoctorContext } from "./doctor";
 import { DEFAULT_CONFIG, tmuxKeys } from "./config";
@@ -210,9 +219,7 @@ test("renderTerminalLauncher quotes every value; null remoteHost renders ''", ()
     localSession: "a b",
     remoteSession: "$x",
   };
-  expect(renderTerminalLauncher(template, terminal)).toBe(
-    "d='remote' h='o'\\''brien.net' l='a b' r='$x' again='o'\\''brien.net'",
-  );
+  expect(renderTerminalLauncher(template, terminal)).toBe("d='remote' h='o'\\''brien.net' l='a b' r='$x' again='o'\\''brien.net'");
 });
 
 test("rendered launcher is valid sh: status prints the baked values, remote without a host exits 2", async () => {
@@ -224,21 +231,14 @@ test("rendered launcher is valid sh: status prints the baked values, remote with
   expect((await probe(["sh", "-n", path])).code).toBe(0);
   const status = await probe(["sh", path, "status"]);
   expect(status.code).toBe(0);
-  expect(status.out.split("\n")).toEqual([
-    "default_target=local",
-    "remote_host=<unset>",
-    "local_session=it's main",
-    "remote_session=main",
-  ]);
+  expect(status.out.split("\n")).toEqual(["default_target=local", "remote_host=<unset>", "local_session=it's main", "remote_session=main"]);
   expect((await probe(["sh", path, "remote"])).code).toBe(2);
 
   // Env override wins over the baked value: the same script's missing-host
   // guard (exit 2) must not fire once CLAUDE0_REMOTE_HOST supplies a host.
   // ".invalid" never resolves, so whatever runs after the guard fails without
   // reaching a real host — any outcome but 2 proves the override was taken.
-  const overridden = await probe([
-    "sh", "-c", `CLAUDE0_REMOTE_HOST=claude0-test.invalid sh '${path}' remote`,
-  ]);
+  const overridden = await probe(["sh", "-c", `CLAUDE0_REMOTE_HOST=claude0-test.invalid sh '${path}' remote`]);
   expect(overridden.code).not.toBe(2);
 });
 

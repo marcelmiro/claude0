@@ -111,7 +111,7 @@ test("/push/goodbye unlinks the device's consumer marker (text/plain body)", asy
   writeFileSync(marker, "");
   const res = await fetch(`${base}/push/goodbye`, {
     method: "POST",
-        body: "goodbye-dev-1",
+    body: "goodbye-dev-1",
   });
   expect(res.status).toBe(200);
   expect(existsSync(marker)).toBe(false);
@@ -203,10 +203,7 @@ test("/stream/open subscribes the device and pushes a transcript snapshot", asyn
   });
   expect(await sub.json()).toEqual({ ok: true });
   // A reconnect after subscribing must deliver the transcript snapshot on connect.
-  const ev = await readStreamUntil(
-    "/stream?device=stream-test-dev",
-    (e) => e.type === "transcript" && e.sessionId === "no-such-session",
-  );
+  const ev = await readStreamUntil("/stream?device=stream-test-dev", (e) => e.type === "transcript" && e.sessionId === "no-such-session");
   expect(ev).not.toBeNull();
   expect(ev!.kind).toBe("snapshot");
   const payload = ev!.payload as { turns: unknown[] };
@@ -242,10 +239,8 @@ test("/stream/open validates its body and requires a device", async () => {
 
 // --- compressJson: the JSON response compression wrapper on every route ---
 
-const jsonRes = (data: unknown) =>
-  new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
-const encodingReq = (encoding?: string) =>
-  new Request("http://x/", encoding ? { headers: { "accept-encoding": encoding } } : {});
+const jsonRes = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+const encodingReq = (encoding?: string) => new Request("http://x/", encoding ? { headers: { "accept-encoding": encoding } } : {});
 
 test("large JSON uses Brotli when offered, preserving status and the exact bytes", async () => {
   const body = JSON.stringify({ text: "⚡".repeat(180_000) });
@@ -297,11 +292,15 @@ test("compressJson passes through small bodies, non-JSON, and clients without a 
   expect(await compressJson(encodingReq(), noGzip)).toBe(noGzip);
 });
 
-test("a gzip client can read /sessions over HTTP", async () => {
-  const r = await fetch(`${base}/sessions`, { headers: { "accept-encoding": "gzip" } });
-  expect(r.status).toBe(200);
-  expect(Array.isArray((await r.json()).sessions)).toBe(true);
-}, COLD_SESSIONS_MS);
+test(
+  "a gzip client can read /sessions over HTTP",
+  async () => {
+    const r = await fetch(`${base}/sessions`, { headers: { "accept-encoding": "gzip" } });
+    expect(r.status).toBe(200);
+    expect(Array.isArray((await r.json()).sessions)).toBe(true);
+  },
+  COLD_SESSIONS_MS,
+);
 
 // --- applyTail: the `?tail=` slice for tail-first initial paint ---
 
@@ -426,10 +425,19 @@ test("dictation is off without an OpenAI key, and validates input before any net
 
 test("/dictation/outcome logs what was dictated against what was sent", async () => {
   expect((await post("/dictation/outcome", { sessionId: "s1", sent: "x", dictations: [] })).status).toBe(400);
-  const res = await post("/dictation/outcome", { sessionId: "s1", sent: "run pr-triage", dictations: [{ id: "t1", raw: "run PR triage", final: "run pr-triage" }] });
+  const res = await post("/dictation/outcome", {
+    sessionId: "s1",
+    sent: "run pr-triage",
+    dictations: [{ id: "t1", raw: "run PR triage", final: "run pr-triage" }],
+  });
   expect(res.status).toBe(200);
   const line = JSON.parse(readFileSync(DICTATION_LOG_PATH, "utf8").trim().split("\n").at(-1)!);
-  expect(line).toMatchObject({ kind: "sent", sessionId: "s1", sent: "run pr-triage", dictations: [{ id: "t1", raw: "run PR triage", final: "run pr-triage" }] });
+  expect(line).toMatchObject({
+    kind: "sent",
+    sessionId: "s1",
+    sent: "run pr-triage",
+    dictations: [{ id: "t1", raw: "run PR triage", final: "run pr-triage" }],
+  });
 });
 
 test("the bridge binds loopback only — a tailnet bind would take identity headers at face value", () => {
@@ -443,7 +451,14 @@ test("/decision refuses a card for a different tool than the one waiting now", a
   // A live hold (this process's pid) for the tool waiting now.
   writeFileSync(
     `${PENDING_DIR}/${id}.json`,
-    JSON.stringify({ sessionId: id, tool: "Bash", tool_use_id: "tu_now", input: { command: "rm -rf build" }, ts: Date.now(), pid: process.pid }),
+    JSON.stringify({
+      sessionId: id,
+      tool: "Bash",
+      tool_use_id: "tu_now",
+      input: { command: "rm -rf build" },
+      ts: Date.now(),
+      pid: process.pid,
+    }),
   );
   const stale = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_earlier" });
   expect(stale.status).toBe(409);

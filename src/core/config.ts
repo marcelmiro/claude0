@@ -224,9 +224,7 @@ export function validateConfig(value: unknown): Config {
     },
     notifications: {
       native: booleanAt(value.notifications.native, "notifications.native"),
-      ...(value.notifications.terminalBundleId === undefined
-        ? {}
-        : { terminalBundleId: value.notifications.terminalBundleId }),
+      ...(value.notifications.terminalBundleId === undefined ? {} : { terminalBundleId: value.notifications.terminalBundleId }),
       ...(value.notifications.pushContact === undefined ? {} : { pushContact: value.notifications.pushContact }),
     },
     ...(tmux === undefined ? {} : { tmux }),
@@ -251,7 +249,9 @@ export function tmuxKeyProblem(spec: string): string | null {
   const parts = spec.trim().split(/\s+/);
   if (parts.length === 2 && parts[0] === "prefix") {
     if (!parts[1]) return 'missing key after "prefix"';
-    return safeKeyToken(parts[1]) ? null : `key "${parts[1]}" may only use modifiers plus letters/digits (named keys like Up/BSpace/F5 included)`;
+    return safeKeyToken(parts[1])
+      ? null
+      : `key "${parts[1]}" may only use modifiers plus letters/digits (named keys like Up/BSpace/F5 included)`;
   }
   if (parts.length !== 1 || !parts[0]) return 'must be "prefix <key>" or a modified root-table key like "M-s"';
   const key = parts[0];
@@ -355,7 +355,9 @@ export async function loadConfig(): Promise<Config> {
   try {
     return (cachedConfig = validateConfig(raw));
   } catch (error) {
-    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
 }
 

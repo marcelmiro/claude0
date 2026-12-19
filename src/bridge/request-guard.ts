@@ -60,14 +60,22 @@ export function guardRequest(req: GuardRequest, ctx: GuardContext): GuardVerdict
   return "ok";
 }
 
-interface StatusNode { DNSName?: string; UserID?: number; Tags?: string[] | null }
+interface StatusNode {
+  DNSName?: string;
+  UserID?: number;
+  Tags?: string[] | null;
+}
 export interface TailscaleStatus {
   Self?: StatusNode;
   Peer?: Record<string, StatusNode>;
   User?: Record<string, { LoginName?: string }>;
 }
 
-export interface TailnetIdentity { name: string | null; owner: string | null; problem: string | null }
+export interface TailnetIdentity {
+  name: string | null;
+  owner: string | null;
+  problem: string | null;
+}
 
 /**
  * The node's MagicDNS name and owner login from `tailscale status --json`. `override`
@@ -83,7 +91,11 @@ export function tailnetIdentity(status: TailscaleStatus, override: string | unde
   let owner: string | null = override || null;
   let problem: string | null = null;
   if (!owner && status.Self?.Tags?.length) {
-    const people = new Set(Object.values(status.Peer ?? {}).filter((p) => !p.Tags?.length).map((p) => login(p.UserID)));
+    const people = new Set(
+      Object.values(status.Peer ?? {})
+        .filter((p) => !p.Tags?.length)
+        .map((p) => login(p.UserID)),
+    );
     if (people.size === 1) owner = [...people][0] ?? null;
     else problem = `tagged node with ${people.size} people among its peers: set CLAUDE0_BRIDGE_OWNER in bridge.env`;
   } else if (!owner) owner = login(status.Self?.UserID) ?? null;

@@ -40,8 +40,15 @@ type TranscriptRecord = {
   message?: { content?: string | Block[] };
   attachment?: { hookEvent?: string; stdout?: string; content?: string };
 };
-type Group = { sessions: Set<string>; turns: number; replyless: number; withNotes: number; notes: number;
-  firstLines: number[]; finals: string[] };
+type Group = {
+  sessions: Set<string>;
+  turns: number;
+  replyless: number;
+  withNotes: number;
+  notes: number;
+  firstLines: number[];
+  finals: string[];
+};
 const groups = new Map<string, Group>();
 const group = (name: string) => {
   let g = groups.get(name);
@@ -74,15 +81,25 @@ let files = 0;
 for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   const path = `${root}/${rel}`;
   if (Bun.file(path).lastModified < cutoff) continue;
-  let entry: string | undefined, instruction = "none", sid = rel;
+  let entry: string | undefined,
+    instruction = "none",
+    sid = rel;
   // A turn counts under the instruction in force at its prompt, and only if that prompt is in the window.
-  let turn: Block[] = [], label = instruction, at = 0;
+  let turn: Block[] = [],
+    label = instruction,
+    at = 0;
   const records: [string, Block[]][] = [];
-  const flush = () => { if (at >= cutoff) records.push([label, turn]); };
+  const flush = () => {
+    if (at >= cutoff) records.push([label, turn]);
+  };
   try {
     for await (const line of jsonlLines(path)) {
       let r: TranscriptRecord;
-      try { r = JSON.parse(line); } catch { continue; }
+      try {
+        r = JSON.parse(line);
+      } catch {
+        continue;
+      }
       entry ??= r.entrypoint;
       sid = r.sessionId ?? sid;
       if (r.type === "attachment" && r.attachment?.hookEvent === "SessionStart") {
@@ -97,7 +114,9 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
         turn.push(...r.message.content);
       }
     }
-  } catch { continue; }
+  } catch {
+    continue;
+  }
   flush();
   if (entry !== "cli") continue;
   files++;
@@ -125,7 +144,14 @@ const rows: [string, (g: Group) => string | number][] = [
   ["Note first line, median chars", (g) => q(g.firstLines, 0.5)],
   ["Note first line, 90th pct chars", (g) => q(g.firstLines, 0.9)],
   ["Notes whose first line is over 100 chars", (g) => pct(g.firstLines.filter((n) => n > 100).length, g.firstLines.length)],
-  ["Reply lines, median", (g) => q(g.finals.map((t) => t.split("\n").length), 0.5)],
+  [
+    "Reply lines, median",
+    (g) =>
+      q(
+        g.finals.map((t) => t.split("\n").length),
+        0.5,
+      ),
+  ],
   ["Replies with # or ## headings", (g) => share(g, /^#{1,2} /m)],
   ["Tables over 4 columns", wideTables],
   ["Replies with a chart hint", (g) => share(g, /<!-- chart:/)],

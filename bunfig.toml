@@ -17,4 +17,6 @@ ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".c
 
 [fmt]
 printWidth = 140
+# Leaves html``/css`` template contents alone: they are runtime strings portkey renders.
+embeddedLanguageFormatting = "off"
 ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".claude/worktrees/**"]

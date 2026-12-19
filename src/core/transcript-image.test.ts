@@ -11,9 +11,22 @@ beforeEach(() => {
   dir = mkdtempSync(`${tmpdir()}/c0-tx-image-`);
   mkdirSync(`${dir}/-proj`);
   const lines = [
-    { type: "user", uuid: "u-1", message: { content: [{ type: "text", text: "[Image #1] look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } }] } },
+    {
+      type: "user",
+      uuid: "u-1",
+      message: {
+        content: [
+          { type: "text", text: "[Image #1] look" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } },
+        ],
+      },
+    },
     { type: "assistant", uuid: "a-1", parentUuid: "u-1", message: { content: [{ type: "text", text: "nice" }] } },
-    { type: "user", uuid: "u-2", message: { content: [{ type: "image", source: { type: "base64", media_type: "text/html", data: "PGI+" } }] } },
+    {
+      type: "user",
+      uuid: "u-2",
+      message: { content: [{ type: "image", source: { type: "base64", media_type: "text/html", data: "PGI+" } }] },
+    },
   ];
   writeFileSync(`${dir}/-proj/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
 });

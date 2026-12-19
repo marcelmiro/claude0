@@ -25,10 +25,12 @@ function BashTurn({ bash, upCount, canCode }) {
       <span class="glyph">!</span>${bash.command}
     </div>
     ${bash.stdout && html`<div class="bang-out"><pre>${shown}</pre></div>`}
-    ${clamped &&
-    html`<div class="bang-more" onClick=${() => setExpanded(true)}>
+    ${
+      clamped &&
+      html`<div class="bang-more" onClick=${() => setExpanded(true)}>
       … +${lines.length - BASH_CLAMP_LINES} lines
-    </div>`}
+    </div>`
+    }
     ${bash.stderr && html`<div class="bang-out err"><pre>${bash.stderr}</pre></div>`}
     <div class="bang-gap"></div>
   </div>`;
@@ -76,10 +78,12 @@ function TeammateRow({ msg }) {
       <div class="tm-byline"><span style=${`color:${tint}`}>🤝 ${(agent && agent.description) || msg.id}</span><span class="tm-chev">${open ? "▾" : "▸"}</span></div>
       <div class="tm-sum">${msg.summary || firstLine(msg.body)}</div>
     </div>
-    ${open &&
-    (isJson
-      ? html`<pre class="tm-body">${body}</pre>`
-      : html`<div class="tm-body md" dangerouslySetInnerHTML=${{ __html: md(body) }}></div>`)}
+    ${
+      open &&
+      (isJson
+        ? html`<pre class="tm-body">${body}</pre>`
+        : html`<div class="tm-body md" dangerouslySetInnerHTML=${{ __html: md(body) }}></div>`)
+    }
   </div>`;
 }
 
@@ -170,25 +174,26 @@ function ToolChip({ b, at }) {
       >`;
   } else {
     label = html`<span class="tname"
-        >${live ? html`<span class="livedot">⦿</span>` : "▸"} ${name}${input.subagent_type &&
-        html` <span class="tsub">${input.subagent_type}</span>`}${input.to &&
-        html` <span class="tsub">→ ${input.to}</span>`}</span
+        >${live ? html`<span class="livedot">⦿</span>` : "▸"} ${name}${
+          input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
+        }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
   }
   return html`<div class=${cls} onClick=${onTap}>
     <div class="tlabel">
-      ${label}${res && !res.ok && html`<span class="tres">failed</span>`}${elapsed &&
-      html`<span class="elapsed">· ${elapsed}</span>`}${agent && html`<span class="tchev">›</span>`}
+      ${label}${res && !res.ok && html`<span class="tres">failed</span>`}${
+        elapsed && html`<span class="elapsed">· ${elapsed}</span>`
+      }${agent && html`<span class="tchev">›</span>`}
     </div>
     ${open && details.length > 0 && html`<div class="tdetail">${details.join("\n")}</div>`}
-    ${open &&
-    input.message &&
-    html`<div class="tdetail">${input.message}</div>`}
-    ${open &&
-    showRes &&
-    html`<div class=${`tdetail${res.ok ? "" : " bad"}`}>
+    ${open && input.message && html`<div class="tdetail">${input.message}</div>`}
+    ${
+      open &&
+      showRes &&
+      html`<div class=${`tdetail${res.ok ? "" : " bad"}`}>
       ${res.head}${res.lines > 1 && html` <span class="tlines">· ${res.lines} lines</span>`}
-    </div>`}
+    </div>`
+    }
   </div>`;
 }
 
@@ -296,14 +301,15 @@ export function Turn({ turn, upCount, canCode }) {
     const idle = turn.teammate.filter(isIdle);
     return html`<div class="turn">
       ${reports.map((m, i) => html`<${TeammateRow} key=${i} msg=${m} />`)}
-      ${idle.length > 0 &&
-      html`<div class="tm-idle">
+      ${
+        idle.length > 0 &&
+        html`<div class="tm-idle">
         ${idle.map(
-          (m, i) =>
-            html`<span style=${`color:${TM_COLORS[m.color] || "var(--dim)"}`}>${m.id}</span>${i < idle.length - 1 ? ", " : ""}`,
+          (m, i) => html`<span style=${`color:${TM_COLORS[m.color] || "var(--dim)"}`}>${m.id}</span>${i < idle.length - 1 ? ", " : ""}`,
         )}
         ${" went idle"}
-      </div>`}
+      </div>`
+      }
     </div>`;
   }
 
@@ -324,9 +330,7 @@ export function Turn({ turn, upCount, canCode }) {
   for (const b of ordered) {
     if (b.type === "image") {
       els.push(
-        b.ref
-          ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />`
-          : html`<div class="imgmark">🖼 image</div>`,
+        b.ref ? html`<${TranscriptImage} key=${imageSrc(b.ref)} src=${imageSrc(b.ref)} />` : html`<div class="imgmark">🖼 image</div>`,
       );
       continue;
     }
@@ -381,15 +385,15 @@ function liveSince(toolUseId) {
   return liveSeen.get(toolUseId);
 }
 export function RunningTool({ tool }) {
-  const detail =
-    tool.command || relPath(tool.filePath, transcript.value) || tool.pattern || tool.description || "";
+  const detail = tool.command || relPath(tool.filePath, transcript.value) || tool.pattern || tool.description || "";
   const since = liveSince(tool.toolUseId);
   useTick(!!since);
   const elapsed = since ? fmtElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000))) : "";
   return html`<div class="tool live">
     <div class="tlabel">
-      <span class="tname"><span class="livedot">⦿</span> ${tool.name}</span>${detail &&
-      html`<span class="arg">${detail}</span>`}${elapsed && html`<span class="elapsed">· ${elapsed}</span>`}
+      <span class="tname"><span class="livedot">⦿</span> ${tool.name}</span>${
+        detail && html`<span class="arg">${detail}</span>`
+      }${elapsed && html`<span class="elapsed">· ${elapsed}</span>`}
     </div>
   </div>`;
 }
@@ -415,18 +419,23 @@ function CompactRow({ turn }) {
     sized && `${k(c.preTokens)} → ${k(c.postTokens)} tokens`,
     c.durationMs != null && `took ${fmtElapsed(Math.round(c.durationMs / 1000))}`,
   ].filter(Boolean);
-  const text = (turn.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+  const text = (turn.content || [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("\n\n");
   return html`<div class="compact-row-wrap">
     <button class="compact-row" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <span class="compact-rule"></span>
       <span class="compact-label">↻ ${c.trigger === "auto" ? "auto-compacted" : "compacted"}${change && ` · ${change}`}</span>
       <span class="compact-rule"></span>
     </button>
-    ${open &&
-    html`<div class="compact-panel">
+    ${
+      open &&
+      html`<div class="compact-panel">
       <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
       ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
-    </div>`}
+    </div>`
+    }
   </div>`;
 }
 

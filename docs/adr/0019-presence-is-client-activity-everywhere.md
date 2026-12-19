@@ -9,7 +9,7 @@ ADR 14 unified presence off-macOS on tmux `#{client_activity}` but kept the macO
 frontmost-app probes untouched. Those probes hardcode one terminal — the string
 `ghostty` / `com.mitchellh.ghostty` — in four places (monitor auto-clear, question
 hold release, both generated hook gates, plus the notification click target). Any
-macOS-hosted user on a different terminal gets *silently* broken presence: banners
+macOS-hosted user on a different terminal gets _silently_ broken presence: banners
 while looking at the terminal, question intercepts firing at the desk, dead
 notification clicks. On the current VM deployment the frontmost paths are dead code
 anyway — the daemon, monitor and bridge all run on Linux.

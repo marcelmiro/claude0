@@ -33,10 +33,12 @@ test("multiSelect at index 0 → digit 1 then submit", () => {
 test("multiQuestionKeys: two questions (single + multi)", () => {
   // Q1 single-select index 2 → "3" (auto-advances); Q2 multi-select [0] → "1" then Right.
   expect(multiQuestionKeys([2, [0]])).toEqual([
-    "Left", "Left", // reset to first question tab
-    "3",             // Q1 single: selects + auto-advances to Q2
-    "1", "Right",    // Q2 multi: toggle, then step onto Submit
-    "Enter",         // submit
+    "Left",
+    "Left", // reset to first question tab
+    "3", // Q1 single: selects + auto-advances to Q2
+    "1",
+    "Right", // Q2 multi: toggle, then step onto Submit
+    "Enter", // submit
   ]);
 });
 
@@ -52,9 +54,7 @@ test("multiQuestionKeys: empty multi-select still steps past its question", () =
 
 test("multiQuestionKeys: multi-select digits are de-duped and sorted", () => {
   // Q1 multi [2,0,0] → "1","3",Right; Q2 single index 1 → "2" (auto-advance).
-  expect(multiQuestionKeys([[2, 0, 0], 1])).toEqual([
-    "Left", "Left", "1", "3", "Right", "2", "Enter",
-  ]);
+  expect(multiQuestionKeys([[2, 0, 0], 1])).toEqual(["Left", "Left", "1", "3", "Right", "2", "Enter"]);
 });
 
 test("answerKeys dispatches single-question to questionAnswerKeys (no reset/extra Right)", () => {

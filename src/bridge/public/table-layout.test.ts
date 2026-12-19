@@ -19,11 +19,21 @@ const lexed = (src: string) => {
 };
 const layout = (src: string, avail = AVAIL) => {
   const t = lexed(src);
-  return layoutTable({ head: t.header.map((c) => runsOf(c.tokens)), rows: t.rows.map((r) => r.map((c) => runsOf(c.tokens))) }, avail, metrics.measure, metrics.box);
+  return layoutTable(
+    { head: t.header.map((c) => runsOf(c.tokens)), rows: t.rows.map((r) => r.map((c) => runsOf(c.tokens))) },
+    avail,
+    metrics.measure,
+    metrics.box,
+  );
 };
 const html = (src: string) => {
   const m = new Marked({ gfm: true, breaks: true });
-  m.use(sizedTables(() => AVAIL, () => metrics));
+  m.use(
+    sizedTables(
+      () => AVAIL,
+      () => metrics,
+    ),
+  );
   return m.parse(src) as string;
 };
 

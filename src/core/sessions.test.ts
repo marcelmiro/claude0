@@ -21,10 +21,7 @@ test("extracts /implement-plan with its plan path", () => {
 });
 
 test("skips meta commands that carry no intent", () => {
-  const clear =
-    "<command-name>/clear</command-name>\n" +
-    "<command-message>clear</command-message>\n" +
-    "<command-args></command-args>";
+  const clear = "<command-name>/clear</command-name>\n" + "<command-message>clear</command-message>\n" + "<command-args></command-args>";
   expect(slashCommandIntent(clear)).toBeNull();
   expect(slashCommandIntent("<command-name>/compact</command-name><command-args></command-args>")).toBeNull();
 });
@@ -81,9 +78,7 @@ test("resolvePaneSessionId: normal pane (hook == cmd) resolves unchanged — fix
 // must win over the poisoned hook map.
 
 test("resolvePaneSessionId: fork's native id wins over the parent id in cache/persisted", () => {
-  expect(
-    resolvePaneSessionId("%146", "fork-real", cache({ "%146": "parent" }), { "%146": "parent" }, true),
-  ).toBe("fork-real");
+  expect(resolvePaneSessionId("%146", "fork-real", cache({ "%146": "parent" }), { "%146": "parent" }, true)).toBe("fork-real");
 });
 
 test("resolvePaneSessionId: fork with no native id yet falls back to the hook map (transient)", () => {
@@ -112,9 +107,7 @@ test("pickRepoPath: a $HOME pane with no usable transcript cwd stays home", () =
 });
 
 test("pickRepoPath: a normal pane keeps its own cwd even when the transcript /cd'd away", () => {
-  expect(pickRepoPath(`${HOME}/Documents/repo`, `${HOME}/Documents/other`, HOME)).toBe(
-    `${HOME}/Documents/repo`,
-  );
+  expect(pickRepoPath(`${HOME}/Documents/repo`, `${HOME}/Documents/other`, HOME)).toBe(`${HOME}/Documents/repo`);
 });
 
 // --- getLatestUserPrompt: backward doubling-window scan over the transcript tail ---

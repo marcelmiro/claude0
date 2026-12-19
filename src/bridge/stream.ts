@@ -205,10 +205,7 @@ export function turnKey(turn: unknown): string {
  * last turn to change sent whole threads, uncompressed, mid-turn. Only an unknown
  * held state is a `snapshot`.
  */
-export function deltaTurns(
-  prevKeys: string[] | null,
-  keys: string[],
-): { kind: "snapshot" } | { kind: "append"; fromIndex: number } {
+export function deltaTurns(prevKeys: string[] | null, keys: string[]): { kind: "snapshot" } | { kind: "append"; fromIndex: number } {
   if (!prevKeys) return { kind: "snapshot" };
   let lcp = 0;
   const max = Math.min(prevKeys.length, keys.length);

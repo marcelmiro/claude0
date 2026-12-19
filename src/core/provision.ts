@@ -30,12 +30,7 @@ export const HOST_PACKAGES = [
 ] as const;
 
 /** The product units setup installs and enables (snapshot-check is personal ops, deploy/aws/). */
-export const PRODUCT_UNITS = [
-  "tmux.service",
-  "claude0-bridge.service",
-  "claude0-monitor.service",
-  "claude0-daemon.service",
-] as const;
+export const PRODUCT_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
 
 export const SYSCTL_FILE = "/etc/sysctl.d/99-claude0-inotify.conf";
 // Per-UID and shared by every Claude session; exhaustion is a hard ENOSPC crash
@@ -176,8 +171,7 @@ export async function probeSystemState(ctx: ProvisionContext): Promise<SystemSta
 
   const tailscalePresent = Bun.which("tailscale") !== null;
   const tailscaleUp = tailscalePresent && (await probe(["tailscale", "status"])).code === 0;
-  const tailscaleServing =
-    tailscaleUp && servesPortkey((await probe(["tailscale", "serve", "status", "--json"])).out, ctx.bridgePort);
+  const tailscaleServing = tailscaleUp && servesPortkey((await probe(["tailscale", "serve", "status", "--json"])).out, ctx.bridgePort);
 
   const claudePresent = Bun.which("claude") !== null;
   let claudeAuthed = false;
@@ -267,9 +261,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
   steps.push(
     state.loginShell === zshBin
       ? done("login-shell", "sudo", `login shell already ${zshBin}`)
-      : run("login-shell", "sudo", `setting login shell to ${zshBin}`, [
-          { argv: ["sudo", "chsh", "-s", zshBin, ctx.user] },
-        ]),
+      : run("login-shell", "sudo", `setting login shell to ${zshBin}`, [{ argv: ["sudo", "chsh", "-s", zshBin, ctx.user] }]),
   );
 
   // inotify sysctl
@@ -296,7 +288,8 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
       { argv: ["sudo", "mkswap", "/swapfile"], quiet: true },
       { argv: ["sudo", "swapon", "/swapfile"] },
     ];
-    if (!state.fstabHasSwap) commands.push({ argv: ["sudo", "tee", "-a", "/etc/fstab"], stdin: "/swapfile none swap sw 0 0\n", quiet: true });
+    if (!state.fstabHasSwap)
+      commands.push({ argv: ["sudo", "tee", "-a", "/etc/fstab"], stdin: "/swapfile none swap sw 0 0\n", quiet: true });
     steps.push(run("swap", "sudo", `creating ${ctx.swapGb}G swapfile`, commands));
   }
 
@@ -307,9 +300,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(done("timezone", "sudo", `timezone already ${ctx.tz}`));
   } else {
     steps.push(
-      run("timezone", "sudo", `timezone ${state.timezone} → ${ctx.tz}`, [
-        { argv: ["sudo", "timedatectl", "set-timezone", ctx.tz] },
-      ]),
+      run("timezone", "sudo", `timezone ${state.timezone} → ${ctx.tz}`, [{ argv: ["sudo", "timedatectl", "set-timezone", ctx.tz] }]),
     );
   }
 
@@ -381,9 +372,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
   steps.push(
     state.bunPresent
       ? done("bun", "user", "bun already installed")
-      : run("bun", "user", "installing bun", [
-          { argv: ["bash", "-c", "set -o pipefail; curl -fsSL https://bun.sh/install | bash"] },
-        ]),
+      : run("bun", "user", "installing bun", [{ argv: ["bash", "-c", "set -o pipefail; curl -fsSL https://bun.sh/install | bash"] }]),
   );
   steps.push(
     state.claudePresent
@@ -430,9 +419,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
   } else if (ctx.bridgePort === "8473" || state.bridgeEnvHasPort) {
     steps.push(done("bridge-port", "user", `bridge port ${ctx.bridgePort} already in effect`));
   } else {
-    steps.push(
-      run("bridge-port", "user", `recording bridge port ${ctx.bridgePort} → bridge.env`, [], (c) => ensureBridgeEnv(c)),
-    );
+    steps.push(run("bridge-port", "user", `recording bridge port ${ctx.bridgePort} → bridge.env`, [], (c) => ensureBridgeEnv(c)));
   }
 
   return steps;

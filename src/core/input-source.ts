@@ -46,10 +46,7 @@ function markerPath(sessionId: string): string {
  * prompt whose text is ours). Atomic (`.tmp`→rename) so a concurrent reader never sees
  * a half-written file. Non-fatal on error.
  */
-export function markPortkeySource(
-  sessionId: string,
-  opts: { deviceId?: string; text?: string } = {},
-): void {
+export function markPortkeySource(sessionId: string, opts: { deviceId?: string; text?: string } = {}): void {
   try {
     mkdirSync(SOURCE_DIR, { recursive: true });
     const marker: SourceMarker = {};
@@ -93,8 +90,7 @@ export function handOverSource(sessionId: string, deviceId: string): void {
  * phone still drove this session. Sibling list for JSONL records (not hook events):
  * `NON_PROMPT_PREFIXES` in last-turn.ts.
  */
-const INJECTED_PROMPT =
-  /^\s*<(task-notification|agent-message|teammate-message|cross-session-message|system-reminder)\b/;
+const INJECTED_PROMPT = /^\s*<(task-notification|agent-message|teammate-message|cross-session-message|system-reminder)\b/;
 
 /**
  * Whether the most recent input on this session came from portkey — and if so,
