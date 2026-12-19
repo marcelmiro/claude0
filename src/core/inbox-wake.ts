@@ -287,9 +287,10 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
     // A booting session has no record yet, so no socket: it gets the check once it has one.
     send: async (sessionId, prompt) => {
       const sockets = (await loadNativeAddresses()).filter((a) => a.sessionId === sessionId).map((a) => a.socket);
-      const transcript = sockets.length ? await resolveTranscriptPath(sessionId) : null;
-      if (sockets.length && !transcript) return { sent: false, reason: "no transcript" };
-      return sendToAny(sockets, (socket) => sendToSession(socket, transcript!, checkMessage(prompt)));
+      if (!sockets.length) return { sent: false, reason: "no session record yet" };
+      const transcript = await resolveTranscriptPath(sessionId);
+      if (!transcript) return { sent: false, reason: "no transcript" };
+      return sendToAny(sockets, (socket) => sendToSession(socket, transcript, checkMessage(prompt)));
     },
     resume: async (sessionId, prompt, createdAt, now) => {
       const row = snapshotRow(store, sessionId);
