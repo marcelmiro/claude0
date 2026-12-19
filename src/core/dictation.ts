@@ -51,7 +51,14 @@ export interface DictationContext {
  * Assemble the context for one dictation from what the bridge knows about the session.
  * Session terms come first — they're the likeliest words in this message.
  */
-export function buildContext(input: { repo?: string; branch?: string; skills: string[]; turns: TranscriptTurn[]; personal: string[]; learned?: Correction[] }): DictationContext {
+export function buildContext(input: {
+  repo?: string;
+  branch?: string;
+  skills: string[];
+  turns: TranscriptTurn[];
+  personal: string[];
+  learned?: Correction[];
+}): DictationContext {
   const learned = input.learned ?? [];
   const files: string[] = [];
   const prose: string[] = [];
@@ -75,7 +82,13 @@ export function buildContext(input: { repo?: string; branch?: string; skills: st
   const session = [...new Set([input.repo, input.branch, ...input.skills, ...files.reverse()].filter((v): v is string => !!v))];
   return {
     vocab: [...new Set([...fixed, ...session, ...input.personal])],
-    sttVocab: [...new Set([...fixed.slice(0, STT_SESSION_TERMS), ...session.slice(0, STT_SESSION_TERMS), ...input.personal.slice(0, STT_PERSONAL_TERMS)])],
+    sttVocab: [
+      ...new Set([
+        ...fixed.slice(0, STT_SESSION_TERMS),
+        ...session.slice(0, STT_SESSION_TERMS),
+        ...input.personal.slice(0, STT_PERSONAL_TERMS),
+      ]),
+    ],
     recent: recent.trim(),
     mishearings: learned.map((c) => `${c.heard} → ${c.meant}`),
   };
@@ -90,7 +103,12 @@ export function sttFields(ctx: DictationContext): [string, string][] {
 }
 
 /** `fields` is only ever overridden by scripts/dictation-stt-replay.ts, to replay another request shape. */
-export async function transcribe(audio: Blob, ctx: DictationContext, key: string, fields = sttFields(ctx)): Promise<{ text: string } | { error: string }> {
+export async function transcribe(
+  audio: Blob,
+  ctx: DictationContext,
+  key: string,
+  fields = sttFields(ctx),
+): Promise<{ text: string } | { error: string }> {
   const ext = audioExt(new Uint8Array(await audio.slice(0, 12).arrayBuffer()));
   if (!ext) return { error: "unsupported-audio" };
   const body = new FormData();
@@ -136,7 +154,37 @@ Output only the message.`;
 
 // Words cleanup legitimately removes on its own: fillers, spoken list markers, and digits it
 // writes as a number ("two one oh four" → "2104").
-const DROPPABLE = new Set(["um", "uh", "er", "so", "okay", "like", "basically", "actually", "essentially", "literally", "really", "and", "is", "number", "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third"]);
+const DROPPABLE = new Set([
+  "um",
+  "uh",
+  "er",
+  "so",
+  "okay",
+  "like",
+  "basically",
+  "actually",
+  "essentially",
+  "literally",
+  "really",
+  "and",
+  "is",
+  "number",
+  "zero",
+  "oh",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "first",
+  "second",
+  "third",
+]);
 
 /**
  * Cleanup's edits remove a few words here and there — a filler, a false start, "if and only
@@ -150,14 +198,21 @@ export function guardCleanup(raw: string, cleaned: string): { final: string; gua
   if (!cleaned.trim()) return { final: raw, guarded: true };
   const kept = tokens(cleaned).map(folded).filter(Boolean);
   const survives = (w: string) => kept.some((k) => k === w || (w.length >= 2 && k.includes(w)));
-  const realWords = (s: string) => tokens(s).map(folded).filter((w) => w && !DROPPABLE.has(w));
+  const realWords = (s: string) =>
+    tokens(s)
+      .map(folded)
+      .filter((w) => w && !DROPPABLE.has(w));
   const lostShare = (ws: string[]) => ws.filter((w) => !survives(w)).length / ws.length;
-  const sentences = raw.split(/(?<=[.!?])\s+/).map(realWords).filter((ws) => ws.length >= 3);
+  const sentences = raw
+    .split(/(?<=[.!?])\s+/)
+    .map(realWords)
+    .filter((ws) => ws.length >= 3);
   const all = realWords(raw);
   // Additions too: a reply appended after an intact copy of the message loses nothing. A term
   // fix ("PR triage" → "pr-triage") overlaps a raw word, so it isn't counted as added.
   const heard = tokens(raw).map(folded).filter(Boolean);
-  const isNew = (w: string) => !/^\d+$/.test(w) && !heard.some((h) => h === w || (w.length >= 2 && h.includes(w)) || (h.length >= 3 && w.includes(h)));
+  const isNew = (w: string) =>
+    !/^\d+$/.test(w) && !heard.some((h) => h === w || (w.length >= 2 && h.includes(w)) || (h.length >= 3 && w.includes(h)));
   const added = realWords(cleaned).filter(isNew).length;
   const guarded =
     sentences.some((ws) => lostShare(ws) > 0.6) || (all.length > 0 && lostShare(all) > 0.4) || (added > 3 && added > 0.2 * all.length);
@@ -165,7 +220,11 @@ export function guardCleanup(raw: string, cleaned: string): { final: string; gua
 }
 
 /** `system` is only ever overridden by scripts/dictation-backtest.ts, to replay another prompt. */
-export async function cleanDictation(raw: string, ctx: DictationContext, system = CLEANUP_SYSTEM): Promise<{ final: string; guarded: boolean; cleaned: string } | { error: string }> {
+export async function cleanDictation(
+  raw: string,
+  ctx: DictationContext,
+  system = CLEANUP_SYSTEM,
+): Promise<{ final: string; guarded: boolean; cleaned: string } | { error: string }> {
   const input = `<vocabulary>\n${ctx.vocab.join(", ")}\n</vocabulary>\n\n<known_mishearings>\n${ctx.mishearings.join("\n") || "(none)"}\n</known_mishearings>\n\n<recent_conversation>\n${ctx.recent || "(none)"}\n</recent_conversation>\n\n<dictation>\n${raw}\n</dictation>`;
   // claudePrint's default model, Haiku. Sonnet rewrites correct words into vocabulary terms;
   // pre-starting the CLI while you talk barely helps (docs/portkey.md § Dictation).
@@ -175,7 +234,13 @@ export async function cleanDictation(raw: string, ctx: DictationContext, system 
 }
 
 /** A transcribed dictation awaiting its cleanup call — the second request reuses the context. */
-export interface PendingDictation { sessionId: string; raw: string; ctx: DictationContext; mic: string; at: number }
+export interface PendingDictation {
+  sessionId: string;
+  raw: string;
+  ctx: DictationContext;
+  mic: string;
+  at: number;
+}
 const pending = new Map<string, PendingDictation>();
 
 export function rememberDictation(p: Omit<PendingDictation, "at">, now = Date.now()): string {
@@ -205,14 +270,23 @@ export async function keepDictationAudio(id: string, audio: Blob, keep = 200): P
     if (!ext) return;
     mkdirSync(AUDIO_DIR, { recursive: true });
     await Bun.write(`${AUDIO_DIR}/${id}.${ext}`, audio);
-    const files = readdirSync(AUDIO_DIR).map((f) => ({ f, t: statSync(`${AUDIO_DIR}/${f}`).mtimeMs })).sort((a, b) => b.t - a.t);
+    const files = readdirSync(AUDIO_DIR)
+      .map((f) => ({ f, t: statSync(`${AUDIO_DIR}/${f}`).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
     for (const { f } of files.slice(keep)) unlinkSync(`${AUDIO_DIR}/${f}`);
-  } catch { /* best-effort */ }
+  } catch {
+    /* best-effort */
+  }
 }
 const MAX_LEARNED = 200;
 
 /** A mis-hearing you corrected by hand: dictation inserted `heard`, you sent `meant`. */
-export interface Correction { heard: string; meant: string; count: number; at: number }
+export interface Correction {
+  heard: string;
+  meant: string;
+  count: number;
+  at: number;
+}
 
 const tokens = (s: string) => s.split(/\s+/).filter(Boolean);
 const bare = (s: string) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -220,18 +294,23 @@ const folded = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 // "works"/"worked", "passes"/"passed": the same word in another tense or number.
 const stem = (s: string) => folded(s).replace(/(ing|ed|es|s|d)$/, "");
 // "loading"/"pre-loading", "agents"/"subagents": the same word with a prefix added.
-const prefixed = (a: string, b: string) => b.endsWith(a) && /^(pre|re|un|sub|non|de|co|over|under|multi|auto)$/.test(b.slice(0, b.length - a.length));
+const prefixed = (a: string, b: string) =>
+  b.endsWith(a) && /^(pre|re|un|sub|non|de|co|over|under|multi|auto)$/.test(b.slice(0, b.length - a.length));
 
 /** Dice overlap of character bigrams — how alike two strings look/sound, 0..1. */
 function similarity(a: string, b: string): number {
   const grams = (s: string) => Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2));
-  const ga = grams(a), gb = grams(b);
+  const ga = grams(a),
+    gb = grams(b);
   if (!ga.length || !gb.length) return 0;
   const pool = [...gb];
   let hits = 0;
   for (const g of ga) {
     const k = pool.indexOf(g);
-    if (k >= 0) { hits++; pool.splice(k, 1); }
+    if (k >= 0) {
+      hits++;
+      pool.splice(k, 1);
+    }
   }
   return (2 * hits) / (ga.length + gb.length);
 }
@@ -244,23 +323,43 @@ function similarity(a: string, b: string): number {
  * ("Number one is" → "1", "for" → "as") must never become a rule cleanup applies.
  */
 export function corrections(inserted: string, sent: string): { heard: string; meant: string }[] {
-  const x = tokens(inserted), y = tokens(sent);
+  const x = tokens(inserted),
+    y = tokens(sent);
   const L = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--)
-    for (let j = y.length - 1; j >= 0; j--) L[i]![j] = folded(x[i]!) === folded(y[j]!) ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
+    for (let j = y.length - 1; j >= 0; j--)
+      L[i]![j] = folded(x[i]!) === folded(y[j]!) ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
   const out: { heard: string; meant: string }[] = [];
-  let del: string[] = [], ins: string[] = [];
+  let del: string[] = [],
+    ins: string[] = [];
   const flush = () => {
-    const heard = bare(del.join(" ")), meant = bare(ins.join(" "));
-    const h = folded(heard), m = folded(meant);
+    const heard = bare(del.join(" ")),
+      meant = bare(ins.join(" "));
+    const h = folded(heard),
+      m = folded(meant);
     const inflection = del.length === ins.length && del.every((w, k) => stem(w) === stem(ins[k]!) || prefixed(folded(w), folded(ins[k]!)));
-    if (del.length && ins.length && del.length <= 3 && ins.length <= 3 && h !== m && m.length >= 3 && !inflection && similarity(h, m) >= 0.25) out.push({ heard, meant });
-    del = []; ins = [];
+    if (
+      del.length &&
+      ins.length &&
+      del.length <= 3 &&
+      ins.length <= 3 &&
+      h !== m &&
+      m.length >= 3 &&
+      !inflection &&
+      similarity(h, m) >= 0.25
+    )
+      out.push({ heard, meant });
+    del = [];
+    ins = [];
   };
-  let i = 0, j = 0;
+  let i = 0,
+    j = 0;
   while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && folded(x[i]!) === folded(y[j]!)) { flush(); i++; j++; }
-    else if (j < y.length && (i === x.length || L[i]![j + 1]! >= L[i + 1]![j]!)) ins.push(y[j++]!);
+    if (i < x.length && j < y.length && folded(x[i]!) === folded(y[j]!)) {
+      flush();
+      i++;
+      j++;
+    } else if (j < y.length && (i === x.length || L[i]![j + 1]! >= L[i + 1]![j]!)) ins.push(y[j++]!);
     else del.push(x[i++]!);
   }
   flush();
@@ -300,7 +399,9 @@ const TERM_CHECK_SYSTEM = `A developer dictated a message; speech-to-text wrote 
 export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<{ heard: string; meant: string }[]> {
   const found = corrections(dictations.map((d) => d.final).join(" "), sent);
   // In parallel: portkey waits on this answer, so it must stay under one check's 20s timeout.
-  const verdicts = await Promise.all(found.map((c) => claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 })));
+  const verdicts = await Promise.all(
+    found.map((c) => claudePrint({ system: TERM_CHECK_SYSTEM, input: `HEARD: ${c.heard}\nMEANT: ${c.meant}`, timeoutMs: 20_000 })),
+  );
   const confirmed = found.filter((_, i) => {
     const r = verdicts[i]!;
     return "text" in r && /^yes\b/i.test(r.text);
@@ -342,13 +443,23 @@ function appendDictationLog(entry: Record<string, unknown>): void {
   try {
     mkdirSync(PATHS.dir, { recursive: true });
     appendFileSync(DICTATION_LOG_PATH, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
-  } catch { /* best-effort */ }
+  } catch {
+    /* best-effort */
+  }
 }
 
-export function logDictationTake(take: { id: string; sessionId: string; mic: string; raw: string; ms: number } & ({ cleaned: string; guarded: boolean } | { error: string })): void {
+export function logDictationTake(
+  take: { id: string; sessionId: string; mic: string; raw: string; ms: number } & (
+    { cleaned: string; guarded: boolean } | { error: string }
+  ),
+): void {
   appendDictationLog({ kind: "take", ...take });
 }
 
-export function logDictationOutcome(entry: { sessionId: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string }): void {
+export function logDictationOutcome(entry: {
+  sessionId: string;
+  dictations: { id: string | null; raw: string; final: string }[];
+  sent: string;
+}): void {
   appendDictationLog({ kind: "sent", ...entry });
 }

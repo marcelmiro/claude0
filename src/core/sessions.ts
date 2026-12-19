@@ -1,9 +1,5 @@
 import { homedir } from "os";
-import type {
-  Session,
-  SessionIndex,
-  PaneInfo,
-} from "../types";
+import type { Session, SessionIndex, PaneInfo } from "../types";
 import { listPanes, capturePane } from "./tmux";
 import { dictatedSessionId, findClaudeProcesses } from "./process";
 import { detectStatus, type StatusResult } from "./status";
@@ -71,7 +67,11 @@ export function resolvePaneSessionId(
  */
 let archivedCache: { ts: number; activeKey: string; sessions: Session[] } | null = null;
 
-export async function discoverSessions(opts?: { skipArchivedSummaries?: boolean; nameMap?: Record<string, string>; archivedTtlMs?: number }): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
+export async function discoverSessions(opts?: {
+  skipArchivedSummaries?: boolean;
+  nameMap?: Record<string, string>;
+  archivedTtlMs?: number;
+}): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
   const home = homedir();
   const projectsDir = `${home}/.claude/projects`;
 
@@ -94,14 +94,11 @@ export async function discoverSessions(opts?: { skipArchivedSummaries?: boolean;
   }
 
   // Phase A: Gather tmux panes and Claude processes in parallel.
-  const [panes, claudeProcesses] = await Promise.all([
-    listPanes(),
-    findClaudeProcesses(),
-  ]);
+  const [panes, claudeProcesses] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   // Build a TTY→process map. ps reports "ttys001", tmux reports "/dev/ttys001".
   // When multiple processes share a TTY (parent/child), prefer one with a sessionId.
-  const claudeTtyMap = new Map<string, typeof claudeProcesses[0]>();
+  const claudeTtyMap = new Map<string, (typeof claudeProcesses)[0]>();
   for (const proc of claudeProcesses) {
     const existing = claudeTtyMap.get(proc.tty);
     if (!existing || proc.sessionId) {
@@ -187,12 +184,7 @@ export async function discoverSessions(opts?: { skipArchivedSummaries?: boolean;
     .sort()
     .join(",");
   let archivedSessions: Session[];
-  if (
-    cacheable &&
-    archivedCache &&
-    Date.now() - archivedCache.ts < opts!.archivedTtlMs! &&
-    archivedCache.activeKey === activeKey
-  ) {
+  if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts!.archivedTtlMs! && archivedCache.activeKey === activeKey) {
     archivedSessions = archivedCache.sessions;
   } else {
     archivedSessions = await discoverArchivedSessions(projectsDir, activeSessions, opts?.skipArchivedSummaries);
@@ -304,7 +296,10 @@ async function enrichUnmatchedSessions(
       const candidates: Array<{ sessionId: string; mtime: number }> = [];
 
       for await (const path of jsonlGlob.scan({ cwd: projectDir, absolute: true })) {
-        const sessionId = path.split("/").pop()!.replace(/\.jsonl$/, "");
+        const sessionId = path
+          .split("/")
+          .pop()!
+          .replace(/\.jsonl$/, "");
         if (claimedIds.has(sessionId)) continue;
 
         try {
@@ -493,11 +488,7 @@ async function enrichSession(
  * overriding — it's what a tmux-resurrect-restored pane reports before it gets its directory
  * back, and it groups the session under "~" instead of its repo.
  */
-export function pickRepoPath(
-  paneCwd: string,
-  transcriptCwd: string | null,
-  homeDir: string = home,
-): string {
+export function pickRepoPath(paneCwd: string, transcriptCwd: string | null, homeDir: string = home): string {
   if (paneCwd !== homeDir) return paneCwd;
   return transcriptCwd && transcriptCwd !== homeDir ? transcriptCwd : paneCwd;
 }
@@ -524,12 +515,7 @@ export function resolveActiveId(
   return liveId ?? "";
 }
 
-async function buildActiveSession(
-  pane: PaneInfo,
-  projectsDir: string,
-  knownSessionId?: string,
-  liveId?: string,
-): Promise<Session> {
+async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSessionId?: string, liveId?: string): Promise<Session> {
   // A pane sitting in $HOME is almost always one tmux-resurrect brought back without its
   // directory: the shell starts in $HOME, `claude --resume` roots there, and the session then
   // files under the "~" group instead of its repo. Claude's own last-recorded cwd is the
@@ -549,7 +535,8 @@ async function buildActiveSession(
       (captured) => {
         lastCapture = captured;
         // Strip ANSI for status detection (detectStatus expects plain text)
-        const plain = captured.replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
+        const plain = captured
+          .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
           .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
           .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "")
           .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
@@ -610,7 +597,14 @@ export async function findActiveSessionInfo(
   projectsDir: string,
   repoPath: string,
   knownSessionId?: string,
-): Promise<{ sessionId: string; messageCount: number; summary: string; modified?: string; firstPrompt: string; lastPrompt: string } | null> {
+): Promise<{
+  sessionId: string;
+  messageCount: number;
+  summary: string;
+  modified?: string;
+  firstPrompt: string;
+  lastPrompt: string;
+} | null> {
   // Without a known session ID we can't reliably match — enrichment
   // for unmatched sessions happens in enrichUnmatchedSessions() instead
   if (!knownSessionId) return null;
@@ -635,7 +629,14 @@ export async function readNamingExtras(
   repoPath: string,
   sessionId: string,
   projectsDir = `${homedir()}/.claude/projects`,
-): Promise<{ firstAssistant: string; lastAssistant: string; middlePrompts: string[]; compactIntent: string; transcriptBytes: number; dominantBranch: string }> {
+): Promise<{
+  firstAssistant: string;
+  lastAssistant: string;
+  middlePrompts: string[];
+  compactIntent: string;
+  transcriptBytes: number;
+  dominantBranch: string;
+}> {
   const none = { firstAssistant: "", lastAssistant: "", middlePrompts: [], compactIntent: "", transcriptBytes: 0, dominantBranch: "" };
   try {
     const encodedPath = repoPath.replace(/\//g, "-");
@@ -719,7 +720,11 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     }
     let dominantBranch = "";
     let best = 0;
-    for (const [b, n] of branchCounts) if (n > best) { best = n; dominantBranch = b; }
+    for (const [b, n] of branchCounts)
+      if (n > best) {
+        best = n;
+        dominantBranch = b;
+      }
 
     if (prompts.length <= 2) return { middlePrompts: [], dominantBranch }; // only first/last exist — already covered
     const middle = prompts.slice(1, -1);
@@ -926,15 +931,9 @@ async function readSessionInfo(
  * Skips entries that match an active session (same project + session ID),
  * and entries older than 24 hours.
  */
-async function discoverArchivedSessions(
-  projectsDir: string,
-  activeSessions: Session[],
-  skipSummaries = false,
-): Promise<Session[]> {
+async function discoverArchivedSessions(projectsDir: string, activeSessions: Session[], skipSummaries = false): Promise<Session[]> {
   // Build set of active session IDs to avoid duplicating active sessions as archived
-  const activeSessionIds = new Set<string>(
-    activeSessions.filter((s) => s.id).map((s) => s.id),
-  );
+  const activeSessionIds = new Set<string>(activeSessions.filter((s) => s.id).map((s) => s.id));
 
   const glob = new Bun.Glob("*/sessions-index.json");
   const indexFiles: string[] = [];
@@ -973,7 +972,9 @@ async function discoverArchivedSessions(
         if (ageMs > archiveWindow) continue;
 
         let baseRepoPath = entry.projectPath;
-        try { baseRepoPath = await getBaseRepoPath(entry.projectPath); } catch {}
+        try {
+          baseRepoPath = await getBaseRepoPath(entry.projectPath);
+        } catch {}
         const repo = repoNameFromPath(baseRepoPath);
 
         // For archived sessions, use index summary or fetch last assistant message
@@ -1022,7 +1023,10 @@ async function discoverArchivedSessions(
       const jsonlGlob = new Bun.Glob("*/*.jsonl");
       for await (const path of jsonlGlob.scan({ cwd: projectsDir, absolute: true })) {
         try {
-          const sessionId = path.split("/").pop()!.replace(/\.jsonl$/, "");
+          const sessionId = path
+            .split("/")
+            .pop()!
+            .replace(/\.jsonl$/, "");
 
           // Skip if already known from active sessions or index files
           if (activeSessionIds.has(sessionId) || indexSessionIds.has(sessionId)) continue;
@@ -1042,7 +1046,9 @@ async function discoverArchivedSessions(
           if (metadata.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
 
           let baseRepoPath = metadata.projectPath;
-          try { baseRepoPath = await getBaseRepoPath(metadata.projectPath); } catch {}
+          try {
+            baseRepoPath = await getBaseRepoPath(metadata.projectPath);
+          } catch {}
           const repo = repoNameFromPath(baseRepoPath);
           const summary = metadata.lastAssistantMessage || metadata.firstPrompt || "";
 
@@ -1088,7 +1094,13 @@ function getGitBranch(projectPath: string): Promise<string> {
   if (hit && Date.now() - hit.ts < GIT_BRANCH_TTL) return hit.branch;
   // not a git repo / git failed — cache the miss too (same TTL) so a non-repo
   // pane doesn't re-spawn git every cycle
-  const branch = Bun.$`git -C ${projectPath} branch --show-current`.quiet().text().then((s) => s.trim(), () => "");
+  const branch = Bun.$`git -C ${projectPath} branch --show-current`
+    .quiet()
+    .text()
+    .then(
+      (s) => s.trim(),
+      () => "",
+    );
   gitBranchCache.set(projectPath, { ts: Date.now(), branch });
   return branch;
 }
@@ -1156,9 +1168,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
             if (typeof content === "string") {
               text = content;
             } else if (Array.isArray(content)) {
-              const textBlock = content.find(
-                (block: { type: string }) => block.type === "text",
-              );
+              const textBlock = content.find((block: { type: string }) => block.type === "text");
               if (textBlock?.text) {
                 text = textBlock.text;
               }
@@ -1178,9 +1188,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
           if (typeof parsed.message?.content === "string") {
             text = parsed.message.content;
           } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find(
-              (block: { type: string }) => block.type === "text",
-            );
+            const textBlock = parsed.message.content.find((block: { type: string }) => block.type === "text");
             if (textBlock?.text) {
               text = textBlock.text;
             }
@@ -1205,9 +1213,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
 }
 
 /** Slash commands that carry no naming intent — they reset/inspect, not work. */
-const META_COMMANDS = new Set([
-  "clear", "compact", "rewind", "resume", "init", "cost", "help", "model", "config",
-]);
+const META_COMMANDS = new Set(["clear", "compact", "rewind", "resume", "init", "cost", "help", "model", "config"]);
 
 /**
  * Parse a Claude Code slash-command user message into a clean intent string.
@@ -1252,9 +1258,7 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
         if (typeof content === "string") {
           text = content;
         } else if (Array.isArray(content)) {
-          const textBlock = content.find(
-            (block: { type: string }) => block.type === "text",
-          );
+          const textBlock = content.find((block: { type: string }) => block.type === "text");
           if (textBlock?.text) {
             text = textBlock.text;
           }
@@ -1274,7 +1278,12 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
         // Skill-tool invocations arrive as plain-text scaffolding ("Base
         // directory for this skill: …") with no subject in the first 200 chars —
         // skip to the first substantive message instead.
-        if (!text || text.startsWith("[Request interrupted") || text.trimStart().startsWith("<") || text.startsWith("Base directory for this skill")) {
+        if (
+          !text ||
+          text.startsWith("[Request interrupted") ||
+          text.trimStart().startsWith("<") ||
+          text.startsWith("Base directory for this skill")
+        ) {
           continue;
         }
 
@@ -1406,9 +1415,7 @@ export async function readSessionTail(sessionPath: string, maxMessageLength = 20
           if (typeof parsed.message?.content === "string") {
             text = parsed.message.content;
           } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find(
-              (block: { type: string }) => block.type === "text",
-            );
+            const textBlock = parsed.message.content.find((block: { type: string }) => block.type === "text");
             if (textBlock?.text) {
               text = textBlock.text;
             }
@@ -1476,9 +1483,7 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
         if (typeof content === "string") {
           text = content;
         } else if (Array.isArray(content)) {
-          const textBlock = content.find(
-            (block: { type: string }) => block.type === "text",
-          );
+          const textBlock = content.find((block: { type: string }) => block.type === "text");
           if (textBlock?.text) text = textBlock.text;
         }
 

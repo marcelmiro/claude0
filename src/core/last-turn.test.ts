@@ -35,10 +35,7 @@ const turn = (type: "user" | "assistant", timestamp: string) => ({
 });
 
 test("returns the last conversational turn's timestamp", async () => {
-  const path = transcript([
-    turn("user", "2026-07-18T10:00:00.000Z"),
-    turn("assistant", "2026-07-18T10:05:00.000Z"),
-  ]);
+  const path = transcript([turn("user", "2026-07-18T10:00:00.000Z"), turn("assistant", "2026-07-18T10:05:00.000Z")]);
   await expect(readLastTurnAt(path)).resolves.toBe(Date.parse("2026-07-18T10:05:00.000Z"));
 });
 
@@ -98,18 +95,12 @@ const prompt = (text: string, timestamp: string) => ({
 
 test("isPromptRecord: typed prompts yes; plumbing user records no", () => {
   expect(isPromptRecord(prompt("fix the bug", "t"))).toBe(true);
-  expect(
-    isPromptRecord({ type: "user", message: { content: [{ type: "image", source: {} }] } }),
-  ).toBe(true);
+  expect(isPromptRecord({ type: "user", message: { content: [{ type: "image", source: {} }] } })).toBe(true);
   // Harness records logged with role user:
   expect(isPromptRecord(prompt("<task-notification>\n<task-id>b1</task-id>", "t"))).toBe(false);
   expect(isPromptRecord(prompt("<command-message>/foo</command-message>", "t"))).toBe(false);
   expect(isPromptRecord(prompt("[Request interrupted by user]", "t"))).toBe(false);
-  expect(
-    isPromptRecord(
-      prompt("Another Claude session sent a message:\n<teammate-message teammate_id=\"x\">", "t"),
-    ),
-  ).toBe(false);
+  expect(isPromptRecord(prompt('Another Claude session sent a message:\n<teammate-message teammate_id="x">', "t"))).toBe(false);
   // A peer session's message absorbed mid-turn: a prompt-mode attachment, not the human.
   expect(
     isPromptRecord({
@@ -121,9 +112,7 @@ test("isPromptRecord: typed prompts yes; plumbing user records no", () => {
       },
     }),
   ).toBe(false);
-  expect(
-    isPromptRecord({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "x" }] } }),
-  ).toBe(false);
+  expect(isPromptRecord({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "x" }] } })).toBe(false);
   expect(isPromptRecord({ ...prompt("hi", "t"), isMeta: true })).toBe(false);
   expect(isPromptRecord({ ...prompt("hi", "t"), isSidechain: true })).toBe(false);
   expect(isPromptRecord(turn("assistant", "t"))).toBe(false);
@@ -134,7 +123,11 @@ test("readLastPromptAt: newest REAL prompt, skipping tool_results and notificati
     prompt("first ask", "2026-07-18T10:00:00.000Z"),
     turn("assistant", "2026-07-18T10:01:00.000Z"),
     prompt("second ask", "2026-07-18T11:00:00.000Z"),
-    { type: "user", timestamp: "2026-07-18T11:02:00.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x" }] } },
+    {
+      type: "user",
+      timestamp: "2026-07-18T11:02:00.000Z",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x" }] },
+    },
     prompt("<task-notification>\n<task-id>b1</task-id>", "2026-07-18T11:30:00.000Z"),
     turn("assistant", "2026-07-18T11:31:00.000Z"),
   ]);
@@ -224,10 +217,7 @@ test("resolveTranscriptPaths: mtime ties order by path, not glob yield order", a
   writeFileSync(`${dir}/-a-project/${id}.jsonl`, "{}\n");
   utimesSync(`${dir}/-z-project/${id}.jsonl`, 5000, 5000);
   utimesSync(`${dir}/-a-project/${id}.jsonl`, 5000, 5000);
-  expect(await resolveTranscriptPaths(id, dir)).toEqual([
-    `${dir}/-a-project/${id}.jsonl`,
-    `${dir}/-z-project/${id}.jsonl`,
-  ]);
+  expect(await resolveTranscriptPaths(id, dir)).toEqual([`${dir}/-a-project/${id}.jsonl`, `${dir}/-z-project/${id}.jsonl`]);
 });
 
 test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async () => {

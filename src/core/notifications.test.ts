@@ -10,7 +10,14 @@
 import "../../test/helpers/home";
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { pushLabel, pushAction, deviceConnected, pushPayloadFor, dispatchHeldApprovalPushes, dispatchAttentionPushes } from "./notifications";
+import {
+  pushLabel,
+  pushAction,
+  deviceConnected,
+  pushPayloadFor,
+  dispatchHeldApprovalPushes,
+  dispatchAttentionPushes,
+} from "./notifications";
 import { CONSUMERS_DIR, saveSubscription } from "./web-push";
 import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
@@ -301,12 +308,7 @@ test("one push per attention episode — alreadyPushed stops the retry", async (
 
 test("no push without attention, and none for a desk-driven session", async () => {
   driveFromPhone("sess-1", "dev-1");
-  const noAttention = await dispatchAttentionPushes(
-    [paneSession("%1", "sess-1")],
-    new Set(),
-    new Map(),
-    () => false,
-  );
+  const noAttention = await dispatchAttentionPushes([paneSession("%1", "sess-1")], new Set(), new Map(), () => false);
   expect([...noAttention]).toEqual([]);
 
   const desk = await dispatchAttentionPushes(

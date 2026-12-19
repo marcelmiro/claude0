@@ -40,4 +40,3 @@ export function tapTarget(pushed, shownTags, now, ttlMs = 120_000) {
     .map(([id]) => id);
   return vanished.length === 1 ? vanished[0] : null;
 }
-

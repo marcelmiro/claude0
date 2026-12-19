@@ -85,7 +85,8 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
         // carries the origin of the turn it continues.
         if (rec.type === "user" && typeof rec.turnOrigin === "string") return { text, harnessStarted: HARNESS_ORIGINS.has(rec.turnOrigin) };
         if (isInputRecord(rec)) return { text, harnessStarted: false };
-        if (rec.type === "user" && typeof rec.origin?.kind === "string" && HARNESS_KINDS.has(rec.origin.kind)) return { text, harnessStarted: true };
+        if (rec.type === "user" && typeof rec.origin?.kind === "string" && HARNESS_KINDS.has(rec.origin.kind))
+          return { text, harnessStarted: true };
       }
       if (start === 0) return null;
       scannedTo = start + cut;
@@ -98,7 +99,10 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
 /** Code and URLs carry `?` that asks nothing. A URL stops before a closing `)` or trailing
  * punctuation, which belong to the sentence: `[PR](https://…)?` still asks. */
 function prose(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "").replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
+  return text
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/`[^`\n]*`/g, "")
+    .replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
 }
 
 /** The turn asks the user something: a `?` near its end, or a "Needs you" line anywhere. */

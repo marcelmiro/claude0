@@ -44,17 +44,17 @@ part of the sidebar), [ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-r
 
 Claude Code's grammar in the Vesper palette, portkey's block taxonomy:
 
-| Turn / block | Lines |
-|---|---|
-| prompt, `/command`, `! bash` | `❯` / `!` on a full-width surface band; `{`/`}` stops |
-| assistant text | `● ` + markdown (marked's lexer → styled spans: bold, italic, inline code mint, fenced code on a band, lists, tables aligned or one line per row when too wide) |
-| tool call | `● Name arg` — portkey's argument order, paths relative to the session's cwd; dot mint ok, red failed; `⎿ head` only on failure |
-| 3+ consecutive tool-only turns | one tally line when the run predates the newest prompt (portkey's fold rule); expanded otherwise |
-| answered question | `● Asked: q` / `⎿ a` |
-| bash output | first 3 lines, `… +N lines` |
-| compaction, interrupt marker, teammate, image | one dim line each |
-| gap > 5 min | right-aligned time label |
-| thinking, raw tool output | hidden |
+| Turn / block                                  | Lines                                                                                                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| prompt, `/command`, `! bash`                  | `❯` / `!` on a full-width surface band; `{`/`}` stops                                                                                                           |
+| assistant text                                | `● ` + markdown (marked's lexer → styled spans: bold, italic, inline code mint, fenced code on a band, lists, tables aligned or one line per row when too wide) |
+| tool call                                     | `● Name arg` — portkey's argument order, paths relative to the session's cwd; dot mint ok, red failed; `⎿ head` only on failure                                 |
+| 3+ consecutive tool-only turns                | one tally line when the run predates the newest prompt (portkey's fold rule); expanded otherwise                                                                |
+| answered question                             | `● Asked: q` / `⎿ a`                                                                                                                                            |
+| bash output                                   | first 3 lines, `… +N lines`                                                                                                                                     |
+| compaction, interrupt marker, teammate, image | one dim line each                                                                                                                                               |
+| gap > 5 min                                   | right-aligned time label                                                                                                                                        |
+| thinking, raw tool output                     | hidden                                                                                                                                                          |
 
 Text wraps at 100 columns. Find highlights every occurrence of each query word; the current
 match is strongest. Opening with a query lands on the earliest line holding the most distinct

@@ -22,7 +22,10 @@ const tool = (name: string, s: number, extra: object = {}): Turn => ({
 const items = (...turns: Turn[]): Item[] => turns.map((turn, i) => ({ turn, i }));
 
 test("an exchange folds its tool calls and notes; the trailing text is the reply", () => {
-  const [ex] = exchanges(items(user("report", 0), say("Looking.", 2), tool("Bash", 3), tool("Read", 5), say("## Findings", 9), say("More.", 10)), isPrompt);
+  const [ex] = exchanges(
+    items(user("report", 0), say("Looking.", 2), tool("Bash", 3), tool("Read", 5), say("## Findings", 9), say("More.", 10)),
+    isPrompt,
+  );
   expect(ex.work.map((x) => x.i)).toEqual([1, 2, 3]);
   expect(ex.reply).toBe("## Findings\n\nMore.");
   expect({ tools: ex.tools, notes: ex.notes, failed: ex.failed, ms: ex.ms }).toEqual({ tools: 2, notes: 1, failed: 0, ms: 10_000 });
@@ -42,7 +45,10 @@ test("an answered question, a message sent mid-turn and a mid-turn teammate repo
 test("a `!` command run between turns is its own exchange", () => {
   const bang: Turn = { role: "user", at: at(9), bash: { command: "ls", stdout: "", stderr: "" }, content: [] };
   const exs = exchanges(items(user("go", 0), say("Done.", 1), bang), isPrompt);
-  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([[0, "Done."], [2, ""]]);
+  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([
+    [0, "Done."],
+    [2, ""],
+  ]);
 });
 
 test("an exchange that ends on a tool call has no reply", () => {
@@ -57,7 +63,10 @@ test("a failed call counts as failed", () => {
 
 test("turns before the first prompt in view form an exchange with no prompt", () => {
   const exs = exchanges(items(tool("Read", 0), say("Done.", 1), user("next", 2), say("Ok.", 3)), isPrompt);
-  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([[null, "Done."], [2, "Ok."]]);
+  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply])).toEqual([
+    [null, "Done."],
+    [2, "Ok."],
+  ]);
 });
 
 test("waits: each answered question or plan approval, plus the open one; overlaps merge", () => {
@@ -65,7 +74,10 @@ test("waits: each answered question or plan approval, plus the open one; overlap
   const plan = tool("ExitPlanMode", 60, { answeredAt: at(80) });
   const bash = tool("Bash", 90); // no answeredAt: not a wait
   const spans = waitSpans([q, plan, bash], [ms(200), ms(230)]);
-  expect(spans).toEqual([[ms(10), ms(80)], [ms(200), ms(230)]]);
+  expect(spans).toEqual([
+    [ms(10), ms(80)],
+    [ms(200), ms(230)],
+  ]);
   expect(waitedWithin(spans, ms(0), ms(100))).toBe(70_000);
   expect(waitedWithin(spans, ms(50), ms(210))).toBe(40_000);
 });
@@ -100,7 +112,10 @@ test("the render window and the thread agree on where an exchange starts", () =>
   // reply stays a document and the idle wait never counts as work.
   const notice: Turn = { role: "user", at: at(600), content: [], taskNotice: "bench finished" };
   const exs = exchanges(items(user("go", 0), say("Started.", 60), notice, tool("Bash", 610), say("12% faster.", 660)), isPrompt);
-  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply, x.ms])).toEqual([[0, "Started.", 60_000], [2, "12% faster.", 60_000]]);
+  expect(exs.map((x) => [x.prompt && x.prompt.i, x.reply, x.ms])).toEqual([
+    [0, "Started.", 60_000],
+    [2, "12% faster.", 60_000],
+  ]);
   expect(exchanges(items(user("go", 0), say("a", 1), compact, say("b", 6)), isPrompt)).toHaveLength(2);
 });
 

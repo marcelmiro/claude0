@@ -1,5 +1,14 @@
 import { describe, test, expect } from "bun:test";
-import { applyTranscriptEvent, overlayResolved, displaySection, landedSends, sendKey, newestTurnAt, withBangPrefix, isCompactCommand } from "./sync.js";
+import {
+  applyTranscriptEvent,
+  overlayResolved,
+  displaySection,
+  landedSends,
+  sendKey,
+  newestTurnAt,
+  withBangPrefix,
+  isCompactCommand,
+} from "./sync.js";
 
 const turn = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 
@@ -18,7 +27,8 @@ test("snapshot replaces wholesale", () => {
 test("append extends held turns and takes non-turn fields from the event", () => {
   const held = { turns: [turn("a"), turn("b")], rev: "1:1", usage: { percent: 10 } };
   const r = applyTranscriptEvent(held, {
-    kind: "append", baseRev: "1:1",
+    kind: "append",
+    baseRev: "1:1",
     fromIndex: 2,
     newTurns: [turn("c")],
     payload: { rev: "2:2", usage: { percent: 12 } },
@@ -32,7 +42,8 @@ test("append extends held turns and takes non-turn fields from the event", () =>
 test("append that amends the last held turn (streaming) re-applies from fromIndex", () => {
   const held = { turns: [turn("a"), turn("part")] };
   const r = applyTranscriptEvent(held, {
-    kind: "append", baseRev: null,
+    kind: "append",
+    baseRev: null,
     fromIndex: 1,
     newTurns: [turn("partial grown"), turn("next")],
     payload: {},
@@ -49,18 +60,23 @@ test("append with empty newTurns truncates (one-turn shrink)", () => {
 });
 
 test("append beyond the held length falls back to a fetch", () => {
-  const r = applyTranscriptEvent({ turns: [turn("a")] }, {
-    kind: "append", baseRev: null,
-    fromIndex: 3,
-    newTurns: [turn("d")],
-    payload: {},
-  });
+  const r = applyTranscriptEvent(
+    { turns: [turn("a")] },
+    {
+      kind: "append",
+      baseRev: null,
+      fromIndex: 3,
+      newTurns: [turn("d")],
+      payload: {},
+    },
+  );
   expect("needsFetch" in r && r.needsFetch).toBe(true);
 });
 
 test("append from 0 works with nothing held", () => {
   const r = applyTranscriptEvent(null, {
-    kind: "append", baseRev: null,
+    kind: "append",
+    baseRev: null,
     fromIndex: 0,
     newTurns: [turn("a")],
     payload: {},
@@ -202,7 +218,13 @@ describe("optimistic send landing", () => {
 
 describe("compaction sends", () => {
   test("a /compact folded into its summary turn counts as landed", () => {
-    const summary = { role: "user", at: "2026-11-29T17:18:42.000Z", compactSummary: true, compact: { command: "/compact keep notes" }, content: [{ type: "text", text: "summary" }] };
+    const summary = {
+      role: "user",
+      at: "2026-11-29T17:18:42.000Z",
+      compactSummary: true,
+      compact: { command: "/compact keep notes" },
+      content: [{ type: "text", text: "summary" }],
+    };
     expect(landedSends([summary]).get("/compact keep notes")).toBe(Date.parse("2026-11-29T17:18:42.000Z"));
   });
 
@@ -232,5 +254,7 @@ test("an append built on another rev than the held copy's falls back to a fetch"
 
 test("a tail slice (no rev) never takes an append with a base", () => {
   const partial = { turns: [turn("x")], partial: true };
-  expect(applyTranscriptEvent(partial, { kind: "append", baseRev: "r1", fromIndex: 1, newTurns: [], payload: {} })).toEqual({ needsFetch: true });
+  expect(applyTranscriptEvent(partial, { kind: "append", baseRev: "r1", fromIndex: 1, newTurns: [], payload: {} })).toEqual({
+    needsFetch: true,
+  });
 });

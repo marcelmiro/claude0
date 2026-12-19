@@ -95,7 +95,10 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   const wt = (n: string) => `/home/u/dev/api/.claude/worktrees/${n}`;
   expect(bashClaims(`grep -c "gh pr create" ${wt("a")}/x.jsonl`)).toEqual({ worktrees: [], creates: false });
   expect(bashClaims(`cd ${wt("a")} && git stash push -m x && bun test core/web-push.test.ts`)).toEqual({ worktrees: [], creates: false });
-  expect(bashClaims(`cd ${wt("a")}; git status; cd '${wt("b")}' && git push -u origin HEAD 2>&1 | tail -2`)).toEqual({ worktrees: [wt("b")], creates: false });
+  expect(bashClaims(`cd ${wt("a")}; git status; cd '${wt("b")}' && git push -u origin HEAD 2>&1 | tail -2`)).toEqual({
+    worktrees: [wt("b")],
+    creates: false,
+  });
   expect(bashClaims(`git -C ${wt("c")}/src push`)).toEqual({ worktrees: [wt("c")], creates: false });
   expect(bashClaims(`gh pr create --title x\ncd ${wt("d")} || exit 1`)).toEqual({ worktrees: [], creates: true });
   // the Bash tool keeps its cwd between calls: a plain push acts in the shell's cwd going in
@@ -117,14 +120,33 @@ test("scanSessionPrs: a command that only mentions gh pr create doesn't claim th
   expect(scan!.creates).toEqual([]);
 });
 
-const found = (slug: string, number: number, state: "open" | "draft" | "merged" | "closed", extra: Partial<{ failing: boolean; reviewDecision: string }> = {}) =>
-  ({ state, branch: `b${number}`, number, title: `t${number}`, url: `https://github.com/${slug}/pull/${number}`, add: 0, del: 0, failing: false, ...extra }) as const;
+const found = (
+  slug: string,
+  number: number,
+  state: "open" | "draft" | "merged" | "closed",
+  extra: Partial<{ failing: boolean; reviewDecision: string }> = {},
+) =>
+  ({
+    state,
+    branch: `b${number}`,
+    number,
+    title: `t${number}`,
+    url: `https://github.com/${slug}/pull/${number}`,
+    add: 0,
+    del: 0,
+    failing: false,
+    ...extra,
+  }) as const;
 
 test("sessionPullRequests: a found PR on the measured branch is its PR while the cached branch lookup still says no PR", async () => {
   const scan: PrScan = { files: {}, seq: 2, refs: { "acme/web#12": 1, "acme/other#13": 2 }, worktrees: {}, creates: [] };
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
-    byBranch: async (): Promise<PullRequestInfo> => ({ state: "no-pr", branch: "b12", compareUrl: "https://github.com/acme/web/compare/b12" }),
+    byBranch: async (): Promise<PullRequestInfo> => ({
+      state: "no-pr",
+      branch: "b12",
+      compareUrl: "https://github.com/acme/web/compare/b12",
+    }),
     byNumber: async (slug, n): Promise<PullRequestInfo> => found(slug, n, "open"),
   };
   const r = await sessionPullRequests(scan, "/root", lookup);
@@ -147,10 +169,15 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   const byNumber: string[] = [];
   const lookup: PrLookups = {
     slugOf: async () => "acme/web",
-    byBranch: async (d): Promise<PullRequestInfo> => (d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open", { failing: true }) : { state: "none" }),
+    byBranch: async (d): Promise<PullRequestInfo> =>
+      d === "/root" ? found("acme/web", 1818, "open") : d === wt ? found("acme/api", 1438, "open", { failing: true }) : { state: "none" },
     byNumber: async (slug, n): Promise<PullRequestInfo> => {
       byNumber.push(`${slug}#${n}`);
-      return n === 1416 ? found(slug, n, "merged") : n === 1417 ? found(slug, n, "merged", { reviewDecision: "CHANGES_REQUESTED" }) : { state: "none" };
+      return n === 1416
+        ? found(slug, n, "merged")
+        : n === 1417
+          ? found(slug, n, "merged", { reviewDecision: "CHANGES_REQUESTED" })
+          : { state: "none" };
     },
   };
   const r = await sessionPullRequests(scan, "/root", lookup);
@@ -196,7 +223,11 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
 test("sessionPullRequests: a closed PR is looked up again — it can be reopened", async () => {
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/api#4242": 1 }, worktrees: {}, creates: [] };
   let state: "closed" | "open" = "closed";
-  const lookup: PrLookups = { slugOf: async () => "acme/api", byBranch: async () => ({ state: "none" }), byNumber: async (slug, n) => found(slug, n, state) };
+  const lookup: PrLookups = {
+    slugOf: async () => "acme/api",
+    byBranch: async () => ({ state: "none" }),
+    byNumber: async (slug, n) => found(slug, n, state),
+  };
   expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["closed"]);
   state = "open";
   expect((await sessionPullRequests(scan, "/root", lookup)).prs.map((p) => p.state)).toEqual(["open"]);
@@ -207,14 +238,22 @@ test("sessionPullRequests: a failed gh lookup of the measured checkout or a live
   mkdirSync(wt, { recursive: true });
   const scan: PrScan = { files: {}, seq: 1, refs: {}, worktrees: { [wt]: 1 }, creates: [] };
   const run = (root: PullRequestInfo, tree: PullRequestInfo) =>
-    sessionPullRequests(scan, "/root", { slugOf: async () => "acme/api", byBranch: async (d) => (d === wt ? tree : root), byNumber: async () => ({ state: "none" }) });
+    sessionPullRequests(scan, "/root", {
+      slugOf: async () => "acme/api",
+      byBranch: async (d) => (d === wt ? tree : root),
+      byNumber: async () => ({ state: "none" }),
+    });
   expect((await run({ state: "none", unknown: true }, { state: "none" })).complete).toBe(false);
   expect((await run({ state: "none" }, { state: "none", unknown: true })).complete).toBe(false);
   expect((await run({ state: "none" }, { state: "none" })).complete).toBe(true); // default branch / detached
 });
 
 test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan is an empty set", async () => {
-  const lookup: PrLookups = { slugOf: async () => "", byBranch: async () => ({ state: "none" }), byNumber: async () => ({ state: "none" }) };
+  const lookup: PrLookups = {
+    slugOf: async () => "",
+    byBranch: async () => ({ state: "none" }),
+    byNumber: async () => ({ state: "none" }),
+  };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
   // the ref is real but gh couldn't resolve it: the set is incomplete, so the card can't say "all merged"
   expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });

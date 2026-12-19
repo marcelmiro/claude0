@@ -104,17 +104,11 @@ export function List() {
           : `🧩 ${bg.label}`
         : bg.kind === "agents"
           ? `🤖 ${bg.count > 1 ? `${bg.count} agents · ` : ""}${bg.label}`
-        : bg.kind === "service"
-          ? `serving · ${bg.label}`
-          : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
-            `${s.status === "running" ? "⏳ " : ""}${bg.label}`;
-    const detail = parked
-      ? blocked
-        ? ib.note
-        : ib.wakeAt
-          ? `in ${formatWakeIn(ib.wakeAt, tick.value)}`
-          : ""
-      : bgDetail;
+          : bg.kind === "service"
+            ? `serving · ${bg.label}`
+            : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
+              `${s.status === "running" ? "⏳ " : ""}${bg.label}`;
+    const detail = parked ? (blocked ? ib.note : ib.wakeAt ? `in ${formatWakeIn(ib.wakeAt, tick.value)}` : "") : bgDetail;
     const sub = detail ? `${repo} · ${detail}` : repo;
     // Marks are inline prefixes of the name (like ⏳/☾/⏰ always were) — a reserved dot
     // column read as an empty gutter on rows with nothing to say. Pending/unread keep
@@ -146,19 +140,28 @@ export function List() {
       >
         <span class="grow">
           <span class="name"
-            >${zap}${mark}${ib.woken && html`<span class="wokemark" title="snooze came due">⏰</span>`}${script &&
-            html`<span class="scriptmark" title="waiting on background work">⏳</span>`}${listTitle(s)}</span
+            >${zap}${mark}${ib.woken && html`<span class="wokemark" title="snooze came due">⏰</span>`}${
+              script && html`<span class="scriptmark" title="waiting on background work">⏳</span>`
+            }${listTitle(s)}</span
           >
-          ${sub &&
-          html`<span class="sub"
-            >${repo}${detail && html` · ${bgProgress ? "🧩 " : ""}${bgStalled &&
-              html`<span class="warn">stalled ${formatTimeAgo(bgProgress.lastAt, { now: tick.value })}</span> · `}${detail}`}</span
-          >`}
+          ${
+            sub &&
+            html`<span class="sub"
+            >${repo}${
+              detail &&
+              html` · ${bgProgress ? "🧩 " : ""}${
+                bgStalled && html`<span class="warn">stalled ${formatTimeAgo(bgProgress.lastAt, { now: tick.value })}</span> · `
+              }${detail}`
+            }</span
+          >`
+          }
         </span>
-        ${pending &&
-        html`<span class="pendingbadge ${pending === "question" ? "q" : "a"}"
+        ${
+          pending &&
+          html`<span class="pendingbadge ${pending === "question" ? "q" : "a"}"
           >${pending === "question" ? "answer" : pending === "dialog" ? "respond" : "approve"}</span
-        >`}
+        >`
+        }
         <span class="age">${formatTimeAgo(new Date(ib.since).toISOString(), { now: tick.value })}</span>
       </button>`;
   };
@@ -179,14 +182,16 @@ export function List() {
         </div>
         <div class="listhead">
           <h1>portkey<${ConnPill} list=${true} /></h1>
-          ${pushEligible.value &&
-          html`<button class="bellbtn" onClick=${enablePush} aria-label="Enable notifications">
+          ${
+            pushEligible.value &&
+            html`<button class="bellbtn" onClick=${enablePush} aria-label="Enable notifications">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.7 21a2 2 0 0 1-3.4 0" />
             </svg>
-          </button>`}
+          </button>`
+          }
           <button class="histbtn" onClick=${openHistory} aria-label="Session history">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -212,12 +217,15 @@ export function List() {
         </div>
         ${error.value && error.value !== NO_RESPONSE && html`<div class="err">${error.value}</div>`}
         ${launching.value && html`<div class="sub" style="padding:4px 4px 10px">launching ${launching.value}…</div>`}
-        ${pickerLaunch.value &&
-        !pickerLaunch.value.error &&
-        !showNewSession.value &&
-        html`<div class="sub" role="status" style="padding:4px 4px 10px">launching ${pickerLaunch.value.label}…</div>`}
-        ${launchNotice.value &&
-        html`<div class=${"launchnotice" + (launchNotice.value.error ? " failed" : "")} role=${launchNotice.value.error ? "alert" : "status"}>
+        ${
+          pickerLaunch.value &&
+          !pickerLaunch.value.error &&
+          !showNewSession.value &&
+          html`<div class="sub" role="status" style="padding:4px 4px 10px">launching ${pickerLaunch.value.label}…</div>`
+        }
+        ${
+          launchNotice.value &&
+          html`<div class=${"launchnotice" + (launchNotice.value.error ? " failed" : "")} role=${launchNotice.value.error ? "alert" : "status"}>
           <button
             type="button"
             class="lnmain"
@@ -228,38 +236,42 @@ export function List() {
               else if (n.sessionId) open(n.sessionId);
             }}
           >
-            ${launchNotice.value.error
-              ? html`${launchNotice.value.error} · ${launchNotice.value.label}<span class="act">retry</span>`
-              : html`${launchNotice.value.label} is ready<span class="act">open</span>`}
+            ${
+              launchNotice.value.error
+                ? html`${launchNotice.value.error} · ${launchNotice.value.label}<span class="act">retry</span>`
+                : html`${launchNotice.value.label} is ready<span class="act">open</span>`
+            }
           </button>
           <button type="button" class="lnclose" aria-label="Dismiss" onClick=${() => (launchNotice.value = null)}>✕</button>
-        </div>`}
-        ${inboxStale.value &&
-        html`<div class="staleband">inbox snapshot is stale — showing last known state</div>`}
-        ${inboxAware.value &&
-        inboxGroups.length === 0 &&
-        html`<div class="sub" style="padding:8px">inbox zero — nothing needs you</div>`}
+        </div>`
+        }
+        ${inboxStale.value && html`<div class="staleband">inbox snapshot is stale — showing last known state</div>`}
+        ${inboxAware.value && inboxGroups.length === 0 && html`<div class="sub" style="padding:8px">inbox zero — nothing needs you</div>`}
         ${inboxGroups.map(
           (g) => html`
             <div class="group inboxsec" key=${g.key}>
-              ${g.key === "done"
-                ? html`<button
+              ${
+                g.key === "done"
+                  ? html`<button
                     class="repo donesec donetoggle"
                     onClick=${() => (showDone.value = !showDone.value)}
                   >
                     <span class="chev">${showDone.value ? "▾" : "▸"}</span> ${g.title} · ${g.rows.length}
                   </button>`
-                : html`<div
-                    class="repo ${g.key === "running"
-                      ? "runsec"
-                      : g.key !== "needs-you"
-                        ? ""
-                        : g.rows.some((r) => r.pending || r.status === "waiting")
-                          ? "needsyou"
-                          : "needsyou soft"}"
+                  : html`<div
+                    class="repo ${
+                      g.key === "running"
+                        ? "runsec"
+                        : g.key !== "needs-you"
+                          ? ""
+                          : g.rows.some((r) => r.pending || r.status === "waiting")
+                            ? "needsyou"
+                            : "needsyou soft"
+                    }"
                   >
                     ${g.title} · ${g.rows.length}
-                  </div>`}
+                  </div>`
+              }
               ${(g.key !== "done" || showDone.value) && g.rows.map(renderInboxRow)}
             </div>
           `,

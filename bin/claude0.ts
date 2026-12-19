@@ -2,7 +2,8 @@
 export {};
 
 function help() {
-  console.log(`
+  console.log(
+    `
   \x1b[1mclaude0\x1b[0m — Claude0
 
   \x1b[1mUsage:\x1b[0m  claude0 [command]
@@ -33,11 +34,13 @@ function help() {
     \x1b[36m-h, --help\x1b[0m          Show this help message
 
   Run \x1b[36mclaude0 terminal --help\x1b[0m for terminal commands.
-`.trimEnd());
+`.trimEnd(),
+  );
 }
 
 function terminalHelp() {
-  console.log(`
+  console.log(
+    `
   \x1b[1mclaude0 terminal\x1b[0m — Manage terminal attachment
 
   \x1b[1mUsage:\x1b[0m
@@ -48,7 +51,8 @@ function terminalHelp() {
 
   \x1b[1mOptions:\x1b[0m
     \x1b[36m-h, --help\x1b[0m                     Show this help message
-`.trimEnd());
+`.trimEnd(),
+  );
 }
 
 const cmd = process.argv[2];

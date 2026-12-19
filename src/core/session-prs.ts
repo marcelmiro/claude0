@@ -101,13 +101,24 @@ export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; c
 
 const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0 });
 
-type Block = { type?: string; id?: string; name?: string; tool_use_id?: string; content?: unknown; input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown } };
+type Block = {
+  type?: string;
+  id?: string;
+  name?: string;
+  tool_use_id?: string;
+  content?: unknown;
+  input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown };
+};
 
 function scanLine(line: string, scan: PrScan): void {
   const prOp = line.includes('"gitOperation"');
   const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
   if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
-  let rec: { cwd?: unknown; message?: { content?: unknown }; toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } } };
+  let rec: {
+    cwd?: unknown;
+    message?: { content?: unknown };
+    toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } };
+  };
   try {
     rec = JSON.parse(line);
   } catch {

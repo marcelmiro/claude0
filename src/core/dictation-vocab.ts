@@ -19,23 +19,34 @@ const MIN_USES = 15;
 const MAX_CANDIDATES = 3000;
 const BATCH = 300;
 
-export interface PersonalVocab { generatedAt: number; terms: string[] }
+export interface PersonalVocab {
+  generatedAt: number;
+  terms: string[];
+}
 export type TermStats = Map<string, { total: number; forms: Map<string, number> }>;
 
-const INJECTED = /<teammate-message|<command-|<system-reminder|<task-notification|Base directory for this skill|\[Request interrupted|This session is being continued/;
+const INJECTED =
+  /<teammate-message|<command-|<system-reminder|<task-notification|Base directory for this skill|\[Request interrupted|This session is being continued/;
 
 /** The prompt text of a transcript line when it's something a human typed or dictated, else null. */
 export function humanPromptText(line: string): string | null {
   if (!line.includes('"type":"user"')) return null;
   let o: { type?: string; isMeta?: boolean; isSidechain?: boolean; userType?: string; message?: { content?: unknown } };
-  try { o = JSON.parse(line); } catch { return null; }
+  try {
+    o = JSON.parse(line);
+  } catch {
+    return null;
+  }
   if (o.type !== "user" || o.isMeta || o.isSidechain || (o.userType && o.userType !== "external")) return null;
   const c = o.message?.content;
   let text = "";
   if (typeof c === "string") text = c;
   else if (Array.isArray(c)) {
     if (c.some((b) => b?.type === "tool_result")) return null;
-    text = c.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join(" ");
+    text = c
+      .filter((b) => b?.type === "text")
+      .map((b) => String(b.text ?? ""))
+      .join(" ");
   }
   text = text.trim();
   // Injected turns (skill bodies, teammate messages, hook notices) ride the user role too.
@@ -61,7 +72,10 @@ const IDENT = /[a-z][A-Z]|[a-z0-9][._-][a-z0-9]|[a-z]\d/;
  * Split counted words into terms whose shape alone marks them (acronyms used mostly in
  * caps, identifier-shaped words) and frequent plain words that need judging.
  */
-export function classifyByShape(stats: TermStats): { kept: { term: string; n: number }[]; candidates: { key: string; form: string; n: number }[] } {
+export function classifyByShape(stats: TermStats): {
+  kept: { term: string; n: number }[];
+  candidates: { key: string; form: string; n: number }[];
+} {
   const kept: { term: string; n: number }[] = [];
   const candidates: { key: string; form: string; n: number }[] = [];
   for (const [k, s] of stats) {
@@ -74,7 +88,15 @@ export function classifyByShape(stats: TermStats): { kept: { term: string; n: nu
     const ident = /^\d/.test(k) ? undefined : forms.find(([f, c]) => c >= 5 && IDENT.test(f));
     if (capsN >= 10 && capsN / s.total >= 0.4) kept.push({ term: caps[0]![0], n: s.total });
     else if (ident) kept.push({ term: ident[0], n: s.total });
-    else if (k.length >= 3) candidates.push({ key: k, form: forms.slice(0, 3).map(([f]) => f).join("/"), n: s.total });
+    else if (k.length >= 3)
+      candidates.push({
+        key: k,
+        form: forms
+          .slice(0, 3)
+          .map(([f]) => f)
+          .join("/"),
+        n: s.total,
+      });
   }
   candidates.sort((a, b) => b.n - a.n);
   return { kept, candidates: candidates.slice(0, MAX_CANDIDATES) };
@@ -101,14 +123,19 @@ async function judge(candidates: { key: string; form: string; n: number }[]): Pr
   const batches: (typeof candidates)[] = [];
   for (let i = 0; i < candidates.length; i += BATCH) batches.push(candidates.slice(i, i + BATCH));
   let next = 0;
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    while (next < batches.length) {
-      const batch = batches[next++]!;
-      const r = await claudePrint({ system: JUDGE_SYSTEM, input: batch.map((c) => `${c.form} ${c.n}`).join("\n"), timeoutMs: 90_000 });
-      if ("error" in r) { console.error(`[dictation-vocab] batch failed: ${r.error}`); continue; }
-      for (const [k, v] of parseKept(r.text, batch)) out.set(k, v);
-    }
-  }));
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < batches.length) {
+        const batch = batches[next++]!;
+        const r = await claudePrint({ system: JUDGE_SYSTEM, input: batch.map((c) => `${c.form} ${c.n}`).join("\n"), timeoutMs: 90_000 });
+        if ("error" in r) {
+          console.error(`[dictation-vocab] batch failed: ${r.error}`);
+          continue;
+        }
+        for (const [k, v] of parseKept(r.text, batch)) out.set(k, v);
+      }
+    }),
+  );
   return out;
 }
 
@@ -132,11 +159,20 @@ export async function* shortJsonlLines(path: string, maxBytes = 64 * 1024): Asyn
       while (start < value.length) {
         const nl = value.indexOf(10, start);
         const end = nl === -1 ? value.length : nl;
-        if (!skipping && len + (end - start) > maxBytes) { skipping = true; parts = []; len = 0; }
-        if (!skipping && end > start) { parts.push(value.slice(start, end)); len += end - start; }
+        if (!skipping && len + (end - start) > maxBytes) {
+          skipping = true;
+          parts = [];
+          len = 0;
+        }
+        if (!skipping && end > start) {
+          parts.push(value.slice(start, end));
+          len += end - start;
+        }
         if (nl === -1) break;
         if (!skipping && len) yield decoder.decode(Buffer.concat(parts));
-        parts = []; len = 0; skipping = false;
+        parts = [];
+        len = 0;
+        skipping = false;
         start = nl + 1;
       }
     }
@@ -155,9 +191,13 @@ function transcriptFiles(root: string): string[] {
       try {
         if (!statSync(d).isDirectory()) continue;
         for (const f of readdirSync(d)) if (f.endsWith(".jsonl")) files.push(join(d, f));
-      } catch { /* unreadable dir */ }
+      } catch {
+        /* unreadable dir */
+      }
     }
-  } catch { /* no projects dir */ }
+  } catch {
+    /* no projects dir */
+  }
   return files;
 }
 
@@ -168,9 +208,14 @@ export async function mineVocab(root = join(homedir(), ".claude/projects")): Pro
     try {
       for await (const line of shortJsonlLines(f)) {
         const text = humanPromptText(line);
-        if (text) { prompts++; countTerms(text, stats); }
+        if (text) {
+          prompts++;
+          countTerms(text, stats);
+        }
       }
-    } catch { /* unreadable transcript */ }
+    } catch {
+      /* unreadable transcript */
+    }
   }
   const { kept, candidates } = classifyByShape(stats);
   const judged = await judge(candidates);
@@ -178,7 +223,9 @@ export async function mineVocab(root = join(homedir(), ".claude/projects")): Pro
   all.sort((a, b) => b.n - a.n);
   const seen = new Set<string>();
   const terms = all.filter((t) => !seen.has(norm(t.term)) && seen.add(norm(t.term))).map((t) => t.term);
-  console.error(`[dictation-vocab] ${prompts} prompts → ${kept.length} by shape + ${judged.size}/${candidates.length} judged = ${terms.length} terms`);
+  console.error(
+    `[dictation-vocab] ${prompts} prompts → ${kept.length} by shape + ${judged.size}/${candidates.length} judged = ${terms.length} terms`,
+  );
   return { generatedAt: Date.now(), terms };
 }
 

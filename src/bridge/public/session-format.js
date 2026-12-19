@@ -55,7 +55,10 @@ function isNoisySub(t) {
 }
 // Slug for comparing a branch against the row title — lowercased, non-alnum → hyphen.
 function slug(x) {
-  return (x || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (x || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 // Secondary line: a meaningful summary if we have one; otherwise a real branch name.
 // Never a filesystem path, a generic branch ("main"), a repeat of the title, or a branch

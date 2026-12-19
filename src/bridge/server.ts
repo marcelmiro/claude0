@@ -61,14 +61,35 @@ import {
   type SendResult,
 } from "../core/session-api";
 import { nativeStatus, parkedJobSessions } from "../core/session-state";
-import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals, type BackgroundTask, type BackgroundLead } from "../core/background-tasks";
+import {
+  pendingScriptsAt,
+  backgroundLead,
+  screenTotal,
+  withScreenTotals,
+  type BackgroundTask,
+  type BackgroundLead,
+} from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
 import { homedir } from "os";
 import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
 import { listSlashCommands, type SlashCommand } from "../core/skills";
-import { buildContext, cleanDictation, forgetCorrections, keepDictationAudio, learnFromOutcome, logDictationOutcome, logDictationTake, openaiKey, readLearned, rememberDictation, takeDictation, transcribe, type DictationContext } from "../core/dictation";
+import {
+  buildContext,
+  cleanDictation,
+  forgetCorrections,
+  keepDictationAudio,
+  learnFromOutcome,
+  logDictationOutcome,
+  logDictationTake,
+  openaiKey,
+  readLearned,
+  rememberDictation,
+  takeDictation,
+  transcribe,
+  type DictationContext,
+} from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
 import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan, type SessionPrs } from "../core/session-prs";
@@ -79,14 +100,7 @@ import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
-import {
-  CONSUMERS_DIR,
-  isValidDeviceId,
-  getVapidPublicKey,
-  saveSubscription,
-  getSubscription,
-  takeRecentPushes,
-} from "../core/web-push";
+import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
 import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall } from "../core/hook-events";
 import { capturePane, listPanes } from "../core/tmux";
@@ -219,7 +233,14 @@ async function dictationContextFor(sessionId: string): Promise<DictationContext>
   // full recompute, in front of the transcription the user is waiting for.
   const row = (lastDiscovered ?? []).find((s) => s.id === sessionId);
   const skillNames = (Array.isArray(skills) ? (skills as SlashCommand[]) : []).filter((k) => k.source !== "builtin").map((k) => k.name);
-  return buildContext({ repo: row?.repo, branch: row?.branch, skills: skillNames, turns: tx?.turns ?? [], personal: readPersonalVocab()?.terms ?? [], learned: readLearned() });
+  return buildContext({
+    repo: row?.repo,
+    branch: row?.branch,
+    skills: skillNames,
+    turns: tx?.turns ?? [],
+    personal: readPersonalVocab()?.terms ?? [],
+    learned: readLearned(),
+  });
 }
 
 /**
@@ -448,7 +469,6 @@ function pruneOldUploads(): void {
 // concurrent subprocess swarms.
 // ---------------------------------------------------------------------------
 
-
 /**
  * Primary display label: AI name / ticket / branch (via buildSessionLabel), but
  * when that degrades to a bare branch — i.e. the session has no name yet — prefer
@@ -570,9 +590,7 @@ async function reposPayload(): Promise<
 > {
   const cfg = await loadConfig();
   const sessions = lastDiscovered ?? (await discoverSessions({})).sessions;
-  const sessionRepos = sessions
-    .filter((s) => s.repoPath)
-    .map((s) => ({ name: s.repo, path: s.repoPath }));
+  const sessionRepos = sessions.filter((s) => s.repoPath).map((s) => ({ name: s.repo, path: s.repoPath }));
   const repos = await discoverRepos(sessionRepos, cfg.repositories.roots);
   const recent = await recentRepos(repos.filter((r) => !r.isWorktree).map((r) => r.path));
   return repos.map((r) => {
@@ -928,9 +946,7 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
     rows: payload,
     // Cursor only while browsing, and only when the page filled (more may exist).
     before: !q && rows.length === HISTORY_PAGE ? rows[rows.length - 1]!.modified.getTime() : null,
-    repos: [...repoCounts.entries()]
-      .filter(([r]) => primary.has(r))
-      .map(([r, count]) => ({ repo: r, count })),
+    repos: [...repoCounts.entries()].filter(([r]) => primary.has(r)).map(([r, count]) => ({ repo: r, count })),
   };
 }
 
@@ -1084,9 +1100,7 @@ async function computeSessionsPayload(): Promise<unknown> {
       const seen = new Set<string>();
       for (const row of orderInboxRows(composed, discovery, now)) {
         seen.add(row.id);
-        const detail =
-          projected.get(row.id) ??
-          (row.snapshot ? await projectSnapshotOnly(row.snapshot, row.meta.since) : null);
+        const detail = projected.get(row.id) ?? (row.snapshot ? await projectSnapshotOnly(row.snapshot, row.meta.since) : null);
         if (detail) ordered.push({ ...detail, inbox: row.meta });
       }
       for (const r of value) if (!seen.has(r.id)) ordered.push(r);
@@ -1433,13 +1447,7 @@ function streamResponse(deviceId?: string): Response {
 // surface it via the pending-file; an ATTACHED session has no file, so confirm a
 // permission prompt is live on the pane and synthesize the same card shape from the
 // pending tool call (identical Allow/Deny UI; /decision drives the keys instead).
-function resolveApproval(
-  txId: string,
-  id: string,
-  pt: ReturnType<typeof pendingToolCall>,
-  pane: string | null,
-  capture: string,
-) {
+function resolveApproval(txId: string, id: string, pt: ReturnType<typeof pendingToolCall>, pane: string | null, capture: string) {
   let approval: PendingApproval | null = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
   if (!approval && pane && pt && isAttachedApproval(pt, capture)) {
     approval = {
@@ -1469,12 +1477,7 @@ function isAttachedApproval(pt: ReturnType<typeof pendingToolCall>, capture: str
 // open, a permission prompt with no pending tool behind it or raised by a subagent), when `liveDialog` accepts it
 // for Claude's native status and neither a question nor an approval explains it — those
 // have their own cards.
-function resolveDialog(
-  status: SessionStatus | null,
-  approval: unknown,
-  pt: ReturnType<typeof pendingToolCall>,
-  capture: string,
-) {
+function resolveDialog(status: SessionStatus | null, approval: unknown, pt: ReturnType<typeof pendingToolCall>, capture: string) {
   if (approval || (pt?.name === "AskUserQuestion" && pt.question)) return null;
   return liveDialog(status, capture);
 }
@@ -1822,7 +1825,9 @@ async function route(req: Request): Promise<Response> {
     const ctx = await dictationContextFor(id);
     const tCtx = performance.now();
     const r = await transcribe(audio, ctx, key);
-    console.error(`dictation: ${audio.size}B ctx=${Math.round(tCtx - t0)}ms stt=${Math.round(performance.now() - tCtx)}ms ${"error" in r ? `error ${r.error}` : `${r.text.length} chars`}`);
+    console.error(
+      `dictation: ${audio.size}B ctx=${Math.round(tCtx - t0)}ms stt=${Math.round(performance.now() - tCtx)}ms ${"error" in r ? `error ${r.error}` : `${r.text.length} chars`}`,
+    );
     if ("error" in r) {
       console.error(`dictation: transcribe failed: ${r.error}`);
       if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" }, 400); // final: the client retries only 5xx
@@ -1843,7 +1848,14 @@ async function route(req: Request): Promise<Response> {
     const t0 = performance.now();
     const r = await cleanDictation(p.raw, p.ctx);
     const ms = Math.round(performance.now() - t0);
-    logDictationTake({ id: takeId, sessionId: p.sessionId, mic: p.mic, raw: p.raw, ms, ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }) });
+    logDictationTake({
+      id: takeId,
+      sessionId: p.sessionId,
+      mic: p.mic,
+      raw: p.raw,
+      ms,
+      ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
+    });
     if ("error" in r) {
       console.error(`dictation: cleanup failed: ${r.error}`);
       return json({ ok: false, reason: "clean-failed" }, 502);
@@ -1855,17 +1867,26 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && path === "/dictation/outcome") {
     const b = (await req.json().catch(() => ({}))) as { sessionId?: unknown; sent?: unknown; dictations?: unknown };
     const dictations = Array.isArray(b.dictations)
-      ? b.dictations.filter((d): d is { id?: unknown; raw: string; final: string } => typeof d?.raw === "string" && typeof d?.final === "string")
+      ? b.dictations.filter(
+          (d): d is { id?: unknown; raw: string; final: string } => typeof d?.raw === "string" && typeof d?.final === "string",
+        )
       : [];
-    if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length) return json({ ok: false, reason: "bad-request" }, 400);
-    logDictationOutcome({ sessionId: b.sessionId, dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })), sent: b.sent });
+    if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length)
+      return json({ ok: false, reason: "bad-request" }, 400);
+    logDictationOutcome({
+      sessionId: b.sessionId,
+      dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })),
+      sent: b.sent,
+    });
     // Awaited (a claude -p check per candidate, usually none) so portkey can show what was learned, with an Undo.
     return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) });
   }
 
   if (method === "POST" && path === "/dictation/forget") {
     const b = (await req.json().catch(() => ({}))) as { pairs?: unknown };
-    const pairs = Array.isArray(b.pairs) ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string") : [];
+    const pairs = Array.isArray(b.pairs)
+      ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string")
+      : [];
     if (!pairs.length) return json({ ok: false, reason: "bad-request" }, 400);
     return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" }, 500);
   }
@@ -1969,11 +1990,7 @@ async function route(req: Request): Promise<Response> {
       text?: unknown;
       mode?: unknown;
     };
-    if (
-      typeof body.upCount !== "number" ||
-      typeof body.text !== "string" ||
-      (body.mode !== "conversation" && body.mode !== "both")
-    ) {
+    if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
       return json({ ok: false, reason: "bad-args" }, 400);
     }
     const id = decodeURIComponent(rewind[1]!);
@@ -2028,9 +2045,7 @@ async function route(req: Request): Promise<Response> {
     const valid =
       Array.isArray(sels) &&
       sels.length > 0 &&
-      sels.every(
-        (s) => typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")),
-      );
+      sels.every((s) => typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")));
     if (!valid) return json({ ok: false, reason: "bad-selection" }, 400);
     const id = decodeURIComponent(answer[1]!);
     // A parked job's open question lives in the JOB session's hook state; its pane
@@ -2073,8 +2088,7 @@ async function route(req: Request): Promise<Response> {
     // Discovery-never-ran is UNKNOWN, not pane-less: a null lastDiscovered would
     // otherwise classify every id as pane-less and let the store write through a
     // failed kill — exactly the race the gate exists to block.
-    const paneless =
-      lastDiscovered !== null && !lastDiscovered.find((s) => s.id === id)?.tmuxPane;
+    const paneless = lastDiscovered !== null && !lastDiscovered.find((s) => s.id === id)?.tmuxPane;
     let stored = false;
     const store = getInboxStore();
     if (store && (result.ok || paneless)) {
@@ -2296,9 +2310,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   const port = Number(process.env.CLAUDE0_BRIDGE_PORT ?? "8473");
 
   if (!isAllowedHost(host)) {
-    throw new Error(
-      `CLAUDE0_BRIDGE_HOST=${host} is not loopback — refusing to bind (fail-closed; reach it through tailscale serve)`,
-    );
+    throw new Error(`CLAUDE0_BRIDGE_HOST=${host} is not loopback — refusing to bind (fail-closed; reach it through tailscale serve)`);
   }
   void refreshTailnet();
 

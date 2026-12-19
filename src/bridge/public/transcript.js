@@ -43,9 +43,7 @@ export const isPromptTurn = (turn) =>
   turn.role === "user" &&
   !turn.queued &&
   !turnMarkerText(turn) &&
-  (!!turn.bash ||
-    !!turn.teammate ||
-    (turn.content || []).some((b) => b.type === "text" || b.type === "image"));
+  (!!turn.bash || !!turn.teammate || (turn.content || []).some((b) => b.type === "text" || b.type === "image"));
 
 // Ordered turn indices that are actual /rewind CHECKPOINTS. A typed prompt only becomes a
 // checkpoint once it starts producing output — i.e. an assistant turn follows it before the

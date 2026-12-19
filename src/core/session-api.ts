@@ -42,7 +42,14 @@ import { inheritName, loadNameCache, saveNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
-import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows, type BackgroundTask } from "./background-tasks";
+import {
+  parseBackgroundTasks,
+  liveScripts,
+  agentScriptsAt,
+  withWorkflowProgress,
+  endedWorkflows,
+  type BackgroundTask,
+} from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
 import { jsonlLines, WAITS_ON_USER, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
@@ -133,13 +140,7 @@ export interface PaneStatusline {
 // an alias, never a versioned model id: Claude saves the arg verbatim as the new-session
 // default, so an id would pin every future session to that version, while `opus[1m]` keeps
 // tracking the current Opus.
-export const MODEL_ARGS = [
-  "default",
-  "opus[1m]",
-  "fable",
-  "sonnet",
-  "haiku",
-] as const;
+export const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const;
 export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const;
 export const isModelArg = (v: string): boolean => (MODEL_ARGS as readonly string[]).includes(v);
 export const isEffortArg = (v: string): boolean => (EFFORT_ARGS as readonly string[]).includes(v);
@@ -198,12 +199,18 @@ export function parseStatusline(line: string): { model?: string; effort?: string
  */
 export async function readPaneStatusline(paneId: string, capture?: string): Promise<PaneStatusline> {
   const cap = capture ?? (await capturePane(paneId));
-  const tail = cap.split("\n").map((l) => l.trimEnd()).slice(-12);
+  const tail = cap
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .slice(-12);
   const res: PaneStatusline = {};
   for (let i = tail.length - 1; i >= 0; i--) {
     const l = tail[i]!.trim();
     if (!res.mode && /(⏵⏵|⏸|⏵).*(mode|accept edits|permissions)/i.test(l)) {
-      res.mode = l.replace(/\s*\(shift\+tab[^)]*\)/i, "").replace(/\s*·.*$/, "").trim();
+      res.mode = l
+        .replace(/\s*\(shift\+tab[^)]*\)/i, "")
+        .replace(/\s*·.*$/, "")
+        .trim();
     }
     if (!res.statusline && /\d[\d.]*[km]?\s*\/\s*\d[\d.]*[km]?\s*\(\d+%\)/i.test(l)) {
       res.statusline = l;
@@ -216,7 +223,36 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
 export type SendResult = {
   ok: boolean;
-  reason?: "no-pane" | "no-question" | "stale-question" | "stale-approval" | "not-presented" | "not-held" | "no-prompt" | "no-session" | "rewind-unavailable" | "rewind-mismatch" | "rewind-mode" | "bad-image" | "bad-selection" | "no-confirm" | "no-repo" | "no-transcript" | "resume-failed" | "not-found" | "shell-clear-failed" | "draft-stash-failed" | "clear-failed" | "notification-clear-failed" | "agent-list-focused" | "draft-present" | "draft-clear-failed" | "no-input-box" | "no-dialog" | "stale-dialog" | "stash-occupied";
+  reason?:
+    | "no-pane"
+    | "no-question"
+    | "stale-question"
+    | "stale-approval"
+    | "not-presented"
+    | "not-held"
+    | "no-prompt"
+    | "no-session"
+    | "rewind-unavailable"
+    | "rewind-mismatch"
+    | "rewind-mode"
+    | "bad-image"
+    | "bad-selection"
+    | "no-confirm"
+    | "no-repo"
+    | "no-transcript"
+    | "resume-failed"
+    | "not-found"
+    | "shell-clear-failed"
+    | "draft-stash-failed"
+    | "clear-failed"
+    | "notification-clear-failed"
+    | "agent-list-focused"
+    | "draft-present"
+    | "draft-clear-failed"
+    | "no-input-box"
+    | "no-dialog"
+    | "stale-dialog"
+    | "stash-occupied";
   /** Fresh session id, set by createSession to the dictated id. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
@@ -316,12 +352,7 @@ async function waitForPromptLive(paneId: string): Promise<void> {
  * `restoreSession`. Relocates to the base repo if the session's worktree was deleted so the
  * resume lands. Returns the NEW fork's id (never the parent's).
  */
-export async function forkSession(
-  sessionId: string,
-  repoPath: string,
-  baseRepoPath: string,
-  name?: string,
-): Promise<SendResult> {
+export async function forkSession(sessionId: string, repoPath: string, baseRepoPath: string, name?: string): Promise<SendResult> {
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
   // While a live parked job (kind:"bg") owns this session's pane, the conversation the
@@ -394,11 +425,7 @@ async function seedForkTranscript(parentId: string, forkId: string, effectivePat
  * nowhere to resume; the thread stays readable. Cheap disk checks (one `stat` via
  * Bun.file — NOT `Bun.file().exists()`, which is false for directories). Never throws.
  */
-export async function restoreState(
-  sessionId: string,
-  repoPath: string,
-  baseRepoPath: string,
-): Promise<RestoreState> {
+export async function restoreState(sessionId: string, repoPath: string, baseRepoPath: string): Promise<RestoreState> {
   if ((await resolveTranscriptPath(sessionId)) === null) return "no";
   if (await isDirectory(repoPath)) return "yes";
   if (baseRepoPath && baseRepoPath !== repoPath && (await isDirectory(baseRepoPath))) return "relocated";
@@ -479,7 +506,10 @@ export function pickerCursorText(screen: string): string | null {
 
 /** True when the cursor text (possibly truncated with …) is a prefix of expected. */
 export function cursorMatches(cursorText: string, expected: string): boolean {
-  const c = cursorText.replace(/[…]+$/, "").replace(/\.\.\.$/, "").trim();
+  const c = cursorText
+    .replace(/[…]+$/, "")
+    .replace(/\.\.\.$/, "")
+    .trim();
   if (c.length < 3) return false;
   return norm(expected).startsWith(c.slice(0, Math.min(c.length, 40)));
 }
@@ -543,12 +573,7 @@ export async function rewindSession(
 }
 
 /** The pane-level picker driver — expects an empty prompt (`rewindSession` ensures it). */
-async function rewindByPane(
-  paneId: string,
-  upCount: number,
-  expectedText: string,
-  mode: "conversation" | "both",
-): Promise<SendResult> {
+async function rewindByPane(paneId: string, upCount: number, expectedText: string, mode: "conversation" | "both"): Promise<SendResult> {
   // Open the picker: type /rewind, submit.
   await sendLiteral(paneId, "/rewind");
   await Bun.sleep(KEY_GAP);
@@ -633,9 +658,7 @@ interface SubagentMeta {
 export async function listSubagents(transcriptPaths: string[]): Promise<SubagentSummary[]> {
   const out: SubagentSummary[] = [];
   for (const path of transcriptPaths) out.push(...(await listSubagentsIn(subagentsDir(path))));
-  out.sort(
-    (a, b) => (a.spawnDepth ?? 1) - (b.spawnDepth ?? 1) || a.description.localeCompare(b.description),
-  );
+  out.sort((a, b) => (a.spawnDepth ?? 1) - (b.spawnDepth ?? 1) || a.description.localeCompare(b.description));
   return out;
 }
 
@@ -695,15 +718,18 @@ const OPENING_TURN_CAP = 2048;
 // and its brief is the turn after: that call is dropped so the brief is the opening turn.
 export function capOpeningTurn(turns: TranscriptTurn[]): void {
   const lead = turns[0];
-  if (lead?.role === "assistant" && turns[1]?.role === "user" && lead.content.length > 0 && lead.content.every((b) => b.type === "tool_use" && b.name === "Agent")) {
+  if (
+    lead?.role === "assistant" &&
+    turns[1]?.role === "user" &&
+    lead.content.length > 0 &&
+    lead.content.every((b) => b.type === "tool_use" && b.name === "Agent")
+  ) {
     turns.shift();
   }
   const first = turns[0];
   if (!first || first.role !== "user") return;
   first.content = first.content.map((b) =>
-    b.type === "text" && b.text.length > OPENING_TURN_CAP
-      ? { type: "text", text: `${b.text.slice(0, OPENING_TURN_CAP)}… (truncated)` }
-      : b,
+    b.type === "text" && b.text.length > OPENING_TURN_CAP ? { type: "text", text: `${b.text.slice(0, OPENING_TURN_CAP)}… (truncated)` } : b,
   );
 }
 
@@ -715,10 +741,7 @@ export function capOpeningTurn(turns: TranscriptTurn[]): void {
  * dir is tried (newest first — the common case). Returns null on a bad agentId
  * (traversal guard), an unresolvable session, or a missing/unreadable file.
  */
-export async function getSubagentTranscript(
-  sessionId: string,
-  agentId: string,
-): Promise<SessionTranscript | null> {
+export async function getSubagentTranscript(sessionId: string, agentId: string): Promise<SessionTranscript | null> {
   if (!isValidAgentId(agentId)) return null;
   const paths = await resolveTranscriptPaths(sessionId);
   for (let i = paths.length - 1; i >= 0; i--) {
@@ -771,8 +794,7 @@ function slimToolUse(
   for (const k of TOOL_ARG_FIELDS) {
     const v = raw[k];
     if (typeof v === "string" && v) {
-      input[k] =
-        UNCAPPED_FIELDS.has(k) || v.length <= TOOL_ARG_CAP ? v : v.slice(0, TOOL_ARG_CAP) + "…";
+      input[k] = UNCAPPED_FIELDS.has(k) || v.length <= TOOL_ARG_CAP ? v : v.slice(0, TOOL_ARG_CAP) + "…";
     }
   }
   // An AskUserQuestion's input has none of the generic arg fields — lift the first
@@ -864,10 +886,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
         if (typeof message === "string" && message) content.push({ type: "text", text: message });
       } else if (b.type === "tool_use") {
         const res = results.get(b.id);
-        const qa =
-          res && b.name === "AskUserQuestion" && !res.is_error
-            ? parseQuestionAnswers(toolResultText(res.content))
-            : undefined;
+        const qa = res && b.name === "AskUserQuestion" && !res.is_error ? parseQuestionAnswers(toolResultText(res.content)) : undefined;
         const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
         // A question or plan approval waits on the user from its call to its result: the
         // phone leaves that stretch out of "Worked" (docs/portkey.md § The thread as reports).
@@ -900,10 +919,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
  * redirect). `openQuestion` is the pending tool's question when it is an
  * `AskUserQuestion`; otherwise only `pendingTool` is set.
  */
-export function buildSessionTranscript(
-  turns: TranscriptTurn[],
-  pendingTool: PendingToolCall | null,
-): SessionTranscript {
+export function buildSessionTranscript(turns: TranscriptTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
   const result: SessionTranscript = { turns };
   const lastAssistant = lastAssistantMessage(turns);
   if (lastAssistant !== undefined) result.lastAssistant = lastAssistant;
@@ -955,10 +971,14 @@ const REV_EPOCH = Date.now().toString(36);
  * (retention cleanup of an old project dir). Order is preserved — oldest→newest in,
  * oldest→newest out — so the live file stays last.
  */
-async function statSurvivors(
-  paths: string[],
-): Promise<{ path: string; stat: { size: number; mtimeMs: number } }[]> {
-  const stats = await Promise.all(paths.map((p) => Bun.file(p).stat().catch(() => null)));
+async function statSurvivors(paths: string[]): Promise<{ path: string; stat: { size: number; mtimeMs: number } }[]> {
+  const stats = await Promise.all(
+    paths.map((p) =>
+      Bun.file(p)
+        .stat()
+        .catch(() => null),
+    ),
+  );
   return paths.flatMap((path, i) => {
     const stat = stats[i];
     return stat ? [{ path, stat }] : [];
@@ -971,13 +991,18 @@ async function statSurvivors(
  * `/transcript?rev=` fast path compares this against the client's held rev — one memoized
  * path lookup, one stat per file, and a read of the native session files for `liveSince`.
  */
-export async function transcriptRevAt(
-  sessionId: string,
-): Promise<{ paths: string[]; rev: string; liveSince: number | null } | null> {
+export async function transcriptRevAt(sessionId: string): Promise<{ paths: string[]; rev: string; liveSince: number | null } | null> {
   const files = await statSurvivors(await resolveTranscriptPaths(sessionId));
   if (files.length === 0) return null;
   const liveSince = await liveProcessStartedAt(sessionId);
-  return { paths: files.map((f) => f.path), rev: combinedRev(files.map((f) => f.stat), liveSince), liveSince };
+  return {
+    paths: files.map((f) => f.path),
+    rev: combinedRev(
+      files.map((f) => f.stat),
+      liveSince,
+    ),
+    liveSince,
+  };
 }
 
 /**
@@ -1057,8 +1082,7 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
       if (rec.type !== "queue-operation") return;
       switch (rec.operation) {
         case "enqueue":
-          if (typeof rec.content === "string")
-            queue.push({ text: rec.content, needles: deliveryNeedles(rec.content), delivered: false });
+          if (typeof rec.content === "string") queue.push({ text: rec.content, needles: deliveryNeedles(rec.content), delivered: false });
           break;
         case "dequeue":
           queue.shift();
@@ -1193,7 +1217,10 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
     for (const f of files) for await (const line of jsonlLines(f.path)) lines.push(line);
     const entry = {
       statKey,
-      rev: combinedRev(files.map((f) => f.stat), liveSince),
+      rev: combinedRev(
+        files.map((f) => f.stat),
+        liveSince,
+      ),
       turns: parseActiveBranch(lines, liveSince),
       // Piggybacked on the same read: background tasks, the queued-message replay, and
       // context usage change only when the files do (all are transcript records), so
@@ -1298,9 +1325,7 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
     }
     if (u && typeof u.input_tokens === "number") {
       const tokens =
-        (u.input_tokens as number) +
-        ((u.cache_creation_input_tokens as number) || 0) +
-        ((u.cache_read_input_tokens as number) || 0);
+        (u.input_tokens as number) + ((u.cache_creation_input_tokens as number) || 0) + ((u.cache_read_input_tokens as number) || 0);
       const size = tokens > 200_000 ? 1_000_000 : 200_000;
       return { tokens, size, percent: Math.round((tokens * 100) / size) };
     }
@@ -1314,11 +1339,7 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
  * before the stale entry is evicted); null if none. A plain object walk on purpose:
  * tmux paneIds are `%`-prefixed, so `JSON.parse` preserves insertion order.
  */
-export function pickPane(
-  sessionId: string,
-  paneMap: Record<string, string>,
-  livePaneIds: Set<string>,
-): string | null {
+export function pickPane(sessionId: string, paneMap: Record<string, string>, livePaneIds: Set<string>): string | null {
   let pick: string | null = null;
   for (const [paneId, sid] of Object.entries(paneMap)) {
     if (sid === sessionId && livePaneIds.has(paneId)) pick = paneId;
@@ -1577,12 +1598,7 @@ export type SendStep =
  * is text Claude itself put back (a /rewind or an interrupt revert), and a stash would
  * carry it across every future send.
  */
-export function buildSendPlan(
-  text: string,
-  imagePaths: string[],
-  draft: DraftAction,
-  held = false,
-): SendStep[] {
+export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAction, held = false): SendStep[] {
   const body: SendStep[] =
     imagePaths.length === 0
       ? [{ kind: "text", text }]
@@ -1913,7 +1929,12 @@ async function prepareInput(
 
 /** Whether `draft` is the one the phone copied with "use" (`usedDraft`) and the outgoing message still carries it. */
 function isUsedDraft(draft: string, outgoing: string | undefined, usedDraft: string | undefined): boolean {
-  return outgoing !== undefined && usedDraft !== undefined && sameText(draft, usedDraft) && whitespaceFree(outgoing).includes(whitespaceFree(usedDraft));
+  return (
+    outgoing !== undefined &&
+    usedDraft !== undefined &&
+    sameText(draft, usedDraft) &&
+    whitespaceFree(outgoing).includes(whitespaceFree(usedDraft))
+  );
 }
 
 function whitespaceFree(s: string): string {
@@ -1954,12 +1975,7 @@ async function restashAfterSubmit(paneId: string): Promise<boolean> {
  * Thin executor over `buildSendPlan` (where the ordering + draft-guard logic is tested):
  * resolve the pane, snapshot whether a draft is present, then run each planned step.
  */
-export async function sendMessage(
-  sessionId: string,
-  text: string,
-  imagePaths: string[] = [],
-  usedDraft?: string,
-): Promise<SendResult> {
+export async function sendMessage(sessionId: string, text: string, imagePaths: string[] = [], usedDraft?: string): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   const input = await prepareInput(sessionId, paneId, text, usedDraft);
@@ -2175,8 +2191,10 @@ export function parseDialog(capture: string): PaneDialog | null {
       const within = (l: string) => /\S/.test(l) && l.search(/\S/) > numCol; // description / wrapped label
       let a = cursorRow;
       let b = cursorRow;
-      for (let i = cursorRow - 1; i >= 0 && (option(region[i]!) !== null || within(region[i]!)); i--) if (option(region[i]!) !== null) a = i;
-      for (let i = cursorRow + 1; i < region.length && (option(region[i]!) !== null || within(region[i]!)); i++) if (option(region[i]!) !== null) b = i;
+      for (let i = cursorRow - 1; i >= 0 && (option(region[i]!) !== null || within(region[i]!)); i--)
+        if (option(region[i]!) !== null) a = i;
+      for (let i = cursorRow + 1; i < region.length && (option(region[i]!) !== null || within(region[i]!)); i++)
+        if (option(region[i]!) !== null) b = i;
       for (let i = a; i <= b; i++) {
         const label = option(region[i]!);
         if (label !== null) {
@@ -2388,7 +2406,8 @@ function eachStyledChar(styled: string, visit: (ch: string, dim: boolean, revers
           const p = params[j]!;
           if (p === "" || p === "0") dim = reverse = false;
           else if (p === "2") dim = true;
-          else if (p === "22") dim = false; // "normal intensity" — ends dim without a full reset
+          else if (p === "22")
+            dim = false; // "normal intensity" — ends dim without a full reset
           else if (p === "7") reverse = true;
           else if (p === "27") reverse = false;
           // Extended color: 38/48 consume sub-params (5;n or 2;r;g;b). Without
@@ -2596,7 +2615,10 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
           const content = rec.message?.content;
           if (typeof content === "string") out.push(content);
           else if (Array.isArray(content)) {
-            const text = content.filter((b) => b?.type === "text").map((b) => b.text).join("");
+            const text = content
+              .filter((b) => b?.type === "text")
+              .map((b) => b.text)
+              .join("");
             if (text) out.push(text);
           }
         } catch {}
@@ -2646,11 +2668,7 @@ export function shellModeInput(capture: string): { text: string } | null {
  * elsewhere and a NEW one is pending), and without the pin the selections would
  * silently answer a question the user never saw.
  */
-export async function answerSessionQuestion(
-  sessionId: string,
-  selections: (number | number[])[],
-  toolUseId?: string,
-): Promise<SendResult> {
+export async function answerSessionQuestion(sessionId: string, selections: (number | number[])[], toolUseId?: string): Promise<SendResult> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (toolUseId && toolUseId !== pending!.toolUseId) return { ok: false, reason: "stale-question" };

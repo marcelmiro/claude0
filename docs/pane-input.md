@@ -14,13 +14,13 @@ Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 `sendMessage`, `setSessionModelEffort` and `rewindSession` all run it before any key. The
 order matters — each step clears a widget that would swallow the next step's keys:
 
-| # | Step | Function | Refuses with |
-|---|---|---|---|
-| 1 | A framed input box is on screen (none ⇒ a dialog is up) | `inputBoxRow` | `no-input-box` |
-| 2 | Hand focus back from the agent list / footer task item | `releaseAgentList` (`agentListFocused`, `footerFocused`) | `agent-list-focused` |
-| 3 | Dismiss background-task notification rows | `clearNotificationRows` | `notification-clear-failed` |
-| 4 | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput` | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
-| 5 | Classify the input, ghost text dropped | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied` |
+| #   | Step                                                                      | Function                                                           | Refuses with                                                 |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 1   | A framed input box is on screen (none ⇒ a dialog is up)                   | `inputBoxRow`                                                      | `no-input-box`                                               |
+| 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
+| 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
+| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
+| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`                                             |
 
 Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send step:
 
@@ -101,11 +101,11 @@ Pinned by styled lab captures in `test/fixtures/viewport/` (`input-cursor-top`,
 What Escape does to a running turn depends on whether any API bytes had arrived and
 whether the input box was occupied:
 
-| Condition at Escape | TUI shows | JSONL signature | Branch fate |
-|---|---|---|---|
-| Pre-stream + empty input | **revert** — text moves back into the input box, nothing drawn | prompt record left as a childless **bare leaf, no marker** | next send forks past it |
-| Pre-stream + occupied input | **keep** — message + `⎿ Interrupted` line; draft untouched | prompt + `[Request interrupted by user]` marker, `interruptedMessageId: null` | stays; next send chains after the marker |
-| Stream started (thinking deltas count) | **keep** — plus any partial text | marker with `interruptedMessageId` set; a thinking-only partial persists **no assistant record** | stays |
+| Condition at Escape                    | TUI shows                                                      | JSONL signature                                                                                  | Branch fate                              |
+| -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| Pre-stream + empty input               | **revert** — text moves back into the input box, nothing drawn | prompt record left as a childless **bare leaf, no marker**                                       | next send forks past it                  |
+| Pre-stream + occupied input            | **keep** — message + `⎿ Interrupted` line; draft untouched     | prompt + `[Request interrupted by user]` marker, `interruptedMessageId: null`                    | stays; next send chains after the marker |
+| Stream started (thinking deltas count) | **keep** — plus any partial text                               | marker with `interruptedMessageId` set; a thinking-only partial persists **no assistant record** | stays                                    |
 
 - Escape with queued mid-turn messages interrupts the turn and the queue **auto-submits**
   as the next prompt. A second Escape changes nothing. Interrupted partial text persists

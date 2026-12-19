@@ -16,9 +16,7 @@ import { retryOnDeadline } from "./deadline";
  */
 export function sessionIdFromCommand(command: string): string | undefined {
   if (/--fork-session\b/.test(command)) return undefined;
-  const m = command.match(
-    /(?:--resume|-r)[\s=]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/,
-  );
+  const m = command.match(/(?:--resume|-r)[\s=]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/);
   return m?.[1];
 }
 
@@ -69,7 +67,7 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       // Rejects: "node /Users/x/.claude/local/mcp-server-foo/index.js"
       const isClaude =
         /(?:^|\s|\/)claude(?:\s|$)/.test(command) || // "claude" as binary name
-        /\/claude-code\//.test(command);                // npm package path (requires dir context)
+        /\/claude-code\//.test(command); // npm package path (requires dir context)
       if (!isClaude) continue;
 
       // Filter out the grep process itself (if somehow captured)
@@ -90,8 +88,7 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       const pid = parseInt(pidStr, 10);
       const isFork = /--fork-session\b/.test(command);
       const sessionId =
-        dictatedSessionId(command) ??
-        (isFork ? ((await nativeSessionIdByPid(pid)) ?? undefined) : sessionIdFromCommand(command));
+        dictatedSessionId(command) ?? (isFork ? ((await nativeSessionIdByPid(pid)) ?? undefined) : sessionIdFromCommand(command));
       results.push({ pid, tty, command, sessionId, isFork });
     }
 

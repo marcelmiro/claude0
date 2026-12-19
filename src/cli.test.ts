@@ -19,15 +19,7 @@ const claudeDir = `${TEST_HOME}/.claude`;
 const settingsPath = `${claudeDir}/settings.json`;
 const configDir = `${TEST_HOME}/.config/claude0`;
 const hooksDir = `${configDir}/hooks`;
-const EVENTS = [
-  "SessionStart",
-  "UserPromptSubmit",
-  "PostToolUse",
-  "Notification",
-  "Stop",
-  "SubagentStop",
-  "PreToolUse",
-];
+const EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SubagentStop", "PreToolUse"];
 
 beforeEach(() => {
   rmSync(claudeDir, { recursive: true, force: true });
@@ -70,9 +62,7 @@ test("setup installs Claude0-owned terminal fragments and imports them idempoten
   expect(tmuxFragment).not.toContain("catppuccin");
   expect(readlinkSync(`${TEST_HOME}/.local/bin/claude0`)).toBe(`${import.meta.dir}/../bin/claude0.ts`);
   expect(readlinkSync(`${TEST_HOME}/.local/bin/c0`)).toBe(`${import.meta.dir}/../bin/claude0.ts`);
-  expect(readFileSync(`${configDir}/terminal-launcher`, "utf8")).toContain(
-    "MOSH_SERVER_NETWORK_TMOUT=86400",
-  );
+  expect(readFileSync(`${configDir}/terminal-launcher`, "utf8")).toContain("MOSH_SERVER_NETWORK_TMOUT=86400");
   const zshrc = readFileSync(`${TEST_HOME}/.zshrc`, "utf8");
   const tmux = readFileSync(`${TEST_HOME}/.tmux.conf`, "utf8");
   expect(zshrc).toContain("# user zsh config");
@@ -117,17 +107,13 @@ type Registration = SettingsEntry & { hooks: NonNullable<SettingsEntry["hooks"]>
 function hookEntries(settings: SettingsFile, event: string): Registration[] {
   const entries = settings.hooks?.[event] ?? [];
   return entries.filter(
-    (e): e is Registration =>
-      Array.isArray(e.hooks) &&
-      e.hooks.some((h) => typeof h.command === "string" && h.command.includes(hooksDir)),
+    (e): e is Registration => Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === "string" && h.command.includes(hooksDir)),
   );
 }
 
 /** The Claude0 registration for an event whose command runs the given script. */
 function hookEntry(settings: SettingsFile, event: string, script: string): Registration {
-  const entry = hookEntries(settings, event).find((e) =>
-    e.hooks.some((h) => typeof h.command === "string" && h.command.includes(script)),
-  );
+  const entry = hookEntries(settings, event).find((e) => e.hooks.some((h) => typeof h.command === "string" && h.command.includes(script)));
   if (!entry) throw new Error(`no Claude0 ${event} registration runs ${script}`);
   return entry;
 }
@@ -140,9 +126,7 @@ test("a $HOME-portable registration is recognized, kept verbatim, and not duplic
     settingsPath,
     JSON.stringify({
       hooks: {
-        SessionStart: [
-          { hooks: [{ type: "command", command: 'bash "$HOME/.config/claude0/hooks/session-start.sh"' }] },
-        ],
+        SessionStart: [{ hooks: [{ type: "command", command: 'bash "$HOME/.config/claude0/hooks/session-start.sh"' }] }],
       },
     }),
   );
@@ -151,9 +135,7 @@ test("a $HOME-portable registration is recognized, kept verbatim, and not duplic
 
   const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const commands = settings.hooks.SessionStart.flatMap((e) => (e.hooks ?? []).map((h) => h.command));
-  expect(commands.filter((c: string) => c.includes("session-start.sh"))).toEqual([
-    'bash "$HOME/.config/claude0/hooks/session-start.sh"',
-  ]);
+  expect(commands.filter((c: string) => c.includes("session-start.sh"))).toEqual(['bash "$HOME/.config/claude0/hooks/session-start.sh"']);
 });
 
 test("zsh import is skipped when a dotfiles layer already sources the fragment", async () => {
@@ -205,9 +187,7 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   }
 
   // The pre-existing user hook on SessionStart survives alongside the Claude0 one.
-  const userHook = settings.hooks.SessionStart.some(
-    (e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"),
-  );
+  const userHook = settings.hooks.SessionStart.some((e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"));
   expect(userHook).toBe(true);
   expect(settings.hooks.SessionStart.length).toBe(2); // user + Claude0
 
@@ -252,13 +232,7 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
 
 test("setup() writes every hook script stamped with the current HOOK_VERSION", async () => {
   await setup();
-  for (const name of [
-    "session-start",
-    "event",
-    "pretooluse",
-    "question-pretooluse",
-    "peer-pretooluse",
-  ]) {
+  for (const name of ["session-start", "event", "pretooluse", "question-pretooluse", "peer-pretooluse"]) {
     const path = `${hooksDir}/${name}.sh`;
     expect(existsSync(path)).toBe(true);
     expect(readFileSync(path, "utf8")).toContain(`# HOOK_VERSION=${HOOK_VERSION}`);
@@ -367,9 +341,7 @@ test("setup() creates the sidebar autostart marker on a fresh machine", async ()
 test("setup without a user-managed resurrect renders the claude0-owned run-shell line", async () => {
   await setup();
   const fragment = readFileSync(`${configDir}/tmux.conf`, "utf8");
-  expect(fragment).toContain(
-    `run-shell '${TEST_HOME}/.config/claude0/plugins/tmux-resurrect/resurrect.tmux'`,
-  );
+  expect(fragment).toContain(`run-shell '${TEST_HOME}/.config/claude0/plugins/tmux-resurrect/resurrect.tmux'`);
   expect(fragment).not.toContain("{{RESURRECT_LOAD}}");
   // The clone itself never runs under the test seam — rendering only, no network.
   expect(existsSync(`${configDir}/plugins`)).toBe(false);
@@ -467,9 +439,7 @@ test("client setup restores a registered hook script that vanished", async () =>
     settingsPath,
     JSON.stringify({
       hooks: {
-        SessionStart: [
-          { hooks: [{ type: "command", command: 'bash "$HOME/.config/claude0/hooks/session-start.sh"' }] },
-        ],
+        SessionStart: [{ hooks: [{ type: "command", command: 'bash "$HOME/.config/claude0/hooks/session-start.sh"' }] }],
       },
     }),
   );

@@ -8,7 +8,7 @@ Status: accepted
 Host provisioning hard-failed without five files from the operator's private
 dotfiles repo, two shipped units hardcoded its TPM tmux-resurrect paths, and
 the README told host installers to clone and Stow that repo before claude0.
-The only *functional* dependency in all of it was tmux-resurrect; the rest was
+The only _functional_ dependency in all of it was tmux-resurrect; the rest was
 personal taste riding the product's install path.
 
 ## Decision
@@ -37,7 +37,7 @@ personal dotfiles are never required, replaced, or templated.
 
 - Fresh users get working resurrection with zero dotfiles; the operator's
   TPM-managed copy keeps winning byte-for-byte.
-- A TPM copy installed *after* setup double-loads until the next setup re-run
+- A TPM copy installed _after_ setup double-loads until the next setup re-run
   (doctor warns; re-run heals). An orphaned claude0 clone left behind by a TPM
   handover is accepted.
 
@@ -49,6 +49,6 @@ personal dotfiles are never required, replaced, or templated.
 - **A provision.d hook directory**: preserves the coupling politely — the
   premise was rejected, not the mechanism.
 - **Reimplementing resurrect natively**: the pane-layout machinery is
-  battle-tested; owning the *install* suffices.
+  battle-tested; owning the _install_ suffices.
 - **Templating the unit files**: no unit templating exists; runtime resolution
   via the subcommand is the smaller mechanism.

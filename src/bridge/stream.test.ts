@@ -1,5 +1,15 @@
 import { test, expect } from "bun:test";
-import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, transcriptGetBody, turnKey, type TranscriptGetBody } from "./stream";
+import {
+  addClient,
+  deltaTurns,
+  pushTranscript,
+  rememberRev,
+  removeClient,
+  subscribe,
+  transcriptGetBody,
+  turnKey,
+  type TranscriptGetBody,
+} from "./stream";
 import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
@@ -55,8 +65,7 @@ function connect(deviceId: string): { frames: () => Record<string, unknown>[]; c
   const c = { enqueue: (b: Uint8Array) => out.push(decoder.decode(b)) } as unknown as ReadableStreamDefaultController;
   addClient(c, deviceId);
   return {
-    frames: () =>
-      out.map((f) => JSON.parse(f.replace(/^data: /, "").trim())).filter((f) => f.type === "transcript"),
+    frames: () => out.map((f) => JSON.parse(f.replace(/^data: /, "").trim())).filter((f) => f.type === "transcript"),
     close: () => {
       removeClient(c);
       subscribe(deviceId, null);

@@ -45,10 +45,7 @@ test("AskUserQuestion checkbox UI is excluded (it has its own answer path)", () 
 });
 
 test("stale 'do you want to' text in scrollback (not near the bottom) does not trigger", () => {
-  const scrollback =
-    "  Do you want to proceed?\n" +
-    Array.from({ length: 25 }, (_, i) => `  output line ${i}`).join("\n") +
-    "\n❯ ";
+  const scrollback = "  Do you want to proceed?\n" + Array.from({ length: 25 }, (_, i) => `  output line ${i}`).join("\n") + "\n❯ ";
   expect(isPermissionPrompt(scrollback)).toBe(false);
 });
 

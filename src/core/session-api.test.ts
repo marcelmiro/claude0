@@ -100,9 +100,7 @@ function seedQuestionEvent(id: string, toolUseId: string): void {
       tool_name: "AskUserQuestion",
       tool_use_id: toolUseId,
       tool_input: {
-        questions: [
-          { question: "Pick", header: "H", options: [{ label: "A" }, { label: "B" }], multiSelect: false },
-        ],
+        questions: [{ question: "Pick", header: "H", options: [{ label: "A" }, { label: "B" }], multiSelect: false }],
       },
     }) + "\n",
   );
@@ -282,7 +280,9 @@ test("slimTurns: a question or plan approval carries when its result landed; oth
 });
 
 test("slimTurns: a background task's marker turn keeps its summary", () => {
-  expect(slimTurns([{ role: "user", content: [], taskNotice: "bench finished" }])).toEqual([{ role: "user", content: [], taskNotice: "bench finished" }]);
+  expect(slimTurns([{ role: "user", content: [], taskNotice: "bench finished" }])).toEqual([
+    { role: "user", content: [], taskNotice: "bench finished" },
+  ]);
 });
 
 test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
@@ -437,15 +437,11 @@ test("slimTurns: declined/unparseable AskUserQuestion → no qa, chip fallback k
   const turns = [
     {
       role: "assistant" as const,
-      content: [
-        { type: "tool_use" as const, id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Pick one" }] } },
-      ],
+      content: [{ type: "tool_use" as const, id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Pick one" }] } }],
     },
     {
       role: "user" as const,
-      content: [
-        { type: "tool_result" as const, tool_use_id: "q1", is_error: true, content: "User declined to answer" },
-      ],
+      content: [{ type: "tool_result" as const, tool_use_id: "q1", is_error: true, content: "User declined to answer" }],
     },
   ];
   const block = slimTurns(turns)[0]!.content[0] as {
@@ -464,18 +460,14 @@ test("slimTurns: the turn timestamp rides along", () => {
 });
 
 test("slimTurns: a turn emptied only by stripping is dropped; genuinely-empty kept", () => {
-  const stripped = slimTurns([
-    { role: "assistant", content: [{ type: "thinking", text: "x" }] },
-  ]);
+  const stripped = slimTurns([{ role: "assistant", content: [{ type: "thinking", text: "x" }] }]);
   expect(stripped).toEqual([]);
   const empty = slimTurns([{ role: "user", content: [] }]);
   expect(empty).toEqual([{ role: "user", content: [] }]);
 });
 
 test("slimTurns: keeps the byte-free image marker alongside text", () => {
-  const [t] = slimTurns([
-    { role: "user", content: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] },
-  ]);
+  const [t] = slimTurns([{ role: "user", content: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] }]);
   expect(t!.content).toEqual([{ type: "text", text: "[Image #1] look" }, { type: "image" }]);
 });
 
@@ -507,17 +499,11 @@ test("slimTurns: per-turn flags (queued, compactSummary, command, bash, teammate
 // --- composeMessageSteps (keystroke sequence for a message) ---------------------
 
 test("composeMessageSteps: text-only → literal + enter (no paste)", () => {
-  expect(composeMessageSteps("hello", [])).toEqual([
-    { kind: "literal", text: "hello" },
-    { kind: "enter" },
-  ]);
+  expect(composeMessageSteps("hello", [])).toEqual([{ kind: "literal", text: "hello" }, { kind: "enter" }]);
 });
 
 test("composeMessageSteps: image-only → paste + enter (no literal)", () => {
-  expect(composeMessageSteps("", ["/u/a.png"])).toEqual([
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "enter" },
-  ]);
+  expect(composeMessageSteps("", ["/u/a.png"])).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "enter" }]);
 });
 
 test("composeMessageSteps: image + caption → paste, space-prefixed caption, enter", () => {
@@ -530,18 +516,11 @@ test("composeMessageSteps: image + caption → paste, space-prefixed caption, en
 
 test("composeMessageSteps: multiple images paste in order before the single terminal enter", () => {
   const steps = composeMessageSteps("", ["/u/a.png", "/u/b.png"]);
-  expect(steps).toEqual([
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "paste", text: "/u/b.png" },
-    { kind: "enter" },
-  ]);
+  expect(steps).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "paste", text: "/u/b.png" }, { kind: "enter" }]);
 });
 
 test("composeMessageSteps: whitespace-only caption is dropped", () => {
-  expect(composeMessageSteps("   ", ["/u/a.png"])).toEqual([
-    { kind: "paste", text: "/u/a.png" },
-    { kind: "enter" },
-  ]);
+  expect(composeMessageSteps("   ", ["/u/a.png"])).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "enter" }]);
 });
 
 // --- buildSendPlan (full tmux send sequence + draft-preserving guard) -----------
@@ -612,7 +591,7 @@ test("buildSendPlan: a submitted-prompt leftover is discarded — cut first, nev
 const LONG_PROMPT =
   "- i'd remove the last pain from the table or refine it because it looks like a fillter right now\n" +
   "- shape graph is horizontal rather than vertical, which makes it smaller and harder to read.\n" +
-  "- when you say things like \"nothing is edited in place\" it's hard for a reader";
+  '- when you say things like "nothing is edited in place" it\'s hard for a reader';
 
 test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap with no space", () => {
   // Real 69-col capture: typed newlines (one blank, one before an indented line), a word
@@ -623,7 +602,9 @@ test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap w
       "second line that is long enough that it wraps around the edge of the box, then a few more words\n" +
       "\n" +
       "  indented after a blank\n" +
-      "see https://example.com/" + "a".repeat(103) + "/end ok",
+      "see https://example.com/" +
+      "a".repeat(103) +
+      "/end ok",
   );
 });
 
@@ -667,17 +648,18 @@ test("inputPending: false once the input cleared (an earlier ❯ echo is not the
 // Lab captures (VM pane, background agents, 3-row draft): Downs moved focus into the
 // list, and the C-e/C-u walk then left the draft untouched.
 
-const agentFooter = (selected: "none" | "main" | "agent") => [
-  RULE,
-  "❯ 1. first row draft text",
-  "  2. dismiss",
-  "  3. third row end",
-  RULE,
-  "  34.9k/200k (17%) •  • Haiku 4.5",
-  { none: "  ⏸ manual mode on · ← for agents", main: "  ↑/↓ to select · Enter to view", agent: "  Enter to view · x to stop" }[selected],
-  (selected === "main" ? "❯ " : "  ") + "● main",
-  (selected === "agent" ? "❯ " : "  ") + "◯ adr-summarizer  Read every file in /home/marcel/dev/claude0/docs/a...   idle",
-].join("\n");
+const agentFooter = (selected: "none" | "main" | "agent") =>
+  [
+    RULE,
+    "❯ 1. first row draft text",
+    "  2. dismiss",
+    "  3. third row end",
+    RULE,
+    "  34.9k/200k (17%) •  • Haiku 4.5",
+    { none: "  ⏸ manual mode on · ← for agents", main: "  ↑/↓ to select · Enter to view", agent: "  Enter to view · x to stop" }[selected],
+    (selected === "main" ? "❯ " : "  ") + "● main",
+    (selected === "agent" ? "❯ " : "  ") + "◯ adr-summarizer  Read every file in /home/marcel/dev/claude0/docs/a...   idle",
+  ].join("\n");
 
 test("agentListFocused: true with the selection on an agent row or the main row", () => {
   expect(agentListFocused(agentFooter("agent"))).toBe(true);
@@ -826,28 +808,18 @@ test("inputPending: false on the queued-messages placeholder (hint text, not a d
 
 // --- parseQueuedPending (replay of queue-operation records) --------------------
 
-const qop = (operation: string, content: string | null) =>
-  JSON.stringify({ type: "queue-operation", operation, content, timestamp: "t" });
+const qop = (operation: string, content: string | null) => JSON.stringify({ type: "queue-operation", operation, content, timestamp: "t" });
 
 test("parseQueuedPending: enqueue/dequeue is FIFO, remove deletes by content", () => {
-  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b")].join("\n"))).toEqual([
-    "a",
-    "b",
-  ]);
+  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b")].join("\n"))).toEqual(["a", "b"]);
   // dequeue carries content:null — it shifts the head.
-  expect(
-    parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null)].join("\n")),
-  ).toEqual(["b"]);
+  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
   // remove (mid-turn consumption) deletes the matching entry, wherever it sits.
-  expect(
-    parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("remove", "a")].join("\n")),
-  ).toEqual(["b"]);
+  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("remove", "a")].join("\n"))).toEqual(["b"]);
 });
 
 test("parseQueuedPending: popAll drains everything; task-notifications never surface", () => {
-  expect(
-    parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("popAll", "a"), qop("popAll", "b")].join("\n")),
-  ).toEqual([]);
+  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("popAll", "a"), qop("popAll", "b")].join("\n"))).toEqual([]);
   // A queued task-notification must be REPLAYED (a dequeue shifts whatever is at the
   // head) but filtered from the survivors — it's harness plumbing, not a user message.
   expect(
@@ -858,24 +830,17 @@ test("parseQueuedPending: popAll drains everything; task-notifications never sur
 });
 
 test("parseQueuedPending: an enqueued teams delivery never surfaces as the user's queued message", () => {
-  const delivery =
-    'Another Claude session sent a message:\n<agent-message from="x">report</agent-message>';
-  expect(
-    parseQueuedPending([qop("enqueue", delivery), qop("enqueue", "real msg")].join("\n")),
-  ).toEqual(["real msg"]);
+  const delivery = 'Another Claude session sent a message:\n<agent-message from="x">report</agent-message>';
+  expect(parseQueuedPending([qop("enqueue", delivery), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
   // A backgrounded subagent's hand-back is enqueued as a bare tagged block, no prefix.
   const handBack = '<agent-message from="a1">\n[Subagent hand-back] …\n  Report\n</agent-message>';
-  expect(
-    parseQueuedPending([qop("enqueue", handBack), qop("enqueue", "real msg")].join("\n")),
-  ).toEqual(["real msg"]);
+  expect(parseQueuedPending([qop("enqueue", handBack), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
 });
 
 test("parseQueuedPending: an enqueued peer-session message is not the user's queued message", () => {
   const peer =
     '<cross-session-message from="uds:/run/user/1001/cc-socks/1.sock" from-name="throxy-8a" from-mode="prompting">\nAck.\n</cross-session-message>';
-  expect(
-    parseQueuedPending([qop("enqueue", peer), qop("enqueue", "real msg")].join("\n")),
-  ).toEqual(["real msg"]);
+  expect(parseQueuedPending([qop("enqueue", peer), qop("enqueue", "real msg")].join("\n"))).toEqual(["real msg"]);
 });
 
 test("parseQueuedPending: tolerates torn lines and unknown ops", () => {
@@ -884,8 +849,7 @@ test("parseQueuedPending: tolerates torn lines and unknown ops", () => {
 });
 
 test("parseQueuedPending: a desync survivor delivered later is not queued", () => {
-  const userRec = (text: string) =>
-    JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
+  const userRec = (text: string) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
   const attachRec = (text: string) =>
     JSON.stringify({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: text } });
   // Real-history shape: Claude's dequeue took the NEWER entry (the op is content-less,
@@ -897,13 +861,9 @@ test("parseQueuedPending: a desync survivor delivered later is not queued", () =
     ),
   ).toEqual([]);
   // Mid-turn consumption lands as a queued_command attachment — also delivery evidence.
-  expect(
-    parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null), attachRec("b")].join("\n")),
-  ).toEqual([]);
+  expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null), attachRec("b")].join("\n"))).toEqual([]);
   // A later queue-operation on identical re-sent text is NOT delivery.
-  expect(
-    parseQueuedPending([qop("enqueue", "again"), qop("dequeue", null), qop("enqueue", "again")].join("\n")),
-  ).toEqual(["again"]);
+  expect(parseQueuedPending([qop("enqueue", "again"), qop("dequeue", null), qop("enqueue", "again")].join("\n"))).toEqual(["again"]);
   // A genuinely queued message (landed nowhere yet) still surfaces.
   expect(parseQueuedPending([qop("enqueue", "still waiting")].join("\n"))).toEqual(["still waiting"]);
 });
@@ -912,7 +872,10 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
   const cmdRec = (name: string, args: string) =>
     JSON.stringify({
       type: "user",
-      message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` },
+      message: {
+        role: "user",
+        content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`,
+      },
     });
   // Real-history shape: a stale head absorbed the dequeue, and the command landed as tags,
   // never as its queued text.
@@ -924,7 +887,9 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
   ).toEqual([]);
   // A bare plugin command lands under its namespaced name.
   expect(
-    parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/grill-me now"), qop("dequeue", null), cmdRec("x:grill-me", "now")].join("\n")),
+    parseQueuedPending(
+      [qop("enqueue", "stale"), qop("enqueue", "/grill-me now"), qop("dequeue", null), cmdRec("x:grill-me", "now")].join("\n"),
+    ),
   ).toEqual([]);
   // The same command with other args is a different message.
   expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
@@ -932,8 +897,7 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
 
 // --- readContextUsage (token usage for the status-bar readout) -----------------
 
-const txLine = (usage: object) =>
-  JSON.stringify({ type: "assistant", message: { role: "assistant", usage } });
+const txLine = (usage: object) => JSON.stringify({ type: "assistant", message: { role: "assistant", usage } });
 
 test("readContextUsage: sums input + cache_creation + cache_read of the LAST assistant turn", async () => {
   const path = join(PATHS.dir, "usage-a.jsonl");
@@ -1049,10 +1013,7 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
   seedQuestionEvent(id, "tuq_1");
   // Simulate the question-hook holding this question.
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }),
-  );
+  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
   const r = await answerSessionQuestion(id, [1]);
   expect(r).toEqual({ ok: true });
   // A question decision was written carrying the selected label (keyed by question text).
@@ -1069,10 +1030,7 @@ test("answerSessionQuestion: toolUseId mismatch → stale-question, current ques
   // already-resolved question) must not consume it with selections the user made
   // against different options.
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current" }),
-  );
+  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current" }));
   expect(await answerSessionQuestion(id, [0], "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
@@ -1081,10 +1039,7 @@ test("answerSessionQuestion: matching toolUseId → answers via the file channel
   const id = "q-pinned";
   seedQuestionEvent(id, "tuq_1");
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }),
-  );
+  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
   expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec.tool_use_id).toBe("tuq_1");
@@ -1136,10 +1091,7 @@ test("clarifySessionQuestion: hook holding → writes a clarify decision, no pan
   const id = "q-clarify";
   seedQuestionEvent(id, "tuq_1");
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(
-    join(PENDING_DIR, `${id}.json`),
-    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }),
-  );
+  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
   expect(await clarifySessionQuestion(id)).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec.kind).toBe("question");
@@ -1173,14 +1125,16 @@ test("userEnqueueAfter: an enqueue appended past the mark, even if already drain
   writeFileSync(path, before + JSON.stringify({ type: "queue-operation", operation: "enqueue" }) + "\n");
   expect(await userEnqueueAfter(mark, 100)).toBe(true);
   // a harness entry still doesn't count
-  writeFileSync(path, before + JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<task-notification>x</task-notification>" }) + "\n");
+  writeFileSync(
+    path,
+    before + JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<task-notification>x</task-notification>" }) + "\n",
+  );
   expect(await userEnqueueAfter(mark, 100)).toBe(false);
 });
 
 test("queuedAtMark: the queue as it stood at the mark — the drain the Escape writes after it is ignored", async () => {
   const path = join(PATHS.dir, "q-escape.jsonl");
-  const op = (operation: string, content: string | null = null) =>
-    JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
+  const op = (operation: string, content: string | null = null) => JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
   const queued = op("enqueue", "M");
   writeFileSync(path, queued + op("dequeue") + JSON.stringify({ type: "user", message: { content: "M" } }) + "\n");
   expect(await queuedAtMark({ path, size: queued.length })).toBe(true); // Escape before Claude took M
@@ -1190,8 +1144,7 @@ test("queuedAtMark: the queue as it stood at the mark — the drain the Escape w
 
 test("queuedAtEscape: an enqueue Claude flushes only with the Escape's auto-submit still counts", async () => {
   const path = join(PATHS.dir, "q-late.jsonl");
-  const op = (operation: string, content: string | null = null) =>
-    JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
+  const op = (operation: string, content: string | null = null) => JSON.stringify({ type: "queue-operation", operation, content }) + "\n";
   writeFileSync(path, "");
   const mark = { path, size: 0 };
   expect(await queuedAtEscape(mark)).toBe(false); // a revert writes no queue record
@@ -1249,9 +1202,7 @@ test("parseStatusline: unsuffixed current Opus → the menu's opus[1m]", () => {
 test("parseStatusline: previous Opus is its own arg key, not the current one", () => {
   // "Opus 5" must not mark the Opus row — the `opus` alias now resolves to Opus 5.5. Older
   // versions derive their full id the same way, so nothing stale ever marks the current row.
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5 (1M context) • high").model).toBe(
-    "claude-opus-5[1m]",
-  );
+  expect(parseStatusline("0/1000k (0%) • main • Opus 5 (1M context) • high").model).toBe("claude-opus-5[1m]");
   expect(parseStatusline("• b • Opus 5").model).toBe("claude-opus-5");
 });
 
@@ -1307,32 +1258,22 @@ test("readPaneStatusline: anchors on a 1M-sized token fragment", async () => {
 
 test("extractConfirmation: model set globally", () => {
   const cap = "❯ /model sonnet\n  ⎿  Set model to Sonnet 5 and saved as your default for new sessions\n";
-  expect(extractConfirmation(cap)).toBe(
-    "Set model to Sonnet 5 and saved as your default for new sessions",
-  );
+  expect(extractConfirmation(cap)).toBe("Set model to Sonnet 5 and saved as your default for new sessions");
 });
 
 test("extractConfirmation: effort set globally", () => {
   const cap = "  ⎿  Set effort level to high (saved as your default for new sessions): Balanced";
-  expect(extractConfirmation(cap)).toBe(
-    "Set effort level to high (saved as your default for new sessions): Balanced",
-  );
+  expect(extractConfirmation(cap)).toBe("Set effort level to high (saved as your default for new sessions): Balanced");
 });
 
 test("extractConfirmation: ultracode reports session-only scope verbatim", () => {
-  const cap =
-    "  ⎿  Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration\n";
-  expect(extractConfirmation(cap)).toBe(
-    "Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration",
-  );
+  const cap = "  ⎿  Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration\n";
+  expect(extractConfirmation(cap)).toBe("Set effort level to ultracode (this session only): xhigh + dynamic workflow orchestration");
 });
 
 test("extractConfirmation: wrapped continuation line is joined, not truncated", () => {
-  const cap =
-    "  ⎿  Set model to Opus 5.5 (1M context) (default) and saved as your default\n     for new sessions\n";
-  expect(extractConfirmation(cap)).toBe(
-    "Set model to Opus 5.5 (1M context) (default) and saved as your default for new sessions",
-  );
+  const cap = "  ⎿  Set model to Opus 5.5 (1M context) (default) and saved as your default\n     for new sessions\n";
+  expect(extractConfirmation(cap)).toBe("Set model to Opus 5.5 (1M context) (default) and saved as your default for new sessions");
 });
 
 test("extractConfirmation: no confirmation present → null", () => {
@@ -1340,10 +1281,7 @@ test("extractConfirmation: no confirmation present → null", () => {
 });
 
 test("restoreSession: missing repo dir short-circuits to no-repo (no tmux)", async () => {
-  const r = await restoreSession(
-    "00000000-0000-4000-8000-000000000000",
-    join(PATHS.dir, "does-not-exist-repo"),
-  );
+  const r = await restoreSession("00000000-0000-4000-8000-000000000000", join(PATHS.dir, "does-not-exist-repo"));
   expect(r).toEqual({ ok: false, reason: "no-repo" });
 });
 
@@ -1491,11 +1429,15 @@ test("parseDialog: a permission prompt's text runs from its header through the d
 test("promptIsFor: the pending tool's prompt only with no subagent header and a matching framed command", () => {
   const python = { name: "Bash", command: "python3 -c 'import time; time.sleep(90)'" };
   // The header names the subagent asking, whatever the command.
-  expect(promptIsFor(fixture("viewport/permission-prompt-subagent.plain.txt"), { name: "Bash", command: "touch lab-probe.txt" })).toBe(false);
+  expect(promptIsFor(fixture("viewport/permission-prompt-subagent.plain.txt"), { name: "Bash", command: "touch lab-probe.txt" })).toBe(
+    false,
+  );
   expect(promptIsFor(fixture("viewport/permission-prompt-subagent-write.plain.txt"), { name: "Write" })).toBe(false);
   // The main thread's own tool still running under a subagent's prompt.
   expect(promptIsFor(fixture("viewport/permission-prompt-subagent-over-tool.plain.txt"), python)).toBe(false);
-  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch lab-main.txt" })).toBe(true);
+  expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch lab-main.txt" })).toBe(
+    true,
+  );
   expect(promptIsFor(fixture("viewport/permission-prompt-main-rule.plain.txt"), { name: "Bash", command: "touch other.txt" })).toBe(false);
   // Taller than the pane: the header is off screen, so the visible command rows decide.
   const tall = fixture("viewport/permission-prompt-subagent-tall.plain.txt");
@@ -1533,7 +1475,10 @@ test("promptIsFor: the pending tool's prompt only with no subagent header and a 
   expect(promptIsFor(noGutter, { name: "Write" })).toBe(false);
   // Agent types can start with a dot or carry a plugin namespace.
   for (const type of [".plan-reviewer", "plugin:reviewer"]) {
-    const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(" · from the general-purpose agent", ` · from the ${type} agent`);
+    const named = fixture("viewport/permission-prompt-subagent.plain.txt").replace(
+      " · from the general-purpose agent",
+      ` · from the ${type} agent`,
+    );
     expect(promptIsFor(named, { name: "Write" })).toBe(false);
   }
   // No dialog parsed off the pane: nothing to check the pending tool against.
@@ -1553,7 +1498,9 @@ test("parseDialog: null while the input box is on screen", () => {
 });
 
 test("commandConfirmation: an earlier switch's line on screen is not this command's", () => {
-  const cap = ["❯ /effort medium", "  ⎿  Set effort level to medium (saved as your default for new sessions)", "❯ /model sonnet"].join("\n");
+  const cap = ["❯ /effort medium", "  ⎿  Set effort level to medium (saved as your default for new sessions)", "❯ /model sonnet"].join(
+    "\n",
+  );
   expect(commandConfirmation(cap, "/model sonnet")).toBe(null);
   const done = cap + "\n  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions";
   expect(commandConfirmation(done, "/model sonnet")).toBe("Set model to Sonnet 5.5 and saved as your default for new sessions");
@@ -1614,12 +1561,28 @@ test("commandConfirmation: mid-turn the line is a toast above the input box, cou
 });
 
 test("commandConfirmation: an identical earlier command's echo doesn't count once a later prompt follows it", () => {
-  const cap = ["❯ /effort low", "  ⎿  Set effort level to low (saved as your default for new sessions)", "❯ run the tests", "✻ Working…", "", RULE, "❯ ", RULE];
+  const cap = [
+    "❯ /effort low",
+    "  ⎿  Set effort level to low (saved as your default for new sessions)",
+    "❯ run the tests",
+    "✻ Working…",
+    "",
+    RULE,
+    "❯ ",
+    RULE,
+  ];
   expect(commandConfirmation(cap.join("\n"), "/effort low")).toBe(null);
 });
 
 test("commandConfirmation: at the prompt, a toast still up doesn't stand in for the echo's own line", () => {
-  const cap = ["❯ /effort low", "", "                 Set effort level to medium (saved as your default for new sessions)", RULE, "❯ ", RULE];
+  const cap = [
+    "❯ /effort low",
+    "",
+    "                 Set effort level to medium (saved as your default for new sessions)",
+    RULE,
+    "❯ ",
+    RULE,
+  ];
   expect(commandConfirmation(cap.join("\n"), "/effort low")).toBe(null);
 });
 
@@ -1731,12 +1694,27 @@ test("parseMacDraft: a draft holding a paste placeholder is Mac only (the captur
 
 test("parseMacDraft: a command typed on a shell-mode prompt is a shell draft; an empty one is nothing", () => {
   const hint = "  \x1b[2m! for shell mode\x1b[0m";
-  expect(parseMacDraft([RULE, "! git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
+  expect(parseMacDraft([RULE, "! git push", RULE, hint].join("\n"))).toEqual({
+    text: "git push",
+    stashed: false,
+    shell: true,
+    macOnly: false,
+  });
   expect(parseMacDraft([RULE, "! ", RULE, hint].join("\n"))).toBeNull();
   // With a stash held, an empty shell prompt reads as the stash alone (a send goes through).
-  expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({ text: "", stashed: true, shell: false, macOnly: false });
+  expect(parseMacDraft(["  draft stashed", RULE, "! ", RULE, hint].join("\n"))).toEqual({
+    text: "",
+    stashed: true,
+    shell: false,
+    macOnly: false,
+  });
   // A dim-rendered prompt glyph still frames the box (the send pre-flight checks the plain view too).
-  expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({ text: "git push", stashed: false, shell: true, macOnly: false });
+  expect(parseMacDraft([RULE, "\x1b[2m!\x1b[0m git push", RULE, hint].join("\n"))).toEqual({
+    text: "git push",
+    stashed: false,
+    shell: true,
+    macOnly: false,
+  });
   // A wrapped command reads as its `!` row alone: a copy would run it truncated, so Mac only.
   expect(parseMacDraft([RULE, "! rm -rf /tmp/build/cache/some/long", "/path", RULE, hint].join("\n"))?.macOnly).toBe(true);
 });

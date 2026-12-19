@@ -42,7 +42,7 @@ async function resolveBaseRepoPath(repoPath: string): Promise<string> {
   } catch {
     // git failed — directory may be deleted (orphaned worktree). Managed worktrees
     // encode their base structurally (`<base>/.claude/worktrees/<name>`).
-    return await inferManagedBaseRepo(repoPath) ?? repoPath;
+    return (await inferManagedBaseRepo(repoPath)) ?? repoPath;
   }
 }
 
@@ -52,7 +52,7 @@ async function inferManagedBaseRepo(repoPath: string): Promise<string | null> {
   const at = repoPath.indexOf(marker);
   if (at <= 0) return null;
   const candidate = repoPath.slice(0, at);
-  return await Bun.file(`${candidate}/.git/HEAD`).exists() ? candidate : null;
+  return (await Bun.file(`${candidate}/.git/HEAD`).exists()) ? candidate : null;
 }
 
 /** `dir`'s HEAD as a short sha, or null when `dir` isn't a git checkout. */
@@ -125,10 +125,7 @@ async function commitTimes(repoPath: string, shas: string[]): Promise<Map<string
  * worktrees (nested rows). Order: repos with active sessions first, then
  * alphabetical. Worktrees sort alphabetically under their base.
  */
-export async function discoverRepos(
-  sessionRepos: Array<{ name: string; path: string }>,
-  repositoryRoots: string[],
-): Promise<WizardRepo[]> {
+export async function discoverRepos(sessionRepos: Array<{ name: string; path: string }>, repositoryRoots: string[]): Promise<WizardRepo[]> {
   const bases = new Map<string, { name: string; path: string; hasSession: boolean }>();
 
   // Base repos from current sessions (worktrees resolved to their base).
@@ -177,12 +174,19 @@ export async function discoverRepos(
     const worktrees = await listWorktrees(base.path);
     if (!worktrees) continue; // not a git repo (e.g. a session running in ~) — skip
     const main = worktrees.find((w) => w.path === base.path) ?? worktrees[0];
-    const linked = worktrees
-      .filter((w) => w !== main)
-      .sort((a, b) => a.branch.localeCompare(b.branch));
-    const committed = await commitTimes(base.path, linked.map((w) => w.head));
+    const linked = worktrees.filter((w) => w !== main).sort((a, b) => a.branch.localeCompare(b.branch));
+    const committed = await commitTimes(
+      base.path,
+      linked.map((w) => w.head),
+    );
 
-    repos.push({ name: base.name, path: base.path, currentBranch: main?.branch || "main", hasSession: base.hasSession, worktreeCount: linked.length });
+    repos.push({
+      name: base.name,
+      path: base.path,
+      currentBranch: main?.branch || "main",
+      hasSession: base.hasSession,
+      worktreeCount: linked.length,
+    });
     linked.forEach((w, i) => {
       repos.push({
         name: base.name,

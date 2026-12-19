@@ -18,8 +18,7 @@ const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
 // is everything this BRANCH changed vs its base (committed and uncommitted, your own earlier
 // edits and any parallel session's included), not an attribution of what this session did.
 // Saying so is what stops "+248 −301" reading as "the agent wrote all that".
-const baseline = (d) =>
-  d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "";
+const baseline = (d) => (d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "");
 // The thread strip's branch line: the leaf only, and the base only when it isn't main. The
 // namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, so
 // they distinguish nothing while eating the width the ticket slug needs (the file list's
@@ -53,8 +52,7 @@ function tierHead(tier) {
 // The card's one-line answer to "has any of this left the Mac?", from the same /changes
 // payload the totals come from. Null when everything is on GitHub — then the PR's own LOC
 // keeps the slot, as it always has.
-const syncChip = (d) =>
-  !d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null;
+const syncChip = (d) => (!d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null);
 
 // One file's status badge + path (dir dimmed, filename bright) + LOC delta — shared by the
 // changed-files card preview and the full list so both read identically.
@@ -66,9 +64,7 @@ function fileLine(f) {
     <span class=${"fl-badge " + (STATUS_CLASS[f.status] || "st-o")}>${f.status || "M"}</span>
     <span class="fl-path"><span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span>
     <span class="fl-stat">
-      ${f.binary
-        ? html`<span class="cbin">bin</span>`
-        : html`<span class="cadd">+${f.add}</span> <span class="cdel">−${f.del}</span>`}
+      ${f.binary ? html`<span class="cbin">bin</span>` : html`<span class="cadd">+${f.add}</span> <span class="cdel">−${f.del}</span>`}
     </span>`;
 }
 
@@ -78,8 +74,8 @@ function diffBar(add, del) {
   const total = add + del;
   let g = total ? Math.round((add / total) * 5) : 0;
   let r = total ? 5 - g : 0;
-  if (add > 0 && g === 0) (g = 1), (r = 4);
-  if (del > 0 && r === 0) (r = 1), (g = Math.min(g, 4));
+  if (add > 0 && g === 0) ((g = 1), (r = 4));
+  if (del > 0 && r === 0) ((r = 1), (g = Math.min(g, 4)));
   const cells = [];
   for (let i = 0; i < 5; i++) cells.push(html`<span class=${"db " + (i < g ? "db-a" : i < g + r ? "db-d" : "db-o")}></span>`);
   return html`<span class="diffbar">${cells}</span>`;
@@ -141,7 +137,13 @@ export function ChangesCard() {
     untracked && data.tiers
       ? {
           ...data,
-          unpushedCount: new Set(data.tiers.filter((t) => t.key !== "pushed").flatMap((t) => t.files).filter((f) => !f.untracked).map((f) => f.path)).size,
+          unpushedCount: new Set(
+            data.tiers
+              .filter((t) => t.key !== "pushed")
+              .flatMap((t) => t.files)
+              .filter((f) => !f.untracked)
+              .map((f) => f.path),
+          ).size,
         }
       : data,
   );
@@ -158,11 +160,13 @@ export function ChangesCard() {
         ${diffBar(totAdd, totDel)}
         <span class="cc-chev">→</span>
       </div>
-      ${(chip || untracked > 0) &&
-      html`<div class="cc-meta">
+      ${
+        (chip || untracked > 0) &&
+        html`<div class="cc-meta">
         ${chip && html`<span class="sync-chip"><span class="sync-dot"></span>${chip}</span>`}
         ${untracked > 0 && html`<span class="cc-untracked">${untracked} untracked</span>`}
-      </div>`}
+      </div>`
+      }
     </div>
   `;
 }
@@ -247,20 +251,22 @@ export function DiffView() {
         <button class="iconbtn" onClick=${() => (diffView.value = null)} aria-label="Back to session">‹</button>
         <span class="grow"
           ><span class="fl-path dv-name"
-            >${data && data.status
-              ? html`<span class=${"fl-badge " + (STATUS_CLASS[data.status] || "st-o")}>${data.status}</span>`
-              : ""}<span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span
+            >${
+              data && data.status ? html`<span class=${"fl-badge " + (STATUS_CLASS[data.status] || "st-o")}>${data.status}</span>` : ""
+            }<span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span
           ><span class="sub">${sub}</span
           >${data && data.orig && html`<span class="sub dv-rename">renamed from ${data.orig}</span>`}</span
         >
-        ${ok &&
-        html`<button
+        ${
+          ok &&
+          html`<button
           class=${"hdrtoggle" + (wrap ? " on" : "")}
           aria-pressed=${wrap ? "true" : "false"}
           onClick=${() => setWrap(!wrap)}
         >
           wrap
-        </button>`}
+        </button>`
+        }
       </div>
       <div class="scroll" style="padding:0">
         ${!data && html`<div class="sub" style="padding:12px">loading…</div>`}
@@ -270,8 +276,9 @@ export function DiffView() {
         ${metaOnly && html`<div class="guard">Metadata-only change (file mode or rename) — no content diff.</div>`}
         ${data && data.binary && html`<div class="guard">Binary file — not shown.</div>`}
         ${data && data.tooLarge && html`<div class="guard">Diff too large to preview.</div>`}
-        ${ok &&
-        html`<div class=${"diffbody" + (wrap ? " wrap" : "") + (plain ? " plain" : "")}>
+        ${
+          ok &&
+          html`<div class=${"diffbody" + (wrap ? " wrap" : "") + (plain ? " plain" : "")}>
           ${shown.map((l, i) =>
             plain
               ? html`<div class="dl plain" key=${i}><span class="c">${l.s}</span></div>`
@@ -282,10 +289,13 @@ export function DiffView() {
                     <span class="c">${l.s}</span>
                   </div>`,
           )}
-          ${!full &&
-          body.length > DIFF_COLLAPSE &&
-          html`<button class="loadfull" onClick=${() => setFull(true)}>Load full diff (${body.length} lines)</button>`}
-        </div>`}
+          ${
+            !full &&
+            body.length > DIFF_COLLAPSE &&
+            html`<button class="loadfull" onClick=${() => setFull(true)}>Load full diff (${body.length} lines)</button>`
+          }
+        </div>`
+        }
       </div>
     </div>
   `;
@@ -326,12 +336,17 @@ const isOpen = (p) => p.state === "open" || p.state === "draft";
 // both mean "nothing to do yet".
 const NUM_TONE = { open: "prl-open", draft: "prl-dim", merged: "prl-merged", closed: "prl-dim" };
 const prStatus = (p) =>
-  p.state === "merged" ? ["merged", "prl-merged"]
-  : p.state === "closed" ? ["closed", "prl-dim"]
-  : p.state === "draft" ? ["draft", "prl-dim"]
-  : p.failing ? ["failing", "prl-bad"]
-  : p.changesRequested ? ["changes req.", "prl-bad"]
-  : null;
+  p.state === "merged"
+    ? ["merged", "prl-merged"]
+    : p.state === "closed"
+      ? ["closed", "prl-dim"]
+      : p.state === "draft"
+        ? ["draft", "prl-dim"]
+        : p.failing
+          ? ["failing", "prl-bad"]
+          : p.changesRequested
+            ? ["changes req.", "prl-bad"]
+            : null;
 // Every title opens with its conventional-commit prefix (`feat(scope): `): kept, but dimmed,
 // so the words that tell PRs apart lead.
 const titleParts = (t) => {
@@ -377,18 +392,22 @@ function ListPrs({ sid }) {
   if (!d) return null;
   const b = d.branch || {};
   return html`
-    ${b.state === "local-only" &&
-    // Absence would read as "no PR exists" when the truth is "this work has never left your Mac".
-    html`<div class="pr-row pr-inert">
+    ${
+      b.state === "local-only" &&
+      // Absence would read as "no PR exists" when the truth is "this work has never left your Mac".
+      html`<div class="pr-row pr-inert">
       <span class="pr-chip pr-closed">local</span>
       <span class="pr-text">${b.branch} isn't pushed yet</span>
-    </div>`}
-    ${b.state === "no-pr" &&
-    html`<a class="pr-row" href=${b.compareUrl} target="_blank" rel="noreferrer">
+    </div>`
+    }
+    ${
+      b.state === "no-pr" &&
+      html`<a class="pr-row" href=${b.compareUrl} target="_blank" rel="noreferrer">
       <span class="pr-chip pr-draft">no pr</span>
       <span class="pr-text">Open a pull request for ${b.branch}</span>
       <span class="pr-out">↗</span>
-    </a>`}
+    </a>`
+    }
     ${d.prs.length > 0 && html`<div class="pr-list">${d.prs.map((p) => html`<${PrLine} p=${p} showRepo=${repoShown(d.prs, d.repo)} key=${p.url} />`)}</div>`}
   `;
 }
@@ -433,8 +452,7 @@ export function FilesView() {
     role="button"
     tabindex="0"
     key=${(tier ? tier.key : "") + f.path}
-    onClick=${() =>
-      (diffView.value = { path: f.path, orig: f.orig, ...(tier ? { from: tier.from, to: tier.to, tier: tier.key } : {}) })}
+    onClick=${() => (diffView.value = { path: f.path, orig: f.orig, ...(tier ? { from: tier.from, to: tier.to, tier: tier.key } : {}) })}
   >
     ${fileLine(f)}
   </div>`;
@@ -446,11 +464,13 @@ export function FilesView() {
              pushed and then edited again — it legitimately appears in two groups — and the
              group headers already carry the honest per-range counts. -->
         <span class="grow"
-          ><span class="name">Changed files</span>${data &&
-          !bad &&
-          html`<span class="sub"
+          ><span class="name">Changed files</span>${
+            data &&
+            !bad &&
+            html`<span class="sub"
             >${grouped ? baseline(data) : `${files.length}${baseline(data) ? ` · ${baseline(data)}` : ""}`}</span
-          >`}</span
+          >`
+          }</span
         >
       </div>
       <div class="scroll">
@@ -459,14 +479,16 @@ export function FilesView() {
         ${data && data.offline && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
         ${data && data.error && html`<div class="guard">No live repo for this session.</div>`}
         ${data && !bad && files.length === 0 && !grouped && html`<div class="guard">No file changes yet.</div>`}
-        ${grouped
-          ? tiers.map(
-              (t) => html`<div class=${"tier " + TIER_META[t.key].tone} key=${t.key}>
+        ${
+          grouped
+            ? tiers.map(
+                (t) => html`<div class=${"tier " + TIER_META[t.key].tone} key=${t.key}>
                 ${tierHead(t)}
                 <div class="tier-body">${t.files.map((f) => row(f, t))}</div>
               </div>`,
-            )
-          : files.map((f) => row(f, null))}
+              )
+            : files.map((f) => row(f, null))
+        }
       </div>
     </div>
   `;

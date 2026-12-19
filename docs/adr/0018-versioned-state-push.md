@@ -33,7 +33,7 @@ Five persistent symptoms traced to that shape:
 
 Keep SSE; change what rides it:
 
-- **Every push carries data**, stamped `{seq, computedAt}`, and the client *applies*
+- **Every push carries data**, stamped `{seq, computedAt}`, and the client _applies_
   pushes, never merges heuristically. `sessions` events carry the full `/sessions`
   payload (on connect and on change), so a foregrounding phone paints the current world
   in one round-trip. `transcript` events serve one subscribed session per device as a
@@ -60,7 +60,7 @@ Keep SSE; change what rides it:
 ## Rejected
 
 - **WebSockets.** Every wanted property ("no polling, real-time updates") is a
-  *protocol* property, not a transport one; SSE already pushes in real time and only
+  _protocol_ property, not a transport one; SSE already pushes in real time and only
   the data was missing. WS would add hand-rolled reconnect (EventSource reconnects
   itself), an unverified `tailscale serve` proxy path, a rebuilt iOS zombie-socket
   watchdog, and re-plumbing of the consumer-marker/goodbye contract, while fixing none

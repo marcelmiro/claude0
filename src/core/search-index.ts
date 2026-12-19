@@ -113,12 +113,7 @@ export function lineProse(line: string, sessionId: string): string {
  * newline is seen, and `end` is the byte after the last one — where the next pass
  * starts. (A decoded-string reader can't give byte offsets: lengths drift on non-ASCII.)
  */
-export async function readProse(
-  path: string,
-  from: number,
-  to: number,
-  sessionId: string,
-): Promise<{ prose: string[]; end: number }> {
+export async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
   const prose: string[] = [];
   const decoder = new TextDecoder();
   let carry: Uint8Array = new Uint8Array(0);

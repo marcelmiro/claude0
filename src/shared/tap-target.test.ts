@@ -40,4 +40,3 @@ test("no recorded pushes → nothing to attribute", () => {
   expect(tapTarget({}, [], NOW)).toBe(null);
   expect(tapTarget(null as never, [], NOW)).toBe(null);
 });
-

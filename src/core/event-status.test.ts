@@ -38,9 +38,7 @@ test("PreToolUse with no following PostToolUse → running", () => {
 });
 
 test("Notification permission_prompt → waiting", () => {
-  expect(
-    deriveStatus([sessionStart, userPromptSubmit, preToolUse, notificationPermission]),
-  ).toBe("waiting");
+  expect(deriveStatus([sessionStart, userPromptSubmit, preToolUse, notificationPermission])).toBe("waiting");
 });
 
 test("Notification idle_prompt → ready", () => {
@@ -54,9 +52,7 @@ test("Notification idle_prompt → ready", () => {
 });
 
 test("Stop → ready", () => {
-  expect(
-    deriveStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop]),
-  ).toBe("ready");
+  expect(deriveStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop])).toBe("ready");
 });
 
 test("pending AskUserQuestion → waiting (not running)", () => {
@@ -72,9 +68,7 @@ test("trailing SubagentStop after Stop+idle does NOT revert a finished session t
   // Auto-mode/agent sessions emit a late SubagentStop after the turn's Stop +
   // idle_prompt. It must not un-finish the session (the stuck-running bug).
   const subagentStop = { ...stop, hook_event_name: "SubagentStop" } as HookEvent;
-  expect(
-    deriveStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop, notificationIdle, subagentStop]),
-  ).toBe("ready");
+  expect(deriveStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop, notificationIdle, subagentStop])).toBe("ready");
 });
 
 test("SubagentStop mid-turn is transparent (status comes from the real edge behind it)", () => {

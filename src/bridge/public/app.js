@@ -28,19 +28,21 @@ function App() {
   const screen = selectedId.value
     ? html`<${Detail} />`
     : showShell.value
-    ? html`<${Shell} />`
-    : showNewSession.value
-      ? html`<${NewSession} />`
-      : showHistory.value
-        ? html`<${History} />`
-        : html`<${List} />`;
+      ? html`<${Shell} />`
+      : showNewSession.value
+        ? html`<${NewSession} />`
+        : showHistory.value
+          ? html`<${History} />`
+          : html`<${List} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   // Home and a session say it in their ConnPill; the screens without one keep the banner.
   const pillOnScreen = !!selectedId.value || (!showShell.value && !showNewSession.value && !showHistory.value);
   const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   // A newer shell build is active in the worker (update.js): the reload paints it from the cache.
-  const update = updateReady.value && html`<button class="update-banner" onClick=${applyUpdate}>${updating.value ? "Updating…" : "Portkey updated · tap to reload"}</button>`;
+  const update =
+    updateReady.value &&
+    html`<button class="update-banner" onClick=${applyUpdate}>${updating.value ? "Updating…" : "Portkey updated · tap to reload"}</button>`;
   return html`${screen}${update}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
 }
 
@@ -84,7 +86,11 @@ try {
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the
 // cached list painted first. `loadedHidden`: iOS loaded the page in the background, so `ms`
 // includes time nobody was looking — measure those from foreground (sinceForegroundMs).
-startWait("boot", { snapshot: authed.value, ...(document.visibilityState !== "visible" && { loadedHidden: true }) }, Math.round(performance.timeOrigin));
+startWait(
+  "boot",
+  { snapshot: authed.value, ...(document.visibilityState !== "visible" && { loadedHidden: true }) },
+  Math.round(performance.timeOrigin),
+);
 let bootTimeout;
 refreshRepos();
 refreshSessions()

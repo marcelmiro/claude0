@@ -142,13 +142,7 @@ export class InboxStore {
    * prompt is also scheduled as a check, which delivers it: unlike the snooze, it outlives a reply,
    * an unpark or a peer wake.
    */
-  snooze(
-    sessionId: string,
-    until: number,
-    now: number,
-    deviceId: string | null = null,
-    wakePrompt: string | null = null,
-  ): boolean {
+  snooze(sessionId: string, until: number, now: number, deviceId: string | null = null, wakePrompt: string | null = null): boolean {
     return this.db.transaction(() => {
       if (this.isArchived(sessionId)) return false;
       this.db
@@ -194,9 +188,7 @@ export class InboxStore {
    */
   clearDisposition(sessionId: string, now: number, reason: string): DispositionKind | null {
     return this.db.transaction(() => {
-      const prev = this.db
-        .query("SELECT kind FROM dispositions WHERE session_id = ?")
-        .get(sessionId) as { kind: DispositionKind } | null;
+      const prev = this.db.query("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId) as { kind: DispositionKind } | null;
       if (!prev) return null;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
       this.event(sessionId, now, "unpark", { reason, was: prev.kind });
@@ -247,9 +239,7 @@ export class InboxStore {
    */
   markAutoResumed(sessionId: string, now: number): boolean {
     const hit = this.db
-      .query(
-        "UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed' AND auto_resumed = 0",
-      )
+      .query("UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed' AND auto_resumed = 0")
       .run(sessionId).changes;
     if (!hit) return false;
     this.event(sessionId, now, "auto_resume");
@@ -352,9 +342,10 @@ export class InboxStore {
    * the next snapshot replace.
    */
   latestEvent(sessionId: string): { type: string; meta: unknown } | null {
-    const r = this.db
-      .query("SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1")
-      .get(sessionId) as { type: string; meta: string | null } | null;
+    const r = this.db.query("SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1").get(sessionId) as {
+      type: string;
+      meta: string | null;
+    } | null;
     if (!r) return null;
     let meta: unknown = null;
     try {
@@ -398,9 +389,10 @@ export class InboxStore {
   }
 
   parentOf(childId: string): { parentId: string; kind: "fork" | "handoff" } | null {
-    const r = this.db.query("SELECT parent_id, kind FROM links WHERE child_id = ?").get(childId) as
-      | { parent_id: string; kind: "fork" | "handoff" }
-      | null;
+    const r = this.db.query("SELECT parent_id, kind FROM links WHERE child_id = ?").get(childId) as {
+      parent_id: string;
+      kind: "fork" | "handoff";
+    } | null;
     return r ? { parentId: r.parent_id, kind: r.kind } : null;
   }
 
@@ -423,9 +415,7 @@ export class InboxStore {
              AND session_id NOT IN (SELECT session_id FROM archived WHERE archived_at > ?)`,
         )
         .run(now - 86_400_000);
-      const ins = this.db.query(
-        "INSERT OR REPLACE INTO snapshot(session_id, data, updated_at) VALUES (?, ?, ?)",
-      );
+      const ins = this.db.query("INSERT OR REPLACE INTO snapshot(session_id, data, updated_at) VALUES (?, ?, ?)");
       for (const r of rows) ins.run(r.sessionId, r.data, now);
     })();
   }
@@ -442,9 +432,7 @@ export class InboxStore {
    * DAEMON's last tick — a bridge-side seed must not mask a dead daemon.
    */
   seedSnapshotRow(sessionId: string, data: string): void {
-    this.db
-      .query("INSERT OR IGNORE INTO snapshot(session_id, data, updated_at) VALUES (?, ?, 0)")
-      .run(sessionId, data);
+    this.db.query("INSERT OR IGNORE INTO snapshot(session_id, data, updated_at) VALUES (?, ?, 0)").run(sessionId, data);
   }
 
   loadSnapshot(): Array<{ sessionId: string; data: string; updatedAt: number }> {
@@ -464,9 +452,7 @@ export class InboxStore {
   }
 
   setKV(key: string, value: string): void {
-    this.db
-      .query("INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-      .run(key, value);
+    this.db.query("INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
   }
 
   /** Wipe everything — seed/test helper, never called in normal operation. */

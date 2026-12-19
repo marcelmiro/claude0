@@ -11,7 +11,7 @@ On the Mac, keeping the stack alive was a pile of workarounds: `caffeinate` so t
 laptop wouldn't sleep, a launchd plist or `nohup … & disown` for the bridge, and a
 token-recovery trick (`ps eww | grep CLAUDE0_BRIDGE_TOKEN`) because the token lived
 only in a process's environment. On an always-on Linux VM those pressures invert:
-the host never sleeps, but *everything* must survive reboots and SSH logouts with
+the host never sleeps, but _everything_ must survive reboots and SSH logouts with
 nobody watching.
 
 ## Decision
@@ -38,7 +38,7 @@ nobody watching.
   tmux-continuum #110 — and killed the server), whose post-restore hook then runs
   `claude0 restore-sessions` to resume each pane's Claude session by id.
   `@resurrect-processes` must NOT include claude — resurrect's `ps`-derived
-  restore spawns a *fresh* claude while claude0's `--resume` starts the real one: two
+  restore spawns a _fresh_ claude while claude0's `--resume` starts the real one: two
   processes fighting over one transcript.
 - **Restore never makes a pane's directory worse.** A restored pane often starts in
   `$HOME`; resuming there misfiles the session under `~`, and the next save would record

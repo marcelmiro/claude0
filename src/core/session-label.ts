@@ -10,10 +10,7 @@ import type { Session } from "../types";
  * or session status, so the same session gets the same suffix on every surface (TUI
  * list, tmux window, phone). Empty names are never suffixed.
  */
-export function disambiguateNames(
-  items: Array<{ id: string; name: string }>,
-  order?: Map<string, number>,
-): Map<string, string> {
+export function disambiguateNames(items: Array<{ id: string; name: string }>, order?: Map<string, number>): Map<string, string> {
   const out = new Map<string, string>();
   for (const { id, name } of items) out.set(id, name); // default: identity
   // Group ids by name, deduping repeated ids — the same session can appear on
@@ -23,7 +20,11 @@ export function disambiguateNames(
   for (const { id, name } of items) {
     if (!name) continue;
     let seen = seenPerName.get(name);
-    if (!seen) { seen = new Set(); seenPerName.set(name, seen); byName.set(name, []); }
+    if (!seen) {
+      seen = new Set();
+      seenPerName.set(name, seen);
+      byName.set(name, []);
+    }
     if (seen.has(id)) continue;
     seen.add(id);
     byName.get(name)!.push(id);

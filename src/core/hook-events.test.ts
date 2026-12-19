@@ -91,11 +91,7 @@ test("readEvents preserves append order", () => {
     ev({ hook_event_name: "UserPromptSubmit" }, "x"),
     ev({ hook_event_name: "Stop" }, "x"),
   ]);
-  expect(readEvents(id).map((e) => e.hook_event_name)).toEqual([
-    "SessionStart",
-    "UserPromptSubmit",
-    "Stop",
-  ]);
+  expect(readEvents(id).map((e) => e.hook_event_name)).toEqual(["SessionStart", "UserPromptSubmit", "Stop"]);
 });
 
 test("readEvents skips a corrupt/half-written line, keeps the rest", () => {
@@ -200,7 +196,10 @@ test("pendingToolCall sources the last OPEN PreToolUse (A3)", () => {
   writeLog(id, [
     ev({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "tu_old", tool_input: { file_path: "/a" } }, "x"),
     ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "tu_old" }, "x"),
-    ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_new", tool_input: { command: "ls", description: "list" } }, "x"),
+    ev(
+      { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_new", tool_input: { command: "ls", description: "list" } },
+      "x",
+    ),
   ]);
   const call = pendingToolCall(id);
   expect(call).not.toBeNull();
@@ -225,7 +224,15 @@ test("pendingToolCall: an open PreToolUse before the last Stop is stale → null
   // NOT still running — without this guard the bridge showed a phantom "running — Bash".
   const id = "sess-stale-pre";
   writeLog(id, [
-    ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_dangling", tool_input: { command: "caffeinate claude0 bridge" } }, "x"),
+    ev(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Bash",
+        tool_use_id: "tu_dangling",
+        tool_input: { command: "caffeinate claude0 bridge" },
+      },
+      "x",
+    ),
     ev({ hook_event_name: "Stop" }, "x"),
   ]);
   expect(pendingToolCall(id)).toBeNull();
@@ -251,7 +258,15 @@ test("pendingToolCall: a subagent's open tool doesn't shadow the main thread's h
   // keep opening tools while the main thread is blocked on AskUserQuestion.
   const id = "sess-subagent-shadow";
   writeLog(id, [
-    ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_ask", tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } }, "x"),
+    ev(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "tu_ask",
+        tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] },
+      },
+      "x",
+    ),
     ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_sub", agent_id: "a1", tool_input: { command: "ls" } }, "x"),
   ]);
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
@@ -260,7 +275,15 @@ test("pendingToolCall: a subagent's open tool doesn't shadow the main thread's h
 test("pendingToolCall: a question denied from the hook is closed by the close it logs", () => {
   // A hook deny ("Chat about this") fires no PostToolUse, so the question hook logs one.
   const id = "sess-denied-ask";
-  const ask = ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_ask", tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } }, "x");
+  const ask = ev(
+    {
+      hook_event_name: "PreToolUse",
+      tool_name: "AskUserQuestion",
+      tool_use_id: "tu_ask",
+      tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] },
+    },
+    "x",
+  );
   writeLog(id, [ask]);
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
   logQuestionClosed({ ...ask, session_id: id });
@@ -281,7 +304,15 @@ test("pendingToolCall: a question dismissed with Escape is over once the next tu
   // UserPromptSubmit is the first sign the question's turn ended.
   const id = "sess-escaped-ask";
   writeLog(id, [
-    ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_ask", tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } }, "x"),
+    ev(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "tu_ask",
+        tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] },
+      },
+      "x",
+    ),
     ev({ hook_event_name: "UserPromptSubmit", prompt: "never mind, do X", prompt_id: "p2" }, "x"),
     ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_1", tool_input: { command: "ls" } }, "x"),
     ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "tu_1" }, "x"),
@@ -293,7 +324,15 @@ test("pendingToolCall: a held question batched with a tool that finished stays p
   // AskUserQuestion is concurrency-safe (Claude Code 2.1.327), so it can run beside a Read.
   const id = "sess-batched-ask";
   writeLog(id, [
-    ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_ask", tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } }, "x"),
+    ev(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "tu_ask",
+        tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] },
+      },
+      "x",
+    ),
     ev({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "tu_read", tool_input: { file_path: "/a" } }, "x"),
     ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "tu_read" }, "x"),
   ]);
@@ -311,7 +350,16 @@ test("pendingToolCall: a subagent's open tool alone is not the session's pending
 test("pendingToolCall: a subagent's AskUserQuestion is still surfaced (the question hook holds it too)", () => {
   const id = "sess-subagent-ask";
   writeLog(id, [
-    ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_sub_ask", agent_id: "a1", tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } }, "x"),
+    ev(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "tu_sub_ask",
+        agent_id: "a1",
+        tool_input: { questions: [{ question: "Q?", header: "H", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] },
+      },
+      "x",
+    ),
   ]);
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_sub_ask");
 });
@@ -341,7 +389,12 @@ test("pendingToolCall parses ALL questions of a multi-question AskUserQuestion",
         tool_input: {
           questions: [
             { question: "Pick a fruit", header: "Fruit", multiSelect: false, options: [{ label: "Apple" }, { label: "Banana" }] },
-            { question: "Pick colors", header: "Color", multiSelect: true, options: [{ label: "Red" }, { label: "Green" }, { label: "Blue" }] },
+            {
+              question: "Pick colors",
+              header: "Color",
+              multiSelect: true,
+              options: [{ label: "Red" }, { label: "Green" }, { label: "Blue" }],
+            },
           ],
         },
       },
@@ -372,11 +425,18 @@ test("compactionInFlight: a manual /compact from idle is in flight until PostCom
 
 test("compactionInFlight: an auto-compaction mid-turn counts; the turn's next edge ends it", () => {
   const id = "sess-autocompact";
-  const turn = [ev({ hook_event_name: "UserPromptSubmit" }, "x"), ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, "x")];
+  const turn = [
+    ev({ hook_event_name: "UserPromptSubmit" }, "x"),
+    ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, "x"),
+  ];
   writeLog(id, [...turn, ev({ hook_event_name: "PreCompact" }, "x")]);
   expect(compactionInFlight(id)).not.toBeNull();
   // a PostCompact lost (failed/killed compaction) — the next main-thread edge still ends it
-  writeLog(id, [...turn, ev({ hook_event_name: "PreCompact" }, "x"), ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2" }, "x")]);
+  writeLog(id, [
+    ...turn,
+    ev({ hook_event_name: "PreCompact" }, "x"),
+    ev({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2" }, "x"),
+  ]);
   expect(compactionInFlight(id)).toBeNull();
 });
 

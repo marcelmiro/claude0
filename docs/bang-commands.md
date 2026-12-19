@@ -5,14 +5,14 @@ carry the implementation detail. Decision: [ADR 12](adr/0012-bang-commands.md). 
 path's shell-mode guard is step 4 of the pre-flight in [pane-input.md](pane-input.md); the
 shell-mode hazard itself is a CLAUDE.md gotcha.
 
-| Concern | Where |
-|---|---|
-| The two JSONL records (input, then stdout+stderr), folded into one turn | the `BASH_INPUT` comment in `core/transcript.ts`; `foldBashTurns` |
-| Bash turns are rewind checkpoints, slash-command turns aren't | the comment above `isPromptTurn` (`bridge/public/transcript.js`) |
-| The optimistic bubble retires on `"!"` + the trimmed command | `bangKey` (`transcript.js`) |
+| Concern                                                                                                            | Where                                                                      |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| The two JSONL records (input, then stdout+stderr), folded into one turn                                            | the `BASH_INPUT` comment in `core/transcript.ts`; `foldBashTurns`          |
+| Bash turns are rewind checkpoints, slash-command turns aren't                                                      | the comment above `isPromptTurn` (`bridge/public/transcript.js`)           |
+| The optimistic bubble retires on `"!"` + the trimmed command                                                       | `bangKey` (`transcript.js`)                                                |
 | An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
-| Composer bash mode: a `!` typed as the draft's first character, or pasted into an empty draft | the composer's `onInput` (`composer.js`, `pasteWasEmpty`) |
-| The send: `"!"` + the trimmed field text | the composer's `send` (`composer.js`) |
+| Composer bash mode: a `!` typed as the draft's first character, or pasted into an empty draft                      | the composer's `onInput` (`composer.js`, `pasteWasEmpty`)                  |
+| The send: `"!"` + the trimmed field text                                                                           | the composer's `send` (`composer.js`)                                      |
 
 ## Claude Code facts the code doesn't record (CC ~2.1.230 unless noted)
 

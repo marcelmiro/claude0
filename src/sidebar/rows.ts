@@ -12,14 +12,7 @@
  *   wraps, shifting every row below and corrupting click + scroll math).
  */
 import { abbreviateRepo } from "../core/notifications";
-import {
-  deriveSections,
-  effectiveSince,
-  showsWokeMark,
-  wakeAt,
-  type InboxSession,
-  type Section,
-} from "../core/inbox-model";
+import { deriveSections, effectiveSince, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { renderMode, type Mode, type RepoRow } from "./modes";
 import type { SearchHit } from "./search-worker";
@@ -178,8 +171,7 @@ function sessionLine(
   const name1 = sel ? bold(fg(nameColor, label)) : fg(nameColor, label);
   // rightRendered = caller-colored right slot (glyph vs age in different
   // colors); only usable when truncation didn't alter the plain string
-  const rightOut =
-    opts.rightRendered && right === opts.right ? opts.rightRendered : fg(opts.rightColor, right);
+  const rightOut = opts.rightRendered && right === opts.right ? opts.rightRendered : fg(opts.rightColor, right);
   const line1 = `${marker}${name1}${pad}${rightOut}`;
 
   // the trailing space runs the bg to the pane border
@@ -210,12 +202,7 @@ const PR_CHIP_COLOR: Partial<Record<NonNullable<InboxSession["pr"]>["state"], st
   closed: C.red,
 };
 
-export function renderView(
-  sessions: InboxSession[],
-  vs: ViewState,
-  dims: { width: number; height: number },
-  now: number,
-): RenderedView {
+export function renderView(sessions: InboxSession[], vs: ViewState, dims: { width: number; height: number }, now: number): RenderedView {
   const width = dims.width - 1;
   const height = dims.height;
 
@@ -269,10 +256,7 @@ export function renderView(
     // woken session that stops on a prompt shows ❓/✋ then ⏰. Emoji are two cells; tmux 3.4 and
     // Bun.stringWidth agree on that, so the width math holds (the ADR's
     // one-cell rule was about blessed, which this renderer bypasses).
-    const marks =
-      (s.unread ? "⚡" : "") +
-      (s.reason === "question" ? "❓" : s.reason === "approval" ? "✋" : "") +
-      (woken ? "⏰" : "");
+    const marks = (s.unread ? "⚡" : "") + (s.reason === "question" ? "❓" : s.reason === "approval" ? "✋" : "") + (woken ? "⏰" : "");
     // ⏳ here = a script still runs: a service (a dev server, a tunnel), a wait past the cap, or an unread wait
     const script = s.script ? "⏳" : "";
     const glyph = marks || script ? `${marks}${script} ` : "";
@@ -281,11 +265,15 @@ export function renderView(
     // burn). The whole point is not losing these.
     const ignored = now - effectiveSince(s, now);
     const ageColor = ignored >= 3 * 86_400_000 ? C.red : ignored >= 86_400_000 ? C.peach : C.muted;
-    push(s, "needs-you", sessionLine(s, vs, width, C.fg, {
-      right: `${glyph}${age}`,
-      rightColor: C.muted,
-      rightRendered: (marks ? fg(C.peach, marks) : "") + (script ? fg(C.mint, script) : "") + (glyph ? " " : "") + fg(ageColor, age),
-    }));
+    push(
+      s,
+      "needs-you",
+      sessionLine(s, vs, width, C.fg, {
+        right: `${glyph}${age}`,
+        rightColor: C.muted,
+        rightRendered: (marks ? fg(C.peach, marks) : "") + (script ? fg(C.mint, script) : "") + (glyph ? " " : "") + fg(ageColor, age),
+      }),
+    );
   }
 
   lines.push("");
@@ -299,11 +287,15 @@ export function renderView(
     // running, and its tick may lag this one.
     const age = fmtAge(s.scriptSince ?? s.since, now);
     const unread = s.script && s.unread;
-    push(s, "running", sessionLine(s, vs, width, C.fg, {
-      right: `${unread ? "⚡" : ""}${s.script ? "⏳ " : ""}${age}`,
-      rightColor: C.dim,
-      rightRendered: (unread ? fg(C.peach, "⚡") : "") + (s.script ? fg(C.mint, "⏳ ") : "") + fg(C.dim, age),
-    }));
+    push(
+      s,
+      "running",
+      sessionLine(s, vs, width, C.fg, {
+        right: `${unread ? "⚡" : ""}${s.script ? "⏳ " : ""}${age}`,
+        rightColor: C.dim,
+        rightRendered: (unread ? fg(C.peach, "⚡") : "") + (s.script ? fg(C.mint, "⏳ ") : "") + fg(C.dim, age),
+      }),
+    );
   }
 
   lines.push("");
@@ -420,13 +412,9 @@ export function renderView(
     // sits against. The typed branch pads one cell where the caret's cell was,
     // so the first digit lands in the placeholder's own column and the bar
     // advances a cell — typing reads as replace-in-place, not a digit hop.
-    const amount = vs.snoozeDigits
-      ? ` ${fg(C.fg, vs.snoozeDigits)}${fg(C.peach, "▏")}`
-      : `${fg(C.peach, "▕")}${fg(C.dim, "1")}`;
+    const amount = vs.snoozeDigits ? ` ${fg(C.fg, vs.snoozeDigits)}${fg(C.peach, "▏")}` : `${fg(C.peach, "▕")}${fg(C.dim, "1")}`;
     const preview = fmtWakeAbs(wakeAt(now, Number(vs.snoozeDigits || "1"), vs.snoozeUnit), now);
-    rows.push(
-      ` ${fg(C.peach, "☾")} ${amount} ${fg(C.muted, "→")} ${fg(C.fg, preview)}  ${fg(C.dim, "↵ ⎋")}`,
-    );
+    rows.push(` ${fg(C.peach, "☾")} ${amount} ${fg(C.muted, "→")} ${fg(C.fg, preview)}  ${fg(C.dim, "↵ ⎋")}`);
   } else if (vs.flash && now < vs.flashUntil) {
     rows.push(` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}`);
   } else {

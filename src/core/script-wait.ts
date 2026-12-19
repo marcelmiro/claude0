@@ -17,7 +17,15 @@
  * last-write-wins: it is a pure memo of the transcript, so the worst a lost entry can
  * do is force one re-read that reproduces exactly the same answer.
  */
-import { parseBackgroundTasksFile, pendingScripts, scanAgentScripts, taskKey, taskLive, type AgentScripts, type BackgroundTask } from "./background-tasks";
+import {
+  parseBackgroundTasksFile,
+  pendingScripts,
+  scanAgentScripts,
+  taskKey,
+  taskLive,
+  type AgentScripts,
+  type BackgroundTask,
+} from "./background-tasks";
 import { resolveVerdicts, runnersAlive, type ProbeTarget, type RunnerProbe } from "./runner-verdicts";
 import { resolveTranscriptPath } from "./last-turn";
 import { parkedJobSessions } from "./session-state";
@@ -84,11 +92,7 @@ function probeTargets(entries: ScriptWaitEntry[]): ProbeTarget[] {
  * An entry's pending scripts that are still running, given already-resolved verdicts
  * (`taskLive`).
  */
-export function liveTasks(
-  entry: ScriptWaitEntry,
-  verdicts: Map<string, boolean>,
-  now = Date.now(),
-): ScriptWaitEntry["pending"] {
+export function liveTasks(entry: ScriptWaitEntry, verdicts: Map<string, boolean>, now = Date.now()): ScriptWaitEntry["pending"] {
   return candidates(entry).filter((t) => taskLive(t, verdicts.get(t.key), now));
 }
 
@@ -144,10 +148,14 @@ export async function liveScriptTasks(
   // asking only about the parent's session id misses the wait entirely. Parse both
   // and credit the job's verdict to the parent, since the pane is what gets badged.
   const jobBySession = jobs ?? (await parkedJobSessions());
-  const lookupIds = [...new Set(sessionIds.flatMap((id) => {
-    const job = jobBySession.get(id);
-    return job ? [id, job] : [id];
-  }))];
+  const lookupIds = [
+    ...new Set(
+      sessionIds.flatMap((id) => {
+        const job = jobBySession.get(id);
+        return job ? [id, job] : [id];
+      }),
+    ),
+  ];
 
   for (const id of lookupIds) {
     try {
@@ -197,7 +205,13 @@ export async function liveScriptTasks(
       if (seenAt !== entry.seenAt) dirty = true;
       // Rebuild rather than spread, so fields from an older cache shape die out
       // instead of being copied forward forever.
-      merged[id] = { size: entry.size, mtimeMs: entry.mtimeMs, pending: entry.pending, ...(entry.agents && { agents: entry.agents }), seenAt };
+      merged[id] = {
+        size: entry.size,
+        mtimeMs: entry.mtimeMs,
+        pending: entry.pending,
+        ...(entry.agents && { agents: entry.agents }),
+        seenAt,
+      };
     }
     for (const [id, entry] of Object.entries(merged)) {
       if (now - (entry.seenAt ?? 0) > PRUNE_MS) {

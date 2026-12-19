@@ -8,28 +8,30 @@
 
 ## Hook payloads
 
-**A1 — common envelope (✅ verified).** *Every* hook payload carries
+**A1 — common envelope (✅ verified).** _Every_ hook payload carries
 `session_id`, `cwd`, `transcript_path`, `hook_event_name`. Most also carry
 `permission_mode` (`default` | `auto` | …) and `effort: { level }`.
 
-| Event | Distinctive fields (beyond the envelope) | Fixture |
-|-------|------------------------------------------|---------|
-| `SessionStart` | `source` (`startup` \| …) | `hooks/sessionstart.json` |
-| `UserPromptSubmit` | `prompt`, `permission_mode` | `hooks/userpromptsubmit.json` |
-| `PreToolUse` | `tool_name`, `tool_input`, `tool_use_id` | `hooks/pretooluse.json` |
-| `PostToolUse` | `tool_name`, `tool_input`, `tool_response`, `tool_use_id`, `duration_ms` | `hooks/posttooluse.json` |
-| `Notification` | `message`, `notification_type` | `hooks/notification-*.json` |
-| `Stop` | `last_assistant_message`, `stop_hook_active`, `background_tasks`, `session_crons` | `hooks/stop.json` |
+| Event              | Distinctive fields (beyond the envelope)                                          | Fixture                       |
+| ------------------ | --------------------------------------------------------------------------------- | ----------------------------- |
+| `SessionStart`     | `source` (`startup` \| …)                                                         | `hooks/sessionstart.json`     |
+| `UserPromptSubmit` | `prompt`, `permission_mode`                                                       | `hooks/userpromptsubmit.json` |
+| `PreToolUse`       | `tool_name`, `tool_input`, `tool_use_id`                                          | `hooks/pretooluse.json`       |
+| `PostToolUse`      | `tool_name`, `tool_input`, `tool_response`, `tool_use_id`, `duration_ms`          | `hooks/posttooluse.json`      |
+| `Notification`     | `message`, `notification_type`                                                    | `hooks/notification-*.json`   |
+| `Stop`             | `last_assistant_message`, `stop_hook_active`, `background_tasks`, `session_crons` | `hooks/stop.json`             |
 
 **A2 — Notification discrimination (✅ verified).** The discriminator is
 `notification_type`, with two observed values:
+
 - `permission_prompt` — message `"Claude needs your permission"`
 - `idle_prompt` — message `"Claude is waiting for your input"` (fires ~60s idle)
 
 **A6 — attach-aware blocking PreToolUse hook (✅ verified, contained spike).**
 PreToolUse carries the approval-card data (`tool_name`/`tool_input`/`tool_use_id`
-+ envelope) — render the card without the transcript. Control the decision by
-printing to stdout:
+
+- envelope) — render the card without the transcript. Control the decision by
+  printing to stdout:
 
 ```json
 { "hookSpecificOutput": { "hookEventName": "PreToolUse",
@@ -113,13 +115,13 @@ the options before answering. Inject the answer by index:
 
 **A3 — pending tool is NOT in the transcript before approval.** While a permission prompt is displayed, the transcript contains
 the `user` prompt but **no assistant `tool_use` record**; the `tool_use` (and its
-`tool_result`) appear only *after* the decision. Verified by reading the live
+`tool_result`) appear only _after_ the decision. Verified by reading the live
 transcript while the `touch` prompt was pending: 12 records, zero `tool_use`.
 
-→ **Architectural consequence:** *pending* interaction data (a tool awaiting
+→ **Architectural consequence:** _pending_ interaction data (a tool awaiting
 approval, or an unanswered AskUserQuestion) must be sourced from the
 **`PreToolUse` hook payload** (`tool_name` / `tool_input`), **not** the
-transcript. The transcript is authoritative only for *resolved* history.
+transcript. The transcript is authoritative only for _resolved_ history.
 
 ## Viewport (`capture-pane`) — the bug this project fixes
 

@@ -37,7 +37,7 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
 - **The launcher owns the fork's id.** Every fork path (portkey's `forkSession`, the
   sidebar's `f`) mints the fork id and pass it via `--session-id`, and `forkSession` writes the
   pane→session map entry itself. The SessionStart hook
-  records the *parent's* id for a `--fork-session` pane (CLAUDE.md gotcha), so waiting on the
+  records the _parent's_ id for a `--fork-session` pane (CLAUDE.md gotcha), so waiting on the
   hook would mis-map the pane.
 - **The blank-id rule has exactly one exception: the id the pane's live process owns.** A
   pane with no transcript behind its known id resolves to the live Claude process's own id:
@@ -45,7 +45,7 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
   turn and rewritten on `/clear`, verified on 2.1.322), else its `--session-id` argv. A stale
   pane file can't produce an id that belongs to the running pid, so the guard against stale
   mappings isn't weakened. Only a pane with no live id resets to `""`.
-  *Amended 2026-11-12:* this used to apply only when the known id already matched the live
+  _Amended 2026-11-12:_ this used to apply only when the known id already matched the live
   id; a missing or stale mapping blanked and fell through to discovery's guesses. A new pane
   in the ~0.6s before its SessionStart hook fired got a content-match guess (an older session
   that shared its prompt), which revived that archived session and, persisted, clobbered the
@@ -68,6 +68,6 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
 - **Waiting for Claude to create the file.** That was the status quo: an empty,
   undiscoverable fork for an unbounded window (until the user's first message), on the exact
   surface that had just asked to open it.
-- **Trusting the pane map without a backing JSONL.** The fork would be *listed* but still
+- **Trusting the pane map without a backing JSONL.** The fork would be _listed_ but still
   unreadable, and it would punch a hole in the blank-id rule that guards against stale pane
   files. The process-owned-id exception is narrower: it can't match a stale file.

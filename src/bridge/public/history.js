@@ -82,10 +82,7 @@ function dayLabel(iso, now) {
   const diff = Math.round((startOf(new Date(now)) - startOf(d)) / 86400000);
   if (diff <= 0) return "today";
   if (diff === 1) return "yesterday";
-  return d
-    .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
-    .toLowerCase()
-    .replace(/,/g, "");
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).toLowerCase().replace(/,/g, "");
 }
 
 // Snippet text with the first query word that appears in it wrapped for highlight —
@@ -175,8 +172,9 @@ export function History() {
           onInput=${(e) => setHistoryQuery(e.target.value)}
         />
       </div>
-      ${chips.length > 1 &&
-      html`<div class="chips">
+      ${
+        chips.length > 1 &&
+        html`<div class="chips">
         <button class=${historyRepo.value === "" ? "chip on" : "chip"} onClick=${() => setHistoryRepo("")}>all</button>
         ${chips.map(
           (c) => html`<button
@@ -187,20 +185,23 @@ export function History() {
             ${c.repo === "~" ? "home" : c.repo}<span class="chipcount">${c.count}</span>
           </button>`,
         )}
-      </div>`}
+      </div>`
+      }
       <div class="scroll" onScroll=${onScroll}>
         ${h === null && html`<div class="sub" style="padding:8px">loading history…</div>`}
         ${h !== null && rows.length === 0 && html`<div class="sub" style="padding:8px">${q ? "no matches in titles, prompts or transcript ends" : "no sessions"}</div>`}
-        ${q
-          ? rows.map(renderRow)
-          : groups.map(
-              (g) => html`
+        ${
+          q
+            ? rows.map(renderRow)
+            : groups.map(
+                (g) => html`
                 <div class="group" key=${g.label}>
                   <div class="repo">${g.label}<span class="daycount">${g.rows.length}</span></div>
                   ${g.rows.map(renderRow)}
                 </div>
               `,
-            )}
+              )
+        }
         ${historyMore.value && html`<div class="sub" style="padding:8px">loading…</div>`}
       </div>
     </div>

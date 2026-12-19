@@ -40,11 +40,7 @@ export function recordTick(window: string, text: string, startedAt: number): voi
 }
 
 /** The last full tick's output when nothing it must react to changed since, else null (run a full tick). */
-export function recentTickOutput(
-  focus: Focus | null,
-  now: number = Date.now(),
-  nativeDir: string = NATIVE_STATUS_DIR,
-): string | null {
+export function recentTickOutput(focus: Focus | null, now: number = Date.now(), nativeDir: string = NATIVE_STATUS_DIR): string | null {
   try {
     const t = JSON.parse(readFileSync(LAST_TICK, "utf8")) as LastTick;
     if (typeof t.text !== "string" || !(now - t.ts >= 0 && now - t.ts < MIN_TICK_GAP_MS)) return null;
@@ -61,10 +57,10 @@ export function recentTickOutput(
 
 export function focusedClient(): Focus | null {
   try {
-    const out = Bun.spawnSync(
-      ["tmux", "list-clients", "-F", "#{client_activity} #{session_name}:#{window_index} #{window_name}"],
-      { stdin: "ignore", stderr: "ignore" },
-    ).stdout.toString();
+    const out = Bun.spawnSync(["tmux", "list-clients", "-F", "#{client_activity} #{session_name}:#{window_index} #{window_name}"], {
+      stdin: "ignore",
+      stderr: "ignore",
+    }).stdout.toString();
     return parseFocus(out);
   } catch {
     return null;

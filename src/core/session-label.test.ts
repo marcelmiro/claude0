@@ -88,7 +88,10 @@ test("disambiguateByRepo: collisions suffix within a repo, never across repos", 
 
 test("disambiguateNames: the earliest-named session keeps the base name, whatever its id", () => {
   // the newcomer (a fork, say) has the LOWER id — it must still take the suffix
-  const order = new Map([["parent-zz", 0], ["fork-aa", 1]]);
+  const order = new Map([
+    ["parent-zz", 0],
+    ["fork-aa", 1],
+  ]);
   const m = disambiguateNames(
     [
       { id: "fork-aa", name: "Fix Auth" },

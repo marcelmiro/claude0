@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { checkCwd, checkMessage, checkPass, claudeRecords, liveSessions, dueWakes, sendToAny, shellQuote, type CheckDeps } from "./inbox-wake";
+import {
+  checkCwd,
+  checkMessage,
+  checkPass,
+  claudeRecords,
+  liveSessions,
+  dueWakes,
+  sendToAny,
+  shellQuote,
+  type CheckDeps,
+} from "./inbox-wake";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
 import type { SocketSend } from "./session-socket";
@@ -20,7 +30,10 @@ describe("dueWakes", () => {
       snoozed("claimed", NOW - 1, { autoResumed: true }),
       snoozed("archived", NOW - 1),
       snoozed("live", NOW - 1),
-      ["blocked", { sessionId: "blocked", kind: "blocked" as const, until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null }] as [string, DispositionRow],
+      [
+        "blocked",
+        { sessionId: "blocked", kind: "blocked" as const, until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null },
+      ] as [string, DispositionRow],
     ]);
     const woken = dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW, new Set());
     expect(woken.map((w) => w.sessionId).sort()).toEqual(["due", "exactly-now"]);
@@ -28,10 +41,7 @@ describe("dueWakes", () => {
   });
 
   test("the setter device rides along, so the wake push can target it", () => {
-    const disp = new Map([
-      snoozed("phone-set", NOW - 1, { deviceId: "dev-1" }),
-      snoozed("mac-set", NOW - 1),
-    ]);
+    const disp = new Map([snoozed("phone-set", NOW - 1, { deviceId: "dev-1" }), snoozed("mac-set", NOW - 1)]);
     const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set());
     expect(woken.find((w) => w.sessionId === "phone-set")!.deviceId).toBe("dev-1");
     expect(woken.find((w) => w.sessionId === "mac-set")!.deviceId).toBeNull();
@@ -45,7 +55,7 @@ describe("dueWakes", () => {
 
   test("shellQuote survives quotes and shell metacharacters", async () => {
     const prompt = `it's $HOME; \`id\` "x" && echo pwned`;
-    expect((await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text())).toBe(prompt);
+    expect(await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text()).toBe(prompt);
   });
 
   test("empty inputs wake nothing", () => {
@@ -80,7 +90,12 @@ describe("checkPass", () => {
     const { store, calls, deps } = setup(["live"]);
     await checkPass(store, NOW, { ...deps, tmuxUp: async () => false });
     expect(calls).toEqual([]);
-    expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
+    expect(
+      store
+        .checks()
+        .map((c) => c.sessionId)
+        .sort(),
+    ).toEqual(["exited", "later", "live"]);
   });
 
   test("a send that never connected stays due for the next pass", async () => {
@@ -88,8 +103,15 @@ describe("checkPass", () => {
     await checkPass(store, NOW, deps);
     await checkPass(store, NOW + 15_000, deps);
     expect(calls.filter((c) => c.startsWith("send live"))).toHaveLength(2);
-    expect(calls.filter((c) => c.startsWith("log check live"))).toEqual(["log check live: send refused (socket: ECONNREFUSED); retrying each pass"]);
-    expect(store.checks().map((c) => c.sessionId).sort()).toEqual(["exited", "later", "live"]);
+    expect(calls.filter((c) => c.startsWith("log check live"))).toEqual([
+      "log check live: send refused (socket: ECONNREFUSED); retrying each pass",
+    ]);
+    expect(
+      store
+        .checks()
+        .map((c) => c.sessionId)
+        .sort(),
+    ).toEqual(["exited", "later", "live"]);
   });
 
   test("a send the session never confirmed is logged and not resent: it may have landed", async () => {
@@ -182,20 +204,28 @@ describe("checkPass", () => {
 
 describe("stale session records", () => {
   test("only records whose pid is a claude count; with no processes at all every record does", () => {
-    const records = [{ pid: 1, sessionId: "stale" }, { pid: 2, sessionId: "live" }];
+    const records = [
+      { pid: 1, sessionId: "stale" },
+      { pid: 2, sessionId: "live" },
+    ];
     expect(claudeRecords(records, [{ pid: 2 }]).map((r) => r.sessionId)).toEqual(["live"]);
     expect(claudeRecords(records, [])).toEqual(records);
   });
 
   test("a send tries each of the session's sockets until one takes it", async () => {
     const tried: string[] = [];
-    const send = async (s: string): Promise<SocketSend> =>
-      (tried.push(s), s === "new.sock" ? { sent: true, confirmed: true } : { sent: false, reason: "socket: ENOENT" });
+    const send = async (s: string): Promise<SocketSend> => (
+      tried.push(s),
+      s === "new.sock" ? { sent: true, confirmed: true } : { sent: false, reason: "socket: ENOENT" }
+    );
     expect(await sendToAny(["stale.sock", "new.sock"], send)).toEqual({ sent: true, confirmed: true });
     expect(tried).toEqual(["stale.sock", "new.sock"]);
     expect(await sendToAny(["stale.sock"], send)).toEqual({ sent: false, reason: "socket: ENOENT" });
     const refusing = async (s: string): Promise<SocketSend> => ({ sent: false, reason: `${s}: refused` });
-    expect(await sendToAny(["stale.sock", "live.sock"], refusing)).toEqual({ sent: false, reason: "stale.sock: refused; live.sock: refused" });
+    expect(await sendToAny(["stale.sock", "live.sock"], refusing)).toEqual({
+      sent: false,
+      reason: "stale.sock: refused; live.sock: refused",
+    });
     expect(await sendToAny([], send)).toEqual({ sent: false, reason: "no session record yet" });
   });
 });
@@ -209,7 +239,15 @@ describe("checkMessage", () => {
 });
 
 describe("checkCwd", () => {
-  const peer = (sessionId: string, cwd: string, seenAt: number) => ({ pid: 1, sessionId, cwd, name: null, socket: "/s", headless: false, seenAt });
+  const peer = (sessionId: string, cwd: string, seenAt: number) => ({
+    pid: 1,
+    sessionId,
+    cwd,
+    name: null,
+    socket: "/s",
+    headless: false,
+    seenAt,
+  });
   test("the snapshot's path wins; without it, the session's newest peer record; else home", () => {
     const peers = [peer("a", "/old", 1), peer("a", "/new", 2), peer("b", "/b", 3)];
     expect(checkCwd("a", "/snap", peers, "/home")).toBe("/snap");

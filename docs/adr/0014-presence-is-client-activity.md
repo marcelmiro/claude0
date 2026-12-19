@@ -18,7 +18,7 @@ site-specific failure polarity (monitor: probe error ⇒ present; hold release:
 error ⇒ absent; hook gates: error ⇒ present).
 
 On a Linux host (Claude0 moved to an always-on VM, Mac and phone as thin clients)
-both mechanisms break *silently*:
+both mechanisms break _silently_:
 
 - There is no frontmost app. The osascript path's catch makes the monitor
   permanently believe the user is watching (kills ⚡ and phone pushes on the
@@ -26,7 +26,7 @@ both mechanisms break *silently*:
   question intercept; the hold release never releases a hold early.
 - "Client attached" inverts its meaning: a persistent Mosh/SSH attach is the VM's
   steady state even when the user is out with their phone, so the approval hook
-  would *always* route to the (unwatched) desk prompt.
+  would _always_ route to the (unwatched) desk prompt.
 
 ## Decision
 
@@ -47,7 +47,7 @@ is gated behind `process.platform === "darwin"` instead.
 The monitor is the **sole writer of tmux window names**: it re-syncs base names, AI
 names and prefixes every tick, so a rename made anywhere else survives at most one
 cycle. Attention state crosses processes via `state.json`, never via window names.
-Name *generation* is shared with the bridge ([ADR 28](0028-ai-only-session-naming.md)),
+Name _generation_ is shared with the bridge ([ADR 28](0028-ai-only-session-naming.md)),
 which writes only the shared name cache.
 
 ## Consequences

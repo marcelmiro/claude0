@@ -18,13 +18,15 @@ export async function loadPaneSessions(): Promise<Record<string, string>> {
     return {};
   }
   const map: Record<string, string> = {};
-  await Promise.all(files.map(async (f) => {
-    if (f.endsWith(".tmp")) return; // in-flight atomic write
-    try {
-      const sid = (await Bun.file(`${PANES_DIR}/${f}`).text()).trim();
-      if (sid) map[f] = sid;
-    } catch {}
-  }));
+  await Promise.all(
+    files.map(async (f) => {
+      if (f.endsWith(".tmp")) return; // in-flight atomic write
+      try {
+        const sid = (await Bun.file(`${PANES_DIR}/${f}`).text()).trim();
+        if (sid) map[f] = sid;
+      } catch {}
+    }),
+  );
   return map;
 }
 
@@ -35,23 +37,22 @@ export async function loadPaneSessions(): Promise<Record<string, string>> {
  *  `onlyNew` writes only panes with no file yet (temp+link, which fails on an existing file): a
  *  discovery cycle that read the map before a new pane's SessionStart hook fired must not land
  *  its fallback guess over the hook's id — every reader would then agree with the guess. */
-export async function savePaneSessions(
-  map: Record<string, string>,
-  { onlyNew = false }: { onlyNew?: boolean } = {},
-): Promise<void> {
+export async function savePaneSessions(map: Record<string, string>, { onlyNew = false }: { onlyNew?: boolean } = {}): Promise<void> {
   try {
     await mkdir(PANES_DIR, { recursive: true });
-    await Promise.all(Object.entries(map).map(async ([paneId, sessionId]) => {
-      if (!paneId || !sessionId) return;
-      const dest = `${PANES_DIR}/${paneId}`;
-      const tmp = `${dest}.${process.pid}.tmp`;
-      await writeFile(tmp, sessionId);
-      if (!onlyNew) return rename(tmp, dest);
-      try {
-        await link(tmp, dest);
-      } catch {}
-      await unlink(tmp);
-    }));
+    await Promise.all(
+      Object.entries(map).map(async ([paneId, sessionId]) => {
+        if (!paneId || !sessionId) return;
+        const dest = `${PANES_DIR}/${paneId}`;
+        const tmp = `${dest}.${process.pid}.tmp`;
+        await writeFile(tmp, sessionId);
+        if (!onlyNew) return rename(tmp, dest);
+        try {
+          await link(tmp, dest);
+        } catch {}
+        await unlink(tmp);
+      }),
+    );
   } catch {}
 }
 
@@ -64,10 +65,14 @@ export async function reconcilePaneFiles(livePaneIds: Set<string>): Promise<void
   if (livePaneIds.size === 0) return;
   try {
     const files = await readdir(PANES_DIR);
-    await Promise.all(files.map(async (f) => {
-      if (f.endsWith(".tmp") || livePaneIds.has(f)) return;
-      try { await unlink(`${PANES_DIR}/${f}`); } catch {}
-    }));
+    await Promise.all(
+      files.map(async (f) => {
+        if (f.endsWith(".tmp") || livePaneIds.has(f)) return;
+        try {
+          await unlink(`${PANES_DIR}/${f}`);
+        } catch {}
+      }),
+    );
   } catch {}
 }
 
@@ -142,8 +147,7 @@ export function buildSessionStates(
     // Scoped to the attention episode, exactly like lastTransition below: carried while
     // attention persists, dropped the moment it clears so the next episode pushes again.
     const phonePushed =
-      needsAttention.has(key) &&
-      (pushedKeys?.has(key) === true || (prev?.needsAttention === true && prev.phonePushed === true));
+      needsAttention.has(key) && (pushedKeys?.has(key) === true || (prev?.needsAttention === true && prev.phonePushed === true));
     const held = holds?.get(key);
     states[key] = {
       status: session.status,
@@ -157,7 +161,9 @@ export function buildSessionStates(
       windowName: session.name || session.tmuxPane.windowName,
       // Preserve original transition time; only set when newly added to attention
       lastTransition: needsAttention.has(key)
-        ? (prev?.needsAttention ? prev.lastTransition : (attentionSince?.get(key) ?? Date.now()))
+        ? prev?.needsAttention
+          ? prev.lastTransition
+          : (attentionSince?.get(key) ?? Date.now())
         : undefined,
     };
   }

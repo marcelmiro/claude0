@@ -129,9 +129,7 @@ const USAGE_DURATION_RE = USAGE_FIELD("duration_ms");
 function blockText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content
-    .map((b) => (b && typeof b === "object" && "text" in b ? String((b as { text: unknown }).text ?? "") : ""))
-    .join("\n");
+  return content.map((b) => (b && typeof b === "object" && "text" in b ? String((b as { text: unknown }).text ?? "") : "")).join("\n");
 }
 
 /** Parse one transcript's background tasks, launch-order preserved. Never throws. */
@@ -169,7 +167,15 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
   // A `!` command's input and output are separate records; the output carries no command.
   let lastBashInput = "";
 
-  const launch = (toolUseId: string, kind: BackgroundTaskKind, label: string, command: string, taskId: string | undefined, text: string, ts: string | undefined): BackgroundTask => {
+  const launch = (
+    toolUseId: string,
+    kind: BackgroundTaskKind,
+    label: string,
+    command: string,
+    taskId: string | undefined,
+    text: string,
+    ts: string | undefined,
+  ): BackgroundTask => {
     const task: BackgroundTask = { toolUseId, kind, label, status: "pending" };
     if (kind === "script" && isServiceScript(label, command)) task.service = true;
     if (taskId) {
@@ -316,7 +322,10 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
         const ends = task.deadline === undefined || status !== undefined || notifText.includes(MONITOR_EXPIRED);
         if (!ends) {
           // Lines arriving close together are batched into one event, oldest first.
-          const event = notifText.match(MONITOR_EVENT_RE)?.[1]?.split("\n").findLast((l) => l.trim());
+          const event = notifText
+            .match(MONITOR_EVENT_RE)?.[1]
+            ?.split("\n")
+            .findLast((l) => l.trim());
           if (event) task.lastEvent = event.trim().slice(0, EVENT_CAP);
           continue;
         }
@@ -361,10 +370,12 @@ export function endedWorkflows(tasks: BackgroundTask[], limit = 10): BackgroundT
 // on. The label (the model-written description) names it, or the command binds a port,
 // opens a tunnel or runs a dev server. A label that opens with a wait verb is a wait
 // even when it names a service ("Wait for the preview deploy").
-const SERVICE_NOUN = /\b(dev server|server(?!-)|serve|tunnels?|port[- ]forward|ssm|vite|next dev|localhost|proxy|embedded postgres)\b|\bon port \d+/i;
+const SERVICE_NOUN =
+  /\b(dev server|server(?!-)|serve|tunnels?|port[- ]forward|ssm|vite|next dev|localhost|proxy|embedded postgres)\b|\bon port \d+/i;
 // "Play the call through the real server": the server is the route, the run is a wait.
 const THROUGH_SERVER = /\bthrough (?:the|a|its)\b[^.]*\bserver\b/i;
-const SERVICE_COMMAND = /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|(?<!-)\brun(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
+const SERVICE_COMMAND =
+  /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|(?<!-)\brun(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
 // A command the script itself backgrounds (`server &`, `(server &)`) runs beside a script that
 // goes on to finish, so it says nothing about the task. `2>&1` and `&>` are redirections, not `&`.
 const SELF_BACKGROUNDED = /(?:[^\n;&|()]|[<>]&|&>)+(?<![<>])&(?![&>])/g;
@@ -378,7 +389,11 @@ const SERVICE_VERB = /^\s*boot\b/i;
  */
 export function isServiceScript(label: string, command: string): boolean {
   if (WAIT_VERB.test(label)) return false;
-  return SERVICE_VERB.test(label) || (SERVICE_NOUN.test(label) && !THROUGH_SERVER.test(label)) || SERVICE_COMMAND.test(command.replace(SELF_BACKGROUNDED, ""));
+  return (
+    SERVICE_VERB.test(label) ||
+    (SERVICE_NOUN.test(label) && !THROUGH_SERVER.test(label)) ||
+    SERVICE_COMMAND.test(command.replace(SELF_BACKGROUNDED, ""))
+  );
 }
 
 /** The verdict-store key for a task: the harness task id, or the tool use it came from. */
@@ -395,10 +410,7 @@ export function taskKey(task: BackgroundTask): string {
  * Verdicts come from the shared persisted store, so a task already known to be dead
  * costs no probe here no matter which process asks (see `runner-verdicts.ts`).
  */
-export async function liveScripts(
-  tasks: BackgroundTask[],
-  probe: RunnerProbe = runnersAlive,
-): Promise<BackgroundTask[]> {
+export async function liveScripts(tasks: BackgroundTask[], probe: RunnerProbe = runnersAlive): Promise<BackgroundTask[]> {
   const pending = pendingScripts(tasks);
   const now = Date.now();
   const verdicts = await resolveVerdicts(
@@ -551,8 +563,8 @@ async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<Ta
   // Claude appends even for rewinds. This boundary check catches a truncate
   // and regrow between polls unless it preserves the old final 256 bytes.
   const tail = (end: number) => file.slice(Math.max(0, end - 256), end).bytes();
-  const append = prev && prev.ino === ino && size > prev.size && prev.tail.at(-1) === 10
-    && Bun.deepEquals(prev.tail, await tail(prev.size));
+  const append =
+    prev && prev.ino === ino && size > prev.size && prev.tail.at(-1) === 10 && Bun.deepEquals(prev.tail, await tail(prev.size));
   const parser = append ? prev.parser : taskLineParser(true);
   for await (const line of jsonlLines(path, append ? prev.size : 0, size)) parser.feed(line);
   // Notifications mutate tasks in place. Earlier payloads must keep their snapshot.

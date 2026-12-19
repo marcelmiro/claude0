@@ -7,7 +7,18 @@
 import { existsSync, accessSync, constants } from "node:fs";
 import { userInfo } from "node:os";
 import { DEFAULT_CONFIG, tmuxKeys, parseTmuxKey } from "./config";
-import { imagePasteManifest, readServiceTemplates, pbsHotkeyRegistered, describeKey, terminalBundleId, pasteImageLockDir, lockOwnerAlive, RECEIVE_PROBE_COMMAND, SSH_OPTIONS, SERVICE_NAME } from "./image-paste";
+import {
+  imagePasteManifest,
+  readServiceTemplates,
+  pbsHotkeyRegistered,
+  describeKey,
+  terminalBundleId,
+  pasteImageLockDir,
+  lockOwnerAlive,
+  RECEIVE_PROBE_COMMAND,
+  SSH_OPTIONS,
+  SERVICE_NAME,
+} from "./image-paste";
 import { resolveResurrect, resurrectOptionSet, resurrectRenderDir } from "./resurrect";
 import type { ResurrectResolution } from "./resurrect";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
@@ -51,12 +62,7 @@ export const CLIENT_TOOLS = ["git", "bun", "mosh"] as const;
 const ESSENTIAL_TOOLS = [...REQUIRED_TOOLS, "gh", "lsof", "nc"] as const;
 /** What the host workload additionally needs. */
 const HOST_TOOLS = ["claude0", "zsh", "curl", "mosh-server", "bwrap", "socat"] as const;
-const HOST_UNITS = [
-  "tmux.service",
-  "claude0-bridge.service",
-  "claude0-monitor.service",
-  "claude0-daemon.service",
-] as const;
+const HOST_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
 
 const ok = (label: string): DoctorResult => ({ status: "ok", label });
 const warn = (label: string): DoctorResult => ({ status: "warn", label });
@@ -135,10 +141,7 @@ export function renderTerminalLauncher(template: string, terminal: Config["termi
 
 /** Pure: does the fragment's resurrect run-shell line collide with a user-managed copy? */
 export function resurrectDoubleLoad(fragment: string, resolution: ResurrectResolution): boolean {
-  return (
-    /^run-shell '.*\/resurrect\.tmux'$/m.test(fragment) &&
-    (resolution.source === "user" || resolution.source === "user-elsewhere")
-  );
+  return /^run-shell '.*\/resurrect\.tmux'$/m.test(fragment) && (resolution.source === "user" || resolution.source === "user-elsewhere");
 }
 
 /**
@@ -184,11 +187,7 @@ function fragmentsCheck(): DoctorCheck {
       const keys = tmuxKeys(ctx.config);
       // Same resolution path setup renders with; resurrectOptionSet already maps
       // the CLAUDE0_HOME seam and any tmux probe failure to false.
-      const resurrectDir = resurrectRenderDir(
-        await resolveResurrect(ctx.home, await resurrectOptionSet()),
-        ctx.role,
-        ctx.home,
-      );
+      const resurrectDir = resurrectRenderDir(await resolveResurrect(ctx.home, await resurrectOptionSet()), ctx.role, ctx.home);
       // `entry` etc. are absent for fragments no dotfile needs to import.
       const fragments: Array<{
         kind: string;
@@ -259,7 +258,9 @@ function resurrectCheck(): DoctorCheck {
       const resolution = await resolveResurrect(ctx.home, await resurrectOptionSet());
       return [
         resurrectDoubleLoad(fragment, resolution)
-          ? warn("the Claude0 tmux fragment loads tmux-resurrect, but a user-managed copy now exists — the plugin loads twice; re-run claude0 setup to drop the line")
+          ? warn(
+              "the Claude0 tmux fragment loads tmux-resurrect, but a user-managed copy now exists — the plugin loads twice; re-run claude0 setup to drop the line",
+            )
           : ok("no tmux-resurrect double-load"),
       ];
     },
@@ -383,24 +384,18 @@ function tmuxCheck(): DoctorCheck {
         const expanded = dir === "~" ? ctx.home : dir.startsWith("~/") ? `${ctx.home}${dir.slice(1)}` : dir;
         return executable(`${expanded}/claude0`);
       });
-      results.push(
-        resolvable
-          ? ok("tmux run-shell can resolve claude0")
-          : fail("claude0 is not resolvable through the tmux server PATH"),
-      );
+      results.push(resolvable ? ok("tmux run-shell can resolve claude0") : fail("claude0 is not resolvable through the tmux server PATH"));
 
       const status = (await probe(["tmux", "show-options", "-gqv", "@claude0_status"])).out;
-      results.push(status.includes("claude0 status") ? ok("Claude0 status segment is active") : fail("@claude0_status is missing or inactive"));
+      results.push(
+        status.includes("claude0 status") ? ok("Claude0 status segment is active") : fail("@claude0_status is missing or inactive"),
+      );
 
       const spec = tmuxKeys(ctx.config).next;
       try {
         const { table, key } = parseTmuxKey(spec);
         const bound = (await probe(["tmux", "list-keys", "-T", table, key])).out;
-        results.push(
-          bound.includes("claude0 next")
-            ? ok("Claude0 next binding is active")
-            : fail(`${spec} is not bound to claude0 next`),
-        );
+        results.push(bound.includes("claude0 next") ? ok("Claude0 next binding is active") : fail(`${spec} is not bound to claude0 next`));
       } catch {
         results.push(fail(`tmux.keys.next is invalid: ${spec}`));
       }
@@ -430,7 +425,9 @@ function bridgeCheck(): DoctorCheck {
       try {
         // Loopback is the bridge's bind address, so request-guard.ts admits it.
         const response = await fetch(`http://127.0.0.1:${port}/sessions`, { signal: AbortSignal.timeout(3000) });
-        return [response.status === 200 ? ok("bridge GET /sessions = 200") : fail(`bridge GET /sessions = ${response.status} (expected 200)`)];
+        return [
+          response.status === 200 ? ok("bridge GET /sessions = 200") : fail(`bridge GET /sessions = ${response.status} (expected 200)`),
+        ];
       } catch {
         return [fail(`bridge is not answering on 127.0.0.1:${port}`)];
       }
@@ -488,8 +485,12 @@ function sysctlCheck(): DoctorCheck {
       const watches = await sysctlValue("fs.inotify.max_user_watches");
       const instances = await sysctlValue("fs.inotify.max_user_instances");
       return [
-        watches !== null && watches >= 1048576 ? ok(`inotify watches = ${watches}`) : fail(`inotify watches = ${watches ?? "unknown"} (expected >= 1048576)`),
-        instances !== null && instances >= 16384 ? ok(`inotify instances = ${instances}`) : fail(`inotify instances = ${instances ?? "unknown"} (expected >= 16384)`),
+        watches !== null && watches >= 1048576
+          ? ok(`inotify watches = ${watches}`)
+          : fail(`inotify watches = ${watches ?? "unknown"} (expected >= 1048576)`),
+        instances !== null && instances >= 16384
+          ? ok(`inotify instances = ${instances}`)
+          : fail(`inotify instances = ${instances ?? "unknown"} (expected >= 16384)`),
       ];
     },
   };
@@ -537,7 +538,9 @@ function daemonAbsentCheck(): DoctorCheck {
     async run(ctx) {
       return [
         (await daemonLoaded(ctx.home))
-          ? warn('a local launchd daemon (com.claude0.daemon) is live, but this machine\'s role is "client" — the daemon belongs to the host; run claude0 setup to retire it')
+          ? warn(
+              'a local launchd daemon (com.claude0.daemon) is live, but this machine\'s role is "client" — the daemon belongs to the host; run claude0 setup to retire it',
+            )
           : ok("no local inbox daemon (the host owns the inbox)"),
       ];
     },
@@ -554,7 +557,8 @@ function imagePasteCheck(): DoctorCheck {
     name: "image-paste",
     async run(ctx) {
       const host = ctx.config?.terminal.remoteHost;
-      if (!host) return [warn("image paste: terminal.remoteHost is unset — the Service is not installed until claude0 setup knows the host")];
+      if (!host)
+        return [warn("image paste: terminal.remoteHost is unset — the Service is not installed until claude0 setup knows the host")];
       const install = imagePasteManifest(ctx.home, ctx.config, await readServiceTemplates(ctx.templateDir));
       const results: DoctorResult[] = [];
 
@@ -579,12 +583,19 @@ function imagePasteCheck(): DoctorCheck {
 
       // Ghostty binds super+shift+v to paste_from_selection by default, which wins over
       // the Service; the unbind line is the only way the chord reaches it.
-      if (terminalBundleId(ctx.config) === DEFAULT_CONFIG.notifications.terminalBundleId && install.key === DEFAULT_CONFIG.terminal.imagePasteKey) {
-        const ghostty = (await readText(`${ctx.home}/.config/ghostty/config`)) ?? (await readText(`${ctx.home}/Library/Application Support/com.mitchellh.ghostty/config`));
+      if (
+        terminalBundleId(ctx.config) === DEFAULT_CONFIG.notifications.terminalBundleId &&
+        install.key === DEFAULT_CONFIG.terminal.imagePasteKey
+      ) {
+        const ghostty =
+          (await readText(`${ctx.home}/.config/ghostty/config`)) ??
+          (await readText(`${ctx.home}/Library/Application Support/com.mitchellh.ghostty/config`));
         results.push(
           ghostty && /^\s*keybind\s*=\s*super\+shift\+v\s*=\s*unbind\s*$/m.test(ghostty)
             ? ok("Ghostty leaves super+shift+v to the image paste service")
-            : warn("Ghostty still binds super+shift+v (paste_from_selection) — add `keybind = super+shift+v=unbind` to its config or the chord pastes selection text"),
+            : warn(
+                "Ghostty still binds super+shift+v (paste_from_selection) — add `keybind = super+shift+v=unbind` to its config or the chord pastes selection text",
+              ),
         );
       }
 
@@ -657,7 +668,15 @@ export function doctorChecks(ctx: DoctorContext): DoctorCheck[] {
   // the daemon (and so the indexer) runs wherever sessions do
   if (ctx.role !== "client") checks.push(searchIndexCheck());
   if (ctx.role === "host") {
-    checks.push(toolsCheck("host-tools", HOST_TOOLS), unitsCheck(), tmuxCheck(), bridgeCheck(), tailscaleCheck(), sysctlCheck(), swapCheck());
+    checks.push(
+      toolsCheck("host-tools", HOST_TOOLS),
+      unitsCheck(),
+      tmuxCheck(),
+      bridgeCheck(),
+      tailscaleCheck(),
+      sysctlCheck(),
+      swapCheck(),
+    );
   }
   // launchd exists only on darwin — the per-role daemon checks skip cleanly elsewhere.
   if (ctx.platform === "darwin" && ctx.role === "local") checks.push(daemonPresentCheck());

@@ -115,9 +115,11 @@ export function QuestionCard({ questions, toolUseId }) {
   };
   return html`
     <div class="qwrap">
-      ${questions.length > 1
-        ? html`<${MultiQuestionCard} questions=${questions} post=${post} />`
-        : html`<${SingleQuestionCard} q=${questions[0]} post=${post} />`}
+      ${
+        questions.length > 1
+          ? html`<${MultiQuestionCard} questions=${questions} post=${post} />`
+          : html`<${SingleQuestionCard} q=${questions[0]} post=${post} />`
+      }
       <button class="chat-about" onClick=${chat}>💬 Chat about this</button>
     </div>
   `;
@@ -155,14 +157,16 @@ function SingleQuestionCard({ q, post }) {
           `,
         )}
       </div>
-      ${multi &&
-      html`<button
+      ${
+        multi &&
+        html`<button
         class="opt-submit"
         disabled=${sel.size === 0}
         onClick=${() => post([[...sel].sort((a, b) => a - b)])}
       >
         Submit${sel.size ? ` (${sel.size})` : ""}
-      </button>`}
+      </button>`
+      }
     </div>
   `;
 }
@@ -190,8 +194,7 @@ function MultiQuestionCard({ questions, post }) {
     update(next);
   };
   const ready = questions.every((qq, i) => (qq.multiSelect ? true : picks[i] != null));
-  const submit = () =>
-    post(questions.map((qq, i) => (qq.multiSelect ? [...picks[i]].sort((a, b) => a - b) : picks[i])));
+  const submit = () => post(questions.map((qq, i) => (qq.multiSelect ? [...picks[i]].sort((a, b) => a - b) : picks[i])));
 
   return html`
     <div class="card alert qcard">
@@ -208,9 +211,11 @@ function MultiQuestionCard({ questions, post }) {
               onClick=${() => (multi ? toggle(i) : update(i))}
             >
               <span class="opt-head">
-                ${multi
-                  ? html`<span class="opt-check">${pick.has(i) ? "☑" : "☐"}</span>`
-                  : html`<span class="opt-check">${pick === i ? "◉" : "◯"}</span>`}
+                ${
+                  multi
+                    ? html`<span class="opt-check">${pick.has(i) ? "☑" : "☐"}</span>`
+                    : html`<span class="opt-check">${pick === i ? "◉" : "◯"}</span>`
+                }
                 <span class="opt-label">${o.label}</span>
               </span>
               ${o.description && html`<span class="opt-desc">${o.description}</span>`}
@@ -223,9 +228,11 @@ function MultiQuestionCard({ questions, post }) {
         <button class="opt-submit" disabled=${step === 0} onClick=${() => setStep(step - 1)}>
           Back
         </button>
-        ${last
-          ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit</button>`
-          : html`<button class="opt-submit" onClick=${() => setStep(step + 1)}>Next</button>`}
+        ${
+          last
+            ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit</button>`
+            : html`<button class="opt-submit" onClick=${() => setStep(step + 1)}>Next</button>`
+        }
       </div>
     </div>
   `;
@@ -233,7 +240,8 @@ function MultiQuestionCard({ questions, post }) {
 
 // Commands that can lose data / escalate / hit the network — surfaced loudly so a
 // remote, eyes-off approval isn't a same-looking tap as a harmless one.
-const DESTRUCTIVE = /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\b|mkfs|chmod\s+-R|chown\s+-R|truncate|shutdown|reboot|kill(all)?)\b|>\s*\/|:\(\)\s*\{/;
+const DESTRUCTIVE =
+  /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\b|mkfs|chmod\s+-R|chown\s+-R|truncate|shutdown|reboot|kill(all)?)\b|>\s*\/|:\(\)\s*\{/;
 
 export function ApprovalCard({ approval }) {
   const input = approval.input || {};
