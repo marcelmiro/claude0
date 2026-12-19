@@ -59,10 +59,7 @@ export function isValidSessionId(id: string): boolean {
 }
 
 /** Every JSONL holding this session's records, mtime-ordered oldest→newest (live file last). */
-export async function resolveTranscriptPaths(
-  sessionId: string,
-  projectsDir?: string,
-): Promise<string[]> {
+export async function resolveTranscriptPaths(sessionId: string, projectsDir?: string): Promise<string[]> {
   if (!isValidSessionId(sessionId)) return [];
   const dir = projectsDir ?? `${homedir()}/.claude/projects`;
   if (!projectsDir) {
@@ -87,10 +84,7 @@ export async function resolveTranscriptPaths(
   return [];
 }
 
-export async function resolveTranscriptPath(
-  sessionId: string,
-  projectsDir?: string,
-): Promise<string | null> {
+export async function resolveTranscriptPath(sessionId: string, projectsDir?: string): Promise<string | null> {
   const paths = await resolveTranscriptPaths(sessionId, projectsDir);
   return paths[paths.length - 1] ?? null;
 }
@@ -195,9 +189,7 @@ export function isPromptRecord(rec: {
   const blocks = content as Array<{ type?: string; text?: unknown }>;
   if (blocks.some((b) => b.type === "tool_result")) return false;
   return blocks.some(
-    (b) =>
-      b.type === "image" ||
-      (b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0 && isTypedPromptText(b.text)),
+    (b) => b.type === "image" || (b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0 && isTypedPromptText(b.text)),
   );
 }
 
@@ -316,4 +308,3 @@ export async function latestTranscriptCwd(transcriptPath: string): Promise<strin
   }
   return null;
 }
-

@@ -13,7 +13,11 @@ describe("find", () => {
 
   test("matches every occurrence, in reading order", () => {
     const m = findMatches(doc("fork fork", "reaper"), ["reaper", "fork"]);
-    expect(m.map((x) => [x.line, x.from])).toEqual([[0, 0], [0, 5], [1, 0]]);
+    expect(m.map((x) => [x.line, x.from])).toEqual([
+      [0, 0],
+      [0, 5],
+      [1, 0],
+    ]);
   });
 
   test("opens at the earliest line holding the most distinct words", () => {

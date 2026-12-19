@@ -236,9 +236,17 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
     }
     // [key, label]; while find is active its result rides on the n/N hint, which stays
     // at any width — "no matches" is the only sign a find came up empty
-    const find: [string, string][] = !query ? [] : matches.length ? [["n/N", `match ${cur + 1} of ${matches.length}`]] : [["", "no matches"]];
+    const find: [string, string][] = !query
+      ? []
+      : matches.length
+        ? [["n/N", `match ${cur + 1} of ${matches.length}`]]
+        : [["", "no matches"]];
     const always: [string, string][] = [["⎋", query ? "clear" : "close"], ["↵", "open"], ["J/K", "result"], ...find];
-    const optional: [string, string][] = [["j/k", "^d/^u"], ["{/}", "prompt"], ["/", "find"]];
+    const optional: [string, string][] = [
+      ["j/k", "^d/^u"],
+      ["{/}", "prompt"],
+      ["/", "find"],
+    ];
     let hints = [...always, ...optional];
     const text = () => hints.map(([k, l]) => (k ? `${k} ${l}` : l)).join("  ");
     while (Bun.stringWidth(text()) > w - 2 && hints.length > always.length) hints = hints.slice(0, -1);
@@ -417,4 +425,3 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   process.on("SIGTERM", () => close());
   await show(true);
 }
-

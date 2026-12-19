@@ -1,9 +1,24 @@
 import { expect, test } from "bun:test";
-import { bindHostHeader, guardRequest, tailnetIdentity, type GuardContext, type GuardRequest, type GuardVerdict, type TailscaleStatus } from "./request-guard";
+import {
+  bindHostHeader,
+  guardRequest,
+  tailnetIdentity,
+  type GuardContext,
+  type GuardRequest,
+  type GuardVerdict,
+  type TailscaleStatus,
+} from "./request-guard";
 
 const CTX: GuardContext = { bindHost: "127.0.0.1:8473", tailnetName: "vm.example.ts.net", owner: "me@example.com" };
 const TAILNET = { host: "vm.example.ts.net:8473", login: "me@example.com", proxied: true };
-const req = (r: Partial<GuardRequest>): GuardRequest => ({ host: null, origin: null, secFetchSite: null, login: null, proxied: false, ...r });
+const req = (r: Partial<GuardRequest>): GuardRequest => ({
+  host: null,
+  origin: null,
+  secFetchSite: null,
+  login: null,
+  proxied: false,
+  ...r,
+});
 
 test.each<[string, Partial<GuardRequest>, Partial<GuardContext>, GuardVerdict]>([
   // Host allowlist
@@ -32,7 +47,12 @@ test.each<[string, Partial<GuardRequest>, Partial<GuardContext>, GuardVerdict]>(
   ["Origin only, another port", { ...TAILNET, origin: "https://vm.example.ts.net:8931" }, {}, "cross-origin"],
   ["Origin only, another site", { ...TAILNET, origin: "https://evil.example" }, {}, "cross-origin"],
   ["opaque Origin", { ...TAILNET, origin: "null" }, {}, "cross-origin"],
-  ["Sec-Fetch-Site wins over a matching Origin", { ...TAILNET, origin: "https://vm.example.ts.net:8473", secFetchSite: "cross-site" }, {}, "cross-origin"],
+  [
+    "Sec-Fetch-Site wins over a matching Origin",
+    { ...TAILNET, origin: "https://vm.example.ts.net:8473", secFetchSite: "cross-site" },
+    {},
+    "cross-origin",
+  ],
   ["loopback page on another port", { host: "127.0.0.1:8473", origin: "http://127.0.0.1:8921" }, {}, "cross-origin"],
   ["loopback page of the bridge itself", { host: "127.0.0.1:8473", origin: "http://127.0.0.1:8473" }, {}, "ok"],
 ])("%s", (_name, r, ctx, verdict) => {
@@ -44,18 +64,34 @@ test("bindHostHeader brackets IPv6", () => {
   expect(bindHostHeader("::1", 8473)).toBe("[::1]:8473");
 });
 
-const ME = 1, FRIEND = 2, TAGGED = 3;
+const ME = 1,
+  FRIEND = 2,
+  TAGGED = 3;
 const status = (self: { tags?: string[] }, peers: { user: number; tags?: string[] }[]): TailscaleStatus => ({
   Self: { DNSName: "vm.example.ts.net.", UserID: self.tags ? TAGGED : ME, Tags: self.tags ?? null },
   Peer: Object.fromEntries(peers.map((p, i) => [`k${i}`, { UserID: p.user, Tags: p.tags ?? null }])),
-  User: { [ME]: { LoginName: "me@example.com" }, [FRIEND]: { LoginName: "friend@example.com" }, [TAGGED]: { LoginName: "vm.example.ts.net" } },
+  User: {
+    [ME]: { LoginName: "me@example.com" },
+    [FRIEND]: { LoginName: "friend@example.com" },
+    [TAGGED]: { LoginName: "vm.example.ts.net" },
+  },
 });
 const TAG = ["tag:server"];
 
 test.each<[string, TailscaleStatus, string | undefined, string | null]>([
   ["user-owned node: its user", status({}, [{ user: FRIEND }]), undefined, "me@example.com"],
-  ["tagged node, one person among the peers: that person", status({ tags: TAG }, [{ user: ME }, { user: ME }]), undefined, "me@example.com"],
-  ["tagged node: tagged peers don't count", status({ tags: TAG }, [{ user: ME }, { user: TAGGED, tags: TAG }]), undefined, "me@example.com"],
+  [
+    "tagged node, one person among the peers: that person",
+    status({ tags: TAG }, [{ user: ME }, { user: ME }]),
+    undefined,
+    "me@example.com",
+  ],
+  [
+    "tagged node: tagged peers don't count",
+    status({ tags: TAG }, [{ user: ME }, { user: TAGGED, tags: TAG }]),
+    undefined,
+    "me@example.com",
+  ],
   ["tagged node, two people: ambiguous, fails closed", status({ tags: TAG }, [{ user: ME }, { user: FRIEND }]), undefined, null],
   ["tagged node, no people: fails closed", status({ tags: TAG }, [{ user: TAGGED, tags: TAG }]), undefined, null],
   ["override wins on a tagged node", status({ tags: TAG }, [{ user: ME }, { user: FRIEND }]), "friend@example.com", "friend@example.com"],

@@ -12,7 +12,7 @@ awareness and rules out review depth — highlighting, line numbers, search. It 
 condition for revisiting: the operator wanting to review from the phone.
 
 That came up. The pull request itself is the answer: GitHub's mobile PR view already has
-highlighting, threads and suggestions, and it is the *same* surface the operator reads at their
+highlighting, threads and suggestions, and it is the _same_ surface the operator reads at their
 desk, so a phone review and a Mac review cannot diverge. Rebuilding a worse copy inside Portkey
 would.
 
@@ -50,7 +50,7 @@ real session data). The sidebar chip is unchanged.
 
 - **A PR card in the thread outranking the changed-files card.** It surfaces state without a tap,
   but competes for the same slot on every session and is loud on the many that have no PR.
-  (The 2026-12-08 card sits *under* the strip and renders nothing without a PR.)
+  (The 2026-12-08 card sits _under_ the strip and renders nothing without a PR.)
 - **PR lines inside the strip (2026-12-08).** One box, ~11px shorter, but two actions in one
   card: a tap between lines opened the file list, and links nested in a button fail a11y.
 - **A per-file `↗` deep-linking into the PR's Files-changed tab.** Elegant, and undiscoverable —

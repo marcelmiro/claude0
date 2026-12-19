@@ -1,7 +1,17 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { asksUser, endsRunning, hasOwnWait, holdsAlert, readTurnEnd, stepHold, stillHolds, HOLD_CAP_MS, WAIT_GONE_GRACE_MS } from "./turn-hold";
+import {
+  asksUser,
+  endsRunning,
+  hasOwnWait,
+  holdsAlert,
+  readTurnEnd,
+  stepHold,
+  stillHolds,
+  HOLD_CAP_MS,
+  WAIT_GONE_GRACE_MS,
+} from "./turn-hold";
 
 let dir: string;
 let n = 0;
@@ -18,8 +28,18 @@ function transcript(lines: object[]): string {
   return path;
 }
 
-const human = (text: string) => ({ type: "user", turnOrigin: "human", origin: { kind: "human" }, message: { role: "user", content: text } });
-const notification = { type: "user", turnOrigin: "task_notification", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>" } };
+const human = (text: string) => ({
+  type: "user",
+  turnOrigin: "human",
+  origin: { kind: "human" },
+  message: { role: "user", content: text },
+});
+const notification = {
+  type: "user",
+  turnOrigin: "task_notification",
+  origin: { kind: "task-notification" },
+  message: { role: "user", content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>" },
+};
 const toolUse = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } };
 const toolResult = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } };
 const say = (text: string) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
@@ -38,8 +58,17 @@ test("readTurnEnd: a task notification's turn is harness-started, and only the l
 });
 
 test("readTurnEnd: an agent's hand-back (a peer turn, recorded as meta) is harness-started", async () => {
-  const peer = { type: "user", isMeta: true, turnOrigin: "peer", origin: { kind: "peer" }, message: { role: "user", content: "Another Claude session sent a message:\n<agent-message>…" } };
-  expect(await readTurnEnd(transcript([human("go"), say("x"), peer, say("Report read.")]))).toEqual({ text: "Report read.", harnessStarted: true });
+  const peer = {
+    type: "user",
+    isMeta: true,
+    turnOrigin: "peer",
+    origin: { kind: "peer" },
+    message: { role: "user", content: "Another Claude session sent a message:\n<agent-message>…" },
+  };
+  expect(await readTurnEnd(transcript([human("go"), say("x"), peer, say("Report read.")]))).toEqual({
+    text: "Report read.",
+    harnessStarted: true,
+  });
 });
 
 test("readTurnEnd: a prompt typed into a notification's turn makes it yours", async () => {
@@ -49,14 +78,24 @@ test("readTurnEnd: a prompt typed into a notification's turn makes it yours", as
 });
 
 test("readTurnEnd: a queued task notification absorbed mid-turn doesn't", async () => {
-  const absorbed = { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "<task-notification>\n<task-id>b2</task-id>" } };
+  const absorbed = {
+    type: "attachment",
+    attachment: { type: "queued_command", commandMode: "prompt", prompt: "<task-notification>\n<task-id>b2</task-id>" },
+  };
   const path = transcript([notification, toolUse, absorbed, toolResult, say("Both done.")]);
   expect(await readTurnEnd(path)).toEqual({ text: "Both done.", harnessStarted: true });
 });
 
 test("readTurnEnd: a compaction's continuation record keeps the origin of the turn it continues", async () => {
-  const continued = { type: "user", turnOrigin: "peer", message: { role: "user", content: "This session is being continued from a previous conversation…" } };
-  expect(await readTurnEnd(transcript([continued, say("Resumed the round.")]))).toEqual({ text: "Resumed the round.", harnessStarted: true });
+  const continued = {
+    type: "user",
+    turnOrigin: "peer",
+    message: { role: "user", content: "This session is being continued from a previous conversation…" },
+  };
+  expect(await readTurnEnd(transcript([continued, say("Resumed the round.")]))).toEqual({
+    text: "Resumed the round.",
+    harnessStarted: true,
+  });
 });
 
 test("readTurnEnd: records from before `turnOrigin` fall back to origin.kind", async () => {
@@ -76,7 +115,10 @@ test("readTurnEnd: a turn whose start isn't in the file, or with no text, reads 
 });
 
 test("readTurnEnd: a turn longer than the first window is read whole", async () => {
-  const big = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(40_000) }] } };
+  const big = {
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(40_000) }] },
+  };
   const path = transcript([notification, ...Array.from({ length: 6 }, () => big), say("Long round done.")]);
   expect(await readTurnEnd(path)).toEqual({ text: "Long round done.", harnessStarted: true });
 });

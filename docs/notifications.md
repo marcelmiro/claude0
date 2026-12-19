@@ -19,7 +19,7 @@ changed, a Claude status file flipped, or a present user is looking at a ⚡ win
 transitions and the auto-clear are still caught on the next run.
 
 Each monitor tick, transitions (`classifyTransition`: running→waiting and ready→waiting
-are *blocked*, running→ready is *turnComplete*) seed the attention set. Presence decides
+are _blocked_, running→ready is _turnComplete_) seed the attention set. Presence decides
 the viewed pane — the active pane, or with the cursor in a window's sidebar the window's
 last-active pane: when the terminal is focused (a client keystroke within the presence
 window), a transition on the viewed pane adds no attention, and attention on it clears
@@ -40,19 +40,19 @@ prefix rules are CLAUDE.md's gotchas; ⏳ feeds no tier
 ([ADR 26](adr/0026-background-work-is-visibility-only.md)), though a turn that ends on
 its own wait can hold its alert (§ Held turn ends).
 
-| Tier | Surface | Driven by |
-|---|---|---|
-| 1 | status-right `⚡ 3 🔄 2` | counts of the current state (`computeAggregate`, `core/state.ts`; `formatStatus`, `monitor.ts`) |
-| 2 | window ⚡ prefix | re-derived every tick from the attention set (`desiredPrefix`) |
-| 3 | native banner, darwin only | the transition edge (`dispatchNotifications`); sound only when that pane's client is present |
-| 4 | per-device Web Push | the attention set every tick, gated by who drove the turn and whether that device is watching — not by presence (`dispatchAttentionPushes`) |
+| Tier | Surface                    | Driven by                                                                                                                                   |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | status-right `⚡ 3 🔄 2`   | counts of the current state (`computeAggregate`, `core/state.ts`; `formatStatus`, `monitor.ts`)                                             |
+| 2    | window ⚡ prefix           | re-derived every tick from the attention set (`desiredPrefix`)                                                                              |
+| 3    | native banner, darwin only | the transition edge (`dispatchNotifications`); sound only when that pane's client is present                                                |
+| 4    | per-device Web Push        | the attention set every tick, gated by who drove the turn and whether that device is watching — not by presence (`dispatchAttentionPushes`) |
 
 Hook-held approvals push on their own path (`dispatchHeldApprovalPushes`), deduped by a
 `pending/<sessionId>.pushed` sidecar per hold.
 
 ## Held turn ends
 
-A *turnComplete* transition seeds no attention, push or banner when `holdsAlert` says so
+A _turnComplete_ transition seeds no attention, push or banner when `holdsAlert` says so
 (`core/turn-hold.ts`, rule and data in
 [ADR 26](adr/0026-background-work-is-visibility-only.md)); the pane's `state.json` entry
 carries a `held` record instead, and each monitor tick advances it with `stepHold`. What
@@ -89,21 +89,21 @@ blocked on a prompt stays a candidate after its ⚡ clears — looking at it doe
 
 ## Who drove the turn
 
-| Concern | Where |
-|---|---|
-| Source marker written on portkey actions, read at dispatch; the `text` vs `prompt_id` anchors | `markPortkeySource`, `sourceForSession` (`core/input-source.ts`) |
-| Opening a session's thread on another device with a push subscription hands the push target to it (`/stream/open` with `handover`, which only `open()` sends, and only with notification permission granted: stream reconnects, rebases and a relaunch's restore re-post without it); it rewrites only the marker's deviceId, so a TUI-driven session never starts pushing | `handOverSource` (`core/input-source.ts`) |
-| Harness-injected turns (task notifications, agent/teammate hand-backs, peer-session messages) must not shadow the marker | `INJECTED_PROMPT` (`core/input-source.ts`) |
-| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream | `net.js` (`DEVICE_ID`) |
+| Concern                                                                                                                                                                                                                                                                                                                                                                    | Where                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Source marker written on portkey actions, read at dispatch; the `text` vs `prompt_id` anchors                                                                                                                                                                                                                                                                              | `markPortkeySource`, `sourceForSession` (`core/input-source.ts`) |
+| Opening a session's thread on another device with a push subscription hands the push target to it (`/stream/open` with `handover`, which only `open()` sends, and only with notification permission granted: stream reconnects, rebases and a relaunch's restore re-post without it); it rewrites only the marker's deviceId, so a TUI-driven session never starts pushing | `handOverSource` (`core/input-source.ts`)                        |
+| Harness-injected turns (task notifications, agent/teammate hand-backs, peer-session messages) must not shadow the marker                                                                                                                                                                                                                                                   | `INJECTED_PROMPT` (`core/input-source.ts`)                       |
+| `deviceId`: minted in localStorage, sent as `x-claude0-device` and `?device=` on the stream                                                                                                                                                                                                                                                                                | `net.js` (`DEVICE_ID`)                                           |
 
 ## Suppression and retry
 
-| Concern | Where |
-|---|---|
+| Concern                                                                                                              | Where                                       |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | A device is watching while `consumers/<deviceId>` is ≤40s old (SSE connect + 15s heartbeat; unlinked by the goodbye) | `deviceConnected` (`core/notifications.ts`) |
-| Goodbye: close the stream first, then beacon | `sendGoodbye` (`stream.js`) |
-| One push per attention episode (`phonePushed`), retried until sent | `dispatchAttentionPushes` docblock |
-| The aggregate `bridge-consumer` marker, read by both PreToolUse holds (approval + question) | `CONSUMER_FRESH_S` (`cli.ts`) |
+| Goodbye: close the stream first, then beacon                                                                         | `sendGoodbye` (`stream.js`)                 |
+| One push per attention episode (`phonePushed`), retried until sent                                                   | `dispatchAttentionPushes` docblock          |
+| The aggregate `bridge-consumer` marker, read by both PreToolUse holds (approval + question)                          | `CONSUMER_FRESH_S` (`cli.ts`)               |
 
 Measured about the goodbye beacon: `visibilitychange` and `pagehide` both fire on an
 app-switch, and a reload fires both (two goodbyes; the route is idempotent).
@@ -112,14 +112,14 @@ beacon is still intermittently lost, cause unidentified — delivery never depen
 
 ## Delivery and the service worker
 
-| Concern | Where |
-|---|---|
-| Send, 3s abort, prune on 401/403/404/410 | `sendWebPush` (`core/web-push.ts`) |
+| Concern                                                                                                          | Where                                      |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Send, 3s abort, prune on 401/403/404/410                                                                         | `sendWebPush` (`core/web-push.ts`)         |
 | VAPID `sub`: `notifications.pushContact` else git email, `mailto:` added to a bare address; omitted with neither | `resolveVapidContact` (`core/web-push.ts`) |
-| Crypto pinned by the RFC 8291 §5 test vector | `core/web-push.test.ts` |
-| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch | `initPush` (`push.js`) |
-| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and badge | `push` handler (`sw.js`) |
-| Cold-launch tap: stash, `postMessage open-session`, else `openWindow` | `notificationclick` handler (`sw.js`) |
+| Crypto pinned by the RFC 8291 §5 test vector                                                                     | `core/web-push.test.ts`                    |
+| Subscription self-heal against `GET /push/subscribed`; `registration.update()` each launch                       | `initPush` (`push.js`)                     |
+| Always show; unique `sessionId\|ts` tag (WebKit ignores `renotify`), then close older ones and badge             | `push` handler (`sw.js`)                   |
+| Cold-launch tap: stash, `postMessage open-session`, else `openWindow`                                            | `notificationclick` handler (`sw.js`)      |
 
 ## Taps
 

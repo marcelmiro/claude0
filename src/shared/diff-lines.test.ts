@@ -18,13 +18,7 @@ test("splits a hunk into add / del / ctx and keeps the @@ header", () => {
     " three",
     "",
   ].join("\n");
-  expect(text(parseDiffLines(patch))).toEqual([
-    "hunk:@@ -1,3 +1,3 @@",
-    "ctx:one",
-    "del:two",
-    "add:TWO",
-    "ctx:three",
-  ]);
+  expect(text(parseDiffLines(patch))).toEqual(["hunk:@@ -1,3 +1,3 @@", "ctx:one", "del:two", "add:TWO", "ctx:three"]);
 });
 
 // --- the regression this module exists for ---
@@ -87,21 +81,11 @@ test("a two-block patch (rename diffed at both endpoints) drops BOTH header bloc
     "@@ -0,0 +1 @@",
     "+fresh",
   ].join("\n");
-  expect(text(parseDiffLines(patch))).toEqual([
-    "hunk:@@ -1 +0,0 @@",
-    "del:gone",
-    "hunk:@@ -0,0 +1 @@",
-    "add:fresh",
-  ]);
+  expect(text(parseDiffLines(patch))).toEqual(["hunk:@@ -1 +0,0 @@", "del:gone", "hunk:@@ -0,0 +1 @@", "add:fresh"]);
 });
 
 test("a metadata-only patch (pure rename) yields no display lines", () => {
-  const patch = [
-    "diff --git a/a.txt b/b.txt",
-    "similarity index 100%",
-    "rename from a.txt",
-    "rename to b.txt",
-  ].join("\n");
+  const patch = ["diff --git a/a.txt b/b.txt", "similarity index 100%", "rename from a.txt", "rename to b.txt"].join("\n");
   expect(parseDiffLines(patch)).toEqual([]);
 });
 

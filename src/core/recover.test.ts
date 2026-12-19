@@ -68,9 +68,7 @@ test("relocates transcript + index entry to base repo when worktree is deleted",
   expect(moved?.fullPath).toBe(destFile);
 
   // Source index no longer references the session.
-  const srcIndex = JSON.parse(
-    await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text(),
-  ) as SessionIndex;
+  const srcIndex = JSON.parse(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text()) as SessionIndex;
   expect(srcIndex.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 
@@ -129,9 +127,7 @@ test("consolidates duplicates: keeps the newest (base) copy, deletes the stale w
   expect(await Bun.file(srcFile).exists()).toBe(false);
 
   // Worktree index no longer references the session.
-  const srcIndex = JSON.parse(
-    await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text(),
-  ) as SessionIndex;
+  const srcIndex = JSON.parse(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text()) as SessionIndex;
   expect(srcIndex.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 

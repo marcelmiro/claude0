@@ -39,15 +39,18 @@ describe("renderTranscript grammar", () => {
   });
 
   test("tool calls: one line, portkey's argument, relative path; failures show their head", () => {
-    const out = lines(
-      [tool("Read", { file_path: "/repo/src/a.ts" }), tool("Bash", { command: "bun test\nmore" }, false, "1 fail")],
-      { cwd: "/repo" },
-    );
+    const out = lines([tool("Read", { file_path: "/repo/src/a.ts" }), tool("Bash", { command: "bun test\nmore" }, false, "1 fail")], {
+      cwd: "/repo",
+    });
     expect(out).toEqual(["● Read src/a.ts", "", "● Bash bun test …", "  ⎿ 1 fail"]);
   });
 
   test("a delivery is one dim line: summary, else idle for a bare ping, else the body's first line", () => {
-    const tm = (id: string, summary: string, body: string): TranscriptTurn => ({ role: "user", content: [], teammate: [{ id, summary, body }] });
+    const tm = (id: string, summary: string, body: string): TranscriptTurn => ({
+      role: "user",
+      content: [],
+      teammate: [{ id, summary, body }],
+    });
     expect(
       lines([
         tm("std", "2 findings", "{}"),
@@ -58,9 +61,17 @@ describe("renderTranscript grammar", () => {
   });
 
   test("three tool-only turns before the newest prompt fold into a tally", () => {
-    const burst = [tool("Read", { file_path: "/r/a.ts" }), tool("Read", { file_path: "/r/b.ts" }), tool("Edit", { file_path: "/r/a.ts" }, false)];
+    const burst = [
+      tool("Read", { file_path: "/r/a.ts" }),
+      tool("Read", { file_path: "/r/b.ts" }),
+      tool("Edit", { file_path: "/r/a.ts" }, false),
+    ];
     for (const [i, t] of burst.entries()) t.at = at(30 - i);
-    const doc = renderTranscript([text("user", "go", 31), ...burst, text("user", "next", 10)], { width: 80, now: NOW, lastPromptAt: NOW - 10 * 60_000 });
+    const doc = renderTranscript([text("user", "go", 31), ...burst, text("user", "next", 10)], {
+      width: 80,
+      now: NOW,
+      lastPromptAt: NOW - 10 * 60_000,
+    });
     expect(doc.lines.map(plain)).toContain("● 3 tool calls · 1 failed · Read ×2, Edit · a.ts, b.ts");
   });
 

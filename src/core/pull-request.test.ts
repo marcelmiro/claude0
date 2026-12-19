@@ -5,8 +5,26 @@ import { githubSlug, compareUrl, branchPullRequest, parsePr, pullRequestInRepo }
 
 test("parsePr: a check that failed and then passed on a re-run isn't failing; a newest failure is", () => {
   const pr = (statusCheckRollup: object[]) =>
-    parsePr(JSON.stringify({ number: 1, state: "OPEN", isDraft: false, title: "t", url: "u", additions: 0, deletions: 0, headRefName: "b", statusCheckRollup }));
-  const run = (name: string, conclusion: string, startedAt: string) => ({ __typename: "CheckRun", name, workflowName: "CI", conclusion, startedAt });
+    parsePr(
+      JSON.stringify({
+        number: 1,
+        state: "OPEN",
+        isDraft: false,
+        title: "t",
+        url: "u",
+        additions: 0,
+        deletions: 0,
+        headRefName: "b",
+        statusCheckRollup,
+      }),
+    );
+  const run = (name: string, conclusion: string, startedAt: string) => ({
+    __typename: "CheckRun",
+    name,
+    workflowName: "CI",
+    conclusion,
+    startedAt,
+  });
   expect(pr([run("ts", "FAILURE", "2026-12-08T18:36:58Z"), run("ts", "SUCCESS", "2026-12-08T18:37:22Z")])?.failing).toBe(false);
   expect(pr([run("ts", "SUCCESS", "2026-12-08T18:36:58Z"), run("ts", "FAILURE", "2026-12-08T18:37:22Z")])?.failing).toBe(true);
   expect(pr([run("ts", "SUCCESS", "2026-12-08T18:37:22Z"), run("lint", "FAILURE", "2026-12-08T18:36:58Z")])?.failing).toBe(true);
@@ -32,9 +50,7 @@ test("githubSlug rejects non-GitHub remotes rather than guessing", () => {
 
 test("compareUrl keeps slashes in a branch name but escapes the segments", () => {
   // `marcelmiro/eng-80-…` is a real branch shape here — a percent-encoded slash 404s.
-  expect(compareUrl("https://github.com/o/r", "marcelmiro/eng-80 x")).toBe(
-    "https://github.com/o/r/compare/marcelmiro/eng-80%20x?expand=1",
-  );
+  expect(compareUrl("https://github.com/o/r", "marcelmiro/eng-80 x")).toBe("https://github.com/o/r/compare/marcelmiro/eng-80%20x?expand=1");
 });
 
 // --- branchPullRequest ---

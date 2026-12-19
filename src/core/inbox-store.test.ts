@@ -243,7 +243,12 @@ describe("a snooze's wake prompt is a check", () => {
     s.clearDisposition("reopen", 3, "manual"); // Enter in the preview, portkey's restore
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);
-    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["peer", "reopen", "reply"]);
+    expect(
+      s
+        .checks()
+        .map((c) => c.sessionId)
+        .sort(),
+    ).toEqual(["peer", "reopen", "reply"]);
   });
 
   test("an explicit Unsnooze cancels the check with the snooze", () => {
@@ -263,7 +268,12 @@ describe("a snooze's wake prompt is a check", () => {
     s.archive("done", 3);
     s.archive("closed", 3, { reason: "pane-closed" });
     s.archive("cleared", 3, { reason: "replaced" });
-    expect(s.checks().map((c) => c.sessionId).sort()).toEqual(["cleared", "closed"]);
+    expect(
+      s
+        .checks()
+        .map((c) => c.sessionId)
+        .sort(),
+    ).toEqual(["cleared", "closed"]);
   });
 
   test("a re-snooze with a new prompt replaces the check", () => {

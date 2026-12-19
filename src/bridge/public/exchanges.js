@@ -51,7 +51,8 @@ export function exchanges(items, isPrompt) {
       const t = ex.body[k - 1].turn;
       const blocks = t.content || [];
       if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
-      else if (!blocks.length && !t.bash && !t.teammate) k--; // empty plumbing
+      else if (!blocks.length && !t.bash && !t.teammate)
+        k--; // empty plumbing
       else break;
     }
     const work = ex.body.slice(0, k);
@@ -127,7 +128,8 @@ export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.
  */
 export function liveOwned(turns, s, isPrompt) {
   if (s.compacting || s.sending) return false;
-  const open = !!s.pendingId && !turns.some((t) => (t.content || []).some((b) => b.type === "tool_use" && b.id === s.pendingId && !!b.result));
+  const open =
+    !!s.pendingId && !turns.some((t) => (t.content || []).some((b) => b.type === "tool_use" && b.id === s.pendingId && !!b.result));
   if (!(s.status === "running" || s.asked || (s.status === "waiting" && (!s.dialog || open)))) return false;
   return turns.some((t) => isPrompt(t) || !!t.command);
 }

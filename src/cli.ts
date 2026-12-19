@@ -12,10 +12,31 @@
 
 import { homedir } from "os";
 import { loadState, saveState, loadPaneSessions } from "./core/state";
-import { switchToPane, listPanes, renameWindow, capturePane, displayMessage, atDeskFocus, SHELL_NAMES, sendBracketedPaste } from "./core/tmux";
+import {
+  switchToPane,
+  listPanes,
+  renameWindow,
+  capturePane,
+  displayMessage,
+  atDeskFocus,
+  SHELL_NAMES,
+  sendBracketedPaste,
+} from "./core/tmux";
 import { shellModeInput, flattenStyled } from "./core/session-api";
 import { isPng, saveUploadedBytes } from "./core/uploads";
-import { imagePasteManifest, imagePasteKey, terminalBundleId, readServiceTemplates, pbsServiceKeyLiteral, pbsServiceValue, receiveRefusal, describeKey, IMAGE_MAX_BYTES, SERVICE_NAME, type FocusedPane } from "./core/image-paste";
+import {
+  imagePasteManifest,
+  imagePasteKey,
+  terminalBundleId,
+  readServiceTemplates,
+  pbsServiceKeyLiteral,
+  pbsServiceValue,
+  receiveRefusal,
+  describeKey,
+  IMAGE_MAX_BYTES,
+  SERVICE_NAME,
+  type FocusedPane,
+} from "./core/image-paste";
 import { syncWindowPrefix, stripAllPrefixes, abbreviateRepo, ATTENTION_PREFIX } from "./core/notifications";
 import { findClaudeProcesses } from "./core/process";
 import { detectStatus, questionPickerVisible, type SessionStatus } from "./core/status";
@@ -23,11 +44,30 @@ import { eventSourcedStatus, logQuestionClosed } from "./core/hook-events";
 import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
 import { loadNameCache, getSessionName, slugify } from "./core/names";
 import { PATHS, DEFAULT_CONFIG, loadConfig, saveConfig, ensureUserConfig, tmuxKeys, resolveRole } from "./core/config";
-import { renderTmuxFragment, renderTerminalLauncher, importAccepted, installedHookVersion, runDoctor, REQUIRED_TOOLS, CLIENT_TOOLS } from "./core/doctor";
+import {
+  renderTmuxFragment,
+  renderTerminalLauncher,
+  importAccepted,
+  installedHookVersion,
+  runDoctor,
+  REQUIRED_TOOLS,
+  CLIENT_TOOLS,
+} from "./core/doctor";
 import type { Config, DeploymentRole, HookEvent, SessionNotificationState } from "./types";
 import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
-import { pickSavedCwd, resolveRestoreTarget, resolveResurrect, resurrectOptionSet, resurrectRenderDir, resurrectCommand, cloneResurrectCommands, RESURRECT_COMMIT, daemonSaveCommand, RESURRECT_SAVE_INTERVAL_MS } from "./core/resurrect";
+import {
+  pickSavedCwd,
+  resolveRestoreTarget,
+  resolveResurrect,
+  resurrectOptionSet,
+  resurrectRenderDir,
+  resurrectCommand,
+  cloneResurrectCommands,
+  RESURRECT_COMMIT,
+  daemonSaveCommand,
+  RESURRECT_SAVE_INTERVAL_MS,
+} from "./core/resurrect";
 import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
 import { nameArg, shellQuote } from "./core/launch-command";
@@ -83,7 +123,9 @@ export async function next(): Promise<void> {
     // The most recently active client, as the monitor picks it — list-clients runs in
     // attach order, so a stale second client would otherwise name the "viewed" pane.
     const client = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
-      .trim().split("\n").filter(Boolean)
+      .trim()
+      .split("\n")
+      .filter(Boolean)
       .map((line) => line.split(" "))
       .sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1];
     if (client) {
@@ -100,9 +142,8 @@ export async function next(): Promise<void> {
               s.tmuxSession === activeSession.tmuxSession &&
               String(s.tmuxWindow) === String(activeSession.tmuxWindow),
           );
-          const hasAttention = othersInSourceWindow.some(s => s.needsAttention);
-          const hasRunning = activeSession.status === "running" ||
-            othersInSourceWindow.some(s => s.status === "running");
+          const hasAttention = othersInSourceWindow.some((s) => s.needsAttention);
+          const hasRunning = activeSession.status === "running" || othersInSourceWindow.some((s) => s.status === "running");
           await syncWindowPrefix(activeSession.tmuxSession!, activeSession.tmuxWindow!, hasAttention, hasRunning);
         }
       }
@@ -145,12 +186,14 @@ export async function next(): Promise<void> {
       s.attentionType = undefined;
       if (s.tmuxSession !== undefined && s.tmuxWindow !== undefined) {
         const others = Object.values(state.sessions).filter(
-          (o) => o.tmuxPane !== s.tmuxPane &&
-            o.tmuxSession === s.tmuxSession && String(o.tmuxWindow) === String(s.tmuxWindow),
+          (o) => o.tmuxPane !== s.tmuxPane && o.tmuxSession === s.tmuxSession && String(o.tmuxWindow) === String(s.tmuxWindow),
         );
-        await syncWindowPrefix(s.tmuxSession!, s.tmuxWindow!,
-          others.some(o => o.needsAttention),
-          result.status === "running" || others.some(o => o.status === "running"));
+        await syncWindowPrefix(
+          s.tmuxSession!,
+          s.tmuxWindow!,
+          others.some((o) => o.needsAttention),
+          result.status === "running" || others.some((o) => o.status === "running"),
+        );
       }
       continue;
     }
@@ -166,8 +209,7 @@ export async function next(): Promise<void> {
   // This handles desync where the window shows ⚡ but state.json doesn't know about it.
   if (!target) {
     const panes = await listPanes();
-    const attentionPanes = panes.filter((p) =>
-      p.windowName.startsWith(ATTENTION_PREFIX) && p.paneId !== activePaneId);
+    const attentionPanes = panes.filter((p) => p.windowName.startsWith(ATTENTION_PREFIX) && p.paneId !== activePaneId);
 
     for (const pane of attentionPanes) {
       const captured = await capturePane(pane.paneId);
@@ -217,14 +259,14 @@ export async function next(): Promise<void> {
 
   // Sync prefix on target window — may restore 🔄 if other panes are running
   const othersInWindow = Object.values(state.sessions).filter(
-    (s) =>
-      s.tmuxPane !== target!.paneId &&
-      s.tmuxSession === target!.tmuxSession &&
-      String(s.tmuxWindow) === String(target!.tmuxWindow),
+    (s) => s.tmuxPane !== target!.paneId && s.tmuxSession === target!.tmuxSession && String(s.tmuxWindow) === String(target!.tmuxWindow),
   );
-  await syncWindowPrefix(target.tmuxSession, target.tmuxWindow,
-    othersInWindow.some(s => s.needsAttention),
-    othersInWindow.some(s => s.status === "running"));
+  await syncWindowPrefix(
+    target.tmuxSession,
+    target.tmuxWindow,
+    othersInWindow.some((s) => s.needsAttention),
+    othersInWindow.some((s) => s.status === "running"),
+  );
 
   // Switch to the pane
   await switchToPane(target.paneId, target.tmuxSession, target.tmuxWindow);
@@ -253,16 +295,12 @@ export async function reset(): Promise<void> {
     for (const pane of panes) {
       const wKey = `${pane.sessionName}:${pane.windowIndex}`;
       if (!windowRepos.has(wKey)) {
-        const repo = pane.currentPath === home
-          ? "~"
-          : (pane.currentPath.split("/").pop() || "claude");
+        const repo = pane.currentPath === home ? "~" : pane.currentPath.split("/").pop() || "claude";
         windowRepos.set(wKey, abbreviateRepo(repo));
       }
     }
 
-    const output = await Bun.$`tmux list-windows -a -F '#{session_name}:#{window_index} #{window_name}'`
-      .quiet()
-      .text();
+    const output = await Bun.$`tmux list-windows -a -F '#{session_name}:#{window_index} #{window_name}'`.quiet().text();
     const lines = output.trim().split("\n").filter(Boolean);
     let count = 0;
 
@@ -332,16 +370,12 @@ const STATUS_ICONS: Record<string, string> = {
  * Print a text-only list of active Claude sessions.
  */
 export async function list(): Promise<void> {
-  const [panes, processes, paneSessions] = await Promise.all([
-    listPanes(),
-    findClaudeProcesses(),
-    loadPaneSessions(),
-  ]);
+  const [panes, processes, paneSessions] = await Promise.all([listPanes(), findClaudeProcesses(), loadPaneSessions()]);
 
   // Map each tty to its claude process (prefer one with a resolved sessionId) so a
   // fork pane can use its real, native-resolved id instead of the parent id the hook
   // recorded (see resolvePaneSessionId / nativeSessionIdByPid).
-  const procByTty = new Map<string, typeof processes[0]>();
+  const procByTty = new Map<string, (typeof processes)[0]>();
   for (const proc of processes) {
     const existing = procByTty.get(proc.tty);
     if (!existing || proc.sessionId) procByTty.set(proc.tty, proc);
@@ -372,9 +406,7 @@ export async function list(): Promise<void> {
       // A fork's hook-owned map entry is the PARENT id; its native-resolved id
       // (proc.sessionId) wins so it doesn't render the parent's running status.
       const proc = procByTty.get(pane.tty.replace(/^\/dev\//, ""));
-      const sessionId = proc?.isFork
-        ? (proc.sessionId ?? paneSessions[pane.paneId])
-        : paneSessions[pane.paneId];
+      const sessionId = proc?.isFork ? (proc.sessionId ?? paneSessions[pane.paneId]) : paneSessions[pane.paneId];
       const native = sessionId ? await nativeStatus(sessionId) : null;
       const eventStatus = sessionId ? await eventSourcedStatus(sessionId) : null;
       const resolved = resolveStatus(native, eventStatus, scraper.status, sessionId ? await hasParkedJob(sessionId) : false);
@@ -383,16 +415,9 @@ export async function list(): Promise<void> {
       // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every
       // such session as "~". Claude's own last-recorded cwd is the authority there — same
       // rule the TUI applies (pickRepoPath).
-      const transcript = sessionId && pane.currentPath === home
-        ? await resolveTranscriptPath(sessionId)
-        : null;
-      const repoPath = pickRepoPath(
-        pane.currentPath,
-        transcript ? await latestTranscriptCwd(transcript) : null,
-      );
-      const repo = repoPath === home
-        ? "~"
-        : (repoPath.split("/").pop() || repoPath);
+      const transcript = sessionId && pane.currentPath === home ? await resolveTranscriptPath(sessionId) : null;
+      const repoPath = pickRepoPath(pane.currentPath, transcript ? await latestTranscriptCwd(transcript) : null);
+      const repo = repoPath === home ? "~" : repoPath.split("/").pop() || repoPath;
 
       return {
         name,
@@ -416,9 +441,7 @@ export async function list(): Promise<void> {
     const icon = STATUS_ICONS[s.status] || "?";
     const attention = s.needsAttention ? " ⚡" : "";
     const ctx = s.contextPercent ? ` ${s.contextPercent}%` : "";
-    console.log(
-      `${icon} ${s.name.padEnd(32)} ${s.status.padEnd(8)} statusSource=${s.statusSource.padEnd(7)} ${s.repo}${ctx}${attention}`,
-    );
+    console.log(`${icon} ${s.name.padEnd(32)} ${s.status.padEnd(8)} statusSource=${s.statusSource.padEnd(7)} ${s.repo}${ctx}${attention}`);
   }
 }
 
@@ -447,12 +470,7 @@ export async function switchTo(name?: string): Promise<void> {
     process.exit(1);
   }
 
-  const [panes, processes, nameCache, state] = await Promise.all([
-    listPanes(),
-    findClaudeProcesses(),
-    loadNameCache(),
-    loadState(),
-  ]);
+  const [panes, processes, nameCache, state] = await Promise.all([listPanes(), findClaudeProcesses(), loadNameCache(), loadState()]);
 
   // Build TTY→sessionId map for cached name lookup
   const ttyToSessionId = new Map<string, string>();
@@ -496,9 +514,12 @@ export async function switchTo(name?: string): Promise<void> {
   const windowPanes = Object.values(state.sessions).filter(
     (s) => s.tmuxSession === best.sessionName && String(s.tmuxWindow) === String(best.windowIndex),
   );
-  await syncWindowPrefix(best.sessionName, best.windowIndex,
-    windowPanes.some(s => s.needsAttention && s.tmuxPane !== best.paneId),
-    windowPanes.some(s => s.status === "running"));
+  await syncWindowPrefix(
+    best.sessionName,
+    best.windowIndex,
+    windowPanes.some((s) => s.needsAttention && s.tmuxPane !== best.paneId),
+    windowPanes.some((s) => s.status === "running"),
+  );
 
   await switchToPane(best.paneId, best.sessionName, best.windowIndex);
 }
@@ -876,7 +897,9 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
       wanted = renderTerminalLauncher(wanted, (config ?? DEFAULT_CONFIG).terminal);
     }
     let existing = "";
-    try { existing = await Bun.file(file.target).text(); } catch {}
+    try {
+      existing = await Bun.file(file.target).text();
+    } catch {}
     if (file.source.endsWith("tmux.conf") && existing && existing !== wanted) {
       // A re-source binds the new keys but never unbinds the old — collect the
       // previously installed binds so the live server can drop any that changed.
@@ -900,7 +923,9 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   for (const name of ["claude0", "c0"]) {
     const commandTarget = `${home}/.local/bin/${name}`;
     let installedCommand = "";
-    try { installedCommand = readlinkSync(commandTarget); } catch {}
+    try {
+      installedCommand = readlinkSync(commandTarget);
+    } catch {}
     if (installedCommand !== commandSource) {
       await Bun.$`mkdir -p ${home}/.local/bin`.quiet();
       rmSync(commandTarget, { force: true });
@@ -914,12 +939,26 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   // the entry point too would source it twice. Acceptance rule shared with
   // doctor (importAccepted): fragment path, entry file plus aux config dir.
   const imports = [
-    { path: `${home}/.tmux.conf`, line: TMUX_SOURCE_LINE, fragment: ".config/claude0/tmux.conf", aux: `${home}/.config/tmux`, label: "tmux import" },
-    { path: `${home}/.zshrc`, line: ZSH_SOURCE_LINE, fragment: ".config/claude0/shell.zsh", aux: `${home}/.config/zsh`, label: "zsh import" },
+    {
+      path: `${home}/.tmux.conf`,
+      line: TMUX_SOURCE_LINE,
+      fragment: ".config/claude0/tmux.conf",
+      aux: `${home}/.config/tmux`,
+      label: "tmux import",
+    },
+    {
+      path: `${home}/.zshrc`,
+      line: ZSH_SOURCE_LINE,
+      fragment: ".config/claude0/shell.zsh",
+      aux: `${home}/.config/zsh`,
+      label: "zsh import",
+    },
   ];
   for (const entry of imports) {
     let existing = "";
-    try { existing = await Bun.file(entry.path).text(); } catch {}
+    try {
+      existing = await Bun.file(entry.path).text();
+    } catch {}
     if (!(await importAccepted(entry.path, entry.aux, entry.fragment))) {
       const prefix = existing.length === 0 ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
       await Bun.write(entry.path, `${existing}${prefix}# Claude0 integration (managed by claude0 setup)\n${entry.line}\n`);
@@ -930,11 +969,14 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   // Apply updates to an existing server without creating one. CLAUDE0_HOME is the
   // test seam and must never touch the developer's real tmux server.
   if (!process.env.CLAUDE0_HOME && Bun.which("tmux")) {
-    await Bun.$`tmux has-session`.quiet().nothrow().then(async (result) => {
-      if (result.exitCode !== 0) return;
-      for (const args of staleBinds) await Bun.$`tmux unbind-key ${args}`.quiet().nothrow();
-      await Bun.$`tmux source-file ${home}/.config/claude0/tmux.conf`.quiet();
-    });
+    await Bun.$`tmux has-session`
+      .quiet()
+      .nothrow()
+      .then(async (result) => {
+        if (result.exitCode !== 0) return;
+        for (const args of staleBinds) await Bun.$`tmux unbind-key ${args}`.quiet().nothrow();
+        await Bun.$`tmux source-file ${home}/.config/claude0/tmux.conf`.quiet();
+      });
   }
 
   return changed;
@@ -990,9 +1032,7 @@ export async function resolveSetupRole(
     role = resolveRole(config, platform);
     if (!dryRun && config.deployment?.role === undefined && role !== "local" && canPrompt()) {
       const what =
-        role === "host"
-          ? "the host (owns tmux, sessions, daemon, bridge, inbox)"
-          : "a client of a remote host (terminal + alerts only)";
+        role === "host" ? "the host (owns tmux, sessions, daemon, bridge, inbox)" : "a client of a remote host (terminal + alerts only)";
       const answer = (await promptLine(`Set up this machine as ${what}? [Y/n] `)).toLowerCase();
       if (answer !== "" && answer !== "y" && answer !== "yes") {
         throw new Error("setup aborted — re-run with --role local|host|client to choose explicitly");
@@ -1120,11 +1160,12 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   // Rewrite any missing/outdated script (version gate is per-script).
   await Bun.$`mkdir -p ${hookDir}`.quiet();
-  const fileHookScripts = await Promise.all(FILE_HOOK_SCRIPTS.map(async (name) => ({
-    name,
-    content: (await Bun.file(`${import.meta.dir}/../config/hooks/${name}`).text())
-      .replace("__HOOK_VERSION__", String(HOOK_VERSION)),
-  })));
+  const fileHookScripts = await Promise.all(
+    FILE_HOOK_SCRIPTS.map(async (name) => ({
+      name,
+      content: (await Bun.file(`${import.meta.dir}/../config/hooks/${name}`).text()).replace("__HOOK_VERSION__", String(HOOK_VERSION)),
+    })),
+  );
   // Scripts an existing registration points at must stay real even on a client:
   // a registered hook whose script vanished would exit 127 on every Claude event,
   // and a client's never-install-fresh rule would otherwise leave it that way.
@@ -1239,7 +1280,14 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     await runHostProvisioning(await provisionContext(home, opts));
   };
 
-  if (!scriptsWritten && !settingsChanged && daemonResult === "unchanged" && imagePasteResult === "unchanged" && integrationChanged.length === 0 && !configCreated) {
+  if (
+    !scriptsWritten &&
+    !settingsChanged &&
+    daemonResult === "unchanged" &&
+    imagePasteResult === "unchanged" &&
+    integrationChanged.length === 0 &&
+    !configCreated
+  ) {
     console.log("Claude0 hooks and terminal integration already configured.");
     await provisionHost();
     warnMissingTools();
@@ -1268,7 +1316,9 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   }
   if (imagePasteResult !== "unchanged") {
     const config = await loadConfig().catch(() => null); // same file the installer rendered from
-    console.log(`Image paste service ${imagePasteResult}: ${describeKey(imagePasteKey(config))} in ${terminalBundleId(config)} pastes the clipboard image into the focused Claude session.`);
+    console.log(
+      `Image paste service ${imagePasteResult}: ${describeKey(imagePasteKey(config))} in ${terminalBundleId(config)} pastes the clipboard image into the focused Claude session.`,
+    );
     console.log("  The terminal must leave that chord unbound (Ghostty: keybind = super+shift+v=unbind).");
   }
   console.log(
@@ -1397,7 +1447,10 @@ async function installImagePasteService(home: string, role: DeploymentRole): Pro
     if (hadBundle && !process.env.CLAUDE0_HOME) {
       Bun.spawnSync(["defaults", "write", "pbs", "NSServicesStatus", "-dict-remove", pbsServiceKeyLiteral(SERVICE_NAME)]);
     }
-    if (hadBundle) console.log(`Image paste service retired: ${role === "client" ? "terminal.remoteHost is unset" : `this machine's role is "${role}"`}.`);
+    if (hadBundle)
+      console.log(
+        `Image paste service retired: ${role === "client" ? "terminal.remoteHost is unset" : `this machine's role is "${role}"`}.`,
+      );
     else if (role === "client") console.log("Image paste service skipped: set terminal.remoteHost, then re-run claude0 setup.");
     return "unchanged";
   }
@@ -1421,7 +1474,15 @@ async function installImagePasteService(home: string, role: DeploymentRole): Pro
   // not Bun.$: the key and the `{…;}` value are two interpolations with shell
   // metacharacters, which the Bun shell mangles (see renameWindow in tmux.ts).
   if (!process.env.CLAUDE0_HOME) {
-    const write = Bun.spawnSync(["defaults", "write", "pbs", "NSServicesStatus", "-dict-add", pbsServiceKeyLiteral(SERVICE_NAME), pbsServiceValue(install.keyEquivalent)]);
+    const write = Bun.spawnSync([
+      "defaults",
+      "write",
+      "pbs",
+      "NSServicesStatus",
+      "-dict-add",
+      pbsServiceKeyLiteral(SERVICE_NAME),
+      pbsServiceValue(install.keyEquivalent),
+    ]);
     if (write.exitCode !== 0) {
       console.log(`⚠ Image paste hotkey registration failed: ${write.stderr.toString().trim() || `defaults exited ${write.exitCode}`}`);
     }
@@ -1468,7 +1529,9 @@ export async function receiveImage(): Promise<void> {
     // The most recently active client — a second attached terminal (rare, single
     // operator) shouldn't capture a paste meant for the one being typed in.
     const clients = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
-      .trim().split("\n").filter(Boolean)
+      .trim()
+      .split("\n")
+      .filter(Boolean)
       .map((line) => line.split(" "))
       .sort((a, b) => Number(b[0]) - Number(a[0]));
     const client = clients[0]?.[1];
@@ -1543,7 +1606,6 @@ interface ResurrectSessionMap {
   sessions: Record<string, ResurrectSessionEntry>;
 }
 
-
 /**
  * Resurrect save/restore must only ever run against the DEFAULT tmux server.
  * The resurrect/continuum hooks live in global tmux.conf, so they fire on ANY
@@ -1582,10 +1644,14 @@ export async function saveSessions(): Promise<void> {
     const output = await Bun.$`tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_path}'`
       .quiet()
       .text();
-    paneCoords = output.trim().split("\n").filter(Boolean).map((line) => {
-      const [paneId, coord, ...cwdParts] = line.split(" ");
-      return { paneId, coord, cwd: cwdParts.join(" ") };
-    });
+    paneCoords = output
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [paneId, coord, ...cwdParts] = line.split(" ");
+        return { paneId, coord, cwd: cwdParts.join(" ") };
+      });
   } catch {
     return;
   }
@@ -1663,10 +1729,14 @@ export async function restoreSessions(): Promise<void> {
     const output = await Bun.$`tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_path}'`
       .quiet()
       .text();
-    paneCoords = output.trim().split("\n").filter(Boolean).map((line) => {
-      const [paneId, coord, ...cwdParts] = line.split(" ");
-      return { paneId, coord, cwd: cwdParts.join(" ") };
-    });
+    paneCoords = output
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [paneId, coord, ...cwdParts] = line.split(" ");
+        return { paneId, coord, cwd: cwdParts.join(" ") };
+      });
   } catch {
     console.error("Failed to list tmux panes.");
     return;
@@ -1686,7 +1756,10 @@ export async function restoreSessions(): Promise<void> {
   // and its pid may since belong to another process.
   const procs = await findClaudeProcesses();
   const claudePids = new Set(procs.map((p) => p.pid));
-  const running = liveSessions((await loadNativeAddresses()).filter((a) => claudePids.has(a.pid)), procs);
+  const running = liveSessions(
+    (await loadNativeAddresses()).filter((a) => claudePids.has(a.pid)),
+    procs,
+  );
 
   for (const { paneId, coord } of paneCoords) {
     const entry = map.sessions[coord];
@@ -2009,10 +2082,11 @@ export async function daemon(): Promise<void> {
     wakeup.clear(); // a status change from here on needs another pass
     const passStart = Date.now();
     try {
-      const child = Bun.spawn(
-        [process.execPath, process.argv[1]!, "daemon", "--discover-once"],
-        { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
-      );
+      const child = Bun.spawn([process.execPath, process.argv[1]!, "daemon", "--discover-once"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
       // a wedged tmux/ps call must not pile up children behind it
       const killer = setTimeout(() => child.kill(), 15_000);
       await child.exited;

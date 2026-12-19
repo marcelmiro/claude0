@@ -3,13 +3,43 @@ import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
-import { attachments, composerPrefill, configSheet, dictationAvailable, interruptRestore, lightbox, pendingImageSends, pendingSends, selectedId, sendOrder, sentBangs, skillPins, transcript } from "./state.js";
+import {
+  attachments,
+  composerPrefill,
+  configSheet,
+  dictationAvailable,
+  interruptRestore,
+  lightbox,
+  pendingImageSends,
+  pendingSends,
+  selectedId,
+  sendOrder,
+  sentBangs,
+  skillPins,
+  transcript,
+} from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, flashNotice, reasonText } from "./feedback.js";
 import { clearStatusOverlay, refreshTranscript, setStatusOverlay } from "./data.js";
 import { action, actionForm } from "./actions.js";
-import { DICTATION_ATTEMPTS, DICTATION_OFFLINE_MS, dtrace, ensureMic, holdScreenAwake, liveComposer, markTakeStart, meter, mic, micLevel, micState, startMeter, startRecorder, unlockMeter, wordChanges } from "./dictation.js";
+import {
+  DICTATION_ATTEMPTS,
+  DICTATION_OFFLINE_MS,
+  dtrace,
+  ensureMic,
+  holdScreenAwake,
+  liveComposer,
+  markTakeStart,
+  meter,
+  mic,
+  micLevel,
+  micState,
+  startMeter,
+  startRecorder,
+  unlockMeter,
+  wordChanges,
+} from "./dictation.js";
 
 // Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
 // back to its own input box — the turn drops off the active branch, so the phone's thread
@@ -133,7 +163,14 @@ export function Composer({ disabled, status }) {
   const [dictFace, setDictFace] = useState("idle");
   const [cleaning, setCleaning] = useState(0); // cleanups in flight — the mic shows a peach ring
   const dict = useRef(
-    /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | null, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */ ({ phase: "idle", sid: null, recorder: null, liveAt: 0, timer: null, stopMeter: null }),
+    /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | null, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */ ({
+      phase: "idle",
+      sid: null,
+      recorder: null,
+      liveAt: 0,
+      timer: null,
+      stopMeter: null,
+    }),
   );
   const dictations = useRef([]); // { raw, final } inserted into this draft — logged on send
   function grow() {
@@ -472,7 +509,8 @@ export function Composer({ disabled, status }) {
       setDictFace("idle");
       micState().then((state) => dtrace("mic-error", { name: err && err.name, error: String(err && err.message), ...state }));
       // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
-      if (err && err.name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
+      if (err && err.name === "NotAllowedError")
+        return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${err.message || err}`);
     } finally {
       clearTimeout(warm);
@@ -536,7 +574,11 @@ export function Composer({ disabled, status }) {
     for (let attempt = 1; ; attempt++) {
       let status = 0;
       try {
-        const r = await fetch(`/sessions/${encodeURIComponent(forSid)}/dictate`, { method: "POST", body: fd, signal: AbortSignal.timeout(60_000) });
+        const r = await fetch(`/sessions/${encodeURIComponent(forSid)}/dictate`, {
+          method: "POST",
+          body: fd,
+          signal: AbortSignal.timeout(60_000),
+        });
         status = r.status;
         res = await r.json().catch(() => ({ ok: false, reason: String(r.status) }));
       } catch (err) {
@@ -611,7 +653,11 @@ export function Composer({ disabled, status }) {
     grow();
     syncHasText();
     const changes = wordChanges(entry.raw, res.text);
-    flashNotice(changes.length ? `Fixed: ${changes.slice(0, 3).join(", ")}${changes.length > 3 ? ` (+${changes.length - 3})` : ""}` : "✓ Cleanup: punctuation and layout");
+    flashNotice(
+      changes.length
+        ? `Fixed: ${changes.slice(0, 3).join(", ")}${changes.length > 3 ? ` (+${changes.length - 3})` : ""}`
+        : "✓ Cleanup: punctuation and layout",
+    );
   }
   // What dictation inserted vs what was finally sent (tuning signal). Hand fixes it learned
   // as mis-hearings come back a few seconds later; a wrong one is undone from the notice.
@@ -627,7 +673,11 @@ export function Composer({ disabled, status }) {
       .then(({ learned }) => {
         if (!learned?.length) return;
         const forget = () =>
-          fetch("/dictation/forget", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairs: learned }) })
+          fetch("/dictation/forget", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pairs: learned }),
+          })
             .then((r) => (r.ok ? flashNotice("Forgotten") : flashError("✗ Couldn't forget it")))
             .catch(() => flashError("✗ Couldn't forget it"));
         flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, forget);
@@ -716,7 +766,11 @@ export function Composer({ disabled, status }) {
     attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
     // the message, or the restored draft invites a second, duplicate send.
-    const ok = await actionForm(`/sessions/${encodeURIComponent(sid)}/message`, fd, files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined);
+    const ok = await actionForm(
+      `/sessions/${encodeURIComponent(sid)}/message`,
+      fd,
+      files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
+    );
     if (ok) logDictations(sid, text, dictated);
     if (ok) retireMacUsed(sid, usedDraft);
     if (!ok) {
@@ -734,7 +788,11 @@ export function Composer({ disabled, status }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    for (const [name, off] of [["autocorrect", "off"], ["spellcheck", "false"], ["autocomplete", "off"]]) {
+    for (const [name, off] of [
+      ["autocorrect", "off"],
+      ["spellcheck", "false"],
+      ["autocomplete", "off"],
+    ]) {
       if (bashMode) el.setAttribute(name, off);
       else el.removeAttribute(name);
     }
@@ -923,8 +981,9 @@ export function Composer({ disabled, status }) {
   }
   return html`
     <div class="composerwrap">
-      ${slash.current.open &&
-      html`<div class="slash-menu">
+      ${
+        slash.current.open &&
+        html`<div class="slash-menu">
         ${slash.current.filtered.map(
           (c, i) => html`<div
             class=${"slash-item" + (i === slash.current.active ? " active" : "")}
@@ -935,7 +994,8 @@ export function Composer({ disabled, status }) {
             ${c.description && html`<span class="slash-desc">${c.description}</span>`}
           </div>`,
         )}
-      </div>`}
+      </div>`
+      }
       <${MacDraftRow}
         key=${selectedId.value}
         draft=${macDraft && !(macUsed && sameDraftText(macDraft.text, macUsed)) ? macDraft : null}
@@ -943,8 +1003,9 @@ export function Composer({ disabled, status }) {
         bash=${bashMode}
         onUse=${useMacDraft}
       />
-      ${attachments.value.length > 0 &&
-      html`<div class="thumbs">
+      ${
+        attachments.value.length > 0 &&
+        html`<div class="thumbs">
         ${attachments.value.map((a) =>
           a.kind === "file"
             ? html`<div class="thumb filechip" key=${a.url}>
@@ -957,7 +1018,8 @@ export function Composer({ disabled, status }) {
                 <button class="thumbx" onClick=${() => removeAttachment(a.url)} aria-label="Remove">×</button>
               </div>`,
         )}
-      </div>`}
+      </div>`
+      }
       <div class="composer">
         <${ComposerButton}
           face=${dictFace}
@@ -986,15 +1048,17 @@ export function Composer({ disabled, status }) {
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
         </div>
-        ${!hasText && attachments.value.length === 0 && status === "running" && !disabled
-          ? html`<button
+        ${
+          !hasText && attachments.value.length === 0 && status === "running" && !disabled
+            ? html`<button
               class=${"stop" + (stopArmed.current ? " armed" : "")}
               onClick=${onStop}
               aria-label=${stopArmed.current ? "Confirm stop" : "Stop Claude"}
             >
               ■
             </button>`
-          : html`<button class="send" disabled=${disabled} onClick=${send} aria-label="Send">↑</button>`}
+            : html`<button class="send" disabled=${disabled} onClick=${send} aria-label="Send">↑</button>`
+        }
       </div>
     </div>
   `;
@@ -1026,7 +1090,20 @@ function keepKeyboardDown() {
   document.addEventListener("focusin", onFocus, true);
   setTimeout(() => document.removeEventListener("focusin", onFocus, true), 600);
 }
-function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canClear, pins, onDictate, onClear, onSkill, onAllSkills, onFiles }) {
+function ComposerButton({
+  face,
+  cleaning,
+  recLabel,
+  canDictate,
+  disabled,
+  canClear,
+  pins,
+  onDictate,
+  onClear,
+  onSkill,
+  onAllSkills,
+  onFiles,
+}) {
   const [menu, setMenu] = useState(null); // null | "drag" (hold/swipe, lift picks) | "tap" (rows tappable)
   const [active, setActive] = useState(null); // the row under the finger
   const [muted, setMuted] = useState(false); // finger off the menu: lifting cancels
@@ -1116,7 +1193,16 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
     e.preventDefault(); // keeps the textarea focused, so the keyboard stays up
     if (inert || menu === "tap") return;
     if (e.pointerType !== "touch") wrapRef.current.setPointerCapture(e.pointerId); // touch is captured implicitly
-    g.current = { x0: e.clientX, y0: e.clientY, t0: performance.now(), type: e.pointerType, on: e.target.tagName, moved: false, opened: false, focused: document.activeElement };
+    g.current = {
+      x0: e.clientX,
+      y0: e.clientY,
+      t0: performance.now(),
+      type: e.pointerType,
+      on: e.target.tagName,
+      moved: false,
+      opened: false,
+      focused: document.activeElement,
+    };
     g.current.timer = setTimeout(open, CB_HOLD_MS);
   }
   function onPointerMove(e) {
@@ -1162,12 +1248,24 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
   // pointerdown: gone by then, the layer can let the tap's click land on Send (Chrome does).
   function rescue() {
     const s = g.current;
-    dtrace("cbmenu-rescue", s ? { heldMs: Math.round(performance.now() - s.t0), type: s.type, on: s.on, moved: s.moved, switchOn: !!(switchRef.current && switchRef.current.checked) } : { gesture: false });
+    dtrace(
+      "cbmenu-rescue",
+      s
+        ? {
+            heldMs: Math.round(performance.now() - s.t0),
+            type: s.type,
+            on: s.on,
+            moved: s.moved,
+            switchOn: !!(switchRef.current && switchRef.current.checked),
+          }
+        : { gesture: false },
+    );
     onPointerCancel();
   }
   function tapRow(act) {
     close();
-    if (act === "attach") fileRef.current && fileRef.current.click(); // a tap: the picker may open
+    if (act === "attach")
+      fileRef.current && fileRef.current.click(); // a tap: the picker may open
     else if (act) fire(act);
   }
   const rows = [
@@ -1180,7 +1278,15 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
   ];
   const faceEl =
     face === "rec" ? recLabel : face === "busy" || face === "warm" ? html`<span class="spin"></span>` : canDictate ? CB_ICONS.mic : "＋";
-  const label = live ? (face === "busy" ? "Transcribing" : face === "warm" ? "Starting the mic" : "Stop dictating") : canDictate ? "Dictate; hold for more" : "Attach, clear and skills";
+  const label = live
+    ? face === "busy"
+      ? "Transcribing"
+      : face === "warm"
+        ? "Starting the mic"
+        : "Stop dictating"
+    : canDictate
+      ? "Dictate; hold for more"
+      : "Attach, clear and skills";
   return html`
     <div
       ref=${wrapRef}
@@ -1212,8 +1318,9 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
         }}
       />
     </div>
-    ${menu &&
-    html`<div class="cblayer" onClick=${menu === "drag" ? rescue : undefined}>
+    ${
+      menu &&
+      html`<div class="cblayer" onClick=${menu === "drag" ? rescue : undefined}>
       <div class=${menu === "tap" ? "cbscrim" : "cbdim"} onPointerDown=${menu === "tap" ? close : undefined}></div>
       <div ref=${menuRef} class=${"cbmenu" + (muted ? " muted" : "")} role="menu">
         ${rows.map((r, i) =>
@@ -1230,9 +1337,11 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
             : html`<div class="cbsep" key=${`sep${i}`}></div>`,
         )}
       </div>
-    </div>`}
-    ${armed &&
-    html`<div class="cblayer">
+    </div>`
+    }
+    ${
+      armed &&
+      html`<div class="cblayer">
       <div class="cbscrim" onPointerDown=${() => setArmed(null)}></div>
       <button
         class="cbarmed"
@@ -1244,7 +1353,8 @@ function ComposerButton({ face, cleaning, recLabel, canDictate, disabled, canCle
       >
         ${CB_ICONS.clip}<span>Attach</span>
       </button>
-    </div>`}
+    </div>`
+    }
   `;
 }
 
@@ -1261,16 +1371,18 @@ function MacDraftRow({ draft, typed, bash, onUse }) {
   return html`<div class=${"macdraft" + (open ? " open" : "")} onClick=${() => setOpen(!open)}>
     <span class="macdraft-tag">mac</span>
     <div class="macdraft-text">${draft.shell ? html`<span class="macdraft-bang">!</span> ${draft.text}` : draft.text}</div>
-    ${draft.macOnly
-      ? html`<span class="macdraft-why">Mac only</span>`
-      : !(typed && (draft.shell || bash)) &&
-        html`<button
+    ${
+      draft.macOnly
+        ? html`<span class="macdraft-why">Mac only</span>`
+        : !(typed && (draft.shell || bash)) &&
+          html`<button
           class="macdraft-use"
           onClick=${(e) => {
             e.stopPropagation();
             setOpen(false);
             onUse();
           }}
-        >use</button>`}
+        >use</button>`
+    }
   </div>`;
 }

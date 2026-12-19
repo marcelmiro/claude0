@@ -35,7 +35,7 @@ hardcoded values against this bar found none worth exposing.
 
 ## Consequences
 
-- A changed default for an *existing* key does not propagate to already-written
+- A changed default for an _existing_ key does not propagate to already-written
   files — the explicit value pins it. Inherent to any materialized-file model.
 - `config/config.schema.json` remains the one hand-maintained duplicate (key names +
   descriptions for editor hints via `$schema`).

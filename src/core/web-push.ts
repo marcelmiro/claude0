@@ -189,9 +189,7 @@ export async function getVapidPublicKey(): Promise<string> {
 async function loadOrCreateVapid(): Promise<VapidFile> {
   const existing = readJson<VapidFile>(VAPID_PATH);
   if (existing?.publicKey && existing.privateJwk) return existing;
-  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-    "sign",
-  ])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
   const created: VapidFile = {
     publicKey: b64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))),
     privateJwk: await crypto.subtle.exportKey("jwk", pair.privateKey),
@@ -201,19 +199,9 @@ async function loadOrCreateVapid(): Promise<VapidFile> {
 }
 
 /** `Authorization: vapid t=<ES256 JWT>, k=<public key>` for the endpoint's origin. */
-export async function vapidAuthHeader(
-  endpointOrigin: string,
-  contact: string | null,
-  nowMs: number = Date.now(),
-): Promise<string> {
+export async function vapidAuthHeader(endpointOrigin: string, contact: string | null, nowMs: number = Date.now()): Promise<string> {
   const vapid = await loadOrCreateVapid();
-  const key = await crypto.subtle.importKey(
-    "jwk",
-    vapid.privateJwk,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
+  const key = await crypto.subtle.importKey("jwk", vapid.privateJwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const enc = (obj: unknown) => b64url(new TextEncoder().encode(JSON.stringify(obj)));
   const signing = `${enc({ typ: "JWT", alg: "ES256" })}.${enc({
     aud: endpointOrigin,
@@ -222,13 +210,7 @@ export async function vapidAuthHeader(
     ...(contact === null ? {} : { sub: contact }),
   })}`;
   // WebCrypto ECDSA emits raw r||s (64 bytes) — exactly the JWS ES256 format.
-  const sig = new Uint8Array(
-    await crypto.subtle.sign(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      new TextEncoder().encode(signing),
-    ),
-  );
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(signing)));
   return `vapid t=${signing}.${b64url(sig)}, k=${vapid.publicKey}`;
 }
 
@@ -236,21 +218,10 @@ export async function vapidAuthHeader(
 // RFC 8291 payload encryption (aes128gcm, single record)
 // ---------------------------------------------------------------------------
 
-async function hkdf(
-  ikm: Uint8Array,
-  salt: Uint8Array,
-  info: Uint8Array,
-  bits: number,
-): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", ikm as BufferSource, "HKDF", false, [
-    "deriveBits",
-  ]);
+async function hkdf(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, bits: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", ikm as BufferSource, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(
-    await crypto.subtle.deriveBits(
-      { name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: info as BufferSource },
-      key,
-      bits,
-    ),
+    await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: info as BufferSource }, key, bits),
   );
 }
 
@@ -274,41 +245,23 @@ export async function encryptPayload(
   auth: Uint8Array,
   seams: EncryptSeams = {},
 ): Promise<Uint8Array> {
-  const uaPublic = await crypto.subtle.importKey(
-    "raw",
-    p256dh as BufferSource,
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    [],
-  );
+  const uaPublic = await crypto.subtle.importKey("raw", p256dh as BufferSource, { name: "ECDH", namedCurve: "P-256" }, false, []);
   const sender =
-    seams.senderKeys ??
-    ((await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
-      "deriveBits",
-    ])) as CryptoKeyPair);
+    seams.senderKeys ?? ((await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair);
   const asPublicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", sender.publicKey));
   const salt = seams.salt ?? crypto.getRandomValues(new Uint8Array(16));
 
-  const ecdhSecret = new Uint8Array(
-    await crypto.subtle.deriveBits({ name: "ECDH", public: uaPublic }, sender.privateKey, 256),
-  );
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaPublic }, sender.privateKey, 256));
 
   const text = (s: string) => new TextEncoder().encode(s);
   // RFC 8291: IKM = HKDF(salt=auth, ecdh_secret, "WebPush: info" ‖ 0x00 ‖ ua_public ‖ as_public)
-  const ikm = await hkdf(
-    ecdhSecret,
-    auth,
-    concat(text("WebPush: info\0"), p256dh, asPublicRaw),
-    256,
-  );
+  const ikm = await hkdf(ecdhSecret, auth, concat(text("WebPush: info\0"), p256dh, asPublicRaw), 256);
   // RFC 8188: CEK + nonce from the record salt
   const cek = await hkdf(ikm, salt, text("Content-Encoding: aes128gcm\0"), 128);
   const nonce = await hkdf(ikm, salt, text("Content-Encoding: nonce\0"), 96);
 
   // Single (last) record: plaintext ‖ 0x02 delimiter
-  const aesKey = await crypto.subtle.importKey("raw", cek as BufferSource, "AES-GCM", false, [
-    "encrypt",
-  ]);
+  const aesKey = await crypto.subtle.importKey("raw", cek as BufferSource, "AES-GCM", false, ["encrypt"]);
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(
       { name: "AES-GCM", iv: nonce as BufferSource },
@@ -318,11 +271,7 @@ export async function encryptPayload(
   );
 
   // Header: salt(16) ‖ rs=4096 (uint32 BE) ‖ idlen=65 ‖ as_public(65)
-  const header = concat(
-    salt,
-    new Uint8Array([0, 0, 0x10, 0, asPublicRaw.length]),
-    asPublicRaw,
-  );
+  const header = concat(salt, new Uint8Array([0, 0, 0x10, 0, asPublicRaw.length]), asPublicRaw);
   return concat(header, ciphertext);
 }
 

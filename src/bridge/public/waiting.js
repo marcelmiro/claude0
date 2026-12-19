@@ -33,7 +33,13 @@ export function ConnPill({ list }) {
 // almost always shows: the tail of one assistant reply taller than the screen, so a single
 // bubble filling the thread, bottom-aligned, overflow clipped at the top.
 // Line widths in %, paragraph by paragraph — ragged, as wrapped text never fills the bubble.
-const REPLY_TAIL = [[91, 84, 88, 47], [86, 92, 79, 90, 38], [77, 89, 85, 56], [92, 81, 64], [88, 90, 33]];
+const REPLY_TAIL = [
+  [91, 84, 88, 47],
+  [86, 92, 79, 90, 38],
+  [77, 89, 85, 56],
+  [92, 81, 64],
+  [88, 90, 33],
+];
 export function ThreadSkeleton() {
   const [on, set] = useState(false);
   useEffect(() => {

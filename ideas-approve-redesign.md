@@ -62,12 +62,12 @@ The flow for approving 3 waiting sessions:
 
 When the selected session has `status === "waiting"`:
 
-| Key | Action | Sends to pane |
-|-----|--------|---------------|
-| `y` | Approve | `Enter` |
-| `Y` | Approve, don't ask again | `Down` + `Enter` |
-| `1-9` | Answer question option | number + `Enter` |
-| `t` | Type custom answer | Opens inline text input |
+| Key   | Action                   | Sends to pane           |
+| ----- | ------------------------ | ----------------------- |
+| `y`   | Approve                  | `Enter`                 |
+| `Y`   | Approve, don't ask again | `Down` + `Enter`        |
+| `1-9` | Answer question option   | number + `Enter`        |
+| `t`   | Type custom answer       | Opens inline text input |
 
 When the session is NOT waiting, these keys are inert (no-op). No risk of accidental actions.
 
@@ -80,6 +80,7 @@ When the session is NOT waiting, these keys are inert (no-op). No risk of accide
 When `session.status === "waiting"`, flip the preview: **decision at top, history below**.
 
 **Tool approval (Bash):**
+
 ```
   claude0/main
 
@@ -97,6 +98,7 @@ When `session.status === "waiting"`, flip the preview: **decision at top, histor
 Shows: description (why) + command (what). Both fields exist in the JSONL.
 
 **Tool approval (Edit) — with inline diff:**
+
 ```
   claude0/main
 
@@ -116,6 +118,7 @@ Shows: description (why) + command (what). Both fields exist in the JSONL.
 Shows: file path + old_string/new_string as a diff. Red (C.red) for removed lines, mint (C.mint) for added lines. Truncated with "… N more lines" for large diffs. The JSONL has both `old_string` and `new_string` fields.
 
 **Tool approval (Write) — with content preview:**
+
 ```
   claude0/main
 
@@ -135,6 +138,7 @@ Shows: file path + old_string/new_string as a diff. Red (C.red) for removed line
 Shows: file path + first ~8 lines of content. The JSONL has the full `content` field.
 
 **AskUserQuestion:**
+
 ```
   claude0/main
 
@@ -152,6 +156,7 @@ Shows: file path + first ~8 lines of content. The JSONL has the full `content` f
 Already good — question + options from JSONL.
 
 **Generic waiting (no JSONL match):**
+
 ```
   claude0/main
 
@@ -167,16 +172,19 @@ Conversation history rendered BELOW the decision block, dimmed, for additional c
 When a waiting session is selected, the status bar adapts to show the most relevant actions:
 
 **Tool approval:**
+
 ```
 y approve · Y always │ j/k move  ⏎ switch  Space more  q quit
 ```
 
 **AskUserQuestion:**
+
 ```
 1-N answer · t custom │ j/k move  ⏎ switch  Space more  q quit
 ```
 
 **Non-waiting (unchanged):**
+
 ```
 j/k move  ⏎ switch  / search  Space actions  x kill  f fork  ...
 ```
@@ -184,6 +192,7 @@ j/k move  ⏎ switch  / search  Space actions  x kill  f fork  ...
 ### 4. Auto-advance after approve
 
 After any approve/answer action:
+
 1. Immediately update the session's visual status from ⏸ to ⦿ in the list (optimistic, before 3s refresh confirms)
 2. Find the next waiting session in display rows and auto-select it
 3. Update preview for the newly selected session
@@ -216,11 +225,13 @@ Remove approve (`y`) and its sub-menus from the Space menu entirely. The Space m
 The `readPendingToolCall` function currently extracts: name, command (Bash), filePath (Edit/Write), question (AskUserQuestion).
 
 Needs to ALSO extract:
+
 - **Bash**: `description` field (explains intent, e.g. "Install TypeScript as a dev dependency")
 - **Edit**: `old_string` and `new_string` fields (the actual diff being proposed)
 - **Write**: `content` field (first ~500 chars for preview)
 
 Data verified present in real JSONL:
+
 - Bash: `{ command: string, description: string }`
 - Edit: `{ file_path: string, old_string: string, new_string: string }`
 - Write: `{ file_path: string, content: string }`
@@ -231,14 +242,14 @@ To power the contextual status bar and preview without re-reading JSONL on every
 
 ### Files to modify
 
-| File | Changes |
-|------|---------|
-| `src/index.ts` | Contextual key handlers (y, Y, 1-9, t), auto-advance, inline text input, cache pending call, remove approve from Space dispatch |
-| `src/ui/preview-pane.ts` | Decision-first rendering for waiting sessions with full tool details |
-| `src/ui/status-bar.ts` | Contextual approve hints |
-| `src/ui/space-menu.ts` | Remove approve levels, simplify root menu |
-| `src/core/jsonl-reader.ts` | Extract description (Bash), old_string/new_string (Edit), content (Write) in PendingToolCall |
-| `src/core/tmux.ts` | No changes (sendKeys, sendTextAndEnter exist) |
+| File                       | Changes                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`             | Contextual key handlers (y, Y, 1-9, t), auto-advance, inline text input, cache pending call, remove approve from Space dispatch |
+| `src/ui/preview-pane.ts`   | Decision-first rendering for waiting sessions with full tool details                                                            |
+| `src/ui/status-bar.ts`     | Contextual approve hints                                                                                                        |
+| `src/ui/space-menu.ts`     | Remove approve levels, simplify root menu                                                                                       |
+| `src/core/jsonl-reader.ts` | Extract description (Bash), old_string/new_string (Edit), content (Write) in PendingToolCall                                    |
+| `src/core/tmux.ts`         | No changes (sendKeys, sendTextAndEnter exist)                                                                                   |
 
 ### Verification
 

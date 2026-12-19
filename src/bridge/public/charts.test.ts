@@ -55,7 +55,9 @@ test("numbers parse whole cells only: separators, k/M, %, currency — never has
 
 test("the label column is the first non-numeric one; a rank column and a total row stay out", () => {
   const s = specs("| # | File | Lines |\n|---|---|---|\n| 1 | a.js | 120 |\n| 2 | b.js | 90 |\n| Total | | 210 |");
-  expect(s).toEqual([{ type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90], pct: false }], unit: "" }]);
+  expect(s).toEqual([
+    { type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90], pct: false }], unit: "" },
+  ]);
 });
 
 test("the first column holds the labels, even when it is numbers and a later cell isn't", () => {
@@ -99,7 +101,10 @@ test("unchartable tables stay tables: a negative value, no numeric column, under
 test("hbar ranks largest first, every series reordered with it", () => {
   const s = specs("| Area | Commits | Files |\n|---|---|---|\n| a | 2 | 3 |\n| b | 9 | 8 |\n| c | 5 | 6 |", "hbar");
   expect(s![0].x).toEqual(["b", "c", "a"]);
-  expect(s![0].series.map((x) => x.values)).toEqual([[9, 5, 2], [8, 6, 3]]);
+  expect(s![0].series.map((x) => x.values)).toEqual([
+    [9, 5, 2],
+    [8, 6, 3],
+  ]);
 });
 
 test("measures on scales over 5× apart get a chart each; a stack never splits", () => {
@@ -112,18 +117,28 @@ test("measures on scales over 5× apart get a chart each; a stack never splits",
 });
 
 test("more than four series on one scale stay a table rather than dropping a column", () => {
-  const five = "| Week | feat | fix | perf | docs | Other |\n|---|---|---|---|---|---|\n| W1 | 10 | 8 | 3 | 2 | 6 |\n| W2 | 12 | 9 | 1 | 4 | 5 |";
+  const five =
+    "| Week | feat | fix | perf | docs | Other |\n|---|---|---|---|---|---|\n| W1 | 10 | 8 | 3 | 2 | 6 |\n| W2 | 12 | 9 | 1 | 4 | 5 |";
   expect(specs(five, "bar", true)).toBeNull();
   expect(specs(five)).toBeNull();
 });
 
 test("a stack with a part that isn't all numbers stays a table: dropping the part would fake the totals", () => {
-  expect(specs("| Month | Sales | Renewals | Other |\n|---|---|---|---|\n| Jan | 10 | 20 | 30 |\n| Feb | 11 | 21 | n/a |\n| Mar | 12 | 22 | 32 |", "bar", true)).toBeNull();
+  expect(
+    specs(
+      "| Month | Sales | Renewals | Other |\n|---|---|---|---|\n| Jan | 10 | 20 | 30 |\n| Feb | 11 | 21 | n/a |\n| Mar | 12 | 22 | 32 |",
+      "bar",
+      true,
+    ),
+  ).toBeNull();
 });
 
 test("only a bar chart stacks: a stacked hint on a line still splits measures apart", () => {
   const src = "| Week | Commits | Lines |\n|---|---|---|\n| W1 | 5 | 900 |\n| W2 | 9 | 1,400 |";
-  expect(specs(src, "line", true)!.map((s) => [s.series.length, s.stacked])).toEqual([[1, false], [1, false]]);
+  expect(specs(src, "line", true)!.map((s) => [s.series.length, s.stacked])).toEqual([
+    [1, false],
+    [1, false],
+  ]);
 });
 
 test("a percent column carries its unit", () => {
@@ -132,7 +147,10 @@ test("a percent column carries its unit", () => {
 
 test("a % column never lends its unit to a count column: mixed units chart apart", () => {
   const s = specs("| Repo | Commits | Coverage % |\n|---|---|---|\n| a | 120 | 80 |\n| b | 340 | 65 |");
-  expect(s!.map((x) => [x.series.map((sr) => sr.name), x.unit])).toEqual([[["Commits"], ""], [["Coverage"], "%"]]);
+  expect(s!.map((x) => [x.series.map((sr) => sr.name), x.unit])).toEqual([
+    [["Commits"], ""],
+    [["Coverage"], "%"],
+  ]);
 });
 
 test("gridlines land on round steps", () => {

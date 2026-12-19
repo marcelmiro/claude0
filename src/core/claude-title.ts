@@ -17,7 +17,11 @@ const LOG_MAX = 256 * 1024;
 const SETTLE_MS = 2_000;
 
 /** Rows whose Claude name differs from claude0's and whose status file has settled. */
-export function titlesToWrite(rows: TitleRow[], native: Map<string, NativeTitle>, now: number): Array<TitleRow & { file: string; was: string }> {
+export function titlesToWrite(
+  rows: TitleRow[],
+  native: Map<string, NativeTitle>,
+  now: number,
+): Array<TitleRow & { file: string; was: string }> {
   return rows.flatMap((r) => {
     const n = native.get(r.id);
     if (!r.name || !n || n.name === r.name || now - n.updatedAt < SETTLE_MS) return [];
@@ -66,7 +70,10 @@ function remember(sessionId: string, name: string): void {
 async function log(line: string): Promise<void> {
   try {
     const { appendFile, rename, stat } = await import("fs/promises");
-    const size = await stat(LOG).then((s) => s.size, () => 0);
+    const size = await stat(LOG).then(
+      (s) => s.size,
+      () => 0,
+    );
     if (size > LOG_MAX) await rename(LOG, `${LOG}.1`);
     await appendFile(LOG, `${new Date().toISOString()} ${line}\n`);
   } catch {}

@@ -12,11 +12,7 @@ export function resolveClaudePath(): string {
   if (found) return found;
   // tmux #() inherits a limited PATH — check common install locations
   const home = homedir();
-  const candidates = [
-    `${home}/.local/bin`,
-    `${home}/.claude/bin`,
-    "/usr/local/bin",
-  ];
+  const candidates = [`${home}/.local/bin`, `${home}/.claude/bin`, "/usr/local/bin"];
   for (const dir of candidates) {
     const path = Bun.which("claude", { PATH: dir });
     if (path) return path;
@@ -37,16 +33,24 @@ export async function acquireNamingLock(): Promise<boolean> {
     if (await file.exists()) {
       const { pid, ts } = JSON.parse(await file.text());
       if (Date.now() - ts < NAMING_LOCK_STALE_MS) {
-        try { process.kill(pid, 0); return false; } catch {} // dead → stale
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch {} // dead → stale
       }
     }
     await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() }));
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 export async function releaseNamingLock(): Promise<void> {
-  try { const { unlink } = await import("fs/promises"); await unlink(NAMING_LOCK); } catch {}
+  try {
+    const { unlink } = await import("fs/promises");
+    await unlink(NAMING_LOCK);
+  } catch {}
 }
 
 // ---------------------------------------------------------------------------
@@ -112,8 +116,8 @@ export function needsNaming(cache: NameCache, sessionId: string, currentSignal: 
 
 export interface NameCache {
   version: 6;
-  names: Record<string, string>;     // sessionId → AI-generated name (human-readable, e.g. "Fix Auth")
-  sources: Record<string, string>;   // sessionId → summary/prompt used for naming
+  names: Record<string, string>; // sessionId → AI-generated name (human-readable, e.g. "Fix Auth")
+  sources: Record<string, string>; // sessionId → summary/prompt used for naming
   /** sessionId → transcript bytes when the name was written. Drives the
    *  re-baseline rule (see `shouldRebaseline`); absent for pre-existing entries,
    *  which simply keep their anchor until their next rename records a size. */
@@ -141,36 +145,63 @@ export function shouldRebaseline(cache: NameCache, sessionId: string, transcript
  * map pass through full, and `slugify`'s 24-char cap is the hard width backstop.
  */
 export const ABBREV: Record<string, string> = {
-  implement: "impl", implementation: "impl", impl: "impl",
-  configuration: "cfg", config: "cfg", cfg: "cfg",
-  authentication: "auth", auth: "auth",
-  performance: "perf", perf: "perf",
-  refactoring: "refactor", refactor: "refactor",
-  database: "db", db: "db",
+  implement: "impl",
+  implementation: "impl",
+  impl: "impl",
+  configuration: "cfg",
+  config: "cfg",
+  cfg: "cfg",
+  authentication: "auth",
+  auth: "auth",
+  performance: "perf",
+  perf: "perf",
+  refactoring: "refactor",
+  refactor: "refactor",
+  database: "db",
+  db: "db",
   // Domain nouns that actually recur in real session names and dominate tab width.
-  organization: "org", organizations: "org",
-  integration: "integ", integrations: "integ",
+  organization: "org",
+  organizations: "org",
+  integration: "integ",
+  integrations: "integ",
   visibility: "vis",
-  notification: "notif", notifications: "notif",
+  notification: "notif",
+  notifications: "notif",
   dashboard: "dash",
-  migration: "migr", migrations: "migr",
-  optimization: "opt", optimize: "opt",
-  component: "cmp", components: "cmp",
-  validation: "val", validate: "val",
-  provider: "prov", providers: "prov",
-  pipeline: "pipe", pipelines: "pipe",
+  migration: "migr",
+  migrations: "migr",
+  optimization: "opt",
+  optimize: "opt",
+  component: "cmp",
+  components: "cmp",
+  validation: "val",
+  validate: "val",
+  provider: "prov",
+  providers: "prov",
+  pipeline: "pipe",
+  pipelines: "pipe",
   enrichment: "enrich",
-  repository: "repo", repositories: "repo",
-  permission: "perm", permissions: "perm",
-  disposition: "disp", dispositions: "disp",
+  repository: "repo",
+  repositories: "repo",
+  permission: "perm",
+  permissions: "perm",
+  disposition: "disp",
+  dispositions: "disp",
   verification: "verif",
-  classification: "classif", classify: "classif",
-  deployment: "deploy", deploy: "deploy",
-  development: "dev", dev: "dev",
-  environment: "env", env: "env",
-  infrastructure: "infra", infra: "infra",
-  documentation: "docs", docs: "docs",
-  generation: "gen", gen: "gen",
+  classification: "classif",
+  classify: "classif",
+  deployment: "deploy",
+  deploy: "deploy",
+  development: "dev",
+  dev: "dev",
+  environment: "env",
+  env: "env",
+  infrastructure: "infra",
+  infra: "infra",
+  documentation: "docs",
+  docs: "docs",
+  generation: "gen",
+  gen: "gen",
 };
 
 /**
@@ -180,36 +211,55 @@ export const ABBREV: Record<string, string> = {
  * signal lands. Matched as case-insensitive prefixes of the raw model output.
  */
 const HARD_REFUSAL_PREFIXES = [
-  "i can't", "i cannot", "i can not", "i'm sorry", "i am sorry", "sorry",
-  "i need permission", "i don't", "i do not", "i'm unable", "i am unable",
-  "unable to", "this doesn't appear", "this does not appear", "i'd be happy",
-  "i would be happy", "i need clarification", "i need more", "i'll need", "i cannot help",
+  "i can't",
+  "i cannot",
+  "i can not",
+  "i'm sorry",
+  "i am sorry",
+  "sorry",
+  "i need permission",
+  "i don't",
+  "i do not",
+  "i'm unable",
+  "i am unable",
+  "unable to",
+  "this doesn't appear",
+  "this does not appear",
+  "i'd be happy",
+  "i would be happy",
+  "i need clarification",
+  "i need more",
+  "i'll need",
+  "i cannot help",
   // First-person openers — a real name is a terse noun/verb phrase ("Fix Auth"),
   // never a sentence. Catches self-introductions the namer emits when the source is
   // a non-coding task ("I'm Claude Code, designed for…").
-  "i'm", "i am", "i'll", "i'd", "i've", "as an", "as a", "let me", "hello", "hey",
+  "i'm",
+  "i am",
+  "i'll",
+  "i'd",
+  "i've",
+  "as an",
+  "as a",
+  "let me",
+  "hello",
+  "hey",
 ];
 
 // Conversational openers that often PRECEDE a real name ("Sure — Dark Mode") —
 // refusal-shaped, but worth stripping and salvaging what follows.
-const OPENER_PREFIXES = [
-  "here's", "here is", "sure", "certainly", "of course", "well,", "actually",
-];
+const OPENER_PREFIXES = ["here's", "here is", "sure", "certainly", "of course", "well,", "actually"];
 
 // Substrings that only appear when the model answered conversationally, not as a name.
 // "claude code" is NOT here: claude0 manages Claude Code, so sessions about it are
 // legitimately named after it ("Claude Code Health Check"). Self-introductions are
 // caught by the "i'm claude" entry and the first-person prefixes above.
-const NOT_A_NAME_SUBSTRINGS = [
-  "as an ai", "language model", "ai assistant", "i'm claude", "i am claude",
-];
+const NOT_A_NAME_SUBSTRINGS = ["as an ai", "language model", "ai assistant", "i'm claude", "i am claude"];
 
 // A name ending in one of these is a clipped sentence ("Need PR details to").
 // "this"/"that" are deliberately absent — they end real names ("Chat About This")
 // far more often than they signal a clipped sentence.
-const DANGLING_LAST_WORDS = new Set([
-  "to", "an", "a", "the", "of", "for", "with", "and", "or", "on", "in", "by", "from", "is", "are",
-]);
+const DANGLING_LAST_WORDS = new Set(["to", "an", "a", "the", "of", "for", "with", "and", "or", "on", "in", "by", "from", "is", "are"]);
 
 /** Prefix match on a word boundary: "sure thing" matches "sure", "Surefire" doesn't. */
 function matchesPrefix(lower: string, p: string): boolean {
@@ -228,7 +278,10 @@ export function looksLikeRefusal(text: string): boolean {
   if (lower.includes(",") || lower.split(/\s+/).filter(Boolean).length > 4) return true;
   // A trailing filler word means a truncated sentence, not a name ("Need PR
   // details to", "I don't see an") — real names never end mid-phrase.
-  const words = lower.replace(/[.,;:!?]+$/, "").split(/\s+/).filter(Boolean);
+  const words = lower
+    .replace(/[.,;:!?]+$/, "")
+    .split(/\s+/)
+    .filter(Boolean);
   if (DANGLING_LAST_WORDS.has(words[words.length - 1] ?? "")) return true;
   return false;
 }
@@ -246,7 +299,12 @@ export function salvageName(text: string): string {
   if (HARD_REFUSAL_PREFIXES.some((p) => matchesPrefix(lower, p))) return "";
   const opener = OPENER_PREFIXES.find((p) => matchesPrefix(lower, p));
   if (opener) t = t.slice(opener.length).replace(/^[\s,.:;!—–-]+/, "");
-  t = t.split(/\s+/).filter(Boolean).slice(0, 4).join(" ").replace(/[.,;:!?]+$/, "");
+  t = t
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(" ")
+    .replace(/[.,;:!?]+$/, "");
   return t && !looksLikeRefusal(t) ? t : "";
 }
 
@@ -445,7 +503,10 @@ export function pickConsensusName(candidates: string[]): string {
       const union = sets[i].size + sets[j].size - shared;
       score += union > 0 ? shared / union : 0;
     }
-    if (score > bestScore) { bestScore = score; bestIdx = i; }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
   }
   return names[bestIdx];
 }
@@ -458,9 +519,7 @@ export function pickConsensusName(candidates: string[]): string {
 export async function generateAIName(ctx: NamingContext): Promise<string> {
   const { firstPrompt, summary, lastPrompt } = ctx;
   if (!firstPrompt && !summary && !lastPrompt) return "";
-  const draws = await Promise.all(
-    Array.from({ length: NAME_SAMPLES }, () => generateOneName(ctx)),
-  );
+  const draws = await Promise.all(Array.from({ length: NAME_SAMPLES }, () => generateOneName(ctx)));
   const name = pickConsensusName(draws.map((d) => d.name));
   if (!name) await logNamingFailure(`${ctx.sessionId ?? "?"} ${draws.map((d) => `[${d.failure}]`).join(" ")}`);
   return name;
@@ -474,7 +533,10 @@ const NAMING_LOG_MAX = 256 * 1024;
 async function logNamingFailure(line: string): Promise<void> {
   try {
     const { appendFile, rename, stat } = await import("fs/promises");
-    const size = await stat(NAMING_LOG).then((s) => s.size, () => 0);
+    const size = await stat(NAMING_LOG).then(
+      (s) => s.size,
+      () => 0,
+    );
     if (size > NAMING_LOG_MAX) await rename(NAMING_LOG, `${NAMING_LOG}.1`);
     await appendFile(NAMING_LOG, `${new Date().toISOString()} pid=${process.pid} ${line}\n`);
   } catch {}
@@ -496,21 +558,27 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
     const namePrompt = buildNamingPrompt(ctx);
     // No tools, MCP servers or skills: given tools, haiku tried to read files the prompt
     // mentioned ("I need permission to read the handoff file…") instead of naming.
-    const proc = Bun.spawn([CLAUDE_PATH, "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands"], {
-      stdin: new Response(namePrompt),
-      stdout: "pipe",
-      stderr: "pipe",
-      // Neutral cwd: `claude -p` loads workspace context from its working directory,
-      // and inheriting the caller's cwd biased names toward the CALLER'S repo — four
-      // unrelated sessions once named after the directory the generator ran from.
-      cwd: homedir(),
-      // CLAUDECODE=1 ensures cc_entrypoint=cli billing (Max subscription).
-      env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
-    });
+    const proc = Bun.spawn(
+      [CLAUDE_PATH, "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands"],
+      {
+        stdin: new Response(namePrompt),
+        stdout: "pipe",
+        stderr: "pipe",
+        // Neutral cwd: `claude -p` loads workspace context from its working directory,
+        // and inheriting the caller's cwd biased names toward the CALLER'S repo — four
+        // unrelated sessions once named after the directory the generator ran from.
+        cwd: homedir(),
+        // CLAUDECODE=1 ensures cc_entrypoint=cli billing (Max subscription).
+        env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
+      },
+    );
     // Kill the subprocess after `timeoutMs` so a hung `claude -p` can't stall the
     // caller (the monitor's tmux #() runs one instance — a hang blocks all polls).
     let timedOut = false;
-    const killTimer = setTimeout(() => { timedOut = true; proc.kill(); }, timeoutMs);
+    const killTimer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, timeoutMs);
     const [result, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     clearTimeout(killTimer);
     await proc.exited;
@@ -621,4 +689,3 @@ export function inheritName(cache: NameCache, parentId: string, forkId: string, 
 export function getSessionName(sessionId: string, cache: NameCache): string {
   return cache.names[sessionId] || "";
 }
-

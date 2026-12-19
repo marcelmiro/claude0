@@ -87,9 +87,7 @@ describe("snoozeSpan", () => {
 
 describe("wakeBanner", () => {
   test("embeds the span", () => {
-    expect(wakeBanner(NOW - 2 * 86_400_000, NOW)).toBe(
-      "-- snooze wake: snoozed 2d ago, due now - reopened automatically --",
-    );
+    expect(wakeBanner(NOW - 2 * 86_400_000, NOW)).toBe("-- snooze wake: snoozed 2d ago, due now - reopened automatically --");
   });
 });
 
@@ -193,10 +191,7 @@ describe("deriveSections", () => {
   });
 
   test("done newest first", () => {
-    const sections = deriveSections(
-      [sess({ id: "d1", archivedAt: NOW - 3 * H }), sess({ id: "d2", archivedAt: NOW - H })],
-      NOW,
-    );
+    const sections = deriveSections([sess({ id: "d1", archivedAt: NOW - 3 * H }), sess({ id: "d2", archivedAt: NOW - H })], NOW);
     expect(sections.done.map((s) => s.id)).toEqual(["d2", "d1"]);
   });
 
@@ -228,7 +223,12 @@ describe("prompt-sitters file under needs-you", () => {
 
 describe("overlayAttention", () => {
   const row = (id: string, paneId: string | null, unread?: boolean): InboxSession => ({
-    id, repo: "r", name: id, reason: "turn-done", since: NOW, unread,
+    id,
+    repo: "r",
+    name: id,
+    reason: "turn-done",
+    since: NOW,
+    unread,
     real: paneId ? { paneId, target: "main:1", status: "ready" } : undefined,
   });
 

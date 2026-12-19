@@ -23,7 +23,7 @@ That reopened an attractive design: drop the hold entirely, always render the na
 picker, and let the phone answer purely by keystrokes — both surfaces live, first
 answer wins. Adversarial testing killed its strong form:
 
-- **multiSelect**: digits *toggle* checkboxes and Enter toggles too; submitting takes
+- **multiSelect**: digits _toggle_ checkboxes and Enter toggles too; submitting takes
   navigating to a review screen where the wrong digit (`2`) cancels the whole call.
 - **Multi-question**: per-question digits auto-advance but a trailing confirm is
   required; blind sequences leave the call unsubmitted.
@@ -31,13 +31,13 @@ answer wins. Adversarial testing killed its strong form:
   input), an injected digit becomes typed text — reproduced end-to-end recording a
   garbage answer the agent then followed.
 - **Straggler digits are not inert**: a late phone keystroke landing after the picker
-  resolved can hit a *permission prompt* (also digit-actionable) and approve a shell
+  resolved can hit a _permission prompt_ (also digit-actionable) and approve a shell
   command; at minimum it pollutes the composer.
 - Two same-flush keystrokes can coalesce (`"12"`) into a no-op both senders believe
   succeeded.
 
 Sound keystroke driving therefore needs a picker-state parser, a checked multi-step
-driver, and post-verification — a state machine keyed to Claude Code's TUI *rendering*,
+driver, and post-verification — a state machine keyed to Claude Code's TUI _rendering_,
 the same viewport-coupling this project already retreated from (ADR 6 territory: hooks +
 JSONL over scraping).
 
@@ -49,10 +49,10 @@ supports every question shape — and fix its real defects instead:
 1. **Focus-release**: the hold's poll loop releases the moment the user is back at the
    Mac (active window + attached client + a client keystroke within the presence
    window — `atDeskFocus`, `core/tmux.ts`), so the native picker
-   renders in front of them within ~1s. Release polarity fails toward *holding*;
-   the intercept gate's polarity fails toward *native* — same probes, opposite defaults.
+   renders in front of them within ~1s. Release polarity fails toward _holding_;
+   the intercept gate's polarity fails toward _native_ — same probes, opposite defaults.
 2. **4h question window** (`QUESTION_HOLD_MS`), split from the 600s approval window and
-   registered as a separate matcher-scoped PreToolUse hook so a hung *approval* hook
+   registered as a separate matcher-scoped PreToolUse hook so a hung _approval_ hook
    stays killable at ~10 min.
 3. **Clarify declines, on either path.** The phone's "Chat about this" doesn't pick an
    option — it declines the question so the agent yields the turn and waits for the

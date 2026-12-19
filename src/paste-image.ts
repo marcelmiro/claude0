@@ -82,7 +82,7 @@ export async function pasteImage(): Promise<void> {
     return;
   }
   try {
-    const config = await loadConfig().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+    const config = await loadConfig().catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
     if (config instanceof Error) {
       log(`refused: ${config.message}`);
       await notify("Invalid claude0 config — run claude0 doctor");
@@ -102,11 +102,7 @@ export async function pasteImage(): Promise<void> {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     if (code === 0) {
       log(`pasted ${imageBytes} bytes to ${decision.host}`);
       return;

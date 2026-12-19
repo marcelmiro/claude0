@@ -22,10 +22,7 @@ export const SHELL_NAMES = ["zsh", "bash", "fish", "sh"];
 export async function getMainSession(): Promise<string | null> {
   try {
     // An attached client's session is the user's real session; the bridge isn't a client.
-    const attached = (await Bun.$`tmux list-clients -F '#{client_session}'`.quiet().text())
-      .trim()
-      .split("\n")
-      .filter(Boolean)[0];
+    const attached = (await Bun.$`tmux list-clients -F '#{client_session}'`.quiet().text()).trim().split("\n").filter(Boolean)[0];
     const session = attached || (await Bun.$`tmux display-message -p '#S'`.quiet().text()).trim();
     if (!session) return null;
     // Return session:windowId so new-window -a inserts after the active window
@@ -54,8 +51,7 @@ export async function listPanes(): Promise<PaneInfo[]> {
     const lines = output.trim().split("\n").filter(Boolean);
 
     return lines.map((line) => {
-      const [tty, paneId, sessionName, windowIndexStr, windowName, ...pathParts] =
-        line.split(" ");
+      const [tty, paneId, sessionName, windowIndexStr, windowName, ...pathParts] = line.split(" ");
       return {
         tty,
         paneId,
@@ -81,10 +77,7 @@ export async function listPanes(): Promise<PaneInfo[]> {
  * so there is no `new-session -x 120` site to pin. This only affects pre-hook
  * sessions on the scraper path; event-status (now primary) is width-independent.
  */
-export async function capturePane(
-  paneId: string,
-  options?: { escapes?: boolean },
-): Promise<string> {
+export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
   try {
     const args = ["-t", paneId, "-p", "-J", "-S", "-50"];
     if (options?.escapes) args.push("-e");
@@ -98,11 +91,7 @@ export async function capturePane(
 /**
  * Rename a tmux window.
  */
-export async function renameWindow(
-  sessionName: string,
-  windowIndex: number,
-  name: string,
-): Promise<void> {
+export async function renameWindow(sessionName: string, windowIndex: number, name: string): Promise<void> {
   try {
     // Use Bun.spawnSync instead of Bun.$ to avoid a Bun shell bug where
     // multiple interpolated variables with Unicode chars (like ⚡) cause
@@ -123,7 +112,6 @@ export async function killPane(paneId: string): Promise<void> {
     // pane may already be gone
   }
 }
-
 
 /**
  * Get the current window name for a tmux session:window.
@@ -239,19 +227,13 @@ export async function sendBracketedPaste(paneId: string, text: string): Promise<
  * `exec zsh -l` leaves an inspectable shell if claude ever does exit. Returns the new
  * window's pane id (`-P -F '#{pane_id}'`).
  */
-export async function launchClaudeWindow(
-  targetSession: string,
-  repoPath: string,
-  name: string,
-  sessionId: string,
-): Promise<string> {
+export async function launchClaudeWindow(targetSession: string, repoPath: string, name: string, sessionId: string): Promise<string> {
   const cmd = `claude --session-id ${sessionId}; exec ${USER_SHELL} -l`;
   // `-d`: don't make the new window active. This launch is driven from the phone (Portkey),
   // so the Mac's tmux client must stay on whatever window the user was in — no focus steal.
-  const out =
-    await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-      .quiet()
-      .text();
+  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
+    .quiet()
+    .text();
   return out.trim();
 }
 
@@ -262,19 +244,13 @@ export async function launchClaudeWindow(
  * shell rather than a raced bare-exec close. Returns the new window's pane id so the caller
  * can wait for that pane's SessionStart hook to re-register the session id.
  */
-export async function launchResumeWindow(
-  targetSession: string,
-  repoPath: string,
-  name: string,
-  sessionId: string,
-): Promise<string> {
+export async function launchResumeWindow(targetSession: string, repoPath: string, name: string, sessionId: string): Promise<string> {
   const cmd = `claude --resume=${sessionId}${nameArg(sessionId)}; exec ${USER_SHELL} -l`;
   // `-d`: don't make the new window active. Phone-driven (Portkey) resume, so the Mac's tmux
   // client stays on the user's current window — no focus steal.
-  const out =
-    await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-      .quiet()
-      .text();
+  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
+    .quiet()
+    .text();
   return out.trim();
 }
 
@@ -296,10 +272,9 @@ export async function launchForkWindow(
   const cmd = `claude --session-id ${forkId} --resume=${parentSessionId} --fork-session; exec ${USER_SHELL} -l`;
   // `-d`: don't make the new window active. Phone-driven (Portkey) fork, so the Mac's tmux
   // client stays on the user's current window — no focus steal.
-  const out =
-    await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-      .quiet()
-      .text();
+  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
+    .quiet()
+    .text();
   return out.trim();
 }
 
@@ -314,11 +289,7 @@ export async function launchForkWindow(
  * floor that reliably lands a multiSelect digit→digit→Right→Enter sequence (130ms
  * dropped keys; 250ms verified live end-to-end).
  */
-export async function sendKeysSequential(
-  paneId: string,
-  keys: string[],
-  gapMs = 250,
-): Promise<void> {
+export async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<void> {
   for (const key of keys) {
     await sendKeys(paneId, [key]);
     await Bun.sleep(gapMs);
@@ -343,10 +314,7 @@ export async function sendKeysSequential(
  * Keyed by paneId because the caller (TUI) already holds the pane; the
  * bridge resolves sessionId→paneId before calling. Caller gates on event-status.
  */
-export async function answerQuestion(
-  paneId: string,
-  selections: (number | number[])[],
-): Promise<void> {
+export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<void> {
   await sendKeysSequential(paneId, answerKeys(selections));
   // Recent Claude versions add a "Review your answers" confirmation on the Submit tab
   // (❯ 1. Submit answers). The sequence above ends with an Enter that submits it — but
@@ -468,9 +436,7 @@ export async function clarifyQuestion(paneId: string): Promise<boolean> {
  * answer is a 1-element array; N>1 is the tabbed prompt.
  */
 export function answerKeys(selections: (number | number[])[]): string[] {
-  return selections.length === 1
-    ? questionAnswerKeys(selections[0]!)
-    : multiQuestionKeys(selections);
+  return selections.length === 1 ? questionAnswerKeys(selections[0]!) : multiQuestionKeys(selections);
 }
 
 /**
@@ -538,11 +504,7 @@ export function multiQuestionKeys(selections: (number | number[])[]): string[] {
  * Switch to the target tmux pane directly via tmux commands.
  * Works from within a tmux display-popup since tmux commands are server-side.
  */
-export async function switchToPane(
-  paneId: string,
-  sessionName: string,
-  windowIndex: number,
-): Promise<void> {
+export async function switchToPane(paneId: string, sessionName: string, windowIndex: number): Promise<void> {
   try {
     await Bun.$`tmux select-window -t ${sessionName}:${windowIndex}`.quiet();
     await Bun.$`tmux select-pane -t ${paneId}`.quiet();

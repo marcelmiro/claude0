@@ -63,10 +63,7 @@ test("a resolved tool surfaces as a tool_use/tool_result pair matched by tool_us
 
 test("AskUserQuestion tool_use.input surfaces as { questions: [...] } (plural, A4)", () => {
   const all = blocks(parseTranscript(askUserQuestion));
-  const ask = all.find(
-    (b): b is Extract<TranscriptBlock, { type: "tool_use" }> =>
-      b.type === "tool_use" && b.name === "AskUserQuestion",
-  );
+  const ask = all.find((b): b is Extract<TranscriptBlock, { type: "tool_use" }> => b.type === "tool_use" && b.name === "AskUserQuestion");
   const input = ask?.input as {
     questions: { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[];
   };
@@ -102,9 +99,7 @@ test("tolerates a truncated last line and unknown keys", () => {
   const truncated = approved + '\n{"type":"assistant","message":{"role":"assista';
   expect(() => parseTranscript(truncated)).not.toThrow();
   // The valid turns are still recovered intact.
-  expect(parseTranscript(truncated).map((t) => t.role)).toEqual(
-    parseTranscript(approved).map((t) => t.role),
-  );
+  expect(parseTranscript(truncated).map((t) => t.role)).toEqual(parseTranscript(approved).map((t) => t.role));
 });
 
 test("slash-command runner records become command turns; output/caveat stay dropped", () => {
@@ -127,9 +122,7 @@ test("slash-command runner records become command turns; output/caveat stay drop
 test("command turn label includes the args", () => {
   const raw =
     '{"type":"user","message":{"role":"user","content":"<command-name>/pr-triage</command-name>\\n<command-message>pr-triage</command-message>\\n<command-args>fix the review</command-args>"}}';
-  expect(parseTranscript(raw)).toEqual([
-    { role: "user", content: [], command: "/pr-triage fix the review" },
-  ]);
+  expect(parseTranscript(raw)).toEqual([{ role: "user", content: [], command: "/pr-triage fix the review" }]);
 });
 
 test("prose that quotes a <command-name> tag stays prose", () => {
@@ -192,15 +185,12 @@ test("drops the 'No response requested.' sentinel (synthetic closure and real mo
     '{"type":"assistant","message":{"role":"assistant","model":"claude-opus-4-8","content":[{"type":"text","text":"No response requested."}]}}',
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"A real reply."}]}}',
   ].join("\n");
-  expect(parseTranscript(raw)).toEqual([
-    { role: "assistant", content: [{ type: "text", text: "A real reply." }] },
-  ]);
+  expect(parseTranscript(raw)).toEqual([{ role: "assistant", content: [{ type: "text", text: "A real reply." }] }]);
 });
 
 // --- `!cmd` bash passthrough: input + output records fold into one bash turn ---
 
-const bashInput =
-  '{"type":"user","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}';
+const bashInput = '{"type":"user","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}';
 const bashOutput =
   '{"type":"user","message":{"role":"user","content":"<bash-stdout>On branch main\\nnothing to commit</bash-stdout><bash-stderr></bash-stderr>"}}';
 
@@ -221,10 +211,7 @@ test("bash input + output records fold into one bash turn", () => {
 });
 
 test("bash output tags extract independently (stderr-only, missing tags tolerated)", () => {
-  const raw = [
-    bashInput,
-    '{"type":"user","message":{"role":"user","content":"<bash-stderr>boom</bash-stderr>"}}',
-  ].join("\n");
+  const raw = [bashInput, '{"type":"user","message":{"role":"user","content":"<bash-stderr>boom</bash-stderr>"}}'].join("\n");
   expect(parseTranscript(raw)[0].bash).toEqual({ command: "git status", stdout: "", stderr: "boom" });
 });
 
@@ -232,9 +219,7 @@ test("orphan bash output is dropped; input-only keeps empty output", () => {
   // Orphan output (clipped branch): no preceding command turn to fold into.
   expect(parseTranscript(bashOutput)).toEqual([]);
   // Input-only (killed mid-command): the command turn survives with empty output.
-  expect(parseTranscript(bashInput)).toEqual([
-    { role: "user", content: [], bash: { command: "git status", stdout: "", stderr: "" } },
-  ]);
+  expect(parseTranscript(bashInput)).toEqual([{ role: "user", content: [], bash: { command: "git status", stdout: "", stderr: "" } }]);
 });
 
 test("parseActiveBranch folds a bash pair on the active branch", () => {
@@ -254,8 +239,7 @@ test("parseActiveBranch folds a bash pair on the active branch", () => {
 
 // --- Claude-teams mailbox deliveries → teammate turns ---
 
-const teammateRec = (content: string) =>
-  JSON.stringify({ type: "user", message: { role: "user", content } });
+const teammateRec = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
 
 test("teams mailbox delivery maps to a teammate turn, one entry per block", () => {
   const content =
@@ -332,9 +316,7 @@ test("a subagent hand-back delivery keeps only the report, un-indented", () => {
 });
 
 test("a queue-consumed teams delivery (isMeta user record) still maps to a teammate turn", () => {
-  const content =
-    "Another Claude session sent a message:\n" +
-    '<agent-message from="converter">\nquestion body\n</agent-message>';
+  const content = "Another Claude session sent a message:\n" + '<agent-message from="converter">\nquestion body\n</agent-message>';
   const rec = JSON.stringify({ type: "user", isMeta: true, message: { role: "user", content } });
   const turns = parseTranscript(rec);
   expect(turns).toEqual([
@@ -358,9 +340,7 @@ test("a teams delivery consumed as a queued_command attachment is a teammate tur
   const turns = parseTranscript(rec);
   expect(turns[0].content).toEqual([]);
   expect(turns[0].queued).toBe(true); // an attachment is never a /rewind checkpoint
-  expect(turns[0].teammate).toEqual([
-    { id: "std", color: "green", summary: "done", body: "report" },
-  ]);
+  expect(turns[0].teammate).toEqual([{ id: "std", color: "green", summary: "done", body: "report" }]);
 });
 
 // --- Peer-session messages (`<cross-session-message>`) → teammate turns ---
@@ -407,8 +387,7 @@ test("a peer block quoted inside the user's own prompt stays a user bubble", () 
 });
 
 test("a pasted teammate-message quote WITHOUT the injected prefix stays a user bubble", () => {
-  const content =
-    'look at this: <teammate-message teammate_id="x">{"type":"idle_notification"}</teammate-message>';
+  const content = 'look at this: <teammate-message teammate_id="x">{"type":"idle_notification"}</teammate-message>';
   const turns = parseTranscript(teammateRec(content));
   expect(turns[0].teammate).toBeUndefined();
   expect(turns[0].content).toEqual([{ type: "text", text: content }]);
@@ -447,21 +426,13 @@ test("flags the post-compaction summary record (isCompactSummary) keeping its te
 });
 
 test("returns the last assistant message", () => {
-  expect(lastAssistantMessage(parseTranscript(approved))).toBe(
-    "Done. Created `/tmp/spike-perm-test.txt`.",
-  );
+  expect(lastAssistantMessage(parseTranscript(approved))).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
 });
 
 // --- parseActiveBranch: the JSONL is a tree; only the active leaf→root path is shown ---
 
 // Build a conversational JSONL record with explicit tree links.
-function rec(opts: {
-  uuid: string;
-  parentUuid: string | null;
-  role: "user" | "assistant";
-  text: string;
-  isSidechain?: boolean;
-}): string {
+function rec(opts: { uuid: string; parentUuid: string | null; role: "user" | "assistant"; text: string; isSidechain?: boolean }): string {
   return JSON.stringify({
     type: opts.role,
     uuid: opts.uuid,
@@ -473,9 +444,7 @@ function rec(opts: {
 
 function texts(turns: TranscriptTurn[]): string[] {
   return turns.flatMap((t) =>
-    t.content
-      .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
-      .map((b) => b.text),
+    t.content.filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text").map((b) => b.text),
   );
 }
 
@@ -520,16 +489,61 @@ test("parseActiveBranch drops subagent sidechain turns", () => {
 function interruptedToolLog(submitted: { uuid: string; parentUuid: string; text: string; at: string }[]): string {
   const at = (s: string) => `2026-11-18T01:04:${s}Z`;
   return [
-    JSON.stringify({ type: "user", uuid: "p", parentUuid: null, timestamp: at("44.799"), message: { role: "user", content: "run slow.sh" } }),
-    JSON.stringify({ type: "assistant", uuid: "tu", parentUuid: "p", timestamp: at("46.508"), message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "./slow.sh" } }] } }),
+    JSON.stringify({
+      type: "user",
+      uuid: "p",
+      parentUuid: null,
+      timestamp: at("44.799"),
+      message: { role: "user", content: "run slow.sh" },
+    }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "tu",
+      parentUuid: "p",
+      timestamp: at("46.508"),
+      message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "./slow.sh" } }] },
+    }),
     ...submitted.map((s) =>
       s.uuid.startsWith("att")
-        ? JSON.stringify({ type: "attachment", uuid: s.uuid, parentUuid: s.parentUuid, timestamp: at(s.at), attachment: { type: "total_tokens_reminder" } })
-        : JSON.stringify({ type: "user", uuid: s.uuid, parentUuid: s.parentUuid, timestamp: at(s.at), message: { role: "user", content: s.text } }),
+        ? JSON.stringify({
+            type: "attachment",
+            uuid: s.uuid,
+            parentUuid: s.parentUuid,
+            timestamp: at(s.at),
+            attachment: { type: "total_tokens_reminder" },
+          })
+        : JSON.stringify({
+            type: "user",
+            uuid: s.uuid,
+            parentUuid: s.parentUuid,
+            timestamp: at(s.at),
+            message: { role: "user", content: s.text },
+          }),
     ),
-    JSON.stringify({ type: "user", uuid: "tr", parentUuid: "tu", timestamp: at("57.016"), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "The user doesn't want to proceed with this tool use." }] } }),
-    JSON.stringify({ type: "user", uuid: "mk", parentUuid: "tr", timestamp: at("57.018"), message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }),
-    JSON.stringify({ type: "assistant", uuid: "re", parentUuid: "mk", timestamp: at("59.258"), message: { role: "assistant", content: [{ type: "text", text: "e1 e2" }] } }),
+    JSON.stringify({
+      type: "user",
+      uuid: "tr",
+      parentUuid: "tu",
+      timestamp: at("57.016"),
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "The user doesn't want to proceed with this tool use." }],
+      },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: "mk",
+      parentUuid: "tr",
+      timestamp: at("57.018"),
+      message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] },
+    }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "re",
+      parentUuid: "mk",
+      timestamp: at("59.258"),
+      message: { role: "assistant", content: [{ type: "text", text: "e1 e2" }] },
+    }),
   ].join("\n");
 }
 
@@ -586,10 +600,34 @@ test("parseActiveBranch: a reverted prompt beside a re-sent one stays hidden whe
   const at = (s: string) => `2026-11-18T01:04:${s}Z`;
   const raw = [
     JSON.stringify({ type: "user", uuid: "a", parentUuid: null, timestamp: at("10.000"), message: { role: "user", content: "first" } }),
-    JSON.stringify({ type: "assistant", uuid: "b", parentUuid: "a", timestamp: at("12.000"), message: { role: "assistant", content: [{ type: "text", text: "reply" }] } }),
-    JSON.stringify({ type: "user", uuid: "p0", parentUuid: "b", timestamp: at("20.000"), message: { role: "user", content: "fix the thing" } }),
-    JSON.stringify({ type: "user", uuid: "p1", parentUuid: "b", timestamp: at("20.900"), message: { role: "user", content: "fix the thing" } }),
-    JSON.stringify({ type: "user", uuid: "mk", parentUuid: "p1", timestamp: at("21.800"), message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "b",
+      parentUuid: "a",
+      timestamp: at("12.000"),
+      message: { role: "assistant", content: [{ type: "text", text: "reply" }] },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: "p0",
+      parentUuid: "b",
+      timestamp: at("20.000"),
+      message: { role: "user", content: "fix the thing" },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: "p1",
+      parentUuid: "b",
+      timestamp: at("20.900"),
+      message: { role: "user", content: "fix the thing" },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: "mk",
+      parentUuid: "p1",
+      timestamp: at("21.800"),
+      message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] },
+    }),
   ].join("\n");
   expect(texts(parseActiveBranch(raw, LIVE_BEFORE))).toEqual(["first", "reply", "fix the thing", "[Request interrupted by user]"]);
 });
@@ -598,13 +636,7 @@ test("parseActiveBranch: a reverted prompt beside a re-sent one stays hidden whe
 
 // Mirrors the real record shape: a message sent mid-turn and consumed inside a tool loop
 // never becomes a `user` record — only this attachment, on the active branch.
-function queuedRec(opts: {
-  uuid: string;
-  parentUuid: string | null;
-  prompt: string;
-  commandMode?: string;
-  origin?: boolean;
-}): string {
+function queuedRec(opts: { uuid: string; parentUuid: string | null; prompt: string; commandMode?: string; origin?: boolean }): string {
   return JSON.stringify({
     type: "attachment",
     uuid: opts.uuid,
@@ -622,16 +654,12 @@ function queuedRec(opts: {
 
 test("a queued_command prompt attachment becomes a user turn flagged queued", () => {
   const turns = parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt: "queued msg" }));
-  expect(turns).toEqual([
-    { role: "user", content: [{ type: "text", text: "queued msg" }], queued: true },
-  ]);
+  expect(turns).toEqual([{ role: "user", content: [{ type: "text", text: "queued msg" }], queued: true }]);
 });
 
 test("prompt-mode without origin still maps; task-notification mode stays dropped", () => {
   // 2 of 69 prompt-mode records in real history lack `origin` — commandMode is the gate.
-  expect(
-    parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt: "no origin", origin: false })),
-  ).toHaveLength(1);
+  expect(parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt: "no origin", origin: false }))).toHaveLength(1);
   expect(
     parseTranscript(
       queuedRec({
@@ -749,7 +777,14 @@ function compaction(meta: object, after: string[] = []): string {
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "first prompt" }),
     rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "done" }),
     ...after,
-    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb", parentUuid: null, logicalParentUuid: after.length ? "q1" : "a1", compactMetadata: meta }),
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "cb",
+      parentUuid: null,
+      logicalParentUuid: after.length ? "q1" : "a1",
+      compactMetadata: meta,
+    }),
     '{"type":"user","uuid":"sum","parentUuid":"cb","isCompactSummary":true,"message":{"role":"user","content":"the summary"}}',
     '{"type":"user","uuid":"cav","parentUuid":"sum","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}',
     '{"type":"user","uuid":"c1","parentUuid":"cav","message":{"role":"user","content":"<command-name>/compact</command-name><command-args>keep the API notes</command-args>"}}',
@@ -783,7 +818,14 @@ test("parseActiveBranch keeps an auto-compaction's metadata and folds no neighbo
   const raw = [
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "go implement" }),
     rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "working" }),
-    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb", parentUuid: null, logicalParentUuid: "a1", compactMetadata: { trigger: "auto", preTokens: 472000, postTokens: 27000, durationMs: 100000 } }),
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "cb",
+      parentUuid: null,
+      logicalParentUuid: "a1",
+      compactMetadata: { trigger: "auto", preTokens: 472000, postTokens: 27000, durationMs: 100000 },
+    }),
     '{"type":"user","uuid":"sum","parentUuid":"cb","isCompactSummary":true,"message":{"role":"user","content":"the summary"}}',
     '{"type":"user","uuid":"c1","parentUuid":"sum","message":{"role":"user","content":"<command-name>/pr-triage</command-name>"}}',
   ].join("\n");
@@ -806,12 +848,7 @@ test("parseActiveBranch recovers from a compact_boundary whose logicalParentUuid
     '{"type":"user","uuid":"sum","parentUuid":"cb","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued…"}}',
     rec({ uuid: "c1", parentUuid: "sum", role: "user", text: "after compaction" }),
   ].join("\n");
-  expect(texts(parseActiveBranch(raw))).toEqual([
-    "first prompt",
-    "done",
-    "This session is being continued…",
-    "after compaction",
-  ]);
+  expect(texts(parseActiveBranch(raw))).toEqual(["first prompt", "done", "This session is being continued…", "after compaction"]);
 });
 
 test("parseActiveBranch recovers from a compact_boundary with no logicalParentUuid at all", () => {
@@ -834,11 +871,7 @@ test("parseActiveBranch stitches a session split across files (cwd re-home)", ()
     rec({ uuid: "dead", parentUuid: "u1", role: "assistant", text: "abandoned" }),
   ];
   const newFile = [rec({ uuid: "u2", parentUuid: "a1", role: "user", text: "after move" })];
-  expect(texts(parseActiveBranch([...oldFile, ...newFile]))).toEqual([
-    "before move",
-    "reply",
-    "after move",
-  ]);
+  expect(texts(parseActiveBranch([...oldFile, ...newFile]))).toEqual(["before move", "reply", "after move"]);
 });
 
 describe("recordProse — what search indexes", () => {
@@ -846,7 +879,16 @@ describe("recordProse — what search indexes", () => {
   const a = (content: unknown) => ({ type: "assistant", message: { role: "assistant", content } });
   const cases: [string, unknown, string][] = [
     ["a typed prompt", u("fix the login flow"), "fix the login flow"],
-    ["every text block of a reply, no thinking or tool input", a([{ type: "thinking", thinking: "hm" }, { type: "text", text: "one" }, { type: "tool_use", id: "t", name: "Bash", input: { command: "ls" } }, { type: "text", text: "two" }]), "one\ntwo"],
+    [
+      "every text block of a reply, no thinking or tool input",
+      a([
+        { type: "thinking", thinking: "hm" },
+        { type: "text", text: "one" },
+        { type: "tool_use", id: "t", name: "Bash", input: { command: "ls" } },
+        { type: "text", text: "two" },
+      ]),
+      "one\ntwo",
+    ],
     ["a tool result", u([{ type: "tool_result", tool_use_id: "t", content: "output" }]), ""],
     ["a slash command", u("<command-name>/compact</command-name>"), ""],
     ["a ! bash command", u("<bash-input>ls</bash-input>"), ""],
@@ -854,7 +896,11 @@ describe("recordProse — what search indexes", () => {
     ["a compaction summary", u("This session is being continued…", { isCompactSummary: true }), ""],
     ["a task notification", u("<task-notification>done</task-notification>"), ""],
     ["an interrupt marker", u([{ type: "text", text: "[Request interrupted by user for tool use]" }]), ""],
-    ["a queued prompt", { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "also check auth" } }, "also check auth"],
+    [
+      "a queued prompt",
+      { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "also check auth" } },
+      "also check auth",
+    ],
     ["the no-response sentinel", a([{ type: "text", text: "No response requested." }]), ""],
     ["not a record", null, ""],
   ];

@@ -115,9 +115,7 @@ export interface ServiceTemplates {
 /** Render both bundle files from the checked-in Automator templates. */
 export function renderServiceBundle(templates: ServiceTemplates, bundleId: string): ServiceTemplates {
   return {
-    infoPlist: templates.infoPlist
-      .replace("{{SERVICE_NAME}}", xmlEscape(SERVICE_NAME))
-      .replace("{{APP_BUNDLE_ID}}", xmlEscape(bundleId)),
+    infoPlist: templates.infoPlist.replace("{{SERVICE_NAME}}", xmlEscape(SERVICE_NAME)).replace("{{APP_BUNDLE_ID}}", xmlEscape(bundleId)),
     wflow: templates.wflow.replace("{{COMMAND_XML_ESCAPED}}", xmlEscape(pasteImageCommand())),
   };
 }
@@ -154,15 +152,16 @@ export interface PasteFacts {
   imageBytes: number | null;
 }
 
-export type PasteDecision =
-  | { action: "notify"; message: string }
-  | { action: "push"; host: string };
+export type PasteDecision = { action: "notify"; message: string } | { action: "push"; host: string };
 
 export function decidePaste(facts: PasteFacts): PasteDecision {
   if (!facts.remoteHost) return { action: "notify", message: "Set terminal.remoteHost, then run claude0 setup" };
   if (facts.imageBytes === null) return { action: "notify", message: "No image on the clipboard" };
   if (facts.imageBytes > IMAGE_MAX_BYTES) {
-    return { action: "notify", message: `Image is ${(facts.imageBytes / 1024 / 1024).toFixed(1)} MB — the limit is ${IMAGE_MAX_BYTES / 1024 / 1024} MB` };
+    return {
+      action: "notify",
+      message: `Image is ${(facts.imageBytes / 1024 / 1024).toFixed(1)} MB — the limit is ${IMAGE_MAX_BYTES / 1024 / 1024} MB`,
+    };
   }
   return { action: "push", host: facts.remoteHost };
 }

@@ -35,7 +35,12 @@ export const stripAttachmentPrefix = (t) => String(t || "").replace(ATTACHMENT_P
  */
 export function safeUploadName(name) {
   const base = String(name).split(/[\\/]/).pop() ?? "";
-  return base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").slice(-100) || "file";
+  return (
+    base
+      .replace(/[^A-Za-z0-9._-]+/g, "-")
+      .replace(/^[.-]+/, "")
+      .slice(-100) || "file"
+  );
 }
 
 /**

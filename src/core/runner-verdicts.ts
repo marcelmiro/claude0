@@ -34,8 +34,7 @@ import { withDeadline } from "./deadline";
  * resolve via PATH first, then the known absolute homes. Resolved once at import: a
  * bare "lsof" that ENOENTs inside the probe would misreport every runner as dead.
  */
-export const LSOF =
-  Bun.which("lsof") ?? ["/usr/sbin/lsof", "/usr/bin/lsof"].find(existsSync) ?? "lsof";
+export const LSOF = Bun.which("lsof") ?? ["/usr/sbin/lsof", "/usr/bin/lsof"].find(existsSync) ?? "lsof";
 
 const VERDICTS_DIR = `${PATHS.dir}/verdicts`;
 const ALIVE_TTL_MS = 15_000;

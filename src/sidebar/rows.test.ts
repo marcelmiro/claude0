@@ -43,7 +43,12 @@ const DIMS = { width: 30, height: 20 };
 const SAMPLE = [
   sess({ id: "n1", since: NOW - 2 * H }),
   sess({ id: "n2", reason: "question", since: NOW - 10 * M }),
-  sess({ id: "r1", running: { finishAt: Number.MAX_SAFE_INTEGER }, since: NOW - 5 * M, real: { paneId: "%1", target: "main:1", status: "running" } }),
+  sess({
+    id: "r1",
+    running: { finishAt: Number.MAX_SAFE_INTEGER },
+    since: NOW - 5 * M,
+    real: { paneId: "%1", target: "main:1", status: "running" },
+  }),
   sess({ id: "p1", disposition: { kind: "snoozed", until: NOW + 3 * H, at: 0 } }),
   sess({ id: "d1", archivedAt: NOW - H }),
 ];
@@ -88,9 +93,31 @@ describe("renderView", () => {
   test("running glyphs: ⚡⏳ unread script-wait, ⏳ script-wait, bare in-flight even when unread", () => {
     const run = { finishAt: Number.MAX_SAFE_INTEGER };
     const rows = [
-      sess({ id: "us", name: "unread-script", running: run, script: true, scriptSince: NOW - 4 * M, unread: true, real: { paneId: "%1", target: "main:1", status: "running" } }),
-      sess({ id: "s", name: "script", running: run, script: true, scriptSince: NOW - 3 * M, real: { paneId: "%2", target: "main:2", status: "running" } }),
-      sess({ id: "f", name: "inflight", running: run, since: NOW - 2 * M, unread: true, real: { paneId: "%3", target: "main:3", status: "running" } }),
+      sess({
+        id: "us",
+        name: "unread-script",
+        running: run,
+        script: true,
+        scriptSince: NOW - 4 * M,
+        unread: true,
+        real: { paneId: "%1", target: "main:1", status: "running" },
+      }),
+      sess({
+        id: "s",
+        name: "script",
+        running: run,
+        script: true,
+        scriptSince: NOW - 3 * M,
+        real: { paneId: "%2", target: "main:2", status: "running" },
+      }),
+      sess({
+        id: "f",
+        name: "inflight",
+        running: run,
+        since: NOW - 2 * M,
+        unread: true,
+        real: { paneId: "%3", target: "main:3", status: "running" },
+      }),
     ];
     const view = renderView(rows, vs(), { width: 26, height: 14 }, NOW);
     const plain = view.rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
@@ -102,7 +129,14 @@ describe("renderView", () => {
 
   test("a services-only ⏳ row files under Needs You, ⏳ after the reply marks", () => {
     const rows = [
-      sess({ id: "svc", name: "dev-server", since: NOW - 5 * M, script: true, unread: true, real: { paneId: "%1", target: "main:1", status: "ready" } }),
+      sess({
+        id: "svc",
+        name: "dev-server",
+        since: NOW - 5 * M,
+        script: true,
+        unread: true,
+        real: { paneId: "%1", target: "main:1", status: "ready" },
+      }),
     ];
     const view = renderView(rows, vs(), { width: 26, height: 10 }, NOW);
     const plain = view.rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
@@ -111,9 +145,7 @@ describe("renderView", () => {
   });
 
   test("wide emoji, CJK, and combining marks do not overflow a row", () => {
-    const unicode = [
-      sess({ id: "unicode", name: "⚡ Fix 日本 e\u0301 rendering", since: NOW - 2 * H }),
-    ];
+    const unicode = [sess({ id: "unicode", name: "⚡ Fix 日本 e\u0301 rendering", since: NOW - 2 * H })];
     const dims = { width: 18, height: 8 };
     const view = renderView(unicode, vs(), dims, NOW);
     expect(view.rows.length).toBe(dims.height);
@@ -124,13 +156,7 @@ describe("renderView", () => {
 
   test("sections and rowAtLine cover both lines of a two-line row", () => {
     const view = renderView(SAMPLE, vs(), DIMS, NOW);
-    expect(view.visible.map((v) => v.section)).toEqual([
-      "needs-you",
-      "needs-you",
-      "running",
-      "parked",
-      "done",
-    ]);
+    expect(view.visible.map((v) => v.section)).toEqual(["needs-you", "needs-you", "running", "parked", "done"]);
     // two-line rows map both content lines to the id
     const n1Lines = view.rowAtLine.filter((id) => id === "n1").length;
     expect(n1Lines).toBe(2);
@@ -244,7 +270,12 @@ describe("renderView", () => {
   const CROWD = [
     ...Array.from({ length: 20 }, (_, i) => sess({ id: `n${i}`, since: NOW - (i + 1) * M })),
     ...Array.from({ length: 3 }, (_, i) =>
-      sess({ id: `r${i}`, running: { finishAt: Number.MAX_SAFE_INTEGER }, since: NOW - i * M, real: { paneId: `%${i}`, target: `main:${i}`, status: "running" } }),
+      sess({
+        id: `r${i}`,
+        running: { finishAt: Number.MAX_SAFE_INTEGER },
+        since: NOW - i * M,
+        real: { paneId: `%${i}`, target: `main:${i}`, status: "running" },
+      }),
     ),
   ];
   const plain = (row: string) => row.replace(/\x1b\[[0-9;]*m/g, "");
@@ -309,7 +340,12 @@ describe("renderView", () => {
     const before = renderView(CROWD, vs({ focused: true, selectedId: "n19" }), dims, NOW);
     const y = before.rowAtLine.lastIndexOf("n12");
     expect(y).toBeGreaterThan(0);
-    const clicked = renderView(CROWD, vs({ focused: true, selectedId: "n12", scrollHold: "click", scrollTop: before.scrollTop }), dims, NOW);
+    const clicked = renderView(
+      CROWD,
+      vs({ focused: true, selectedId: "n12", scrollHold: "click", scrollTop: before.scrollTop }),
+      dims,
+      NOW,
+    );
     expect(clicked.rowAtLine[clicked.scrollTop + y - before.scrollTop]).toBe("n12");
   });
 
@@ -342,7 +378,12 @@ describe("renderView", () => {
   });
 
   test("a wheel scroll holds even when it moves the selection off screen", () => {
-    const focused = renderView(CROWD, vs({ focused: true, selectedId: "n19", scrollHold: "wheel", scrollTop: 20 }), { width: 30, height: 11 }, NOW);
+    const focused = renderView(
+      CROWD,
+      vs({ focused: true, selectedId: "n19", scrollHold: "wheel", scrollTop: 20 }),
+      { width: 30, height: 11 },
+      NOW,
+    );
     expect(focused.scrollTop).toBe(20);
     const glance = renderView(CROWD, vs({ scrollHold: "wheel", scrollTop: 20 }), { width: 30, height: 11 }, NOW);
     expect(glance.scrollTop).toBe(20);
@@ -359,7 +400,9 @@ describe("renderView", () => {
     // parked p0..p5 at lines 52..57 (after running's 44-49, blank, header). Selecting
     // p2 (54) with margin p3 (55) in a 9-line window (detail line + hints) starts at
     // 47, r1's branch line: it's blanked, not scrolled past, so p4 stays hidden
-    const parked = Array.from({ length: 6 }, (_, i) => sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } }));
+    const parked = Array.from({ length: 6 }, (_, i) =>
+      sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } }),
+    );
     const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 12 }, NOW);
     expect(view.scrollTop).toBe(47);
     expect(view.rows[0]).toBe("");
@@ -382,12 +425,7 @@ test("needs-you age escalates: muted <1d, peach 1-3d, red >3d", () => {
 });
 
 test("prompt-sitters render under NEEDS YOU", () => {
-  const view = renderView(
-    [...SAMPLE, sess({ id: "o1", name: "idle-one" })],
-    vs(),
-    { width: 30, height: 24 },
-    NOW,
-  );
+  const view = renderView([...SAMPLE, sess({ id: "o1", name: "idle-one" })], vs(), { width: 30, height: 24 }, NOW);
   expect(view.rows.join("")).toContain("idle-one");
   expect(view.visible.find((v) => v.id === "o1")?.section).toBe("needs-you");
 });

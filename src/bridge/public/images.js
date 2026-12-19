@@ -68,8 +68,9 @@ export function TranscriptImage({ src }) {
   }, [src]);
   if (phase === "failed") return html`<div class="imgmark">🖼 image</div>`;
   return html`<div class=${"himg" + (phase === "shown" ? "" : " skel")}>
-    ${phase !== "wait" &&
-    html`<img
+    ${
+      phase !== "wait" &&
+      html`<img
       src=${src}
       alt="image"
       fetchpriority="low"
@@ -83,7 +84,8 @@ export function TranscriptImage({ src }) {
         release();
       }}
       onClick=${() => (lightbox.value = src)}
-    />`}
+    />`
+    }
   </div>`;
 }
 

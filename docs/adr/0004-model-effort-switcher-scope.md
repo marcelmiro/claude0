@@ -39,7 +39,7 @@ reaches the pane on a bad value.
 - The phone never disagrees with the terminal about what a command did — the confirmation the
   user reads is Claude's own.
 - The sheet has to label `ultracode` as session-only, because the user cannot infer it.
-- Reading the *current* effort scrapes the statusline, which depends on the user's
+- Reading the _current_ effort scrapes the statusline, which depends on the user's
   `~/.claude/statusline.sh` rendering it. The scrape is irreducible, not laziness: there is no
   structured per-session source for effort anywhere. Weighed against the alternatives in
   [ADR 6](0006-wrapping-claude-code.md).

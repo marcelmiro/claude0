@@ -44,7 +44,11 @@ export function watchShellUpdates(reg) {
   registration = reg;
   navigator.serviceWorker.addEventListener("controllerchange", inspect);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) reg.update().catch(() => {}).finally(inspect);
+    if (!document.hidden)
+      reg
+        .update()
+        .catch(() => {})
+        .finally(inspect);
   });
   inspect();
 }

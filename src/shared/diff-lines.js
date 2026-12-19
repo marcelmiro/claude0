@@ -101,7 +101,7 @@ export function indentUnit(lines) {
   }
   let unit = 0;
   let best = 0;
-  for (const [step, n] of steps) if (n > best || (n === best && step < unit)) (unit = step), (best = n);
+  for (const [step, n] of steps) if (n > best || (n === best && step < unit)) ((unit = step), (best = n));
   return { unit, tabs };
 }
 

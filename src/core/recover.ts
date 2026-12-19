@@ -23,10 +23,7 @@ export async function isDirectory(path: string): Promise<boolean> {
 type TranscriptCopy = { path: string; dir: string; mtime: number; size: number };
 
 /** Every `<id>.jsonl` under `projectsDir`, one per project folder the session's cwd ever hit. */
-async function findTranscriptCopies(
-  sessionId: string,
-  projectsDir: string,
-): Promise<TranscriptCopy[]> {
+async function findTranscriptCopies(sessionId: string, projectsDir: string): Promise<TranscriptCopy[]> {
   const copies: TranscriptCopy[] = [];
   try {
     for await (const match of new Glob(`*/${sessionId}.jsonl`).scan({ cwd: projectsDir })) {
@@ -69,11 +66,7 @@ export async function recoverWorktreeTranscript(
   projectsDir: string = DEFAULT_PROJECTS_DIR,
 ): Promise<string> {
   // A live worktree still on disk resumes in place — never relocate an active worktree session.
-  if (
-    worktreeProjectPath &&
-    worktreeProjectPath !== baseRepoPath &&
-    (await isDirectory(worktreeProjectPath))
-  ) {
+  if (worktreeProjectPath && worktreeProjectPath !== baseRepoPath && (await isDirectory(worktreeProjectPath))) {
     return worktreeProjectPath;
   }
 
@@ -118,7 +111,9 @@ async function migrateIndexEntry(
   destFile: string,
 ): Promise<void> {
   const srcIndexPath = `${srcDir}/sessions-index.json`;
-  const srcRaw = await Bun.file(srcIndexPath).text().catch(() => null);
+  const srcRaw = await Bun.file(srcIndexPath)
+    .text()
+    .catch(() => null);
   if (!srcRaw) return;
 
   const srcIndex = JSON.parse(srcRaw) as SessionIndex;
@@ -131,10 +126,10 @@ async function migrateIndexEntry(
   await Bun.write(srcIndexPath, JSON.stringify(srcIndex));
 
   const destIndexPath = `${destDir}/sessions-index.json`;
-  const destRaw = await Bun.file(destIndexPath).text().catch(() => null);
-  const destIndex: SessionIndex = destRaw
-    ? (JSON.parse(destRaw) as SessionIndex)
-    : { version: srcIndex.version, entries: [] };
+  const destRaw = await Bun.file(destIndexPath)
+    .text()
+    .catch(() => null);
+  const destIndex: SessionIndex = destRaw ? (JSON.parse(destRaw) as SessionIndex) : { version: srcIndex.version, entries: [] };
   if (!destIndex.entries.some((e) => e.sessionId === sessionId)) {
     destIndex.entries.push(entry);
   }
@@ -144,7 +139,9 @@ async function migrateIndexEntry(
 /** Drop a session's entry from one project folder's index (best-effort). */
 async function removeIndexEntry(sessionId: string, dir: string): Promise<void> {
   const indexPath = `${dir}/sessions-index.json`;
-  const raw = await Bun.file(indexPath).text().catch(() => null);
+  const raw = await Bun.file(indexPath)
+    .text()
+    .catch(() => null);
   if (!raw) return;
 
   const index = JSON.parse(raw) as SessionIndex;

@@ -10,18 +10,41 @@ const CLAUDE_PATH = resolveClaudePath();
  * MCP servers or skills, whose definitions otherwise make up ~22K of a cleanup's ~32K input
  * tokens.
  */
-export async function claudePrint(opts: { system: string; input: string; model?: string; timeoutMs?: number }): Promise<{ text: string } | { error: string }> {
+export async function claudePrint(opts: {
+  system: string;
+  input: string;
+  model?: string;
+  timeoutMs?: number;
+}): Promise<{ text: string } | { error: string }> {
   const { system, input, model = "haiku", timeoutMs = 30_000 } = opts;
   try {
-    const proc = Bun.spawn([CLAUDE_PATH, "-p", "--model", model, "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", system], {
-      stdin: new Response(input),
-      stdout: "pipe",
-      stderr: "pipe",
-      cwd: homedir(),
-      env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
-    });
+    const proc = Bun.spawn(
+      [
+        CLAUDE_PATH,
+        "-p",
+        "--model",
+        model,
+        "--no-session-persistence",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--system-prompt",
+        system,
+      ],
+      {
+        stdin: new Response(input),
+        stdout: "pipe",
+        stderr: "pipe",
+        cwd: homedir(),
+        env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
+      },
+    );
     let timedOut = false;
-    const killTimer = setTimeout(() => { timedOut = true; proc.kill(); }, timeoutMs);
+    const killTimer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, timeoutMs);
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     clearTimeout(killTimer);
     await proc.exited;

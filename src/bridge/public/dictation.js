@@ -34,9 +34,20 @@ const BUILT_IN_MIC = /iphone|ipad|built-in|internal/i;
 /** What a mic failure looked like on the device, for the trace. */
 export async function micState() {
   const track = mic.stream && mic.stream.getAudioTracks()[0];
-  const permission = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state, () => "n/a");
-  const inputs = await navigator.mediaDevices.enumerateDevices().then((ds) => ds.filter((x) => x.kind === "audioinput").map((x) => x.label), () => []);
-  return { permission, visible: document.visibilityState, kept: track ? `${track.label}: ${track.readyState}${track.muted ? ", muted" : ""}` : "none", inputs };
+  const permission = await navigator.permissions?.query({ name: "microphone" }).then(
+    (p) => p.state,
+    () => "n/a",
+  );
+  const inputs = await navigator.mediaDevices.enumerateDevices().then(
+    (ds) => ds.filter((x) => x.kind === "audioinput").map((x) => x.label),
+    () => [],
+  );
+  return {
+    permission,
+    visible: document.visibilityState,
+    kept: track ? `${track.label}: ${track.readyState}${track.muted ? ", muted" : ""}` : "none",
+    inputs,
+  };
 }
 export async function ensureMic() {
   let track = mic.stream && mic.stream.getAudioTracks()[0];
@@ -168,7 +179,8 @@ export function wordChanges(a, b) {
   let del = [];
   let ins = [];
   const flush = () => {
-    if (del.length && del.length <= 4 && /\p{L}/u.test(ins.join(" ")) && norm(del.join(" ")) !== norm(ins.join(" "))) out.push(`${del.join(" ")} → ${ins.join(" ")}`);
+    if (del.length && del.length <= 4 && /\p{L}/u.test(ins.join(" ")) && norm(del.join(" ")) !== norm(ins.join(" ")))
+      out.push(`${del.join(" ")} → ${ins.join(" ")}`);
     del = [];
     ins = [];
   };

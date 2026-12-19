@@ -15,7 +15,7 @@ A survey of eight other tools that wrap Claude the same way was run on 2026-07-1
 where is Claude0 scrappy, and does anyone have a better mechanism worth adopting? Its findings
 are recorded below. **Those competitor observations are a dated snapshot** — the repos were
 cloned to scratch and are gone, so nothing here about another tool can be re-verified without
-re-cloning. Everything stated about *Claude0's own* code was re-verified against `5f6b2bf`.
+re-cloning. Everything stated about _Claude0's own_ code was re-verified against `5f6b2bf`.
 
 The survey's conclusion: the read/observe half (discovery, session-ID resolution, status,
 content, subagents, notifications) is structured and in good shape. The remaining scrappiness
@@ -39,13 +39,13 @@ gives up the interactive session, and that trade is refused.
 
 - **`--session-id` dictation.** Sessions Claude0 launches get a UUID we mint, so the id is known
   before the process starts. This removed a launch→hook race and fixed forks, whose
-  `SessionStart` hook records the *parent's* id. Live for the bridge (`tmux.ts`) and forks
+  `SessionStart` hook records the _parent's_ id. Live for the bridge (`tmux.ts`) and forks
   (`index.ts`). **Not on the sidebar's `n`/`N` launch path**, which runs a bare `claude`, so a
   session started there learns its id from the hook. `nativeSessionIdByPid` (`core/session-state.ts`) therefore
   remains load-bearing for externally-created forks; `dictatedSessionId` is tried first
   (`core/process.ts`).
 - **Answering `AskUserQuestion` through the blocking `PreToolUse` hook**, via
-  `hookSpecificOutput.updatedInput.answers`. A hook that blocks *before* the tool runs holds
+  `hookSpecificOutput.updatedInput.answers`. A hook that blocks _before_ the tool runs holds
   the question for as long as the phone needs, and the answer can't race a keystroke. (The
   native widget's ~60s timeout that first motivated this is gone since 2.1.217;
   [ADR 8](0008-question-hold-not-send-keys.md) keeps the hold on those grounds.) Intercepting
@@ -59,7 +59,7 @@ gives up the interactive session, and that trade is refused.
   sessions, on Sonnet and Haiku, and 1h/5m TTLs coexist within one session. No transcript-side
   1M signal exists. `readContextUsage` (`core/session-api.ts`) keeps the `>200k ⇒ 1M`
   heuristic; the token sum itself is exact. The `[1m]` suffix `parseStatusline` produces is
-  the *switcher's model argument* and is not wired to the usage denominator.
+  the _switcher's model argument_ and is not wired to the usage denominator.
 - **Dropping the statusline scrape for the current model/effort.** The native per-pid status
   file carries only `kind`, `sessionId`, `status`, `pid`, `updatedAt` — no model, no effort,
   no window size. There is no structured per-session source for effort anywhere, so the
@@ -80,7 +80,7 @@ gives up the interactive session, and that trade is refused.
   `reason: "rewind-mismatch"`. The alternative (fork the transcript and truncate after a
   message UUID) is content-only and loses Claude's file-state restoration, so it is not
   equivalent.
-- **Keystroke answering as a fallback.** The hook did *not* replace send-keys; it demoted it.
+- **Keystroke answering as a fallback.** The hook did _not_ replace send-keys; it demoted it.
   `answerQuestion` / `questionAnswerKeys` / `multiQuestionKeys` are still live behind a
   `if (!decideQuestion(...))` guard in three call sites. They are required infrastructure: a
   hook hold can be abandoned (its process dies), which `holdIsLive` detects by probing the
@@ -93,7 +93,7 @@ gives up the interactive session, and that trade is refused.
 ### Never adopt
 
 Three patterns were observed and are explicitly out of bounds: auto-selecting "Yes, and don't
-ask again" on injected commands; mapping an unrecognised permission prompt to a *guessed*
+ask again" on injected commands; mapping an unrecognised permission prompt to a _guessed_
 option instead of aborting; and binary-patching the Claude CLI to strip its anti-debug guards.
 The first two trade correctness for convenience in exactly the place Claude0 refuses to; the third
 is a supply-chain risk that breaks every release.

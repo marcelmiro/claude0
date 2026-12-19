@@ -28,10 +28,14 @@ describe("retryOnDeadline", () => {
   test("throws DeadlineError when both attempts time out", async () => {
     let calls = 0;
     await expect(
-      retryOnDeadline(() => {
-        calls++;
-        return never();
-      }, 10, "x"),
+      retryOnDeadline(
+        () => {
+          calls++;
+          return never();
+        },
+        10,
+        "x",
+      ),
     ).rejects.toBeInstanceOf(DeadlineError);
     expect(calls).toBe(2);
   });
@@ -39,10 +43,14 @@ describe("retryOnDeadline", () => {
   test("does not retry a real (non-deadline) failure", async () => {
     let calls = 0;
     await expect(
-      retryOnDeadline(() => {
-        calls++;
-        return Promise.reject(new Error("real"));
-      }, 50, "x"),
+      retryOnDeadline(
+        () => {
+          calls++;
+          return Promise.reject(new Error("real"));
+        },
+        50,
+        "x",
+      ),
     ).rejects.toThrow("real");
     expect(calls).toBe(1);
   });

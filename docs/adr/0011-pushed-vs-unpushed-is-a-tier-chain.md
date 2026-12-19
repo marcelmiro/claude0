@@ -28,13 +28,13 @@ Model it as a **chain** of three adjacent ranges rather than a set of overlappin
 Each link is a real git diff range, so each carries its own file list, its own per-file LOC, its
 own group total and its own openable patch — the way an editor's SCM panel gives staged and
 unstaged their own rows and their own diffs. A file pushed and then edited again appears in two
-groups with the churn of *that segment* in each. Groups are always expanded; empty ones are
+groups with the churn of _that segment_ in each. Groups are always expanded; empty ones are
 dropped. The list header therefore states the baseline and no total: summing the groups would
 double-count exactly the files the split exists to explain.
 
 Both ref-to-ref ranges use **three-dot** revspecs (`base...origin/<branch>`,
 `origin/<branch>...HEAD`), passed as one string. `git diff A B` means `A..B`, which compares the
-tips directly and reports everything the far side has and this side lacks as a *deletion* — a
+tips directly and reports everything the far side has and this side lacks as a _deletion_ — a
 branch whose remote is one commit ahead (pushed from another worktree) grows a phantom `D` row
 for a file nobody deleted, and a rebased branch grows one per commit the base moved past.
 
@@ -47,7 +47,7 @@ No action ships with it — no commit, no push, no stash. This stays a reading s
 
 ## Consequences
 
-- This does **not** contradict ADR 2. That decision rejected `@{upstream}` as *the* baseline
+- This does **not** contradict ADR 2. That decision rejected `@{upstream}` as _the_ baseline
   because it collapsed the view to unpushed-only; here unpushed-only is precisely one of the
   three answers, sitting next to the other two. The merge-base is still the outer baseline, and
   every surface still states it.

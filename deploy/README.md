@@ -27,7 +27,7 @@ something is wrong.
 ## What setup cannot do for you
 
 - **Tailscale join** is interactive: `sudo tailscale up --ssh
-  --hostname=<name> --authkey=<key>`. Use a pre-tagged auth key. Tagging after
+--hostname=<name> --authkey=<key>`. Use a pre-tagged auth key. Tagging after
   join does not disable key expiry, and an expired node key strands the box.
   On a tagged node portkey admits the one person whose devices are its peers; if
   the tailnet has several, set `CLAUDE0_BRIDGE_OWNER=<login>` in
@@ -91,12 +91,12 @@ most once; which directory it resumes in is `resolveRestoreTarget`
 
 Installed and enabled by `c0 setup --role host` from `../config/units/`:
 
-| Unit | Purpose |
-|---|---|
-| `tmux.service` | tmux server at boot; resurrect restore on start, `kill-server` on stop (no session-map save at stop, [ADR 16](../docs/adr/0016-systemd-units-replace-launchd.md)). |
-| `claude0-bridge.service` | The portkey bridge, `Restart=always`; optional `EnvironmentFile` for a non-default port. |
-| `claude0-monitor.service` | Monitor tick while no tmux client is attached, plus the unconditional 5-min resurrect autosave (the host's only periodic saver). |
-| `claude0-daemon.service` | The inbox daemon: snooze wakes, discovery snapshots, sidebar renderer. Wake alerts are Web Push (a headless host has no banner tier). |
+| Unit                      | Purpose                                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tmux.service`            | tmux server at boot; resurrect restore on start, `kill-server` on stop (no session-map save at stop, [ADR 16](../docs/adr/0016-systemd-units-replace-launchd.md)). |
+| `claude0-bridge.service`  | The portkey bridge, `Restart=always`; optional `EnvironmentFile` for a non-default port.                                                                           |
+| `claude0-monitor.service` | Monitor tick while no tmux client is attached, plus the unconditional 5-min resurrect autosave (the host's only periodic saver).                                   |
+| `claude0-daemon.service`  | The inbox daemon: snooze wakes, discovery snapshots, sidebar renderer. Wake alerts are Web Push (a headless host has no banner tier).                              |
 
 ## Tailscale: relay-only on the VM (not part of setup)
 
@@ -130,9 +130,9 @@ update installs in the background and the "Portkey updated" banner is tapped
 
 My own operations for the AWS box; nothing here is installed by `c0 setup`.
 
-| File | Purpose |
-|---|---|
-| `aws/dlm-policies.sh` | DLM snapshot schedules (4-hourly/3d + daily/14d on `claude0-backup=true` volumes) + budget-stop guardrail pointer. CLI-only; the console can't do sub-daily. |
+| File                                 | Purpose                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aws/dlm-policies.sh`                | DLM snapshot schedules (4-hourly/3d + daily/14d on `claude0-backup=true` volumes) + budget-stop guardrail pointer. CLI-only; the console can't do sub-daily.                    |
 | `aws/snapshot-check.{service,timer}` | Hourly staleness probe: newest snapshot older than 5h → push to the phone. Copy to `~/.config/systemd/user/` and enable by hand; needs the aws CLI and `ec2:DescribeSnapshots`. |
 
 The 2026-08 cutover record is archived at

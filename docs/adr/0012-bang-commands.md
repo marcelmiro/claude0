@@ -65,7 +65,7 @@ Live panes (CC ~2.1.230) showed three more facts that shape the design:
   original design (with a hidden input holding focus across the swap). A viewport trace on
   iPadOS showed the keyboard dropping and re-raising twice per flip.
 - **Entering bash mode on a mid-draft paste or a restored draft.** The `!` there is content,
-  not a command prefix. Paste into an *empty* composer was also rejected at first ("the send
+  not a command prefix. Paste into an _empty_ composer was also rejected at first ("the send
   string is identical either way"), then reversed: the visual signal is a real gain.
 - **Clearing and restoring shell-mode drafts like ordinary drafts.** Unverified at the time,
   so sends aborted instead. Lab-verified on 2.1.337 (2026-12-06): Ctrl+S stashes a shell

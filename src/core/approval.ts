@@ -218,11 +218,7 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
  * `tool_use_id` lets the hardened poll consume only its own decision — a stale
  * question decision (or a mismatched approval) must not satisfy this block.
  */
-export function decideApproval(
-  sessionId: string,
-  decision: "allow" | "deny",
-  opts?: { reason?: string; toolUseId?: string },
-): void {
+export function decideApproval(sessionId: string, decision: "allow" | "deny", opts?: { reason?: string; toolUseId?: string }): void {
   try {
     mkdirSync(DECISIONS_DIR, { recursive: true });
     const payload: Record<string, unknown> = {
@@ -271,11 +267,7 @@ function writeQuestionDecision(
  * native-widget case, and an abandoned hold, where the question has fallen through to the
  * on-screen widget).
  */
-export function decideQuestion(
-  sessionId: string,
-  toolUseId: string,
-  answers: Record<string, string>,
-): boolean {
+export function decideQuestion(sessionId: string, toolUseId: string, answers: Record<string, string>): boolean {
   return writeQuestionDecision(sessionId, toolUseId, { answers });
 }
 
@@ -299,10 +291,7 @@ export function declineQuestion(sessionId: string, toolUseId: string): boolean {
  * call. A multi-select label containing a comma is ambiguous on the wire (known
  * limit, matches ccgram).
  */
-export function buildAnswersMap(
-  questions: PendingQuestion[],
-  selections: (number | number[])[],
-): Record<string, string> {
+export function buildAnswersMap(questions: PendingQuestion[], selections: (number | number[])[]): Record<string, string> {
   const map: Record<string, string> = {};
   questions.forEach((q, i) => {
     const sel = selections[i];

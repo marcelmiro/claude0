@@ -2,8 +2,7 @@ import { test, expect } from "bun:test";
 import { formatTimeAgo } from "./time-ago.js";
 
 const NOW = Date.UTC(2026, 6, 20, 12, 0, 0);
-const ago = (sec: number, opts?: { verbose?: boolean }) =>
-  formatTimeAgo(new Date(NOW - sec * 1000), { now: NOW, ...opts });
+const ago = (sec: number, opts?: { verbose?: boolean }) => formatTimeAgo(new Date(NOW - sec * 1000), { now: NOW, ...opts });
 
 test("sub-minute reads as now", () => {
   expect(ago(0)).toBe("now");

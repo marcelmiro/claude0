@@ -21,7 +21,7 @@ Two classes of problems had accumulated:
 
 **Generation names the subject.** The namer sees assistant replies, mid-session messages and the session's own branch, not just the first and last prompt — long sessions often open and close with meta text while the subject appears only in the middle. Refusal-shaped output is salvaged before rejection.
 
-**Monitor and bridge are symmetric namers.** Both apply the same drift rule, share the cooldown markers, and write `sources` on success. The monitor stays the sole *window-writing* authority (ADR 14).
+**Monitor and bridge are symmetric namers.** Both apply the same drift rule, share the cooldown markers, and write `sources` on success. The monitor stays the sole _window-writing_ authority (ADR 14).
 
 **Drift renames keep the current name unless the session outgrew it.** The current name is passed as an anchor, so a well-named session isn't renamed after its PR-review tail; a session whose transcript has doubled since naming is renamed without it, because an anchor strong enough to stop churn also stops a wrong name from ever self-correcting.
 

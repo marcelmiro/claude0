@@ -24,11 +24,7 @@ import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
  * that a session deliberately moved to `$HOME` keeps its old entry until it's deleted by hand
  * — the far cheaper of the two failure modes.
  */
-export function pickSavedCwd(
-  paneCwd: string,
-  previousCwd: string | undefined,
-  home: string = homedir(),
-): string {
+export function pickSavedCwd(paneCwd: string, previousCwd: string | undefined, home: string = homedir()): string {
   if (paneCwd === home && previousCwd && previousCwd !== home) return previousCwd;
   return paneCwd;
 }
@@ -83,16 +79,11 @@ async function transcriptCwd(sessionId: string, projectsDir?: string): Promise<s
  * a live `@resurrect-save-dir` tmux option — only a user's resurrect config sets
  * that, so a clone (and a fragment run-shell line) would double-load the plugin.
  */
-export type ResurrectResolution =
-  | { source: "user" | "claude0"; path: string }
-  | { source: "user-elsewhere" | "none"; path: null };
+export type ResurrectResolution = { source: "user" | "claude0"; path: string } | { source: "user-elsewhere" | "none"; path: null };
 
 /** Conventional TPM install locations, in probe order. */
 export function userResurrectDirs(home: string = homedir()): [string, string] {
-  return [
-    `${home}/.config/tmux/plugins/tmux-resurrect`,
-    `${home}/.tmux/plugins/tmux-resurrect`,
-  ];
+  return [`${home}/.config/tmux/plugins/tmux-resurrect`, `${home}/.tmux/plugins/tmux-resurrect`];
 }
 
 /** Where `claude0 setup` clones its own copy when no user-managed one exists. */
@@ -122,10 +113,7 @@ export async function resurrectOptionSet(): Promise<boolean> {
 }
 
 /** Resolve the tmux-resurrect install this machine should use (see ResurrectResolution). */
-export async function resolveResurrect(
-  home: string = homedir(),
-  optionSet = false,
-): Promise<ResurrectResolution> {
+export async function resolveResurrect(home: string = homedir(), optionSet = false): Promise<ResurrectResolution> {
   for (const dir of userResurrectDirs(home)) {
     if (await hasResurrectScripts(dir)) return { source: "user", path: dir };
   }
@@ -142,11 +130,7 @@ export async function resolveResurrect(
  * still renders the claude0-owned dir — setup clones there. Shared by setup's
  * renderer and doctor's freshness check so the two can't disagree.
  */
-export function resurrectRenderDir(
-  resolution: ResurrectResolution,
-  role: DeploymentRole,
-  home: string = homedir(),
-): string | null {
+export function resurrectRenderDir(resolution: ResurrectResolution, role: DeploymentRole, home: string = homedir()): string | null {
   if (role === "client") return null;
   if (resolution.source === "user" || resolution.source === "user-elsewhere") return null;
   return claude0ResurrectDir(home);
@@ -173,10 +157,7 @@ export const RESURRECT_SAVE_INTERVAL_MS = 5 * 60_000;
  * must not save: on linux the monitor unit already owns the save loop, and a
  * user-elsewhere/none resolution leaves nothing invocable.
  */
-export function daemonSaveCommand(
-  resolution: ResurrectResolution,
-  platform: NodeJS.Platform,
-): string[] | null {
+export function daemonSaveCommand(resolution: ResurrectResolution, platform: NodeJS.Platform): string[] | null {
   if (platform !== "darwin") return null;
   return resolution.path ? resurrectCommand(resolution.path, "save") : null;
 }
