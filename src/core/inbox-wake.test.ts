@@ -194,6 +194,8 @@ describe("stale session records", () => {
     expect(await sendToAny(["stale.sock", "new.sock"], send)).toEqual({ sent: true, confirmed: true });
     expect(tried).toEqual(["stale.sock", "new.sock"]);
     expect(await sendToAny(["stale.sock"], send)).toEqual({ sent: false, reason: "socket: ENOENT" });
+    const refusing = async (s: string): Promise<SocketSend> => ({ sent: false, reason: `${s}: refused` });
+    expect(await sendToAny(["stale.sock", "live.sock"], refusing)).toEqual({ sent: false, reason: "stale.sock: refused; live.sock: refused" });
     expect(await sendToAny([], send)).toEqual({ sent: false, reason: "no session record yet" });
   });
 });

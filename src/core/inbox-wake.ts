@@ -256,9 +256,13 @@ export function claudeRecords<T extends { pid: number }>(addresses: T[], procs: 
 
 /** Try each of a session's sockets in turn: after a reboot a stale record can sit beside the live one. */
 export async function sendToAny(sockets: string[], send: (socket: string) => Promise<SocketSend>): Promise<SocketSend> {
-  let r: SocketSend = { sent: false, reason: "no session record yet" };
-  for (const socket of sockets) if ((r = await send(socket)).sent) break;
-  return r;
+  const reasons: string[] = [];
+  for (const socket of sockets) {
+    const r = await send(socket);
+    if (r.sent) return r;
+    reasons.push(r.reason); // every socket's: a stale record's ENOENT mustn't hide the live one's
+  }
+  return { sent: false, reason: reasons.join("; ") || "no session record yet" };
 }
 
 /**
