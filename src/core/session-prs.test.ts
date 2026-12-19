@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
+import { homedir, tmpdir } from "os";
 import type { PullRequestInfo } from "./pull-request";
 import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
@@ -101,6 +101,11 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   // the Bash tool keeps its cwd between calls: a plain push acts in the shell's cwd going in
   expect(bashClaims("git push -u origin HEAD", wt("e"))).toEqual({ worktrees: [wt("e")], creates: false });
   expect(bashClaims(`cd ${wt("f")} && git push`, wt("e"))).toEqual({ worktrees: [wt("f")], creates: false });
+  // the shell expands ~; a path kept as "~/…" never resolves to a directory
+  const home = `${homedir()}/dev/api/.claude/worktrees`;
+  expect(bashClaims("cd ~/dev/api/.claude/worktrees/g && gh pr create --title x 2>&1 | tail -1")).toEqual({ worktrees: [`${home}/g`], creates: true });
+  expect(bashClaims("git -C ~/dev/api/.claude/worktrees/h push")).toEqual({ worktrees: [`${home}/h`], creates: false });
+  expect(bashClaims(`cd "~/dev/api/.claude/worktrees/i" && git push`)).toEqual({ worktrees: ["~/dev/api/.claude/worktrees/i"], creates: false });
 });
 
 test("scanSessionPrs: a plain git push claims the worktree the line's cwd names", async () => {
