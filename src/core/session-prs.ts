@@ -8,7 +8,7 @@
  * - the PRs Claude Code tags as created or edited by a Bash call (`gitOperation.pr`);
  * - the PR URLs a main-thread `gh pr create` printed — compound commands go untagged;
  * - the PR of each worktree (`<repo>/.claude/worktrees/<name>`) the session edited in, or ran
- *   `git push` / `gh pr create` in (`git -C <abs path>`, or after `cd <abs path>`). Pushing counts because the edits are often a subagent's
+ *   `git push` / `gh pr create` in (`git -C <path>`, or after `cd <path>`; absolute or `~/`). Pushing counts because the edits are often a subagent's
  *   (their transcripts are not scanned: one session's ran to 288MB). Such a PR is pinned into
  *   the scan once seen: after cleanup removes the worktree, the number is all that is left.
  *
@@ -17,6 +17,7 @@
  * line still being written is left for the next pass. Only lines carrying a signal are parsed.
  */
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
@@ -66,6 +67,7 @@ const GIT_PUSH = /^git(?:\s+-C\s+(\S+))?\s+push\b/;
 const PR_CREATE = /^gh\s+pr\s+create\b/;
 const CD = /^cd\s+(\S+)/;
 const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, "$2");
+const shellPath = (s: string) => unquote(s).replace(/^~(?=\/|$)/, homedir());
 
 /** The worktree checkout a path sits in (`…/.claude/worktrees/<name>`), null outside one. */
 export function worktreeOf(filePath: string): string | null {
@@ -88,12 +90,12 @@ export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; c
   for (const raw of cmd.split(/&&|\|\|?|;|\n/)) {
     const seg = raw.trim();
     const cd = CD.exec(seg);
-    if (cd) cwd = unquote(cd[1]!);
+    if (cd) cwd = shellPath(cd[1]!);
     const push = GIT_PUSH.exec(seg);
     const create = PR_CREATE.test(seg);
     if (!push && !create) continue;
     creates ||= create;
-    const wt = worktreeOf(push?.[1] ? unquote(push[1]) : cwd);
+    const wt = worktreeOf(push?.[1] ? shellPath(push[1]) : cwd);
     if (wt) worktrees.push(wt);
   }
   return { worktrees, creates };
