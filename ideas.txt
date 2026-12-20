@@ -1,89 +1,30 @@
 Claude0 Ideas Backlog
-=================
-
-## Actions & Workflows
-- d → launch dev server in worktree (configurable command per repo)
-- w → worktree manager sub-view (create/delete/list worktrees with session counts)
-- X → kill session + optionally delete worktree
-- / → filter/search sessions by repo, branch, or name
-- Tab → cycle sort mode (status / modified / repo / context)
-- Quick-send keystrokes to a session without switching (approve tool call from manager)
-- Bulk actions: select multiple sessions, kill/name/fork in batch
-
-## Session Grouping & Display
-- Toggle grouping on/off
-- Session tagging / custom labels
-- Configurable columns (show/hide context, time, etc.)
-- Show lines modified / git diff stats per session
-- Ticket ID linking (open Linear/Jira ticket in browser from session)
-- Color-code ticket IDs by project/team
-
-## Worktree Management
-- Safety checks before worktree deletion (uncommitted changes, running sessions)
-- Show session count per worktree
-- Auto-cleanup stale worktrees (no sessions, merged branch)
-
-## Cleanup & Maintenance
-- Detect dead sessions (process gone, pane still open or closed)
-- Offer to clean up orphaned session files
-- Detect zombie tmux panes (no process, showing error/exit code)
-- Prune old entries from names.json cache
-
-## Configuration
-- Configurable refresh interval
-- Per-repo dev commands (bun --hot vs bun run dev vs custom)
-- Repo allowlist/blocklist
-- Custom keybindings
-- Worktree path template
-- Configurable IDE command (not just Cursor)
-
-## Session Inbox (SHIPPED — ADR 0013; upgrade ideas below still open)
-Lifecycle model locked 2026-08-02 (see docs/adr/0013 + GLOSSARY.md terms). Phase 1 = model + Mac CLI verbs + tmux sidebar prototype; Phase 2 = portkey Inbox UI. Upgrade-path ideas deferred during the grilling, to revisit AFTER living with v1:
-- Blocked-on links: point a blocked session at another session or Linear ticket, auto-resurface into Needs you when the blocker resolves (derived self-healing; v1 is free-text note only)
-- Repo chip filter on the inbox (narrow all sections to one repo) — compatible with sections-primary; repo *grouping* as primary axis is rejected
-- Auto-decay of ready-untouched sessions to muted after N days — rejected for v1 (silent decay is exactly the leak the inbox plugs); revisit only if the nags-forever invariant feels like chore, not discipline
-- Sidebar fallback variants if the per-window pane proves glitchy: dedicated always-first window, or toggleable split
-- Verbs on direct tmux bindings (prefix+z = snooze current window, etc.) if the prototype shows the sidebar is eyes-only and never focused
-- Portkey swipe-to-triage on inbox rows (swipe = snooze/archive, the mobile-email interaction)
-- Auto-archive candidates from derived signals (PR merged → suggest done) — the "derived wherever possible" principle applied to disposal
-- Lifecycle hole: a pane killed out from under claude0 (prefix+x, crash, /exit, kill-window) never gets an archivedAt fact, so the session drops out of the inbox entirely — only recoverable via the sidebar's search (`/`). Fix: daemon reconcile step — session in previous snapshot, pane genuinely gone (absent 2 consecutive ticks or confirmed via list-panes), no disposition/archive fact → record an archive event so it lands in recently done. Skip reconcile when tmux itself is unreachable (server restart/resurrect would mass-archive). ~20-40 LOC + test in core/inbox-*. Rejected alternative: rebinding prefix+x to archive-then-kill — covers one entry point, barely less code.
-
-## Post-hoc Re-flag (mark session as needs-attention) — SUPERSEDED by Session Inbox
-- Problem: once ⚡ clears on focus, a session that's STILL `waiting` never re-flags — the monitor flags on the running→waiting *transition*, not on standing state. So a glanced-at-but-deferred block loses its ⚡ for the rest of its life.
-- The inbox disposal invariant (ADR 0013) dissolves this: Needs you membership never clears on focus/glance — only reply, park, or archive dispose. No manual re-flag needed; the flag can't vanish in the first place.
-- (Original 2026-07 sketch: a key to set `needsAttention` back on. Kept for reference; don't build.)
-
-## Instant Prefix Updates via Claude Hooks
-- Use Claude Code hooks (UserPromptSubmit, Stop, Notification) to update ⚡/🔄 window prefixes instantly instead of waiting for poll cycle
-- UserPromptSubmit → add 🔄, Notification(permission_prompt) → add ⚡, Stop → add ⚡ or clear
-- Hook scripts are ~4 lines each (just tmux rename-window), no state.json interaction needed
-- Complements existing polling: hooks for speed, monitor for consistency (redundant renames are harmless)
-- `c0 setup-hooks` subcommand to auto-write hook config into ~/.claude/settings.json
-
-## Per-question custom answer on the phone ("Type something.")
-- Mirror the native AskUserQuestion widget's "Type something." row: a per-question free-text field on the bridge QuestionCard whose text becomes THAT question's answer (labels still tappable for the others).
-- Mechanism (verified 2026-07-18): rides the existing answer channel — `updatedInput.answers[<question text>] = <free text>`. Arbitrary non-label strings are accepted and received by the agent verbatim; mixable with label answers across a multi-question prompt.
-- Impl sketch: let `/answer` accept a string entry in the per-question selections array (alongside number / number[]); `buildAnswersMap` passes a string straight through.
-- Deferred in favor of the global "Chat about this" (decline→clarify→chat) flow, which covers redirect/clarify/dislike-options via a real conversation. This is the narrower one-shot-custom-answer case — additive later.
+=====================
 
 ## Mobile bridge (portkey)
-- Review the reports in Needs you in one pass, including sessions already read. Show the outstanding question or request alongside the report. Reply, snooze or archive to advance, or skip for this pass and leave it in Needs you. The prototype tried Reader (one full report at a time), Briefing (all requests on one page) and Focus (your prompt and the request, with the report on demand). Deferred to prioritize grouping and launching connected sessions.
-- Show agent screenshots and images inline in portkey reports, with tap to enlarge. In Claude Code, show a private link to the same image (e.g. through the Tailscale bridge). In claude0's SessionStart instructions (src/session-context.md), tell agents to capture and include an image when it helps the user decide. The motivating example from T3 Code was comparing proposed UI changes directly in the answer, without building or visiting a prototype.
-- A better PR reviewer for mobile phones — GitHub's mobile review UI wastes small-screen space and is bad for reading diffs
-- Voice dictation mode with conversation context — iOS's built-in keyboard dictation doesn't know the conversation's vocabulary, so domain keywords like "CustomerOS" or "PR" get mis-transcribed
 
-## Quality of Life
-- Session duration tracking (how long has this been running?)
-- Show model being used per session (opus vs sonnet)
-- Copy session ID to clipboard
-- Export session log to markdown
-- Multiple tmux session support (not just "default")
-- Notification sound / macOS notification center integration
-- Session pinning (pin important sessions to top regardless of status)
-- Preview pane search (/ within preview to find text)
-- Inbox `x` dismiss: archive without a RECENT entry (double-tap confirm, kills pane, no trace) — for throwaway sessions; deferred until killing the pane manually becomes a real pain
-- `snooze.timezone` config (IANA string, default = host zone) for the `t` morning-anchor math — travel fix: 8AM currently means the VM's 8AM. One knob keeps sidebar + portkey symmetric; rejected per-request client TZ (the sidebar's keystroke relay has no TZ channel, and client-TZ-at-set-time is the wrong zone anyway when you travel before the wake). Deferred until traveling makes it hurt; mis-anchored wakes are already visible (toast/preview render in the viewer's zone)
-- Per-device relay instead of the VM-wide TS_DEBUG_NEVER_DIRECT_UDP (deploy/README.md, Tailscale): tag mobile devices `tag:mobile` and give them an `only-tcp-443` nodeAttr in the tailnet policy so only they use DERP and the Mac stays direct. Undocumented attr (may be ignored by control); tagging detaches the device from its user (key expiry off, user-based ACLs no longer match — add tag:mobile to the portkey ACL src). Switch if relaying hurts the Mac (bulk transfers capped by DERP QoS, mosh lag): apply the policy + tags, restore /etc/default/tailscaled from its .bak-2026-10-08, restart tailscaled, verify via `tailscale ping`
-- Unverified: reopening an old session (`b`/`e`, search Enter, portkey Restore) may fire ⚡/push if the monitor catches the `claude -r` boot's running→ready edge as a finished turn. Open a long-idle session from the sidebar with presence away and watch for a push
-- portkey composer button expert shortcut: a long straight swipe up from the button fires the first pin (/compact) without aiming at its row, making the most-used skill the simplest gesture. Revisit if aiming at the bottom row ever feels slow
-- Portkey "use" for a Mac draft holding `[Pasted text #N]` (now "Mac only"): the paste exists only in the Claude process's memory, but Ctrl+X Ctrl+E writes the draft with pastes expanded to /tmp/claude-host-<uid>/claude-prompt-*.md for `$VISUAL` (lab 2.1.337: a dump-and-exit editor leaves the box unchanged). Needs a `claude0 editor` wrapper as VISUAL for tmux panes (setup) that dumps on a bridge request and otherwise execs the real editor, plus a guard reading the Claude process's environ so the bridge never opens a real editor in the pane. Images stay placeholders there; recovering them needs claude0's paste-image to keep each file. ~150–200 lines; build if "Mac only" on pastes gets in the way
+### Ready to build
+- #9 — Search jumps. Open at the matching passage even when revisiting a report. Expand folded work if needed and highlight the match. Let me jump to the latest reply or return to the same query, filters and scroll position. Skip the highlight for title or summary matches alone.
+
+### Other ideas
+- Show agent screenshots and images inline in reports. Tap to enlarge. In Claude Code, link privately to the same image.
+- Let me step through Needs you in inbox order, including sessions I’ve already read. Reply, snooze or archive to advance. Skip leaves the session in Needs you. Keep one row per session on Home and reserve ⚡ for unread sessions.
+- Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
+- If archive, snooze or block fails after I leave a session, show the error on Home and name the session.
+- Let me type a custom answer to one question in a multi-question prompt without losing my other selections.
+
+### Experiments
+- Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
+
+## Connected sessions and inbox
+- Show forks and handoffs alongside their parent. Let me open either session from the other. When a handoff is archived, bring the waiting parent back to Needs you. Forks alone never put the parent on hold (ADR 13).
+- Let me choose what wakes a parked session — a linked ticket closing, a PR check failing, a review arriving or a PR becoming mergeable. Allow a fallback time. Return the session to Needs you once, on the first trigger. Never merge the PR automatically.
+- Filter all inbox sections to one repo without changing their order.
+
+## Low priority
+- Swipe to triage. Swipe a row on Portkey Home to reveal Snooze and Archive.
+- Snooze time zone. Let me choose which time zone defines 8 AM for morning snoozes on both the sidebar and phone when travelling.
+
+## Investigate
+- When Claude exits but its tmux pane stays open, does the session disappear from the inbox? Distinguish a real exit from a temporary loss of the pane mapping.
+- Does restoring a long-idle session trigger a false completion alert? Check the ⚡ marker and phone push separately when reopening from the sidebar, search or Portkey.
