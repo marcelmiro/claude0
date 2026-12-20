@@ -12,6 +12,7 @@ import { connectStream } from "./stream.js";
 import { Lightbox } from "./images.js";
 import { DiffView, FilesView } from "./files.js";
 import { ActionSheet, ConfigSheet, SessionSheet } from "./sheets.js";
+import { FoldSwitcher } from "./report.js";
 import { AgentList, SubagentView } from "./agents.js";
 import { Shell } from "./shell.js";
 import { History } from "./history.js";
@@ -43,7 +44,7 @@ function App() {
   const update =
     updateReady.value &&
     html`<button class="update-banner" onClick=${applyUpdate}>${updating.value ? "Updating…" : "Portkey updated · tap to reload"}</button>`;
-  return html`${screen}${update}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} />`;
+  return html`${screen}${update}${banner && html`<div class="offline">${banner}</div>`}<${ActionSheet} /><${SessionSheet} /><${ConfigSheet} /><${AgentList} /><${SubagentView} /><${DiffView} /><${FilesView} /><${NoticeToast} /><${CopiedToast} /><${Lightbox} /><${FoldSwitcher} />`;
 }
 
 function NoticeToast() {

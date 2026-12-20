@@ -120,3 +120,32 @@ export const decidingDialog = signal(null);
 export const transcriptFresh = signal(false);
 
 export const lightbox = signal(null); // src of the image shown full-screen, or null
+
+// PROTOTYPE (branch prototype/fold-variants) — the Worked/Working fold variants, picked by
+// ?variant= or the floating bar. A: today. C: an outline of steps, calls read by description.
+const FOLD_KEY = "proto-fold-variant";
+function initialVariant() {
+  try {
+    const v = new URLSearchParams(location.search).get("variant");
+    if (v) localStorage.setItem(FOLD_KEY, v.toUpperCase());
+    return (localStorage.getItem(FOLD_KEY) || "A") === "A" ? "A" : "C";
+  } catch {
+    return "A";
+  }
+}
+export const foldVariant = signal(initialVariant());
+export function setFoldVariant(v) {
+  try {
+    localStorage.setItem(FOLD_KEY, v);
+  } catch {}
+  foldVariant.value = v;
+}
+// A fold toggle pins its header's screen position for the next resize: the thread's pin
+// restores it and stops following, instead of throwing the reader to the end.
+export const foldAnchor = { el: null, top: 0, until: 0 };
+export function anchorFold(el, top) {
+  if (!el) return;
+  foldAnchor.el = el;
+  foldAnchor.top = top ?? el.getBoundingClientRect().top;
+  foldAnchor.until = Date.now() + 1000;
+}

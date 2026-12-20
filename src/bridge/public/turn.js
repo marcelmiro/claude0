@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { attachedFileNames, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
-import { bubbleWidth, transcript } from "./state.js";
+import { bubbleWidth, foldVariant, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
 import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
@@ -153,28 +153,35 @@ function ToolChip({ b, at }) {
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  const arg = toolLabel(input, t, !isEdit);
+  // PROTOTYPE: C labels a Bash call by its description; the command moves to the tap detail.
+  const byDesc = foldVariant.value !== "A" && name === "Bash" && !!input.description;
+  const arg = byDesc ? input.description : toolLabel(input, t, !isEdit);
   const details = [];
-  if (input.description && input.description !== arg) details.push(input.description);
+  if (byDesc) details.push(input.command || "");
+  else if (input.description && input.description !== arg) details.push(input.description);
   // Result line: an error always shows; a success only for tools whose output is the
   // point (an Edit's "file updated" line says nothing).
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
-  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}`;
+  const rows = foldVariant.value !== "A"; // PROTOTYPE (C): calls read as plain rows
+  const mark = rows ? "" : "▸ ";
+  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);
   // Label is a flex row: the name never shrinks, the argument (or an edit's dir) is the
   // one part that ellipsizes, and the trailing failure notice, timer and chevron never get clipped.
   let label;
   if (isEdit) {
     const slash = path.lastIndexOf("/");
-    label = html`<span class="tname">▸ ${name}</span
+    label = html`<span class="tname">${mark}${name}</span
       ><span class="tpath"
         ><span class="fl-dir">${slash >= 0 ? path.slice(0, slash + 1) : ""}</span
         ><span class="fl-base">${slash >= 0 ? path.slice(slash + 1) : path}</span></span
       >`;
+  } else if (byDesc) {
+    label = html`${live ? html`<span class="tname"><span class="livedot">⦿</span></span>` : ""}<span class="arg">${arg}</span>`;
   } else {
     label = html`<span class="tname"
-        >${live ? html`<span class="livedot">⦿</span>` : "▸"} ${name}${
+        >${live ? html`<span class="livedot">⦿</span>` : mark} ${name}${
           input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
         }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
@@ -185,6 +192,7 @@ function ToolChip({ b, at }) {
         elapsed && html`<span class="elapsed">· ${elapsed}</span>`
       }${agent && html`<span class="tchev">›</span>`}
     </div>
+    ${rows && !open && res && !res.ok && res.head && html`<div class="terr">${res.head}</div>`}
     ${open && details.length > 0 && html`<div class="tdetail">${details.join("\n")}</div>`}
     ${open && input.message && html`<div class="tdetail">${input.message}</div>`}
     ${

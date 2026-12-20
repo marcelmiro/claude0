@@ -9,7 +9,7 @@ import { countFailed, dur, exchanges, plainText, reportKey, toolUses, waitingOn,
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
-import { bubbleWidth, selectedId, transcript } from "./state.js";
+import { anchorFold, bubbleWidth, foldVariant, selectedId, setFoldVariant, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
@@ -104,14 +104,173 @@ const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</spa
 // active time only, so it holds still while they run.
 function WorkFold({ ex, k, ms, last, waiting, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
-  if (!ex.work.length && !waiting) return null;
+  const v = foldVariant.value;
+  // PROTOTYPE (C): steps, each a note and the calls after it.
+  const steps = v === "A" ? null : buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: endOf(sg) })));
   const head = waiting ? [`Waiting on ${plural(waiting, "background task")}`, dur(ms)] : [dur(ms) && `Worked ${dur(ms)}`];
-  const bits = [...head, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
-  return html`<div class="wfold-wrap">
-    <div class="wfold" onClick=${() => setOpen(!open)}>
+  const bits = steps
+    ? [...head, steps.length && plural(steps.length, "step")].filter(Boolean)
+    : [...head, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
+  if (!ex.work.length && !waiting) return null;
+  const toggle = (/** @type {MouseEvent} */ e) => {
+    if (v !== "A") anchorToggle(k, /** @type {HTMLElement} */ (e.currentTarget), !open);
+    setOpen(!open);
+  };
+  return html`<div class=${`wfold-wrap${open ? " open" : ""}`}>
+    <div class="wfold" onClick=${toggle}>
       <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${ex.work} collapsed=${!last} searchHit=${searchHit} /></div>`}
+    ${
+      open &&
+      html`<div class="wfold-body">${
+        steps
+          ? html`<${Steps} steps=${steps} k=${k} searchHit=${searchHit} />`
+          : html`<${Plain} items=${ex.work} collapsed=${!last} searchHit=${searchHit} />`
+      }</div>`
+    }
+  </div>`;
+}
+
+// PROTOTYPE: a toggle keeps its header on screen. Opening holds it where it is; closing puts
+// it back where it was when opened, so you land on what you were reading.
+/** @type {Map<string, number>} */
+const preOpen = new Map();
+function anchorToggle(/** @type {string} */ key, /** @type {HTMLElement} */ el, /** @type {boolean} */ opening) {
+  if (opening) preOpen.set(key, el.getBoundingClientRect().top);
+  anchorFold(el, opening ? undefined : preOpen.get(key));
+}
+
+const atMs = (/** @type {Item} */ it) => (it.turn.at ? Date.parse(it.turn.at) : NaN);
+const endOf = (/** @type {any} */ sg) => (sg.body.length ? atMs(sg.body[sg.body.length - 1]) : NaN);
+const noteOf = (/** @type {any} */ t) =>
+  t.role === "assistant"
+    ? (t.content || [])
+        .filter((/** @type {any} */ b) => b.type === "text" && b.text.trim())
+        .map((/** @type {any} */ b) => b.text)
+        .join("\n")
+    : "";
+
+/**
+ * PROTOTYPE (C): each note starts a step holding the calls after it, until the next note. A
+ * step never crosses a Claude turn (`runs`), so its time leaves out the idle gaps between turns.
+ * @param {{ items: Item[], end: number }[]} runs
+ */
+function buildSteps(runs) {
+  /** @type {{ note: string, items: Item[], ms: number }[]} */
+  const out = [];
+  for (const run of runs) {
+    const from = out.length;
+    /** @type {{ note: string, items: Item[], ms: number } | null} */
+    let cur = null;
+    for (const it of run.items) {
+      const note = noteOf(it.turn);
+      if (note || !cur) out.push((cur = { note, items: [], ms: NaN }));
+      cur.items.push(it);
+    }
+    const mine = out.slice(from);
+    const spans = waitSpans(run.items.map((x) => x.turn));
+    mine.forEach((st, j) => {
+      const a = atMs(st.items[0]);
+      const b = j + 1 < mine.length ? atMs(mine[j + 1].items[0]) : run.end;
+      st.ms = b - a - waitedWithin(spans, a, b);
+    });
+  }
+  return out;
+}
+
+// A fold of three steps or fewer opens with its steps open: nothing to skim past.
+function Steps({ steps, k, searchHit, live = false }) {
+  return steps.map((st, n) => {
+    const hit = searchHit && st.items.some((x) => x.i === searchHit.index) && searchHit;
+    const last = n === steps.length - 1;
+    return html`<${Step} key=${st.items[0].i} st=${st} k=${`${k}:${st.items[0].i}`} searchHit=${hit} running=${live && last} start=${steps.length <= 3 || (live && last)} />`;
+  });
+}
+
+// The step's calls without its note, which the step draws as a document above them.
+// ToolSearch is the harness loading tool schemas: never something to read.
+const callsOnly = (/** @type {Item[]} */ items) =>
+  items
+    .map((it) =>
+      it.turn.role === "assistant"
+        ? {
+            ...it,
+            turn: {
+              ...it.turn,
+              content: (it.turn.content || []).filter((b) => b.type !== "text" && !(b.type === "tool_use" && b.name === "ToolSearch")),
+            },
+          }
+        : it,
+    )
+    .filter((it) => it.turn.role !== "assistant" || it.turn.content.length);
+
+// A step with no note before its calls (the work before the first note) reads as its first call.
+function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
+  if (st.note) return plainText(st.note);
+  const b = toolUses(st.items)[0];
+  if (!b) return "";
+  const inp = /** @type {any} */ (b.input || {});
+  return b.name === "Bash" && inp.description ? inp.description : `${b.name} ${toolLabel(inp, transcript.value)}`;
+}
+
+// An open step shows its note once, in full, as its head. A one-line bar standing for it pins
+// under the fold header only once that head has scrolled away under the pinned rows.
+function Step({ st, k, searchHit, running, start }) {
+  const [override, set] = useState(/** @type {boolean | null} */ (null));
+  const open = override ?? (!!searchHit || start);
+  const failed = countFailed(st.items);
+  const noteHit = searchHit && searchHit.index === st.items[0].i && searchHit;
+  const head = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const [stuck, setStuck] = useState(false);
+  useLayoutEffect(() => {
+    const el = head.current;
+    const root = el && el.closest(".scroll");
+    if (!open || !el || !root) return setStuck(false);
+    const pinned = parseFloat(getComputedStyle(root).paddingTop) - 6 + (el.closest(".live-wrap") ? 57 + 44 + 6 : 88);
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < e.rootBounds.top + pinned), {
+      root,
+      rootMargin: `-${pinned}px 0px 0px 0px`,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [open]);
+  const toggle = (/** @type {MouseEvent} */ e) => {
+    // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened.
+    anchorToggle(k, /** @type {HTMLElement} */ (open && head.current ? head.current : e.currentTarget), !open);
+    set(!open);
+  };
+  const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
+    failed ? html`<span class="wf-failed">${failed} failed</span>` : st.ms >= 60_000 ? dur(st.ms) : ""
+  }</span><span class=${`chev${open ? " open" : ""}`}></span>`;
+  const label = stepLabel(st);
+  return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}`}>
+    ${open && html`<div class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${meta}</div>`}
+    <div class="step-head" ref=${head} onClick=${toggle}>
+      ${
+        open && st.note
+          ? html`<div class="step-doc">${withMatch(html`<${Doc} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
+          : html`<span class="step-note">${label}</span>`
+      }${meta}
+    </div>
+    ${open && html`<div class="step-body"><${Plain} items=${callsOnly(st.items)} searchHit=${noteHit ? null : searchHit} /></div>`}
+  </div>`;
+}
+
+// PROTOTYPE: the floating variant switcher, shown on a session's thread.
+const VARIANTS = [
+  ["A", "Today"],
+  ["C", "Outline of steps"],
+];
+export function FoldSwitcher() {
+  if (!selectedId.value) return null;
+  const v = foldVariant.value;
+  const i = Math.max(
+    0,
+    VARIANTS.findIndex(([key]) => key === v),
+  );
+  const go = (/** @type {number} */ d) => setFoldVariant(VARIANTS[(i + d + VARIANTS.length) % VARIANTS.length][0]);
+  return html`<div class="proto-bar">
+    <button onClick=${() => go(-1)}>‹</button><span>${VARIANTS[i][0]} · ${VARIANTS[i][1]}</span><button onClick=${() => go(1)}>›</button>
   </div>`;
 }
 
@@ -141,38 +300,82 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const running = now - start - waitedWithin(spans, start, now);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor(((Number.isNaN(before) ? 0 : before) + running) / 1000)));
   const tools = toolUses(ex.body).length;
+  // PROTOTYPE (C): the live fold is the same outline; its last step is the one running.
+  const v = foldVariant.value;
+  const steps =
+    v === "A"
+      ? null
+      : buildSteps([
+          ...segs.slice(0, -1).map((sg) => ({ items: sg.work, end: endOf(sg) })),
+          { items: liveItems(ex).slice(segs.slice(0, -1).flatMap((sg) => sg.work).length), end: now },
+        ]);
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  for (const b of toolUses(now0.body))
-    cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
-  if (pt && !answered) cur = { name: pt.name, detail: toolLabel(pt, t), live: true, failed: false };
+  // PROTOTYPE (C): a Bash call reads by its description, and the call in flight shows its own time.
+  const desc = (/** @type {any} */ inp, /** @type {string} */ name) => (v !== "A" && name === "Bash" && inp.description) || "";
+  for (const it of now0.body)
+    for (const b of (it.turn.content || []).filter((/** @type {any} */ c) => c.type === "tool_use"))
+      cur = {
+        name: b.name,
+        detail: toolLabel(b.input || {}, t),
+        desc: desc(b.input || {}, b.name),
+        at: atMs(it),
+        live: !b.result,
+        failed: b.result && !b.result.ok,
+      };
+  if (pt && !answered)
+    cur = {
+      name: pt.name,
+      detail: toolLabel(pt, t),
+      desc: desc(pt, pt.name),
+      at: cur && cur.live ? cur.at : NaN,
+      live: true,
+      failed: false,
+    };
+  const callFor = cur && cur.live && !Number.isNaN(cur.at) ? Math.floor((now - cur.at) / 1000) : 0;
   let note = "";
   for (const it of now0.body) {
     if (it.turn.role !== "assistant") continue;
     for (const b of it.turn.content || []) if (b.type === "text" && b.text.trim()) note = b.text;
   }
   const slash = cur ? cur.detail.lastIndexOf("/") : -1;
-  return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}`}>
-    <div class="live-tap" onClick=${() => setOpen(!open)}>
+  const toggle = (/** @type {MouseEvent} */ e) => {
+    if (v !== "A") anchorToggle(k, /** @type {HTMLElement} */ (e.currentTarget), !open);
+    setOpen(!open);
+  };
+  const toolLine =
+    cur &&
+    !needsYou &&
+    (cur.desc
+      ? html`<div class=${`live-tool desc${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
+          <span class="lt-desc">${cur.desc}</span>${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
+        </div>`
+      : html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
+          <span class="lt-name">${cur.name}</span>
+          <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>${
+            v !== "A" && callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`
+          }
+        </div>`);
+  const noteLine = !open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`;
+  return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
+    <div class="live-tap" onClick=${toggle}>
       <div class="live-head">
         <span class="ldot"></span>
         <span class="live-state">${needsYou ? "Needs you" : "Working"}</span>
-        <span class="live-meta">${[elapsed, tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
+        <span class="live-meta">${[elapsed, steps ? steps.length && plural(steps.length, "step") : tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
         <span class=${`chev${open ? " open" : ""}`}></span>
       </div>
-      ${
-        !open &&
-        cur &&
-        !needsYou &&
-        html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
-        <span class="lt-name">${cur.name}</span>
-        <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>
-      </div>`
-      }
-      ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
+      ${v === "A" ? [!open && toolLine, noteLine] : [noteLine, toolLine]}
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${liveItems(ex)} searchHit=${searchHit} /></div>`}
+    ${
+      open &&
+      html`<div class="wfold-body">${
+        steps
+          ? html`<${Steps} steps=${steps} k=${k} searchHit=${searchHit} live=${true} />`
+          : html`<${Plain} items=${liveItems(ex)} searchHit=${searchHit} />`
+      }</div>`
+    }
     ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
   </div>`;
 }
@@ -241,7 +444,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
   let prevAt = null;
-  return html`<div ref=${ref} class="reports">
+  return html`<div ref=${ref} class=${`reports fv-${foldVariant.value}`}>
     ${exs.map((ex, n) => {
       const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
       const isLast = n === exs.length - 1;
