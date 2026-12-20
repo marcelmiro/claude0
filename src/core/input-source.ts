@@ -76,7 +76,7 @@ export function handOverSource(sessionId: string, deviceId: string): void {
     if (!getSubscription(deviceId)) return;
     const marker = JSON.parse(readFileSync(markerPath(sessionId), "utf8")) as SourceMarker;
     if (marker.deviceId === deviceId) return;
-    writeAtomic(markerPath(sessionId), JSON.stringify({ ...marker, deviceId }));
+    writeAtomic(markerPath(sessionId), JSON.stringify({ ...marker, deviceId } satisfies SourceMarker));
   } catch {
     // No marker (TUI-driven) or unreadable — nothing to hand over.
   }

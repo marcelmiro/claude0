@@ -49,9 +49,9 @@ function slim(t: BackgroundTask): ScriptWaitEntry["pending"][number] {
   return {
     key: taskKey(t),
     outputPath: t.outputPath,
-    ...(t.service && { service: true }),
-    ...(t.deadline !== undefined && { deadline: t.deadline }),
-    ...(t.launchedAt && { launchedAt: Date.parse(t.launchedAt) }),
+    service: t.service,
+    deadline: t.deadline,
+    launchedAt: t.launchedAt ? Date.parse(t.launchedAt) : undefined,
   };
 }
 
@@ -202,7 +202,7 @@ export async function liveScriptTasks(
         size: entry.size,
         mtimeMs: entry.mtimeMs,
         pending: entry.pending,
-        ...(entry.agents && { agents: entry.agents }),
+        agents: entry.agents,
         seenAt,
       };
     }

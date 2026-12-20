@@ -10,7 +10,7 @@
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
 import { USER_SHELL, nameArg } from "./launch-command";
-import { snoozeSpan, wakeBanner } from "./inbox-model";
+import { snoozeSpan, wakeBanner, type InboxSession } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
@@ -117,11 +117,12 @@ export async function stampWakeAttention(paneId: string): Promise<boolean> {
 }
 
 /** Best-effort repo/name/path for a session from the store's activity snapshot. */
-function snapshotRow(store: InboxStore, sessionId: string): { repo?: string; repoPath?: string; name?: string } {
+function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSession, "repo" | "repoPath" | "name">> {
   for (const r of store.loadSnapshot()) {
     if (r.sessionId !== sessionId) continue;
     try {
-      return JSON.parse(r.data) as { repo?: string; repoPath?: string; name?: string };
+      const row: InboxSession = JSON.parse(r.data);
+      return row;
     } catch {
       break;
     }

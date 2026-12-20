@@ -60,6 +60,23 @@ export interface CheckRow {
   createdAt: number;
 }
 
+/** Each event type's `meta` column, as `event` writes it and `latestEvent` reads it back; `undefined` = no meta. */
+export interface InboxEventMeta {
+  snooze: { until: number; wakePrompt?: string };
+  block: { note: string };
+  unpark: { reason: string; was: DispositionKind };
+  archive: { reason: "pane-closed" | "replaced" } | undefined;
+  unarchive: undefined;
+  auto_resume: undefined;
+  check_done: { how: "sent" | "resumed" };
+  transition: { from: string | null; to: string; source: string };
+}
+
+/** An event as `latestEvent` returns it: meta null when absent or unparseable. */
+export type LatestEvent = {
+  [T in keyof InboxEventMeta]: { type: T; meta: Exclude<InboxEventMeta[T], undefined> | null };
+}[keyof InboxEventMeta];
+
 export interface InboxEvent {
   id: number;
   sessionId: string;
@@ -145,7 +162,7 @@ export class InboxStore {
     return (this.db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
   }
 
-  private event(sessionId: string, at: number, type: string, meta?: unknown): void {
+  private event<T extends keyof InboxEventMeta>(sessionId: string, at: number, type: T, meta?: InboxEventMeta[T]): void {
     this.db
       .query("INSERT INTO events(session_id, at, type, meta) VALUES (?, ?, ?, ?)")
       .run(sessionId, at, type, meta === undefined ? null : JSON.stringify(meta));
@@ -358,17 +375,17 @@ export class InboxStore {
    * unpark) has neither disposition nor pane, and would otherwise vanish on
    * the next snapshot replace.
    */
-  latestEvent(sessionId: string): { type: string; meta: unknown } | null {
+  latestEvent(sessionId: string): LatestEvent | null {
     const r = this.db.query("SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1").get(sessionId) as {
-      type: string;
+      type: LatestEvent["type"];
       meta: string | null;
     } | null;
     if (!r) return null;
-    let meta: unknown = null;
     try {
-      meta = r.meta === null ? null : JSON.parse(r.meta);
-    } catch {}
-    return { type: r.type, meta };
+      return { type: r.type, meta: r.meta === null ? null : JSON.parse(r.meta) };
+    } catch {
+      return { type: r.type, meta: null };
+    }
   }
 
   events(sessionId?: string, limit = 100): InboxEvent[] {

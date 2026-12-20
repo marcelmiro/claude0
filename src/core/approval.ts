@@ -20,6 +20,17 @@ import type { PendingApproval, PendingHold, PendingQuestion } from "../types";
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
 
+/** What a held question resolves to: answers for the tool, or "Chat about this" (deny it). */
+type QuestionOutcome = { answers: Record<string, string>; clarify?: undefined } | { clarify: true; answers?: undefined };
+
+/**
+ * `decisions/<sessionId>.json`. An approval is read by the generated `pretooluse.sh` (greps
+ * its keys), a question by `questionHook`.
+ */
+export type HoldDecision =
+  | { sessionId: string; kind: "approval"; decision: "allow" | "deny"; ts: number; tool_use_id?: string; reason?: string }
+  | ({ sessionId: string; kind: "question"; tool_use_id: string; ts: number } & QuestionOutcome);
+
 /**
  * How long the blocking APPROVAL hook holds a tool call while polling for a decision:
  * the poll loop in the generated `pretooluse.sh` runs to this deadline. Deliberately
@@ -220,14 +231,14 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
 export function decideApproval(sessionId: string, decision: "allow" | "deny", opts?: { reason?: string; toolUseId?: string }): void {
   try {
     mkdirSync(DECISIONS_DIR, { recursive: true });
-    const payload: Record<string, unknown> = {
+    const payload: HoldDecision = {
       sessionId,
       kind: "approval",
       decision,
       ts: Date.now(),
+      tool_use_id: opts?.toolUseId ? opts.toolUseId : undefined,
+      reason: opts?.reason ? opts.reason : undefined,
     };
-    if (opts?.toolUseId) payload.tool_use_id = opts.toolUseId;
-    if (opts?.reason) payload.reason = opts.reason;
     writeFileSync(`${DECISIONS_DIR}/${sessionId}.json`, JSON.stringify(payload));
   } catch {
     // Non-fatal — the hook's 600s timeout falls through to the desk TUI prompt.
@@ -240,18 +251,14 @@ export function decideApproval(sessionId: string, decision: "allow" | "deny", op
  * question-hook that is still running. `outcome` carries what the hook should do with it:
  * `answers` to resolve the tool, or `clarify` to deny it. Returns whether it wrote.
  */
-function writeQuestionDecision(
-  sessionId: string,
-  toolUseId: string,
-  outcome: { answers: Record<string, string> } | { clarify: true },
-): boolean {
+function writeQuestionDecision(sessionId: string, toolUseId: string, outcome: QuestionOutcome): boolean {
   try {
     const raw = readOrReapHold(sessionId);
     if (raw?.kind !== "question" || raw.tool_use_id !== toolUseId) return false;
     mkdirSync(DECISIONS_DIR, { recursive: true });
     writeFileSync(
       `${DECISIONS_DIR}/${sessionId}.json`,
-      JSON.stringify({ sessionId, kind: "question", tool_use_id: toolUseId, ...outcome, ts: Date.now() }),
+      JSON.stringify({ sessionId, kind: "question", tool_use_id: toolUseId, ...outcome, ts: Date.now() } satisfies HoldDecision),
     );
     return true;
   } catch {
