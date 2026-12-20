@@ -624,7 +624,7 @@ async function reposPayload(): Promise<RepoEntry[]> {
   const sessionRepos = sessions.filter((s) => s.repoPath).map((s) => ({ name: s.repo, path: s.repoPath }));
   const repos = await discoverRepos(sessionRepos, cfg.repositories.roots);
   const recent = await recentRepos(repos.filter((r) => !r.isWorktree).map((r) => r.path));
-  return repos.map((r) => {
+  return repos.map((r): RepoEntry => {
     const rank = r.isWorktree ? -1 : recent.indexOf(r.path);
     return {
       name: r.name,
