@@ -1,7 +1,7 @@
 # 9. Interrupts mirror the TUI: revert restores to the composer, keeps stay in the thread
 
 Date: 2026-07-24
-Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed)
+Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole)
 
 How the bridge drives the input box — the interrupt table, pre-flight, stash, the
 `killInput` walk, and the widgets that steal keystrokes — is in
@@ -41,7 +41,9 @@ Two send-path rules fall out of the lab findings:
 
 - **A send never types over a draft.** A draft in the input is stashed before the send and
   stays stashed after it (the bridge re-stashes what Claude pops back), so the Mac finds it
-  with Ctrl+S; if it can't be set aside cleanly, the send aborts (`draft-stash-failed`)
+  with Ctrl+S — until the next message send, which cuts a held stash into the kill ring
+  (C-y recovers it) unless the cut can't take it whole, so a stale draft doesn't pop back
+  on the Mac's next submit; if it can't be set aside cleanly, the send aborts (`draft-stash-failed`)
   rather than splicing the message into the remnant. The exception is a draft the phone
   copied with "use" while the message still carries it: that draft is cut instead, since
   keeping it would invite a double send, and nothing is lost — the text is in the message

@@ -1528,9 +1528,16 @@ function ComposerButton({
 // shell command, a draft too tall to cut). A used copy hides the row until the composer is
 // emptied or the Mac draft changes (`claude0-mac-used`). A shell draft can't share the composer with typed prose, nor prose with a typed bash
 // command (the merge would leave bash mode): there "use" waits for an empty composer.
+// A stash alone (its text isn't on screen) gets a notice row: the next send cuts it (`cutHeldStash`).
 function MacDraftRow({ draft, typed, bash, onUse }) {
   const [open, setOpen] = useState(false);
-  if (!draft || !draft.text) return null;
+  if (!draft || (!draft.text && !draft.stashed)) return null;
+  if (!draft.text) {
+    return html`<div class="macdraft">
+      <span class="macdraft-tag">mac</span>
+      <div class="macdraft-text">draft stashed · your next send cuts it</div>
+    </div>`;
+  }
   return html`<div class=${"macdraft" + (open ? " open" : "")} onClick=${() => setOpen(!open)}>
     <span class="macdraft-tag">mac</span>
     <div class="macdraft-text">${draft.shell ? html`<span class="macdraft-bang">!</span> ${draft.text}` : draft.text}</div>

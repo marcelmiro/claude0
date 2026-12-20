@@ -408,7 +408,7 @@ async function staticResponse(rel: string): Promise<Response> {
 
 function sendResult(r: SendResult): Response {
   // How often a Mac draft or stash still blocks the phone, and how often a send leaves it in the box.
-  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.restashFailed) {
+  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.reason === "stash-cut-failed" || r.restashFailed) {
     console.log(`mac-draft: ${r.restashFailed ? "restash-failed" : `refused ${r.reason}`}`);
   }
   return json(r, r.ok ? 200 : 409);

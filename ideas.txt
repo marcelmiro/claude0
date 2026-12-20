@@ -1,6 +1,9 @@
 Claude0 Ideas Backlog
 =====================
 
+## Bugs
+- A phone send can say "sent" while Claude never gets the message. Seen once in the lab on Claude Code 2.1.353: Claude opened its own settings question ("You already have auto-mode entries — add to them, or start fresh?") above the input box without hiding it, so the bridge's dialog check passed, the send returned ok, and the message never reached the transcript. Didn't come back in a fresh lab. Find what opens it, refuse a send while such a dialog is up, and never report ok for a message Claude didn't receive.
+
 ## Mobile bridge (portkey)
 
 ### Other ideas
