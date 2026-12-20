@@ -162,7 +162,12 @@ export class InboxStore {
     return (this.db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
   }
 
-  private event<T extends keyof InboxEventMeta>(sessionId: string, at: number, type: T, meta?: InboxEventMeta[T]): void {
+  private event<T extends keyof InboxEventMeta>(
+    sessionId: string,
+    at: number,
+    type: T,
+    ...[meta]: undefined extends InboxEventMeta[T] ? [meta?: InboxEventMeta[T]] : [meta: InboxEventMeta[T]]
+  ): void {
     this.db
       .query("INSERT INTO events(session_id, at, type, meta) VALUES (?, ?, ?, ?)")
       .run(sessionId, at, type, meta === undefined ? null : JSON.stringify(meta));
