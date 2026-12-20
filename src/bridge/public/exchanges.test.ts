@@ -79,6 +79,15 @@ test("the fold reads as steps: each note leads the calls after it, calls before 
   ]);
 });
 
+test("a ToolSearch call (the harness loading tool schemas) makes no step of its own", () => {
+  const [ex] = exchanges(items(user("go", 0), tool("ToolSearch", 1), say("Looking.", 2), tool("Bash", 3), say("Done.", 5)), isPrompt);
+  const steps = buildSteps(
+    ex.segs.map((sg) => ({ items: sg.work, end: sg.end })),
+    [],
+  );
+  expect(steps.map((st) => ({ note: st.note, items: st.items.map((x) => x.i) }))).toEqual([{ note: "Looking.", items: [2, 3] }]);
+});
+
 test("a step never crosses a Claude turn, and its time leaves out a wait on you", () => {
   const done: Turn = { role: "user", at: at(40), taskNotice: "bench finished", content: [] };
   // Answered, a question carries `qa` and stays in view, out of the work the steps hold.

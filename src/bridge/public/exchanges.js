@@ -144,6 +144,10 @@ const noteOf = (/** @type {Turn} */ t) =>
         .join("\n")
     : "";
 
+// ToolSearch is the harness loading tool schemas: never something to read.
+const harnessOnly = (/** @type {Turn} */ t) =>
+  t.role === "assistant" && !!(t.content || []).length && t.content.every((b) => b.type === "tool_use" && b.name === "ToolSearch");
+
 /**
  * The fold as an outline: each note starts a step holding the calls after it, until the
  * next note; calls before any note make a step with no note. A step never crosses a Claude
@@ -161,6 +165,7 @@ export function buildSteps(runs, spans) {
     /** @type {{ note: string, items: Item[], ms: number } | null} */
     let cur = null;
     for (const it of run.items) {
+      if (harnessOnly(it.turn)) continue;
       const note = noteOf(it.turn);
       if (note || !cur) out.push((cur = { note, items: [], ms: NaN }));
       cur.items.push(it);
