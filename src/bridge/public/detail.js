@@ -502,7 +502,7 @@ export function Detail() {
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if (opening && report && report.report !== prev?.report) {
+    } else if (opening && report && (report.report !== prev?.report || figuresSized !== prev?.figuresSized)) {
       follow.current = false;
       el.scrollTop = Math.min(report.end - el.clientHeight + 16, report.start + savedOffset(selectedId.value, report.report));
     } else if (follow.current || (opening && !mark && !card && !report) || (sending && !prev?.sending)) {
@@ -523,6 +523,7 @@ export function Detail() {
       report: report?.report,
       matched: mark ? search : null,
       moved: prev?.moved,
+      figuresSized,
       top: el.scrollTop,
     };
     // Recompute button visibility after the DOM settles (new content can push us off the
@@ -531,9 +532,10 @@ export function Detail() {
   });
 
   // An illustrated reply's figures take their height once its image sizes arrive (aria-busy
-  // clears). Re-render then, so the opening position above measures the full report; the
-  // render lands before the size observer below would pin the thread to the bottom.
-  const [, setFiguresSized] = useState(0);
+  // clears). Re-render then, so the opening position above measures the full report and
+  // re-applies a saved offset the reader hasn't moved from; the render lands before the size
+  // observer below would pin the thread to the bottom.
+  const [figuresSized, setFiguresSized] = useState(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
