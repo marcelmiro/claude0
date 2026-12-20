@@ -243,6 +243,12 @@ describe("renderView", () => {
     expect(view.rows[view.rows.length - 2]).toContain(`until ${fmtWakeAbs(NOW + 3 * H, NOW)}`);
   });
 
+  test("selected woken snooze gets no detail line", () => {
+    const woken = sess({ id: "w1", disposition: { kind: "snoozed", until: NOW - H, at: 0 } });
+    const view = renderView([woken], vs({ focused: true, selectedId: "w1" }), DIMS, NOW);
+    expect(view.rows.join("")).not.toContain("until");
+  });
+
   test("help overlay replaces content while focused", () => {
     const view = renderView(SAMPLE, vs({ focused: true, helpVisible: true }), DIMS, NOW);
     expect(view.rows.join("")).toContain("navigate");

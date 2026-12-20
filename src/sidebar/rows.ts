@@ -12,7 +12,7 @@
  *   wraps, shifting every row below and corrupting click + scroll math).
  */
 import { abbreviateRepo } from "../core/notifications";
-import { deriveSections, effectiveSince, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
+import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { renderMode, type Mode, type RepoRow } from "./modes";
 import type { SearchHit } from "./search-worker";
@@ -143,7 +143,7 @@ function helpLines(): string[] {
 // repo/name echo just duplicated the list
 export function detailFor(s: InboxSession, now: number): string | null {
   if (s.disposition?.kind === "blocked") return `✗ ${s.disposition.note}`;
-  if (s.disposition?.kind === "snoozed") return `☾ until ${fmtWakeAbs(s.disposition.until, now)}`;
+  if (s.disposition?.kind === "snoozed" && !isWoken(s, now)) return `☾ until ${fmtWakeAbs(s.disposition.until, now)}`;
   return null;
 }
 
