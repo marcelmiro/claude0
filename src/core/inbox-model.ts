@@ -15,7 +15,9 @@ export type Disposition =
 
 // Link insertion order keeps re-sorts from changing colors. Prefer the same
 // slot across restarts and skip those already in use by another visible family.
-const groupColors = ["#91BFFF", "#ED9FE2", "#D0E48D", "#BBABFF", "#85D6EB", "#F7E18E", "#E6A5B4", "#9DB2D1"];
+// Hues stay clear of the status colors (peach waiting, mint running, red pending):
+// a group mark must never read as a status.
+const groupColors = ["#91BFFF", "#ED9FE2", "#BBABFF", "#9DB2D1"];
 
 export function sessionGroups(
   links: ReturnType<InboxStore["links"]>,
