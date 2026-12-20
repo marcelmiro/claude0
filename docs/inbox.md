@@ -195,7 +195,8 @@ before painting (a killed window's tty can be reused by a new pane at once).
   click the highlight. An overflowing list never shows half a two-line row; a `↓` line
   counts the Needs you and Running sessions hidden below (hidden parked and recent rows go
   unannounced) — the bottom row unfocused (a flash takes it over), the list's last line
-  focused, above the detail row and hints, left blank when there's nothing to count
+  focused, above the detail row and hints. That line exists only while it holds a
+  count, a flash or the selected row's group; otherwise the list runs into it
   (`renderView`).
 - **Unfocused**, the sidebar is a glance surface (no chrome). **Focus**
   (`sidebarFocus`, default `M-s`) is instant: the toggle signals the renderer directly, and
