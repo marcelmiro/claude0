@@ -362,7 +362,8 @@ export interface TranscriptTurn {
   // notification's summary. Its text stays dropped; the marker is where that turn begins.
   taskNotice?: string;
   // On a `taskNotice`: the notification's `<status>` was `failed` (a command's non-zero exit,
-  // an agent that didn't finish), so the phone keeps it in view instead of folding it.
+  // an agent that didn't finish) or `stopped` (a command cut off when its session ended), so
+  // the phone keeps it in view instead of folding it.
   taskFailed?: true;
   // Claude Code's number for the turn this record starts (`turnPosition.turnIndex`), on
   // the records that start one: a typed prompt, a background notice, a peer message, a

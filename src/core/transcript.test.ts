@@ -411,8 +411,14 @@ test("a turn-end <task-notification> user record is a marker turn: its summary, 
 test("a notice whose <status> is failed is marked failed; its summary's words don't matter", () => {
   const notice = (status: string, summary: string) =>
     `{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>${status}</status>\\n<summary>${summary}</summary>\\n</task-notification>"}}`;
-  const turns = parseTranscript([notice("failed", "Agent x finished"), notice("completed", "the failed-tests job finished")].join("\n"));
-  expect(turns.map((t) => t.taskFailed)).toEqual([true, undefined]);
+  const turns = parseTranscript(
+    [
+      notice("failed", "Agent x finished"),
+      notice("stopped", "Background shell command didn't finish before the previous session ended"),
+      notice("completed", "the failed-tests job finished"),
+    ].join("\n"),
+  );
+  expect(turns.map((t) => t.taskFailed)).toEqual([true, true, undefined]);
 });
 
 test("Claude Code's turn number rides on the turn that starts it, and a delivery batch shares its last record's", () => {
