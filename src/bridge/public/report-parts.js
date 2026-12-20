@@ -4,12 +4,14 @@ import { lexer } from "./vendor/marked.mjs";
 
 export const REPORT_ID = /^[\w-]{22}$/;
 
+/** A reply split around its figures: prose, or the caption of figure `number`. @typedef {{ number?: number, text: string }} ReportPart */
+
 export function reportParts(text, origin) {
   const prefix = origin + "/?r=";
   if (!text.includes(prefix)) return null;
   const tokens = lexer(text);
   let url;
-  /** @type {{ number?: number, text: string }[]} */
+  /** @type {ReportPart[]} */
   const parts = [];
   let prose = "";
   function flush() {

@@ -55,7 +55,7 @@ async function loadReport(id, imagesOnly = false) {
 }
 
 /**
- * @param {{ id: string, parts: { number?: number, text: string }[], images?: import("../../types").ReportImage[],
+ * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
  *   width: number, onTap?: (e: MouseEvent, text: string) => unknown }} props
  */
 function Illustrated({ id, parts, images, width, onTap }) {
