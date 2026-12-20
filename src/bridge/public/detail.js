@@ -52,7 +52,7 @@ import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
 // Detail's per-open record of whether the session was unread (`opened`).
-const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false };
+const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
 
 export function Detail() {
   const t = transcript.value;
@@ -468,7 +468,7 @@ export function Detail() {
     // A foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it,
     // which waits for the confirmed thread (the one on screen is the one you left) and moves
     // only to a newly unread reply.
-    if (opened.current.fresh && !threadFresh) opened.current = { ...OPENED, returned: true };
+    if (opened.current.fresh && !threadFresh) opened.current = { ...OPENED, returned: true, shown: opened.current.shown };
     const o = opened.current;
     o.fresh = threadFresh;
     if (!o.settled) {
@@ -492,7 +492,7 @@ export function Detail() {
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if ((opening || o.returned) && report && report.report !== prev?.report) {
+    } else if ((opening || o.returned) && report && report.report !== prev?.report && report.report !== o.shown) {
       follow.current = false;
       el.scrollTop = report.start;
     } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
@@ -504,6 +504,7 @@ export function Detail() {
       el.scrollTop += el.scrollHeight - prev.scrollHeight;
     }
     filledAbove.current = false;
+    if (report) o.shown = report.report; // a return must not take the reply it left as new
     prevPaint.current = {
       partial: !!t?.partial,
       scrollHeight: el.scrollHeight,
