@@ -51,6 +51,9 @@ import { Composer, FailedSend, PendingComposer, SendNotice } from "./composer.js
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
+// Detail's per-open record of whether the session was unread (`opened`).
+const OPENED = { unread: false, settled: false, fresh: false, returned: false };
+
 export function Detail() {
   const t = transcript.value;
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
@@ -309,8 +312,8 @@ export function Detail() {
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
   const reading = useRef(null);
   const showOnScroll = useRef(false);
-  // Only a session opened unread starts at its newest reply; { unread, settled } for the open.
-  const opened = useRef({ unread: false, settled: false });
+  // Only a session opened unread starts at its newest reply. Per open, or per return to it.
+  const opened = useRef({ ...OPENED });
   const [jumpLabel, setJumpLabel] = useState("");
   function updateJump(el) {
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
@@ -450,7 +453,7 @@ export function Detail() {
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       prevPaint.current = null;
-      opened.current = { unread: false, settled: false };
+      opened.current = { ...OPENED };
       showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
@@ -461,11 +464,17 @@ export function Detail() {
     // The saved list painted at a cold open can predate the turn that made the session
     // unread, so the flag is read from confirmed lists until the thread is confirmed too
     // or the reader scrolls. Once the session works again, its next reply opens at the end.
+    // A foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it,
+    // which waits for the confirmed thread (the one on screen is the one you left) and moves
+    // only to a newly unread reply.
+    if (opened.current.fresh && !transcriptFresh.value) opened.current = { ...OPENED, returned: true };
     const o = opened.current;
+    o.fresh = transcriptFresh.value;
     if (!o.settled) {
-      if (session?.unread && !listUnconfirmedSince) o.unread = true;
+      if (session?.unread && !listUnconfirmedSince && (!o.returned || transcriptFresh.value)) o.unread = true;
       // The follow pin's own scrolls also set `moved`; only a reader's scroll leaves the bottom.
-      o.settled = (!!prev?.moved && !follow.current) || (!listUnconfirmedSince && transcriptFresh.value);
+      const left = !o.returned && !!prev?.moved && !follow.current;
+      o.settled = left || (!listUnconfirmedSince && transcriptFresh.value);
     } else if (!finished) o.unread = false;
     const report = o.unread && finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
     reading.current = report;
@@ -473,7 +482,7 @@ export function Detail() {
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
     // The cached thread can be several replies behind. A fresh copy may replace
     // its opening position until the reader moves, even on a tall card/report.
-    const opening = follow.current || !prev?.moved;
+    const opening = follow.current || (o.returned ? !!report : !prev?.moved);
     if (mark && prev?.matched !== search) {
       follow.current = false;
       el.scrollTop = matchTop(el, mark);
