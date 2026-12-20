@@ -34,7 +34,7 @@ import {
 } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
 import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
-import { back, gotoNextAttention, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import { back, gotoNextAttention, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { restoreSession } from "./actions.js";
 import { lpProps, lpStartCopyOnly } from "./press.js";
@@ -42,7 +42,7 @@ import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
 import { foldAnchor } from "./state.js";
-import { matchTop, reportBounds, savedOffset, saveOffset, topIn, topInset } from "./reading-position.js";
+import { matchTop, reportBounds, topIn, topInset } from "./reading-position.js";
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
 import { liveOwned, startsExchange } from "./exchanges.js";
@@ -52,8 +52,12 @@ import { Composer, FailedSend, PendingComposer, SendNotice } from "./composer.js
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
+// Detail's per-open record of whether the session was unread (`opened`).
+const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
+
 export function Detail() {
   const t = transcript.value;
+  const threadFresh = transcriptFresh.value; // read in render, so a return (it going false) re-renders Detail
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
@@ -310,55 +314,22 @@ export function Detail() {
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
   const reading = useRef(null);
   const showOnScroll = useRef(false);
+  // Only a session opened unread starts at its newest reply. Per open, or per return to it.
+  const opened = useRef({ ...OPENED });
   const [jumpLabel, setJumpLabel] = useState("");
-  const bookmark = useRef(null);
-  const saveTimer = useRef(null);
-  function flushBookmark() {
-    clearTimeout(saveTimer.current);
-    const b = bookmark.current;
-    if (b) saveOffset(b.id, b.report, b.offset);
-    bookmark.current = null;
-  }
-  useLayoutEffect(() => {
-    document.addEventListener("visibilitychange", flushBookmark);
-    return () => {
-      document.removeEventListener("visibilitychange", flushBookmark);
-      flushBookmark();
-    };
-  }, [selectedId.value]);
-  function recordPosition() {
-    const el = scrollRef.current;
-    const r = reading.current;
-    if (!r || el.scrollTop < r.start - 2 || el.scrollTop >= r.end) return;
-    bookmark.current = { id: selectedId.value, report: r.report, offset: Math.max(0, el.scrollTop - r.start) };
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(flushBookmark, 250);
-  }
   function updateJump(el) {
-    if (searchHit) {
-      const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
-      if (mark) {
-        const box = el.getBoundingClientRect();
-        const pos = mark.getBoundingClientRect();
-        return setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom ? "↓ Match" : "");
-      }
-    }
-    const r = reading.current;
-    if (!r) return setJumpLabel("");
-    const atEnd = el.scrollTop + el.clientHeight >= r.end - 2;
-    setJumpLabel(atEnd ? "↑ Start" : r.question != null ? "↓ Question" : "↓ End");
+    const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
+    if (!mark) return setJumpLabel("");
+    const box = el.getBoundingClientRect();
+    const pos = mark.getBoundingClientRect();
+    setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom ? "↓ Match" : "");
   }
   function jumpWithinThread() {
     showOnScroll.current = false;
     setShowJump(false);
     const el = scrollRef.current;
-    const r = reading.current;
     const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
     if (mark) el.scrollTop = matchTop(el, mark);
-    else if (r) {
-      const closing = r.question == null ? el.scrollHeight : Math.min(r.question, r.end - el.clientHeight + 16);
-      el.scrollTo({ top: el.scrollTop + el.clientHeight >= r.end - 2 ? r.start : closing, behavior: "smooth" });
-    }
   }
   function showDecision() {
     const el = scrollRef.current;
@@ -480,6 +451,7 @@ export function Detail() {
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       prevPaint.current = null;
+      opened.current = { ...OPENED };
       showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
@@ -487,7 +459,25 @@ export function Detail() {
       setShowJump(false); // a new session opens at the bottom: no lingering controls
     }
     const prev = prevPaint.current;
-    const report = finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
+    // The saved list painted at a cold open can predate the turn that made the session
+    // unread, so the flag is read from confirmed lists until the thread is confirmed too
+    // or the reader scrolls. Once the session works again, its next reply opens at the end.
+    // A foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it,
+    // which waits for the confirmed thread (the one on screen is the one you left) and moves
+    // only to a newly unread reply.
+    if (opened.current.fresh && !threadFresh) opened.current = { ...OPENED, returned: true, shown: opened.current.shown };
+    const o = opened.current;
+    o.fresh = threadFresh;
+    if (!o.settled) {
+      // `o.moved`: a reader's scroll since the open or the return.
+      const left = o.moved && !follow.current;
+      if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
+      o.settled = left || (!listUnconfirmedSince && threadFresh);
+    } else if (!finished) {
+      o.unread = false;
+      o.returned = false;
+    }
+    const report = o.unread && finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
     reading.current = report;
     const card = el.querySelector(".decision");
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
@@ -499,10 +489,10 @@ export function Detail() {
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if (opening && report && report.report !== prev?.report) {
+    } else if ((opening || o.returned) && report && report.report !== prev?.report && report.report !== o.shown) {
       follow.current = false;
-      el.scrollTop = Math.min(report.end - el.clientHeight + 16, report.start + savedOffset(selectedId.value, report.report));
-    } else if (follow.current || (opening && !mark && !card && !report) || (sending && !prev?.sending)) {
+      el.scrollTop = report.start;
+    } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
     } else if ((prev?.partial && t && !t.partial) || start < prev?.start || filledAbove.current) {
@@ -511,6 +501,7 @@ export function Detail() {
       el.scrollTop += el.scrollHeight - prev.scrollHeight;
     }
     filledAbove.current = false;
+    if (report) o.shown = report.report; // a return must not take the reply it left as new
     prevPaint.current = {
       partial: !!t?.partial,
       scrollHeight: el.scrollHeight,
@@ -548,8 +539,10 @@ export function Detail() {
         el.scrollTop += foldAnchor.el.getBoundingClientRect().top - foldAnchor.top;
         return;
       }
-      if (follow.current) el.scrollTop = el.scrollHeight;
-      else if (prev?.card && !prev.moved && !prev.matched) {
+      if (follow.current) {
+        el.scrollTop = el.scrollHeight;
+        if (prev) prev.top = el.scrollTop; // the pin's own scroll is no reader moving
+      } else if (prev?.card && !prev.moved && !prev.matched) {
         // File and PR counts can arrive after a tall decision has been positioned.
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
@@ -605,8 +598,8 @@ export function Detail() {
           const moved = prev && Math.abs(scrollRef.current.scrollTop - prev.top) > 1;
           if (moved) {
             prev.moved = true;
+            opened.current.moved = true;
             prev.top = scrollRef.current.scrollTop;
-            recordPosition();
           }
           syncFloat(moved);
         }}
@@ -876,23 +869,18 @@ export function Detail() {
           <${SendNotice} />
           <div class="navbar">
             <button class="iconbtn" onClick=${back} aria-label=${search ? "Back to results" : "Back to sessions"}>‹</button>
-            <div class=${jumpLabel && !search ? "navtitle reading" : "navtitle"}>
+            <div class="navtitle">
               ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
-              <div class="nav-label">
-                <span class="navname">${session ? listTitle(session) : "session"}</span>
-                <div class="nav-meta">
-                  ${
-                    percent != null &&
-                    html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
-                    >${percent}%</span
-                  >`
-                  }
-                  ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-                  <${ConnPill} />
-                </div>
-              </div>
+              <span class="navname">${session ? listTitle(session) : "session"}</span>
+              ${
+                percent != null &&
+                html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+                >${percent}%</span
+              >`
+              }
+              ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
+              <${ConnPill} />
             </div>
-            ${!search && jumpLabel && html`<button class="report-jump" onClick=${jumpWithinThread}>${jumpLabel}</button>`}
             <!-- Right-aligned cluster, most changeable first: an item only moves when something
                  to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
             ${
