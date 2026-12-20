@@ -1947,7 +1947,7 @@ async function cutShellRow(paneId: string): Promise<boolean> {
  * lives through one phone send, not every later one; C-y at the Mac recovers it. A stash
  * the cut can't take whole (`macOnly`: a paste/image placeholder, too tall to cut, a
  * wrapped shell command) goes back with Ctrl+S. `held`: whether a stash is still held.
- * A failure leaves the popped draft in the box and sends nothing.
+ * A failure sends nothing; the draft is in the box, still stashed, or cut (C-y).
  */
 async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   await sendKey(paneId, "C-s");
