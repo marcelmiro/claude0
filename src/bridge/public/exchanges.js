@@ -148,11 +148,12 @@ const noteOf = (/** @type {Turn} */ t) =>
  * The fold as an outline: each note starts a step holding the calls after it, until the
  * next note; calls before any note make a step with no note. A step never crosses a Claude
  * turn (one run per seg, `end` its last record's time), so its time — to the next step's
- * start, or the run's end — leaves out the idle gaps between turns, and waits on you.
- * @param {{ items: Item[], end: number }[]} runs
+ * start, or the run's end — leaves out the idle gaps between turns, and `spans`, the
+ * exchange's waits on you (an answered question stays in view, so isn't among the items).
+ * @param {{ items: Item[], end: number }[]} runs @param {[number, number][]} spans
  * @returns {{ note: string, items: Item[], ms: number }[]}
  */
-export function buildSteps(runs) {
+export function buildSteps(runs, spans) {
   /** @type {{ note: string, items: Item[], ms: number }[]} */
   const out = [];
   for (const run of runs) {
@@ -165,7 +166,6 @@ export function buildSteps(runs) {
       cur.items.push(it);
     }
     const mine = out.slice(from);
-    const spans = waitSpans(run.items.map((x) => x.turn));
     mine.forEach((st, j) => {
       const a = ms(st.items[0].turn.at);
       const b = j + 1 < mine.length ? ms(mine[j + 1].items[0].turn.at) : run.end;

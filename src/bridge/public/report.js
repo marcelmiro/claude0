@@ -106,9 +106,12 @@ const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</spa
 
 // `waiting`: background tasks this exchange started that are still running. The time is
 // active time only, so it holds still while they run.
-function WorkFold({ ex, k, ms, waiting, searchHit }) {
+function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
-  const steps = buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: sg.end })));
+  const steps = buildSteps(
+    ex.segs.map((sg) => ({ items: sg.work, end: sg.end })),
+    spans,
+  );
   const head = waiting ? [`Waiting on ${plural(waiting, "background task")}`, dur(ms)] : [dur(ms) && `Worked ${dur(ms)}`];
   const bits = [...head, steps.length && plural(steps.length, "step")].filter(Boolean);
   if (!ex.work.length && !waiting) return null;
@@ -273,10 +276,13 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const running = now - start - waitedWithin(spans, start, now);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor(((Number.isNaN(before) ? 0 : before) + running) / 1000)));
   // The live fold is the same outline; its last step is the one running.
-  const steps = buildSteps([
-    ...segs.slice(0, -1).map((sg) => ({ items: sg.work, end: sg.end })),
-    { items: liveItems(ex).slice(segs.slice(0, -1).flatMap((sg) => sg.work).length), end: now },
-  ]);
+  const steps = buildSteps(
+    [
+      ...segs.slice(0, -1).map((sg) => ({ items: sg.work, end: sg.end })),
+      { items: liveItems(ex).slice(segs.slice(0, -1).flatMap((sg) => sg.work).length), end: now },
+    ],
+    spans,
+  );
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
@@ -478,7 +484,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
       return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
         ${gap}${prompt}<${Replies} segs=${ex.segs} width=${docWidth} hitIn=${hitIn} />
-        <${WorkFold} ex=${ex} k=${key} ms=${workedMs(ex, spans)} waiting=${waiting} searchHit=${hitIn(ex.work)} />
+        <${WorkFold} ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />
       </div>`;
     })}
   </div>`;

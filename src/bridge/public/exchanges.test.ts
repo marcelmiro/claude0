@@ -67,7 +67,10 @@ test("the fold reads as steps: each note leads the calls after it, calls before 
     ),
     isPrompt,
   );
-  const steps = buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: sg.end })));
+  const steps = buildSteps(
+    ex.segs.map((sg) => ({ items: sg.work, end: sg.end })),
+    [],
+  );
   expect(steps.map((st) => ({ note: st.note, items: st.items.map((x) => x.i), ms: st.ms }))).toEqual([
     { note: "", items: [1, 2], ms: 3_000 },
     { note: "Found it.", items: [3, 4], ms: 4_000 },
@@ -78,7 +81,8 @@ test("the fold reads as steps: each note leads the calls after it, calls before 
 
 test("a step never crosses a Claude turn, and its time leaves out a wait on you", () => {
   const done: Turn = { role: "user", at: at(40), taskNotice: "bench finished", content: [] };
-  const asked = tool("AskUserQuestion", 3, { answeredAt: at(13) });
+  // Answered, a question carries `qa` and stays in view, out of the work the steps hold.
+  const asked = tool("AskUserQuestion", 3, { answeredAt: at(13), qa: [{ q: "Which?", a: "core" }] });
   const [ex] = exchanges(
     items(
       user("go", 0),
@@ -94,7 +98,10 @@ test("a step never crosses a Claude turn, and its time leaves out a wait on you"
     isPrompt,
   );
   expect(ex.segs.length).toBe(2);
-  const steps = buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: sg.end })));
+  const steps = buildSteps(
+    ex.segs.map((sg) => ({ items: sg.work, end: sg.end })),
+    waitSpans(ex.body.map((x) => x.turn)),
+  );
   expect(steps.map((st) => ({ note: st.note, ms: st.ms }))).toEqual([
     { note: "Asking.", ms: 9_000 }, // 1s → 20s, minus the 10s the question waited on you
     { note: "", ms: 1_000 }, // the notice opening the second turn: an event line, not a toggle (report.js)
