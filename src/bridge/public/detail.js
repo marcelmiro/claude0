@@ -649,7 +649,7 @@ export function Detail() {
                 live=${to === keepTurns && ownsLive}
                 beforeLive=${beforeLive && changes}
                 searchHit=${searchHit}
-                background=${waitedOn}
+                background=${to === keepTurns ? waitedOn : null}
                 needsYou=${!!blocked}
                 upBy=${upByIndex}
                 editAfter=${editAfter}
