@@ -21,7 +21,7 @@ export const DICTATION_OFFLINE_MS = 5 * 60_000;
 // left mid-take; its transcript must land in the composer showing that session NOW, since
 // the one that recorded it is gone and writing only the stored draft lets the open box's
 // next keystroke overwrite it.
-export const liveComposer = { land: null };
+export const liveComposer = { land: /** @type {((sid: string, res: { id: string | null, text: string }) => boolean) | null} */ (null) };
 // Rare on-device failures the host can't see land in the bridge log (`dictation-trace:`);
 // `ms` counts from the take's tap.
 let dtraceT0 = 0;

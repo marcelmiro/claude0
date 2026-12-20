@@ -20,7 +20,12 @@ function readFailures() {
 }
 
 export const failedSends = signal(readFailures());
-export const reviewFrom = signal(null); // View opens the original thread with a way back
+// View opens the original thread with a way back
+export const reviewFrom = signal(
+  /** @type {{ id: string, from: string | null, title: string | null, notice: string, session?: import("../../types").SessionRow | null } | null} */ (
+    null
+  ),
+);
 
 /** @param {FailedSend[]} entries */
 function saveFailures(entries) {
