@@ -207,7 +207,11 @@ iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
   sits over the button (`.cbswitch`): the swipe that opens the menu ticks. It's clipped to the
   button's circle: scaled and rotated, it stood past the button and took taps meant for the
   back button just above. A hold-to-open and
-  moving between rows can't tick.
+  moving between rows can't tick. With the keyboard up (`html.kb`) the switch is hidden and
+  the swipe doesn't tick: a touch on it then held back the gesture's pointer events, so the
+  menu opened late on the hold timer, no row lit under the finger, and the lift was lost
+  (inferred from the symptom and the keyboard-up `cbmenu-rescue` traces, all `on: INPUT`;
+  a keyboard-up rescue `on: BUTTON` would mean the switch wasn't the cause).
 
 ## Dictation
 

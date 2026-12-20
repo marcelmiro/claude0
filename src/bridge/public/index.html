@@ -1164,6 +1164,9 @@
         touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
       }
       .cbtn:disabled + .cbswitch { display: none; }
+      /* keyboard up: a touch on the switch (a form control) held back the gesture's pointer
+         events — the menu opened late on the hold timer, no row lit, the lift was lost */
+      html.kb .cbswitch { display: none; }
       .cblayer { position: fixed; inset: 0; z-index: 40; }
       .cbdim, .cbscrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); animation: cb-fade 0.18s; }
       /* past the layer's edges: while the keyboard pans the page, the fixed layer can sit off
