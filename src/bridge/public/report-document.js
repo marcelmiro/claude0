@@ -53,7 +53,8 @@ function Illustrated({ id, parts, images, width, onTap }) {
   const blocks = [];
   let figures = [];
   function flush() {
-    if (figures.length) blocks.push(html`<div class="report-figures">${figures}</div>`);
+    // preventDefault: a figure tap inside a Worked step note must not also toggle the step (report.js Step).
+    if (figures.length) blocks.push(html`<div class="report-figures" onClick=${(e) => e.preventDefault()}>${figures}</div>`);
     figures = [];
   }
   function add(number, caption) {
@@ -72,7 +73,7 @@ function Illustrated({ id, parts, images, width, onTap }) {
   flush();
   return html`<div class="illustrated" aria-busy=${!loaded}>${blocks}
     ${!loaded && !parts.some((p) => p.number) && html`<div class="imgmark">Loading images…</div>`}
-    ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener">Images unavailable · Open report</a>`}
+    ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
   </div>`;
 }
 
