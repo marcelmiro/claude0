@@ -4,10 +4,10 @@ import { homedir } from "node:os";
 import { PATHS } from "./config";
 import { bridgePort, portkeyOrigin, probe } from "./doctor";
 import { isValidSessionId } from "./last-turn";
+import { REPORT_ID } from "../bridge/public/report-parts.js";
 
 const DIR = `${PATHS.dir}/reports`;
 const RETENTION = 90 * 86_400_000;
-const ID = /^[\w-]{22}$/;
 
 interface Report {
   sessionId: string;
@@ -49,7 +49,7 @@ export async function saveReport(sessionId: string, origin: string, paths: strin
 }
 
 export async function readReport(id: string): Promise<Report | null> {
-  if (!ID.test(id)) return null;
+  if (!REPORT_ID.test(id)) return null;
   try {
     const file = Bun.file(`${DIR}/${id}/report.json`);
     if (Date.now() - file.lastModified >= RETENTION) return null;
@@ -69,7 +69,7 @@ export async function reportImage(id: string, n: number) {
 export async function pruneReports() {
   const now = Date.now();
   for (const dir of await readdir(DIR, { withFileTypes: true }).catch(() => [])) {
-    if (!dir.isDirectory() || !ID.test(dir.name)) continue;
+    if (!dir.isDirectory() || !REPORT_ID.test(dir.name)) continue;
     const path = `${DIR}/${dir.name}`;
     try {
       if (now - (await stat(path)).mtimeMs >= RETENTION) await rm(path, { recursive: true, force: true });

@@ -2,6 +2,8 @@
 // fenced examples stay prose in both the bridge and the app.
 import { lexer } from "./vendor/marked.mjs";
 
+export const REPORT_ID = /^[\w-]{22}$/;
+
 export function reportParts(text, origin) {
   const prefix = origin + "/?r=";
   if (!text.includes(prefix)) return null;
@@ -30,7 +32,7 @@ export function reportParts(text, origin) {
       if (
         !url &&
         value.startsWith(prefix) &&
-        /^[\w-]{22}$/.test(value.slice(prefix.length)) &&
+        REPORT_ID.test(value.slice(prefix.length)) &&
         token.tokens.some((t) => t.type === "link" && t.raw === value)
       )
         url = value;

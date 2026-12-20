@@ -80,6 +80,9 @@ test("private report images survive source removal, never expose paths and expir
     expect(await res.bytes()).toEqual(original);
     expect((await get(path + "/3")).status).toBe(404);
     expect((await get(path + "/report.json")).status).toBe(404);
+    for (const bad of ["/reports/..%2F..%2Fconfig.json", path.slice(0, -1), path + "x/1"]) {
+      expect((await get(bad)).status).toBe(404);
+    }
     const old = new Date(Date.now() - 91 * 86400000);
     utimesSync(dir + "/report.json", old, old);
     utimesSync(dir, old, old);

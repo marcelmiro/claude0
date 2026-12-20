@@ -6,7 +6,7 @@ import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
 import { Lightbox } from "./lightbox.js";
 import { lightbox } from "./state.js";
-import { reportParts } from "./report-parts.js";
+import { REPORT_ID, reportParts } from "./report-parts.js";
 
 function Prose({ text, width, onTap }) {
   const ref = useRef(null);
@@ -104,7 +104,7 @@ export async function openReport(id) {
   app.classList.add("report-page");
   let page;
   try {
-    if (!/^[\w-]{22}$/.test(id)) throw new Error("Invalid report");
+    if (!REPORT_ID.test(id)) throw new Error("Invalid report");
     const report = await loadReport(id);
     page = html`<${ReportPage} id=${id} report=${report}/>`;
   } catch {

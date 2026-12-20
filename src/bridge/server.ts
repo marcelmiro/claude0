@@ -1729,7 +1729,7 @@ async function route(req: Request): Promise<Response> {
     return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
   }
 
-  const report = path.match(/^\/reports\/([\w-]{22})(?:\/([1-9]\d?))?$/);
+  const report = path.match(/^\/reports\/([^/]+)(?:\/([1-9]\d?))?$/); // readReport validates the id
   if (method === "GET" && report) {
     const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
     const id = report[1]!;
