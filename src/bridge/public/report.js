@@ -168,7 +168,15 @@ const callsOnly = (/** @type {Item[]} */ items) =>
 // Calls before any note have no words of Claude's to stand for them: their step is the call
 // card itself, titled by a tally of its tools ("Bash ×3 · Read"), so no one call is singled out.
 function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
-  if (st.note) return plainText(st.note);
+  // A note of only a code block or table previews as nothing: show its first source line.
+  if (st.note)
+    return (
+      plainText(st.note) ||
+      st.note
+        .trim()
+        .split("\n")
+        .find((l) => l.trim() && !l.trim().startsWith("```"))
+    );
   /** @type {Map<string, number>} */
   const counts = new Map();
   for (const b of toolUses(callsOnly(st.items))) counts.set(b.name, (counts.get(b.name) || 0) + 1);
@@ -215,14 +223,15 @@ function Step({ st, k, searchHit, running, start }) {
   };
   const calls = callsOnly(st.items);
   const n = toolUses(calls).length;
-  // A step with no calls opens only to finish a note cut at two lines.
+  // A step with no calls opens only to finish its note.
   const note = useRef(/** @type {HTMLSpanElement | null} */ (null));
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
     const el = note.current;
     if (el) setCut(el.scrollHeight > el.clientHeight + 1);
   });
-  const opens = n > 0 || cut || (open && !!st.note);
+  // The two-line preview drops code blocks and tables: a note with one always opens.
+  const opens = n > 0 || cut || /^\s*(```|\|)/m.test(st.note) || (open && !!st.note);
   const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
     st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
   }${
