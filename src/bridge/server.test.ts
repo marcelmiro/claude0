@@ -379,6 +379,36 @@ test("/shell refuses a second command while one is running", async () => {
   expect((await first).status).toBe(200);
 });
 
+test("a handoff decision is pinned to the offered session and cannot be replayed", async () => {
+  const { InboxStore } = await import("../core/inbox-store");
+  const store = new InboxStore();
+  const parent = crypto.randomUUID();
+  const route = `/sessions/${parent}/handoff`;
+  const decision = { offerId: "9876abcd", decision: "decline" };
+  try {
+    store.offerHandoff(parent, {
+      id: decision.offerId,
+      task: "Check the copy",
+      file: "/tmp/handoff-qa.md",
+      digest: "fixture",
+      repo: "/tmp",
+      directoryId: "fixture",
+      address: "origin",
+      handback: false,
+      createdAt: Date.now(),
+    });
+    expect((await post(route, { decision: "approve" })).status).toBe(400);
+    expect((await post(route, { ...decision, decision: "unknown" })).status).toBe(400);
+    expect((await post("/sessions/another/handoff", decision)).status).toBe(409);
+    const concurrent = await Promise.all([post(route, decision), post(route, decision)]);
+    expect(concurrent.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await post(route, { ...decision, decision: "approve" })).status).toBe(409);
+    expect(store.pendingHandoffs().has(parent)).toBeFalse();
+  } finally {
+    store.close();
+  }
+});
+
 test("/sessions/:id/snooze takes a preset, or an until (ms or ISO) with a wake prompt", async () => {
   const { InboxStore } = await import("../core/inbox-store");
   const store = new InboxStore(); // same temp-HOME db the bridge writes

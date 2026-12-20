@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderView, seedFallback, type ViewState, type VisibleRow } from "./rows";
-import { fmtWakeAbs, plainLen } from "./ansi";
+import { fg, fmtWakeAbs, plainLen } from "./ansi";
 import { wakeAt, type InboxSession } from "../core/inbox-model";
 
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
@@ -39,6 +39,17 @@ function vs(over: Partial<ViewState> = {}): ViewState {
 }
 
 const DIMS = { width: 30, height: 20 };
+
+test("a group stripe keeps the current-pane pin, age and width", () => {
+  const group = { id: "root", label: "Root", color: "#91BFFF" };
+  const linked = sess({ group, name: "a very long name for this narrow pane", real: { paneId: "%1", target: "main:1", status: "ready" } });
+  const view = renderView([linked], vs({ activePaneId: "%1" }), { width: 22, height: 12 }, NOW);
+  const marked = view.rows.filter((r) => r.includes(fg(group.color, "▎")));
+  expect(marked.length).toBe(2);
+  expect(marked[0]).toContain(fg("#FFFFFF", "▎"));
+  expect(marked[0]).toContain("1h");
+  for (const line of marked) expect(plainLen(line.replace(/\x1b\[[0-9;]*m/g, ""))).toBeLessThanOrEqual(22);
+});
 
 const SAMPLE = [
   sess({ id: "n1", since: NOW - 2 * H }),

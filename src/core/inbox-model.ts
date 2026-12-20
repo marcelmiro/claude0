@@ -12,7 +12,59 @@ export type Disposition =
   | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
+export interface SessionGroup {
+  id: string;
+  color: string;
+  label: string;
+}
+
+// Link insertion order keeps re-sorts from changing colors. Prefer the same
+// slot across restarts and skip those already in use by another visible family.
+const groupColors = ["#91BFFF", "#ED9FE2", "#D0E48D", "#BBABFF", "#85D6EB", "#F7E18E", "#E6A5B4", "#9DB2D1"];
+
+export function sessionGroups(
+  links: ReturnType<InboxStore["links"]>,
+  rows: { id: string; name?: string | null }[],
+): Map<string, SessionGroup> {
+  const parents = new Map(links.map(({ child, parent }) => [child, parent]));
+  const names = new Map(rows.map((s) => [s.id, s.name]));
+  const groups = new Map<string, SessionGroup>();
+  let next = 0;
+  for (const { child } of links) {
+    const chain = new Set<string>();
+    let root = child;
+    while (parents.has(root) && !groups.has(root) && !chain.has(root)) {
+      chain.add(root);
+      root = parents.get(root)!;
+    }
+    if (chain.has(root)) continue;
+    let group = groups.get(root);
+    if (!group) {
+      group = { id: root, color: groupColors[next++ % groupColors.length]!, label: names.get(root) || "" };
+      groups.set(root, group);
+    }
+    for (const id of chain) {
+      groups.set(id, group);
+      group.label ||= names.get(id) || "";
+    }
+  }
+  const visible = new Set(rows.map((row) => groups.get(row.id)));
+  const used = new Set<string>();
+  for (const g of new Set(groups.values())) {
+    if (!visible.has(g)) continue;
+    g.label ||= g.id.slice(0, 8);
+    if (used.has(g.color)) {
+      const free = groupColors.find((color) => !used.has(color));
+      // Spread overflow hues around the wheel instead of repeating a visible stripe.
+      g.color = free ?? Bun.color(`hsl(${(used.size * 137.5) % 360}, 52%, 69%)`, "hex") ?? g.color;
+    }
+    used.add(g.color);
+  }
+  return groups;
+}
+
 export interface InboxSession {
+  group?: SessionGroup;
   id: string;
   repo: string;
   name: string;
@@ -216,7 +268,7 @@ import type { InboxStore } from "./inbox-store";
  * tables; the activity snapshot must never shadow them.
  */
 export function stripOverlay(s: InboxSession): InboxSession {
-  const { disposition, archivedAt, autoResumed, ...rest } = s;
+  const { disposition, archivedAt, autoResumed, group, ...rest } = s;
   return rest;
 }
 

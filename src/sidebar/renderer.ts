@@ -21,7 +21,7 @@
 import { openSync, writeSync, closeSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { InboxStore } from "../core/inbox-store";
-import { composeSessions, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
+import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { seedForkName } from "../core/session-api";
@@ -159,6 +159,8 @@ export function runSidebarRenderer(): void {
     try {
       lastDataVersion = store.dataVersion();
       sessions = composeSessions(store);
+      const groups = sessionGroups(store.links(), sessions);
+      for (const s of sessions) s.group = groups.get(s.id);
     } catch {}
   }
 
@@ -1158,8 +1160,13 @@ export function runSidebarRenderer(): void {
                 ? await Bun.$`tmux new-window -d -a -P -F ${"#{window_id}"} -t ${parentWin} -c ${dir} ${cmd}`.quiet().text()
                 : await Bun.$`tmux new-window -d -P -F ${"#{window_id}"} -c ${dir} ${cmd}`.quiet().text()
             ).trim();
-            if (spawned) await Bun.$`tmux select-window -t ${spawned}`.quiet();
-            showFlash(win, "forked → new window");
+            if (!spawned) throw new Error("No fork window");
+            const linked = applyVerb(() => {
+              store.link(forkId, s.id, "fork", Date.now());
+              return true;
+            });
+            await Bun.$`tmux select-window -t ${spawned}`.quiet();
+            showFlash(win, linked ? "forked → new window" : "forked · link failed");
           } catch {
             showFlash(win, "fork failed");
           }

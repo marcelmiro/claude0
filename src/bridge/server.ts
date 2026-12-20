@@ -125,7 +125,8 @@ import {
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
 import { loadState, saveState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
-import { composeSessions, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
+import { decideHandoff, pendingHandoff } from "../core/handoff";
+import { composeSessions, sessionGroups, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
@@ -1096,10 +1097,14 @@ async function computeSessionsPayload(): Promise<unknown> {
         }),
       );
       const projected = new Map(value.map((r) => [r.id, r]));
+      const groups = sessionGroups(store.links(), [...value, ...composed]);
+      const handoffs = store.pendingHandoffs();
       const ordered: unknown[] = [];
       const seen = new Set<string>();
       for (const row of orderInboxRows(composed, discovery, now)) {
         seen.add(row.id);
+        row.meta.group = groups.get(row.id);
+        row.meta.handoff = pendingHandoff(handoffs.get(row.id));
         const detail = projected.get(row.id) ?? (row.snapshot ? await projectSnapshotOnly(row.snapshot, row.meta.since) : null);
         if (detail) ordered.push({ ...detail, inbox: row.meta });
       }
@@ -1954,6 +1959,20 @@ async function route(req: Request): Promise<Response> {
     return json(await sessionPrs(decodeURIComponent(pr[1]!)));
   }
 
+  const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
+  if (method === "POST" && handoff) {
+    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; offerId?: unknown };
+    if (typeof body?.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
+      return json({ ok: false, reason: "bad-decision" }, 400);
+    }
+    const store = getInboxStore();
+    if (!store) return json({ ok: false, reason: "inbox-unavailable" }, 503);
+    const id = decodeURIComponent(handoff[1]!);
+    const result = await decideHandoff(store, id, body.offerId, body.decision);
+    kickSessionsPush(id);
+    return json(result, result.ok ? 200 : 409);
+  }
+
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
   if (method === "POST" && decision) {
     const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
@@ -2238,6 +2257,13 @@ async function route(req: Request): Promise<Response> {
       basePath = entry.baseRepoPath;
     }
     const result = await forkSession(id, repoPath!, basePath!, s?.name);
+    if (result.ok && result.sessionId) {
+      try {
+        getInboxStore()?.link(result.sessionId, id, "fork", Date.now());
+      } catch (error) {
+        console.error("Failed to link fork", result.sessionId, error);
+      }
+    }
     historyCache = null;
     // The fork is a new session — surface it on the next pushed list.
     kickSessionsPush(result.ok ? result.sessionId : undefined);

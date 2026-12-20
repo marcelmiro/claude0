@@ -42,7 +42,7 @@ import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
 import { liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
-import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
+import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
 import { Composer } from "./composer.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
@@ -581,6 +581,7 @@ export function Detail() {
         ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
+        ${!archived && session && html`<${HandoffCard} key=${`handoff-${session.id}`} current=${session.inbox?.handoff} sessionId=${session.id} />`}
       </div>
       <div class="dock">
         <div class="dockbtns">

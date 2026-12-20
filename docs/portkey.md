@@ -90,6 +90,19 @@ Widths come from text metrics, not the DOM: canvas widths per character in the C
 | marked wiring: only a top-level table is sized — one inside a list item or quote sits in a narrower box and keeps marked's plain `<table>`, which pans   | `sizedTables` (`table-layout.js`)                                      |
 | Other markdown surfaces (approve card, tool details, teammate messages, compact summary) call `md(text)` with no width: marked's plain `<table>`         | `md` (`markup.js`)                                                     |
 
+## Linked sessions
+
+Home uses the same group stripe as the sidebar. The group name follows the repo
+and any live progress or park note, and is omitted when it repeats the row title.
+[Inbox](inbox.md#linked-sessions) describes where links come from.
+
+An explicit handoff offer arrives with the origin’s inbox row. `HandoffCard`
+stays in the thread so the composer and Claude’s native questions remain usable.
+The phone posts an offer ID and a decision. The server owns the document, task,
+destination and kickoff. A push can remove the claimed offer before the new
+window registers, so the card keeps its pending state until the request settles.
+Approving leaves the current session open.
+
 ## New session picker
 
 A plain list of names in Portkey's page chrome (the `‹` back header with swipe-back,

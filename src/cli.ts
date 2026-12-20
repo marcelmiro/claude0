@@ -536,7 +536,7 @@ function isSubsequence(sub: string, str: string): boolean {
 // claude0 setup
 // ---------------------------------------------------------------------------
 
-export const HOOK_VERSION = 28;
+export const HOOK_VERSION = 29;
 
 // A bridge-consumer marker older than this is a dead phone connection: the bridge
 // touches it on SSE connect and every 15s heartbeat, so 40s tolerates one missed
@@ -630,11 +630,18 @@ const PRESENCE_CHECK_SNIPPET = `ACT=$(tmux list-clients -t "$SESS" -F '#{client_
     exit 0
   fi`;
 
-// Non-blocking events (UserPromptSubmit/PostToolUse/Notification/Stop/SubagentStop).
+// UserPromptSubmit also intercepts the terminal handoff decision before Claude takes a turn.
 const EVENT_HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 # Claude0 event logger — see LOG_EVENT_SNIPPET.
 ${LOG_EVENT_SNIPPET}
+if [ -n "$TMUX_PANE" ] && [ -z "$LOG_AGENT" ] && [ -z "$LOG_TOOL" ]; then
+  case "$INPUT" in
+    *UserPromptSubmit*handoff*|*handoff*UserPromptSubmit*)
+      case "$(ps -o tty= -p "$CLAUDE_PID" 2>/dev/null | tr -d ' ')" in ''|'?'|'??') exit 0 ;; esac
+      printf '%s' "$INPUT" | claude0 handoff-hook ;;
+  esac
+fi
 `;
 
 // PreToolUse handler. Logs the event (always before the decision), then

@@ -159,15 +159,16 @@ function sessionLine(
   const right = truncate(opts.right, Math.max(2, width - 9));
   const name = displayName(s.name) || s.id.slice(0, 8);
   const rightWidth = plainLen(right);
-  const label = truncate(name, width - 1 - rightWidth - 1);
+  const indent = s.group ? 2 : 1;
+  const label = truncate(name, width - indent - rightWidth - 1);
   const labelWidth = plainLen(label);
-  const pad = " ".repeat(Math.max(1, width - 1 - labelWidth - rightWidth));
+  const pad = " ".repeat(Math.max(1, width - indent - labelWidth - rightWidth));
   const sel = vs.focused && s.id === vs.selectedId;
   // passive "you are here" pin: the session in this window's active pane.
   // white, not a status color — the bar means "you are here" regardless of
   // the session's state (mint here read as "running")
   const pinned = !!vs.activePaneId && s.real?.paneId === vs.activePaneId;
-  const marker = pinned ? fg(C.fg, "▎") : " ";
+  const marker = (pinned ? fg(C.fg, "▎") : " ") + (s.group ? fg(s.group.color, "▎") : "");
   const name1 = sel ? bold(fg(nameColor, label)) : fg(nameColor, label);
   // rightRendered = caller-colored right slot (glyph vs age in different
   // colors); only usable when truncation didn't alter the plain string
@@ -188,9 +189,9 @@ function sessionLine(
   const prColor = (s.pr?.number && PR_CHIP_COLOR[s.pr.state]) || "";
   const prText = prColor ? `#${s.pr!.number}` : "";
   const prWidth = plainLen(prText);
-  const repoLabel = truncate(repo, width - 1 - prWidth - 1);
+  const repoLabel = truncate(repo, width - indent - prWidth - 1);
   const repoWidth = plainLen(repoLabel);
-  const pad2 = " ".repeat(Math.max(1, width - 1 - repoWidth - prWidth));
+  const pad2 = " ".repeat(Math.max(1, width - indent - repoWidth - prWidth));
   const line2 = `${marker}${fg(C.dim, repoLabel)}${pad2}${prText ? fg(prColor, prText) : ""}`;
   return [wrap(line1), wrap(line2)];
 }

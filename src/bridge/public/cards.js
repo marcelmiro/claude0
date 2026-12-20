@@ -1,11 +1,11 @@
-// Cards that hold a session until answered: questions, approvals and terminal dialogs.
+// Session questions, approvals, optional handoffs and terminal dialogs.
 import { useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
 import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
-import { flashError } from "./feedback.js";
+import { flashError, flashNotice } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
@@ -298,6 +298,39 @@ export function ApprovalCard({ approval }) {
       </div>
     </div>
   `;
+}
+
+// A handoff is optional. Leave the composer and any native decision in place.
+export function HandoffCard({ current, sessionId }) {
+  // The server claims the offer before starting Claude. A push can clear
+  // current while we're still waiting for the new pane to register.
+  const [pending, setPending] = useState(null);
+  const [handled, setHandled] = useState(null);
+  const offer = pending?.offer || (current?.id !== handled && current);
+  if (!offer) return null;
+  const busy = pending?.decision;
+  async function decide(decision) {
+    if (busy) return;
+    setPending({ offer, decision });
+    const result = await action(`/sessions/${encodeURIComponent(sessionId)}/handoff`, { offerId: offer.id, decision });
+    setPending(null);
+    if (!result) {
+      refreshSessionsSoon();
+    } else {
+      setHandled(offer.id);
+      if (sessionId === selectedId.value) flashNotice(result.sessionId ? "Handoff started in a linked session" : "Handoff declined");
+    }
+  }
+  return html`<section class="card alert handoff">
+    <div class="who">Linked handoff</div>
+    <strong>${offer.task}</strong>
+    <div class="approve-desc">${offer.repo}</div>
+    <div class="approve-desc">${offer.handback ? "Will report back here when done." : "No automatic handback."}</div>
+    <div class="approve-btns">
+      <button class="btn-deny" disabled=${!!busy} onClick=${() => decide("decline")}>${busy === "decline" ? "Declining…" : "Decline"}</button>
+      <button class="btn-allow" disabled=${!!busy} onClick=${() => decide("approve")}>${busy === "approve" ? "Starting…" : "Approve & start"}</button>
+    </div>
+  </section>`;
 }
 
 // A Claude Code dialog covering the input box (e.g. the "Switch model?" confirm), scraped

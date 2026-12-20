@@ -8,7 +8,7 @@ docblocks carry the implementation detail. Decisions:
 ## Store and sections
 
 - **Store.** `inbox.db` (SQLite) under `~/.config/claude0/` holds the authored facts
-  (`dispositions`, `archived`, provenance `links`), an `events` log, and the
+  (`dispositions`, `archived`, provenance `links`, pending `handoffs`), an `events` log, and the
   daemon's activity `snapshot`. Verbs write facts; discovery owns the snapshot (the bridge
   may only seed an absent row, `seedSnapshotRow`).
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
@@ -54,6 +54,33 @@ docblocks carry the implementation detail. Decisions:
 - **An archived session that never got a prompt skips Recent** (`empty`, `sectionOf`):
   Claude writes no transcript before the first prompt, so there's nothing to reread or
   resume.
+
+## Linked sessions
+
+The sidebar’s `f` and Portkey’s fork route record the new ID and the selected
+session’s ID. A parked job may supply the transcript, but the selected row is
+the parent ([ADR 25](adr/0025-fork-transcript-seeding.md)). `sessionGroups`
+follows these links and handoffs to a common origin across repositories.
+Status, age, parking and archiving stay independent. The white current-pane
+marker stays beside the colored stripe.
+
+In standalone Claude Code, `/handoff` writes an Origin section with the Claude
+session ID, session name and handback decision. The skill runs
+`claude0 handoff <file> <project-dir> "<short task>"` to register a single offer
+for that origin. A new offer replaces the last. An offer expires after a day or
+when the origin is archived. Handback consent only covers the completion message.
+
+- Decide in Portkey or submit `approve handoff <code>` or `decline handoff <code>`
+  in the idle origin. A queued input consumed inside a tool loop can skip
+  `UserPromptSubmit`. The hook passes the decision result to Claude to acknowledge.
+- `decideHandoff` claims the offer once across processes. It checks the content,
+  destination directory and live return address, then gives the new detached
+  window a private copy of the document as its kickoff. Registration confirms
+  startup. Check the window before retrying an unconfirmed launch.
+- To start manually, paste the exact kickoff or just its file path into a fresh
+  session. `linkManualKickoff` checks for earlier input across project directories,
+  links by ID and retires the matching offer. A path by itself grants no handback.
+  The manual route never starts a second window.
 
 ## Daemon and wakes
 
