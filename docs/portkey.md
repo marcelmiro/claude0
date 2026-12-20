@@ -68,13 +68,12 @@ swipe stack when they close (`useSwipeBack`).
 
 ### Reading position
 
-`Detail` follows live output until you scroll up. The newest finished reply, when taller than the thread,
-opens at its first paragraph (`reportBounds`). This applies both
-on entry and when a followed turn finishes. The navbar jumps between Start and the closing
-question (End for other replies). `reading-position.js` saves a pixel offset relative to the
-report, keyed by session and `reportKey` (reply timestamp and text fingerprint). The last 64
-sessions stay on this device. A newer reply starts fresh. A pending decision, failed-send
-review or explicit search takes priority over a bookmark and leaves it untouched.
+`Detail` follows live output until you scroll up, and a session opens at the end. One opened
+unread opens instead at its newest finished reply's first paragraph, when that reply is taller
+than the thread (`reportBounds`); the floating prev/next-prompt and latest buttons appear once
+you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
+open paints from storage can predate the turn, and only until the thread is confirmed too or
+you scroll. A pending decision, failed-send review or search match takes priority.
 
 ## Charts
 
