@@ -3,7 +3,7 @@
 /**
  * @param {string} snippet
  * @param {string} query
- * @param {string} field
+ * @param {import("../../types").MatchField} field
  * @returns {{ start: number, word: string } | null}
  */
 export function snippetHit(snippet, query, field) {
@@ -48,7 +48,7 @@ export function passage(text, { word, before, after, prompt }) {
 
 /**
  * @param {import("../../types").TranscriptTurn[]} turns
- * @param {{ query: string, field?: string, snippet?: string } | null} jump
+ * @param {{ query: string, field?: import("../../types").MatchField, snippet?: string } | null} jump
  */
 export function resolveSearchHit(turns, jump) {
   if (!jump?.snippet || (jump.field !== "content" && jump.field !== "firstPrompt")) return null;
