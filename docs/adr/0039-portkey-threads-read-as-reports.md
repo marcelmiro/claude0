@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps)
 
 ## Context
 
@@ -33,10 +33,10 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   in view, in order. An answered question, a `!` command, a teammate report and a failed
   notice stay in view too, because they're conversation, not work.
 - **One footer row per exchange, under the newest reply.** It folds every turn's tool
-  calls, the notes between them and the routine notices: "Worked 1m · 7 tool calls". With
+  calls, the notes between them and the routine notices: "Worked 1m · 7 steps". With
   several replies no single row can sit in time order, so the footer is a total, where a
   receipt goes. While a turn runs it is the live row, in the same place: the elapsed time,
-  the tool count, the running turn's call in flight and its latest note; while it's
+  the step count, the running turn's latest note and its call in flight; while it's
   waiting on you, that note in full. While only background work the exchange started
   remains, it reads "Waiting on N background tasks".
 - **Turns come from Claude Code's own turn numbers** (`turnPosition.turnIndex` on each
@@ -57,7 +57,10 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   "lead with the finding" and "make the final reply self-contained", since notes now fold
   away. Nested `claude -p` runs and claude0's own `claude -p` calls don't get it.
 - The terminal shows a `<!-- chart: … -->` line above a hinted table.
-- The tool-call chips are one tap away, not on screen. Following a run step by step on the
+- Opened, the footer reads as steps: each note leads the calls made after it, so the
+  work reads by what Claude said it was doing, not as a column of identical chips (most
+  Bash chips read "cd /home/…"; every Bash call carries a description, which labels it).
+- The tool calls are one tap away, not on screen. Following a run step by step on the
   phone now means opening the live row.
 - An exchange that ends on a tool call, or is interrupted, folds like the rest and has no
   document.

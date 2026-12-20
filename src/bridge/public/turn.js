@@ -1,6 +1,7 @@
-// One transcript turn and its parts: bubbles, tool chips and bursts, bash and teammate
+// One transcript turn and its parts: bubbles, tool chips, bash and teammate
 // rows, and the running and compacting rows.
-import { useEffect, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { attachedFileNames, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
 import { bubbleWidth, transcript } from "./state.js";
@@ -139,6 +140,9 @@ export function toolLabel(input, t, withPath = true) {
 // since its record landed) so it turns into the finished chip in place.
 // Edit/Read chips: the dir shrinks (dimmed, ellipsized) and the basename never does — the
 // filename must survive any width, the same treatment as the changed-files list.
+// Set by a Worked step around its calls (report.js `Step`).
+export const StepRows = createContext(false);
+
 function ToolChip({ b, at }) {
   const [open, setOpen] = useState(false);
   const input = b.input || {};
@@ -153,28 +157,36 @@ function ToolChip({ b, at }) {
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  const arg = toolLabel(input, t, !isEdit);
+  // Inside a step a call is a plain row, a Bash call labelled by its description with the
+  // command moved to the tap detail.
+  const rows = useContext(StepRows);
+  const byDesc = rows && name === "Bash" && !!input.description;
+  const arg = byDesc ? input.description : toolLabel(input, t, !isEdit);
   const details = [];
-  if (input.description && input.description !== arg) details.push(input.description);
+  if (byDesc) details.push(input.command || "");
+  else if (input.description && input.description !== arg) details.push(input.description);
   // Result line: an error always shows; a success only for tools whose output is the
   // point (an Edit's "file updated" line says nothing).
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
-  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}`;
+  const mark = rows ? "" : "▸ "; // a step's call card already says these are calls
+  const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);
   // Label is a flex row: the name never shrinks, the argument (or an edit's dir) is the
   // one part that ellipsizes, and the trailing failure notice, timer and chevron never get clipped.
   let label;
   if (isEdit) {
     const slash = path.lastIndexOf("/");
-    label = html`<span class="tname">▸ ${name}</span
+    label = html`<span class="tname">${mark}${name}</span
       ><span class="tpath"
         ><span class="fl-dir">${slash >= 0 ? path.slice(0, slash + 1) : ""}</span
         ><span class="fl-base">${slash >= 0 ? path.slice(slash + 1) : path}</span></span
       >`;
+  } else if (byDesc) {
+    label = html`<span class="tname">${live ? html`<span class="livedot">⦿</span>` : ""}${name}</span><span class="arg">${arg}</span>`;
   } else {
     label = html`<span class="tname"
-        >${live ? html`<span class="livedot">⦿</span>` : "▸"} ${name}${
+        >${live ? html`<span class="livedot">⦿</span>${rows ? "" : " "}` : mark}${name}${
           input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
         }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
@@ -185,6 +197,7 @@ function ToolChip({ b, at }) {
         elapsed && html`<span class="elapsed">· ${elapsed}</span>`
       }${agent && html`<span class="tchev">›</span>`}
     </div>
+    ${rows && !open && res && !res.ok && res.head && html`<div class="terr">${res.head}</div>`}
     ${open && details.length > 0 && html`<div class="tdetail">${details.join("\n")}</div>`}
     ${open && input.message && html`<div class="tdetail">${input.message}</div>`}
     ${
@@ -196,54 +209,6 @@ function ToolChip({ b, at }) {
     }
   </div>`;
 }
-
-// ≥3 consecutive tool-only assistant records read as one burst of work. Collapsed to a
-// one-line tally when the burst predates the user's last prompt (it's history they've
-// already been told about — ADR 13's freshness boundary); expanded while it's the work
-// since that prompt. Tapping the tally expands it in place.
-export function ToolBurst({ turns, collapsed }) {
-  const [open, setOpen] = useState(!collapsed);
-  if (open) {
-    return html`<div class="turn">
-      ${turns.map((tn, k) => html`<${Turn} key=${k} turn=${tn} upCount=${0} canCode=${false} />`)}
-      ${collapsed && html`<div class="burst-less" onClick=${() => setOpen(false)}>▴ collapse</div>`}
-    </div>`;
-  }
-  const counts = new Map();
-  const files = new Set();
-  let failed = 0;
-  for (const tn of turns) {
-    for (const b of tn.content || []) {
-      counts.set(b.name, (counts.get(b.name) || 0) + 1);
-      if (b.result && !b.result.ok) failed++;
-      const p = editedPath(b.input || {});
-      if (p) files.add(p.slice(p.lastIndexOf("/") + 1));
-    }
-  }
-  const total = [...counts.values()].reduce((a, c) => a + c, 0);
-  const names = [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(", ");
-  const fl = [...files];
-  const fileNote = fl.length ? ` · ${fl.slice(0, 2).join(", ")}${fl.length > 2 ? ` +${fl.length - 2}` : ""}` : "";
-  return html`<div class="turn">
-    <div class="tool burst" onClick=${() => setOpen(true)}>
-      <div class="tlabel">
-        <span class="tname">▸ ${total} tool calls${failed > 0 && html` <span class="tres">· ${failed} failed</span>`}</span>
-        <span class="arg">· ${names}${fileNote}</span>
-      </div>
-    </div>
-  </div>`;
-}
-
-// A turn that is nothing but tool calls — the unit ToolBurst groups. An answered
-// question (qa) is conversation, not plumbing — never swallowed into a burst tally.
-export const isToolOnlyTurn = (turn) =>
-  turn.role === "assistant" &&
-  !turn.compactSummary &&
-  !turn.command &&
-  !turn.bash &&
-  !turn.teammate &&
-  (turn.content || []).length > 0 &&
-  turn.content.every((b) => b.type === "tool_use" && !b.qa);
 
 // Time-gap label between turns: the clock alone today, "Yesterday 13:06", else "24/08 13:06".
 // Hard-coded 24h + dd/MM like shared/wake-abs.js — locale-sensitive Intl formatting is

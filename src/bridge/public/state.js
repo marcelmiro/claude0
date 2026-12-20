@@ -120,3 +120,22 @@ export const decidingDialog = signal(null);
 export const transcriptFresh = signal(false);
 
 export const lightbox = signal(null); // src of the image shown full-screen, or null
+
+// A fold toggle pins its header's screen position for the next resize: the thread's pin
+// restores it and stops following, instead of throwing the reader to the end.
+export const foldAnchor = { el: null, top: 0, until: 0 };
+export function anchorFold(el, top) {
+  if (!el) return;
+  foldAnchor.el = el;
+  foldAnchor.top = top ?? el.getBoundingClientRect().top;
+  foldAnchor.until = Date.now() + 1000;
+  // The reader's own scroll ends the hold at once: a live update landing inside the second
+  // must not pull them back.
+  const root = el.closest(".scroll");
+  if (!root) return;
+  const release = () => {
+    if (foldAnchor.el === el) foldAnchor.el = null;
+    for (const ev of ["touchstart", "wheel", "keydown"]) root.removeEventListener(ev, release);
+  };
+  for (const ev of ["touchstart", "wheel", "keydown"]) root.addEventListener(ev, release, { passive: true, once: true });
+}
