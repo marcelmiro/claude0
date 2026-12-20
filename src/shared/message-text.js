@@ -70,10 +70,11 @@ export function withSkill(text, skill) {
 // system notice Claude appends on interrupt — not a typed message. It's shown as a dim event
 // line, and Claude's /rewind picker never lists it as a checkpoint. Mirrors preview/render.ts (MARKER).
 // A files-only send ("[File: …]") is bracketed too, but it's the user's message.
-const isSystemMarkerText = (t) => {
+const isSystemMarkerText = (/** @type {string | undefined} */ t) => {
   const s = (t || "").trim();
   return /^\[.*\]$/.test(s) && stripAttachmentPrefix(s) === s;
 };
+/** @param {import("../types").TranscriptTurn} turn @returns {string | null} */
 export const turnMarkerText = (turn) => {
   const c = turn.content || [];
   return c.length === 1 && c[0].type === "text" && isSystemMarkerText(c[0].text) ? c[0].text : null;
@@ -95,6 +96,7 @@ export const turnMarkerText = (turn) => {
 // kind they counted as plain text prompts, and excluding them now would shift every
 // earlier prompt's upCount. (The server-side lastPromptAt boundary DOES exclude them —
 // "since your last typed prompt" means the human.)
+/** @param {import("../types").TranscriptTurn} turn */
 export const isPromptTurn = (turn) =>
   turn.role === "user" &&
   !turn.queued &&
