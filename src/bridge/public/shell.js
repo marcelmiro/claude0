@@ -37,6 +37,7 @@ export async function openShell() {
 // scrolls sideways rather than wrapping (see .shellrun in index.html) — `ls -l` wrapped
 // at phone width is unreadable. Only the latest run shows in full: older ones clamp to
 // a few lines behind a tap, since the last output is what the sheet was opened for.
+/** @param {{ run: ShellRun, latest: boolean }} props */
 function ShellRunRow({ run, latest }) {
   const [expanded, setExpanded] = useState(false);
   const lines = run.stdout ? run.stdout.replace(/\n$/, "").split("\n") : [];
