@@ -945,10 +945,11 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
       lastAssistant: e.lastAssistant,
       modified: e.modified.toISOString(),
       isActive: e.isActive,
-      ...(e.matchField && q ? { matchField: e.matchField } : {}),
-      ...(e.matchSnippet && q ? { matchSnippet: e.matchSnippet } : {}),
+      // Plain keys, not conditional spreads: a spread skips the excess-property check. JSON drops the undefineds.
+      matchField: e.matchField && q ? e.matchField : undefined,
+      matchSnippet: e.matchSnippet && q ? e.matchSnippet : undefined,
       // Disk checks for the returned page only; live rows just open their session.
-      ...(e.isActive ? {} : { restorable: await restoreState(e.sessionId, e.projectPath, e.baseRepoPath) }),
+      restorable: e.isActive ? undefined : await restoreState(e.sessionId, e.projectPath, e.baseRepoPath),
     })),
   );
 
