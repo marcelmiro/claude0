@@ -817,15 +817,8 @@
       /* bottom nav bar (inside the dock — thumb-reachable; carries back, title,
          status/usage, and the attention-jump button) */
       .navbar { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; margin-bottom: 4px; }
-      .report-jump, .search-nav button { flex: none; background: none; color: var(--peach); border: 0; padding: 0 4px; min-height: 44px; font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
-      .report-jump { margin: -10px -3px; min-width: 82px; }
-      .navbar:has(.report-jump):has(.modebadge) { flex-wrap: wrap; }
-      .navbar:has(.modebadge) .report-jump { order: -1; flex-basis: 100%; margin: -8px 0 0; border-bottom: 1px solid var(--border); }
-      @media (max-width: 389px) {
-        .navbar:has(.report-jump) { flex-wrap: wrap; }
-        .navbar .report-jump { order: -1; flex-basis: 100%; margin: -8px 0 0; border-bottom: 1px solid var(--border); }
-      }
-      .report-jump:active, .search-nav button:active { opacity: 0.6; }
+      .search-nav button { flex: none; background: none; color: var(--peach); border: 0; padding: 0 4px; min-height: 44px; font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+      .search-nav button:active { opacity: 0.6; }
       .search-nav { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); margin: -8px 0 8px; }
       .search-nav span, .search-nav .match-jump { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
       .search-nav button:last-child { color: var(--muted); }
@@ -834,10 +827,6 @@
       /* title = list-row anatomy (status dot + AI name) so the detail header and the
          home row read as the same object; the dot replaces the old status glyph */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
-      .nav-label, .nav-meta { display: contents; }
-      .reading .nav-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-      .reading .nav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-      .navbar .reading .navctx { margin-left: 0; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* ConnPill. Loud on purpose: until confirmed, what's shown may be behind the real
          session — don't act on it blind. Its 1.5s delay lives in shared/wait-state.js; no
