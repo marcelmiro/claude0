@@ -73,7 +73,8 @@ unread opens instead at its newest finished reply's first paragraph, when that r
 than the thread (`reportBounds`); the floating prev/next-prompt and latest buttons appear once
 you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
 open paints from storage can predate the turn, and only until the thread is confirmed too or
-you scroll. A pending decision, failed-send review or search match takes priority.
+you scroll off the bottom. Returning to the open session (a foreground, or a notification tap
+on it) runs the check again. A pending decision, failed-send review or search match takes priority.
 
 ## Charts
 

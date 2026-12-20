@@ -309,8 +309,8 @@ export function Detail() {
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
   const reading = useRef(null);
   const showOnScroll = useRef(false);
-  // Only a session opened unread starts at its newest reply; { unread, settled } for the open.
-  const opened = useRef({ unread: false, settled: false });
+  // Only a session opened unread starts at its newest reply; { unread, settled, fresh } for the open.
+  const opened = useRef({ unread: false, settled: false, fresh: false });
   const [jumpLabel, setJumpLabel] = useState("");
   function updateJump(el) {
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
@@ -450,7 +450,7 @@ export function Detail() {
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
       prevPaint.current = null;
-      opened.current = { unread: false, settled: false };
+      opened.current = { unread: false, settled: false, fresh: false };
       showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
@@ -461,7 +461,11 @@ export function Detail() {
     // The saved list painted at a cold open can predate the turn that made the session
     // unread, so the flag is read from confirmed lists until the thread is confirmed too
     // or the reader scrolls. Once the session works again, its next reply opens at the end.
+    // The thread going unconfirmed under an open session is a foreground or a re-tap
+    // (`resync`, `open`): a return to it, so the check runs again.
+    if (opened.current.fresh && !transcriptFresh.value) opened.current = { unread: false, settled: false, fresh: false };
     const o = opened.current;
+    o.fresh = transcriptFresh.value;
     if (!o.settled) {
       if (session?.unread && !listUnconfirmedSince) o.unread = true;
       // The follow pin's own scrolls also set `moved`; only a reader's scroll leaves the bottom.
