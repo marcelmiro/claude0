@@ -1514,7 +1514,7 @@ function resolveDialog(status: SessionStatus | null, approval: unknown, pt: Retu
 // `compacting: true` while a compaction runs — the transcript shows nothing of it until it
 // ends — plus `compactingSince` (ISO), when its PreCompact was logged, for the elapsed.
 // Shipped only while true: an omitted volatile field means cleared.
-async function compactingField(txId: string): Promise<{ compacting?: true; compactingSince?: string }> {
+async function compactingField(txId: string): Promise<Pick<TranscriptPayload, "compacting" | "compactingSince">> {
   const inFlight = compactionInFlight(txId);
   if (!inFlight || (await nativeStatus(txId)) !== "running") return {};
   return { compacting: true, compactingSince: inFlight.since ? new Date(inFlight.since).toISOString() : undefined };

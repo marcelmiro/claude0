@@ -99,7 +99,7 @@ const MODEL_FAMILIES: Array<[RegExp, string]> = [
 const CURRENT_OPUS = "5.5";
 // Preceded by start/space/"(" so a branch like `feat/high` never reads as an effort.
 const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
-export function parseStatusline(line: string): { model?: string; effort?: string } {
+export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "effort"> {
   const out: { model?: string; effort?: string } = {};
   for (const raw of line.split("•")) {
     const seg = raw.trim();
