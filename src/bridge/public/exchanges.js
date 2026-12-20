@@ -144,9 +144,9 @@ const noteOf = (/** @type {Turn} */ t) =>
         .join("\n")
     : "";
 
-// ToolSearch is the harness loading tool schemas: never something to read.
-const harnessOnly = (/** @type {Turn} */ t) =>
-  t.role === "assistant" && !!(t.content || []).length && t.content.every((b) => b.type === "tool_use" && b.name === "ToolSearch");
+/** ToolSearch is the harness loading tool schemas: never something to read. @param {{ type: string, name?: string }} b */
+export const isHarnessCall = (b) => b.type === "tool_use" && b.name === "ToolSearch";
+const harnessOnly = (/** @type {Turn} */ t) => t.role === "assistant" && !!(t.content || []).length && t.content.every(isHarnessCall);
 
 /**
  * The fold as an outline: each note starts a step holding the calls after it, until the

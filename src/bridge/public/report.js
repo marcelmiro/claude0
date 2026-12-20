@@ -11,6 +11,7 @@ import {
   countFailed,
   dur,
   exchanges,
+  isHarnessCall,
   plainText,
   reportKey,
   toolUses,
@@ -157,7 +158,6 @@ function Steps({ steps, k, searchHit, live = false }) {
 }
 
 // The step's calls without its note, which the step draws as a document above them.
-// ToolSearch is the harness loading tool schemas: never something to read.
 const callsOnly = (/** @type {Item[]} */ items) =>
   items
     .map((it) =>
@@ -166,7 +166,7 @@ const callsOnly = (/** @type {Item[]} */ items) =>
             ...it,
             turn: {
               ...it.turn,
-              content: (it.turn.content || []).filter((b) => b.type !== "text" && !(b.type === "tool_use" && b.name === "ToolSearch")),
+              content: (it.turn.content || []).filter((b) => b.type !== "text" && !isHarnessCall(b)),
             },
           }
         : it,
@@ -200,7 +200,8 @@ function Step({ st, k, searchHit, running, start }) {
   const [startOpen] = useState(() => openByKey.get(k) ?? start);
   const open = override ?? (!!searchHit || startOpen);
   openByKey.set(k, open);
-  const failed = countFailed(st.items);
+  const calls = callsOnly(st.items);
+  const failed = countFailed(calls);
   const noteHit = searchHit && searchHit.index === st.items[0].i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
   const pin = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -229,7 +230,6 @@ function Step({ st, k, searchHit, running, start }) {
     anchorToggle(k, /** @type {HTMLElement} */ (open && head.current ? head.current : e.currentTarget), !open);
     set(!open);
   };
-  const calls = callsOnly(st.items);
   const n = toolUses(calls).length;
   // A step with no calls opens only to finish its note.
   const note = useRef(/** @type {HTMLSpanElement | null} */ (null));
