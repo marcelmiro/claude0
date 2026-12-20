@@ -37,10 +37,10 @@ export function topInset(scroller) {
 
 // The report is the newest reply: an exchange holds one per Claude turn, its Worked row below them.
 export function reportBounds(scroller) {
-  const docs = scroller.querySelectorAll(".reports > .ex:last-child[data-report] .doc");
+  // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
+  const docs = scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)");
   const doc = docs[docs.length - 1];
   if (!doc) return null;
-  // An illustrated reply is several .doc blocks around its figures: measure all of it.
   const block = doc.closest(".illustrated") || doc;
   const top = topIn(scroller, block);
   const start = top - topInset(scroller);

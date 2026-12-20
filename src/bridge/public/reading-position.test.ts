@@ -46,6 +46,15 @@ test("a long report is the exchange's newest reply, opens at its start and recog
   const illustrated = { ...box(125), offsetHeight: 1300 };
   doc.closest = (selector) => (selector === ".illustrated" ? illustrated : selector === ".ex" ? { dataset: { report: "reply" } } : null);
   expect(reportBounds(thread)).toMatchObject({ start: 1057, end: 2365 });
+  // A reply of figures alone has no .doc: the illustrated block itself is the newest reply.
+  const figuresOnly = {
+    ...box(125),
+    offsetHeight: 1300,
+    closest: (selector: string): object | null => (selector === ".ex" ? { dataset: { report: "figures" } } : figuresOnly),
+    lastElementChild: { ...box(1230), textContent: "Figure 1. Checkout", matches: () => false },
+  };
+  const figuresThread = { ...viewport, querySelectorAll: (selector: string) => (selector.includes(".illustrated") ? [older, figuresOnly] : [older]) };
+  expect(reportBounds(figuresThread)).toMatchObject({ report: "figures", start: 1057, end: 2365, question: null });
 });
 
 test("a search opens with its prompt in view unless that would hide the passage", () => {
