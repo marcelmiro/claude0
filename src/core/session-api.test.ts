@@ -39,6 +39,8 @@ import {
   flattenStyled,
   shellModeInput,
   parseQueuedPending,
+  namedQueued,
+  rememberQueuedSend,
   getTranscript,
   sendMessage,
   answerSessionQuestion,
@@ -848,6 +850,25 @@ test("parseQueuedPending: tolerates torn lines and unknown ops", () => {
   expect(parseQueuedPending(raw)).toEqual(["kept"]);
 });
 
+test("parseQueuedPending: an enqueue Claude wrote without text (queued during a compaction) keeps its slot", () => {
+  const at = Date.parse("2026-12-20T21:43:30.187Z");
+  const textless = JSON.stringify({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-20T21:43:30.187Z" });
+  expect(parseQueuedPending([textless].join("\n"))).toEqual([{ enqueuedAt: at }]);
+  // its dequeue shifts it, not the entry queued after it
+  expect(parseQueuedPending([textless, qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
+  // delivered: the user record carries the enqueue's time as `sentAtMs`
+  const landed = JSON.stringify({ type: "user", message: { role: "user", content: "x" }, promptSource: "queued", sentAtMs: at });
+  expect(parseQueuedPending([textless, landed].join("\n"))).toEqual([]);
+});
+
+test("namedQueued: a text-less entry takes the text of the bridge's send that queued it, else drops", () => {
+  const at = Date.parse("2026-12-20T21:43:30.187Z");
+  rememberQueuedSend("/t/a.jsonl", at - 400, at + 150, "proceed with the still open now");
+  expect(namedQueued(["kept", { enqueuedAt: at }], ["/t/a.jsonl"])).toEqual(["kept", "proceed with the still open now"]);
+  expect(namedQueued([{ enqueuedAt: at }], ["/t/other.jsonl"])).toEqual([]); // another session's file
+  expect(namedQueued([{ enqueuedAt: at + 5000 }], ["/t/a.jsonl"])).toEqual([]); // typed in the terminal
+});
+
 test("parseQueuedPending: a desync survivor delivered later is not queued", () => {
   const userRec = (text: string) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
   const attachRec = (text: string) =>
@@ -1140,6 +1161,10 @@ test("queuedAtMark: the queue as it stood at the mark — the drain the Escape w
   expect(await queuedAtMark({ path, size: queued.length })).toBe(true); // Escape before Claude took M
   expect(await queuedAtMark({ path, size: Bun.file(path).size })).toBe(false); // M already dequeued
   expect(await queuedAtMark({ path: join(PATHS.dir, "missing.jsonl"), size: 0 })).toBeUndefined();
+  // A text-less enqueue doesn't count: the op log can leave one undrained for good.
+  const textless = JSON.stringify({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-20T21:43:30.187Z" }) + "\n";
+  writeFileSync(path, textless);
+  expect(await queuedAtMark({ path, size: textless.length })).toBe(false);
 });
 
 test("queuedAtEscape: an enqueue Claude flushes only with the Escape's auto-submit still counts", async () => {

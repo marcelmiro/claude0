@@ -1028,12 +1028,39 @@ function isUserQueueEntry(text: string): boolean {
   return !text.trimStart().startsWith("<task-notification>") && !isTeammateDelivery(text);
 }
 
+/** A message still in Claude's input queue: its text, or when Claude Code enqueued it without one. */
+export type QueuedEntry = string | { enqueuedAt: number };
+
+// Sends the bridge saw Claude queue, oldest first: `from`..`to` brackets the enqueue (the
+// pre-send mark to the read that found it). Only the bridge process records any.
+const queuedSends: { path: string; from: number; to: number; text: string }[] = [];
+
+/** Record a send confirmed queued, so `namedQueued` can name a text-less enqueue it wrote. Kept an hour. */
+export function rememberQueuedSend(path: string, from: number, to: number, text: string): void {
+  while (queuedSends.length > 0 && queuedSends[0]!.to < Date.now() - 3_600_000) queuedSends.shift();
+  queuedSends.push({ path, from, to, text });
+}
+
+/**
+ * The queue's texts, a text-less entry taking the text of the recorded send in the same
+ * transcript whose window holds its enqueue time. One typed in the terminal has no text
+ * anywhere, so it drops.
+ */
+export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
+  return entries.flatMap((e) => {
+    if (typeof e === "string") return [e];
+    const send = queuedSends.find((s) => paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to);
+    return send ? [send.text] : [];
+  });
+}
+
 /**
  * Replay a transcript's `queue-operation` records into the messages still queued at EOF.
  * These are op-log lines, not tree nodes (no `uuid`), so this cannot be derived from the
  * active-branch turns — it mirrors `parseBackgroundTasks`'s linear scan instead. Observed
  * ops (validated against real history): `enqueue` carries the text (none when queued
- * during a compaction — such entries aren't replayed, see `userEnqueueAfter`), `dequeue` carries
+ * during a compaction — such an entry returns as its enqueue time, `namedQueued` names it,
+ * and its delivery record carries that time as `sentAtMs`), `dequeue` carries
  * null (a FIFO shift), `remove` carries the text of the entry Claude consumed mid-turn,
  * `popAll` drains everything (one record per drained entry — clearing is idempotent).
  * Task-notification payloads ride the same queue and must be replayed (a dequeue shifts
@@ -1050,7 +1077,7 @@ function isUserQueueEntry(text: string): boolean {
  * consumed — drop it.
  * A genuinely queued message has landed nowhere yet, so it always survives this check.
  */
-export function parseQueuedPending(jsonl: string | string[]): string[] {
+export function parseQueuedPending(jsonl: string | string[]): QueuedEntry[] {
   const replay = queueReplay();
   for (const line of typeof jsonl === "string" ? jsonl.split("\n") : jsonl) replay.feed(line);
   return replay.pending();
@@ -1063,8 +1090,8 @@ export function parseQueuedPending(jsonl: string | string[]): string[] {
  * `attachment` count, never a queue-operation on re-sent text or a torn line), then applied
  * as a queue op.
  */
-function queueReplay(): { feed(line: string): void; pending(): string[] } {
-  const queue: { text: string; needles: string[][]; delivered: boolean }[] = [];
+function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
+  const queue: { text: string | null; at: number; needles: string[][]; delivered: boolean }[] = [];
   return {
     feed(line) {
       for (const e of queue) {
@@ -1077,7 +1104,7 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
         }
       }
       if (!line.includes('"queue-operation"')) return;
-      let rec: { type?: string; operation?: string; content?: unknown };
+      let rec: { type?: string; operation?: string; content?: unknown; timestamp?: unknown };
       try {
         rec = JSON.parse(line);
       } catch {
@@ -1086,7 +1113,12 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
       if (rec.type !== "queue-operation") return;
       switch (rec.operation) {
         case "enqueue":
-          if (typeof rec.content === "string") queue.push({ text: rec.content, needles: deliveryNeedles(rec.content), delivered: false });
+          if (typeof rec.content === "string") {
+            queue.push({ text: rec.content, at: NaN, needles: deliveryNeedles(rec.content), delivered: false });
+          } else {
+            const at = Date.parse(String(rec.timestamp));
+            queue.push({ text: null, at, needles: Number.isFinite(at) ? [[`"sentAtMs":${at}`]] : [], delivered: false });
+          }
           break;
         case "dequeue":
           queue.shift();
@@ -1101,7 +1133,12 @@ function queueReplay(): { feed(line: string): void; pending(): string[] } {
           break;
       }
     },
-    pending: () => queue.filter((e) => !e.delivered && isUserQueueEntry(e.text)).map((e) => unwrapPastedContent(e.text)),
+    pending: () =>
+      queue.flatMap((e): QueuedEntry[] => {
+        if (e.delivered) return [];
+        if (e.text === null) return Number.isFinite(e.at) ? [{ enqueuedAt: e.at }] : [];
+        return isUserQueueEntry(e.text) ? [unwrapPastedContent(e.text)] : [];
+      }),
   };
 }
 
@@ -1136,7 +1173,7 @@ const branchCache = new Map<
     rev: string;
     turns: TranscriptTurn[];
     backgroundTasks: BackgroundTask[];
-    queuedPending: string[];
+    queuedPending: QueuedEntry[];
     usage: ContextUsage | null;
     cwd: string | null;
   }
@@ -1165,7 +1202,7 @@ interface BranchRead {
   turns: TranscriptTurn[];
   pendingScripts: BackgroundTask[];
   endedWorkflows: BackgroundTask[];
-  queuedPending: string[];
+  queuedPending: QueuedEntry[];
   usage: ContextUsage | null;
   rev: string | null;
   cwd: string | null;
@@ -1272,7 +1309,8 @@ export async function getTranscript(sessionId: string): Promise<SessionTranscrip
   const result = buildSessionTranscript(slimTurns(branch.turns), pendingToolCall(sessionId));
   if (branch.pendingScripts.length > 0) result.pendingScripts = branch.pendingScripts;
   if (branch.endedWorkflows.length > 0) result.endedWorkflows = branch.endedWorkflows;
-  if (branch.queuedPending.length > 0) result.queuedPending = branch.queuedPending;
+  const queuedPending = namedQueued(branch.queuedPending, paths);
+  if (queuedPending.length > 0) result.queuedPending = queuedPending;
   if (branch.rev) result.rev = branch.rev;
   // Usage rides the same cached read — no separate tail read of the file.
   if (branch.usage) result.usage = branch.usage;
@@ -1462,7 +1500,7 @@ export async function queuedAtMark(mark: { path: string; size: number }): Promis
   try {
     const replay = queueReplay();
     for await (const line of jsonlLines(mark.path, 0, mark.size)) replay.feed(line);
-    return replay.pending().length > 0;
+    return replay.pending().some((e) => typeof e === "string");
   } catch {
     return undefined;
   }
