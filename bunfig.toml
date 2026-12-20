@@ -7,7 +7,7 @@ preload = ["./test/helpers/home.ts"]
 
 # bun lint and bun fmt don't read the global git ignore (.scratch/, .plans/), hence those patterns.
 [lint]
-ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".claude/worktrees/**"]
+ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**", ".claude/worktrees/**"]
 
 [lint.rules]
 # The terminal-capture code strips ANSI escapes, which are control characters by design.
@@ -19,4 +19,4 @@ ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".c
 printWidth = 140
 # Leaves html``/css`` template contents alone: they are runtime strings portkey renders.
 embeddedLanguageFormatting = "off"
-ignorePatterns = ["src/bridge/public/vendor/**", ".scratch/**", ".plans/**", ".claude/worktrees/**"]
+ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**", ".claude/worktrees/**"]
