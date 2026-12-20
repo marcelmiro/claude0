@@ -38,7 +38,7 @@ function Doc({ text, width }) {
   return html`<div
     ref=${ref}
     class="bubble md doc"
-    onClick=${(/** @type {MouseEvent} */ e) => chartTap(e) || assistantTap(e, text)}
+    onClick=${(/** @type {MouseEvent} */ e) => (chartTap(e) ? e.preventDefault() : assistantTap(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}
   ></div>`;
 }
@@ -208,6 +208,7 @@ function Step({ st, k, searchHit, running, start }) {
     return () => root.removeEventListener("scroll", check);
   }, [open]);
   const toggle = (/** @type {MouseEvent} */ e) => {
+    if (e.defaultPrevented) return; // the note's own tap: a chart bar read out, a code block or quote copied
     // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened.
     anchorToggle(k, /** @type {HTMLElement} */ (open && head.current ? head.current : e.currentTarget), !open);
     set(!open);
