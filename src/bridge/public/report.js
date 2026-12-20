@@ -23,7 +23,7 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
-import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
+import { anchorFold, bubbleWidth, promptVariant, selectedId, setPromptVariant, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, StepRows, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
@@ -446,6 +446,23 @@ function Clamp({ k, children, reveal }) {
   return html`<div ref=${ref} class=${`pclamp${open ? " open" : ""}${over ? " over" : ""}`} onClick=${over || open ? toggle : undefined}>${children}</div>`;
 }
 
+// PROTOTYPE (branch prototype/prompt-variants): cycles the prompt look.
+const PROMPT_VARIANTS = [
+  ["A", "bubble"],
+  ["B", "rule"],
+  ["C", "band"],
+];
+function PromptBar() {
+  const i = Math.max(
+    0,
+    PROMPT_VARIANTS.findIndex(([v]) => v === promptVariant.value),
+  );
+  const go = (/** @type {number} */ d) => setPromptVariant(PROMPT_VARIANTS[(i + d + PROMPT_VARIANTS.length) % PROMPT_VARIANTS.length][0]);
+  return html`<div class="proto-bar">
+    <button onClick=${() => go(-1)}>‹</button><span>${PROMPT_VARIANTS[i][0]} · ${PROMPT_VARIANTS[i][1]}</span><button onClick=${() => go(1)}>›</button>
+  </div>`;
+}
+
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
  * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
@@ -469,7 +486,8 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
   let prevAt = null;
-  return html`<div ref=${ref} class="reports">
+  return html`<div ref=${ref} class=${`reports pv-${promptVariant.value}`}>
+    <${PromptBar} />
     ${exs.map((ex, n) => {
       const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
       const isLast = n === exs.length - 1;

@@ -2189,6 +2189,15 @@
       .live-tool .lt-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
       .live-tool .lt-time { flex: none; color: var(--dim-text); font: var(--meta); font-size: 12.5px; font-variant-numeric: tabular-nums; }
       .live-tool.desc.on { color: var(--fg); }
+      /* PROTOTYPE (branch prototype/prompt-variants): the prompt looks the bar cycles. */
+      .reports.pv-B .pclamp .bubble.user { background: none; border: 0; border-left: 2px solid rgba(255, 199, 153, 0.55); border-radius: 0;
+        margin: 0 0 14px; max-width: none; width: auto; padding: 1px 0 1px 12px; color: #f2e6da; }
+      .reports.pv-C .pclamp .bubble.user { margin: 0 0 12px; max-width: none; width: auto; border-radius: 12px; }
+      .reports:is(.pv-B, .pv-C) .pclamp .bubble.user:active { transform: none; opacity: 0.7; }
+      .proto-bar { position: fixed; top: 38%; right: 4px; z-index: 70; display: flex; align-items: center; background: #2a5cff; color: #fff; border-radius: 999px; padding: 2px; opacity: 0.9;
+        font: 600 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+      .proto-bar button { background: none; border: 0; color: #fff; min-width: 34px; min-height: 34px; font-size: 18px; padding: 0; }
+      .proto-bar span { white-space: nowrap; }
     </style>
   </head>
   <body>

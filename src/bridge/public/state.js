@@ -139,3 +139,26 @@ export function anchorFold(el, top) {
   };
   for (const ev of ["touchstart", "wheel", "keydown"]) root.addEventListener(ev, release, { passive: true, once: true });
 }
+
+// PROTOTYPE (branch prototype/prompt-variants): how an exchange's prompt is drawn, picked
+// by ?prompt= or the floating bar. A: today's bubble. B: a full-width line under a peach
+// rule, no box. C: a full-width tinted band.
+const PROMPT_KEY = "proto-prompt-variant";
+function initialPromptVariant() {
+  try {
+    const v = new URLSearchParams(location.search).get("prompt");
+    if (v) localStorage.setItem(PROMPT_KEY, v.toUpperCase());
+    const s = localStorage.getItem(PROMPT_KEY) || "A";
+    return ["A", "B", "C"].includes(s) ? s : "A";
+  } catch {
+    return "A";
+  }
+}
+export const promptVariant = signal(initialPromptVariant());
+/** @param {string} v */
+export function setPromptVariant(v) {
+  try {
+    localStorage.setItem(PROMPT_KEY, v);
+  } catch {}
+  promptVariant.value = v;
+}
