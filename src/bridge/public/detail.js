@@ -502,7 +502,7 @@ export function Detail() {
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if (opening && report && (report.report !== prev?.report || figuresSized !== prev?.figuresSized)) {
+    } else if (opening && report && (report.report !== prev?.report || (figuresSized !== prev?.figuresSized && !prev?.moved))) {
       follow.current = false;
       el.scrollTop = Math.min(report.end - el.clientHeight + 16, report.start + savedOffset(selectedId.value, report.report));
     } else if (follow.current || (opening && !mark && !card && !report) || (sending && !prev?.sending)) {
