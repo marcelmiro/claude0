@@ -536,10 +536,16 @@
       .compact-rule { flex: 1; height: 1px; background: var(--dim); }
       .compact-label { color: var(--dim-text); font: 12px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .compact-row.live .compact-label { color: var(--mint); }
+      /* Open, the divider pins at the scroller's top edge like the Worked fold's header. */
+      .reports .compact-row-wrap.open > .compact-row {
+        position: sticky; top: -6px; z-index: 3; background: var(--bg);
+        margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; width: calc(100% + 24px); box-shadow: 0 1px 0 var(--hair);
+      }
       .compact-panel { margin: -4px 0 8px; background: var(--surface); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
       .compact-panel > .md > *:first-child { margin-top: 0; }
       .compact-panel > .md > *:last-child { margin-bottom: 0; }
-      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-top: 8px; }
+      .compact-panel > .md :is(ul, ol) { margin: 4px 0 8px; padding-left: 18px; }
+      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }

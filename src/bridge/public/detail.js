@@ -380,9 +380,9 @@ export function Detail() {
     if (atBottom) follow.current = true;
     else if (el.scrollTop < lastTop.current) follow.current = false;
     lastTop.current = el.scrollTop;
-    // Leave the text unobstructed on arrival. Prompt navigation is still
-    // available while moving through the report or a search result.
-    if (!follow.current && (reading.current || searchHit || decision)) {
+    // Off the bottom the buttons sit over the text's right edge: they show while the
+    // reader scrolls and fade once they stop, never on arrival or on content growth.
+    if (!follow.current) {
       if (!scrolled || !showOnScroll.current) return;
       setShowJump(true);
       clearTimeout(hideJump.current);
@@ -390,10 +390,6 @@ export function Detail() {
         hideJump.current = null;
         setShowJump(false);
       }, 1800);
-    } else if (!follow.current) {
-      clearTimeout(hideJump.current);
-      hideJump.current = null;
-      setShowJump(true);
     } else if (showJump && !hideJump.current) {
       hideJump.current = setTimeout(() => {
         hideJump.current = null;
