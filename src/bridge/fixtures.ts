@@ -890,6 +890,8 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && path === "/sessions") return { sessions: FIXTURE_SESSIONS, inboxStale: false };
   if (method === "GET" && path === "/repos") return FIXTURE_REPOS;
   if (method === "GET" && path === "/history") {
+    const id = params?.get("id");
+    if (id) return { ...FIXTURE_HISTORY, rows: FIXTURE_HISTORY.rows.filter((row) => row.id === id) };
     return params?.get("q") ? FIXTURE_HISTORY_SEARCH : FIXTURE_HISTORY;
   }
   if (method === "GET" && path === "/pending") return [];

@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+import { matchTop, reportBounds, savedOffset, saveOffset } from "./reading-position.js";
+
+test("a bookmark belongs to one session's latest reply, survives navigation and ages out", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  let stored = "bad JSON";
+  const storage = { getItem: () => stored, setItem: (_: string, value: string) => (stored = value) };
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+  try {
+    expect(savedOffset("a", "one")).toBe(0);
+    saveOffset("a", "one", 124);
+    saveOffset("b", "one", 420);
+    expect(savedOffset("a", "one")).toBe(124);
+    expect(savedOffset("a", "two")).toBe(0);
+    saveOffset("a", "two", 321);
+    expect(savedOffset("a", "one")).toBe(0);
+    expect(savedOffset("b", "one")).toBe(420);
+    for (let i = 0; i < 64; i++) saveOffset(String(i), "new", 100);
+    expect(savedOffset("a", "two")).toBe(0);
+    expect(savedOffset("63", "new")).toBe(100);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
+const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
+
+test("a long report starts at its collapsed Worked row and recognizes a closing question", () => {
+  const fold = { ...box(85), offsetHeight: 32 };
+  const doc = {
+    ...box(125),
+    parentElement: { dataset: { report: "reply" }, querySelector: () => fold },
+    offsetHeight: 1300,
+    lastElementChild: { ...box(1230), textContent: "Needs you: Pick a branch.", matches: () => false },
+  };
+  const thread = { ...viewport, querySelector: () => doc };
+  expect(reportBounds(thread)).toEqual({ report: "reply", start: 1017, end: 2365, question: 2170 });
+  fold.getBoundingClientRect = () => ({ top: -340 });
+  doc.lastElementChild.textContent = "Done.";
+  expect(reportBounds(thread)).toMatchObject({ start: 1057, question: null });
+  doc.offsetHeight = 200;
+  expect(reportBounds(thread)).toBeNull();
+});
+
+test("a search opens with its prompt in view unless that would hide the passage", () => {
+  const closest = () => box(72);
+  expect(matchTop(viewport, { ...box(175), closest })).toBe(1004);
+  expect(matchTop(viewport, { ...box(1475), closest })).toBe(2265);
+});

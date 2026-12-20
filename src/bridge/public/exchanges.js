@@ -73,6 +73,17 @@ export function exchanges(items, isPrompt) {
   return out;
 }
 
+// A tail paint and a full branch number the same report differently. Its last reply
+// timestamp survives both, and a text fingerprint distinguishes unstamped reports.
+/** @param {Exchange} ex */
+export function reportKey(ex) {
+  if (!ex.reply) return null;
+  const last = ex.body.findLast(({ turn }) => turn.role === "assistant" && turn.content.some((b) => b.type === "text"));
+  let hash = 2166136261;
+  for (let i = 0; i < ex.reply.length; i++) hash = Math.imul(hash ^ ex.reply.charCodeAt(i), 16777619);
+  return `${last?.turn.at || ""}:${(hash >>> 0).toString(36)}`;
+}
+
 /**
  * Stretches spent waiting on the user, sorted and merged, epoch ms: every answered question
  * and plan approval in the turns, from its call to its result (`answeredAt`), plus the

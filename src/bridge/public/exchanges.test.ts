@@ -4,7 +4,7 @@
  * of the time.
  */
 import { test, expect } from "bun:test";
-import { exchanges, liveOwned, plainText, startsExchange, waitSpans, waitedWithin, type Item, type Turn } from "./exchanges.js";
+import { exchanges, liveOwned, plainText, reportKey, startsExchange, waitSpans, waitedWithin, type Item, type Turn } from "./exchanges.js";
 
 // transcript.js's isPromptTurn (it imports browser-only paths), minus the marker check
 // these fixtures don't exercise: a `!` command or teammate turn that isn't queued is a prompt.
@@ -20,6 +20,15 @@ const tool = (name: string, s: number, extra: object = {}): Turn => ({
   content: [{ type: "tool_use", id: `t${s}`, name, input: {}, result: { ok: true, head: "", lines: 0 }, ...extra }],
 });
 const items = (...turns: Turn[]): Item[] => turns.map((turn, i) => ({ turn, i }));
+
+test("report anchors survive tail paints, ignore plumbing and distinguish replies without timestamps", () => {
+  const key = (...turns: Turn[]) => reportKey(exchanges(items(...turns), isPrompt).at(-1)!);
+  const reply = say("Here it is.", 2);
+  expect(key(user("Ask", 0), reply, { role: "user", content: [], at: at(4) })).toBe(key(reply));
+  expect(key(reply)).not.toBe(key({ ...reply, at: at(3) }));
+  expect(key({ ...reply, at: undefined })).not.toBe(key({ ...say("Different.", 2), at: undefined }));
+  expect(key(user("No answer", 0))).toBeNull();
+});
 
 test("an exchange folds its tool calls and notes; the trailing text is the reply", () => {
   const [ex] = exchanges(

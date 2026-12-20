@@ -18,7 +18,7 @@ import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
-import { startBridge, applyTail, compressJson, isAllowedHost } from "./server";
+import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -36,6 +36,30 @@ afterAll(() => {
 
 const get = (path: string) => fetch(`${base}${path}`);
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+
+test("a saved send can find its exact session beyond the first page of History", async () => {
+  const entries = Array.from({ length: 55 }, (_, i) => ({
+    sessionId: `old-${i}`,
+    projectPath: "",
+    fullPath: "",
+    baseRepoPath: "",
+    repo: "example",
+    branch: "",
+    summary: "",
+    firstPrompt: "",
+    name: "",
+    modified: new Date(1000 - i),
+    messageCount: 0,
+    searchText: "",
+    isActive: true,
+    isDeletedWorktree: false,
+  }));
+  const ids = async (query: string) => (await historyPayload(new URLSearchParams(query), entries)).rows.map((row) => row.id);
+  expect(await ids("")).not.toContain("old-54");
+  expect(await ids("id=old-54")).toEqual(["old-54"]);
+  expect(await ids("id=old-5")).toEqual(["old-5"]);
+  expect(await ids("id=old-")).toEqual([]);
+});
 
 test("the guard refuses a foreign Host and cross-origin browser requests; the shell stays public", async () => {
   const status = async (path: string, headers: Record<string, string>, method = "GET") =>
