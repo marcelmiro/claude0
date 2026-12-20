@@ -34,7 +34,11 @@ Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send s
 - `stash` — a real Mac-side draft, set aside with Claude's own Ctrl+S (`stashInput`), shell
   drafts included. A failed stash aborts the send with `draft-stash-failed`.
 
-A phone send leaves the Mac's draft stashed, not in the box. Claude pops a held stash back
+A phone send leaves the Mac's draft stashed, not in the box, for one send: the next message
+send that finds the box empty with a stash held pops it (Ctrl+S) and cuts it into the kill
+ring, whoever stashed it (`cutHeldStash`); C-y at the Mac recovers it, a shell draft without
+its `!`. A stash the cut can't take whole (`macOnly`) goes back with Ctrl+S and stays. Model
+switches and rewinds never cut it. Claude pops a held stash back
 into the box on every submit, so `sendMessage` and `setSessionModelEffort` stash it again
 right after (`restashAfterSubmit`; the model switch only once its confirmation is read, as
 the marker shares the toast's row). A held stash also changes the image submit's retry: the
@@ -71,7 +75,8 @@ text sits on a shell-mode prompt — read from one styled capture with no keys s
 session's hook events push between the typed text and Claude clearing the box after Enter,
 and that capture would show the phone's own message as a Mac draft. It refreshes with the
 payload, not on each Mac-side keystroke. The composer renders it as one row
-(`MacDraftRow`; its docblock has when "use" shows); a stash alone shows nothing. "use"
+(`MacDraftRow`; its docblock has when "use" shows); a stash alone shows a notice that the
+next send cuts it — over-warning for a stash `cutHeldStash` keeps, since its text isn't on screen. "use"
 marks the copied text (`claude0-mac-used`) and a send carries it as `usedDraft`, so
 `prepareInput` cuts the Mac's copy rather than stashing it. Whether the phone may copy a
 draft at all is the bridge's call (`MacDraft.macOnly`, "Mac only" on the row): the capture
