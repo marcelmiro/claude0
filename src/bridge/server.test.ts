@@ -11,7 +11,8 @@
 import "../../test/helpers/home";
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { brotliDecompressSync } from "node:zlib";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { pruneReports, saveReport } from "../core/report-images";
 import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
@@ -50,6 +51,61 @@ test("the guard refuses a foreign Host and cross-origin browser requests; the sh
   // (tmux, process scans) cold in this fresh server, which can outlast the test timeout.
   expect(await status("/push/vapid-key", { "sec-fetch-site": "same-origin" })).toBe(200);
   expect(await status("/", { host: "evil.example:8473", "sec-fetch-site": "cross-site" })).toBe(200);
+});
+
+test("private report images survive source removal, never expose paths and expire together", async () => {
+  const sid = crypto.randomUUID();
+  const original = await Bun.file(`${import.meta.dir}/public/icon-512.png`).bytes();
+  const source = `${PATHS.dir}/${sid}.png`;
+  await Bun.write(source, original);
+  const { id } = await saveReport(sid, base, [source, source]);
+  rmSync(source);
+  const path = "/reports/" + id;
+  const dir = PATHS.dir + path;
+  try {
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(dir + "/1").mode & 0o777).toBe(0o600);
+    for (const route of [path, path + "?images", path + "/1"]) {
+      expect((await fetch(base + route, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    }
+    const image = { width: 512, height: 512, type: "image/png" };
+    const images = [image, image];
+    expect(await (await get(path + "?images")).json()).toEqual({ images });
+    // No matching transcript yet. Only the saved images are available.
+    expect(await (await get(path)).json()).toEqual({ images, origin: base });
+    const res = await get(path + "/2");
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await res.bytes()).toEqual(original);
+    expect((await get(path + "/3")).status).toBe(404);
+    expect((await get(path + "/report.json")).status).toBe(404);
+    const old = new Date(Date.now() - 91 * 86400000);
+    utimesSync(dir + "/report.json", old, old);
+    utimesSync(dir, old, old);
+    expect((await get(path)).status).toBe(404);
+    expect((await get(path + "/1")).status).toBe(404);
+    await pruneReports();
+    expect(existsSync(dir)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an image batch requires a session and decodable raster files", async () => {
+  const icon = `${import.meta.dir}/public/icon-512.png`;
+  const sid = crypto.randomUUID();
+  await expect(saveReport("", base, [icon])).rejects.toThrow("Claude Code");
+  await expect(saveReport(sid, base, [])).rejects.toThrow("Usage");
+  await expect(saveReport(sid, base, Array(13).fill(icon))).rejects.toThrow("Usage");
+  const truncated = `${PATHS.dir}/${sid}.png`;
+  await Bun.write(truncated, Bun.file(icon).slice(0, 64));
+  try {
+    await expect(saveReport(sid, base, [icon, truncated])).rejects.toThrow();
+    await expect(saveReport(sid, base, [import.meta.path])).rejects.toThrow();
+  } finally {
+    rmSync(truncated);
+  }
 });
 
 test("/checkout names the checkout this bridge loaded and its HEAD", async () => {

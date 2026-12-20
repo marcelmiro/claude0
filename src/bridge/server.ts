@@ -97,7 +97,10 @@ import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } 
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
-import { withFileRefs } from "../shared/message-text.js";
+import { pruneReports, readReport, reportImage } from "../core/report-images";
+import { exchanges } from "./public/exchanges.js";
+import { reportParts } from "./public/report-parts.js";
+import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
 import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
@@ -169,6 +172,9 @@ const STATIC: Record<string, string> = {
   "/turn.js": "turn.js",
   "/exchanges.js": "exchanges.js",
   "/report.js": "report.js",
+  "/report-parts.js": "report-parts.js",
+  "/report-document.js": "report-document.js",
+  "/lightbox.js": "lightbox.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",
   "/dictation.js": "dictation.js",
@@ -1723,6 +1729,29 @@ async function route(req: Request): Promise<Response> {
     return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
   }
 
+  const report = path.match(/^\/reports\/([\w-]{22})(?:\/([1-9]\d?))?$/);
+  if (method === "GET" && report) {
+    const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
+    const id = report[1]!;
+    if (report[2]) {
+      const image = await reportImage(id, Number(report[2]));
+      if (!image) return json({ ok: false }, 404, headers);
+      return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
+    }
+    const saved = await readReport(id);
+    if (!saved) return json({ ok: false }, 404, headers);
+    const { images } = saved;
+    if (url.searchParams.has("images")) return json({ images }, 200, headers);
+    const { turns } = await getTranscript(saved.sessionId);
+    const origin = new URL(saved.url).origin;
+    const exchange = exchanges(
+      turns.map((turn, i) => ({ turn, i })),
+      isPromptTurn,
+    ).find((ex) => ex.reply.includes(saved.url) && reportParts(ex.reply, origin)?.url === saved.url);
+    const prompt = exchange?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+    return json({ images, prompt, reply: exchange?.reply, origin }, 200, headers);
+  }
+
   const image = path.match(IMAGE_PATH);
   if (method === "GET" && image) {
     const id = decodeURIComponent(image[1]!);
@@ -2424,6 +2453,10 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
 
   // Pre-warm the /sessions projection so the phone's first request after a bridge
   // (re)start hits the served-from-cache path instead of paying the discovery sweep.
-  if (!FIXTURES) void computeSessionsPayload().catch(() => {});
+  if (!FIXTURES) {
+    void computeSessionsPayload().catch(() => {});
+    void pruneReports();
+    setInterval(() => pruneReports(), 86_400_000).unref();
+  }
   return server;
 }

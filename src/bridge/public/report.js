@@ -2,8 +2,8 @@
 // is its prompt, one "Worked …" row folding the tool calls, and the reply as a document;
 // the running exchange is one live row. Grouping and timing live in exchanges.js.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { html, md } from "./markup.js";
-import { alignNumbers, chartTap } from "./charts.js";
+import { html } from "./markup.js";
+import { Doc } from "./report-document.js";
 import { countFailed, dur, exchanges, plainText, toolUses, waitSpans, waitedWithin } from "./exchanges.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
@@ -14,20 +14,6 @@ import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, toolLabel, Turn, useTick
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
 
 const plural = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-
-// A reply as a document. Text selects natively (long-press, drag the handles, Copy); a tap
-// still copies a code span or block, and a tap on a bar reads it out.
-function Doc({ text, width }) {
-  const ref = useRef(null);
-  const out = md(text, width);
-  useLayoutEffect(() => alignNumbers(ref.current), [out]);
-  return html`<div
-    ref=${ref}
-    class="bubble md doc"
-    onClick=${(/** @type {MouseEvent} */ e) => chartTap(e) || assistantTap(e, text)}
-    dangerouslySetInnerHTML=${{ __html: out }}
-  ></div>`;
-}
 
 // A run of turns as the turn list draws them: three or more tool-only turns in a row
 // group into one burst, a one-line tally when `collapsed` (an older exchange's work).
@@ -124,7 +110,7 @@ function LiveWork({ ex, k, needsYou, width }) {
       ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
     </div>
     ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} /></div>`}
-    ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
+    ${!open && note && needsYou && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} />`}
   </div>`;
 }
 
@@ -174,8 +160,18 @@ export function Thread({ items, live, finished, needsYou, upBy, editAfter, parti
     const last = exs[exs.length - 1];
     if (!prev.live || live || !finished || exs.length !== prev.n || !last || !last.reply) return;
     const el = ref.current && ref.current.querySelector(".ex:last-child");
-    const anchor = el && (el.querySelector(".wfold-wrap") || el.querySelector(".doc"));
-    if (anchor && onReportDone) onReportDone(anchor, el);
+    if (!el || !onReportDone) return;
+    const doc = el.querySelector(".illustrated, .doc");
+    const anchor = el.querySelector(".wfold-wrap") || doc;
+    if (!anchor) return;
+    // Measure once the saved dimensions reserve space, before the lazy images load.
+    if (doc?.getAttribute("aria-busy") === "true") {
+      const ready = new MutationObserver(() => {
+        ready.disconnect();
+        if (el === ref.current?.lastElementChild && el.contains(doc)) onReportDone(anchor, el);
+      });
+      ready.observe(doc, { attributeFilter: ["aria-busy"] });
+    } else onReportDone(anchor, el);
   });
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
@@ -206,7 +202,7 @@ export function Thread({ items, live, finished, needsYou, upBy, editAfter, parti
       return html`<div class="ex" key=${key}>
         ${gap}${prompt}<${WorkFold} ex=${ex} k=${key} ms=${ms} last=${isLast} />
         ${ex.convo.length > 0 && html`<${Plain} items=${ex.convo} />`}
-        ${ex.reply && html`<${Doc} text=${ex.reply} width=${docWidth} />`}
+        ${ex.reply && html`<${Doc} onTap=${assistantTap} text=${ex.reply} width=${docWidth} />`}
       </div>`;
     })}
   </div>`;

@@ -65,3 +65,38 @@ export function attachedFileNames(t) {
 export function withSkill(text, skill) {
   return `${skill} ${String(text || "").replace(/^\/\S+\s*/, "")}`;
 }
+
+// A whole-line bracketed user turn (e.g. "[Request interrupted by user for tool use]") is a
+// system notice Claude appends on interrupt — not a typed message. It's shown as a dim event
+// line, and Claude's /rewind picker never lists it as a checkpoint. Mirrors preview/render.ts (MARKER).
+// A files-only send ("[File: …]") is bracketed too, but it's the user's message.
+const isSystemMarkerText = (t) => {
+  const s = (t || "").trim();
+  return /^\[.*\]$/.test(s) && stripAttachmentPrefix(s) === s;
+};
+export const turnMarkerText = (turn) => {
+  const c = turn.content || [];
+  return c.length === 1 && c[0].type === "text" && isSystemMarkerText(c[0].text) ? c[0].text : null;
+};
+
+// A real typed prompt — a `user` turn carrying text or an image (excluding the system marker
+// above). Claude records tool results as `user` turns too (content is a lone `tool_result`
+// block), but those are NOT checkpoints in the /rewind picker and render as nothing in the
+// thread. The rewind `upCount` walk must count ONLY prompt turns, or every tool result /
+// interrupt marker inflates the count and the picker cursor overshoots → the server aborts
+// with rewind-mismatch.
+// `queued` turns (messages consumed from the input queue mid-turn) are excluded too:
+// Claude's /rewind picker does not list them, so counting one would shift every earlier
+// prompt's upCount by one.
+// `bash` turns (`!cmd`, content empty) ARE included: Claude's picker lists them (verified
+// live — `! echo … · No code changes`), the deliberate opposite of slash-command turns.
+// `teammate` turns (teams mailbox deliveries, content empty) are included too: they are
+// real user-role API messages that start turns — before the parser gave them their own
+// kind they counted as plain text prompts, and excluding them now would shift every
+// earlier prompt's upCount. (The server-side lastPromptAt boundary DOES exclude them —
+// "since your last typed prompt" means the human.)
+export const isPromptTurn = (turn) =>
+  turn.role === "user" &&
+  !turn.queued &&
+  !turnMarkerText(turn) &&
+  (!!turn.bash || !!turn.teammate || (turn.content || []).some((b) => b.type === "text" || b.type === "image"));

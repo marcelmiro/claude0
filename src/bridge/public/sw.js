@@ -36,6 +36,9 @@ const SHELL_PATHS = [
   "/turn.js",
   "/exchanges.js",
   "/report.js",
+  "/report-document.js",
+  "/report-parts.js",
+  "/lightbox.js",
   "/waiting.js",
   "/cards.js",
   "/dictation.js",
@@ -205,15 +208,16 @@ self.addEventListener("notificationclick", (event) => {
     (async () => {
       await stashTarget(sessionId);
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (wins.length > 0) {
+      const inbox = wins.find((client) => !new URL(client.url).searchParams.has("r"));
+      if (inbox) {
         // focus() alone doesn't navigate — the app listens for this message and
         // re-runs its deep-link logic, switching to the notified session.
         try {
-          await wins[0].focus();
+          await inbox.focus();
         } catch {
           /* focus can fail without user activation — the message still lands */
         }
-        wins[0].postMessage({ type: "open-session", sessionId });
+        inbox.postMessage({ type: "open-session", sessionId });
         return;
       }
       await self.clients.openWindow(sessionId ? `/?s=${encodeURIComponent(sessionId)}` : "/");
