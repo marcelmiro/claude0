@@ -310,6 +310,7 @@ export async function reset(): Promise<void> {
       const target = line.slice(0, spaceIdx);
       const name = line.slice(spaceIdx + 1);
       const [sessionName, windowIndex] = target.split(":");
+      if (!sessionName || windowIndex === undefined) continue;
 
       const cleanName = stripAllPrefixes(name);
       const wKey = `${sessionName}:${windowIndex}`;
@@ -318,16 +319,16 @@ export async function reset(): Promise<void> {
       if (KEEP_NAMES.has(cleanName)) {
         // Shell/tool name — only strip prefix if present
         if (name !== cleanName) {
-          await renameWindow(sessionName!, parseInt(windowIndex!, 10), cleanName);
+          await renameWindow(sessionName, parseInt(windowIndex, 10), cleanName);
           count++;
         }
       } else if (cleanName !== repoName) {
         // AI-generated, tmux-auto "claude", or prefixed name → reset to repo name
-        await renameWindow(sessionName!, parseInt(windowIndex!, 10), repoName);
+        await renameWindow(sessionName, parseInt(windowIndex, 10), repoName);
         count++;
       } else if (name !== cleanName) {
         // Already repo name but has prefix → strip it
-        await renameWindow(sessionName!, parseInt(windowIndex!, 10), cleanName);
+        await renameWindow(sessionName, parseInt(windowIndex, 10), cleanName);
         count++;
       }
     }
