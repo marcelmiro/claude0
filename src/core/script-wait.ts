@@ -17,15 +17,8 @@
  * last-write-wins: it is a pure memo of the transcript, so the worst a lost entry can
  * do is force one re-read that reproduces exactly the same answer.
  */
-import {
-  parseBackgroundTasksFile,
-  pendingScripts,
-  scanAgentScripts,
-  taskKey,
-  taskLive,
-  type AgentScripts,
-  type BackgroundTask,
-} from "./background-tasks";
+import { parseBackgroundTasksFile, pendingScripts, scanAgentScripts, taskKey, taskLive, type AgentScripts } from "./background-tasks";
+import type { BackgroundTask } from "../types";
 import { resolveVerdicts, runnersAlive, type ProbeTarget, type RunnerProbe } from "./runner-verdicts";
 import { resolveTranscriptPath } from "./last-turn";
 import { parkedJobSessions } from "./session-state";

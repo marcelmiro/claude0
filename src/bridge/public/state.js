@@ -2,16 +2,21 @@
 // State with a single owner lives in that module instead.
 import { signal } from "@preact/signals";
 
+/**
+ * @typedef {import("../../types").SessionRow} SessionRow
+ * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
+ */
+
 export const authed = signal(false);
-export const sessions = signal([]);
-export const selectedId = signal(null);
-export const transcript = signal(null);
+export const sessions = signal(/** @type {SessionRow[]} */ ([]));
+export const selectedId = signal(/** @type {string | null} */ (null));
+export const transcript = signal(/** @type {TranscriptPayload | null} */ (null));
 export const bubbleWidth = signal(0); // assistant bubble content width, px — sizes markdown tables (table-layout.js); 0 until the thread measures it
 export const error = signal("");
 export const showHistory = signal(false); // History screen (the windowless archive) open
 export const searchJump = signal(null); // opened from search: {id, query, field, snippet} until Back or a session switch
 
-export const historySession = signal(null); // session-shaped stand-in for a History row absent from sessions.value (>24h)
+export const historySession = signal(/** @type {SessionRow | null} */ (null)); // session-shaped stand-in for a History row absent from sessions.value (>24h)
 export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
 export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
 export const flashUndo = signal(null); // () => void — an Undo on the current notice (Clear draft)

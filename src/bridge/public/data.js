@@ -56,6 +56,15 @@ import {
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
+/**
+ * @typedef {import("../../types").SessionRow} SessionRow
+ * @typedef {import("../../types").SessionsPayload} SessionsPayload
+ * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
+ * @typedef {import("../../types").TranscriptUnchanged} TranscriptUnchanged
+ * @typedef {import("../../types").TranscriptResponse} TranscriptResponse
+ * @typedef {import("../../types").TranscriptEvent} TranscriptEvent
+ */
+
 // Last-fetched payloads per session, so re-opening a session paints instantly
 // (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
 // hopping between sessions doesn't grow memory unchecked.
@@ -64,10 +73,15 @@ export function boundedSet(map, key, value, max = 20) {
   map.set(key, value);
   if (map.size > max) map.delete(map.keys().next().value);
 }
+/** @type {Map<string, TranscriptPayload>} */
 const transcriptCache = new Map(); // sessionId → last /transcript payload (open() paints it)
 
 export let threadUnconfirmedSince = 0; // when transcriptFresh last went false (0 = confirmed)
 
+/**
+ * @param {string} id
+ * @param {TranscriptPayload} data
+ */
 function cacheTranscript(id, data) {
   if (data && data.partial) return; // a tail slice must never become a later open's instant paint
   boundedSet(transcriptCache, id, data);
@@ -85,6 +99,7 @@ const SAVED_CACHE = "claude0-transcripts"; // never "claude0-shell-*": sw.js pru
 const SAVED_TTL_MS = 24 * 3600_000;
 const SAVED_MAX = 20;
 const SAVE_DELAY_MS = 30_000;
+/** @type {Map<string, TranscriptPayload>} */
 const unsaved = new Map(); // sessionId → newest copy not written yet
 let saveTimer = 0;
 const savedKey = (id) => `/saved-thread/${encodeURIComponent(id)}`;
@@ -137,6 +152,10 @@ async function pruneSaved(store) {
 // Capped at SAVED_READ_MS: an open's GET waits on this read in the shared subscription chain,
 // so a storage read that never settled would stall every later open.
 const SAVED_READ_MS = 1000;
+/**
+ * @param {string} id
+ * @returns {Promise<TranscriptPayload | null>}
+ */
 function loadSaved(id) {
   let timer = 0;
   const read = (async () => {
@@ -194,6 +213,7 @@ setTimeout(
 // overlay (`unblock`) also hides the pending and unread flags: the dot draws `pending`
 // over status (`dotStyle`), so masking status alone left it red until the server caught up.
 const statusOverlays = new Map(); // sid → {status: "running"|"ready", until, unblock?}
+/** @type {SessionRow[] | null} */
 let rawSessions = null; // the last server-truth list, before overlays
 
 function overlaidSessions() {
@@ -266,6 +286,7 @@ export function markUnconfirmed() {
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
+/** @param {SessionsPayload | SessionRow[]} data */
 function applySessions(data, asOf = Date.now(), fresh = true) {
   // Payload is `{sessions, inboxStale}`; a bare array (older server) still parses.
   const list = Array.isArray(data) ? data : data && Array.isArray(data.sessions) ? data.sessions : null;
@@ -341,6 +362,7 @@ export async function refreshSessions() {
 }
 
 // A sessions push from the stream. False on a malformed payload.
+/** @param {{ payload: SessionsPayload, computedAt?: number }} msg */
 export function applySessionsPush(msg) {
   // A push is by definition the newest state — supersede any in-flight GET.
   listAppliedSeq = ++listReqSeq;
@@ -378,6 +400,11 @@ let txReqSeq = 0;
 let txAppliedSeq = 0;
 
 // The held copy with an `unchanged` response's volatile fields swapped in.
+/**
+ * @param {TranscriptPayload} held
+ * @param {TranscriptUnchanged} data
+ * @returns {TranscriptPayload}
+ */
 function withVolatile(held, data) {
   const merged = { ...held };
   for (const k of VOLATILE_FIELDS) {
@@ -400,29 +427,30 @@ export async function refreshTranscript() {
   try {
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript${q}`);
     if (!r.ok) return;
-    let data = await r.json();
+    /** @type {TranscriptResponse} */
+    const body = await r.json();
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     // Whether the held copy was current, and what the link carried (compressed bytes).
-    const kind = data.unchanged ? "unchanged" : data.append ? "delta" : heldRev ? "changed" : "full";
+    const kind = "unchanged" in body ? "unchanged" : "append" in body ? "delta" : heldRev ? "changed" : "full";
     const get = {
       get: kind,
       getBytes: Number(r.headers.get("content-length")) || null,
-      ...(data.append && { deltaTurns: data.append.newTurns.length }),
+      ...("append" in body && { deltaTurns: body.append.newTurns.length }),
     };
     noteWait("open", get);
     noteWait("resume", get);
-    if (data.unchanged) {
+    let data;
+    if ("unchanged" in body) {
       const held = transcript.value;
-      if (!held || held.rev !== data.rev) return; // held copy moved on — next poll refetches full
-      data = withVolatile(held, data);
-    }
-    if (data.append) {
-      const rebuilt = withAppend(transcript.value, data);
+      if (!held || held.rev !== body.rev) return; // held copy moved on — next poll refetches full
+      data = withVolatile(held, body);
+    } else if ("append" in body) {
+      const rebuilt = withAppend(transcript.value, body);
       // The held copy moved on in flight. A push bumps txReqSeq and is newer; an overlapping
       // GET that landed first may be older than this one, so rebuild from what is held now.
       if (!rebuilt) return void (seq === txReqSeq && refreshTranscript());
       data = rebuilt;
-    }
+    } else data = body;
     if (seq < txAppliedSeq) return; // a newer response already applied — never regress
     txAppliedSeq = seq;
     applyTranscript(id, data);
@@ -443,6 +471,7 @@ async function fetchTailPaint(id) {
   try {
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript?tail=${TAIL_TURNS}`);
     if (!r.ok) return;
+    /** @type {TranscriptPayload} */
     const data = await r.json();
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     if (seq < txAppliedSeq) return; // a full copy already landed — never regress to a partial
@@ -456,6 +485,10 @@ async function fetchTailPaint(id) {
 // Apply one complete transcript payload (from a fallback GET or a stream push) and
 // reconcile every optimistic transient against it. The payload is always the full
 // active conversation branch — replace, never merge (a rewind can shrink it).
+/**
+ * @param {string} id
+ * @param {TranscriptPayload} data
+ */
 function applyTranscript(id, data) {
   transcript.value = data;
   transcriptFresh.value = true;
@@ -561,6 +594,7 @@ function applyTranscript(id, data) {
 // A transcript push from the stream for the open session.
 // One re-subscribe at a time: every push until it lands carries the same stale base.
 let rebasing = false;
+/** @param {TranscriptEvent} msg */
 export function applyTranscriptPush(msg) {
   const r = applyTranscriptEvent(transcript.value, msg);
   if ("needsFetch" in r) {
@@ -734,7 +768,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  transcript.value = cached ?? (blank ? { turns: [] } : null);
+  transcript.value = cached ?? (blank ? { turns: [], approval: null, dialog: null, macDraft: null } : null);
   flash.value = ""; // drop any stale error from the previously-open session
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;
@@ -805,16 +839,17 @@ async function prefetchTranscript(s) {
   try {
     const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, { signal: ctrl.signal });
     if (!r.ok) return;
-    let data = await r.json();
+    /** @type {TranscriptResponse} */
+    const body = await r.json();
     if (ctrl.signal.aborted) return;
-    if (data.unchanged) {
-      if (!held || held.rev !== data.rev) return;
-      data = withVolatile(held, data);
-    }
-    if (data.append) {
-      data = withAppend(held, data);
+    let data;
+    if ("unchanged" in body) {
+      if (!held || held.rev !== body.rev) return;
+      data = withVolatile(held, body);
+    } else if ("append" in body) {
+      data = withAppend(held, body);
       if (!data) return;
-    }
+    } else data = body;
     cacheTranscript(s.id, data);
     prefetchedCopies.add(data);
     entry.ok = true;

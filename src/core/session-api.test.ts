@@ -79,7 +79,7 @@ import { PENDING_DIR, DECISIONS_DIR } from "./approval";
 import { deadPid } from "../../test/helpers/dead-pid";
 import { PATHS } from "./config";
 import { fixture } from "../../test/helpers/fixture";
-import type { PendingToolCall } from "./jsonl-reader";
+import type { PendingToolCall } from "../types";
 
 beforeEach(() => {
   rmSync(EVENTS_DIR, { recursive: true, force: true });

@@ -42,97 +42,25 @@ import { inheritName, loadNameCache, saveNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
-import {
-  parseBackgroundTasks,
-  liveScripts,
-  agentScriptsAt,
-  withWorkflowProgress,
-  endedWorkflows,
-  type BackgroundTask,
-} from "./background-tasks";
+import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
-import { jsonlLines, WAITS_ON_USER, type PendingQuestion, type PendingToolCall } from "./jsonl-reader";
-import type { QuestionAnswer, RestoreState, ToolResultSummary, TranscriptBlock, TranscriptTurn } from "../types";
-
-export interface SessionTranscript {
-  turns: TranscriptTurn[];
-  lastAssistant?: string;
-  pendingTool?: PendingToolCall;
-  /** First question of an open AskUserQuestion (single-question display path). */
-  openQuestion?: PendingQuestion;
-  /** Every question of an open AskUserQuestion (drives the multi-question answer UI). */
-  openQuestions?: PendingQuestion[];
-  usage?: ContextUsage;
-  /**
-   * The session's working directory (newest record's `cwd`). Display-only on the phone:
-   * chips strip it so an absolute worktree path reads as the repo-relative one the
-   * terminal shows. Tap targets keep the absolute path.
-   */
-  cwd?: string;
-  /** Subagents this session fanned out to (sourced from the `subagents/` dir); omitted when none. */
-  subagents?: SubagentSummary[];
-  /**
-   * Background scripts the session launched and is still waiting on (`run_in_background`
-   * Bash whose `<task-notification>` hasn't arrived). The turn genuinely ends during such
-   * a wait, so without this the session just reads "ready" while e.g. a pr-triage Codex
-   * wait runs for tens of minutes. Omitted when none.
-   */
-  pendingScripts?: BackgroundTask[];
-  /** Workflows that ended (completed or stopped), newest first, with their outcome. Omitted when none. */
-  endedWorkflows?: BackgroundTask[];
-  /**
-   * Messages sitting in Claude Code's input queue — sent while the session was mid-turn
-   * and not yet consumed. The phone renders these as dim "queued" bubbles: they are not
-   * turns yet (no transcript record beyond the queue op), but without them a second
-   * consecutive send is simply invisible until Claude picks it up. Omitted when empty.
-   */
-  queuedPending?: string[];
-  /**
-   * ISO instant of the newest real typed prompt — the phone's boundary between subagents
-   * that finished "since you last asked" (fresh reports, shown) and older ones (collapsed).
-   */
-  lastPromptAt?: string;
-  /**
-   * Opaque revision of the transcript (`combinedRev`) — bumps on ANY JSONL write (append OR
-   * rewind's new branch) and when the live process changes (a resume). The phone snapshots it at rewind time and clears its
-   * optimistic (truncated + prefilled) view once `rev` changes, i.e. once the resend lands.
-   */
-  rev?: string;
-}
-
-/**
- * One `Agent`/`Task` subagent the phone can drill into. Sourced from the session's
- * `subagents/agent-<agentId>.meta.json` + the agent's own jsonl. `spawnDepth` is present
- * on only ~43% of agents (a cheap indent when we have it) — hence optional.
- */
-export interface SubagentSummary {
-  agentId: string;
-  agentType: string;
-  description: string;
-  /** `stopped`: the user interrupted it, or (phone-side only) its session's process is gone. */
-  status: "done" | "running" | "stopped";
-  spawnDepth?: number;
-  /** When a done or stopped agent's jsonl last grew (its end, as mtime ISO). */
-  finishedAt?: string;
-  /** When a running agent started: its meta file is written once, at spawn (mtime ISO). */
-  startedAt?: string;
-}
-
-/** Context-window usage for the mobile status-bar readout (mirrors the Mac statusline). */
-export interface ContextUsage {
-  tokens: number; // input + cache_creation + cache_read of the last assistant turn
-  size: number; // context-window size the tokens are measured against
-  percent: number; // rounded tokens/size
-}
-
-/** The Claude pane's rendered statusline + permission-mode line, scraped from capture. */
-export interface PaneStatusline {
-  statusline?: string; // the user's custom statusline text (tokens • branch • model (effort))
-  mode?: string; // e.g. "⏵⏵ auto mode on", "⏸ plan mode on"
-  model?: string; // current model as an arg key (opus/sonnet/…), parsed from the statusline
-  effort?: string; // current reasoning effort (low/…/ultracode), when the statusline renders it
-}
+import { jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
+import type {
+  BackgroundTask,
+  ContextUsage,
+  MacDraft,
+  PaneDialog,
+  PaneStatusline,
+  PendingToolCall,
+  QuestionAnswer,
+  RestoreState,
+  SessionTranscript,
+  SubagentSummary,
+  ToolResultSummary,
+  TranscriptBlock,
+  TranscriptTurn,
+} from "../types";
 
 // The model/effort arg forms Claude accepts (`/model <x>`, `/effort <x>`) — the switcher's
 // allowlists. Note the `[1m]` suffix, NOT the bare alias: the picker's "Opus" and "Default"
@@ -1713,13 +1641,6 @@ export function stashPresent(capture: string): boolean {
   return box >= 2 && /(?:›|draft) stashed/.test(lines[box - 2]!);
 }
 
-/**
- * What the pane's input box holds for the phone to see: a draft's text ("" for none), Claude's
- * stash, whether the text sits on a shell-mode prompt (portkey's "use" puts it in bash mode),
- * and whether it is `macOnly` — the phone can't send it and have prepareInput cut it.
- */
-export type MacDraft = { text: string; stashed: boolean; shell: boolean; macOnly: boolean };
-
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
 
 /**
@@ -2168,9 +2089,6 @@ function toastConfirmation(capture: string): string | null {
 export function isModelSwitchConfirm(dialog: PaneDialog): boolean {
   return dialog.cursor >= 0 && dialog.options[dialog.cursor]!.startsWith("Yes, switch to ");
 }
-
-/** A Claude Code dialog scraped off the pane: prose above its options, the options, and the cursor's option index (-1 when no option is selected). `clipped`: its top is off the pane (a permission prompt taller than it). */
-export type PaneDialog = { text: string[]; options: string[]; cursor: number; hint?: string; clipped?: true };
 
 const DIALOG_BORDER = /^\s*▔{3,}/;
 const DIALOG_RULE = /^[─╌]{2,}/; // the input box's own rule is always `─` (TOP_RULE)

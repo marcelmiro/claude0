@@ -16,7 +16,11 @@
 const DAY = 86_400_000;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Calendar-day distance in LOCAL days (0 = same day), independent of clock time. */
+/**
+ * Calendar-day distance in LOCAL days (0 = same day), independent of clock time.
+ * @param {number} now
+ * @param {number} until
+ */
 function localDayDiff(now, until) {
   const a = new Date(now);
   a.setHours(0, 0, 0, 0);

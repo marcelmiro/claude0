@@ -5,18 +5,13 @@
 // is DERIVED here at read time from timestamps, so concurrent renderers
 // never race to write transitions.
 
+import type { Section, SessionGroup } from "../types";
 import type { EditScan } from "./edit-dir";
 import type { PullRequestInfo } from "./pull-request";
 
 export type Disposition =
   | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
-
-export interface SessionGroup {
-  id: string;
-  color: string;
-  label: string;
-}
 
 // Link insertion order keeps re-sorts from changing colors. Prefer the same
 // slot across restarts and skip those already in use by another visible family.
@@ -103,8 +98,6 @@ export interface InboxSession {
   /** No user prompt yet (Claude writes no transcript before one), so once archived there is nothing to reread or resume. */
   empty?: boolean;
 }
-
-export type Section = "needs-you" | "running" | "parked" | "done";
 
 // LOCAL dates, not UTC — with ISO slicing a "snooze 1d" pressed at 00:30 local
 // wakes ~90 minutes later (UTC midnight = 02:00 CEST). Day granularity means

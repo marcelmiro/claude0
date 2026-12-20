@@ -148,9 +148,9 @@ export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?:
 export type TranscriptGetBody =
   | ({ append: { baseRev: string; fromIndex: number; newTurns: unknown[] } } & Record<string, unknown>)
   | ({ append?: undefined } & Record<string, unknown>);
-export function transcriptGetBody(
+export function transcriptGetBody<P extends { turns?: unknown[]; rev?: unknown }>(
   sessionId: string,
-  payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
+  payload: P,
   deltaFrom: string | null,
 ): TranscriptGetBody {
   const baseKeys = deltaFrom ? revKeys.get(sessionId)?.find((e) => e.rev === deltaFrom)?.keys : undefined;
@@ -221,9 +221,9 @@ export function deltaTurns(prevKeys: string[] | null, keys: string[]): { kind: "
  * snapshot — the device already holds those turns, and on a long session the
  * uncompressed snapshot is ~1.4MB. Returns what went to each device, for the caller's log.
  */
-export function pushTranscript(
+export function pushTranscript<P extends { turns?: unknown[]; rev?: unknown }>(
   sessionId: string,
-  payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
+  payload: P,
 ): { kind: "snapshot" | "append"; fromIndex: number; bytes: number }[] {
   const turns = Array.isArray(payload.turns) ? payload.turns : [];
   let keys: string[] | null = null; // computed once, only if someone is subscribed

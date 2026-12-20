@@ -11,6 +11,7 @@ import {
   type TranscriptGetBody,
 } from "./stream";
 import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
+import type { TranscriptAppend, TranscriptPayload, TranscriptTurn } from "../types";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
 
@@ -73,7 +74,15 @@ function connect(deviceId: string): { frames: () => Record<string, unknown>[]; c
   };
 }
 
-const turnsOf = (...texts: string[]) => texts.map((t) => ({ role: "user", text: t }));
+const turnsOf = (...texts: string[]): TranscriptTurn[] => texts.map((t) => ({ role: "user", content: [{ type: "text", text: t }] }));
+const tx = (rev: string, turns: TranscriptTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({
+  approval: null,
+  dialog: null,
+  macDraft: null,
+  ...fields,
+  rev,
+  turns,
+});
 
 test("subscribing with the current rev pushes a zero-turn append carrying the volatile fields", () => {
   const dev = connect("dev-held");
@@ -167,24 +176,32 @@ test("appends name the rev they were built on: the declared held rev, then each 
   dev.close();
 });
 
-function deltaBody(body: TranscriptGetBody) {
+// transcriptGetBody passes any payload through, so its body is typed loosely; these tests hand it TranscriptPayloads.
+function deltaBody(body: TranscriptGetBody): TranscriptAppend {
   if (!body.append) throw new Error("expected a delta body");
-  return body;
+  return body as TranscriptAppend;
 }
 
 test("a delta GET over a remembered rev ships only the changed tail, and rebuilds the full payload", () => {
-  const held = { rev: "g1", turns: turnsOf("a", "b") };
+  const held = tx("g1", turnsOf("a", "b"));
   transcriptGetBody("s-get", held, null); // the GET that handed out g1
-  const now = { rev: "g2", turns: turnsOf("a", "b", "c"), approval: { tool: "Bash" } };
+  const approval = { sessionId: "s-get", ts: 1, tool: "Bash", tool_use_id: "t1", input: {} };
+  const now = tx("g2", turnsOf("a", "b", "c"), { approval });
   const body = transcriptGetBody("s-get", now, "g1");
-  expect(body).toEqual({ rev: "g2", approval: { tool: "Bash" }, append: { baseRev: "g1", fromIndex: 2, newTurns: turnsOf("c") } });
+  expect(body).toEqual({
+    rev: "g2",
+    approval,
+    dialog: null,
+    macDraft: null,
+    append: { baseRev: "g1", fromIndex: 2, newTurns: turnsOf("c") },
+  });
   expect(withAppend(held, deltaBody(body))).toEqual(now);
 });
 
 test("a delta GET re-ships from a turn amended in place (a tool result landing on an earlier turn)", () => {
-  const held = { rev: "g1", turns: turnsOf("p", "call 1", "call 2") };
+  const held = tx("g1", turnsOf("p", "call 1", "call 2"));
   transcriptGetBody("s-amend", held, null);
-  const now = { rev: "g2", turns: turnsOf("p", "call 1 done", "call 2") };
+  const now = tx("g2", turnsOf("p", "call 1 done", "call 2"));
   const body = transcriptGetBody("s-amend", now, "g1");
   expect(body.append).toMatchObject({ fromIndex: 1, newTurns: turnsOf("call 1 done", "call 2") });
   expect(withAppend(held, deltaBody(body))).toEqual(now);

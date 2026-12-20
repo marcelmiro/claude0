@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
+import type { PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { trustCursor } from "./session-api";
@@ -13,7 +14,7 @@ const documentPath = /^\/tmp\/handoff-[a-zA-Z0-9._-]+\.md$/;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
 const lifetime = 24 * 60 * 60_000;
 
-export function pendingHandoff(offer?: HandoffOffer) {
+export function pendingHandoff(offer?: HandoffOffer): PendingHandoff | undefined {
   if (!offer || Date.now() - offer.createdAt >= lifetime) return;
   const { id, task, repo, handback } = offer;
   return { id, task, repo, handback };

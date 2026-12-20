@@ -12,7 +12,8 @@
  *   wraps, shifting every row below and corrupting click + scroll math).
  */
 import { abbreviateRepo } from "../core/notifications";
-import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
+import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession } from "../core/inbox-model";
+import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { renderMode, type Mode, type RepoRow } from "./modes";
 import type { SearchHit } from "./search-worker";
