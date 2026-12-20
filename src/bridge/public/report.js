@@ -266,16 +266,17 @@ function Step({ st, k, searchHit, running, start }) {
     st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
   }${n ? html`<span class="step-badge">${plural(n, "call")}</span>` : ""}${
     failed ? html`<span class="step-badge bad">${failed} failed</span>` : ""
-  }</span>${opens ? html`<span class=${`chev${open ? " open" : ""}`}></span>` : ""}`;
+  }</span><span class=${`chev${open ? " open" : ""}${opens ? "" : " ghost"}`}></span>`;
+  const right = html`<span class="step-right">${meta}</span>`;
   const label = stepLabel(st);
   return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}${opens ? "" : " still"}`}>
-    ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${meta}</div>`}
+    ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${right}</div>`}
     <div class="step-head" ref=${head} onClick=${opens ? toggle : undefined}>
       ${
         open && st.note
-          ? html`<div class="step-doc">${withMatch(html`<${Doc} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
-          : html`<span class="step-note" ref=${note}>${label}</span>`
-      }${meta}
+          ? html`<div class="step-doc">${right}${withMatch(html`<${Doc} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
+          : html`<span class="step-note" ref=${note}>${label}</span>${right}`
+      }
     </div>
     ${
       open &&
@@ -382,9 +383,11 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
         </div>`
       : html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
           <span class="lt-name">${cur.name}</span>
-          <span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>${
-            v !== "A" && callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`
-          }
+          ${
+            v !== "A" && slash < 0
+              ? html`<span class="lt-path"><span class="lt-dir lt-text">${cur.detail}</span></span>`
+              : html`<span class="lt-path"><span class="lt-dir">${slash >= 0 ? cur.detail.slice(0, slash + 1) : ""}</span><span class="lt-base">${slash >= 0 ? cur.detail.slice(slash + 1) : cur.detail}</span></span>`
+          }${v !== "A" && callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
         </div>`);
   const noteLine = !open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`;
   // PROTOTYPE (C): the header's height sets where an open step's bar pins under it, and while

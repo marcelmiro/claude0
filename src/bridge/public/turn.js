@@ -169,7 +169,7 @@ function ToolChip({ b, at }) {
   // point (an Edit's "file updated" line says nothing).
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
-  const mark = rows ? "" : "▸ ";
+  const mark = rows ? "" : "▸ "; // inside a step the live dot hangs in the margin (CSS)
   const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);
   // Label is a flex row: the name never shrinks, the argument (or an edit's dir) is the
@@ -183,10 +183,10 @@ function ToolChip({ b, at }) {
         ><span class="fl-base">${slash >= 0 ? path.slice(slash + 1) : path}</span></span
       >`;
   } else if (byDesc) {
-    label = html`<span class="tname">${live ? html`<span class="livedot">⦿</span> ` : ""}${name}</span><span class="arg">${arg}</span>`;
+    label = html`<span class="tname">${live ? html`<span class="livedot">⦿</span>` : ""}${name}</span><span class="arg">${arg}</span>`;
   } else {
     label = html`<span class="tname"
-        >${live ? html`<span class="livedot">⦿</span>` : mark} ${name}${
+        >${live ? html`<span class="livedot">⦿</span>${rows ? "" : " "}` : mark}${name}${
           input.subagent_type && html` <span class="tsub">${input.subagent_type}</span>`
         }${input.to && html` <span class="tsub">→ ${input.to}</span>`}</span
       >${arg && html`<span class="arg">${arg}</span>`}`;
