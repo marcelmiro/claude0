@@ -24,12 +24,12 @@ describe("forkParent", () => {
     expect(await forkParent(CHILD, path)).toBe(PARENT);
   });
 
-  test("claude0's seeded fork: the copied records keep the parent's sessionId", async () => {
+  test("claude0's seeded copy is not read as a fork: its source may be a parked job, and the launcher links the parent", async () => {
     const path = await transcript("seeded", [
       { type: "mode", sessionId: PARENT },
       { type: "assistant", sessionId: PARENT, uuid: "a1" },
     ]);
-    expect(await forkParent(CHILD, path)).toBe(PARENT);
+    expect(await forkParent(CHILD, path)).toBeNull();
   });
 
   test("a session's own first reply proves it isn't a fork", async () => {

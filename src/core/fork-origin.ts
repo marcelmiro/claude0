@@ -8,25 +8,25 @@ import { jsonlLines } from "./jsonl-reader";
 import { resolveTranscriptPaths } from "./last-turn";
 
 /**
- * The session a transcript was forked from, read from its first records. A fork's
- * transcript opens with records copied from its parent. claude0's seeded forks copy them
- * verbatim, keeping the parent's `sessionId`; Claude's own fork rewrites `sessionId` but
- * leaves `requestSessionId` on each copied assistant record, naming the session whose
- * request produced it. Claude writes that field on no other record (2.1.353), so it names
- * the session the record came from: the parent, or an earlier ancestor in a fork of a
- * fork, which groups the same. Decided at the first assistant record: the parent's id,
- * null for a session that isn't a fork, undefined until the first reply lands.
+ * The session a transcript was forked from, read from its first records. Claude's own
+ * fork copies the parent's records, rewriting `sessionId` but leaving `requestSessionId`
+ * on each copied assistant record, naming the session whose request produced it. Claude
+ * writes that field on no other record (2.1.353), so it names the session the record came
+ * from: the parent, or an earlier ancestor in a fork of a fork, which groups the same.
+ * A copy claude0 seeded keeps its source's `sessionId`, which is deliberately not read:
+ * the source can be a parked job rather than the parent, and the launcher links the right
+ * parent just after seeding. Decided at the first assistant record: the parent's id, null
+ * for a session that isn't a fork, undefined until the first reply lands.
  */
 export async function forkParent(sessionId: string, path: string): Promise<string | null | undefined> {
   try {
     for await (const line of jsonlLines(path)) {
-      let r: { type?: string; sessionId?: string; requestSessionId?: string };
+      let r: { type?: string; requestSessionId?: string };
       try {
         r = JSON.parse(line);
       } catch {
         continue;
       }
-      if (r.sessionId && r.sessionId !== sessionId) return r.sessionId;
       if (r.type === "assistant") return r.requestSessionId && r.requestSessionId !== sessionId ? r.requestSessionId : null;
     }
   } catch {}
