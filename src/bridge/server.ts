@@ -36,6 +36,7 @@ import {
   transcriptRevAt,
   sendMessage,
   userEnqueueAfter,
+  rememberQueuedSend,
   transcriptMark,
   answerSessionQuestion,
   clarifySessionQuestion,
@@ -431,17 +432,22 @@ function sendResult(r: SendResult): Response {
 // waiting for its send to return, and an Escape landing mid-typing splits the message.
 const typing = new Map<string, Promise<unknown>>();
 
-/** Send; when Claude was busy and `confirmQueued`, also answer whether it queued the message
- *  (an enqueue past the pre-send mark, `userEnqueueAfter`). Image sends skip it: the phone hands back only text sends on Stop. */
-async function sendTracked(id: string, send: () => Promise<SendResult>, confirmQueued = true): Promise<SendResult> {
+/** Send `text`; when Claude was busy, also answer whether it queued the message (an enqueue
+ *  past the pre-send mark, `userEnqueueAfter`) and remember its text for a text-less enqueue
+ *  (`rememberQueuedSend`). Image sends pass null and skip it: the phone hands back only text sends on Stop. */
+async function sendTracked(id: string, send: () => Promise<SendResult>, text: string | null): Promise<SendResult> {
   // Registered before the status read, so a Stop arriving at once still waits for the typing.
   const typed = (async () => {
-    const mark = confirmQueued && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
-    return { r: await send(), mark };
+    const from = Date.now();
+    const mark = text !== null && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
+    return { r: await send(), mark, from };
   })();
   typing.set(id, typed);
-  const { r, mark } = await typed.finally(() => typing.get(id) === typed && typing.delete(id));
-  return r.ok && mark ? { ...r, queued: await userEnqueueAfter(mark, 600) } : r;
+  const { r, mark, from } = await typed.finally(() => typing.get(id) === typed && typing.delete(id));
+  if (!r.ok || !mark) return r;
+  const queued = await userEnqueueAfter(mark, 600);
+  if (queued && text !== null) rememberQueuedSend(mark.path, from, Date.now(), text);
+  return { ...r, queued };
 }
 
 // ---------------------------------------------------------------------------
@@ -2090,7 +2096,7 @@ async function route(req: Request): Promise<Response> {
       pruneOldUploads();
       const message = withFileRefs(text, docPaths);
       const used = form.get("usedDraft");
-      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), false);
+      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), null);
       // Image-only (empty text) can't text-match; fall back to the turn's prompt_id anchor.
       if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: message.trim() ? message : undefined });
       return sendResult(r);
@@ -2099,7 +2105,7 @@ async function route(req: Request): Promise<Response> {
     const text = body.text;
     if (typeof text !== "string") return json({ ok: false, reason: "bad-text" }, 400);
     const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
-    const r = await sendTracked(id, () => sendMessage(id, text, [], used));
+    const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
     return sendResult(r);
   }
