@@ -252,7 +252,10 @@ Order of one dictation:
    stopped stream. iOS can mute that kept stream, which happened after the app sat in the
    background, and leave it muted. The track still reads "live" but records silence (0-byte
    takes) with no orange mic dot, so a muted track is replaced with a fresh one before
-   recording. A track that mutes or ends mid-take finishes the take. It uses the built-in mic whenever one is listed: dictating through a
+   recording. A track that mutes or ends mid-take finishes the take. iOS can also leave the
+   kept track live and unmuted while it delivers nothing (0 chunks). Both runs of such takes
+   (1 on 12-05, 3 in a row on 12-20) began within seconds of the app returning to the
+   foreground, and the muted check above can't see them. An empty take drops the kept stream so the next tap acquires a fresh one. It uses the built-in mic whenever one is listed: dictating through a
    Bluetooth earbud came out badly garbled ("The urgency that is. Calculate." for "new
    incidents in better stack"), because earbud mics record narrowband call audio.
 2. **Speak on red.** The button shows a grey spinner only while the mic stream is being
