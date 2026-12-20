@@ -2,6 +2,7 @@
 // prompt, every finished Claude turn's reply as a document, and one footer row under the
 // newest reply folding all the work: the live row while a turn runs, then "Waiting on
 // background tasks" or "Worked". Grouping and timing live in exchanges.js.
+import { effect } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
@@ -93,8 +94,8 @@ function Plain({ items, searchHit }) {
 }
 
 // Open/closed per exchange, shared by the live row and the fold it becomes, and per step.
-// Only while the thread stays up: leaving the session clears it (Thread), so a
-// session always opens with everything folded.
+// Only while you stay in the session: leaving it (below) clears it, so a session always
+// opens with everything folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
 function useOpen(/** @type {string} */ key, reveal) {
@@ -131,6 +132,13 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
 // it back where it was when opened, so you land on what you were reading.
 /** @type {Map<string, number>} */
 const preOpen = new Map();
+// Keyed on the selected session, not on Thread unmounting: Detail remounts Thread
+// mid-session (a search jump's split thread rejoining), which must not fold anything.
+effect(() => {
+  void selectedId.value;
+  openByKey.clear();
+  preOpen.clear();
+});
 function anchorToggle(/** @type {string} */ key, /** @type {HTMLElement} */ el, /** @type {boolean} */ opening) {
   if (opening) preOpen.set(key, el.getBoundingClientRect().top);
   anchorFold(el, opening ? undefined : preOpen.get(key));
@@ -450,12 +458,6 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   const hitIn = (group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
-  useLayoutEffect(
-    () => () => {
-      for (const m of [openByKey, preOpen]) for (const key of [...m.keys()]) if (key.startsWith(`${sid}:`)) m.delete(key);
-    },
-    [sid],
-  );
   let prevAt = null;
   return html`<div ref=${ref} class="reports">
     ${exs.map((ex, n) => {
