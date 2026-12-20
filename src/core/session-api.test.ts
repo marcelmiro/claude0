@@ -875,6 +875,10 @@ test("namedQueued: a text-less entry takes the text of the bridge's send that qu
   const old = at - 7_200_000;
   rememberQueuedSend("/t/b.jsonl", old - 400, old + 150, "two hours ago");
   expect(namedQueued([{ enqueuedAt: old }], ["/t/b.jsonl"])).toEqual([]); // past the hour
+  // overlapping sends: each names one entry, never both
+  rememberQueuedSend("/t/c.jsonl", at, at + 1000, "A");
+  rememberQueuedSend("/t/c.jsonl", at + 500, at + 1500, "B");
+  expect(namedQueued([{ enqueuedAt: at + 700 }, { enqueuedAt: at + 900 }], ["/t/c.jsonl"])).toEqual(["A", "B"]);
 });
 
 test("parseQueuedPending: a desync survivor delivered later is not queued", () => {

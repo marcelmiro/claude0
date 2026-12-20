@@ -1047,12 +1047,15 @@ export function rememberQueuedSend(path: string, from: number, to: number, text:
  * anywhere, so it drops.
  */
 export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
+  const used = new Set<(typeof queuedSends)[number]>(); // overlapping windows: one send names one entry
   return entries.flatMap((e) => {
     if (typeof e === "string") return [e];
     const send = queuedSends.find(
-      (s) => paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to && s.to >= Date.now() - 3_600_000,
+      (s) => !used.has(s) && paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to && s.to >= Date.now() - 3_600_000,
     );
-    return send ? [send.text] : [];
+    if (!send) return [];
+    used.add(send);
+    return [send.text];
   });
 }
 
