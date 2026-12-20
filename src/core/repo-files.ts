@@ -341,7 +341,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
     map.set(path, {
       path,
       status: statusByPath.get(path) || "M",
-      ...(origByPath.has(path) ? { orig: origByPath.get(path) } : {}),
+      orig: origByPath.get(path),
       add: binary ? 0 : Number(a) || 0,
       del: binary ? 0 : Number(d) || 0,
       binary,

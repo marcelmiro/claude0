@@ -100,7 +100,7 @@ export function parsePr(raw: string): Extract<PullRequestInfo, { number: number 
       add: pr.additions,
       del: pr.deletions,
       failing: latestChecks(pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
-      ...(pr.reviewDecision ? { reviewDecision: pr.reviewDecision } : {}),
+      reviewDecision: pr.reviewDecision ? pr.reviewDecision : undefined,
     };
   } catch {
     return null;
