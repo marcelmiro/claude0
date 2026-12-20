@@ -25,8 +25,8 @@ export const copied = signal(false); // transient "✓ copied" pill (clipboard s
 // `fresh`: sent to an idle session, so it opens a new exchange (`liveOwned`).
 // `after` is the held thread's newest turn time at tap (`newestTurnAt`, shared/sync.js) — only
 // a user turn stamped after it retires the bubble. `queued`: the bridge saw Claude queue it —
-// needed because a message queued during a compaction never reaches `queuedPending` (its
-// enqueue record carries no text). `deliveredAt` marks a `!cmd` or `/command` the bridge
+// needed because a message queued during a compaction has no text in its enqueue record, so
+// it reaches `queuedPending` only once the bridge names it (`namedQueued`). `deliveredAt` marks a `!cmd` or `/command` the bridge
 // typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
 // over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
 // plain — never "sending". An unqueued /compact renders as the live CompactingRow instead.
