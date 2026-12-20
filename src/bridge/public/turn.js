@@ -1,10 +1,10 @@
 // One transcript turn and its parts: bubbles, tool chips, bash and teammate
 // rows, and the running and compacting rows.
 import { createContext } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
-import { attachedFileNames, stripAttachmentPrefix } from "/message-text.js";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
-import { bubbleWidth, transcript } from "./state.js";
+import { anchorFold, bubbleWidth, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
 import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
@@ -368,6 +368,7 @@ export function RunningTool({ tool }) {
 // shows); token counts when there's no statusline to size against (an archived session).
 function CompactRow({ turn }) {
   const [open, setOpen] = useState(false);
+  const openTop = useRef(0);
   const c = turn.compact || {};
   const sl = transcript.value && transcript.value.statusline;
   const size = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
@@ -384,12 +385,22 @@ function CompactRow({ turn }) {
     sized && `${k(c.preTokens)} → ${k(c.postTokens)} tokens`,
     c.durationMs != null && `took ${fmtElapsed(Math.round(c.durationMs / 1000))}`,
   ].filter(Boolean);
-  const text = (turn.content || [])
-    .filter((b) => b.type === "text")
-    .map((b) => b.text)
-    .join("\n\n");
-  return html`<div class="compact-row-wrap">
-    <button class="compact-row" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+  const text = compactSummaryBody(
+    (turn.content || [])
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("\n\n"),
+  );
+  // Open, the divider pins at the top (CSS); closing puts it back where it was opened from,
+  // like the Worked fold (anchorFold).
+  const toggle = (/** @type {MouseEvent} */ e) => {
+    const el = /** @type {HTMLElement} */ (e.currentTarget);
+    if (!open) openTop.current = el.getBoundingClientRect().top;
+    anchorFold(el, open ? openTop.current : undefined);
+    setOpen(!open);
+  };
+  return html`<div class=${`compact-row-wrap${open ? " open" : ""}`}>
+    <button class="compact-row" aria-expanded=${open} onClick=${toggle}>
       <span class="compact-rule"></span>
       <span class="compact-label">↻ ${c.trigger === "auto" ? "auto-compacted" : "compacted"}${change && ` · ${change}`}</span>
       <span class="compact-rule"></span>
@@ -397,8 +408,8 @@ function CompactRow({ turn }) {
     ${
       open &&
       html`<div class="compact-panel">
-      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
       ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
+      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
     </div>`
     }
   </div>`;

@@ -102,3 +102,23 @@ export const isPromptTurn = (turn) =>
   !turn.queued &&
   !turnMarkerText(turn) &&
   (!!turn.bash || !!turn.teammate || (turn.content || []).some((b) => b.type === "text" || b.type === "image"));
+
+// Claude Code wraps a compaction summary in instructions to the model: a "This session is
+// being continued…" line, a <system-reminder> and a "Summary:" label before it; "If you need
+// specific details…", resume instructions and "The messages after this summary…" after it.
+const SUMMARY_LABEL = /(?:^|\n)Summary:[ \t]*\n/;
+const SUMMARY_TAIL =
+  /\n[ \t]*(?:If you need specific details from before compaction|Continue the conversation from where it left off|The messages after this summary are)/;
+/**
+ * The summary a compaction wrote, without the wrapper addressed to Claude.
+ * @param {string} t
+ * @returns {string}
+ */
+export function compactSummaryBody(t) {
+  let s = String(t || "");
+  const label = s.match(SUMMARY_LABEL);
+  if (label && label.index !== undefined) s = s.slice(label.index + label[0].length);
+  else s = s.replace(/^This session is being continued[^\n]*\n/, "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, "");
+  const tail = s.search(SUMMARY_TAIL);
+  return (tail >= 0 ? s.slice(0, tail) : s).trim();
+}
