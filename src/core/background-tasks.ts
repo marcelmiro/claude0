@@ -557,7 +557,7 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
     const phase = newest.id
       ? ((await Bun.file(`${runDir}/${newest.id}.meta.json`).json()) as { workflowPhase?: unknown }).workflowPhase
       : undefined;
-    return { ...(typeof phase === "string" && { phase }), done, lastAt };
+    return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
   } catch {
     return null;
   }
@@ -627,8 +627,8 @@ export async function backgroundLead(tasks: BackgroundTask[]): Promise<Backgroun
     return {
       kind: "workflow",
       label: workflow.label,
-      ...(workflow.launchedAt && { launchedAt: workflow.launchedAt }),
-      ...(workflow.progress && { progress: workflow.progress }),
+      launchedAt: workflow.launchedAt || undefined,
+      progress: workflow.progress || undefined,
     };
   }
   const wait = tasks.find((t) => t.kind === "script" && !t.service);
