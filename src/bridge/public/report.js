@@ -1,10 +1,11 @@
-// The thread as reports (docs/portkey.md § The thread as reports): each finished exchange
-// is its prompt, one "Worked …" row folding the tool calls, and the reply as a document;
-// the running exchange is one live row. Grouping and timing live in exchanges.js.
+// The thread as reports (docs/portkey.md § The thread as reports): each exchange is its
+// prompt, every finished Claude turn's reply as a document, and one footer row under the
+// newest reply folding all the work: the live row while a turn runs, then "Waiting on
+// background tasks" or "Worked". Grouping and timing live in exchanges.js.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
-import { countFailed, dur, exchanges, plainText, reportKey, toolUses, waitSpans, waitedWithin } from "./exchanges.js";
+import { countFailed, dur, exchanges, plainText, reportKey, toolUses, waitingOn, waitSpans, waitedWithin, workedMs } from "./exchanges.js";
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
@@ -99,12 +100,13 @@ function useOpen(/** @type {string} */ key, reveal) {
 }
 const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</span>` : null);
 
-function WorkFold({ ex, k, ms, last, searchHit }) {
+// `waiting`: background tasks this exchange started that are still running. The time is
+// active time only, so it holds still while they run.
+function WorkFold({ ex, k, ms, last, waiting, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
-  if (!ex.work.length) return null;
-  const bits = [dur(ms) && `Worked ${dur(ms)}`, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(
-    Boolean,
-  );
+  if (!ex.work.length && !waiting) return null;
+  const head = waiting ? [`Waiting on ${plural(waiting, "background task")}`, dur(ms)] : [dur(ms) && `Worked ${dur(ms)}`];
+  const bits = [...head, ex.tools && plural(ex.tools, "tool call"), ex.notes && plural(ex.notes, "note")].filter(Boolean);
   return html`<div class="wfold-wrap">
     <div class="wfold" onClick=${() => setOpen(!open)}>
       <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
@@ -113,13 +115,16 @@ function WorkFold({ ex, k, ms, last, searchHit }) {
   </div>`;
 }
 
-// The running exchange: elapsed (waits on you left out), the tool count, the newest call
-// and Claude's latest note. Waiting on you, that note shows whole — it's what you decide on.
+// The running exchange: active time across its turns (waits on you and idle gaps left
+// out), the tool count, and the running turn's newest call and latest note. Waiting on you,
+// that note shows whole — it's what you decide on.
 function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
   const t = transcript.value;
-  const startIso = (ex.prompt && ex.prompt.turn.at) || (t && t.lastPromptAt);
-  const start = startIso ? Date.parse(startIso) : NaN;
+  const segs = ex.segs;
+  const now0 = segs[segs.length - 1];
+  const fallback = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
+  const start = Number.isNaN(now0.start) ? fallback : now0.start;
   useTick(!Number.isNaN(start));
   const now = Date.now();
   // The question or plan approval open right now isn't in the transcript yet: its start is
@@ -132,16 +137,18 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
     ex.body.map((x) => x.turn),
     pt && pt.waitingSince && !answered ? [pt.waitingSince, now] : null,
   );
-  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor((now - start - waitedWithin(spans, start, now)) / 1000)));
+  const before = segs.length > 1 ? workedMs({ ...ex, segs: segs.slice(0, -1) }, spans) : 0;
+  const running = now - start - waitedWithin(spans, start, now);
+  const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor(((Number.isNaN(before) ? 0 : before) + running) / 1000)));
   const tools = toolUses(ex.body).length;
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
-  for (const b of toolUses(ex.body))
+  for (const b of toolUses(now0.body))
     cur = { name: b.name, detail: toolLabel(b.input || {}, t), live: !b.result, failed: b.result && !b.result.ok };
   if (pt && !answered) cur = { name: pt.name, detail: toolLabel(pt, t), live: true, failed: false };
   let note = "";
-  for (const it of ex.body) {
+  for (const it of now0.body) {
     if (it.turn.role !== "assistant") continue;
     for (const b of it.turn.content || []) if (b.type === "text" && b.text.trim()) note = b.text;
   }
@@ -165,10 +172,34 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
       }
       ${!open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`}
     </div>
-    ${open && html`<div class="wfold-body"><${Plain} items=${ex.body} searchHit=${searchHit} /></div>`}
+    ${open && html`<div class="wfold-body"><${Plain} items=${liveItems(ex)} searchHit=${searchHit} /></div>`}
     ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
   </div>`;
 }
+
+// Each finished turn in order: what stayed in view (an answered question, a teammate's
+// report, a compaction, a failed notice), then its reply. A hairline between replies.
+// `hitIn(items)`: the search hit when it falls among those items.
+function Replies({ segs, width, hitIn }) {
+  const out = [];
+  let shown = false;
+  for (const sg of segs) {
+    if (!sg.convo.length && !sg.reply) continue;
+    const k = sg.body.length ? sg.body[0].i : -1;
+    if (shown) out.push(html`<div key=${`r${k}`} class="seg-rule"></div>`);
+    if (sg.convo.length) out.push(html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} />`);
+    if (sg.reply) out.push(withMatch(html`<${Doc} key=${`d${k}`} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"));
+    shown = true;
+  }
+  return out;
+}
+
+// What the live row folds while a turn runs: every finished turn's work, then all of the
+// running turn's but what stays in view above it.
+const liveItems = (/** @type {Exchange} */ ex) => {
+  const now = ex.segs[ex.segs.length - 1];
+  return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...now.work, ...now.replyItems];
+};
 
 // A long prompt shows its first six lines; a tap shows the rest. The report, not the
 // question, is what the screen is for.
@@ -189,9 +220,10 @@ function Clamp({ k, children, reveal }) {
 
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
- * session's current turn sits in the last exchange (exchanges.js `liveOwned`).
+ * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
+ * the live tasks Claude waits on, `{ id: launching call, at: start ms }` (`waitingOn`).
  */
-export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, partial, searchHit }) {
+export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, partial, searchHit, background }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -224,7 +256,6 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       if (stamps.length) prevAt = stamps[stamps.length - 1];
       const pi = ex.prompt ? ex.prompt.i : -1;
       const promptHit = searchHit?.index === pi;
-      const bodyHit = hitIn(ex.body);
       // While the copy is a tail slice, offer no rewind: the floor it would set is an
       // absolute index, wrong the moment the full branch replaces the slice.
       const prompt =
@@ -234,17 +265,20 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
           promptHit && searchHit,
           "prompt",
         );
-      if (live && isLast)
-        return html`<div class="ex" key=${key}>${gap}${prompt}${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} searchHit=${bodyHit} /></div>`;
-      const first = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
-      const ms = Number.isNaN(ex.ms) ? NaN : Math.max(0, ex.ms - waitedWithin(spans, first, first + ex.ms));
-      const workHit = bodyHit && hitIn(ex.work);
-      const convoHit = bodyHit && hitIn(ex.convo);
-      const replyHit = !workHit && !convoHit && bodyHit;
+      if (live && isLast) {
+        const done = ex.segs.slice(0, -1);
+        const now = ex.segs[ex.segs.length - 1];
+        return html`<div class="ex" key=${key}>
+          ${gap}${prompt}<${Replies} segs=${done} width=${docWidth} hitIn=${hitIn} />
+          ${now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
+          ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} searchHit=${hitIn(liveItems(ex))} />
+        </div>`;
+      }
+      const next = exs[n + 1];
+      const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
       return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
-        ${gap}${prompt}<${WorkFold} ex=${ex} k=${key} ms=${ms} last=${isLast} searchHit=${workHit} />
-        ${ex.convo.length > 0 && html`<${Plain} items=${ex.convo} searchHit=${convoHit} />`}
-        ${ex.reply && withMatch(html`<${Doc} text=${ex.reply} width=${docWidth} />`, replyHit, "reply")}
+        ${gap}${prompt}<${Replies} segs=${ex.segs} width=${docWidth} hitIn=${hitIn} />
+        <${WorkFold} ex=${ex} k=${key} ms=${workedMs(ex, spans)} last=${isLast} waiting=${waiting} searchHit=${hitIn(ex.work)} />
       </div>`;
     })}
   </div>`;

@@ -908,6 +908,8 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     if (t.bash) slim.bash = t.bash;
     if (t.teammate) slim.teammate = t.teammate;
     if (t.taskNotice) slim.taskNotice = t.taskNotice;
+    if (t.taskFailed) slim.taskFailed = true;
+    if (t.turnIndex !== undefined) slim.turnIndex = t.turnIndex;
     out.push(slim);
   }
   return out;

@@ -408,6 +408,46 @@ test("a turn-end <task-notification> user record is a marker turn: its summary, 
   expect(JSON.stringify(turns)).not.toContain("task-notification");
 });
 
+test("a notice whose <status> is failed is marked failed; its summary's words don't matter", () => {
+  const notice = (status: string, summary: string) =>
+    `{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>${status}</status>\\n<summary>${summary}</summary>\\n</task-notification>"}}`;
+  const turns = parseTranscript(
+    [
+      notice("failed", "Agent x finished"),
+      notice("stopped", "Background shell command didn't finish before the previous session ended"),
+      notice("completed", "the failed-tests job finished"),
+    ].join("\n"),
+  );
+  expect(turns.map((t) => t.taskFailed)).toEqual([true, true, undefined]);
+});
+
+test("Claude Code's turn number rides on the turn that starts it, and a delivery batch shares its last record's", () => {
+  // Shape from a real transcript: two notices and a peer message dequeued within 24ms start
+  // one turn, and only the last record carries `turnPosition`.
+  const notice = (s: string) =>
+    `{"type":"user","message":{"role":"user","content":"<task-notification>\\n<summary>${s}</summary>\\n</task-notification>"}}`;
+  const raw = [
+    '{"type":"user","turnPosition":{"promptIndex":6,"turnIndex":20},"message":{"role":"user","content":"go"}}',
+    '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"launching"}]}}',
+    notice("one done"),
+    notice("two done"),
+    '{"type":"user","turnPosition":{"promptIndex":6,"turnIndex":21},"message":{"role":"user","content":"Another Claude session sent a message:\\n<teammate-message teammate_id=\\"a\\" summary=\\"done\\">done</teammate-message>"}}',
+    '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"all done"}]}}',
+  ].join("\n");
+  expect(parseTranscript(raw).map((t) => t.turnIndex)).toEqual([20, undefined, 21, 21, 21, undefined]);
+});
+
+test("a notice written long before the next numbered turn started none, and keeps no number", () => {
+  // Shape from a real transcript: a subagent's completion notice 63ms after the turn its
+  // hand-back started ended, then the next turn 14.5 minutes later.
+  const raw = [
+    '{"type":"assistant","timestamp":"2026-12-20T16:13:22.620Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}',
+    '{"type":"user","timestamp":"2026-12-20T16:13:22.683Z","message":{"role":"user","content":"<task-notification>\\n<summary>Agent \\"a\\" finished</summary>\\n</task-notification>"}}',
+    '{"type":"user","timestamp":"2026-12-20T16:27:51.240Z","turnPosition":{"turnIndex":87},"message":{"role":"user","content":"Another Claude session sent a message:\\n<teammate-message teammate_id=\\"a\\" summary=\\"x\\">x</teammate-message>"}}',
+  ].join("\n");
+  expect(parseTranscript(raw).map((t) => t.turnIndex)).toEqual([undefined, undefined, 87]);
+});
+
 test("flags the post-compaction summary record (isCompactSummary) keeping its text", () => {
   const raw = [
     '{"type":"user","message":{"role":"user","content":"earlier prompt"}}',
