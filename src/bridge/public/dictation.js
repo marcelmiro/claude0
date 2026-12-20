@@ -76,8 +76,7 @@ export async function ensureMic() {
   if (!builtIn || track.getSettings().deviceId === builtIn.deviceId) return;
   try {
     const switched = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_AUDIO, deviceId: { exact: builtIn.deviceId } } });
-    // A non-null `track` came from the kept stream, so the stream is set.
-    /** @type {MediaStream} */ (mic.stream).getTracks().forEach((t) => t.stop());
+    mic.stream?.getTracks().forEach((t) => t.stop());
     mic.stream = switched;
   } catch (err) {
     dtrace("mic-switch-failed", { error: err instanceof Error ? err.message : String(err) }); // keep the working stream
@@ -105,9 +104,10 @@ export function unlockMeter() {
  */
 export function startMeter(stream) {
   try {
-    // A null ctx (unlockMeter failed) throws into the catch, which traces it.
-    const src = /** @type {AudioContext} */ (meter.ctx).createMediaStreamSource(stream);
-    const an = /** @type {AudioContext} */ (meter.ctx).createAnalyser();
+    const ctx = meter.ctx;
+    if (!ctx) throw new Error("no AudioContext"); // unlockMeter failed; the catch traces it
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
     an.fftSize = 1024;
     src.connect(an);
     const buf = new Float32Array(an.fftSize);
@@ -126,7 +126,6 @@ export function startMeter(stream) {
       raf = requestAnimationFrame(tick);
     };
     tick();
-    const ctx = /** @type {AudioContext} */ (meter.ctx);
     return () => {
       cancelAnimationFrame(raf);
       src.disconnect();
@@ -149,11 +148,13 @@ export function holdScreenAwake() {
     : (dtrace("wake-lock-failed", { error: "unsupported" }), Promise.resolve(null));
   return () => lock.then((l) => l && l.release().catch(() => {}));
 }
-/** @returns {{ mimeType: string, stop: () => Promise<{ blob: Blob, why: string, chunks: number, state: RecordingState }> }} */
-export function startRecorder() {
+/**
+ * @param {MediaStream} stream
+ * @returns {{ mimeType: string, stop: () => Promise<{ blob: Blob, why: string, chunks: number, state: RecordingState }> }}
+ */
+export function startRecorder(stream) {
   const mimeType = ["audio/mp4", "audio/webm;codecs=opus"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
-  // Called once ensureMic has resolved, which leaves the stream set.
-  const rec = new MediaRecorder(/** @type {MediaStream} */ (mic.stream), mimeType ? { mimeType } : undefined);
+  const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   /** @type {Blob[]} */
   const chunks = [];
   rec.ondataavailable = (e) => {

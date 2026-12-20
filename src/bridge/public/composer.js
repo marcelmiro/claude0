@@ -637,7 +637,7 @@ export function Composer({ disabled, status, retry }) {
     track.onended = track.onmute = () => {
       if (dict.current.phase === "recording") finishDictation();
     };
-    d.recorder = startRecorder();
+    d.recorder = startRecorder(mic.stream);
     d.stopMeter = startMeter(mic.stream);
     d.phase = "recording";
     d.liveAt = performance.now();
