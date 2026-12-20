@@ -472,10 +472,10 @@ export function Detail() {
     const o = opened.current;
     o.fresh = threadFresh;
     if (!o.settled) {
-      if (session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
-      // `o.moved`: a scroll since the open or the return. The follow pin's own scrolls also set
-      // it; only a reader's scroll leaves the bottom.
-      o.settled = (o.moved && !follow.current) || (!listUnconfirmedSince && threadFresh);
+      // `o.moved`: a reader's scroll since the open or the return.
+      const left = o.moved && !follow.current;
+      if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
+      o.settled = left || (!listUnconfirmedSince && threadFresh);
     } else if (!finished) {
       o.unread = false;
       o.returned = false;
@@ -536,8 +536,10 @@ export function Detail() {
       if (now === size) return;
       size = now;
       const prev = prevPaint.current;
-      if (follow.current) el.scrollTop = el.scrollHeight;
-      else if (prev?.card && !prev.moved && !prev.matched) {
+      if (follow.current) {
+        el.scrollTop = el.scrollHeight;
+        if (prev) prev.top = el.scrollTop; // the pin's own scroll is no reader moving
+      } else if (prev?.card && !prev.moved && !prev.matched) {
         // File and PR counts can arrive after a tall decision has been positioned.
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
