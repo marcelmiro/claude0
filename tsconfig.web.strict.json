@@ -3,7 +3,7 @@
 // strict from its leaves up (docs/portkey.md § Typed bridge responses).
 {
   "extends": "./tsconfig.web.json",
-  "compilerOptions": { "strict": true },
+  "compilerOptions": { "strict": true, "noImplicitReturns": true, "noFallthroughCasesInSwitch": true },
   "include": [],
   "files": [
     "src/shared/diff-lines.js",
