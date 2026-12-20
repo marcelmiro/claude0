@@ -2111,7 +2111,8 @@
       .reports.fv-C .wfold-wrap.open > .wfold { margin-top: -6px; margin-bottom: 0; }
       .reports.fv-C .wfold-body { padding: 0 0 0 12px; margin: 0 0 0 3px; }
       /* The thread's last footer sits right above the changes card: no gap meant for a next prompt. */
-      .reports.fv-C .ex:last-child > :is(.wfold-wrap, .live-wrap):last-child { margin-bottom: 4px; }
+      .reports.fv-C .ex:last-child > .wfold-wrap:last-child { margin-bottom: -4px; }
+      .reports.fv-C .ex:last-child > .live-wrap:last-child { margin-bottom: 0; }
 
       .step { border-bottom: 1px solid var(--hair); }
       .step:last-child { border-bottom: 0; }
@@ -2162,7 +2163,11 @@
       .reports.fv-C .step-body .tool.live { border-left: 0; border-right: 0; border-bottom: 0; }
       .reports.fv-C .step-body .tool .livedot { display: none; }
       .reports.fv-C .step-body .tool.live .tname { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
-      .reports.fv-C .step-body .tool .tdetail { font-size: 11.5px; color: var(--dim-text); }
+      .reports.fv-C .step-body .tool .tdetail { font-size: 11.5px; color: var(--dim-text); margin-top: 2px; padding-top: 4px; }
+      /* Tapped open, a call keeps its name and label on one line; the label wraps beside the name. */
+      .reports.fv-C .step-body .tool.open .tlabel { display: block; white-space: normal; }
+      .reports.fv-C .step-body .tool.open .tname { margin-right: 8px; }
+      .reports.fv-C .step-body .tool.open .arg { white-space: pre-wrap; word-break: break-word; overflow: visible; }
       .reports.fv-C .step-body .tool .tdetail.bad { color: var(--red); }
       /* A step with no note is its call card: the tally row on top, the calls below when open. */
       .step.bare .step-note, .step-pin .step-note:has(.call-name) { font: 12px/20px var(--mono); color: var(--muted); }
