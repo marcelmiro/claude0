@@ -118,7 +118,8 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   const bits = [...head, steps.length && plural(steps.length, "step")].filter(Boolean);
   if (!ex.work.length && !waiting) return null;
   const toggle = (/** @type {MouseEvent} */ e) => {
-    anchorToggle(k, /** @type {HTMLElement} */ (e.currentTarget), !open);
+    const at = /** @type {HTMLElement} */ (e.currentTarget);
+    anchorToggle(k, at, !open, at.getBoundingClientRect().top);
     setOpen(!open);
   };
   return html`<div class=${`wfold-wrap${open ? " open" : ""}`}>
@@ -140,9 +141,15 @@ effect(() => {
   openByKey.clear();
   preOpen.clear();
 });
-function anchorToggle(/** @type {string} */ key, /** @type {HTMLElement} */ el, /** @type {boolean} */ opening) {
+// `tapped`: where the tap landed, for closing what opened by itself (nothing recorded).
+function anchorToggle(
+  /** @type {string} */ key,
+  /** @type {HTMLElement} */ el,
+  /** @type {boolean} */ opening,
+  /** @type {number} */ tapped,
+) {
   if (opening) preOpen.set(key, el.getBoundingClientRect().top);
-  anchorFold(el, opening ? undefined : preOpen.get(key));
+  anchorFold(el, opening ? undefined : (preOpen.get(key) ?? tapped));
 }
 
 // A fold of three steps or fewer opens with its steps open: nothing to skim past.
@@ -226,8 +233,10 @@ function Step({ st, k, searchHit, running, start }) {
   }, [open]);
   const toggle = (/** @type {MouseEvent} */ e) => {
     if (e.defaultPrevented) return; // the note's own tap: a chart bar read out, a code block or quote copied
-    // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened.
-    anchorToggle(k, /** @type {HTMLElement} */ (open && head.current ? head.current : e.currentTarget), !open);
+    // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened,
+    // or, for a step that started open, where the bar was.
+    const at = /** @type {HTMLElement} */ (e.currentTarget);
+    anchorToggle(k, open && head.current ? head.current : at, !open, at.getBoundingClientRect().top);
     set(!open);
   };
   const n = toolUses(calls).length;
@@ -333,7 +342,8 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   }
   const slash = cur ? cur.detail.lastIndexOf("/") : -1;
   const toggle = (/** @type {MouseEvent} */ e) => {
-    anchorToggle(k, /** @type {HTMLElement} */ (e.currentTarget), !open);
+    const at = /** @type {HTMLElement} */ (e.currentTarget);
+    anchorToggle(k, at, !open, at.getBoundingClientRect().top);
     setOpen(!open);
   };
   const toolLine =
