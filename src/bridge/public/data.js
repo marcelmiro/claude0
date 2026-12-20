@@ -707,7 +707,10 @@ export function restoreLastOpen() {
 // `tap`: opened from a notification — the wait's sinceForegroundMs is then tap-to-open.
 // `restored`: reopened at boot by restoreLastOpen.
 export function open(id, { tap = false, restored = false, jump = null } = {}) {
-  searchJump.value = jump;
+  // Viewing a failed send is a detour. Keep the original result for “Back to …”.
+  const review = reviewFrom.value;
+  const reviewingHit = review && review.from === searchJump.value?.id && (id === review.id || id === review.from);
+  if (jump || !reviewingHit) searchJump.value = jump;
   if (launchNotice.value?.sessionId === id) launchNotice.value = null;
   // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
   if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);

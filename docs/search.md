@@ -24,7 +24,8 @@ tier (20), so metadata matches rank above conversation-only ones.
 
 History keeps the ranked page, query, repo filter and both scroll positions while the thread
 is open. `searchJump` carries the row's match field and snippet until Back or a session switch.
-Back returns to that page even for a live or newly restored session.
+Viewing a failed send in another session keeps the result for the return trip. Back returns
+to the results even for a live or newly restored session.
 
 Only conversation and first-prompt snippets identify a passage. The index covers the whole
 file, including branches a rewind left behind. Once the full active branch is available,
