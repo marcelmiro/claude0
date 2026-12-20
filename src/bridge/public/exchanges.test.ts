@@ -204,6 +204,13 @@ test("a notice waking the session after an idle /model counts only its own turn"
   expect(workedMs(exs[0], [])).toBe(10_000);
 });
 
+test("the report's key stays put when a later turn writes a note and ends without a reply", () => {
+  const first = [{ ...user("go", 0), turnIndex: 1 }, say("First.", 10)];
+  const before = reportKey(exchanges(items(...first), isPrompt)[0]);
+  const after = reportKey(exchanges(items(...first, notice(400, "x", 2), say("Checking.", 405), tool("Read", 406)), isPrompt)[0]);
+  expect(after).toBe(before);
+});
+
 test("a failed notice stays in view; a routine one folds", () => {
   const exs = exchanges(
     items(

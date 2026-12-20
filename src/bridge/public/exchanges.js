@@ -155,7 +155,8 @@ export function waitingOn(ex, until, tasks) {
 /** @param {Exchange} ex */
 export function reportKey(ex) {
   if (!ex.reply) return null;
-  const last = ex.body.findLast(({ turn }) => turn.role === "assistant" && turn.content.some((b) => b.type === "text"));
+  // The reply's own turn: a later turn that ended without one mustn't move the key.
+  const last = ex.segs.findLast((sg) => sg.reply)?.replyItems.at(-1);
   let hash = 2166136261;
   for (let i = 0; i < ex.reply.length; i++) hash = Math.imul(hash ^ ex.reply.charCodeAt(i), 16777619);
   return `${last?.turn.at || ""}:${(hash >>> 0).toString(36)}`;
