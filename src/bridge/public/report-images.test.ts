@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { zoomImage } from "./lightbox.js";
+import { md } from "./markup.js";
 import { reportParts } from "./report-parts.js";
 
 const origin = "https://vm.example.ts.net:8473";
@@ -37,6 +38,12 @@ test("only a bare same-origin link illustrates a reply", () => {
     url.replace("vm.", "other."),
   ])
     expect(reportParts(text, origin)).toBeNull();
+});
+
+// The report page has no way back, so a report link left in prose must not replace the app.
+test("a report link left in prose opens in a new tab; other links don't", () => {
+  for (const text of ["See " + url, "- " + url, "[link](" + url + ")"]) expect(md(text)).toContain('target="_blank"');
+  expect(md("[docs](https://example.com/docs)")).not.toContain("target=");
 });
 
 test("a pinch keeps the chosen pixel under the moving midpoint, with pan bounded and fit restored", () => {
