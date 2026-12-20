@@ -252,22 +252,35 @@ function Step({ st, k, searchHit, running, start }) {
     anchorToggle(k, /** @type {HTMLElement} */ (open && head.current ? head.current : e.currentTarget), !open);
     set(!open);
   };
+  const calls = callsOnly(st.items);
+  const n = toolUses(calls).length;
+  // A step with no calls opens only to finish a note cut at two lines.
+  const note = useRef(/** @type {HTMLSpanElement | null} */ (null));
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = note.current;
+    if (el) setCut(el.scrollHeight > el.clientHeight + 1);
+  });
+  const opens = n > 0 || cut || (open && !!st.note);
   const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
-    failed ? html`<span class="wf-failed">${failed} failed</span>` : st.ms >= 60_000 ? dur(st.ms) : ""
-  }</span><span class=${`chev${open ? " open" : ""}`}></span>`;
+    st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
+  }${n ? html`<span class="step-badge">${plural(n, "call")}</span>` : ""}${
+    failed ? html`<span class="step-badge bad">${failed} failed</span>` : ""
+  }</span>${opens ? html`<span class=${`chev${open ? " open" : ""}`}></span>` : ""}`;
   const label = stepLabel(st);
-  return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}`}>
+  return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}${opens ? "" : " still"}`}>
     ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${meta}</div>`}
-    <div class="step-head" ref=${head} onClick=${toggle}>
+    <div class="step-head" ref=${head} onClick=${opens ? toggle : undefined}>
       ${
         open && st.note
           ? html`<div class="step-doc">${withMatch(html`<${Doc} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
-          : html`<span class="step-note">${label}</span>`
+          : html`<span class="step-note" ref=${note}>${label}</span>`
       }${meta}
     </div>
     ${
       open &&
-      html`<div class="step-body"><${StepRows.Provider} value=${true}><${Plain} items=${callsOnly(st.items)} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div>`
+      n > 0 &&
+      html`<div class="step-body"><${StepRows.Provider} value=${true}><${Plain} items=${calls} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div>`
     }
   </div>`;
 }

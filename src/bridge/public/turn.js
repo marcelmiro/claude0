@@ -183,7 +183,7 @@ function ToolChip({ b, at }) {
         ><span class="fl-base">${slash >= 0 ? path.slice(slash + 1) : path}</span></span
       >`;
   } else if (byDesc) {
-    label = html`${live ? html`<span class="tname"><span class="livedot">⦿</span></span>` : ""}<span class="arg">${arg}</span>`;
+    label = html`<span class="tname">${live ? html`<span class="livedot">⦿</span> ` : ""}${name}</span><span class="arg">${arg}</span>`;
   } else {
     label = html`<span class="tname"
         >${live ? html`<span class="livedot">⦿</span>` : mark} ${name}${
