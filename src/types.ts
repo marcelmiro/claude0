@@ -361,6 +361,12 @@ export interface TranscriptTurn {
   // A background task finished at turn end and Claude started a turn of its own: the
   // notification's summary. Its text stays dropped; the marker is where that turn begins.
   taskNotice?: string;
+  // Claude Code's number for the turn this record starts (`turnPosition.turnIndex`), on
+  // the records that start one: a typed prompt, a background notice, a peer message, a
+  // compaction summary (which keeps the turn it continues). Several notices delivered
+  // together start one turn; the parser copies the label from the batch's last record onto
+  // the rest. Absent on transcripts older than the field.
+  turnIndex?: number;
 }
 
 /**

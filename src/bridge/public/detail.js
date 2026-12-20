@@ -225,6 +225,14 @@ export function Detail() {
   const waits = bgp.scripts.filter((sc) => !sc.service).length;
   const services = bgp.scripts.length - waits;
   const activeWork = runningAgents + workflowsLive.length + bgp.scripts.length;
+  // What the thread's footer reads as "Waiting on background tasks": everything live but services.
+  const waitedOn = [
+    ...[...workflowsLive, ...bgp.scripts.filter((sc) => !sc.service)].map((sc) => ({
+      id: sc.toolUseId,
+      at: Date.parse(sc.launchedAt || ""),
+    })),
+    ...agents.filter((a) => a.status === "running").map((a) => ({ at: Date.parse(a.startedAt || "") })),
+  ];
   const shownLive = activeWork;
   const workflowsStalled = workflowsLive.filter((wf) => workflowStalled(wf.progress, tick.value)).length;
   const pillLabel =
@@ -641,6 +649,7 @@ export function Detail() {
                 live=${to === keepTurns && ownsLive}
                 beforeLive=${beforeLive && changes}
                 searchHit=${searchHit}
+                background=${waitedOn}
                 needsYou=${!!blocked}
                 upBy=${upByIndex}
                 editAfter=${editAfter}

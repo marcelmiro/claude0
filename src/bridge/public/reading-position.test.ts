@@ -27,21 +27,21 @@ test("a bookmark belongs to one session's latest reply, survives navigation and 
 const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
-test("a long report starts at its collapsed Worked row and recognizes a closing question", () => {
-  const fold = { ...box(85), offsetHeight: 32 };
+test("a long report is the exchange's newest reply, opens at its start and recognizes a closing question", () => {
+  const older = { ...box(-900), offsetHeight: 400 };
   const doc = {
     ...box(125),
-    parentElement: { dataset: { report: "reply" }, querySelector: () => fold },
+    closest: () => ({ dataset: { report: "reply" } }),
     offsetHeight: 1300,
     lastElementChild: { ...box(1230), textContent: "Needs you: Pick a branch.", matches: () => false },
   };
-  const thread = { ...viewport, querySelector: () => doc };
-  expect(reportBounds(thread)).toEqual({ report: "reply", start: 1017, end: 2365, question: 2170 });
-  fold.getBoundingClientRect = () => ({ top: -340 });
+  const thread = { ...viewport, querySelectorAll: () => [older, doc] };
+  expect(reportBounds(thread)).toEqual({ report: "reply", start: 1057, end: 2365, question: 2170 });
   doc.lastElementChild.textContent = "Done.";
   expect(reportBounds(thread)).toMatchObject({ start: 1057, question: null });
   doc.offsetHeight = 200;
   expect(reportBounds(thread)).toBeNull();
+  expect(reportBounds({ ...viewport, querySelectorAll: () => [] })).toBeNull();
 });
 
 test("a search opens with its prompt in view unless that would hide the passage", () => {

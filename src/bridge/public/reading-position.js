@@ -35,19 +35,18 @@ export function topInset(scroller) {
   return scroller.closest?.(".iphone-pwa") ? Math.max(16, parseFloat(getComputedStyle(scroller).paddingTop) + 8) : 8;
 }
 
+// The report is the newest reply: an exchange holds one per Claude turn, its Worked row below them.
 export function reportBounds(scroller) {
-  const doc = scroller.querySelector(".reports > .ex:last-child[data-report] .doc");
+  const docs = scroller.querySelectorAll(".reports > .ex:last-child[data-report] .doc");
+  const doc = docs[docs.length - 1];
   if (!doc) return null;
-  const fold = doc.parentElement.querySelector(".wfold-wrap");
   const top = topIn(scroller, doc);
-  // A queued prompt or answered question can separate Worked from the reply.
-  const row = fold ? topIn(scroller, fold) : top;
-  const start = (top - row < 80 ? row : top) - topInset(scroller);
+  const start = top - topInset(scroller);
   const end = top + doc.offsetHeight;
   if (end - start <= scroller.clientHeight) return null;
   const last = doc.lastElementChild;
   const question = last && !last.matches("pre, table") && /^(?:Needs you\b)|\?\s*$/i.test(last.textContent.trim());
-  return { report: doc.parentElement.dataset.report, start, end, question: question ? topIn(scroller, last) : null };
+  return { report: doc.closest(".ex").dataset.report, start, end, question: question ? topIn(scroller, last) : null };
 }
 
 // Leave the prompt in view when the match is near it. Deep in a long passage,
