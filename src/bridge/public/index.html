@@ -536,8 +536,9 @@
       .compact-rule { flex: 1; height: 1px; background: var(--dim); }
       .compact-label { color: var(--dim-text); font: 12px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .compact-row.live .compact-label { color: var(--mint); }
-      /* Open, the divider pins at the scroller's top edge like the Worked fold's header. */
-      .reports .compact-row-wrap.open > .compact-row {
+      /* Open, the divider pins at the scroller's top edge like the Worked fold's header. Inside an
+         open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow there. */
+      .reports .compact-row-wrap.open:not(.wfold-body *) > .compact-row {
         position: sticky; top: -6px; z-index: 3; background: var(--bg);
         margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; width: calc(100% + 24px); box-shadow: 0 1px 0 var(--hair);
       }
