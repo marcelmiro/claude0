@@ -156,8 +156,8 @@ export async function handoffHook() {
     const reason = !result.ok ? result.reason : result.sessionId ? "Handoff started in a new window." : "Handoff declined.";
     console.log(`claude0 already handled this decision. Tell the user only: ${reason} Do not run tools or retry.`);
   } catch (error) {
+    console.error(match ? "Could not process the handoff" : "Could not link handoff", error);
     if (match) console.log("Could not process the handoff. Ask the user to check tmux. Do not retry.");
-    else console.error("Could not link handoff", error);
   } finally {
     store?.close();
   }
