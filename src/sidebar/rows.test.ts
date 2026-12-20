@@ -328,6 +328,30 @@ describe("renderView", () => {
     expect(view.rows.join("")).not.toContain("↓");
   });
 
+  const group = { id: "root", label: "Gym Workout Progress", color: "#91BFFF" };
+  const grouped = (rows: InboxSession[], id: string) => rows.map((s) => (s.id === id ? { ...s, group } : s));
+
+  test("overflow, focused on a grouped row: its group label in the group's color replaces the indicator", () => {
+    const view = renderView(grouped(CROWD, "n19"), vs({ focused: true, selectedId: "n19" }), { width: 30, height: 12 }, NOW);
+    expect(view.rows[10]).toContain(fg(group.color, "▎Gym Workout Progress"));
+    expect(view.rows.join("")).not.toContain("↓");
+    expect(view.rows[11]).toContain("s b e f");
+  });
+
+  test("overflow, unfocused: a grouped row keeps the indicator", () => {
+    const view = renderView(grouped(CROWD, "n0"), vs({ selectedId: "n0" }), { width: 30, height: 12 }, NOW);
+    expect(plain(view.rows[11]!)).toStartWith(" ↓ ");
+    expect(view.rows.join("")).not.toContain("Gym Workout Progress");
+  });
+
+  test("no overflow, focused on a grouped row: the label takes a line above the hints", () => {
+    const view = renderView(grouped(SAMPLE, "n2"), vs({ focused: true, selectedId: "n2" }), DIMS, NOW);
+    expect(view.rows.length).toBe(DIMS.height);
+    expect(view.rows[DIMS.height - 2]).toContain(fg(group.color, "▎Gym Workout Progress"));
+    const plainView = renderView(SAMPLE, vs({ focused: true, selectedId: "n2" }), DIMS, NOW);
+    expect(plainView.rows.join("")).not.toContain("Gym Workout Progress");
+  });
+
   test("glance mode scrolls just far enough to show this window's session, both lines", () => {
     const view = renderView(CROWD, vs({ activePaneId: "%2" }), { width: 30, height: 11 }, NOW);
     expect(view.scrollTop).toBeGreaterThan(0);

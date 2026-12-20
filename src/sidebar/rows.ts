@@ -332,9 +332,11 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
 
   // overflow: a line names what's hidden below the list — unfocused, the
   // bottom row (blank but for a flash); focused, the list window's last line,
-  // above the detail row and hints
+  // above the detail row and hints. Focused on a grouped row, that line names
+  // the row's group in its color instead.
   const overflow = lines.length > contentHeight;
-  const windowHeight = overflow && vs.focused ? Math.max(1, contentHeight - 1) : contentHeight;
+  const groupLabel = vs.focused && sel?.group ? ` ${fg(sel.group.color, truncate(`▎${sel.group.label}`, dims.width - 2))}` : "";
+  const windowHeight = vs.focused && (overflow || groupLabel) ? Math.max(1, contentHeight - 1) : contentHeight;
 
   // scroll: after a wheel, wherever the wheel left it. Otherwise it stays put,
   // moving just far enough to keep a row in view — focused, the selection;
@@ -388,7 +390,8 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   // drop whole trailing (least urgent) sections rather than cut one mid-count
   while (parts.length > 1 && plainLen(`↓ ${parts.join(" · ")}`) > dims.width - 2) parts.pop();
   const indicator = parts.length ? ` ${fg(C.dim, truncate(`↓ ${parts.join(" · ")}`, dims.width - 2))}` : "";
-  if (overflow && vs.focused) rows.push(indicator);
+  if (groupLabel) rows.push(groupLabel);
+  else if (overflow && vs.focused) rows.push(indicator);
   while (rows.length < contentHeight) rows.push("");
   if (detail) rows.push(` ${fg(C.muted, truncate(detail, dims.width - 2))}`);
 

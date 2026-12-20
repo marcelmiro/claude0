@@ -62,7 +62,9 @@ session’s ID. A parked job may supply the transcript, but the selected row is
 the parent ([ADR 25](adr/0025-fork-transcript-seeding.md)). `sessionGroups`
 follows these links and handoffs to a common origin across repositories.
 Status, age, parking and archiving stay independent. The white current-pane
-marker stays beside the colored stripe.
+marker stays beside the colored stripe. With the sidebar focused on a grouped
+row, the line above the hints names the group in its color, in place of the
+`↓` overflow count (`renderView`).
 
 In standalone Claude Code, `/handoff` passes the context to `origin.sh`. The helper
 writes a private file with the session ID, native reply address (or `unavailable`)
