@@ -16,7 +16,7 @@
 
 import { Glob } from "bun";
 import { homedir } from "os";
-import { isQueuedPromptAttachment } from "./transcript";
+import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
 
 /** Bytes of the file tail scanned for the newest conversational record. */
 const TAIL_SIZE = 64 * 1024;
@@ -180,7 +180,8 @@ export function isPromptRecord(rec: {
     // Same gate the transcript parser uses (commandMode, not origin.kind), so the
     // thread's queued turns and this prompt boundary stay in lockstep.
     if (!isQueuedPromptAttachment(rec)) return false;
-    return typeof rec.attachment?.prompt === "string" && isTypedPromptText(rec.attachment.prompt);
+    const text = queuedPromptText(rec.attachment?.prompt);
+    return !!text && isTypedPromptText(text);
   }
   if (rec.type !== "user") return false;
   const content = rec.message?.content;

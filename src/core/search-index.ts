@@ -14,7 +14,7 @@ import { recordProse } from "./transcript";
 
 export const SEARCH_DB = `${PATHS.dir}/search.db`;
 /** Bump on any schema or extraction change: the writer deletes the file and rebuilds. */
-const SCHEMA_VERSION = "2";
+const SCHEMA_VERSION = "3";
 /** Characters per FTS row: bounded rows keep snippet() cheap and hit→session lookups short. */
 const ROW_CHARS = 64 * 1024;
 const FILES_PER_TXN = 100;

@@ -81,6 +81,14 @@ export function Detail() {
   // optimistic copy of the same text must stand down.
   const queuedTexts = new Set(queued.map(sendKey));
   const hasLanded = (key, after) => queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
+  // Claude queues an attachment send with its `[Image #N]`/`[File: …]` markers; the
+  // optimistic bubble holds only the caption (and the images). While queued, that bubble
+  // takes the queued look and the marker-prefixed queue entry stands down.
+  const captionKey = (text) => sendKey(stripAttachmentPrefix(text).trim());
+  const imageSends = pendingImageSends.value.filter((e) => !sendLanded(landed, stripAttachmentPrefix(e.text).trim(), e.after));
+  const imageCaptions = new Set(imageSends.map((e) => captionKey(e.text)));
+  const queuedCaptions = new Set(queued.filter((q) => stripAttachmentPrefix(q) !== q).map(captionKey));
+  const queuedShown = queued.filter((q) => stripAttachmentPrefix(q) === q || !imageCaptions.has(captionKey(q)));
   // A compaction in flight renders as one live divider row (CompactingRow), standing in
   // for both the /compact sent from here (until its summary lands) and the bridge's
   // `compacting`. A summary newer than the PreCompact means it already landed.
@@ -667,7 +675,7 @@ export function Detail() {
           // here (`sendOrder`): during a compaction a prompt stays an optimistic bubble while a
           // `!cmd` sent after it reaches the server queue, and two separate lists showed them
           // in the wrong order. Entries sent from elsewhere sort first.
-          ...queued.map((text, i) => ({
+          ...queuedShown.map((text, i) => ({
             at: sendOrder.get(bangKey(text)) || 0,
             el: text.trim().startsWith("!")
               ? html`<div
@@ -725,24 +733,24 @@ export function Detail() {
         ]
           .sort((x, y) => x.at - y.at)
           .map((x) => x.el)}
-        ${pendingImageSends.value
-          .filter((e) => !hasLanded(stripAttachmentPrefix(e.text).trim(), e.after))
-          .map(
-            // Laid out like the landed turn (Turn), faded as a whole: the caption is the same
-            // stripped text the landing match uses, the file names the bridge saves under.
-            (entry, i) => {
-              const caption = stripAttachmentPrefix(entry.text).trim();
-              return html`<div class="turn sending" key=${`pi${i}`}>
+        ${imageSends.map(
+          // Laid out like the landed turn (Turn), faded as a whole while sending: the caption
+          // is the same stripped text the landing match uses, the file names the bridge saves under.
+          (entry, i) => {
+            const caption = stripAttachmentPrefix(entry.text).trim();
+            const isQueued = queuedCaptions.has(captionKey(entry.text));
+            const tag = isQueued ? html`<div class="queuedtag">queued</div>` : html`<${SendingTag} />`;
+            return html`<div class=${`turn ${isQueued ? "" : "sending"}`} key=${`pi${i}`}>
               ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = u)} /></div>`)}
               ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
               ${
                 caption
-                  ? html`<div class="bubble user" ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}<${SendingTag} /></div>`
-                  : html`<${SendingTag} />`
+                  ? html`<div class=${`bubble user ${isQueued ? "queued" : ""}`} ...${lpProps(lpStartCopyOnly(entry.text))}>${caption}${tag}</div>`
+                  : html`<div class=${isQueued ? "queued" : ""}>${tag}</div>`
               }
             </div>`;
-            },
-          )}
+          },
+        )}
         ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
         ${!beforeLive && changes}
@@ -753,7 +761,7 @@ export function Detail() {
           message=${m}
           retry=${retry}
           disabled=${blocked || archived || !session}
-          landed=${hasLanded(m.items.length ? stripAttachmentPrefix(m.text).trim() : bangKey(m.text), m.after)}
+          landed=${(m.items.length && queuedCaptions.has(captionKey(m.text))) || hasLanded(m.items.length ? stripAttachmentPrefix(m.text).trim() : bangKey(m.text), m.after)}
         />`,
         )}
         ${

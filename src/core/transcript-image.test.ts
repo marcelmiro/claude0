@@ -23,6 +23,18 @@ beforeEach(() => {
     },
     { type: "assistant", uuid: "a-1", parentUuid: "u-1", message: { content: [{ type: "text", text: "nice" }] } },
     {
+      type: "attachment",
+      uuid: "q-1",
+      attachment: {
+        type: "queued_command",
+        commandMode: "prompt",
+        prompt: [
+          { type: "text", text: "[Image #2] queued" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } },
+        ],
+      },
+    },
+    {
       type: "user",
       uuid: "u-2",
       message: { content: [{ type: "image", source: { type: "base64", media_type: "text/html", data: "PGI+" } }] },
@@ -34,6 +46,12 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 test("reads the image bytes and media type at a ref", async () => {
   const img = await readTranscriptImage(id, "u-1/1", dir);
+  expect(img?.mediaType).toBe("image/png");
+  expect(Buffer.from(img!.bytes)).toEqual(png);
+});
+
+test("reads an image from a queued_command attachment absorbed mid-turn", async () => {
+  const img = await readTranscriptImage(id, "q-1/1", dir);
   expect(img?.mediaType).toBe("image/png");
   expect(Buffer.from(img!.bytes)).toEqual(png);
 });

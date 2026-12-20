@@ -12,6 +12,7 @@ import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, h
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
 import { unwrapPastedContent } from "./pasted-content";
+import { queuedPromptText } from "./transcript";
 
 const home = homedir();
 
@@ -1366,7 +1367,7 @@ export function promptTextOf(rec: Parameters<typeof isPromptRecord>[0] & { isCom
     return slashCommandIntent(content) ?? "";
   }
   if (!isPromptRecord(rec)) return "";
-  if (rec.type === "attachment") return typeof rec.attachment?.prompt === "string" ? unwrapPastedContent(rec.attachment.prompt) : "";
+  if (rec.type === "attachment") return queuedPromptText(rec.attachment?.prompt);
   if (typeof content === "string") return unwrapPastedContent(content);
   return (content as Array<{ type?: string; text?: unknown }>)
     .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [unwrapPastedContent(b.text)] : []))

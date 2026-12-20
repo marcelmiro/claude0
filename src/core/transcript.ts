@@ -210,16 +210,35 @@ function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
   return turns;
 }
 
+/**
+ * A `queued_command` prompt's text, unwrapped. Claude writes the prompt as a string, or as
+ * content blocks when the message carries images (text blocks joined, images skipped).
+ */
+export function queuedPromptText(prompt: unknown): string {
+  if (typeof prompt === "string") return unwrapPastedContent(prompt);
+  if (!Array.isArray(prompt)) return "";
+  return unwrapPastedContent(
+    (prompt as RawBlock[]).flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"),
+  );
+}
+
 function recordToTurnBody(record: RawRecord): FoldableTurn | null {
   if (isQueuedPromptAttachment(record)) {
-    const text = typeof record.attachment?.prompt === "string" ? unwrapPastedContent(record.attachment.prompt) : "";
+    const prompt = record.attachment?.prompt;
+    const text = queuedPromptText(prompt);
     if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text)) return null;
     // A teams delivery consumed mid-turn from the input queue is still a teammate
     // message, not something the user queued — render it as a teammate turn. `queued`
     // stays set: like any attachment it is absent from Claude's /rewind picker.
     const attachedTeammate = parseTeammateDelivery(text);
     if (attachedTeammate) return { role: "user", content: [], queued: true, teammate: attachedTeammate };
-    return { role: "user", content: [{ type: "text", text }], queued: true };
+    const images = Array.isArray(prompt)
+      ? (prompt as RawBlock[]).flatMap((b, i) => {
+          const block = b?.type === "image" ? toBlock(b, record.uuid, i) : null;
+          return block ? [block] : [];
+        })
+      : [];
+    return { role: "user", content: [{ type: "text", text }, ...images], queued: true };
   }
   if (record.type !== "user" && record.type !== "assistant") return null;
   const content = record.message?.content;

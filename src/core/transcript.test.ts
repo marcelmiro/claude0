@@ -676,7 +676,13 @@ test("parseActiveBranch: a reverted prompt beside a re-sent one stays hidden whe
 
 // Mirrors the real record shape: a message sent mid-turn and consumed inside a tool loop
 // never becomes a `user` record — only this attachment, on the active branch.
-function queuedRec(opts: { uuid: string; parentUuid: string | null; prompt: string; commandMode?: string; origin?: boolean }): string {
+function queuedRec(opts: {
+  uuid: string;
+  parentUuid: string | null;
+  prompt: string | unknown[];
+  commandMode?: string;
+  origin?: boolean;
+}): string {
   return JSON.stringify({
     type: "attachment",
     uuid: opts.uuid,
@@ -695,6 +701,24 @@ function queuedRec(opts: { uuid: string; parentUuid: string | null; prompt: stri
 test("a queued_command prompt attachment becomes a user turn flagged queued", () => {
   const turns = parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt: "queued msg" }));
   expect(turns).toEqual([{ role: "user", content: [{ type: "text", text: "queued msg" }], queued: true }]);
+});
+
+test("a queued attachment carrying an image (array prompt) keeps its text and the image", () => {
+  // A phone send with a photo, absorbed mid-turn: Claude writes the prompt as blocks.
+  const prompt = [
+    { type: "text", text: "[Image #3] working shows gaps" },
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+  ];
+  expect(parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt }))).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "[Image #3] working shows gaps" },
+        { type: "image", ref: "q/1" },
+      ],
+      queued: true,
+    },
+  ]);
 });
 
 test("prompt-mode without origin still maps; task-notification mode stays dropped", () => {

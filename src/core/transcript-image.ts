@@ -12,6 +12,7 @@ const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 interface RawImageRecord {
   uuid?: unknown;
   message?: { content?: unknown };
+  attachment?: { prompt?: unknown }; // a queued_command absorbed mid-turn carries its images here
 }
 interface RawImageBlock {
   type?: unknown;
@@ -41,7 +42,7 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
           continue;
         }
         if (record.uuid !== uuid) continue; // a child naming it as parentUuid
-        const content = record.message?.content;
+        const content = record.message?.content ?? record.attachment?.prompt;
         const block: RawImageBlock | undefined = Array.isArray(content) ? content[index] : undefined;
         const src = block?.type === "image" ? block.source : undefined;
         if (src?.type !== "base64" || typeof src.data !== "string" || typeof src.media_type !== "string") return null;
