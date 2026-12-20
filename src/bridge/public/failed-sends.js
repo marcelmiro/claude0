@@ -1,10 +1,20 @@
 // A failed request owns its exact message, separate from whatever is now in the composer.
 import { signal } from "@preact/signals";
 
+/** @typedef {{ kind: string, name: string, blob?: Blob, url?: string }} Attachment */
+/** @typedef {Attachment & { blob: Blob }} HeldAttachment An attachment whose file is in memory. */
+/**
+ * A message as the composer sends it; `keepFailed` adds `reason`, `uncertain` and
+ * `retrying`. Items read back from storage have no `blob`.
+ * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], after: number, reason?: string, uncertain?: boolean, retrying?: boolean }} FailedSend
+ */
+
 const KEY = "claude0-failed-sends";
+/** @returns {FailedSend[]} */
 function readFailures() {
   try {
-    return JSON.parse(localStorage.getItem(KEY)) || [];
+    // JSON.parse(null) is null: no stored list reads as empty.
+    return JSON.parse(/** @type {string} */ (localStorage.getItem(KEY))) || [];
   } catch {
     return [];
   }
@@ -13,6 +23,7 @@ function readFailures() {
 export const failedSends = signal(readFailures());
 export const reviewFrom = signal(null); // View opens the original thread with a way back
 
+/** @param {FailedSend[]} entries */
 function saveFailures(entries) {
   failedSends.value = entries;
   // Files stay in memory. After an iOS eviction keep the text and require reattachment,
@@ -29,25 +40,38 @@ function saveFailures(entries) {
   }
 }
 
+/**
+ * @param {Response} response
+ * @param {Record<string, unknown>} data the response's JSON body
+ */
 export function uncertainFailure(response, data) {
   if (response.status >= 500) return data.ok !== false || data.applied !== false;
   return response.status === 408 || (response.ok && data.ok !== false);
 }
 
+/**
+ * @param {FailedSend} message
+ * @param {Pick<FailedSend, "reason" | "uncertain" | "retrying">} failure
+ */
 export function keepFailed(message, failure) {
   saveFailures([...failedSends.value.filter((m) => m.id !== message.id), { ...message, ...failure }]);
 }
 
+/** @param {FailedSend} message */
 export function forgetFailed(message) {
   saveFailures(failedSends.value.filter((m) => m.id !== message.id));
 }
 
 // The bridge types one keystroke sequence at a time into a pane. A second POST
 // must wait for the first response, not for the entire Claude turn to finish.
-export const sendInFlight = (sid) => failedSends.value.some((m) => m.sid === sid && m.retrying);
+export const sendInFlight = (/** @type {string} */ sid) => failedSends.value.some((m) => m.sid === sid && m.retrying);
 
 // Persist before clearing the draft. Only this page knows there's a live request.
 // An eviction mid-POST leaves an unconfirmed message requiring explicit review.
+/**
+ * @param {FailedSend} message
+ * @param {string | null} sid
+ */
 export function beginSend(message, sid) {
   if (message.sid !== sid || sendInFlight(sid) || message.items.some((a) => !a.blob)) return false;
   // Claim a retry synchronously. A second tap on the same button is a no-op.
@@ -58,14 +82,24 @@ export function beginSend(message, sid) {
 
 // Blob URLs belong to a mounted tray or an optimistic bubble. Navigation revokes
 // those URLs. Neither an unfinished draft nor a failed upload stores them.
-export const withUrls = (items) => items.map((a) => ({ ...a, url: URL.createObjectURL(a.blob) }));
+export const withUrls = (/** @type {HeldAttachment[]} */ items) => items.map((a) => ({ ...a, url: URL.createObjectURL(a.blob) }));
+/**
+ * @template {Attachment} T
+ * @param {T[]} items
+ */
 export const withoutUrls = (items) => items.map(({ kind, name, blob }) => ({ kind, name, blob }));
+/** @type {Map<string, HeldAttachment[]>} */
 const staged = new Map();
 
+/**
+ * @param {string | null} sid
+ * @param {HeldAttachment[]} items
+ */
 export function stageFiles(sid, items) {
   if (sid && items.length) staged.set(sid, [...(staged.get(sid) || []), ...items]);
 }
 
+/** @param {string} sid */
 export function takeFiles(sid) {
   const items = staged.get(sid) || [];
   staged.delete(sid);

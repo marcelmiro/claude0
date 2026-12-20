@@ -4,6 +4,10 @@ import { useRef, useEffect } from "preact/hooks";
 // Walk up from a touch target to the nearest ancestor that actually scrolls horizontally
 // (content wider than its box + an overflow-x that scrolls). Used to let the back-swipe
 // defer to code blocks / wide tables instead of stealing their horizontal pan.
+/**
+ * @param {Element | null} node
+ * @returns {Element | null}
+ */
 function hScrollerAt(node) {
   for (let el = node; el && el !== document.body; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + 1) {
@@ -27,6 +31,7 @@ function hScrollerAt(node) {
 // starts on <body> delivers its entire event stream to <body>, which element handlers
 // can never see. Screens layer (detail → files → diff), each mounting above the last,
 // so a mount-ordered stack decides which instance owns the gesture: the topmost only.
+/** @type {object[]} */
 const swipeScreens = [];
 // The gesture only arms when the touch STARTS in an edge zone: a strip just inside
 // either edge of the app column, plus the whole gutters outside it when the viewport
@@ -34,12 +39,17 @@ const swipeScreens = [];
 // engages — so dragging text-selection handles can't move the screen.
 const SWIPE_EDGE_PX = 28;
 const CONTENT_MAX_PX = 680; // #app column max-width (index.html)
+/** @param {number} x */
 function inSwipeEdgeZone(x) {
   const colLeft = Math.max(0, (innerWidth - CONTENT_MAX_PX) / 2);
   return x < colLeft + SWIPE_EDGE_PX || x > innerWidth - colLeft - SWIPE_EDGE_PX;
 }
+/**
+ * @param {() => void} onBack
+ * @param {ReadonlyArray<unknown>} [deps]
+ */
 export function useSwipeBack(onBack, deps = []) {
-  const rootRef = useRef(null);
+  const rootRef = useRef(/** @type {HTMLElement | null} */ (null));
   const drag = useRef(
     /** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */ ({
       x: 0,
@@ -59,6 +69,7 @@ export function useSwipeBack(onBack, deps = []) {
     const token = {};
     swipeScreens.push(token);
 
+    /** @param {TouchEvent & { target: Element }} e a touch always targets an element */
     function onStart(e) {
       if (swipeScreens[swipeScreens.length - 1] !== token) return; // not the visible screen
       const p = e.changedTouches[0];
@@ -76,6 +87,7 @@ export function useSwipeBack(onBack, deps = []) {
       drag.current = { x: p.clientX, y: p.clientY, active: false, dx: 0, decided: false, hScroller: hScrollerAt(e.target) };
       if (rootRef.current) rootRef.current.style.transition = "none";
     }
+    /** @param {TouchEvent} e */
     function onMove(e) {
       const el = rootRef.current;
       if (!el) return;
@@ -119,13 +131,13 @@ export function useSwipeBack(onBack, deps = []) {
       el.style.opacity = "";
     }
 
-    document.addEventListener("touchstart", onStart, { passive: true });
+    document.addEventListener("touchstart", /** @type {(e: TouchEvent) => void} */ (onStart), { passive: true });
     document.addEventListener("touchmove", onMove, { passive: false });
     document.addEventListener("touchend", onEnd, { passive: true });
     document.addEventListener("touchcancel", onEnd, { passive: true });
     return () => {
       swipeScreens.splice(swipeScreens.indexOf(token), 1);
-      document.removeEventListener("touchstart", onStart);
+      document.removeEventListener("touchstart", /** @type {(e: TouchEvent) => void} */ (onStart));
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);
       document.removeEventListener("touchcancel", onEnd);

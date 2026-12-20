@@ -25,6 +25,8 @@ test("a bookmark belongs to one session's latest reply, survives navigation and 
 });
 
 const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
+// A fake carrying only the members reading-position.js reads.
+const el = (fake: object) => fake as unknown as HTMLElement;
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
 test("a long report is the exchange's newest reply, opens at its start and recognizes a closing question", () => {
@@ -36,19 +38,19 @@ test("a long report is the exchange's newest reply, opens at its start and recog
     lastElementChild: { ...box(1230), textContent: "Needs you: Pick a branch.", matches: () => false },
   };
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
-  expect(reportBounds(thread)).toEqual({ report: "reply", start: 1057, end: 2365, question: 2170 });
+  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1057, end: 2365, question: 2170 });
   // An open step's note in the Worked row below is a document too, never the report.
   const stepNote = { ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) };
-  expect(reportBounds({ ...thread, querySelectorAll: () => [older, doc, stepNote] })).toEqual(reportBounds(thread));
+  expect(reportBounds(el({ ...thread, querySelectorAll: () => [older, doc, stepNote] }))).toEqual(reportBounds(el(thread)));
   doc.lastElementChild.textContent = "Done.";
-  expect(reportBounds(thread)).toMatchObject({ start: 1057, question: null });
+  expect(reportBounds(el(thread))).toMatchObject({ start: 1057, question: null });
   doc.offsetHeight = 200;
-  expect(reportBounds(thread)).toBeNull();
-  expect(reportBounds({ ...viewport, querySelectorAll: () => [] })).toBeNull();
+  expect(reportBounds(el(thread))).toBeNull();
+  expect(reportBounds(el({ ...viewport, querySelectorAll: () => [] }))).toBeNull();
 });
 
 test("a search opens with its prompt in view unless that would hide the passage", () => {
   const closest = () => box(72);
-  expect(matchTop(viewport, { ...box(175), closest })).toBe(1004);
-  expect(matchTop(viewport, { ...box(1475), closest })).toBe(2265);
+  expect(matchTop(el(viewport), el({ ...box(175), closest }))).toBe(1004);
+  expect(matchTop(el(viewport), el({ ...box(1475), closest }))).toBe(2265);
 });

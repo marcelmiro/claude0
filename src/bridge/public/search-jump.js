@@ -1,5 +1,11 @@
 // History shows a single snippet for the word that won ranking (docs/search.md).
 // Resolve that same passage in the active branch, even when the query has other words.
+/**
+ * @param {string} snippet
+ * @param {string} query
+ * @param {string} field
+ * @returns {{ start: number, word: string } | null}
+ */
 export function snippetHit(snippet, query, field) {
   for (const term of query.split(/\s+/)) {
     if (!term || /^repo:/i.test(term)) continue;
@@ -7,7 +13,7 @@ export function snippetHit(snippet, query, field) {
       // Mirror cutSnippet: "eng-2687" can match "ENG 2687", "auth" can't match "oauth".
       const tokens = term.match(/[\p{L}\p{N}]+/gu);
       if (!tokens || (tokens.length === 1 && tokens[0].length < 2)) continue;
-      const stop = tokens.at(-1).length < 2 ? "(?![\\p{L}\\p{N}])" : "";
+      const stop = /** @type {string} */ (tokens.at(-1)).length < 2 ? "(?![\\p{L}\\p{N}])" : "";
       const match = new RegExp(`(?<![\\p{L}\\p{N}])${tokens.join("[^\\p{L}\\p{N}]+")}${stop}`, "iu").exec(snippet);
       if (match) return { start: match.index, word: match[0] };
     } else {
@@ -18,10 +24,15 @@ export function snippetHit(snippet, query, field) {
   return null;
 }
 
-const compact = (s) => s.replace(/\s+/g, " ").trim();
+const compact = (/** @type {string} */ s) => s.replace(/\s+/g, " ").trim();
 
 // A snippet can start or end in the neighbouring turn. Prefer the longest agreement
 // inside this one. The first equal match wins, so an append doesn't move a hit.
+/**
+ * @param {string} text
+ * @param {{ word: string, before: string, after: string, prompt: boolean }} target
+ * @returns {{ start: number, score: number } | null}
+ */
 export function passage(text, { word, before, after, prompt }) {
   let best = null;
   for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + word.length)) {
@@ -35,7 +46,10 @@ export function passage(text, { word, before, after, prompt }) {
   return best;
 }
 
-/** @param {import("../../types").TranscriptTurn[]} turns */
+/**
+ * @param {import("../../types").TranscriptTurn[]} turns
+ * @param {{ query: string, field?: string, snippet?: string } | null} jump
+ */
 export function resolveSearchHit(turns, jump) {
   if (!jump?.snippet || (jump.field !== "content" && jump.field !== "firstPrompt")) return null;
   const prompt = jump.field === "firstPrompt";
