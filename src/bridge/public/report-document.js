@@ -17,6 +17,7 @@ function Prose({ text, width, onTap }) {
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 
+/** @param {{ src: string, image: import("../../types").ReportImage | undefined, caption: string }} props */
 function Figure({ src, image, caption }) {
   const [state, setState] = useState("loading");
   return html`<figure>
@@ -53,6 +54,10 @@ async function loadReport(id, imagesOnly = false) {
   return response.json();
 }
 
+/**
+ * @param {{ id: string, parts: { number?: number, text: string }[], images?: import("../../types").ReportImage[],
+ *   width: number, onTap?: (e: MouseEvent, text: string) => unknown }} props
+ */
 function Illustrated({ id, parts, images, width, onTap }) {
   const [loaded, setLoaded] = useState(images);
   useEffect(() => {
