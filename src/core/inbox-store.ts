@@ -64,7 +64,7 @@ export interface CheckRow {
 export interface InboxEventMeta {
   snooze: { until: number; wakePrompt?: string };
   block: { note: string };
-  unpark: { reason: string; was: DispositionKind };
+  unpark: { reason: "manual" | "peer-message" | "reply"; was: DispositionKind };
   archive: { reason: "pane-closed" | "replaced" } | undefined;
   unarchive: undefined;
   auto_resume: undefined;
@@ -219,7 +219,7 @@ export class InboxStore {
    * Drop the disposition (reply observed, or explicit unpark). Returns the
    * kind it had, so callers can mark "woken from snooze" — or null if none.
    */
-  clearDisposition(sessionId: string, now: number, reason: string): DispositionKind | null {
+  clearDisposition(sessionId: string, now: number, reason: InboxEventMeta["unpark"]["reason"]): DispositionKind | null {
     return this.db.transaction(() => {
       const prev = this.db.query("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId) as { kind: DispositionKind } | null;
       if (!prev) return null;
