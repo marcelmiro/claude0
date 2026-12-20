@@ -104,8 +104,11 @@ Widths come from text metrics, not the DOM: canvas widths per character in the C
 
 ## Linked sessions
 
-Home uses the same group stripe as the sidebar. The group name follows the repo
-and any live progress or park note, and is omitted when it repeats the row title.
+Home marks a grouped row with a short bar in the group's color on the card's left
+edge, held off the rounded corners. The family's original shows its title in that
+color; every other member leads its sub-line with the group name in it, so truncation takes
+the detail first, and drops its repo when it matches the original's, so a stall or a
+done count still fits.
 [Inbox](inbox.md#linked-sessions) describes where links come from.
 
 An explicit handoff offer arrives with the origin’s inbox row. `HandoffCard`
@@ -253,7 +256,10 @@ Order of one dictation:
    stopped stream. iOS can mute that kept stream, which happened after the app sat in the
    background, and leave it muted. The track still reads "live" but records silence (0-byte
    takes) with no orange mic dot, so a muted track is replaced with a fresh one before
-   recording. A track that mutes or ends mid-take finishes the take. It uses the built-in mic whenever one is listed: dictating through a
+   recording. A track that mutes or ends mid-take finishes the take. iOS can also leave the
+   kept track live and unmuted while it delivers nothing (0 chunks). Both runs of such takes
+   (1 on 12-05, 3 in a row on 12-20) began within seconds of the app returning to the
+   foreground, and the muted check above can't see them. An empty take drops the kept stream so the next tap acquires a fresh one. It uses the built-in mic whenever one is listed: dictating through a
    Bluetooth earbud came out badly garbled ("The urgency that is. Calculate." for "new
    incidents in better stack"), because earbud mics record narrowband call audio.
 2. **Speak on red.** The button shows a grey spinner only while the mic stream is being

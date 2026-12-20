@@ -1452,8 +1452,11 @@
       }
       .donetoggle:active { background: none; color: var(--muted); }
       .donetoggle .chev { display: inline-block; width: 1em; }
-      .inboxrow { box-shadow: inset 3px 0 var(--group-color, transparent); }
-      .grouplabel { color: var(--group-color); display: inline-block; max-width: 50%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+      /* every member of a fork/handoff family leads its sub-line with the family's name, in its color */
+      .familyname { color: var(--group-color); }
+      /* a short bar on the left edge, held off the rounded corners so it reads as a mark, not a border */
+      .inboxrow.grouped { position: relative; }
+      .inboxrow.grouped::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 2px 2px 0; background: var(--group-color); }
       .row.done { opacity: 0.8; }
       .row .wokemark { font-size: 11px; margin-right: 4px; vertical-align: 1px; }
 

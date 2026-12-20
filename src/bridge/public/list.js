@@ -87,7 +87,10 @@ export function List() {
     // a repo label, and truncated first-prompt fragments read as bloat at a glance.
     const parked = ib.section === "parked";
     const blocked = ib.note != null;
-    const repo = s.repo === "~" ? "home" : s.repo;
+    // A family member drops a repo it shares with the family's original: the group name
+    // already places it, and the room goes to the detail (a stall, a done count).
+    const familyRepo = ib.group && ib.group.id !== s.id && all.find((r) => r.id === ib.group.id)?.repo;
+    const repo = familyRepo === s.repo ? "" : s.repo === "~" ? "home" : s.repo;
     // Background work names itself on the sub-line whatever the status — a workflow by
     // its progress (the same words as the sheet), a script by its label, running agents
     // by count and the newest one's label — so a session that looks idle shows it isn't.
@@ -110,8 +113,10 @@ export function List() {
             : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
               `${s.status === "running" ? "⏳ " : ""}${bg.label}`;
     const detail = parked ? (blocked ? ib.note : ib.wakeAt ? `in ${formatWakeIn(ib.wakeAt, tick.value)}` : "") : bgDetail;
-    const groupLabel = ib.group?.label !== listTitle(s) && ib.group?.label;
-    const sub = repo || detail || groupLabel;
+    // The family's original wears the family color on its own title; its members name it.
+    const isOriginal = ib.group?.id === s.id;
+    const familyName = ib.group && !isOriginal ? ib.group.label : "";
+    const sub = familyName || repo || detail;
     // Marks are inline prefixes of the name (like ⏳/☾/⏰ always were) — a reserved dot
     // column read as an empty gutter on rows with nothing to say. Pending/unread keep
     // the glowing dot, running keeps its mint, parked shows its state glyph.
@@ -135,14 +140,14 @@ export function List() {
     return html`
       <button
         type="button"
-        class="row inboxrow ${ib.section === "done" ? "done" : ""}"
+        class="row inboxrow ${ib.section === "done" ? "done" : ""} ${ib.group ? "grouped" : ""}"
         key=${s.id}
         style=${ib.group && { "--group-color": ib.group.color }}
         ...${rowPress(s)}
         onContextMenu=${(e) => e.preventDefault()}
       >
         <span class="grow">
-          <span class="name"
+          <span class="name ${isOriginal ? "familyname" : ""}"
             >${zap}${mark}${ib.woken && html`<span class="wokemark" title="snooze came due">⏰</span>`}${
               script && html`<span class="scriptmark" title="waiting on background work">⏳</span>`
             }${listTitle(s)}</span
@@ -150,12 +155,12 @@ export function List() {
           ${
             sub &&
             html`<span class="sub"
-            >${repo}${
+            >${familyName && html`<span class="familyname">${familyName}</span>${repo && " · "}`}${repo}${
               detail &&
-              html` · ${bgProgress ? "🧩 " : ""}${
+              html`${familyName || repo ? " · " : ""}${bgProgress ? "🧩 " : ""}${
                 bgStalled && html`<span class="warn">stalled ${formatTimeAgo(bgProgress.lastAt, { now: tick.value })}</span> · `
               }${detail}`
-            }${groupLabel && html`${(repo || detail) && " · "}<span class="grouplabel">${groupLabel}</span>`}</span
+            }</span
           >`
           }
         </span>
