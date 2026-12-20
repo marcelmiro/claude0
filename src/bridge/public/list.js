@@ -234,7 +234,7 @@ export function List() {
               const n = launchNotice.value;
               launchNotice.value = null;
               if (n.error) launchSession(n.repo);
-              else if (n.sessionId) open(n.sessionId);
+              else if (n.sessionId) open(n.sessionId, { blank: true });
             }}
           >
             ${

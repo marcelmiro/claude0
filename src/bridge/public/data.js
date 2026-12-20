@@ -706,7 +706,9 @@ export function restoreLastOpen() {
 
 // `tap`: opened from a notification — the wait's sinceForegroundMs is then tap-to-open.
 // `restored`: reopened at boot by restoreLastOpen.
-export function open(id, { tap = false, restored = false, jump = null } = {}) {
+// `blank`: launched from here moments ago — nothing to load, so an empty thread paints
+// instead of the skeleton. It carries no `rev`, so the first fetch still loads in full.
+export function open(id, { tap = false, restored = false, blank = false, jump = null } = {}) {
   // Viewing a failed send is a detour. Keep the original result for “Back to …”.
   const review = reviewFrom.value;
   const reviewingHit = review && review.from === searchJump.value?.id && (id === review.id || id === review.from);
@@ -732,7 +734,7 @@ export function open(id, { tap = false, restored = false, jump = null } = {}) {
   });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  transcript.value = cached ?? null;
+  transcript.value = cached ?? (blank ? { turns: [] } : null);
   flash.value = ""; // drop any stale error from the previously-open session
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;

@@ -394,7 +394,9 @@ as "syncing" like any other unconfirmed list (`applySessionsPush`). The rules ar
   ("offline · 10m ago", from `claude0-sessions-at`); the session row has no room for it.
 - While the pill shows, the context % steps aside so the session name keeps its place.
 - A thread with nothing loaded is a still skeleton (`ThreadSkeleton`, after 300ms) — the
-  same slow or offline; it never says anything about the connection.
+  same slow or offline; it never says anything about the connection. A session just
+  launched from portkey (the picker, or Home's "is ready" notice) opens on an empty thread
+  instead: there is nothing to load (`open`'s `blank`).
 
 No motion anywhere: the pill doesn't pulse or fade, the skeleton doesn't shimmer.
 
