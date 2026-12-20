@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply)
 
 ## Context
 
@@ -25,16 +25,28 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 
 ## Decision
 
-- **An exchange is the unit.** A prompt and everything until the next one. Its tool calls
-  and the notes between them fold behind one "Worked 1m · 7 tool calls" row. The reply is
-  the trailing run of text-only assistant turns, rendered as a document: full width,
-  unboxed, with natively selectable text. An answered question, a `!` command and a
-  teammate report stay in view, because they're conversation, not work.
-- **A running exchange is one live row.** It shows the elapsed time, the tool count, the
-  call in flight and Claude's latest note; while it's waiting on you, it shows that note
-  in full.
-- **"Worked" and the live timer leave out time spent waiting on a question or a plan
-  approval.**
+- **An exchange is the unit.** A human prompt and everything until the next one. Claude
+  turns that background notices or peer messages start belong to it, not to exchanges of
+  their own: a session that fans out work would otherwise read as a column of "Worked 8s"
+  rows. Each turn's reply is the trailing run of its text-only assistant turns, rendered as
+  a document: full width, unboxed, with natively selectable text. Every finished reply stays
+  in view, in order. An answered question, a `!` command, a teammate report and a failed
+  notice stay in view too, because they're conversation, not work.
+- **One footer row per exchange, under the newest reply.** It folds every turn's tool
+  calls, the notes between them and the routine notices: "Worked 1m · 7 tool calls". With
+  several replies no single row can sit in time order, so the footer is a total, where a
+  receipt goes. While a turn runs it is the live row, in the same place: the elapsed time,
+  the tool count, the running turn's call in flight and its latest note; while it's
+  waiting on you, that note in full. While only background work the exchange started
+  remains, it reads "Waiting on N background tasks".
+- **Turns come from Claude Code's own turn numbers** (`turnPosition.turnIndex` on each
+  record that starts one), not from counting notices: several notices delivered together
+  start one turn. A compaction's number can't place it (Claude Code stamps the running
+  turn's or the one before), so a `/compact` opens an exchange and an autocompaction stays
+  inside the prompt's report.
+- **The footer's time and the live timer are active time**: each turn from its first
+  record to its last, minus waits on a question or a plan approval. The idle gaps between
+  turns count for nothing.
 - **Charts come from hinted GFM tables.** Every Claude session in a tmux pane is told the
   convention at start, through the SessionStart hook's output. A table that can't be
   charted honestly stays a table (the criteria: docs/portkey.md § Charts).
@@ -49,6 +61,9 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   phone now means opening the live row.
 - An exchange that ends on a tool call, or is interrupted, folds like the rest and has no
   document.
+- Opening the footer shows the work below the answer it led to, like a receipt.
+- On a transcript older than Claude Code's turn numbers, a notice after Claude has spoken
+  starts a turn, and a teammate delivery still opens an exchange of its own.
 - A permission prompt or a phone approval hold counts as work: Claude Code records no
   moment of approval, and the call's result lands only after the approved tool has run.
   Only sessions outside auto mode see these.

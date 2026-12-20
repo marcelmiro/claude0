@@ -1,22 +1,31 @@
-// The thread as exchanges (docs/portkey.md § The thread as reports): a prompt and
-// everything up to the next one, split into the work (tool calls and the notes between
-// them, folded behind one "Worked …" row) and the reply (the trailing run of text-only
-// assistant turns, rendered as a document). Pure: report.js renders it; tests drive it.
+// The thread as exchanges (docs/portkey.md § The thread as reports): a human prompt and
+// everything up to the next one. Background notices and peer messages don't open one: they
+// start further Claude turns inside it (`Seg`), each with its own reply, rendered as a
+// document, and its own active time. All the work (tool calls, the notes between them,
+// routine notices) folds behind one footer row. Pure: report.js renders it; tests drive it.
 // `isPrompt` is transcript.js's isPromptTurn, passed in so this module imports nothing.
 
 /**
  * @typedef {import("../../types").TranscriptTurn} Turn
  * @typedef {{ turn: Turn, i: number }} Item a turn and its index in the full branch
- * @typedef {{ prompt: Item | null, body: Item[], work: Item[], convo: Item[], reply: string,
- *   tools: number, failed: number, notes: number, ms: number }} Exchange
+ * @typedef {{ body: Item[], work: Item[], convo: Item[], replyItems: Item[], reply: string, start: number, end: number }} Seg
+ *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`
+ *   (stays visible); `start`/`end` are its first and last records' times, epoch ms
+ * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
+ *   tools: number, failed: number, notes: number, start: number }} Exchange
+ *   `work` across all segs; `reply` the newest seg's that has one (the report a reader
+ *   resumes); `start` the first record's time
  */
 
 // Conversation inside the work never folds: an answered question, and every user turn
 // with something in it — a message you sent mid-turn (`queued`), a teammate's report, a
-// `!` command, an interrupt marker. (Tool results ride on their calls, so a user turn
-// left in the work is never plumbing with content.)
+// `!` command, an interrupt marker, a compaction — and a background notice that failed.
+// (Tool results ride on their calls, so a user turn left in the work is never plumbing
+// with content.)
 const isConvo = (/** @type {Turn} */ t) =>
-  t.role === "user" ? !!(t.bash || t.teammate || (t.content || []).length) : (t.content || []).some((b) => b.type === "tool_use" && b.qa);
+  t.role === "user"
+    ? !!(t.bash || t.teammate || (t.content || []).length || t.taskFailed)
+    : (t.content || []).some((b) => b.type === "tool_use" && b.qa);
 
 /** @param {Item[]} items */
 export const toolUses = (items) => items.flatMap((it) => (it.turn.content || []).filter((b) => b.type === "tool_use"));
@@ -26,51 +35,119 @@ export const countFailed = (items) => toolUses(items).filter((b) => b.result && 
 const ms = (/** @type {string | undefined} */ iso) => (iso ? Date.parse(iso) : NaN);
 
 /**
+ * Whether a Claude turn begins at this turn: it carries a turn number other than the current
+ * seg's (none yet, after a slash command, counts as other), or, on a transcript older than
+ * the field, a notice arrives after Claude has spoken. A compaction's number can't
+ * place it: one that follows a finished reply (the session sat idle) starts its own turn,
+ * so the reply stays a document and the wait isn't work; any other is a divider in the
+ * running turn.
+ * @param {Turn} t @param {number | undefined} label the current seg's number @param {boolean} spoke
+ * @param {Turn | undefined} prev the turn before it
+ */
+const startsSeg = (t, label, spoke, prev) =>
+  t.compactSummary ? !!prev && isReplyTurn(prev) : t.turnIndex !== undefined ? t.turnIndex !== label : spoke && !!t.taskNotice;
+const isReplyTurn = (/** @type {Turn} */ t) =>
+  t.role === "assistant" && !!(t.content || []).length && t.content.every((b) => b.type === "text");
+
+/** @param {Item[]} body @param {number} start */
+function seg(body, start) {
+  let k = body.length;
+  while (k > 0) {
+    const t = body[k - 1].turn;
+    const blocks = t.content || [];
+    if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
+    else if (!blocks.length && !t.bash && !t.teammate && !t.taskNotice)
+      k--; // empty plumbing
+    else break;
+  }
+  const work = body.slice(0, k);
+  const replyItems = body.slice(k).filter((it) => it.turn.role === "assistant");
+  const last = body[body.length - 1];
+  return {
+    body,
+    work: work.filter((it) => !isConvo(it.turn)),
+    convo: work.filter((it) => isConvo(it.turn)),
+    replyItems,
+    reply: replyItems
+      .map((it) => (it.turn.content || []).map((b) => (b.type === "text" ? b.text : "")).join("\n\n"))
+      .join("\n\n")
+      .trim(),
+    start,
+    end: last ? ms(last.turn.at) : start,
+  };
+}
+
+/**
  * @param {Item[]} items
  * @param {(t: Turn) => boolean} isPrompt
  * @returns {Exchange[]}
  */
 export function exchanges(items, isPrompt) {
-  /** @type {Exchange[]} */
-  const out = [];
-  /** @type {Exchange | null} */
-  let cur = null;
-  const open = (/** @type {Item | null} */ prompt) => {
-    cur = { prompt, body: [], work: [], convo: [], reply: "", tools: 0, failed: 0, notes: 0, ms: NaN };
-    out.push(cur);
-    return cur;
-  };
-  for (const it of items) {
-    const t = it.turn;
-    if (startsExchange(t, isPrompt)) open(it);
-    else (cur || open(null)).body.push(it);
-  }
-  for (const ex of out) {
-    let k = ex.body.length;
-    while (k > 0) {
-      const t = ex.body[k - 1].turn;
-      const blocks = t.content || [];
-      if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
-      else if (!blocks.length && !t.bash && !t.teammate)
-        k--; // empty plumbing
-      else break;
-    }
-    const work = ex.body.slice(0, k);
-    ex.work = work.filter((it) => !isConvo(it.turn));
-    ex.convo = work.filter((it) => isConvo(it.turn));
-    ex.reply = ex.body
-      .slice(k)
-      .filter((it) => it.turn.role === "assistant")
-      .map((it) => (it.turn.content || []).map((b) => (b.type === "text" ? b.text : "")).join("\n\n"))
-      .join("\n\n")
-      .trim();
-    ex.tools = toolUses(ex.work).length;
-    ex.failed = countFailed(ex.work);
-    ex.notes = ex.work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length;
-    const last = ex.body[ex.body.length - 1];
-    ex.ms = ex.prompt && last ? ms(last.turn.at) - ms(ex.prompt.turn.at) : NaN;
-  }
-  return out;
+  /** @type {{ prompt: Item | null, body: Item[] }[]} */
+  const groups = [];
+  items.forEach((it) => {
+    const opens = startsExchange(it.turn, isPrompt);
+    if (opens || !groups.length) groups.push({ prompt: opens ? it : null, body: [] });
+    if (!opens) groups[groups.length - 1].body.push(it);
+  });
+  return groups.map(({ prompt, body }) => {
+    /** @type {Seg[]} */
+    const segs = [];
+    let label = prompt ? prompt.turn.turnIndex : undefined;
+    let from = 0;
+    let spoke = false;
+    let start = prompt ? ms(prompt.turn.at) : body.length ? ms(body[0].turn.at) : NaN;
+    body.forEach((it, n) => {
+      const t = it.turn;
+      // As the first record (after a command that ran no turn, like /model) it only moves the start.
+      if (startsSeg(t, label, spoke, n ? body[n - 1].turn : undefined)) {
+        if (n > from) segs.push(seg(body.slice(from, n), start));
+        from = n;
+        start = ms(t.at);
+        spoke = false;
+      }
+      if (t.turnIndex !== undefined && !t.compactSummary) label = t.turnIndex;
+      if (t.role === "assistant") spoke = true;
+    });
+    if (body.length > from || !segs.length) segs.push(seg(body.slice(from), start));
+    const work = segs.flatMap((s) => s.work);
+    return {
+      prompt,
+      body,
+      segs,
+      work,
+      reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
+      tools: toolUses(work).length,
+      failed: countFailed(work),
+      notes: work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length,
+      start: segs[0].start,
+    };
+  });
+}
+
+/**
+ * The exchange's active time: each Claude turn from its first record to its last, minus the
+ * waits on you inside it. The idle gaps between turns — a background job running, nobody
+ * at the pane — count for nothing. NaN without the prompt: the turns before it aren't in view.
+ * @param {Exchange} ex @param {[number, number][]} spans `waitSpans`
+ */
+export function workedMs(ex, spans) {
+  if (!ex.prompt) return NaN;
+  let sum = 0;
+  for (const s of ex.segs) if (s.end > s.start) sum += s.end - s.start - waitedWithin(spans, s.start, s.end);
+  return Math.max(0, sum);
+}
+
+/**
+ * How many of the session's live background tasks this exchange started: a script or
+ * workflow by its launching call, else (a running agent, a script an agent launched) by
+ * its start falling inside the exchange, before `until` (the next exchange's start).
+ * Callers pass only work Claude waits on, not services.
+ * @param {Exchange} ex @param {number} until @param {{ id?: string, at: number }[]} tasks
+ */
+export function waitingOn(ex, until, tasks) {
+  const ids = new Set(toolUses(ex.body).map((b) => b.id));
+  return tasks.filter((task) => (task.id && ids.has(task.id)) || (task.at >= ex.start && task.at < until)).length;
 }
 
 // A tail paint and a full branch number the same report differently. Its last reply
@@ -78,7 +155,8 @@ export function exchanges(items, isPrompt) {
 /** @param {Exchange} ex */
 export function reportKey(ex) {
   if (!ex.reply) return null;
-  const last = ex.body.findLast(({ turn }) => turn.role === "assistant" && turn.content.some((b) => b.type === "text"));
+  // The reply's own turn: a later turn that ended without one mustn't move the key.
+  const last = ex.segs.findLast((sg) => sg.reply)?.replyItems.at(-1);
   let hash = 2166136261;
   for (let i = 0; i < ex.reply.length; i++) hash = Math.imul(hash ^ ex.reply.charCodeAt(i), 16777619);
   return `${last?.turn.at || ""}:${(hash >>> 0).toString(36)}`;
@@ -117,11 +195,18 @@ export function waitedWithin(spans, from, to) {
 }
 
 /**
- * A prompt, a slash command, a compaction or a background task's turn opens an exchange. The thread's render window
- * starts on one too, so it never splits an exchange (`Detail`).
+ * A typed prompt, a `!` command, a slash command or a `/compact` opens an exchange; so do a
+ * teammate delivery and a compaction on a transcript older than Claude Code's turn numbers.
+ * A numbered teammate delivery is a turn inside the exchange, like a background notice, and
+ * a numbered autocompaction stays inside the exchange (`startsSeg` places it): Claude Code
+ * stamps a compaction with the running turn's number, or the one before, idle or not. The
+ * thread's render window starts on an opener too, so it never splits an exchange (`Detail`).
  * @param {Turn} t @param {(t: Turn) => boolean} isPrompt
  */
-export const startsExchange = (t, isPrompt) => !!(isPrompt(t) || t.command || t.compactSummary || t.taskNotice);
+export function startsExchange(t, isPrompt) {
+  if (t.compactSummary) return t.turnIndex === undefined || !!(t.compact && t.compact.command);
+  return !!t.command || (isPrompt(t) && !(t.teammate && t.turnIndex !== undefined));
+}
 
 /**
  * Whether the session's current turn belongs to the thread's last exchange. Not while a
