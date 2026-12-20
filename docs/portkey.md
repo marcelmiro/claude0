@@ -37,7 +37,9 @@ portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` f
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
-  `historyPayload`), so a field that drifts from the type fails `bun check`.
+  `historyPayload`), and `stream.ts` builds the delta GET body and the pushed frames from them
+  (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
+  type fails `bun check`.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
   in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
   fetch and push lands typed), `session-format.js` and `shared/sync.js`.

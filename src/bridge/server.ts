@@ -1424,7 +1424,7 @@ function streamResponse(deviceId?: string): Response {
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
       // its subscription on every open, carrying the rev it holds, and that request
       // decides between a snapshot and a zero-turn append.
-      const cached = FIXTURES ? fixtureData("GET", "/sessions") : sessionsCache?.value;
+      const cached = FIXTURES ? (fixtureData("GET", "/sessions") as SessionsPayload) : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
       if (cached) stream.pushSessions(cached, cachedAt, controller);
       // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt
