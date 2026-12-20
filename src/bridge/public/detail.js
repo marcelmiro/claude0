@@ -464,7 +464,8 @@ export function Detail() {
     const o = opened.current;
     if (!o.settled) {
       if (session?.unread && !listUnconfirmedSince) o.unread = true;
-      o.settled = !!prev?.moved || (!listUnconfirmedSince && transcriptFresh.value);
+      // The follow pin's own scrolls also set `moved`; only a reader's scroll leaves the bottom.
+      o.settled = (!!prev?.moved && !follow.current) || (!listUnconfirmedSince && transcriptFresh.value);
     } else if (!finished) o.unread = false;
     const report = o.unread && finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
     reading.current = report;
