@@ -80,7 +80,7 @@ export async function ensureMic() {
     /** @type {MediaStream} */ (mic.stream).getTracks().forEach((t) => t.stop());
     mic.stream = switched;
   } catch (err) {
-    dtrace("mic-switch-failed", { error: String(err && /** @type {Error} */ (err).message) }); // keep the working stream
+    dtrace("mic-switch-failed", { error: err instanceof Error ? err.message : String(err) }); // keep the working stream
   }
 }
 // The take's voice level (0–1), drawn as the composer button's ring. Display only, never a
@@ -136,7 +136,7 @@ export function startMeter(stream) {
       return peak;
     };
   } catch (err) {
-    dtrace("meter-error", { error: String(err && /** @type {Error} */ (err).message) });
+    dtrace("meter-error", { error: err instanceof Error ? err.message : String(err) });
     return () => null;
   }
 }
@@ -177,7 +177,7 @@ export function startRecorder() {
         try {
           rec.stop();
         } catch (err) {
-          finish(`threw:${err && /** @type {Error} */ (err).message}`);
+          finish(`threw:${err instanceof Error ? err.message : String(err)}`);
         }
       }),
   };
