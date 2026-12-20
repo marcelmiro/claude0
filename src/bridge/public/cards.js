@@ -9,6 +9,8 @@ import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
+/** @typedef {import("../../types").ActionReply} ActionReply */
+
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
 function useDecisionResize(value, onResize) {
@@ -53,7 +55,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: JSON.stringify({ selections, toolUseId }),
     })
       .then((r) => r.json().catch(() => ({})))
-      .then((d) => {
+      .then((/** @type {Partial<ActionReply>} */ d) => {
         if (!active()) return; // reconciled or superseded while the POST was in flight
         if (d && d.ok) {
           refreshTranscriptSoon();
@@ -105,7 +107,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: "{}",
     })
       .then((r) => r.json().catch(() => ({})))
-      .then((d) => {
+      .then((/** @type {Partial<ActionReply>} */ d) => {
         // not-presented = the question isn't answerable right now (picker not on
         // screen, a permission prompt is up, or someone's typing in it at the desk) —
         // say so rather than echo the code.

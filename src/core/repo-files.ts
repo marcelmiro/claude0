@@ -13,25 +13,13 @@ import { resolve, dirname, sep } from "node:path";
 import { resolveSessionPane } from "./session-api";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { listPanes } from "./tmux";
+import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, TierKey } from "../types";
 
 // git's empty-tree object — diff target for an unborn HEAD (repo with no commits).
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // Ship at most this much per file: a lockfile/minified diff or huge blob isn't worth
 // pushing whole over Tailscale to a phone.
 const SIZE_CAP = 512 * 1024;
-
-export interface FileDiff {
-  branch: string;
-  base: string; // default-branch name diffed against ("" when falling back to HEAD/empty)
-  status?: string; // single-letter status vs base: A(dded) / M(odified) / D(eleted). Absent when empty.
-  orig?: string; // for a rename (status R), the OLD path — the view says "renamed from …"
-  add: number;
-  del: number;
-  patch?: string;
-  binary?: boolean;
-  tooLarge?: boolean;
-  empty?: boolean;
-}
 
 /**
  * Resolve a session's live repo root: session cwd → `git rev-parse --show-toplevel`.
@@ -283,20 +271,17 @@ export async function rangeDiff(root: string, from: string, to: string, rel: str
   const numstat = (await Bun.$`git -C ${root} diff -M --numstat ${range} -- ${specs}`.nothrow().quiet()).stdout.toString();
   const { add, del, binary } = parseNumstat(numstat);
   const status = isRename ? "R" : /^new file mode/m.test(patch) ? "A" : /^deleted file mode/m.test(patch) ? "D" : "M";
-  const head = { branch, base: label, status, add, del, ...(isRename ? { orig } : {}) };
+  const head: Pick<FileDiff, "branch" | "base" | "status" | "orig" | "add" | "del"> = {
+    branch,
+    base: label,
+    status,
+    add,
+    del,
+    orig: isRename ? orig : undefined,
+  };
   if (binary) return { ...head, binary: true };
   if (patch.length > SIZE_CAP) return { ...head, tooLarge: true };
   return { ...head, patch };
-}
-
-export interface ChangedFile {
-  path: string; // for a rename, the NEW path
-  status: string; // git status vs base: A(dded) / M(odified) / D(eleted) / R(enamed) / T(ype)
-  orig?: string; // for a rename (status R), the OLD path — lets the diff view render the true rename
-  add: number;
-  del: number;
-  binary: boolean;
-  untracked?: true; // not in git at all: on the default branch the phone card counts these apart
 }
 
 /**
@@ -395,18 +380,6 @@ function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
     .map((x) => x.f);
 }
 
-export type TierKey = "uncommitted" | "unpushed" | "pushed";
-
-export interface ChangeTier {
-  key: TierKey;
-  /** Diff endpoints for this tier. `to: ""` means the working tree. */
-  from: string;
-  to: string;
-  files: ChangedFile[];
-  add: number;
-  del: number;
-}
-
 /**
  * How far this branch's work has travelled, as a CHAIN of three adjacent ranges rather than a
  * set of overlapping filters:
@@ -477,15 +450,7 @@ export async function syncTiers(
  * far it has travelled (see `syncTiers`); the flat `files` list stays authoritative for the
  * card's totals and `/diff`'s rename lookup. Null when the session has no live repo.
  */
-export async function branchChanges(sessionId: string): Promise<{
-  root: string;
-  branch: string;
-  base: string;
-  files: ChangedFile[];
-  tiers?: ChangeTier[];
-  pushed?: boolean;
-  unpushedCount?: number;
-} | null> {
+export async function branchChanges(sessionId: string): Promise<BranchChanges | null> {
   const root = await repoRootForSession(sessionId);
   if (!root) return null;
   const { ref, label } = await baseRef(root);
@@ -495,6 +460,8 @@ export async function branchChanges(sessionId: string): Promise<{
     branch: await currentBranch(root),
     base: label,
     files: sortByMtime(root, files),
-    ...(sync ? { tiers: sync.tiers, pushed: sync.pushed, unpushedCount: sync.unpushedCount } : {}),
+    tiers: sync ? sync.tiers : undefined,
+    pushed: sync ? sync.pushed : undefined,
+    unpushedCount: sync ? sync.unpushedCount : undefined,
   };
 }

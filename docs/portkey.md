@@ -32,27 +32,44 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 What the bridge sends the phone is typed once, in `src/types.ts` (§ What the bridge sends
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
-`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame and
-`HistoryRow` for `/history`. Both sides read the same declarations:
+`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
+`HistoryPayload` for `/history`, and one type for every other route the phone reads (`/repos`,
+`/shell`, `/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
+cards). Two cover many routes:
+
+- `Refusal` (`{ ok: false, reason }`) is what any route answers when it refuses.
+- `ActionReply` is what every session verb answers (`/sessions/new`, `/sessions/:id/<verb>`).
+  It is one flat shape, not a union per verb, because `actions.js`'s `action()` reads every
+  verb through one reader; `core/`'s `SendResult` is a `Pick` of it.
+
+Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
-  `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
-  `historyPayload`), and `stream.ts` builds the delta GET body and the pushed frames from them
-  (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
-  type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
-  drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property
-  check, so a renamed key would pass.
+  `composeTranscriptPayload`, `historyPayload`, `reposPayload`, and `satisfies` on each
+  literal body the phone reads, refusals included), and `stream.ts` builds the delta GET
+  body and the pushed frames from them (`transcriptGetBody`, `pushTranscript`,
+  `pushSessions`), so a field that drifts from the type fails `bun check`. Write an optional
+  key as `key: cond ? value : undefined` (JSON drops the undefined), never
+  `...(cond ? { key } : {})`: a spread skips the excess-property check, so a renamed key
+  would pass.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
-  in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
-  fetch and push lands typed), `session-format.js` and `shared/sync.js`.
+  at every `await r.json()`, plus the signals and caches that hold a response (`state.js`'s
+  `sessions`, `transcript` and `historySession`, `history.js`'s `history`, `shell.js`'s
+  scrollback, `files.js`'s caches).
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).
 
 The JSON a response parses into is typed at the `await r.json()` that receives it, never
-cast deeper in. A response type that the client builds a stand-in for (a just-launched
-thread, a History row opened as a session) fills the fields it lacks with their empty values
-instead of loosening the type.
+cast deeper in. A body the server may refuse is typed as the union it sends (`X | Refusal`)
+and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), never by the
+success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
+instead of failing, so a renamed field would pass. Outside strict mode `!body.ok` never
+narrows to the refusal (without `strictNullChecks` any `ok` might be undefined); only
+`body.ok` narrows to the success. The client's own fallback for a body that isn't JSON
+(`.catch(() => ({}))`) is typed `Partial<…>`. A response type that the client builds a
+stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
+lacks with their empty values instead of loosening the type.
 
 **Strict mode grows from the leaves.** `tsconfig.web.strict.json` lists the files held to
 `strict`, and `bun run typecheck` checks them. Strict checks a file's imports too, so a module

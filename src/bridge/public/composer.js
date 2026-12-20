@@ -55,6 +55,16 @@ import {
   wordChanges,
 } from "./dictation.js";
 
+/**
+ * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").DictationCleanup} DictationCleanup
+ * @typedef {import("../../types").DictationOutcome} DictationOutcome
+ * @typedef {import("../../types").DictationTake} DictationTake
+ * @typedef {import("../../types").HistoryPayload} HistoryPayload
+ * @typedef {import("../../types").Refusal} Refusal
+ * @typedef {import("../../types").SlashCommand} SlashCommand
+ */
+
 // Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
 // back to its own input box — the turn drops off the active branch, so the phone's thread
 // loses the message and the composer is empty, with the text stranded in the Mac pane.
@@ -132,7 +142,9 @@ export function SendNotice() {
     try {
       const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
       if (!r.ok) throw new Error(String(r.status));
-      const row = (await r.json()).rows.find((s) => s.id === other.sid);
+      /** @type {HistoryPayload} */
+      const page = await r.json();
+      const row = page.rows.find((s) => s.id === other.sid);
       if (reviewFrom.value !== review) return;
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
       if (row?.isActive) refreshSessions();
@@ -429,7 +441,7 @@ export function Composer({ disabled, status, retry }) {
       body: "{}",
     })
       .then((r) => r.json().catch(() => ({})))
-      .then((d) => {
+      .then((/** @type {Partial<ActionReply>} */ d) => {
         if (d && d.ok === false) return restore(d.reason || "interrupt failed");
         if (typeof d?.queued !== "boolean") return; // no read of Claude's queue — keep the guess
         // A send confirmed queued before the tap was already in the file at the bridge's
@@ -452,6 +464,7 @@ export function Composer({ disabled, status, retry }) {
     if (cache.has(id)) return cache.get(id);
     try {
       const r = await fetch(`/sessions/${encodeURIComponent(id)}/skills`);
+      /** @type {SlashCommand[]} */
       const data = r.ok ? await r.json() : [];
       const list = Array.isArray(data) ? data : [];
       cache.set(id, list);
@@ -684,6 +697,7 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
+    /** @type {DictationTake | Refusal} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
@@ -702,10 +716,10 @@ export function Composer({ disabled, status, retry }) {
       } catch (err) {
         res = { ok: false, reason: err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE };
       }
-      const offline = res.reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
+      const offline = res.ok === false && res.reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
       if (res.ok || (status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
       if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
-      dtrace("retry", { attempt, status, reason: res.reason });
+      dtrace("retry", { attempt, status, reason: res.ok === false ? res.reason : undefined });
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
@@ -742,6 +756,7 @@ export function Composer({ disabled, status, retry }) {
   // as inserted, so an edit made during the cleanup always wins. Every outcome flashes, so
   // "finished, nothing to fix" never looks like "still running".
   async function cleanDictation(forSid, id, entry) {
+    /** @type {DictationCleanup | Refusal | null} */
     let res;
     setCleaning((n) => n + 1);
     try {
@@ -788,7 +803,8 @@ export function Composer({ disabled, status, retry }) {
       signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
     })
       .then((r) => r.json())
-      .then(({ learned }) => {
+      .then((/** @type {DictationOutcome | Refusal} */ reply) => {
+        const learned = "reason" in reply ? undefined : reply.learned;
         if (!learned?.length) return;
         const forget = () =>
           fetch("/dictation/forget", {

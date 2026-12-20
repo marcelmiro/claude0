@@ -22,7 +22,8 @@ import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
-import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } from "./pull-request";
+import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
+import type { PullRequestInfo, SessionPrs } from "../types";
 
 export interface PrScan {
   /** Bytes read so far of each of the session's transcript files. */
@@ -34,30 +35,6 @@ export interface PrScan {
   /** `gh pr create` tool_use ids whose result hasn't been read yet. */
   creates: string[];
   seq: number;
-}
-
-export interface SessionPr {
-  /** `owner/repo` */
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  state: "open" | "draft" | "merged" | "closed";
-  failing: boolean;
-  changesRequested: boolean;
-  /** The PR of the checkout the changes card measures. */
-  here: boolean;
-}
-
-export interface SessionPrs {
-  /** The session's own repo (`owner/repo`), "" when unknown — the client names other repos. */
-  repo: string;
-  /** The measured checkout's branch state: carries `no-pr` / `local-only` for the files list. */
-  branch: PullRequestInfo;
-  /** The measured checkout's PR first, then open/draft, then merged/closed, each newest first. */
-  prs: SessionPr[];
-  /** False when a lookup failed (gh offline, auth): an open PR may be missing, so "all merged" can't be said. */
-  complete: boolean;
 }
 
 const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;

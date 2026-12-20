@@ -47,6 +47,7 @@ import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listP
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
 import { jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
 import type {
+  ActionReply,
   BackgroundTask,
   ContextUsage,
   MacDraft,
@@ -149,8 +150,7 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 }
 
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
-export type SendResult = {
-  ok: boolean;
+export type SendResult = Pick<ActionReply, "ok" | "sessionId" | "queued" | "restashFailed"> & {
   reason?:
     | "no-pane"
     | "no-question"
@@ -182,13 +182,6 @@ export type SendResult = {
     | "no-dialog"
     | "stale-dialog"
     | "stash-occupied";
-  /** Fresh session id, set by createSession to the dictated id. */
-  sessionId?: string;
-  /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
-   *  `/interrupt`: Claude's queue held messages at the Escape (`queuedAtEscape`). */
-  queued?: boolean;
-  /** A held stash popped back into the box after the submit and couldn't be stashed again. */
-  restashFailed?: boolean;
 };
 
 /**
@@ -2013,7 +2006,7 @@ export async function setSessionModelEffort(
   sessionId: string,
   kind: "model" | "effort",
   value: string,
-): Promise<SendResult & { line?: string; dialog?: boolean }> {
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   const input = await prepareInput(sessionId, paneId);
@@ -2035,7 +2028,7 @@ async function awaitModelEffortConfirmation(
   kind: "model" | "effort",
   command: string,
   staleToast: string | null,
-): Promise<SendResult & { line?: string; dialog?: boolean }> {
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   let accepted = false;
   for (let i = 0; i < 12; i++) {
     const capture = await captureAfter(paneId, 200);

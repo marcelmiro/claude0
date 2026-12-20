@@ -8,6 +8,8 @@ import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
+/** @typedef {import("../../types").ActionReply} ActionReply */
+
 export function openNewSession() {
   if (pickerLaunch.value?.error) pickerLaunch.value = null; // a pending launch survives a reopen
   showNewSession.value = true;
@@ -33,6 +35,7 @@ export async function launchSession(repo) {
       body: JSON.stringify({ path: repo.path, name: repo.name, sessionId }),
       signal: slowTimeout(), // blocks until the new pane's prompt is live
     });
+    /** @type {Partial<ActionReply>} */
     const data = await r.json().catch(() => ({}));
     if (!r.ok || data.ok === false) return launchFailed(repo, `launch failed: ${data.reason || r.status}`);
     await refreshSessions();

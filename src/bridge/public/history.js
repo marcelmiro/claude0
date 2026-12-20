@@ -10,6 +10,9 @@ import { useSwipeBack } from "./swipe-back.js";
 import { snippetHit } from "./search-jump.js";
 import { SessionFailures } from "./composer.js";
 
+/** @typedef {import("../../types").HistoryPayload} HistoryPayload */
+
+/** @type {import("@preact/signals").Signal<(HistoryPayload & { q: string, repo: string }) | null>} */
 const history = signal(null); // /history payload {rows, before, repos} | null = loading
 const historyQuery = signal(""); // search box text (debounced into refreshHistory)
 const historyRepo = signal(""); // active repo chip ("" = all)
@@ -32,6 +35,7 @@ async function refreshHistory(opts = {}) {
   try {
     const r = await fetch(`/history?${params}`, { signal: slowTimeout() });
     if (!r.ok) throw new Error(String(r.status));
+    /** @type {HistoryPayload} */
     const data = await r.json();
     if (seq !== historySeq) return; // a newer query/page fetch superseded this one
     if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];

@@ -1,18 +1,7 @@
 import { homedir } from "os";
 import { existsSync } from "fs";
 import { basename, join } from "path";
-
-/**
- * A slash-command the bridge composer can suggest. `name` is stored WITHOUT the
- * leading `/` (the UI prepends it). Sending `/${name} ` to a pane runs it — see the
- * live-verified note in the plan; the trailing space the UI adds closes Claude's own
- * native `/` autocomplete so the submit lands on the literal buffer.
- */
-export interface SlashCommand {
-  name: string;
-  description: string;
-  source: "builtin" | "plugin" | "user" | "project";
-}
+import type { SlashCommand } from "../types";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),

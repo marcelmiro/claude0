@@ -8,7 +8,15 @@ import { slowTimeout } from "./net.js";
 import { boundedSet } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
+/**
+ * @typedef {import("../../types").BranchChanges} BranchChanges
+ * @typedef {import("../../types").FileDiff} FileDiff
+ * @typedef {import("../../types").SessionPrs} SessionPrs
+ */
+
+/** @type {Map<string, BranchChanges>} */
 const changesDataCache = new Map(); // sessionId → last /changes payload (ChangesCard/FilesView)
+/** @type {Map<string, SessionPrs>} */
 const prDataCache = new Map(); // sessionId → last /pr payload (useSessionPrs)
 
 // Git status letter → color class (A added, M modified, D deleted; else muted).
@@ -102,6 +110,7 @@ export function ChangesCard() {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) return;
+        /** @type {BranchChanges} */
         const d = await r.json();
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
@@ -212,6 +221,7 @@ export function DiffView() {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/diff?${q}`, { signal: slowTimeout() });
         // A failed REQUEST is not a git answer: keep the two apart so an unreachable bridge
         // never renders as "this file has no changes".
+        /** @type {FileDiff | { error: true }} */
         const d = r.ok ? await r.json() : { error: true };
         if (!stale) setData(d);
       } catch {
@@ -317,6 +327,7 @@ function useSessionPrs(sid) {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/pr`, { signal: slowTimeout() });
         if (!r.ok) return;
+        /** @type {SessionPrs} */
         const fresh = await r.json();
         boundedSet(prDataCache, sid, fresh);
         if (!stale) setD(fresh);
@@ -390,7 +401,7 @@ export function PrCard() {
 function ListPrs({ sid }) {
   const d = useSessionPrs(sid);
   if (!d) return null;
-  const b = d.branch || {};
+  const b = d.branch;
   return html`
     ${
       b.state === "local-only" &&
@@ -431,6 +442,7 @@ export function FilesView() {
     (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
+        /** @type {BranchChanges | { error: true }} */
         const d = r.ok ? await r.json() : { error: true };
         if (r.ok) boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);

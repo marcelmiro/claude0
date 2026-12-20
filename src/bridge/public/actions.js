@@ -10,6 +10,8 @@ import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
 
+/** @typedef {import("../../types").ActionReply} ActionReply */
+
 // Send an action and report ok/failure to the caller — the bridge gates
 // answer/decision/message server-side and returns {ok,reason}. Failures flash and return
 // false; success is silent and returns the response body (the caller updates the UI
@@ -25,6 +27,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
       body: multipart ? body : JSON.stringify(body),
       signal,
     });
+    /** @type {Partial<ActionReply>} */
     let data = {};
     try {
       data = await r.json();
@@ -55,6 +58,7 @@ export async function actionJson(path, body) {
       body: JSON.stringify(body),
       signal: slowTimeout(), // /config waits for Claude's own confirmation line
     });
+    /** @type {Partial<ActionReply>} */
     let data = {};
     try {
       data = await r.json();
@@ -84,6 +88,7 @@ export async function restoreSession() {
   try {
     // Blocks until Claude's prompt is live (~7-12s) — needs the slow tier.
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/restore`, { method: "POST", signal: slowTimeout() });
+    /** @type {Partial<ActionReply>} */
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.ok !== false) {
       await refreshSessions();
