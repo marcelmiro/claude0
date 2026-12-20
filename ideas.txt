@@ -9,6 +9,7 @@ Claude0 Ideas Backlog
 - Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
 - Let me type a custom answer to one question in a multi-question prompt without losing my other selections.
 - Ask from anywhere. Dictate a request from the iPhone Action button or Portkey and start a new session with it as the first message. Use the repo the request names, or the chat repo when it names none. Show which repo it chose, with one tap to relaunch in another.
+- Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
 
 ### Experiments
 - Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
