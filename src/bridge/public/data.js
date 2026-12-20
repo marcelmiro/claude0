@@ -299,8 +299,8 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   sessions.value = overlaidSessions();
   endWait("boot");
   if (!selectedId.value) endWait("resume");
-  inboxStale.value = !Array.isArray(data) && !!data.inboxStale;
-  if (!Array.isArray(data)) inboxAware.value = true;
+  inboxStale.value = !!data.inboxStale;
+  inboxAware.value = true;
   followClearedSession(); // /clear or /compact on the open session → follow to its successor
   // Re-arm the read clear for the open session on every payload (idempotent while a
   // timer is pending): the one hook both stream pushes and GET fallbacks pass through,
