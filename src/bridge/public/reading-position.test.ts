@@ -53,7 +53,10 @@ test("a long report is the exchange's newest reply, opens at its start and recog
     closest: (selector: string): object | null => (selector === ".ex" ? { dataset: { report: "figures" } } : figuresOnly),
     lastElementChild: { ...box(1230), textContent: "Figure 1. Checkout", matches: () => false },
   };
-  const figuresThread = { ...viewport, querySelectorAll: (selector: string) => (selector.includes(".illustrated") ? [older, figuresOnly] : [older]) };
+  const figuresThread = {
+    ...viewport,
+    querySelectorAll: (selector: string) => (selector.includes(".illustrated") ? [older, figuresOnly] : [older]),
+  };
   expect(reportBounds(figuresThread)).toMatchObject({ report: "figures", start: 1057, end: 2365, question: null });
 });
 
