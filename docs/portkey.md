@@ -103,8 +103,11 @@ Widths come from text metrics, not the DOM: canvas widths per character in the C
 
 ## Linked sessions
 
-Home uses the same group stripe as the sidebar. The group name follows the repo
-and any live progress or park note, and is omitted when it repeats the row title.
+Home marks a grouped row with a short bar in the group's color on the card's left
+edge, held off the rounded corners. The family's original shows its title in that
+color; every other member leads its sub-line with the group name in it, so truncation takes
+the detail first, and drops its repo when it matches the original's, so a stall or a
+done count still fits.
 [Inbox](inbox.md#linked-sessions) describes where links come from.
 
 An explicit handoff offer arrives with the origin’s inbox row. `HandoffCard`
