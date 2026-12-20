@@ -1951,7 +1951,8 @@ async function cutShellRow(paneId: string): Promise<boolean> {
  */
 async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   await sendKey(paneId, "C-s");
-  for (let i = 0; i < 6; i++) {
+  let last: string | null = null;
+  for (let i = 0; i < 8; i++) {
     await Bun.sleep(KEY_GAP);
     const styled = await capturePane(paneId, { escapes: true });
     const plain = flattenStyled(styled, false);
@@ -1959,7 +1960,14 @@ async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean }
     const shell = shellModeInput(plain);
     const typed = flattenStyled(styled, true);
     if (!shell?.text && !inputPending(typed)) continue;
-    if (macOnly(plain, shell ? shell.text : draftText(typed), !!shell)) {
+    // Classify only once two captures agree on the draft: one taken mid-redraw could miss a
+    // placeholder on a later row and cut a paste whose content C-y can't bring back.
+    const text = shell ? shell.text : draftText(typed);
+    if (text !== last) {
+      last = text;
+      continue;
+    }
+    if (macOnly(plain, text, !!shell)) {
       return (await stashInput(paneId)) ? { ok: true, held: true } : { ok: false, reason: "stash-cut-failed" };
     }
     if (shell) {
