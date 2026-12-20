@@ -794,7 +794,8 @@ export function Composer({ disabled, status, retry }) {
     // Read at send time: the Return-twice submit runs a `send` bound when the textarea was last replaced.
     const usedDraft = readMacUsed()[sid];
     const dictated = dictations.current;
-    const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), usedDraft, dictated };
+    const after = newestTurnAt(transcript.value?.turns);
+    const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), usedDraft, dictated, after };
     if (!beginSend(message, selectedId.value)) return;
     if (usedDraft) {
       sentMacUsed.set(sid, usedDraft);
@@ -810,7 +811,7 @@ export function Composer({ disabled, status, retry }) {
     el.blur(); // drop focus so the soft keyboard dismisses on submit
     // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
     if (bashRef.current) exitBash({ focus: false });
-    deliver(message);
+    deliver(message, after);
   }
   // Retry uses the same delivery and interrupt path, without reading or clearing
   // the live draft. A decision or a session switch may have unmounted this box.
@@ -820,7 +821,9 @@ export function Composer({ disabled, status, retry }) {
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
-  async function deliver(message) {
+  // Each optimistic bubble tracks its own attempt. The saved message must still
+  // recognize the original send, even if a later retry was definitely refused.
+  async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
     const { sid, text, items, usedDraft, dictated } = message;
     const url = `/sessions/${encodeURIComponent(sid)}/message`;
     // Optimistic status: a delivered message means the turn is (about to be) running —
@@ -829,11 +832,10 @@ export function Composer({ disabled, status, retry }) {
     // row must not take over the previous one (`liveOwned`). Read before the overlay below.
     const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
     const revertStatus = setStatusOverlay(sid, "running");
-    const after = newestTurnAt(transcript.value?.turns);
     function onFailure(failure) {
       revertStatus();
       if (usedDraft && sentMacUsed.get(sid) === usedDraft) sentMacUsed.delete(sid);
-      keepFailed({ ...message, after }, failure);
+      keepFailed(message, { ...failure, uncertain: message.uncertain || failure.uncertain });
     }
     function onSuccess() {
       forgetFailed(message);

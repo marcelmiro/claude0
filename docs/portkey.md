@@ -178,8 +178,9 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   A session can have one outstanding message request. Delivery clears that copy. A refusal or
   lost response makes it available for review at the end of the original thread. A notice on
   Home, History or another session opens it there. Retry uses that copy and leaves the current
-  draft alone. Uncertain delivery or a matching transcript entry requires confirmation. File
-  bytes stay in memory across navigation. After a reload, the user must reattach missing
+  draft alone. Retry requires confirmation if any attempt was unconfirmed or a matching
+  entry appeared after the original send. A refused retry cannot rule out earlier delivery.
+  File bytes stay in memory across navigation. After a reload, the user must reattach missing
   files before retrying. Archive, snooze and block failures also surface on Home and History.
 - **Swipe-back** ignores touches that start on the button: it sits in the left edge zone,
   and its menu drag runs up and to the right.
