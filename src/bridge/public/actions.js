@@ -34,9 +34,11 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
       refreshSessionsSoon();
       return data;
     }
+    // The bridge reports no-store before snooze or block can write anything, even though it returns 500.
+    const noStore = r.status === 500 && data.ok === false && data.reason === "no-store" && /\/(snooze|block)$/.test(path);
     onFailure({
       reason: r.ok && !data.reason ? NO_RESPONSE : reasonText(data, r.status),
-      uncertain: r.status >= 500 || r.status === 408 || (r.ok && data.ok !== false),
+      uncertain: (r.status >= 500 && !noStore) || r.status === 408 || (r.ok && data.ok !== false),
     });
   } catch {
     onFailure({ reason: NO_RESPONSE, uncertain: true });

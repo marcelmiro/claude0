@@ -186,7 +186,8 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   entry appeared after the original send. A refused retry cannot rule out earlier delivery.
   File bytes stay in memory across navigation. After a reload, the user must reattach missing
   files before retrying. Archive, snooze and block failures also surface on Home and History.
-  Only a definite refusal offers Retry. An unknown result refreshes the session list and
+  Only a definite refusal offers Retry, including a snooze or block refused because the
+  inbox store couldn't open. An unknown result refreshes the session list and
   leaves a dismissible notice. Repeating the action requires opening the session menu again
   because repeating a relative snooze moves its wake time.
 - **Swipe-back** ignores touches that start on the button: it sits in the left edge zone,
