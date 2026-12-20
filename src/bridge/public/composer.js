@@ -671,9 +671,15 @@ export function Composer({ disabled, status, retry }) {
       return flashNotice("Too short — nothing recorded");
     }
     if (blob.size < 1024) {
+      // iOS can leave the kept stream "live" and unmuted yet delivering nothing, so ensureMic
+      // keeps it and every take records 0 chunks (3 in a row on 12-20). Dropping it makes the
+      // next tap acquire a fresh one. Read the track's state first: stopping it ends it.
+      const was = await micState();
+      if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
+      mic.stream = null;
       done();
-      dtrace("empty-recording", { bytes: blob.size, type: blob.type, why, chunks, state, spokeMs: Math.round(spokeMs) });
-      return flashError("✗ the recording came out empty");
+      dtrace("empty-recording", { bytes: blob.size, type: blob.type, why, chunks, state, spokeMs: Math.round(spokeMs), ...was });
+      return flashError("✗ the recording came out empty — tap the mic again");
     }
     const fd = new FormData();
     fd.append("audio", blob, "dictation");

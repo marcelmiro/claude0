@@ -41,6 +41,7 @@ import { lpProps, lpStartCopyOnly } from "./press.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
+import { foldAnchor } from "./state.js";
 import { matchTop, reportBounds, topIn, topInset } from "./reading-position.js";
 import { resolveSearchHit } from "./search-jump.js";
 import { failedSends, reviewFrom } from "./failed-sends.js";
@@ -536,6 +537,12 @@ export function Detail() {
       if (now === size) return;
       size = now;
       const prev = prevPaint.current;
+      // A fold toggle keeps its header where it was (anchorFold).
+      if (foldAnchor.el && Date.now() < foldAnchor.until && foldAnchor.el.isConnected) {
+        follow.current = false;
+        el.scrollTop += foldAnchor.el.getBoundingClientRect().top - foldAnchor.top;
+        return;
+      }
       if (follow.current) {
         el.scrollTop = el.scrollHeight;
         if (prev) prev.top = el.scrollTop; // the pin's own scroll is no reader moving

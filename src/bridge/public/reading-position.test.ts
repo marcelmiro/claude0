@@ -5,10 +5,17 @@ const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
 test("a long report is the exchange's newest reply and opens at its start", () => {
-  const older = { ...box(-900), offsetHeight: 400 };
-  const doc = { ...box(125), closest: () => ({ dataset: { report: "reply" } }), offsetHeight: 1300 };
+  const older = { ...box(-900), offsetHeight: 400, closest: () => null };
+  const doc = {
+    ...box(125),
+    closest: (s: string) => (s === ".ex" ? { dataset: { report: "reply" } } : null),
+    offsetHeight: 1300,
+  };
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
   expect(reportBounds(thread)).toEqual({ report: "reply", start: 1057 });
+  // An open step's note in the Worked row below is a document too, never the report.
+  const stepNote = { ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) };
+  expect(reportBounds({ ...thread, querySelectorAll: () => [older, doc, stepNote] })).toEqual(reportBounds(thread));
   doc.offsetHeight = 200;
   expect(reportBounds(thread)).toBeNull();
   expect(reportBounds({ ...viewport, querySelectorAll: () => [] })).toBeNull();
