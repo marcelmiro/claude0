@@ -148,4 +148,13 @@ export function anchorFold(el, top) {
   foldAnchor.el = el;
   foldAnchor.top = top ?? el.getBoundingClientRect().top;
   foldAnchor.until = Date.now() + 1000;
+  // The reader's own scroll ends the hold at once: a live update landing inside the second
+  // must not pull them back.
+  const root = el.closest(".scroll");
+  if (!root) return;
+  const release = () => {
+    if (foldAnchor.el === el) foldAnchor.el = null;
+    for (const ev of ["touchstart", "wheel", "keydown"]) root.removeEventListener(ev, release);
+  };
+  for (const ev of ["touchstart", "wheel", "keydown"]) root.addEventListener(ev, release, { passive: true, once: true });
 }

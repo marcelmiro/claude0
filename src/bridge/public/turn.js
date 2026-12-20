@@ -1,9 +1,10 @@
 // One transcript turn and its parts: bubbles, tool chips and bursts, bash and teammate
 // rows, and the running and compacting rows.
-import { useEffect, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { attachedFileNames, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
-import { bubbleWidth, foldVariant, transcript } from "./state.js";
+import { bubbleWidth, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
 import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
@@ -139,6 +140,9 @@ export function toolLabel(input, t, withPath = true) {
 // since its record landed) so it turns into the finished chip in place.
 // Edit/Read chips: the dir shrinks (dimmed, ellipsized) and the basename never does — the
 // filename must survive any width, the same treatment as the changed-files list.
+// PROTOTYPE (C): set by a step around its calls.
+export const StepRows = createContext(false);
+
 function ToolChip({ b, at }) {
   const [open, setOpen] = useState(false);
   const input = b.input || {};
@@ -153,8 +157,10 @@ function ToolChip({ b, at }) {
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  // PROTOTYPE: C labels a Bash call by its description; the command moves to the tap detail.
-  const byDesc = foldVariant.value !== "A" && name === "Bash" && !!input.description;
+  // PROTOTYPE: inside a step (variant C) a call is a plain row, a Bash call labelled by its
+  // description with the command moved to the tap detail.
+  const rows = useContext(StepRows);
+  const byDesc = rows && name === "Bash" && !!input.description;
   const arg = byDesc ? input.description : toolLabel(input, t, !isEdit);
   const details = [];
   if (byDesc) details.push(input.command || "");
@@ -163,7 +169,6 @@ function ToolChip({ b, at }) {
   // point (an Edit's "file updated" line says nothing).
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
-  const rows = foldVariant.value !== "A"; // PROTOTYPE (C): calls read as plain rows
   const mark = rows ? "" : "▸ ";
   const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);

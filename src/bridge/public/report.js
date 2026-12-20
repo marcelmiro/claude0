@@ -10,7 +10,7 @@ import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
 import { anchorFold, bubbleWidth, foldVariant, selectedId, setFoldVariant, transcript } from "./state.js";
-import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, toolLabel, Turn, useTick } from "./turn.js";
+import { fmtElapsed, fmtGap, isToolOnlyTurn, StepRows, ToolBurst, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -183,6 +183,9 @@ function Steps({ steps, k, searchHit, live = false }) {
   return steps.map((st, n) => {
     const hit = searchHit && st.items.some((x) => x.i === searchHit.index) && searchHit;
     const last = n === steps.length - 1;
+    // Nothing but notices (a background task finishing, a teammate's report): an event line.
+    if (!st.note && !toolUses(st.items).length)
+      return html`<div class="step event" key=${st.items[0].i}><${Plain} items=${st.items} searchHit=${hit} /></div>`;
     return html`<${Step} key=${st.items[0].i} st=${st} k=${`${k}:${st.items[0].i}`} searchHit=${hit} running=${live && last} start=${steps.length <= 3 || (live && last)} />`;
   });
 }
@@ -217,22 +220,32 @@ function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
 // under the fold header only once that head has scrolled away under the pinned rows.
 function Step({ st, k, searchHit, running, start }) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
-  const open = override ?? (!!searchHit || start);
+  // Whether it starts open is settled when the step first draws: a later step arriving
+  // never closes one under the reader.
+  const [startOpen] = useState(start);
+  const open = override ?? (!!searchHit || startOpen);
   const failed = countFailed(st.items);
   const noteHit = searchHit && searchHit.index === st.items[0].i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const pin = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [stuck, setStuck] = useState(false);
+  // The bar shows once the head has slid under it: the bar's sticky offset follows the
+  // header above it (the live one changes height), so compare boxes rather than a fixed margin.
   useLayoutEffect(() => {
     const el = head.current;
     const root = el && el.closest(".scroll");
     if (!open || !el || !root) return setStuck(false);
-    const pinned = parseFloat(getComputedStyle(root).paddingTop) - 6 + (el.closest(".live-wrap") ? 57 + 44 + 6 : 88);
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < e.rootBounds.top + pinned), {
-      root,
-      rootMargin: `-${pinned}px 0px 0px 0px`,
-    });
-    io.observe(el);
-    return () => io.disconnect();
+    const check = () => {
+      const p = pin.current;
+      if (p)
+        setStuck(
+          el.getBoundingClientRect().bottom - 8 < p.getBoundingClientRect().bottom &&
+            p.getBoundingClientRect().top > el.getBoundingClientRect().top,
+        );
+    };
+    check();
+    root.addEventListener("scroll", check, { passive: true });
+    return () => root.removeEventListener("scroll", check);
   }, [open]);
   const toggle = (/** @type {MouseEvent} */ e) => {
     // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened.
@@ -244,7 +257,7 @@ function Step({ st, k, searchHit, running, start }) {
   }</span><span class=${`chev${open ? " open" : ""}`}></span>`;
   const label = stepLabel(st);
   return html`<div class=${`step${open ? " open" : ""}${running ? " running" : ""}${failed ? " failed" : ""}${st.note ? "" : " bare"}`}>
-    ${open && html`<div class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${meta}</div>`}
+    ${open && html`<div ref=${pin} class=${`step-pin${stuck ? " on" : ""}`} onClick=${toggle}><span class="step-note">${label}</span>${meta}</div>`}
     <div class="step-head" ref=${head} onClick=${toggle}>
       ${
         open && st.note
@@ -252,7 +265,10 @@ function Step({ st, k, searchHit, running, start }) {
           : html`<span class="step-note">${label}</span>`
       }${meta}
     </div>
-    ${open && html`<div class="step-body"><${Plain} items=${callsOnly(st.items)} searchHit=${noteHit ? null : searchHit} /></div>`}
+    ${
+      open &&
+      html`<div class="step-body"><${StepRows.Provider} value=${true}><${Plain} items=${callsOnly(st.items)} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div>`
+    }
   </div>`;
 }
 
@@ -358,7 +374,35 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
           }
         </div>`);
   const noteLine = !open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`;
-  return html`<div class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
+  // PROTOTYPE (C): the header's height sets where an open step's bar pins under it, and while
+  // the running call's own row is on screen the header leaves that call out.
+  const wrap = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const [rowSeen, setRowSeen] = useState(false);
+  useLayoutEffect(() => {
+    const w = wrap.current;
+    const tap = w && w.querySelector(".live-tap");
+    if (!w || !tap) return;
+    const ro = new ResizeObserver(() => w.style.setProperty("--live-h", `${/** @type {HTMLElement} */ (tap).offsetHeight}px`));
+    ro.observe(tap);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const w = wrap.current;
+    const root = w && w.closest(".scroll");
+    if (!open || !steps || !w || !root) return setRowSeen(false);
+    const check = () => {
+      const rows = w.querySelectorAll(".step.running .tool");
+      const row = rows[rows.length - 1];
+      const tap = w.querySelector(".live-tap");
+      if (!row || !tap) return setRowSeen(false);
+      const r = row.getBoundingClientRect();
+      setRowSeen(r.top >= tap.getBoundingClientRect().bottom && r.bottom <= root.getBoundingClientRect().bottom);
+    };
+    check();
+    root.addEventListener("scroll", check, { passive: true });
+    return () => root.removeEventListener("scroll", check);
+  });
+  return html`<div ref=${wrap} class=${`live-wrap${needsYou ? " waiting" : ""}${open ? " open" : ""}`}>
     <div class="live-tap" onClick=${toggle}>
       <div class="live-head">
         <span class="ldot"></span>
@@ -366,7 +410,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
         <span class="live-meta">${[elapsed, steps ? steps.length && plural(steps.length, "step") : tools && plural(tools, "tool call")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
         <span class=${`chev${open ? " open" : ""}`}></span>
       </div>
-      ${v === "A" ? [!open && toolLine, noteLine] : [noteLine, toolLine]}
+      ${v === "A" ? [!open && toolLine, noteLine] : [noteLine, !rowSeen && toolLine]}
     </div>
     ${
       open &&
