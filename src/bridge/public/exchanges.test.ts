@@ -188,6 +188,15 @@ test("a stray notice after a turn ends adds no time: only the next numbered turn
   expect(replies(exs[0]).filter(Boolean)).toEqual(["First.", "Second."]);
 });
 
+test("the report is the newest reply, even when a later turn ended without one", () => {
+  const exs = exchanges(
+    items({ ...user("go", 0), turnIndex: 1 }, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)),
+    isPrompt,
+  );
+  expect(exs[0].reply).toBe("First.");
+  expect(reportKey(exs[0])).not.toBeNull();
+});
+
 test("a failed notice stays in view; a routine one folds", () => {
   const exs = exchanges(
     items(user("go", 0), say("Started.", 1), notice(60, 'Background command "x" failed with exit code 1'), say("It failed.", 62)),

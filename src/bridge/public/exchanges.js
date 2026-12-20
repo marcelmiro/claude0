@@ -13,7 +13,8 @@
  *   (stays visible); `start`/`end` are its first and last records' times, epoch ms
  * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
  *   tools: number, failed: number, notes: number, start: number }} Exchange
- *   `work` across all segs; `reply` the newest seg's; `start` the first record's time
+ *   `work` across all segs; `reply` the newest seg's that has one (the report a reader
+ *   resumes); `start` the first record's time
  */
 
 // Conversation inside the work never folds: an answered question, and every user turn
@@ -116,13 +117,12 @@ export function exchanges(items, isPrompt) {
     });
     if (body.length > from || !segs.length) segs.push(seg(body.slice(from), start));
     const work = segs.flatMap((s) => s.work);
-    const last = segs[segs.length - 1];
     return {
       prompt,
       body,
       segs,
       work,
-      reply: last.reply,
+      reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
       tools: toolUses(work).length,
       failed: countFailed(work),
       notes: work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length,
