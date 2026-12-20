@@ -5,6 +5,7 @@ import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, se
 import { keepTurnsForUpCount } from "./transcript.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, notify, reasonText } from "./feedback.js";
+import { uncertainFailure } from "./failed-sends.js";
 import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
@@ -34,11 +35,9 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
       refreshSessionsSoon();
       return data;
     }
-    // The bridge reports no-store before snooze or block can write anything, even though it returns 500.
-    const noStore = r.status === 500 && data.ok === false && data.reason === "no-store" && /\/(snooze|block)$/.test(path);
     onFailure({
       reason: r.ok && !data.reason ? NO_RESPONSE : reasonText(data, r.status),
-      uncertain: (r.status >= 500 && !noStore) || r.status === 408 || (r.ok && data.ok !== false),
+      uncertain: uncertainFailure(r, data),
     });
   } catch {
     onFailure({ reason: NO_RESPONSE, uncertain: true });

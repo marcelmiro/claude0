@@ -29,6 +29,11 @@ function saveFailures(entries) {
   }
 }
 
+export function uncertainFailure(response, data) {
+  if (response.status >= 500) return data.ok !== false || data.applied !== false;
+  return response.status === 408 || (response.ok && data.ok !== false);
+}
+
 export function keepFailed(message, failure) {
   saveFailures([...failedSends.value.filter((m) => m.id !== message.id), { ...message, ...failure }]);
 }

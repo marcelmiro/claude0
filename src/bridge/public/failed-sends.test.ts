@@ -7,6 +7,7 @@ import {
   sendInFlight,
   stageFiles,
   takeFiles,
+  uncertainFailure,
   withUrls,
   withoutUrls,
 } from "./failed-sends.js";
@@ -17,6 +18,18 @@ const refused = { reason: "no-pane", uncertain: false };
 
 afterEach(() => {
   failedSends.value = [];
+});
+
+test("a server error needs an explicit refusal before Retry can skip confirmation", () => {
+  const error = new Response(null, { status: 500 });
+  expect(uncertainFailure(error, { ok: false, reason: "no-store" })).toBe(true);
+  expect(uncertainFailure(error, { ok: false, applied: true })).toBe(true);
+  expect(uncertainFailure(error, { ok: false, applied: "false" })).toBe(true);
+  expect(uncertainFailure(error, { applied: false })).toBe(true);
+  expect(uncertainFailure(error, { ok: false, applied: false })).toBe(false);
+  expect(uncertainFailure(new Response(null, { status: 409 }), { ok: false })).toBe(false);
+  expect(uncertainFailure(new Response(null, { status: 408 }), { ok: false })).toBe(true);
+  expect(uncertainFailure(new Response(), {})).toBe(true);
 });
 
 test("a slow failure in A never consumes B’s draft files or the next files staged in A", () => {

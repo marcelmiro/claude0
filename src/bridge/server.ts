@@ -640,6 +640,11 @@ function getInboxStore(): InboxStore | null {
   return inboxStore;
 }
 
+// Only a failure before the first side effect can promise a retry won't repeat the action.
+function inboxUnavailable(): Response {
+  return json({ ok: false, reason: "no-store", applied: false }, 500);
+}
+
 /**
  * A verb (snooze/block/archive) on a session the daemon has never snapshotted —
  * born since its last 3s tick, or the daemon down since before the session
@@ -2136,7 +2141,7 @@ async function route(req: Request): Promise<Response> {
       return json({ ok: false, reason: "bad-args" }, 400);
     }
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.snooze(id, wakeAt, now, deviceOf(req) ?? null, wakePrompt)) {
       return json({ ok: false, reason: "archived" }, 409);
     }
@@ -2153,7 +2158,7 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as { note?: unknown };
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" }, 409);
     seedInboxRow(store, id, Date.now());
     await archiveSession(id).catch(() => {});
@@ -2168,7 +2173,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unpark) {
     const id = decodeURIComponent(unpark[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (store.unpark(id, Date.now()) === null) {
       return json({ ok: false, reason: "not-parked" }, 409);
     }
@@ -2180,7 +2185,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unarchive) {
     const id = decodeURIComponent(unarchive[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" }, 409);
     historyCache = null;
     kickSessionsPush(id);
