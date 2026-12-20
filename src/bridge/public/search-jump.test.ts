@@ -23,6 +23,15 @@ test("highlight the same prefix as the index, including punctuation and short ex
   expect(resolveSearchHit([say("oauth")], jump("auth", "auth"))).toBeNull();
 });
 
+test("only indexed terms can highlight conversation snippets, even when punctuation leaves one letter", () => {
+  const text = "We build C and deploy it tonight.";
+  for (const term of ["c", "c++", "!", "depl", "build-c"]) {
+    expect(Boolean(snippetHit(text, term, "content"))).toBe(Boolean(cutSnippet(text, term)));
+  }
+  expect(snippetHit(text, "c deploy", "content")?.word).toBe("deploy");
+  expect(snippetHit(text, "c", "firstPrompt")?.word).toBe("C");
+});
+
 test("first prompt snippets allow substring matches and the clipped metadata suffix", () => {
   const query = jump("AUTH", "Update oauth now...", "firstPrompt");
   const prompt = "Update\noauth now and check the session";
