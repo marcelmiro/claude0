@@ -856,17 +856,25 @@ test("parseQueuedPending: an enqueue Claude wrote without text (queued during a 
   expect(parseQueuedPending([textless].join("\n"))).toEqual([{ enqueuedAt: at }]);
   // its dequeue shifts it, not the entry queued after it
   expect(parseQueuedPending([textless, qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
-  // delivered: the user record carries the enqueue's time as `sentAtMs`
-  const landed = JSON.stringify({ type: "user", message: { role: "user", content: "x" }, promptSource: "queued", sentAtMs: at });
-  expect(parseQueuedPending([textless, landed].join("\n"))).toEqual([]);
+  // delivered: the user record's `sentAtMs` is the enqueue's time, or up to ~16ms before it
+  const landed = (sentAtMs: number) =>
+    JSON.stringify({ type: "user", message: { role: "user", content: "x" }, promptSource: "queued", sentAtMs });
+  expect(parseQueuedPending([textless, landed(at)].join("\n"))).toEqual([]);
+  // a stale head entry takes the dequeue, so only the delivery check clears it
+  const stale = qop("enqueue", "<task-notification>x</task-notification>");
+  expect(parseQueuedPending([stale, textless, qop("dequeue", null), landed(at - 16)].join("\n"))).toEqual([]);
+  expect(parseQueuedPending([textless, landed(at - 500)].join("\n"))).toEqual([{ enqueuedAt: at }]); // another message
 });
 
 test("namedQueued: a text-less entry takes the text of the bridge's send that queued it, else drops", () => {
-  const at = Date.parse("2026-12-20T21:43:30.187Z");
+  const at = Date.now();
   rememberQueuedSend("/t/a.jsonl", at - 400, at + 150, "proceed with the still open now");
   expect(namedQueued(["kept", { enqueuedAt: at }], ["/t/a.jsonl"])).toEqual(["kept", "proceed with the still open now"]);
   expect(namedQueued([{ enqueuedAt: at }], ["/t/other.jsonl"])).toEqual([]); // another session's file
   expect(namedQueued([{ enqueuedAt: at + 5000 }], ["/t/a.jsonl"])).toEqual([]); // typed in the terminal
+  const old = at - 7_200_000;
+  rememberQueuedSend("/t/b.jsonl", old - 400, old + 150, "two hours ago");
+  expect(namedQueued([{ enqueuedAt: old }], ["/t/b.jsonl"])).toEqual([]); // past the hour
 });
 
 test("parseQueuedPending: a desync survivor delivered later is not queued", () => {

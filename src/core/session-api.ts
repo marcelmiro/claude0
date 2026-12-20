@@ -1049,7 +1049,9 @@ export function rememberQueuedSend(path: string, from: number, to: number, text:
 export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
   return entries.flatMap((e) => {
     if (typeof e === "string") return [e];
-    const send = queuedSends.find((s) => paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to);
+    const send = queuedSends.find(
+      (s) => paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to && s.to >= Date.now() - 3_600_000,
+    );
     return send ? [send.text] : [];
   });
 }
@@ -1060,7 +1062,7 @@ export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
  * active-branch turns — it mirrors `parseBackgroundTasks`'s linear scan instead. Observed
  * ops (validated against real history): `enqueue` carries the text (none when queued
  * during a compaction — such an entry returns as its enqueue time, `namedQueued` names it,
- * and its delivery record carries that time as `sentAtMs`), `dequeue` carries
+ * and its delivery record's `sentAtMs` falls 0–16ms before that time), `dequeue` carries
  * null (a FIFO shift), `remove` carries the text of the entry Claude consumed mid-turn,
  * `popAll` drains everything (one record per drained entry — clearing is idempotent).
  * Task-notification payloads ride the same queue and must be replayed (a dequeue shifts
@@ -1095,10 +1097,14 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
   return {
     feed(line) {
       for (const e of queue) {
-        if (e.delivered || !e.needles.some((set) => set.every((n) => line.includes(n)))) continue;
+        const evidence = e.text === null ? line.includes('"sentAtMs"') : e.needles.some((set) => set.every((n) => line.includes(n)));
+        if (e.delivered || !evidence) continue;
         try {
-          const rec = JSON.parse(line) as { type?: string };
-          if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
+          const rec = JSON.parse(line) as { type?: string; sentAtMs?: unknown };
+          if (e.text === null) {
+            const early = typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
+            if (rec.type === "user" && early >= 0 && early <= 100) e.delivered = true;
+          } else if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
         } catch {
           // torn/partial line
         }
@@ -1117,7 +1123,7 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
             queue.push({ text: rec.content, at: NaN, needles: deliveryNeedles(rec.content), delivered: false });
           } else {
             const at = Date.parse(String(rec.timestamp));
-            queue.push({ text: null, at, needles: Number.isFinite(at) ? [[`"sentAtMs":${at}`]] : [], delivered: false });
+            queue.push({ text: null, at, needles: [], delivered: false });
           }
           break;
         case "dequeue":
