@@ -1153,12 +1153,14 @@ function ComposerButton({
     clearTimeout(s.timer);
     setMenu("drag");
   }
-  // `before`: what had focus at pointerdown. With the keyboard down, a dictate tap raised it
-  // anyway on iOS now and then (cause unconfirmed; nothing here focuses the box), so a text
-  // field focused in the tap's wake is blurred and traced.
+  // `before`: what had focus at pointerdown. A dictate tap closes the keyboard: left up, iOS
+  // laid the page out as if it were down and the keyboard covered half the thread. A dictate
+  // tap also raised the keyboard on iOS now and then (cause unconfirmed; nothing here focuses
+  // the box), so a text field focused in the tap's wake is blurred and traced.
   function tap(before) {
     if (!(live || canDictate)) return setMenu("tap");
-    if (before && !isTextField(before)) keepKeyboardDown();
+    if (isTextField(before)) before.blur();
+    keepKeyboardDown();
     onDictate();
   }
   // x, y: where the finger lifted, in the fixed layer's frame (where the armed button goes).
@@ -1190,7 +1192,7 @@ function ComposerButton({
     return null;
   }
   function onPointerDown(e) {
-    e.preventDefault(); // keeps the textarea focused, so the keyboard stays up
+    e.preventDefault(); // keeps the textarea focused, so the keyboard stays up for the menu (a dictate tap blurs it)
     if (inert || menu === "tap") return;
     if (e.pointerType !== "touch") wrapRef.current.setPointerCapture(e.pointerId); // touch is captured implicitly
     g.current = {

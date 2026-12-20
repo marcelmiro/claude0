@@ -131,8 +131,9 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   `＋` and a tap opens the menu with its rows tappable instead. `GET /dictation` and
   `GET /composer` are re-fetched on every stream open (`refreshComposerConfig`): a launch
   whose fetches failed would otherwise keep the `＋` face and no pins until a reload.
-  With the keyboard down, iOS sometimes raised it on a dictate tap anyway (cause
-  unconfirmed — no code focuses the box). For 600ms after such a tap, a text field that
+  A dictate tap closes the keyboard: left up, iOS laid the page out as if it were down and
+  the keyboard covered half the thread. iOS also sometimes raised it on a dictate tap (cause
+  unconfirmed — no code focuses the box). For 600ms after a dictate tap, a text field that
   takes focus is blurred and logged as `dictation-trace: dictate-tap-focus` with the element
   (`keepKeyboardDown`).
 - **Hold (260ms) or a drag with any upward lean** (past the 10px that separates it from a tap)
@@ -200,8 +201,8 @@ composer button dictates when the host has `~/.config/claude0/openai-key` (`GET 
 Order of one dictation:
 
 1. **Tap.** A tap starts recording and the next tap stops it (`micTap`). It's a click
-   handler, so a hardware keyboard's Space/Enter and VoiceOver work too. Pointer-down is
-   cancelled so the textarea keeps focus and the keyboard stays up. One mic stream lives for the page's lifetime
+   handler, so a hardware keyboard's Space/Enter and VoiceOver work too. The tap blurs the
+   textarea, so the keyboard closes and stays closed for the take. One mic stream lives for the page's lifetime
    (`ensureMic`): iOS asks permission once per app launch and re-prompts sooner for a
    stopped stream. iOS can mute that kept stream, which happened after the app sat in the
    background, and leave it muted. The track still reads "live" but records silence (0-byte
