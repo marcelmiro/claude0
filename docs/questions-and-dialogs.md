@@ -12,8 +12,8 @@ The changes and PR cards sit above the live row during a decision so the agentâ€
 stays immediately above the choices.
 `QuestionCard` and `ApprovalCard` in `bridge/public/cards.js` keep selections and command
 expansion local to that tool call. Changing question steps or expanding a command asks
-`showDecision` to bring the heading back into view. A preview shows the first nonblank
-command line, clipped for long scripts. The warning checks the whole command and expanding
+`showDecision` to bring the heading back into view. Commands show up to four lines and
+160 characters, skipping leading blank lines when clipped. The warning checks the whole command and expanding
 the preview reveals the original, selectable text.
 
 The dock keeps its navigation and shows `PendingComposer` in place of the editor. It reads

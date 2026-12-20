@@ -215,14 +215,21 @@ function Command({ command, onResize }) {
   const [open, setOpen] = useState(false);
   useDecisionResize(open, onResize);
   const lines = command.split("\n");
-  const first = lines.find((line) => line.trim()) || lines[0];
-  // A one-line script can still fill the screen. Keep the actions beside a few lines
-  // of context and offer the same full disclosure as a multiline command.
-  const clipped = first.length > 160;
-  const preview = clipped ? first.slice(0, 160) + "…" : first;
-  const label = lines.length > 1 ? `Show all ${lines.length} lines` : "Show full command";
+  const long = lines.length > 4 || command.length > 160;
+  // A setup line like "cd" can hide the action. Skip blank leading lines only in a clipped preview.
+  const start =
+    long && !open
+      ? Math.max(
+          0,
+          lines.findIndex((line) => line.trim()),
+        )
+      : 0;
+  const preview = long && !open ? lines.slice(start, start + 4).join("\n") : command;
+  const shown = !open && preview.length > 160 ? preview.slice(0, 160) + "…" : preview;
+  const first = shown.split("\n", 1)[0];
+  const label = lines.length > 4 ? `Show all ${lines.length} lines` : "Show full command";
   const toggle = () =>
-    (clipped || lines.length > 1) &&
+    long &&
     html`<button class="disclose" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       ${open ? "Collapse command" : label}
     </button>`;
@@ -231,7 +238,7 @@ function Command({ command, onResize }) {
       ${open && toggle()}
       <div class="listing">
         <span aria-hidden="true">$</span>
-        <pre><code>${shellLine(open ? lines[0] : preview)}${open && command.slice(lines[0].length)}</code></pre>
+        <pre><code>${shellLine(first)}${shown.slice(first.length)}</code></pre>
       </div>
       ${toggle()}
     </div>
