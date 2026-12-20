@@ -47,7 +47,7 @@ export async function launchSession(repo) {
   pickerLaunch.value = null;
   if (showNewSession.value) {
     showNewSession.value = false;
-    open(sessionId);
+    open(sessionId, { blank: true });
   } else {
     launchNotice.value = { label: launchLabel(repo), repo, sessionId };
   }

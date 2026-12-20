@@ -697,7 +697,9 @@ export function restoreLastOpen() {
 
 // `tap`: opened from a notification — the wait's sinceForegroundMs is then tap-to-open.
 // `restored`: reopened at boot by restoreLastOpen.
-export function open(id, { tap = false, restored = false } = {}) {
+// `blank`: launched from here moments ago — nothing to load, so an empty thread paints
+// instead of the skeleton. It carries no `rev`, so the first fetch still loads in full.
+export function open(id, { tap = false, restored = false, blank = false } = {}) {
   if (launchNotice.value?.sessionId === id) launchNotice.value = null;
   // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
   if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);
@@ -718,7 +720,7 @@ export function open(id, { tap = false, restored = false } = {}) {
   });
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  transcript.value = cached ?? null;
+  transcript.value = cached ?? (blank ? { turns: [] } : null);
   flash.value = ""; // drop any stale error from the previously-open session
   rewindFloor.value = null; // never carry an optimistic rewind across sessions
   composerPrefill.value = null;
