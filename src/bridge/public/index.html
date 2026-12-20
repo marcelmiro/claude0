@@ -536,10 +536,17 @@
       .compact-rule { flex: 1; height: 1px; background: var(--dim); }
       .compact-label { color: var(--dim-text); font: 12px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .compact-row.live .compact-label { color: var(--mint); }
+      /* Open, the divider pins at the scroller's top edge like the Worked fold's header. Inside an
+         open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow there. */
+      .reports .compact-row-wrap.open:not(.wfold-body *) > .compact-row {
+        position: sticky; top: -6px; z-index: 3; background: var(--bg);
+        margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; width: calc(100% + 24px); box-shadow: 0 1px 0 var(--hair);
+      }
       .compact-panel { margin: -4px 0 8px; background: var(--surface); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
       .compact-panel > .md > *:first-child { margin-top: 0; }
       .compact-panel > .md > *:last-child { margin-bottom: 0; }
-      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-top: 8px; }
+      .compact-panel > .md :is(ul, ol) { margin: 4px 0 8px; padding-left: 18px; }
+      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }
@@ -714,10 +721,6 @@
         transform: rotate(-45deg); margin: 0 2px 1px 4px; opacity: 0.7; transition: transform 0.15s ease; flex: none; }
       .reports .chev.open { transform: rotate(45deg); margin-bottom: 3px; }
 
-      /* Long prompts: six lines, tap for the rest. */
-      .pclamp .bubble.user { transition: none; }
-      .pclamp:not(.open) .bubble.user { max-height: calc(1.45em * 6 + 18px); overflow: hidden; }
-      .pclamp.over:not(.open) .bubble.user { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 
       /* The reply as a document. */
       .bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 0 4px; margin: 4px 0 32px; background: none; border-radius: 0;

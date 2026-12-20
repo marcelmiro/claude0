@@ -429,23 +429,6 @@ const liveItems = (/** @type {Exchange} */ ex) => {
   return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...now.work, ...now.replyItems];
 };
 
-// A long prompt shows its first six lines; a tap shows the rest. The report, not the
-// question, is what the screen is for.
-/** @type {Set<string>} */
-const clampOpen = new Set();
-function Clamp({ k, children, reveal }) {
-  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const [over, setOver] = useState(false);
-  const [override, setOpen] = useState(null);
-  const open = override ?? (reveal || clampOpen.has(k));
-  useLayoutEffect(() => {
-    const b = ref.current && ref.current.querySelector(".bubble.user");
-    if (b) setOver(b.scrollHeight > b.clientHeight + 2);
-  });
-  const toggle = () => (open ? clampOpen.delete(k) : clampOpen.add(k), setOpen(!open));
-  return html`<div ref=${ref} class=${`pclamp${open ? " open" : ""}${over ? " over" : ""}`} onClick=${over || open ? toggle : undefined}>${children}</div>`;
-}
-
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
  * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
@@ -489,7 +472,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       const prompt =
         ex.prompt &&
         withMatch(
-          html`<${Clamp} k=${key} reveal=${promptHit}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`,
+          html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
           promptHit && searchHit,
           "prompt",
         );
