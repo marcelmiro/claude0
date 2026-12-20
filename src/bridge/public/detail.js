@@ -52,10 +52,11 @@ import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
 // Detail's per-open record of whether the session was unread (`opened`).
-const OPENED = { unread: false, settled: false, fresh: false, returned: false };
+const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false };
 
 export function Detail() {
   const t = transcript.value;
+  const threadFresh = transcriptFresh.value; // read in render, so a return (it going false) re-renders Detail
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
@@ -467,31 +468,34 @@ export function Detail() {
     // A foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it,
     // which waits for the confirmed thread (the one on screen is the one you left) and moves
     // only to a newly unread reply.
-    if (opened.current.fresh && !transcriptFresh.value) opened.current = { ...OPENED, returned: true };
+    if (opened.current.fresh && !threadFresh) opened.current = { ...OPENED, returned: true };
     const o = opened.current;
-    o.fresh = transcriptFresh.value;
+    o.fresh = threadFresh;
     if (!o.settled) {
-      if (session?.unread && !listUnconfirmedSince && (!o.returned || transcriptFresh.value)) o.unread = true;
-      // The follow pin's own scrolls also set `moved`; only a reader's scroll leaves the bottom.
-      const left = !o.returned && !!prev?.moved && !follow.current;
-      o.settled = left || (!listUnconfirmedSince && transcriptFresh.value);
-    } else if (!finished) o.unread = false;
+      if (session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
+      // `o.moved`: a scroll since the open or the return. The follow pin's own scrolls also set
+      // it; only a reader's scroll leaves the bottom.
+      o.settled = (o.moved && !follow.current) || (!listUnconfirmedSince && threadFresh);
+    } else if (!finished) {
+      o.unread = false;
+      o.returned = false;
+    }
     const report = o.unread && finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
     reading.current = report;
     const card = el.querySelector(".decision");
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
     // The cached thread can be several replies behind. A fresh copy may replace
     // its opening position until the reader moves, even on a tall card/report.
-    const opening = follow.current || (o.returned ? !!report : !prev?.moved);
+    const opening = follow.current || !prev?.moved;
     if (mark && prev?.matched !== search) {
       follow.current = false;
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if (opening && report && report.report !== prev?.report) {
+    } else if ((opening || o.returned) && report && report.report !== prev?.report) {
       follow.current = false;
       el.scrollTop = report.start;
-    } else if (follow.current || (opening && !mark && !card && !report) || (sending && !prev?.sending)) {
+    } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
     } else if ((prev?.partial && t && !t.partial) || start < prev?.start || filledAbove.current) {
@@ -588,6 +592,7 @@ export function Detail() {
           const moved = prev && Math.abs(scrollRef.current.scrollTop - prev.top) > 1;
           if (moved) {
             prev.moved = true;
+            opened.current.moved = true;
             prev.top = scrollRef.current.scrollTop;
           }
           syncFloat(moved);
