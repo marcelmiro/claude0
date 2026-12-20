@@ -374,22 +374,25 @@ export function applySessionsPush(msg) {
 // events, pane scrape, per-agent files, runner liveness, workflow run dirs). On an
 // `unchanged` response these are replaced wholesale from the fresh payload; the
 // file-derived bulk (turns, usage, lastPromptAt, rev) is kept from the copy we already hold.
-const VOLATILE_FIELDS = [
-  "approval",
-  "dialog",
-  "pendingTool",
-  "openQuestion",
-  "openQuestions",
-  "subagents",
-  "pendingScripts",
-  "statusline",
-  "macDraft",
-  "mode",
-  "model",
-  "effort",
-  "compacting",
-  "compactingSince",
-];
+// Keyed by TranscriptUnchanged, so a field it gains or loses fails the typecheck here.
+/** @type {Record<Exclude<keyof TranscriptUnchanged, "unchanged" | "rev">, true>} */
+const VOLATILE = {
+  approval: true,
+  dialog: true,
+  pendingTool: true,
+  openQuestion: true,
+  openQuestions: true,
+  subagents: true,
+  pendingScripts: true,
+  statusline: true,
+  macDraft: true,
+  mode: true,
+  model: true,
+  effort: true,
+  compacting: true,
+  compactingSince: true,
+};
+const VOLATILE_FIELDS = Object.keys(VOLATILE);
 
 // Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,
 // polls, post-action refreshes) and a slow full response can land after — and would
