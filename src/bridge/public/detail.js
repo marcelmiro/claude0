@@ -53,11 +53,12 @@ import { bgParts, workflowStalled } from "./agents.js";
 
 export function Detail() {
   const t = transcript.value;
-  // A History row older than discovery's 24h sweep has no sessions.value entry — the
-  // stand-in from openHistoryRow carries its header metadata + restore state instead.
+  const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
+    review?.session ||
     (historySession.value && historySession.value.id === selectedId.value ? historySession.value : null);
+  const missing = !!review && !session;
   const status = session ? session.status : "";
   const turns = t ? t.turns : []; // full active branch — upCount/canCode compute over THIS
   // Optimistic rewind: show only the turns before the rewound message until the resend lands
@@ -140,7 +141,7 @@ export function Detail() {
   const search = searchJump.value?.id === selectedId.value ? searchJump.value : null;
   const retry = useRef(null);
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
-  const reviewing = reviewFrom.value?.id === selectedId.value || failures.length > 0;
+  const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
@@ -746,9 +747,9 @@ export function Detail() {
         />`,
         )}
         ${
-          reviewFrom.value?.from &&
-          html`<button class="failure-back" onClick=${() => open(reviewFrom.value.from)}>
-          ‹ Back to ${reviewFrom.value.title}
+          review?.from &&
+          html`<button class="failure-back" onClick=${() => open(review.from)}>
+          ‹ Back to ${review.title}
         </button>`
         }
         ${
@@ -793,6 +794,7 @@ export function Detail() {
           </button>
         </div>
         <div class=${"dock-inner" + (dialog && !decision ? " card" : "")}>
+          ${missing && html`<div class="flash archived">${review.notice || "Session unavailable for retry."}</div>`}
           ${
             archived
               ? session && (session.restorable === "yes" || session.restorable === "relocated")
@@ -915,7 +917,7 @@ export function Detail() {
               ? html`<${PendingComposer} question=${!!questions} />`
               : dialog
                 ? html`<${DialogCard} dialog=${dialog} />`
-                : html`<${Composer} disabled=${archived} status=${status} retry=${retry} />`
+                : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} />`
           }
         </div>
       </div>

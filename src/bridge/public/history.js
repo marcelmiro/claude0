@@ -4,7 +4,7 @@ import { useLayoutEffect } from "preact/hooks";
 import { html } from "./markup.js";
 import { historySession, showHistory, tick } from "./state.js";
 import { slowTimeout } from "./net.js";
-import { formatAge, listTitle, repoRank } from "./session-format.js";
+import { archivedSession, formatAge, listTitle, repoRank } from "./session-format.js";
 import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { snippetHit } from "./search-jump.js";
@@ -66,26 +66,9 @@ export function openHistory() {
   refreshHistory();
 }
 
-// Tap a History row. Live rows just open their session. Archived rows may be older
-// than discovery's 24h sweep and thus absent from sessions.value — stash a
-// session-shaped stand-in so Detail can render the header + restore bar; the
-// transcript itself is fetched by id and needs no discovery entry.
 function openHistoryRow(row, query, root) {
   position = { top: root.querySelector(".scroll").scrollTop, left: root.querySelector(".chips")?.scrollLeft };
-  historySession.value = row.isActive
-    ? null
-    : {
-        id: row.id,
-        repo: row.repo,
-        branch: row.branch,
-        name: row.name,
-        label: listTitle(row),
-        status: "archived",
-        restorable: row.restorable,
-        summary: row.summary,
-        modified: row.modified,
-        lastTurn: row.modified,
-      };
+  historySession.value = archivedSession(row);
   open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
 }
 

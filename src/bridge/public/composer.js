@@ -8,6 +8,7 @@ import {
   composerPrefill,
   configSheet,
   dictationAvailable,
+  historySession,
   interruptRestore,
   lightbox,
   pendingImageSends,
@@ -22,9 +23,9 @@ import {
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
 import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
-import { clearStatusOverlay, open, refreshTranscript, setStatusOverlay } from "./data.js";
+import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
-import { listTitle } from "./session-format.js";
+import { archivedSession, listTitle } from "./session-format.js";
 import {
   beginSend,
   failedSends,
@@ -96,7 +97,8 @@ async function prepareAttachment(file) {
 }
 
 function sessionTitle(sid) {
-  return listTitle(sessions.value.find((s) => s.id === sid) || { id: sid });
+  const history = historySession.value;
+  return listTitle(sessions.value.find((s) => s.id === sid) || (history?.id === sid ? history : { id: sid }));
 }
 
 export function SessionFailures() {
@@ -119,10 +121,24 @@ export function SessionFailures() {
 export function SendNotice() {
   const other = failedSends.value.findLast((m) => m.sid !== selectedId.value && !m.retrying);
   if (!other) return null;
-  function view() {
+  async function view() {
     const from = selectedId.value;
-    reviewFrom.value = { id: other.sid, from, title: from && sessionTitle(from) };
+    const lookup = !sessions.value.some((s) => s.id === other.sid);
+    const review = { id: other.sid, from, title: from && sessionTitle(from), notice: lookup ? "Checking History…" : "" };
+    reviewFrom.value = review;
     open(other.sid);
+    if (!lookup) return;
+    // Keep the original History row intact for Back, even if both sessions are archived.
+    try {
+      const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
+      if (!r.ok) throw new Error(String(r.status));
+      const row = (await r.json()).rows.find((s) => s.id === other.sid);
+      if (reviewFrom.value !== review) return;
+      reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
+      if (row?.isActive) refreshSessions();
+    } catch {
+      if (reviewFrom.value === review) reviewFrom.value = { ...review, notice: "Couldn’t check History. Reopen to try again." };
+    }
   }
   const summary = other.items.length ? other.items.map((a) => a.name).join(", ") : other.text.trim().slice(0, 40);
   const missing = other.items.some((a) => !a.blob);

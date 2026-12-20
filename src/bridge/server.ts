@@ -895,11 +895,11 @@ async function historyEntries(): Promise<SearchEntry[]> {
   return entries;
 }
 
-async function historyPayload(params: URLSearchParams): Promise<unknown> {
+export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]) {
+  const id = params.get("id");
   const q = (params.get("q") || "").trim();
   const repo = (params.get("repo") || "").trim();
   const before = Number(params.get("before") || NaN);
-  const entries = await historyEntries();
   // Ranking writes match fields on cached entries. No await between ranking and
   // copying those fields into the response, or another search can replace them.
   const home = homedir();
@@ -925,6 +925,7 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   }
 
   let rows = repo ? matched.filter((e) => e.repo === repo) : matched;
+  if (id) rows = rows.filter((e) => e.sessionId === id);
   if (!q && Number.isFinite(before)) rows = rows.filter((e) => e.modified.getTime() < before);
   rows = rows.slice(0, HISTORY_PAGE);
   if (q) addContentSnippets(rows);
@@ -1646,7 +1647,7 @@ async function route(req: Request): Promise<Response> {
     return json({ ok: true });
   }
   if (method === "GET" && path === "/repos") return json(await cachedRepos(""));
-  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams));
+  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams, await historyEntries()));
 
   // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---

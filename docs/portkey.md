@@ -177,7 +177,10 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
 - **Failed sends.** `beginSend` saves the message and attachment names before clearing the editor.
   A session can have one outstanding message request. Delivery clears that copy. A refusal or
   lost response makes it available for review at the end of the original thread. A notice on
-  Home, History or another session opens it there. Retry uses that copy and leaves the current
+  Home, History or another session opens it there. For a session outside discovery, View
+  looks it up by exact ID in History before pagination. Its restore state belongs to the
+  review so Back can return to a different archived result. Restore never sends the message.
+  Retry uses the saved copy and leaves the current
   draft alone. Retry requires confirmation if any attempt was unconfirmed or a matching
   entry appeared after the original send. A refused retry cannot rule out earlier delivery.
   File bytes stay in memory across navigation. After a reload, the user must reattach missing
