@@ -50,6 +50,9 @@ The load-bearing rules, each a real trade-off:
 
 Capture fork and handoff links at creation. A fork copies the parent's history and
 handoff documents can disappear, so matching transcripts later is unreliable.
+A fork claude0 didn't launch (Claude's in-app branch, a typed `--fork-session`) is
+linked from the marker Claude writes on the records it copied, which names the
+session they came from: a recorded fact, not a match.
 
 A shared color identifies the family across inbox sections. Portkey also shows the
 origin's name. Keep each row in its usual status and age order. Nesting would hide

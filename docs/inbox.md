@@ -59,7 +59,12 @@ docblocks carry the implementation detail. Decisions:
 
 The sidebar’s `f` and Portkey’s fork route record the new ID and the selected
 session’s ID. A parked job may supply the transcript, but the selected row is
-the parent ([ADR 25](adr/0025-fork-transcript-seeding.md)). `sessionGroups`
+the parent ([ADR 25](adr/0025-fork-transcript-seeding.md)). Forks claude0
+didn't launch (Claude's in-app branch, a typed `--fork-session`) are linked by
+discovery once their first reply lands: Claude marks each assistant record a
+fork copies with the session that produced it (`forkParent`). Forks made before
+Claude wrote that marker (Claude Code builds from before mid-November 2026) stay
+unlinked. `sessionGroups`
 follows these links and handoffs to a common origin across repositories.
 Status, age, parking and archiving stay independent. The white current-pane
 marker stays beside the colored stripe. With the sidebar focused on a grouped
