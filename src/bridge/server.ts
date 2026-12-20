@@ -62,14 +62,7 @@ import {
   type SendResult,
 } from "../core/session-api";
 import { nativeStatus, parkedJobSessions } from "../core/session-state";
-import {
-  pendingScriptsAt,
-  backgroundLead,
-  screenTotal,
-  withScreenTotals,
-  type BackgroundTask,
-  type BackgroundLead,
-} from "../core/background-tasks";
+import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
 import { homedir } from "os";
@@ -136,7 +129,19 @@ import { fixtureData } from "./fixtures";
 import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
 import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
-import type { PendingApproval, RestoreState, Session } from "../types";
+import type {
+  ApprovalCard,
+  BackgroundLead,
+  BackgroundTask,
+  HistoryRow,
+  PendingApproval,
+  RestoreState,
+  Session,
+  SessionRow,
+  SessionsPayload,
+  TranscriptPayload,
+  TranscriptUnchanged,
+} from "../types";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
 
@@ -504,7 +509,7 @@ function projectSession(
   restorable?: RestoreState,
   pendingScriptCount?: number,
   background?: BackgroundLead,
-) {
+): SessionRow {
   // Pending = blocked-on-USER, sourced from the hook log (not status): discovery can
   // mislabel a live blocked session as `archived`, but it must stay reachable from the
   // phone. ONLY a real question or a real awaiting-decision approval counts — an
@@ -530,7 +535,7 @@ function projectSession(
     unread,
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts): reading the session on the phone drops it, like unread.
-    ...(held && { held: true }),
+    held: held ? true : undefined,
     messageCount: s.messageCount,
     summary: s.summary,
     statusSource: s.statusSource,
@@ -541,15 +546,15 @@ function projectSession(
     // The tmux pane this session lives on (active sessions only). The phone uses it to
     // auto-follow /clear and /compact: both mint a NEW id on the SAME pane, so when the
     // open session goes archived and a live session now holds its pane, that's the successor.
-    ...(s.tmuxPane ? { paneId: s.tmuxPane.paneId } : {}),
+    paneId: s.tmuxPane?.paneId,
     // Present only for archived sessions: whether/where the phone can resume it
     // ("yes" | "relocated" | "no") — drives the restore bar's button and label.
-    ...(restorable !== undefined ? { restorable } : {}),
+    restorable,
     // ≥1 background script still awaited (live sessions only) — the list's ⏳ badge, so
     // a `ready` session mid-wait doesn't read as done from the list.
-    ...(pendingScriptCount ? { pendingScripts: pendingScriptCount } : {}),
+    pendingScripts: pendingScriptCount || undefined,
     // The task the row's sub-line names: a workflow's progress, a wait's or a service's label.
-    ...(background ? { background } : {}),
+    background: background || undefined,
   };
 }
 
@@ -617,7 +622,7 @@ async function reposPayload(): Promise<
   });
 }
 
-let sessionsCache: { ts: number; value: unknown } | null = null;
+let sessionsCache: { ts: number; value: SessionsPayload } | null = null;
 // Stable age anchor for sessions whose transcript holds no timestamped turn yet
 // (lastTurnAt absent): first time this bridge saw the id. A fresh `now` per
 // recompute would make the payload differ every pass and self-sustain the
@@ -681,20 +686,13 @@ function seedInboxRow(store: InboxStore, id: string, now: number): void {
   }
 }
 
-/** The /sessions row schema — projectSession is its single source of truth. */
-type ProjectedRow = ReturnType<typeof projectSession>;
-
 /**
  * Minimal projected row for a store-known session outside discovery's window
  * (pane-less parked, or done approaching the 24h edge): enough for the row +
  * thread-open + restore bar. Everything richer needs a live discovery hit.
- * Typed against ProjectedRow so a renamed/retyped field in projectSession is a
- * compile error here instead of a silently diverging phone row.
+ * Typed against SessionRow, like projectSession, so the two can't diverge.
  */
-async function projectSnapshotOnly(
-  s: InboxSession,
-  since: number,
-): Promise<Omit<ProjectedRow, "statusSource"> & { statusSource: "inbox-snapshot" }> {
+async function projectSnapshotOnly(s: InboxSession, since: number): Promise<SessionRow> {
   const at = new Date(since).toISOString();
   return {
     id: s.id,
@@ -853,10 +851,10 @@ async function sessionSkills(sessionId: string): Promise<unknown> {
  */
 const SESSIONS_FRESH_MS = 1000;
 const SESSIONS_MAX_STALE_MS = 10_000;
-let sessionsRefreshing: Promise<unknown> | null = null;
+let sessionsRefreshing: Promise<SessionsPayload> | null = null;
 
 /** One deduped recompute; rejections propagate to awaiting callers (never resolves null). */
-function startSessionsRefresh(): Promise<unknown> {
+function startSessionsRefresh(): Promise<SessionsPayload> {
   if (!sessionsRefreshing) {
     // Watchdog: every request funnels into this one promise, so if the compute never
     // settles (a subprocess await lost by the runtime — see core/deadline.ts) it must
@@ -876,7 +874,7 @@ function startSessionsRefresh(): Promise<unknown> {
   return sessionsRefreshing;
 }
 
-async function sessionsPayload(): Promise<unknown> {
+async function sessionsPayload(): Promise<SessionsPayload> {
   if (!sessionsCache) return startSessionsRefresh();
   const age = Date.now() - sessionsCache.ts;
   if (age >= SESSIONS_MAX_STALE_MS) return startSessionsRefresh();
@@ -942,8 +940,8 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
   rows = rows.slice(0, HISTORY_PAGE);
   if (q) addContentSnippets(rows);
 
-  const payload = await Promise.all(
-    rows.map(async (e) => ({
+  const payload: HistoryRow[] = await Promise.all(
+    rows.map(async (e): Promise<HistoryRow> => ({
       id: e.sessionId,
       repo: e.repo,
       branch: e.branch,
@@ -953,10 +951,11 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
       lastAssistant: e.lastAssistant,
       modified: e.modified.toISOString(),
       isActive: e.isActive,
-      ...(e.matchField && q ? { matchField: e.matchField } : {}),
-      ...(e.matchSnippet && q ? { matchSnippet: e.matchSnippet } : {}),
+      // Plain keys, not conditional spreads: a spread skips the excess-property check. JSON drops the undefineds.
+      matchField: e.matchField && q ? e.matchField : undefined,
+      matchSnippet: e.matchSnippet && q ? e.matchSnippet : undefined,
       // Disk checks for the returned page only; live rows just open their session.
-      ...(e.isActive ? {} : { restorable: await restoreState(e.sessionId, e.projectPath, e.baseRepoPath) }),
+      restorable: e.isActive ? undefined : await restoreState(e.sessionId, e.projectPath, e.baseRepoPath),
     })),
   );
 
@@ -968,7 +967,7 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
   };
 }
 
-async function computeSessionsPayload(): Promise<unknown> {
+async function computeSessionsPayload(): Promise<SessionsPayload> {
   const now = Date.now();
   const nameCache = await loadNameCache();
   const { sessions } = await discoverSessions({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
@@ -1075,7 +1074,7 @@ async function computeSessionsPayload(): Promise<unknown> {
   // come first in section order and carry `inbox` meta; rows without a store row (idle
   // panes, 24h-window archived) follow untagged — they never render in the home list,
   // but still back the client's by-id lookups (open session, attention queue).
-  let rows: unknown[] = value;
+  let rows: SessionRow[] = value;
   let inboxStale = true;
   const store = getInboxStore();
   if (store) {
@@ -1116,7 +1115,7 @@ async function computeSessionsPayload(): Promise<unknown> {
       const projected = new Map(value.map((r) => [r.id, r]));
       const groups = sessionGroups(store.links(), [...value, ...composed]);
       const handoffs = store.pendingHandoffs();
-      const ordered: unknown[] = [];
+      const ordered: SessionRow[] = [];
       const seen = new Set<string>();
       for (const row of orderInboxRows(composed, discovery, now)) {
         seen.add(row.id);
@@ -1344,11 +1343,11 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
   txComposing.set(sessionId, false);
   try {
     const payload = FIXTURES
-      ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as Record<string, unknown>)
+      ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as TranscriptPayload)
       : await composeTranscriptPayload(sessionId);
     if (payload) {
       const turns = Array.isArray(payload.turns) ? payload.turns.length : 0;
-      for (const f of stream.pushTranscript(sessionId, payload as { turns?: unknown[]; rev?: unknown } & Record<string, unknown>)) {
+      for (const f of stream.pushTranscript(sessionId, payload)) {
         // A big frame on the never-compressed stream — sizes and counts only, never content.
         if (f.bytes >= PUSH_TRACE_BYTES) console.error(`push-trace: ${JSON.stringify({ ...f, turns })}`);
       }
@@ -1432,7 +1431,7 @@ function streamResponse(deviceId?: string): Response {
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
       // its subscription on every open, carrying the rev it holds, and that request
       // decides between a snapshot and a zero-turn append.
-      const cached = FIXTURES ? fixtureData("GET", "/sessions") : sessionsCache?.value;
+      const cached = FIXTURES ? (fixtureData("GET", "/sessions") as SessionsPayload) : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
       if (cached) stream.pushSessions(cached, cachedAt, controller);
       // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt
@@ -1469,7 +1468,13 @@ function streamResponse(deviceId?: string): Response {
 // surface it via the pending-file; an ATTACHED session has no file, so confirm a
 // permission prompt is live on the pane and synthesize the same card shape from the
 // pending tool call (identical Allow/Deny UI; /decision drives the keys instead).
-function resolveApproval(txId: string, id: string, pt: ReturnType<typeof pendingToolCall>, pane: string | null, capture: string) {
+function resolveApproval(
+  txId: string,
+  id: string,
+  pt: ReturnType<typeof pendingToolCall>,
+  pane: string | null,
+  capture: string,
+): ApprovalCard | null {
   let approval: PendingApproval | null = listPendingApprovals().find((a) => a.sessionId === txId) ?? null;
   if (!approval && pane && pt && isAttachedApproval(pt, capture)) {
     approval = {
@@ -1515,13 +1520,13 @@ function resolveDialog(status: SessionStatus | null, approval: unknown, pt: Retu
 // `compacting: true` while a compaction runs — the transcript shows nothing of it until it
 // ends — plus `compactingSince` (ISO), when its PreCompact was logged, for the elapsed.
 // Shipped only while true: an omitted volatile field means cleared.
-async function compactingField(txId: string): Promise<{ compacting?: true; compactingSince?: string }> {
+async function compactingField(txId: string): Promise<Pick<TranscriptPayload, "compacting" | "compactingSince">> {
   const inFlight = compactionInFlight(txId);
   if (!inFlight || (await nativeStatus(txId)) !== "running") return {};
-  return { compacting: true, ...(inFlight.since && { compactingSince: new Date(inFlight.since).toISOString() }) };
+  return { compacting: true, compactingSince: inFlight.since ? new Date(inFlight.since).toISOString() : undefined };
 }
 
-async function composeTranscriptPayload(id: string): Promise<Record<string, unknown>> {
+async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> {
   const txId = (await parkedJobSessions()).get(id) ?? id;
   // Transcript read and pane resolution share no state — overlap them.
   const [tx, pane] = await Promise.all([getTranscript(txId), resolveSessionPane(id)]);
@@ -1545,7 +1550,7 @@ async function composeTranscriptPayload(id: string): Promise<Record<string, unkn
  * revision. A payload already at or under n turns passes through untouched
  * (full, `rev` kept, no `partial`), as does any out-of-bounds or garbage `n`.
  */
-export function applyTail(payload: Record<string, unknown>, tailParam: string | null): Record<string, unknown> {
+export function applyTail(payload: TranscriptPayload, tailParam: string | null): TranscriptPayload {
   const n = Number(tailParam);
   if (!tailParam || !Number.isInteger(n) || n < 1 || n > 500) return payload;
   const turns = payload.turns;
@@ -1590,7 +1595,7 @@ async function route(req: Request): Promise<Response> {
       // The canned transcript honors `?tail` too — this branch returns before the
       // real transcript handler below, and the design loop needs the partial paint.
       if (method === "GET" && TRANSCRIPT_PATH.test(path)) {
-        return json(applyTail(fixture as Record<string, unknown>, url.searchParams.get("tail")));
+        return json(applyTail(fixture as TranscriptPayload, url.searchParams.get("tail")));
       }
       return json(fixture);
     }
@@ -1729,13 +1734,13 @@ async function route(req: Request): Promise<Response> {
           rev: at.rev,
           ...pendingToolFields(pt),
           subagents, // always present here ([] clears) — the client overwrites its copy
-          ...(pendingScripts.length > 0 && { pendingScripts: withScreenTotals(pendingScripts, capture) }), // omitted clears, as in the full payload
+          pendingScripts: pendingScripts.length > 0 ? withScreenTotals(pendingScripts, capture) : undefined, // omitted clears, as in the full payload
           approval,
           dialog: pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
           ...statusline,
           macDraft: pane ? await macDraft(txId, pane) : null,
           ...(await compactingField(txId)),
-        });
+        } satisfies TranscriptUnchanged);
       }
     }
     const payload = applyTail(await composeTranscriptPayload(id), url.searchParams.get("tail"));

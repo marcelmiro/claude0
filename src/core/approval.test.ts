@@ -23,8 +23,7 @@ import {
 } from "./approval";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import { deadPid } from "../../test/helpers/dead-pid";
-import type { HookEvent } from "../types";
-import type { PendingQuestion } from "./jsonl-reader";
+import type { HookEvent, PendingQuestion } from "../types";
 
 /** Minimal PendingQuestion for the answers-map tests. */
 function q(question: string, labels: string[], multiSelect = false): PendingQuestion {

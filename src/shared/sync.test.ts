@@ -9,14 +9,24 @@ import {
   withBangPrefix,
   isCompactCommand,
 } from "./sync.js";
+import type { PendingQuestion, TranscriptPayload, TranscriptTurn } from "../types";
 
-const turn = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
+const turn = (text: string): TranscriptTurn => ({ role: "user", content: [{ type: "text", text }] });
+// A transcript payload's non-turn fields, with the ones it always carries cleared.
+const rest = (fields: Partial<TranscriptPayload> = {}): Omit<TranscriptPayload, "turns"> => ({
+  approval: null,
+  dialog: null,
+  macDraft: null,
+  ...fields,
+});
+const tx = (turns: TranscriptTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({ ...rest(fields), turns });
+const question: PendingQuestion = { question: "x", header: "", options: [], multiSelect: false, toolUseId: "t1" };
 
 test("snapshot replaces wholesale", () => {
-  const held = { turns: [turn("old")], rev: "1:1", openQuestion: { q: "x" } };
+  const held = tx([turn("old")], { rev: "1:1", openQuestion: question });
   const r = applyTranscriptEvent(held, {
     kind: "snapshot",
-    payload: { turns: [turn("new")], rev: "2:2" },
+    payload: tx([turn("new")], { rev: "2:2" }),
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("new")]);
@@ -25,51 +35,48 @@ test("snapshot replaces wholesale", () => {
 });
 
 test("append extends held turns and takes non-turn fields from the event", () => {
-  const held = { turns: [turn("a"), turn("b")], rev: "1:1", usage: { percent: 10 } };
+  const held = tx([turn("a"), turn("b")], { rev: "1:1", usage: { tokens: 10, size: 100, percent: 10 } });
   const r = applyTranscriptEvent(held, {
     kind: "append",
     baseRev: "1:1",
     fromIndex: 2,
     newTurns: [turn("c")],
-    payload: { rev: "2:2", usage: { percent: 12 } },
+    payload: rest({ rev: "2:2", usage: { tokens: 12, size: 100, percent: 12 } }),
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("a"), turn("b"), turn("c")]);
   expect(r.data.rev).toBe("2:2");
-  expect((r.data.usage as { percent: number }).percent).toBe(12);
+  expect(r.data.usage?.percent).toBe(12);
 });
 
 test("append that amends the last held turn (streaming) re-applies from fromIndex", () => {
-  const held = { turns: [turn("a"), turn("part")] };
+  const held = tx([turn("a"), turn("part")]);
   const r = applyTranscriptEvent(held, {
     kind: "append",
     baseRev: null,
     fromIndex: 1,
     newTurns: [turn("partial grown"), turn("next")],
-    payload: {},
+    payload: rest(),
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("a"), turn("partial grown"), turn("next")]);
 });
 
 test("append with empty newTurns truncates (one-turn shrink)", () => {
-  const held = { turns: [turn("a"), turn("b")] };
-  const r = applyTranscriptEvent(held, { kind: "append", baseRev: null, fromIndex: 1, newTurns: [], payload: {} });
+  const held = tx([turn("a"), turn("b")]);
+  const r = applyTranscriptEvent(held, { kind: "append", baseRev: null, fromIndex: 1, newTurns: [], payload: rest() });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("a")]);
 });
 
 test("append beyond the held length falls back to a fetch", () => {
-  const r = applyTranscriptEvent(
-    { turns: [turn("a")] },
-    {
-      kind: "append",
-      baseRev: null,
-      fromIndex: 3,
-      newTurns: [turn("d")],
-      payload: {},
-    },
-  );
+  const r = applyTranscriptEvent(tx([turn("a")]), {
+    kind: "append",
+    baseRev: null,
+    fromIndex: 3,
+    newTurns: [turn("d")],
+    payload: rest(),
+  });
   expect("needsFetch" in r && r.needsFetch).toBe(true);
 });
 
@@ -79,7 +86,7 @@ test("append from 0 works with nothing held", () => {
     baseRev: null,
     fromIndex: 0,
     newTurns: [turn("a")],
-    payload: {},
+    payload: rest(),
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("a")]);
@@ -244,8 +251,8 @@ describe("compaction sends", () => {
 });
 
 test("an append built on another rev than the held copy's falls back to a fetch", () => {
-  const held = { turns: [turn("a"), turn("b")], rev: "r1" };
-  const ev = { kind: "append" as const, baseRev: "r2", fromIndex: 1, newTurns: [turn("b2")], payload: { rev: "r3" } };
+  const held = tx([turn("a"), turn("b")], { rev: "r1" });
+  const ev = { kind: "append" as const, baseRev: "r2", fromIndex: 1, newTurns: [turn("b2")], payload: rest({ rev: "r3" }) };
   expect(applyTranscriptEvent(held, ev)).toEqual({ needsFetch: true });
   const ok = applyTranscriptEvent(held, { ...ev, baseRev: "r1" });
   if ("needsFetch" in ok) throw new Error("expected data");
@@ -253,8 +260,8 @@ test("an append built on another rev than the held copy's falls back to a fetch"
 });
 
 test("a tail slice (no rev) never takes an append with a base", () => {
-  const partial = { turns: [turn("x")], partial: true };
-  expect(applyTranscriptEvent(partial, { kind: "append", baseRev: "r1", fromIndex: 1, newTurns: [], payload: {} })).toEqual({
+  const partial = tx([turn("x")], { partial: true });
+  expect(applyTranscriptEvent(partial, { kind: "append", baseRev: "r1", fromIndex: 1, newTurns: [], payload: rest() })).toEqual({
     needsFetch: true,
   });
 });

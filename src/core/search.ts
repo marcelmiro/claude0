@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import type { SessionIndexEntry, SessionIndex, Session } from "../types";
+import type { MatchField, SessionIndexEntry, SessionIndex, Session } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
@@ -9,9 +9,6 @@ import { unwrapPastedContent } from "./pasted-content";
 
 const home = homedir();
 const projectsDir = `${home}/.claude/projects`;
-
-/** Which field a query matched, for the "why did this row show up" line in both UIs. */
-export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
 
 export interface SearchEntry {
   sessionId: string;

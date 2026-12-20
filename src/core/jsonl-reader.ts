@@ -1,7 +1,8 @@
 /**
- * Streaming JSONL reads for Claude Code transcripts, plus the pending tool-call and
- * AskUserQuestion shapes the hook log and the bridge share.
+ * Streaming JSONL reads for Claude Code transcripts, plus the AskUserQuestion parsing the
+ * hook log and the bridge share (the shapes live in src/types.ts).
  */
+import type { PendingQuestion } from "../types";
 
 /**
  * Stream a JSONL file line by line in bounded chunks, so multi-MB transcripts never
@@ -46,14 +47,6 @@ export async function* jsonlLines(path: string, start = 0, end?: number): AsyncG
 
 // --- Pending tool call detection for Space menu approve flow + preview ---
 
-export interface PendingQuestion {
-  question: string;
-  header: string;
-  options: Array<{ label: string; description?: string; preview?: string }>;
-  multiSelect: boolean;
-  toolUseId: string;
-}
-
 /** One `AskUserQuestion` question as Claude Code logs it: parsed JSON, so any field may be missing. */
 export interface RawQuestion {
   question?: string;
@@ -75,34 +68,6 @@ export function toPendingQuestion(raw: RawQuestion | undefined, toolUseId: strin
     multiSelect: raw?.multiSelect || false,
     toolUseId,
   };
-}
-
-export interface PendingToolCall {
-  name: string;
-  toolUseId: string;
-  /** Bash: the command string */
-  command?: string;
-  /** Bash: intent description */
-  description?: string;
-  /** file path (Read/Edit/Write/etc.) */
-  filePath?: string;
-  /** Edit: text being replaced */
-  oldString?: string;
-  /** Edit: replacement text */
-  newString?: string;
-  /** Write: file content (truncated to 500 chars) */
-  content?: string;
-  /** Glob/Grep: search pattern */
-  pattern?: string;
-  /** AskUserQuestion: the first question (display consumers — preview, status bar). */
-  question?: PendingQuestion;
-  /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
-  questions?: PendingQuestion[];
-  /**
-   * A call in WAITS_ON_USER: when its PreToolUse was logged, epoch ms (hook-log sourced
-   * calls only). Portkey leaves the open wait out of the live timer from here.
-   */
-  waitingSince?: number;
 }
 
 /** The tools that wait on the user from call to result; portkey leaves that time out of "Worked". */
