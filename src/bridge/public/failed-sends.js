@@ -13,8 +13,7 @@ const KEY = "claude0-failed-sends";
 /** @returns {FailedSend[]} */
 function readFailures() {
   try {
-    // JSON.parse(null) is null: no stored list reads as empty.
-    return JSON.parse(/** @type {string} */ (localStorage.getItem(KEY))) || [];
+    return JSON.parse(localStorage.getItem(KEY) || "null") || [];
   } catch {
     return [];
   }
