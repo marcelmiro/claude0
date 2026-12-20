@@ -8,7 +8,7 @@ docblocks carry the implementation detail. Decisions:
 ## Store and sections
 
 - **Store.** `inbox.db` (SQLite) under `~/.config/claude0/` holds the authored facts
-  (`dispositions`, `archived`, provenance `links`), an `events` log, and the
+  (`dispositions`, `archived`, provenance `links`, pending `handoffs`), an `events` log, and the
   daemon's activity `snapshot`. Verbs write facts; discovery owns the snapshot (the bridge
   may only seed an absent row, `seedSnapshotRow`).
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
@@ -55,6 +55,54 @@ docblocks carry the implementation detail. Decisions:
   Claude writes no transcript before the first prompt, so there's nothing to reread or
   resume.
 
+## Linked sessions
+
+The sidebar’s `f` and Portkey’s fork route record the new ID and the selected
+session’s ID. A parked job may supply the transcript, but the selected row is
+the parent ([ADR 25](adr/0025-fork-transcript-seeding.md)). `sessionGroups`
+follows these links and handoffs to a common origin across repositories.
+Status, age, parking and archiving stay independent. The white current-pane
+marker stays beside the colored stripe.
+
+In standalone Claude Code, `/handoff` passes the context to `origin.sh`. The helper
+writes a private file with the session ID, native reply address (or `unavailable`)
+and handback decision. In tmux it calls `claude0 handoff` to register one offer
+per origin. If registration is unavailable, it returns just the manual kickoff.
+A new offer replaces the last. Offers expire after a day or when the origin is
+archived. Handback consent only covers the completion message.
+
+- Decide in Portkey or submit `approve handoff <code>` or `decline handoff <code>`
+  in the idle origin. A queued input consumed inside a tool loop can skip
+  `UserPromptSubmit`. The hook passes the decision result to Claude to acknowledge.
+- `decideHandoff` claims the offer once across processes. It checks the content,
+  destination directory and live origin ID, then gives the new detached
+  window a private copy of the document as its kickoff. Registration confirms
+  startup. Neither a rename nor a missing inbox invalidates approval.
+  Claude’s folder trust prompt blocks registration. The user decides in tmux,
+  then the kickoff hook links the session if they accept. Check the window
+  before retrying an unconfirmed launch.
+- To start manually, paste the exact kickoff or just its file path into a fresh
+  session. `linkManualKickoff` checks for earlier input across project directories,
+  links by ID and retires the matching offer. A path by itself grants no handback.
+  The manual route never starts a second window.
+
+### Replies to the origin
+
+Claude exports `CLAUDE_CODE_MESSAGING_SOCKET` to Bash. The kickoff supplies
+`uds:<path>` so the receiver can use native `SendMessage` directly. The address
+survives renames. Claude handles permissions, delivery, replies and inbound holds.
+The session ID identifies the origin across restarts but Claude cannot send to
+an ID directly (tested on 2.1.353).
+
+`linkHandoff` remembers the kickoff address for the receiver in the inbox's
+`kv` table. For that pair, `handoffRefusal` checks the direct link and live
+inbox before the ordinary peer wake below. A parked, archived, closed or
+ambiguous origin stays untouched. The receiver gives the user the message
+to relay. If the same origin resumed on a different socket, the hook stops
+the stale send and supplies the verified address for a fresh call. Auto mode
+can reject a hook rewrite after reviewing the original destination. The fresh
+call goes through the same checks, including a new check for parking.
+
 ## Daemon and wakes
 
 The daemon (`claude0 daemon`; `claude0-daemon.service` with `BindsTo=tmux.service` on a
@@ -82,10 +130,9 @@ pending snooze wakes on the new host; the snapshot rebuilds on the first tick
 
 ### Peer messages wake sessions
 
-A session messages another with Claude's SendMessage. Parking, blocking and archiving kill
-the pane, so without this a parked session can't be messaged, and a hand-back to it is lost.
-A message to a session whose process has exited wakes it, and the message still arrives as a
-native peer message: sender name, reply address, and the receiver's peer-trust rules intact.
+Parking, blocking and archiving kill the pane. Outside the handoff return path,
+`SendMessage` can wake an exited session. Native delivery preserves the sender's
+name, reply address and the receiver's peer-trust rules.
 Typing the message into the pane, or passing it as a resume prompt, would make it arrive as
 the user's own words.
 

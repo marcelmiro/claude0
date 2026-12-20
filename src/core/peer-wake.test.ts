@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { readPeerRecords, recordPeerAddresses, resolvePeerTarget, type PeerRecord } from "./peer-wake";
+import { handoffRefusal, readPeerRecords, recordPeerAddresses, resolvePeerTarget, type PeerRecord } from "./peer-wake";
+import { InboxStore } from "./inbox-store";
 import type { NativeAddress } from "./session-state";
 
 let dir: string;
@@ -19,6 +20,48 @@ const addr = (pid: number, sessionId: string, name: string | null): NativeAddres
   headless: false,
 });
 const rec = (a: NativeAddress, seenAt: number): PeerRecord => ({ ...a, seenAt });
+
+test("handback uses the direct origin's socket, even after a rename, resume or PID reuse", () => {
+  const store = new InboxStore(":memory:");
+  const origin = addr(100, "origin", "Login");
+  const to = `uds:${origin.socket}`;
+  store.link("origin", "root", "fork", 1);
+  store.linkHandoff("child", "origin", to);
+  const route = (live: NativeAddress[]) => handoffRefusal(store, "child", to, live);
+  expect(route([{ ...origin, name: "New title" }])).toBeNull();
+  const resumed = addr(200, "origin", null);
+  const reused = addr(100, "unrelated", "Login");
+  const fresh = `uds:${resumed.socket}`;
+  expect(route([reused, resumed])).toContain(fresh);
+  expect(handoffRefusal(store, "child", fresh, [resumed])).toBeNull();
+  expect(handoffRefusal(store, "child", fresh, [])).toContain("No unique live inbox");
+  for (const live of [[], [reused], [origin, reused], [origin, resumed], [{ ...origin, headless: true }]]) {
+    expect(route(live)).toContain("No unique live inbox");
+  }
+  expect(handoffRefusal(store, "other", to, [])).toBeNull();
+  expect(handoffRefusal(store, "child", "uds:/other.sock", [])).toBeNull();
+  store.close();
+});
+
+test("a handback leaves parked origins and scheduled checks alone", () => {
+  const store = new InboxStore(":memory:");
+  const origin = addr(100, "origin", "Login");
+  const to = `uds:${origin.socket}`;
+  store.linkHandoff("child", "origin", to);
+  const route = () => handoffRefusal(store, "child", to, [origin]);
+  store.snooze("origin", Date.now() + 60_000, 1, null, "check deploy");
+  expect(route()).toContain("parked");
+  expect(store.checks()).toHaveLength(1);
+  store.snooze("origin", 2, 1);
+  expect(route()).toBeNull();
+  store.block("origin", "waiting on me", 3);
+  expect(route()).toContain("parked");
+  expect(store.dispositions().get("origin")?.kind).toBe("blocked");
+  store.archive("origin", 4);
+  expect(route()).toContain("archived");
+  expect(store.isArchived("origin")).toBeTrue();
+  store.close();
+});
 
 test("an address outlives its process on disk, and a dead one is pruned only after 30 days", () => {
   const a = addr(100, "s1", "Fix Login");

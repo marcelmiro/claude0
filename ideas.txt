@@ -18,7 +18,7 @@ Claude0 Ideas Backlog
 - Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
 
 ## Connected sessions and inbox
-- Show forks and handoffs alongside their parent. Let me open either session from the other. When a handoff is archived, bring the waiting parent back to Needs you. Forks alone never put the parent on hold (ADR 13).
+- Let me open a linked session directly from another member of its group in Portkey.
 - Let me choose what wakes a parked session — a linked ticket closing, a PR check failing, a review arriving or a PR becoming mergeable. Allow a fallback time. Return the session to Needs you once, on the first trigger. Never merge the PR automatically.
 - Filter all inbox sections to one repo without changing their order.
 

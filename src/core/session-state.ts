@@ -263,6 +263,13 @@ export async function hasParkedJob(sessionId: string): Promise<boolean> {
   return parkedCache.has(sessionId);
 }
 
+/** A handoff can start even when Claude couldn't bind a messaging socket. */
+export async function hasInteractiveSession(sessionId: string, dir: string = NATIVE_STATUS_DIR): Promise<boolean> {
+  return (await scanRecords(dir)).some(
+    (r) => r.kind === "interactive" && r.sessionId === sessionId && r.entrypoint !== "sdk-cli" && pidAlive(r.pid),
+  );
+}
+
 /** A live interactive session's messaging address, from its `<pid>.json`. `headless`: a `claude -p` run (`entrypoint: "sdk-cli"`). */
 export type NativeAddress = { pid: number; sessionId: string; cwd: string; name: string | null; socket: string; headless: boolean };
 

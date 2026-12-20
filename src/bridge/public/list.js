@@ -110,7 +110,8 @@ export function List() {
             : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
               `${s.status === "running" ? "⏳ " : ""}${bg.label}`;
     const detail = parked ? (blocked ? ib.note : ib.wakeAt ? `in ${formatWakeIn(ib.wakeAt, tick.value)}` : "") : bgDetail;
-    const sub = detail ? `${repo} · ${detail}` : repo;
+    const groupLabel = ib.group?.label !== listTitle(s) && ib.group?.label;
+    const sub = repo || detail || groupLabel;
     // Marks are inline prefixes of the name (like ⏳/☾/⏰ always were) — a reserved dot
     // column read as an empty gutter on rows with nothing to say. Pending/unread keep
     // the glowing dot, running keeps its mint, parked shows its state glyph.
@@ -136,6 +137,7 @@ export function List() {
         type="button"
         class="row inboxrow ${ib.section === "done" ? "done" : ""}"
         key=${s.id}
+        style=${ib.group && { "--group-color": ib.group.color }}
         ...${rowPress(s)}
         onContextMenu=${(e) => e.preventDefault()}
       >
@@ -153,7 +155,7 @@ export function List() {
               html` · ${bgProgress ? "🧩 " : ""}${
                 bgStalled && html`<span class="warn">stalled ${formatTimeAgo(bgProgress.lastAt, { now: tick.value })}</span> · `
               }${detail}`
-            }</span
+            }${groupLabel && html`${(repo || detail) && " · "}<span class="grouplabel">${groupLabel}</span>`}</span
           >`
           }
         </span>

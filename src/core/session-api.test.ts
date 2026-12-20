@@ -1323,6 +1323,13 @@ test("trustCursor: reads the selected option, whichever it is", () => {
   expect(trustCursor(trustGate("yes"))).toBe("Yes, I trust this folder");
 });
 
+test("trustCursor: Claude 2.1.353 can pause a new handoff before SessionStart", () => {
+  const screen =
+    " Trust this folder?\n\n /tmp/project\n\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   Yes, I trust this folder";
+  expect(trustCursor(screen)).toBe("No, exit");
+  expect(trustCursor("The message was Trust this folder?\n❯ No, exit")).toBeNull();
+});
+
 test("trustCursor: null without the gate — a transcript ❯ line is never read as an option", () => {
   expect(trustCursor(["❯ yes, trust it", "⏺ ok", RULE, "❯ ", RULE].join("\n"))).toBeNull();
 });
