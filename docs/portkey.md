@@ -32,8 +32,8 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 What the bridge sends the phone is typed once, in `src/types.ts` (§ What the bridge sends
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
-`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame and
-`HistoryRow` for `/history`. Both sides read the same declarations:
+`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
+`HistoryRow` for `/history` and `ReportResponse`/`ReportImages` for `/reports/:id`. Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,

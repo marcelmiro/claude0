@@ -35,6 +35,18 @@ function Figure({ src, image, caption }) {
   </figure>`;
 }
 
+/**
+ * @overload
+ * @param {string} id
+ * @returns {Promise<import("../../types").ReportResponse>}
+ */
+/**
+ * @overload
+ * @param {string} id
+ * @param {true} imagesOnly
+ * @returns {Promise<import("../../types").ReportImages>}
+ */
+/** @param {string} id @param {boolean} [imagesOnly] */
 async function loadReport(id, imagesOnly = false) {
   const response = await fetch(`/reports/${id}${imagesOnly ? "?images" : ""}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("Report unavailable");
@@ -83,6 +95,7 @@ export function Doc({ text, width, onTap }) {
   return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap}/>`;
 }
 
+/** @param {{ id: string, report: import("../../types").ReportResponse }} props */
 function ReportPage({ id, report }) {
   const ref = useRef(null);
   const [width, setWidth] = useState(0);

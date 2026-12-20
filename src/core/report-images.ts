@@ -5,6 +5,7 @@ import { PATHS } from "./config";
 import { bridgePort, portkeyOrigin, probe } from "./doctor";
 import { isValidSessionId } from "./last-turn";
 import { REPORT_ID } from "../bridge/public/report-parts.js";
+import type { ReportImage } from "../types";
 
 const DIR = `${PATHS.dir}/reports`;
 const RETENTION = 90 * 86_400_000;
@@ -12,7 +13,7 @@ const RETENTION = 90 * 86_400_000;
 interface Report {
   sessionId: string;
   url: string;
-  images: { width: number; height: number; type: string }[];
+  images: ReportImage[];
 }
 
 async function saveImage(path: string, dest: string) {

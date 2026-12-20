@@ -137,6 +137,8 @@ import type {
   BackgroundTask,
   HistoryRow,
   PendingApproval,
+  ReportImages,
+  ReportResponse,
   RestoreState,
   Session,
   SessionRow,
@@ -1762,7 +1764,7 @@ async function route(req: Request): Promise<Response> {
     const saved = await readReport(id);
     if (!saved) return json({ ok: false }, 404, headers);
     const { images } = saved;
-    if (url.searchParams.has("images")) return json({ images }, 200, headers);
+    if (url.searchParams.has("images")) return json({ images } satisfies ReportImages, 200, headers);
     const { turns } = await getTranscript(saved.sessionId);
     const origin = new URL(saved.url).origin;
     const found = reportReply(
@@ -1774,7 +1776,7 @@ async function route(req: Request): Promise<Response> {
       origin,
     );
     const prompt = found?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
-    return json({ images, prompt, reply: found?.reply, origin }, 200, headers);
+    return json({ images, prompt, reply: found?.reply, origin } satisfies ReportResponse, 200, headers);
   }
 
   const image = path.match(IMAGE_PATH);
