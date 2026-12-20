@@ -139,8 +139,8 @@ export function workedMs(ex, spans) {
 const noteOf = (/** @type {Turn} */ t) =>
   t.role === "assistant"
     ? (t.content || [])
-        .filter((b) => b.type === "text" && b.text.trim())
-        .map((b) => /** @type {any} */ (b).text)
+        .map((b) => (b.type === "text" && b.text.trim() ? b.text : ""))
+        .filter(Boolean)
         .join("\n")
     : "";
 
