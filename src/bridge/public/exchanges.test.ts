@@ -197,6 +197,13 @@ test("the report is the newest reply, even when a later turn ended without one",
   expect(reportKey(exs[0])).not.toBeNull();
 });
 
+test("a notice waking the session after an idle /model counts only its own turn", () => {
+  const model: Turn = { role: "user", at: at(0), command: "/model", content: [] };
+  const exs = exchanges(items(model, notice(600, "done", 5), tool("Read", 605), say("Done.", 610)), isPrompt);
+  expect(exs).toHaveLength(1);
+  expect(workedMs(exs[0], [])).toBe(10_000);
+});
+
 test("a failed notice stays in view; a routine one folds", () => {
   const exs = exchanges(
     items(

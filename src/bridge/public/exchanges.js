@@ -35,9 +35,9 @@ export const countFailed = (items) => toolUses(items).filter((b) => b.result && 
 const ms = (/** @type {string | undefined} */ iso) => (iso ? Date.parse(iso) : NaN);
 
 /**
- * Whether a Claude turn begins at this turn: Claude Code's turn number changes, or, with no
- * number to compare (a transcript older than the field, a slash command's turn), a notice
- * or numbered peer message arrives after Claude has spoken. A compaction's number can't
+ * Whether a Claude turn begins at this turn: it carries a turn number other than the current
+ * seg's (none yet, after a slash command, counts as other), or, on a transcript older than
+ * the field, a notice arrives after Claude has spoken. A compaction's number can't
  * place it: one that follows a finished reply (the session sat idle) starts its own turn,
  * so the reply stays a document and the wait isn't work; any other is a divider in the
  * running turn.
@@ -45,11 +45,7 @@ const ms = (/** @type {string | undefined} */ iso) => (iso ? Date.parse(iso) : N
  * @param {Turn | undefined} prev the turn before it
  */
 const startsSeg = (t, label, spoke, prev) =>
-  t.compactSummary
-    ? !!prev && isReplyTurn(prev)
-    : t.turnIndex !== undefined && label !== undefined
-      ? t.turnIndex !== label
-      : spoke && !!(t.taskNotice || (t.teammate && t.turnIndex !== undefined));
+  t.compactSummary ? !!prev && isReplyTurn(prev) : t.turnIndex !== undefined ? t.turnIndex !== label : spoke && !!t.taskNotice;
 const isReplyTurn = (/** @type {Turn} */ t) =>
   t.role === "assistant" && !!(t.content || []).length && t.content.every((b) => b.type === "text");
 
@@ -103,8 +99,9 @@ export function exchanges(items, isPrompt) {
     let start = prompt ? ms(prompt.turn.at) : body.length ? ms(body[0].turn.at) : NaN;
     body.forEach((it, n) => {
       const t = it.turn;
-      if (n > from && startsSeg(t, label, spoke, body[n - 1].turn)) {
-        segs.push(seg(body.slice(from, n), start));
+      // As the first record (after a command that ran no turn, like /model) it only moves the start.
+      if (startsSeg(t, label, spoke, n ? body[n - 1].turn : undefined)) {
+        if (n > from) segs.push(seg(body.slice(from, n), start));
         from = n;
         start = ms(t.at);
         spoke = false;
