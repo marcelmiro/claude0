@@ -4,9 +4,10 @@ import { basename } from "node:path";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
+import { trustCursor } from "./session-api";
 import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
-import { getMainSession, launchClaudeWindow } from "./tmux";
+import { capturePane, getMainSession, launchClaudeWindow } from "./tmux";
 
 const documentPath = /^\/tmp\/handoff-[a-zA-Z0-9._-]+\.md$/;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
@@ -111,6 +112,10 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
       if ((await loadPaneSessions())[pane] === child) {
         store.linkHandoff(child, parent, doc.address);
         return { ok: true, sessionId: child };
+      }
+      // The agent proposed this directory. Launch approval doesn't grant folder trust.
+      if (trustCursor(await capturePane(pane))) {
+        return { ok: false, reason: `Review Claude’s folder trust prompt in tmux pane ${pane} to continue the handoff.` };
       }
     }
     return { ok: false, reason: "Window opened. Check the new pane before retrying. Claude hasn’t registered yet." };

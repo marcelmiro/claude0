@@ -64,11 +64,12 @@ follows these links and handoffs to a common origin across repositories.
 Status, age, parking and archiving stay independent. The white current-pane
 marker stays beside the colored stripe.
 
-In standalone Claude Code, `/handoff` writes an Origin section with the Claude
-session ID, native reply address (or `unavailable`) and handback decision. The skill runs
-`claude0 handoff <file> <project-dir> "<short task>"` to register a single offer
-for that origin. A new offer replaces the last. An offer expires after a day or
-when the origin is archived. Handback consent only covers the completion message.
+In standalone Claude Code, `/handoff` passes the context to `origin.sh`. The helper
+writes a private file with the session ID, native reply address (or `unavailable`)
+and handback decision. In tmux it calls `claude0 handoff` to register one offer
+per origin. If registration is unavailable, it returns just the manual kickoff.
+A new offer replaces the last. Offers expire after a day or when the origin is
+archived. Handback consent only covers the completion message.
 
 - Decide in Portkey or submit `approve handoff <code>` or `decline handoff <code>`
   in the idle origin. A queued input consumed inside a tool loop can skip
@@ -77,7 +78,9 @@ when the origin is archived. Handback consent only covers the completion message
   destination directory and live origin ID, then gives the new detached
   window a private copy of the document as its kickoff. Registration confirms
   startup. Neither a rename nor a missing inbox invalidates approval.
-  Check the window before retrying an unconfirmed launch.
+  Claude’s folder trust prompt blocks registration. The user decides in tmux,
+  then the kickoff hook links the session if they accept. Check the window
+  before retrying an unconfirmed launch.
 - To start manually, paste the exact kickoff or just its file path into a fresh
   session. `linkManualKickoff` checks for earlier input across project directories,
   links by ID and retires the matching offer. A path by itself grants no handback.

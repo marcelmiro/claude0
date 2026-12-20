@@ -286,7 +286,8 @@ const TRUST_YES = "Yes, I trust this folder";
 
 /** The trust gate's selected option (its `❯` row), or null when the gate isn't shown. */
 export function trustCursor(screen: string): string | null {
-  const start = screen.indexOf(TRUST_PROMPT);
+  const legacy = screen.indexOf(TRUST_PROMPT);
+  const start = legacy >= 0 ? legacy : screen.search(/^ *Trust this folder\? *$/m);
   if (start === -1) return null;
   for (const line of screen.slice(start).split("\n")) {
     const m = line.match(/^\s*❯\s+(.+?)\s*$/);

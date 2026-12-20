@@ -5,7 +5,7 @@ import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
 import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
-import { flashError, flashNotice } from "./feedback.js";
+import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
@@ -323,13 +323,18 @@ export function HandoffCard({ current, sessionId }) {
   async function decide(decision) {
     if (busy) return;
     setPending({ offer, decision });
-    const result = await action(`/sessions/${encodeURIComponent(sessionId)}/handoff`, { offerId: offer.id, decision });
+    const report = (message) => notify(sessionId === selectedId.value ? message : `${message} · ${offer.task}`);
+    const result = await action(
+      `/sessions/${encodeURIComponent(sessionId)}/handoff`,
+      { offerId: offer.id, decision },
+      { onFailure: ({ reason }) => report(`Handoff: ${reason}`) },
+    );
     setPending(null);
     if (!result) {
       refreshSessionsSoon();
     } else {
       setHandled(offer.id);
-      if (sessionId === selectedId.value) flashNotice(result.sessionId ? "Handoff started in a linked session" : "Handoff declined");
+      report(result.sessionId ? "Handoff started in a linked session" : "Handoff declined");
     }
   }
   return html`<section class="card alert handoff">

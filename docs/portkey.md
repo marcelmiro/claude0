@@ -111,7 +111,8 @@ stays in the thread so the composer and Claude’s native questions remain usabl
 The phone posts an offer ID and a decision. The server owns the document, task,
 destination and kickoff. A push can remove the claimed offer before the new
 window registers, so the card keeps its pending state until the request settles.
-Approving leaves the current session open.
+Approving leaves the current session open. The result uses a separate notice
+so it can follow the user to another thread without clearing the composer’s Undo.
 
 ## New session picker
 
