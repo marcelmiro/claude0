@@ -35,10 +35,13 @@ export function topInset(scroller) {
   return scroller.closest?.(".iphone-pwa") ? Math.max(16, parseFloat(getComputedStyle(scroller).paddingTop) + 8) : 8;
 }
 
-// The report is the newest reply: an exchange holds one per Claude turn, its Worked row below them.
+// The report is the newest reply: an exchange holds one per Claude turn, its Worked row below
+// them. An open step's note in that row is a document too, never the report.
 export function reportBounds(scroller) {
   // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
-  const docs = scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)");
+  const docs = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")].filter(
+    (d) => !d.closest(".wfold-body"),
+  );
   const doc = docs[docs.length - 1];
   if (!doc) return null;
   const block = doc.closest(".illustrated") || doc;

@@ -205,7 +205,7 @@ export const FIXTURE_SESSIONS = [
 // Transcript shape — mirrors getTranscript() plus the approval/statusline spread the
 // /transcript route adds. One of every thread block: compact divider, user + markdown
 // assistant bubbles, every chip variant (edit / command / Agent / WebFetch, one of them
-// failed), a tool-only burst older than lastPromptAt (collapsed tally), slash command,
+// failed), a run of tool-only records under one note (its step's calls), slash command,
 // `!` bash turn, ⊘ interrupt line, teammate report + idle ping, image marker, a queued
 // turn, and an open AskUserQuestion (question card + tags). Timestamps step back from
 // now so the 5-minute time-gap labels render.
@@ -283,8 +283,8 @@ export const FIXTURE_TRANSCRIPT = {
         },
       ],
     },
-    // A burst of tool-only records (≥3 in a row) older than lastPromptAt → one collapsed
-    // tally line; tapping expands the chips, one of which failed.
+    // A run of tool-only records after the note above: they join its step in the Worked
+    // row, one call failed.
     {
       role: "assistant",
       at: ago(92 * m),

@@ -13,7 +13,7 @@ function Prose({ text, width, onTap }) {
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
   return html`<div ref=${ref} class="bubble md doc"
-    onClick=${(e) => chartTap(e) || onTap?.(e, text)}
+    onClick=${(e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 

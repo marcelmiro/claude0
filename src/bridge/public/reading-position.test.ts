@@ -28,7 +28,7 @@ const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
 test("a long report is the exchange's newest reply, opens at its start and recognizes a closing question", () => {
-  const older = { ...box(-900), offsetHeight: 400 };
+  const older = { ...box(-900), offsetHeight: 400, closest: () => null };
   const doc = {
     ...box(125),
     closest: (selector: string): object | null => (selector === ".ex" ? { dataset: { report: "reply" } } : null),
@@ -37,6 +37,9 @@ test("a long report is the exchange's newest reply, opens at its start and recog
   };
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
   expect(reportBounds(thread)).toEqual({ report: "reply", start: 1057, end: 2365, question: 2170 });
+  // An open step's note in the Worked row below is a document too, never the report.
+  const stepNote = { ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) };
+  expect(reportBounds({ ...thread, querySelectorAll: () => [older, doc, stepNote] })).toEqual(reportBounds(thread));
   doc.lastElementChild.textContent = "Done.";
   expect(reportBounds(thread)).toMatchObject({ start: 1057, question: null });
   doc.offsetHeight = 200;
@@ -50,7 +53,8 @@ test("a long report is the exchange's newest reply, opens at its start and recog
   const figuresOnly = {
     ...box(125),
     offsetHeight: 1300,
-    closest: (selector: string): object | null => (selector === ".ex" ? { dataset: { report: "figures" } } : figuresOnly),
+    closest: (selector: string): object | null =>
+      selector === ".ex" ? { dataset: { report: "figures" } } : selector === ".illustrated" ? figuresOnly : null,
     lastElementChild: { ...box(1230), textContent: "Figure 1. Checkout", matches: () => false },
   };
   const figuresThread = {
