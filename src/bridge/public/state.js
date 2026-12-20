@@ -128,7 +128,8 @@ export const lightbox = signal(null); // src of the image shown full-screen, or 
 
 // A fold toggle pins its header's screen position for the next resize: the thread's pin
 // restores it and stops following, instead of throwing the reader to the end.
-export const foldAnchor = { el: null, top: 0, until: 0 };
+export const foldAnchor = { el: /** @type {HTMLElement | null} */ (null), top: 0, until: 0 };
+/** @param {HTMLElement | null} el @param {number} [top] */
 export function anchorFold(el, top) {
   if (!el) return;
   foldAnchor.el = el;
