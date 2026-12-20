@@ -403,3 +403,339 @@ export interface PendingApproval {
    * held AskUserQuestion intercept and are filtered out of the approvals list. */
   kind?: "approval" | "question";
 }
+
+export interface PendingQuestion {
+  question: string;
+  header: string;
+  options: Array<{ label: string; description?: string; preview?: string }>;
+  multiSelect: boolean;
+  toolUseId: string;
+}
+
+export interface PendingToolCall {
+  name: string;
+  toolUseId: string;
+  /** Bash: the command string */
+  command?: string;
+  /** Bash: intent description */
+  description?: string;
+  /** file path (Read/Edit/Write/etc.) */
+  filePath?: string;
+  /** Edit: text being replaced */
+  oldString?: string;
+  /** Edit: replacement text */
+  newString?: string;
+  /** Write: file content (truncated to 500 chars) */
+  content?: string;
+  /** Glob/Grep: search pattern */
+  pattern?: string;
+  /** AskUserQuestion: the first question (display consumers — preview, status bar). */
+  question?: PendingQuestion;
+  /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
+  questions?: PendingQuestion[];
+  /**
+   * A call in WAITS_ON_USER: when its PreToolUse was logged, epoch ms (hook-log sourced
+   * calls only). Portkey leaves the open wait out of the live timer from here.
+   */
+  waitingSince?: number;
+}
+
+export interface SessionTranscript {
+  turns: TranscriptTurn[];
+  lastAssistant?: string;
+  pendingTool?: PendingToolCall;
+  /** First question of an open AskUserQuestion (single-question display path). */
+  openQuestion?: PendingQuestion;
+  /** Every question of an open AskUserQuestion (drives the multi-question answer UI). */
+  openQuestions?: PendingQuestion[];
+  usage?: ContextUsage;
+  /**
+   * The session's working directory (newest record's `cwd`). Display-only on the phone:
+   * chips strip it so an absolute worktree path reads as the repo-relative one the
+   * terminal shows. Tap targets keep the absolute path.
+   */
+  cwd?: string;
+  /** Subagents this session fanned out to (sourced from the `subagents/` dir); omitted when none. */
+  subagents?: SubagentSummary[];
+  /**
+   * Background scripts the session launched and is still waiting on (`run_in_background`
+   * Bash whose `<task-notification>` hasn't arrived). The turn genuinely ends during such
+   * a wait, so without this the session just reads "ready" while e.g. a pr-triage Codex
+   * wait runs for tens of minutes. Omitted when none.
+   */
+  pendingScripts?: BackgroundTask[];
+  /** Workflows that ended (completed or stopped), newest first, with their outcome. Omitted when none. */
+  endedWorkflows?: BackgroundTask[];
+  /**
+   * Messages sitting in Claude Code's input queue — sent while the session was mid-turn
+   * and not yet consumed. The phone renders these as dim "queued" bubbles: they are not
+   * turns yet (no transcript record beyond the queue op), but without them a second
+   * consecutive send is simply invisible until Claude picks it up. Omitted when empty.
+   */
+  queuedPending?: string[];
+  /**
+   * ISO instant of the newest real typed prompt — the phone's boundary between subagents
+   * that finished "since you last asked" (fresh reports, shown) and older ones (collapsed).
+   */
+  lastPromptAt?: string;
+  /**
+   * Opaque revision of the transcript (`combinedRev`) — bumps on ANY JSONL write (append OR
+   * rewind's new branch) and when the live process changes (a resume). The phone snapshots it at rewind time and clears its
+   * optimistic (truncated + prefilled) view once `rev` changes, i.e. once the resend lands.
+   */
+  rev?: string;
+}
+
+/**
+ * One `Agent`/`Task` subagent the phone can drill into. Sourced from the session's
+ * `subagents/agent-<agentId>.meta.json` + the agent's own jsonl. `spawnDepth` is present
+ * on only ~43% of agents (a cheap indent when we have it) — hence optional.
+ */
+export interface SubagentSummary {
+  agentId: string;
+  agentType: string;
+  description: string;
+  /** `stopped`: the user interrupted it, or (phone-side only) its session's process is gone. */
+  status: "done" | "running" | "stopped";
+  spawnDepth?: number;
+  /** When a done or stopped agent's jsonl last grew (its end, as mtime ISO). */
+  finishedAt?: string;
+  /** When a running agent started: its meta file is written once, at spawn (mtime ISO). */
+  startedAt?: string;
+}
+
+/** Context-window usage for the mobile status-bar readout (mirrors the Mac statusline). */
+export interface ContextUsage {
+  tokens: number; // input + cache_creation + cache_read of the last assistant turn
+  size: number; // context-window size the tokens are measured against
+  percent: number; // rounded tokens/size
+}
+
+/** The Claude pane's rendered statusline + permission-mode line, scraped from capture. */
+export interface PaneStatusline {
+  statusline?: string; // the user's custom statusline text (tokens • branch • model (effort))
+  mode?: string; // e.g. "⏵⏵ auto mode on", "⏸ plan mode on"
+  model?: string; // current model as an arg key (opus/sonnet/…), parsed from the statusline
+  effort?: string; // current reasoning effort (low/…/ultracode), when the statusline renders it
+}
+
+/**
+ * What the pane's input box holds for the phone to see: a draft's text ("" for none), Claude's
+ * stash, whether the text sits on a shell-mode prompt (portkey's "use" puts it in bash mode),
+ * and whether it is `macOnly` — the phone can't send it and have prepareInput cut it.
+ */
+export type MacDraft = { text: string; stashed: boolean; shell: boolean; macOnly: boolean };
+
+/** A Claude Code dialog scraped off the pane: prose above its options, the options, and the cursor's option index (-1 when no option is selected). `clipped`: its top is off the pane (a permission prompt taller than it). */
+export type PaneDialog = { text: string[]; options: string[]; cursor: number; hint?: string; clipped?: true };
+
+export type BackgroundTaskKind = "script" | "agent" | "workflow";
+
+export type BackgroundTaskStatus = "pending" | "completed" | "killed";
+
+export interface BackgroundTask {
+  /** Harness task id (`b7cxqdaxr` for Bash, hex agentId for Agent); a Workflow launch without one isn't counted. */
+  taskId?: string;
+  /** The launching tool_use — or the task id for a user `!` command, which has none. */
+  toolUseId: string;
+  kind: BackgroundTaskKind;
+  /** Bash command / Agent description, capped for display. */
+  label: string;
+  status: BackgroundTaskStatus;
+  launchedAt?: string;
+  /** The task's output file (from the Bash launch confirmation) — the liveness probe target. */
+  outputPath?: string;
+  /** A script that keeps running (a server, a tunnel) rather than one Claude waits on — `isServiceScript`. */
+  service?: true;
+  /** A Monitor's expiry (epoch ms): it is live only before this, and is never runner-probed. */
+  deadline?: number;
+  /** A Monitor's latest event line: the one progress signal a watch has. */
+  lastEvent?: string;
+  /** A workflow's run dir (`…/subagents/workflows/<runId>`), from its launch confirmation. */
+  runDir?: string;
+  /** A workflow's agent counts, attached per read by `withWorkflowProgress`. */
+  progress?: WorkflowProgress;
+  /** When a workflow ended: its completion notice, or the `TaskStop` that killed it. */
+  endedAt?: string;
+  /** A completed workflow's totals, from its notice's `<usage>` block. */
+  outcome?: WorkflowOutcome;
+}
+
+export interface WorkflowOutcome {
+  done: number;
+  failed: number;
+  durationMs: number;
+}
+
+export interface WorkflowProgress {
+  /** Phase of the most recently started agent; absent for a script without phases. */
+  phase?: string;
+  /** Agents that finished. */
+  done: number;
+  /** When an agent last finished (epoch ms), or the run's launch while none has. */
+  lastAt: number;
+  /** Agents the script has asked for so far, read off Claude Code's screen (`screenTotal`); absent when the read fails. */
+  total?: number;
+}
+
+/** What a session's Home row says about its background work: the one task that matters most. */
+export interface BackgroundLead {
+  kind: "workflow" | "wait" | "agents" | "service";
+  label: string;
+  /** How many agents are running, for `agents`. */
+  count?: number;
+  launchedAt?: string;
+  progress?: WorkflowProgress;
+}
+
+export interface SessionGroup {
+  id: string;
+  color: string;
+  label: string;
+}
+
+/** A handoff offer still open on a session's row (`pendingHandoff`). */
+export type PendingHandoff = { id: string; task: string; repo: string; handback: boolean };
+
+export type Section = "needs-you" | "running" | "parked" | "done";
+
+export interface InboxRowMeta {
+  group?: SessionGroup;
+  handoff?: PendingHandoff;
+  section: Section;
+  /**
+   * The age the row displays: effectiveSince, archivedAt for done rows, the
+   * park time for parked rows, and the script handover for script-waiting
+   * running rows — the anchors the sidebar ages and sorts those rows by, so the
+   * two surfaces show the same number.
+   */
+  since: number;
+  /** Wake timestamp — snoozed-and-not-yet-due rows only. */
+  wakeAt?: number;
+  /** Block note — blocked rows only (may be empty). */
+  note?: string;
+  /** The ⏰ woke mark (`showsWokeMark`). */
+  woken?: boolean;
+}
+
+// --- What the bridge sends portkey -----------------------------------------------------
+// server.ts builds its responses as these types and portkey's JS reads them through JSDoc
+// (docs/portkey.md § Typed bridge responses), so a field renamed or dropped on one side
+// fails the typecheck on the other.
+
+/** One row of `GET /sessions` and of the stream's `sessions` push. */
+export interface SessionRow {
+  id: string;
+  repo: string;
+  branch: string;
+  status: Session["status"];
+  name: string;
+  label: string;
+  /** Blocked on the user: an open question, an approval, or a dialog over the input box. */
+  pending: "question" | "approval" | "dialog" | null;
+  /** The monitor's ⚡: a turn end or block not yet seen on the Mac or the phone. */
+  unread: boolean;
+  /** A turn end whose ⚡ the monitor holds while the session waits on its own script. The bridge omits it when false; the phone sets false when it clears one. */
+  held?: boolean;
+  messageCount: number;
+  summary: string;
+  /** `inbox-snapshot`: a store-known row outside discovery's window, carrying only enough to open it. */
+  statusSource?: Session["statusSource"] | "inbox-snapshot";
+  /** ISO. */
+  modified: string;
+  /** ISO: the last conversational turn, else `modified`. */
+  lastTurn: string;
+  /** Live sessions only: the tmux pane, which outlives a /clear or /compact's new session id. */
+  paneId?: string;
+  /** Archived sessions only. */
+  restorable?: RestoreState;
+  /** Background scripts still awaited (live sessions only); omitted when none. */
+  pendingScripts?: number;
+  background?: BackgroundLead;
+  /** Present on rows the inbox store files into a section; absent rows never render on Home. */
+  inbox?: InboxRowMeta;
+}
+
+/** Which field a query matched, for the "why did this row show up" line in both UIs. */
+export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
+
+/** One row of `GET /history`: a session from the windowless archive, live or not. */
+export interface HistoryRow {
+  id: string;
+  repo: string;
+  branch: string;
+  name: string;
+  summary: string;
+  firstPrompt: string;
+  lastAssistant?: string;
+  /** ISO. */
+  modified: string;
+  /** Has a live pane to switch to. */
+  isActive: boolean;
+  /** Searches only: which field the query matched, and the text around the hit. */
+  matchField?: MatchField;
+  matchSnippet?: string;
+  /** Archived rows only. */
+  restorable?: RestoreState;
+}
+
+export interface SessionsPayload {
+  sessions: SessionRow[];
+  /** The daemon's inbox snapshot is older than 10s or absent. */
+  inboxStale: boolean;
+}
+
+/** The approval card: a pending approval, plus the parsed wake of a `snooze-self` command. */
+export type ApprovalCard = PendingApproval & { snooze?: { until: number; reason: string } };
+
+/** `GET /sessions/:id/transcript` in full, and the stream's transcript snapshot. */
+export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
+  approval: ApprovalCard | null;
+  dialog: PaneDialog | null;
+  macDraft: MacDraft | null;
+  /** Shipped only while a compaction runs; omitted means cleared. */
+  compacting?: true;
+  compactingSince?: string;
+  /** A `?tail=` cut: the newest turns only, and no `rev`. */
+  partial?: true;
+}
+
+/** A `?rev=` GET whose transcript hasn't changed: only the fields that move without the file, merged over the held copy. */
+export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: SubagentSummary[] } & Pick<
+  TranscriptPayload,
+  | "pendingTool"
+  | "openQuestion"
+  | "openQuestions"
+  | "pendingScripts"
+  | "approval"
+  | "dialog"
+  | "macDraft"
+  | "compacting"
+  | "compactingSince"
+> &
+  PaneStatusline;
+
+/** The turns after `fromIndex` of the revision `baseRev`, which the client holds. */
+export interface TranscriptAppendCut {
+  baseRev: string;
+  fromIndex: number;
+  newTurns: TranscriptTurn[];
+}
+
+/** A `?rev=…&delta=1` GET whose rev the bridge still remembers: the payload with its turns as an append. */
+export type TranscriptAppend = Omit<TranscriptPayload, "turns"> & { append: TranscriptAppendCut };
+
+/** Every body `GET /sessions/:id/transcript` can return. */
+export type TranscriptResponse = TranscriptPayload | TranscriptUnchanged | TranscriptAppend;
+
+/** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
+export type TranscriptEvent =
+  | { sessionId: string; kind: "snapshot"; payload: TranscriptPayload }
+  | {
+      sessionId: string;
+      kind: "append";
+      baseRev: string | null;
+      fromIndex: number;
+      newTurns: TranscriptTurn[];
+      payload: Omit<TranscriptPayload, "turns">;
+    };

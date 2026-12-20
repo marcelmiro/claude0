@@ -16,9 +16,8 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
-import type { PendingToolCall } from "./jsonl-reader";
 import { toPendingQuestion, WAITS_ON_USER, type RawQuestion } from "./jsonl-reader";
-import type { HookEvent } from "../types";
+import type { HookEvent, PendingToolCall } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
 

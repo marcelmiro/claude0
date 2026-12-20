@@ -15,8 +15,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "nod
 import { PATHS } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
-import type { PendingApproval, PendingHold } from "../types";
-import type { PendingQuestion } from "./jsonl-reader";
+import type { PendingApproval, PendingHold, PendingQuestion } from "../types";
 
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;

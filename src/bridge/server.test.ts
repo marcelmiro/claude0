@@ -20,6 +20,7 @@ import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
+import type { TranscriptPayload } from "../types";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -387,19 +388,23 @@ test(
 
 // --- applyTail: the `?tail=` slice for tail-first initial paint ---
 
-const tailPayload = (count: number) => ({
-  turns: Array.from({ length: count }, (_, i) => ({ role: "user", i })),
+// Each turn's `at` is its index, so a slice shows which end it kept.
+const tailPayload = (count: number): TranscriptPayload => ({
+  turns: Array.from({ length: count }, (_, i) => ({ role: "user", content: [], at: String(i) })),
   rev: "rev-abc",
-  usage: { in: 1 },
+  usage: { tokens: 1, size: 2, percent: 50 },
+  approval: null,
+  dialog: null,
+  macDraft: null,
 });
 
 test("applyTail slices to the last n turns, sets partial, drops rev", () => {
   const out = applyTail(tailPayload(100), "40");
-  expect((out.turns as { i: number }[]).length).toBe(40);
-  expect((out.turns as { i: number }[])[0]!.i).toBe(60); // suffix, not prefix
+  expect(out.turns.length).toBe(40);
+  expect(out.turns[0]!.at).toBe("60"); // suffix, not prefix
   expect(out.partial).toBe(true);
   expect("rev" in out).toBe(false);
-  expect(out.usage).toEqual({ in: 1 }); // non-turn fields ride along
+  expect(out.usage).toEqual({ tokens: 1, size: 2, percent: 50 }); // non-turn fields ride along
 });
 
 test("applyTail passes a payload at or under n through untouched", () => {

@@ -50,55 +50,8 @@
 
 import { resolveVerdicts, runnersAlive, type RunnerProbe } from "./runner-verdicts";
 import { jsonlLines } from "./jsonl-reader";
+import type { BackgroundLead, BackgroundTask, BackgroundTaskKind, WorkflowProgress } from "../types";
 import { subagentStatus } from "./agent-status";
-
-export type BackgroundTaskKind = "script" | "agent" | "workflow";
-export type BackgroundTaskStatus = "pending" | "completed" | "killed";
-
-export interface BackgroundTask {
-  /** Harness task id (`b7cxqdaxr` for Bash, hex agentId for Agent); a Workflow launch without one isn't counted. */
-  taskId?: string;
-  /** The launching tool_use — or the task id for a user `!` command, which has none. */
-  toolUseId: string;
-  kind: BackgroundTaskKind;
-  /** Bash command / Agent description, capped for display. */
-  label: string;
-  status: BackgroundTaskStatus;
-  launchedAt?: string;
-  /** The task's output file (from the Bash launch confirmation) — the liveness probe target. */
-  outputPath?: string;
-  /** A script that keeps running (a server, a tunnel) rather than one Claude waits on — `isServiceScript`. */
-  service?: true;
-  /** A Monitor's expiry (epoch ms): it is live only before this, and is never runner-probed. */
-  deadline?: number;
-  /** A Monitor's latest event line: the one progress signal a watch has. */
-  lastEvent?: string;
-  /** A workflow's run dir (`…/subagents/workflows/<runId>`), from its launch confirmation. */
-  runDir?: string;
-  /** A workflow's agent counts, attached per read by `withWorkflowProgress`. */
-  progress?: WorkflowProgress;
-  /** When a workflow ended: its completion notice, or the `TaskStop` that killed it. */
-  endedAt?: string;
-  /** A completed workflow's totals, from its notice's `<usage>` block. */
-  outcome?: WorkflowOutcome;
-}
-
-export interface WorkflowProgress {
-  /** Phase of the most recently started agent; absent for a script without phases. */
-  phase?: string;
-  /** Agents that finished. */
-  done: number;
-  /** When an agent last finished (epoch ms), or the run's launch while none has. */
-  lastAt: number;
-  /** Agents the script has asked for so far, read off Claude Code's screen (`screenTotal`); absent when the read fails. */
-  total?: number;
-}
-
-export interface WorkflowOutcome {
-  done: number;
-  failed: number;
-  durationMs: number;
-}
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -604,7 +557,7 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
     const phase = newest.id
       ? ((await Bun.file(`${runDir}/${newest.id}.meta.json`).json()) as { workflowPhase?: unknown }).workflowPhase
       : undefined;
-    return { ...(typeof phase === "string" && { phase }), done, lastAt };
+    return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
   } catch {
     return null;
   }
@@ -660,16 +613,6 @@ export function withScreenTotals(tasks: BackgroundTask[], capture: string): Back
 /** No agent finishing for this long reads as stalled. The phone's `WORKFLOW_QUIET_MS` (`bridge/public/agents.js`) mirrors it. */
 export const WORKFLOW_STALL_MS = 15 * 60_000;
 
-/** What a session's Home row says about its background work: the one task that matters most. */
-export interface BackgroundLead {
-  kind: "workflow" | "wait" | "agents" | "service";
-  label: string;
-  /** How many agents are running, for `agents`. */
-  count?: number;
-  launchedAt?: string;
-  progress?: WorkflowProgress;
-}
-
 /**
  * The lead of a session's live background tasks: a workflow (a stalled one, else the
  * newest, with its progress), else a script Claude waits on, else its running agents (in start order, so
@@ -684,8 +627,8 @@ export async function backgroundLead(tasks: BackgroundTask[]): Promise<Backgroun
     return {
       kind: "workflow",
       label: workflow.label,
-      ...(workflow.launchedAt && { launchedAt: workflow.launchedAt }),
-      ...(workflow.progress && { progress: workflow.progress }),
+      launchedAt: workflow.launchedAt || undefined,
+      progress: workflow.progress || undefined,
     };
   }
   const wait = tasks.find((t) => t.kind === "script" && !t.service);

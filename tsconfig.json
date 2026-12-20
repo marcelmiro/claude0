@@ -5,6 +5,8 @@
     "moduleResolution": "bundler",
     "types": ["bun-types"],
     "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "allowJs": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
