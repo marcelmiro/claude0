@@ -108,8 +108,8 @@ test("packages: jq is dropped, netcat-openbsd is in, missing installs via one ap
   const steps = planProvision(satisfied({ missingPackages: ["netcat-openbsd", "earlyoom"] }), ctx);
   const packages = step(steps, "packages");
   expect(packages.verdict).toBe("run");
-  expect(packages.commands[0].argv).toEqual(["sudo", "apt-get", "update", "-qq"]);
-  expect(packages.commands[1].argv).toEqual([
+  expect(packages.commands[0]!.argv).toEqual(["sudo", "apt-get", "update", "-qq"]);
+  expect(packages.commands[1]!.argv).toEqual([
     "sudo",
     "DEBIAN_FRONTEND=noninteractive",
     "apt-get",
@@ -135,7 +135,7 @@ test("sysctl: writes the claude0-named file and reloads", () => {
     ["sudo", "tee", SYSCTL_FILE],
     ["sudo", "sysctl", "--system"],
   ]);
-  expect(fresh.commands[0].stdin).toContain("fs.inotify.max_user_watches = 1048576");
+  expect(fresh.commands[0]!.stdin).toContain("fs.inotify.max_user_watches = 1048576");
 
   expect(step(planProvision(satisfied(), ctx), "sysctl").verdict).toBe("done");
 });
@@ -183,8 +183,8 @@ test("tailscale: installer only when missing; serve is guided-stop when not up, 
     planProvision(satisfied({ tailscalePresent: false, tailscaleUp: false, tailscaleServing: false }), ctx),
     "tailscale-install",
   );
-  expect(install.commands[0].argv[2]).toContain("https://tailscale.com/install.sh");
-  expect(install.commands[0].argv[2]).toStartWith("set -o pipefail; ");
+  expect(install.commands[0]!.argv[2]).toContain("https://tailscale.com/install.sh");
+  expect(install.commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
   expect(step(planProvision(satisfied({ tailscaleUp: false, tailscaleServing: false }), ctx), "tailscale-serve").verdict).toBe("blocked");
   const serve = step(planProvision(satisfied({ tailscaleServing: false }), { ...ctx, bridgePort: "9000" }), "tailscale-serve");
   expect(serve.commands).toEqual([{ argv: ["sudo", "tailscale", "serve", "--bg", "--https=9000", "9000"] }]);
@@ -195,10 +195,10 @@ test("bun/claude install via the official installer scripts only when missing", 
   expect(step(planProvision(satisfied(), ctx), "claude").verdict).toBe("done");
   const steps = planProvision(satisfied({ bunPresent: false, claudePresent: false, claudeAuthed: false }), ctx);
   // pipefail: a failed curl must fail the step, not feed the shell empty stdin
-  expect(step(steps, "bun").commands[0].argv[2]).toStartWith("set -o pipefail; ");
-  expect(step(steps, "bun").commands[0].argv[2]).toContain("https://bun.sh/install");
-  expect(step(steps, "claude").commands[0].argv[2]).toStartWith("set -o pipefail; ");
-  expect(step(steps, "claude").commands[0].argv[2]).toContain("https://claude.ai/install.sh");
+  expect(step(steps, "bun").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
+  expect(step(steps, "bun").commands[0]!.argv[2]).toContain("https://bun.sh/install");
+  expect(step(steps, "claude").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
+  expect(step(steps, "claude").commands[0]!.argv[2]).toContain("https://claude.ai/install.sh");
 });
 
 test("units: stale product units are copied from config/units and all four enabled independently", () => {
@@ -210,7 +210,7 @@ test("units: stale product units are copied from config/units and all four enabl
     ["cp", `${ctx.unitsDir}/claude0-daemon.service`, `${TEST_HOME}/.config/systemd/user/claude0-daemon.service`],
   ]);
   const enable = step(steps, "units-enable");
-  expect(enable.commands[0].argv).toEqual(["systemctl", "--user", "daemon-reload"]);
+  expect(enable.commands[0]!.argv).toEqual(["systemctl", "--user", "daemon-reload"]);
   const enables = enable.commands.slice(1);
   expect(enables.map((c) => c.argv[3])).toEqual([...PRODUCT_UNITS]);
   expect(enables.every((c) => c.allowFailure === true)).toBe(true); // one broken unit must not stop the rest

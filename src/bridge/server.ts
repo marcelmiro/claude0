@@ -331,7 +331,7 @@ export async function compressJson(req: Request, res: Response): Promise<Respons
   for (const token of (req.headers.get("accept-encoding") ?? "").toLowerCase().split(",")) {
     const [name, weight = "1"] = token.trim().split(/\s*;\s*q\s*=\s*/);
     const q = Number(weight);
-    weights.set(name, q > 0 && q <= 1 ? q : 0);
+    weights.set(name!, q > 0 && q <= 1 ? q : 0);
   }
   const wildcard = weights.get("*");
   const gzip = weights.get("gzip") ?? wildcard ?? 0;

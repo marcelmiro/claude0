@@ -38,7 +38,7 @@ import type { HookEvent } from "../types";
 
 export function deriveStatus(events: HookEvent[]): SessionStatus {
   for (let i = events.length - 1; i >= 0; i--) {
-    const status = edgeStatus(events[i]);
+    const status = edgeStatus(events[i]!);
     if (status) return status;
   }
   return "idle";

@@ -134,7 +134,7 @@ test("a $HOME-portable registration is recognized, kept verbatim, and not duplic
   await setup();
 
   const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
-  const commands = settings.hooks.SessionStart.flatMap((e) => (e.hooks ?? []).map((h) => h.command));
+  const commands = settings.hooks.SessionStart!.flatMap((e) => (e.hooks ?? []).map((h) => h.command));
   expect(commands.filter((c: string) => c.includes("session-start.sh"))).toEqual(['bash "$HOME/.config/claude0/hooks/session-start.sh"']);
 });
 
@@ -187,21 +187,21 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   }
 
   // The pre-existing user hook on SessionStart survives alongside the Claude0 one.
-  const userHook = settings.hooks.SessionStart.some((e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"));
+  const userHook = settings.hooks.SessionStart!.some((e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"));
   expect(userHook).toBe(true);
-  expect(settings.hooks.SessionStart.length).toBe(2); // user + Claude0
+  expect(settings.hooks.SessionStart!.length).toBe(2); // user + Claude0
 
   // The approval hook keeps the short kill deadline (600s window + grace) — a hung
   // ordinary tool call must stay killable; only the question entry may hold for hours.
   const pre = hookEntry(settings, "PreToolUse", "/pretooluse.sh");
-  expect(pre.hooks[0].timeout).toBe(615);
+  expect(pre.hooks[0]!.timeout).toBe(615);
   expect(pre.matcher).toBeUndefined(); // all tools
   const q = hookEntry(settings, "PreToolUse", "/question-pretooluse.sh");
   expect(q.matcher).toBe("AskUserQuestion");
-  expect(q.hooks[0].timeout).toBe(14415); // 4h question window + kill grace
+  expect(q.hooks[0]!.timeout).toBe(14415); // 4h question window + kill grace
   const peer = hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh");
   expect(peer.matcher).toBe("SendMessage");
-  expect(peer.hooks[0].timeout).toBe(60);
+  expect(peer.hooks[0]!.timeout).toBe(60);
 });
 
 test("the registered kill timeout outlasts the window the hook poll loops run to", async () => {
@@ -210,10 +210,10 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
   // cleanup that un-registers its marker — the orphan the pid gate then has to catch.
   await setup();
   const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
-  const registered = hookEntries(settings, "PreToolUse")[0].hooks[0].timeout! * 1000;
+  const registered = hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout! * 1000;
   expect(registered).toBeGreaterThan(HOLD_WINDOW_MS);
   // The peer hook's socket wait must end before its kill, or the reroute is never printed.
-  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0].timeout! * 1000).toBeGreaterThan(PEER_WAIT_MS);
+  expect(hookEntry(settings, "PreToolUse", "/peer-pretooluse.sh").hooks[0]!.timeout! * 1000).toBeGreaterThan(PEER_WAIT_MS);
 });
 
 test("setup() repairs a stale timeout on an already-registered hook", async () => {
@@ -221,12 +221,12 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
   // install from an older version would keep its old kill deadline forever.
   await setup();
   const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
-  hookEntries(settings, "PreToolUse")[0].hooks[0].timeout = 600; // as an older version left it
+  hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout = 600; // as an older version left it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
   const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
-  expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0].timeout).toBe(615);
+  expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0]!.timeout).toBe(615);
   expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
 });
 
@@ -274,13 +274,13 @@ test("setup() upgrades a bare-path command from an older install to the bash for
   await setup();
   const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const entry = hookEntry(settings, "SessionStart", "/session-start.sh");
-  entry.hooks[0].command = `${hooksDir}/session-start.sh`; // as an older version registered it
+  entry.hooks[0]!.command = `${hooksDir}/session-start.sh`; // as an older version registered it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
   const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
   const upgraded = hookEntry(after, "SessionStart", "/session-start.sh");
-  expect(upgraded.hooks[0].command).toBe(`bash "${hooksDir}/session-start.sh"`);
+  expect(upgraded.hooks[0]!.command).toBe(`bash "${hooksDir}/session-start.sh"`);
   expect(hookEntries(after, "SessionStart")).toHaveLength(1); // upgraded, not duplicated
 });
 
