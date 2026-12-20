@@ -179,9 +179,10 @@ One button left of the textarea (`ComposerButton`) replaces the old attach `＋`
   lost response makes it available for review at the end of the original thread. A notice on
   Home, History or another session opens it there. For a session outside discovery, View
   looks it up by exact ID in History before pagination. Its restore state belongs to the
-  review so Back can return to a different archived result. Restore never sends the message.
-  Retry uses the saved copy and leaves the current
-  draft alone. Retry requires confirmation if any attempt was unconfirmed or a matching
+  review so Back can return to a different archived result. Background work waits for that
+  lookup so an archived transcript can't show a dead agent as running. Restore never sends
+  the message. Retry uses the saved copy and leaves the current draft alone.
+  Retry requires confirmation if any attempt was unconfirmed or a matching
   entry appeared after the original send. A refused retry cannot rule out earlier delivery.
   File bytes stay in memory across navigation. After a reload, the user must reattach missing
   files before retrying. Archive, snooze and block failures also surface on Home and History.
