@@ -65,7 +65,7 @@ const REASON_TEXT = {
   "no-dialog": "the dialog is already gone",
   "stash-occupied": "this would destroy the draft stashed at the Mac — bring it back there first (Ctrl+S)",
   "draft-present": "rewind would replace the draft in the Mac's input box",
-  "stash-cut-failed": "couldn't clear the draft stashed at the Mac — it's back in its input box",
+  "stash-cut-failed": "couldn't clear the draft stashed at the Mac — check its input box",
   "dictation-unavailable": "dictation isn't set up on the host",
   "transcribe-failed": "transcription failed — try again",
   "no-audio": "the recording came out empty",
