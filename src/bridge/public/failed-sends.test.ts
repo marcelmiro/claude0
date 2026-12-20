@@ -12,7 +12,15 @@ import {
   withoutUrls,
 } from "./failed-sends.js";
 
-const message = (id: string, sid = "a") => ({ id, sid, title: "portkey", text: "Here’s the retry log.", items: [], dictated: [], after: 0 });
+const message = (id: string, sid = "a") => ({
+  id,
+  sid,
+  title: "portkey",
+  text: "Here’s the retry log.",
+  items: [],
+  dictated: [],
+  after: 0,
+});
 const file = (name: string) => ({ name, kind: "file", blob: new Blob([name]) });
 const refused = { reason: "no-pane", uncertain: false };
 
