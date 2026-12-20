@@ -8,7 +8,8 @@
  * order, which ADR 13's labels-only / no-scoring rules don't govern (ADR 34).
  */
 import { abbreviateRepo } from "../core/notifications";
-import { sectionOf, type InboxSession, type Section } from "../core/inbox-model";
+import { sectionOf, type InboxSession } from "../core/inbox-model";
+import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, plainLen, truncate } from "./ansi";
 import type { RenderedView, ViewState } from "./rows";
 import type { SearchHit } from "./search-worker";

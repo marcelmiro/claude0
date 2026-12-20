@@ -90,7 +90,7 @@ export function indentUnit(lines) {
       continue;
     }
     if (l.s.trim() === "") continue; // a blank line carries no indent information
-    const ws = /^[\t ]*/.exec(l.s)[0];
+    const ws = /^[\t ]*/.exec(l.s)?.[0] ?? "";
     if (ws.includes("\t")) {
       tabs = true;
       prev = null;
@@ -126,7 +126,7 @@ export function narrowIndent(lines, width = 2) {
   if (!tabs && (unit === 0 || unit <= width)) return lines;
   return lines.map((l) => {
     if (l.t === "hunk") return l;
-    const ws = /^[\t ]*/.exec(l.s)[0];
+    const ws = /^[\t ]*/.exec(l.s)?.[0] ?? "";
     if (!ws) return l;
     const tabCount = (ws.match(/\t/g) || []).length;
     const spaces = ws.length - tabCount;

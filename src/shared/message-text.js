@@ -4,7 +4,7 @@
 // A non-image attachment rides in the message as a `[File: <path>]` token, mirroring the
 // `[Image #N]` marker Claude writes for a pasted image. A bare path would do for Claude, but
 // a message that starts with one ("/home/…") is read by Claude Code as a slash command.
-const fileRef = (path) => `[File: ${path}]`;
+const fileRef = (/** @type {string} */ path) => `[File: ${path}]`;
 
 /**
  * The message text with each attached file's reference in front of it.
@@ -51,7 +51,7 @@ export function safeUploadName(name) {
 export function attachedFileNames(t) {
   const prefix = String(t || "").match(ATTACHMENT_PREFIX);
   if (!prefix) return [];
-  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => m[1].split("/").pop());
+  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => m[1].split("/").pop() ?? "");
 }
 
 /**

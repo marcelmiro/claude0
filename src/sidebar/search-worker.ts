@@ -6,7 +6,8 @@
  * over stdio, and the worker exits after IDLE_MS without a query — its memory
  * leaves with it. stdin closing (the daemon died) also ends it.
  */
-import { addContentSnippets, loadAllSessions, searchEntries, type MatchField, type SearchEntry } from "../core/search";
+import { addContentSnippets, loadAllSessions, searchEntries, type SearchEntry } from "../core/search";
+import type { MatchField } from "../types";
 import { indexProgress } from "../core/search-index";
 import { loadNameCache } from "../core/names";
 

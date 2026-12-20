@@ -1,16 +1,7 @@
 import { test, expect } from "bun:test";
-import {
-  addClient,
-  deltaTurns,
-  pushTranscript,
-  rememberRev,
-  removeClient,
-  subscribe,
-  transcriptGetBody,
-  turnKey,
-  type TranscriptGetBody,
-} from "./stream";
+import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, transcriptGetBody, turnKey } from "./stream";
 import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
+import type { TranscriptAppend, TranscriptPayload, TranscriptTurn } from "../types";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
 
@@ -73,12 +64,23 @@ function connect(deviceId: string): { frames: () => Record<string, unknown>[]; c
   };
 }
 
-const turnsOf = (...texts: string[]) => texts.map((t) => ({ role: "user", text: t }));
+const turnsOf = (...texts: string[]): TranscriptTurn[] => texts.map((t) => ({ role: "user", content: [{ type: "text", text: t }] }));
+const tx = (rev: string, turns: TranscriptTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({
+  approval: null,
+  dialog: null,
+  macDraft: null,
+  ...fields,
+  rev,
+  turns,
+});
 
 test("subscribing with the current rev pushes a zero-turn append carrying the volatile fields", () => {
   const dev = connect("dev-held");
   subscribe("dev-held", "s1", "rev-1");
-  pushTranscript("s1", { rev: "rev-1", turns: turnsOf("a", "b"), approval: { tool: "Bash" } });
+  pushTranscript(
+    "s1",
+    tx("rev-1", turnsOf("a", "b"), { approval: { sessionId: "s1", ts: 1, tool: "Bash", tool_use_id: "t1", input: {} } }),
+  );
   const [f] = dev.frames();
   expect(f).toMatchObject({ kind: "append", fromIndex: 2, newTurns: [], payload: { rev: "rev-1", approval: { tool: "Bash" } } });
   dev.close();
@@ -87,7 +89,7 @@ test("subscribing with the current rev pushes a zero-turn append carrying the vo
 test("subscribing with a rev the bridge never handed out gets the full snapshot", () => {
   const dev = connect("dev-stale");
   subscribe("dev-stale", "s1", "rev-unknown");
-  pushTranscript("s1", { rev: "rev-1", turns: turnsOf("a", "b") });
+  pushTranscript("s1", tx("rev-1", turnsOf("a", "b")));
   expect(dev.frames()[0]).toMatchObject({ kind: "snapshot", payload: { turns: turnsOf("a", "b") } });
   dev.close();
 });
@@ -95,8 +97,8 @@ test("subscribing with a rev the bridge never handed out gets the full snapshot"
 test("the held rev is consumed by the first push — later pushes delta against what was pushed", () => {
   const dev = connect("dev-next");
   subscribe("dev-next", "s1", "rev-1");
-  pushTranscript("s1", { rev: "rev-1", turns: turnsOf("a") });
-  pushTranscript("s1", { rev: "rev-2", turns: turnsOf("a", "b") });
+  pushTranscript("s1", tx("rev-1", turnsOf("a")));
+  pushTranscript("s1", tx("rev-2", turnsOf("a", "b")));
   expect(dev.frames()[1]).toMatchObject({ kind: "append", fromIndex: 1, newTurns: turnsOf("b") });
   dev.close();
 });
@@ -105,7 +107,7 @@ test("subscribing with a stale but remembered rev appends only what changed sinc
   const dev = connect("dev-moved");
   rememberRev("s-moved", { rev: "rev-1", turns: turnsOf("a", "b") }); // the GET the device applied
   subscribe("dev-moved", "s-moved", "rev-1");
-  pushTranscript("s-moved", { rev: "rev-2", turns: turnsOf("a", "b", "c") });
+  pushTranscript("s-moved", tx("rev-2", turnsOf("a", "b", "c")));
   expect(dev.frames()[0]).toMatchObject({ kind: "append", fromIndex: 2, newTurns: turnsOf("c"), payload: { rev: "rev-2" } });
   dev.close();
 });
@@ -113,9 +115,9 @@ test("subscribing with a stale but remembered rev appends only what changed sinc
 test("a pushed rev is remembered for the next subscribe", () => {
   const dev = connect("dev-again");
   subscribe("dev-again", "s-again", null);
-  pushTranscript("s-again", { rev: "rev-1", turns: turnsOf("a") }); // snapshot: nothing known
+  pushTranscript("s-again", tx("rev-1", turnsOf("a"))); // snapshot: nothing known
   subscribe("dev-again", "s-again", "rev-1"); // e.g. the stream reconnected
-  pushTranscript("s-again", { rev: "rev-2", turns: turnsOf("a", "b") });
+  pushTranscript("s-again", tx("rev-2", turnsOf("a", "b")));
   expect(dev.frames().map((f) => f.kind)).toEqual(["snapshot", "append"]);
   expect(dev.frames()[1]).toMatchObject({ fromIndex: 1, newTurns: turnsOf("b") });
   dev.close();
@@ -124,7 +126,7 @@ test("a pushed rev is remembered for the next subscribe", () => {
 test("pushTranscript reports each device's frame kind and size", () => {
   const dev = connect("dev-report");
   subscribe("dev-report", "s-report", null);
-  const sent = pushTranscript("s-report", { rev: "r", turns: turnsOf("a") });
+  const sent = pushTranscript("s-report", tx("r", turnsOf("a")));
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ kind: "snapshot", fromIndex: 0 });
   expect(sent[0]!.bytes).toBeGreaterThan(0);
@@ -142,14 +144,14 @@ test("a push the device never received makes the next append refetch, not keep a
   const c1 = mk();
   addClient(c1, "dev-flap");
   subscribe("dev-flap", "s-flap", null);
-  pushTranscript("s-flap", { rev: "r1", turns: turnsOf("p", "t1", "t2", "t3") });
+  pushTranscript("s-flap", tx("r1", turnsOf("p", "t1", "t2", "t3")));
   const held = applyTranscriptEvent(null, frames()[0]!);
   if ("needsFetch" in held) throw new Error("expected the snapshot to apply");
   removeClient(c1); // stream drops; the subscription survives the grace period
-  pushTranscript("s-flap", { rev: "r2", turns: turnsOf("p", "t1 done", "t2", "t3") });
+  pushTranscript("s-flap", tx("r2", turnsOf("p", "t1 done", "t2", "t3")));
   const c2 = mk();
   addClient(c2, "dev-flap");
-  pushTranscript("s-flap", { rev: "r3", turns: turnsOf("p", "t1 done", "t2 done", "t3") });
+  pushTranscript("s-flap", tx("r3", turnsOf("p", "t1 done", "t2 done", "t3")));
   const f = frames()[1]!;
   expect(f).toMatchObject({ kind: "append", baseRev: "r2", fromIndex: 2 });
   expect(applyTranscriptEvent(held.data, f)).toEqual({ needsFetch: true });
@@ -161,53 +163,60 @@ test("appends name the rev they were built on: the declared held rev, then each 
   const dev = connect("dev-base");
   rememberRev("s-base", { rev: "r1", turns: turnsOf("a") });
   subscribe("dev-base", "s-base", "r1");
-  pushTranscript("s-base", { rev: "r2", turns: turnsOf("a", "b") });
-  pushTranscript("s-base", { rev: "r3", turns: turnsOf("a", "b", "c") });
+  pushTranscript("s-base", tx("r2", turnsOf("a", "b")));
+  pushTranscript("s-base", tx("r3", turnsOf("a", "b", "c")));
   expect(dev.frames().map((f) => f.baseRev)).toEqual(["r1", "r2"]);
   dev.close();
 });
 
-function deltaBody(body: TranscriptGetBody) {
-  if (!body.append) throw new Error("expected a delta body");
+function deltaBody(body: TranscriptPayload | TranscriptAppend): TranscriptAppend {
+  if (!("append" in body)) throw new Error("expected a delta body");
   return body;
 }
 
 test("a delta GET over a remembered rev ships only the changed tail, and rebuilds the full payload", () => {
-  const held = { rev: "g1", turns: turnsOf("a", "b") };
+  const held = tx("g1", turnsOf("a", "b"));
   transcriptGetBody("s-get", held, null); // the GET that handed out g1
-  const now = { rev: "g2", turns: turnsOf("a", "b", "c"), approval: { tool: "Bash" } };
+  const approval = { sessionId: "s-get", ts: 1, tool: "Bash", tool_use_id: "t1", input: {} };
+  const now = tx("g2", turnsOf("a", "b", "c"), { approval });
   const body = transcriptGetBody("s-get", now, "g1");
-  expect(body).toEqual({ rev: "g2", approval: { tool: "Bash" }, append: { baseRev: "g1", fromIndex: 2, newTurns: turnsOf("c") } });
+  expect(body).toEqual({
+    rev: "g2",
+    approval,
+    dialog: null,
+    macDraft: null,
+    append: { baseRev: "g1", fromIndex: 2, newTurns: turnsOf("c") },
+  });
   expect(withAppend(held, deltaBody(body))).toEqual(now);
 });
 
 test("a delta GET re-ships from a turn amended in place (a tool result landing on an earlier turn)", () => {
-  const held = { rev: "g1", turns: turnsOf("p", "call 1", "call 2") };
+  const held = tx("g1", turnsOf("p", "call 1", "call 2"));
   transcriptGetBody("s-amend", held, null);
-  const now = { rev: "g2", turns: turnsOf("p", "call 1 done", "call 2") };
+  const now = tx("g2", turnsOf("p", "call 1 done", "call 2"));
   const body = transcriptGetBody("s-amend", now, "g1");
-  expect(body.append).toMatchObject({ fromIndex: 1, newTurns: turnsOf("call 1 done", "call 2") });
+  expect(deltaBody(body).append).toMatchObject({ fromIndex: 1, newTurns: turnsOf("call 1 done", "call 2") });
   expect(withAppend(held, deltaBody(body))).toEqual(now);
 });
 
 test("a GET whose held rev the bridge doesn't remember, or that didn't opt in, gets the full payload", () => {
-  const now = { rev: "g2", turns: turnsOf("a", "b") };
+  const now = tx("g2", turnsOf("a", "b"));
   expect(transcriptGetBody("s-full", now, "never-handed-out")).toBe(now);
-  transcriptGetBody("s-full", { rev: "g1", turns: turnsOf("a") }, null);
+  transcriptGetBody("s-full", tx("g1", turnsOf("a")), null);
   expect(transcriptGetBody("s-full", now, null)).toBe(now);
 });
 
 test("a full GET is remembered, so the next delta GET and subscribe both build on it", () => {
-  transcriptGetBody("s-chain", { rev: "g1", turns: turnsOf("a") }, null);
-  expect(transcriptGetBody("s-chain", { rev: "g2", turns: turnsOf("a", "b") }, "g1").append).toMatchObject({ baseRev: "g1", fromIndex: 1 });
+  transcriptGetBody("s-chain", tx("g1", turnsOf("a")), null);
+  expect(deltaBody(transcriptGetBody("s-chain", tx("g2", turnsOf("a", "b")), "g1")).append).toMatchObject({ baseRev: "g1", fromIndex: 1 });
   const dev = connect("dev-chain");
   subscribe("dev-chain", "s-chain", "g2");
-  pushTranscript("s-chain", { rev: "g3", turns: turnsOf("a", "b", "c") });
+  pushTranscript("s-chain", tx("g3", turnsOf("a", "b", "c")));
   expect(dev.frames()[0]).toMatchObject({ kind: "append", baseRev: "g2", fromIndex: 2, newTurns: turnsOf("c") });
   dev.close();
 });
 
 test("a tail slice (no rev) passes through whole and is never remembered", () => {
-  const tail = { turns: turnsOf("b"), partial: true };
+  const tail: TranscriptPayload = { approval: null, dialog: null, macDraft: null, turns: turnsOf("b"), partial: true };
   expect(transcriptGetBody("s-tail", tail, "g1")).toBe(tail);
 });

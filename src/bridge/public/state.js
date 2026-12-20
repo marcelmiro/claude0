@@ -2,16 +2,21 @@
 // State with a single owner lives in that module instead.
 import { signal } from "@preact/signals";
 
+/**
+ * @typedef {import("../../types").SessionRow} SessionRow
+ * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
+ */
+
 export const authed = signal(false);
-export const sessions = signal([]);
-export const selectedId = signal(null);
-export const transcript = signal(null);
+export const sessions = signal(/** @type {SessionRow[]} */ ([]));
+export const selectedId = signal(/** @type {string | null} */ (null));
+export const transcript = signal(/** @type {TranscriptPayload | null} */ (null));
 export const bubbleWidth = signal(0); // assistant bubble content width, px — sizes markdown tables (table-layout.js); 0 until the thread measures it
 export const error = signal("");
 export const showHistory = signal(false); // History screen (the windowless archive) open
 export const searchJump = signal(null); // opened from search: {id, query, field, snippet} until Back or a session switch
 
-export const historySession = signal(null); // session-shaped stand-in for a History row absent from sessions.value (>24h)
+export const historySession = signal(/** @type {SessionRow | null} */ (null)); // session-shaped stand-in for a History row absent from sessions.value (>24h)
 export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
 export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
 export const flashUndo = signal(null); // () => void — an Undo on the current notice (Clear draft)
@@ -123,7 +128,8 @@ export const lightbox = signal(null); // src of the image shown full-screen, or 
 
 // A fold toggle pins its header's screen position for the next resize: the thread's pin
 // restores it and stops following, instead of throwing the reader to the end.
-export const foldAnchor = { el: null, top: 0, until: 0 };
+export const foldAnchor = { el: /** @type {HTMLElement | null} */ (null), top: 0, until: 0 };
+/** @param {HTMLElement | null} el @param {number} [top] */
 export function anchorFold(el, top) {
   if (!el) return;
   foldAnchor.el = el;
