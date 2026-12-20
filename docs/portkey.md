@@ -39,7 +39,9 @@ portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` f
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
   `historyPayload`), and `stream.ts` builds the delta GET body and the pushed frames from them
   (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
-  type fails `bun check`.
+  type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
+  drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property
+  check, so a renamed key would pass.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
   in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
   fetch and push lands typed), `session-format.js` and `shared/sync.js`.

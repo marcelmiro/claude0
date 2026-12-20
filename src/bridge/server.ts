@@ -529,7 +529,7 @@ function projectSession(
     unread,
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts): reading the session on the phone drops it, like unread.
-    ...(held && { held: true }),
+    held: held ? true : undefined,
     messageCount: s.messageCount,
     summary: s.summary,
     statusSource: s.statusSource,
@@ -540,15 +540,15 @@ function projectSession(
     // The tmux pane this session lives on (active sessions only). The phone uses it to
     // auto-follow /clear and /compact: both mint a NEW id on the SAME pane, so when the
     // open session goes archived and a live session now holds its pane, that's the successor.
-    ...(s.tmuxPane ? { paneId: s.tmuxPane.paneId } : {}),
+    paneId: s.tmuxPane?.paneId,
     // Present only for archived sessions: whether/where the phone can resume it
     // ("yes" | "relocated" | "no") — drives the restore bar's button and label.
-    ...(restorable !== undefined ? { restorable } : {}),
+    restorable,
     // ≥1 background script still awaited (live sessions only) — the list's ⏳ badge, so
     // a `ready` session mid-wait doesn't read as done from the list.
-    ...(pendingScriptCount ? { pendingScripts: pendingScriptCount } : {}),
+    pendingScripts: pendingScriptCount || undefined,
     // The task the row's sub-line names: a workflow's progress, a wait's or a service's label.
-    ...(background ? { background } : {}),
+    background: background || undefined,
   };
 }
 
@@ -1517,7 +1517,7 @@ function resolveDialog(status: SessionStatus | null, approval: unknown, pt: Retu
 async function compactingField(txId: string): Promise<{ compacting?: true; compactingSince?: string }> {
   const inFlight = compactionInFlight(txId);
   if (!inFlight || (await nativeStatus(txId)) !== "running") return {};
-  return { compacting: true, ...(inFlight.since && { compactingSince: new Date(inFlight.since).toISOString() }) };
+  return { compacting: true, compactingSince: inFlight.since ? new Date(inFlight.since).toISOString() : undefined };
 }
 
 async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> {
