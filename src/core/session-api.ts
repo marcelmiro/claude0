@@ -2199,7 +2199,7 @@ export function parseDialog(capture: string): PaneDialog | null {
     .filter((l) => l.trim() && !DIALOG_RULE.test(l))
     .map(unGutter);
   if (!text.length && !labels.length) return null;
-  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint, ...(clipped && { clipped: true as const }) };
+  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint, clipped: clipped ? true : undefined };
 }
 
 const GUTTER_ROW = /^\s*│/;

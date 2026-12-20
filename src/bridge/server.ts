@@ -1728,7 +1728,7 @@ async function route(req: Request): Promise<Response> {
           rev: at.rev,
           ...pendingToolFields(pt),
           subagents, // always present here ([] clears) — the client overwrites its copy
-          ...(pendingScripts.length > 0 && { pendingScripts: withScreenTotals(pendingScripts, capture) }), // omitted clears, as in the full payload
+          pendingScripts: pendingScripts.length > 0 ? withScreenTotals(pendingScripts, capture) : undefined, // omitted clears, as in the full payload
           approval,
           dialog: pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
           ...statusline,
