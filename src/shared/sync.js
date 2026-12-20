@@ -15,9 +15,14 @@
 import { stripAttachmentPrefix } from "./message-text.js";
 
 /**
- * @param {{ turns?: unknown[], rev?: unknown } | null} held
- * @param {{ kind: "snapshot", payload: Record<string, unknown> } | { kind: "append", payload: Record<string, unknown>, baseRev: string | null, fromIndex: number, newTurns: unknown[] }} ev
- * @returns {{ data: Record<string, unknown> } | { needsFetch: true }}
+ * @typedef {import("../types").TranscriptPayload} TranscriptPayload
+ * @typedef {import("../types").TranscriptTurn} TranscriptTurn
+ */
+
+/**
+ * @param {TranscriptPayload | null} held
+ * @param {{ kind: "snapshot", payload: TranscriptPayload } | { kind: "append", payload: Omit<TranscriptPayload, "turns">, baseRev: string | null, fromIndex: number, newTurns: TranscriptTurn[] }} ev
+ * @returns {{ data: TranscriptPayload } | { needsFetch: true }}
  */
 export function applyTranscriptEvent(held, ev) {
   if (ev.kind === "snapshot") return { data: ev.payload };
@@ -37,9 +42,9 @@ export function applyTranscriptEvent(held, ev) {
  * The full transcript from a `?rev=…&delta=1` GET that came back as an append (`append`
  * beside the non-turn fields, built by `transcriptGetBody` in bridge/stream.ts), or null when
  * the held copy isn't the rev the append was built on.
- * @param {{ turns?: unknown[], rev?: unknown } | null} held
- * @param {{ append: { baseRev: string, fromIndex: number, newTurns: unknown[] } } & Record<string, unknown>} body
- * @returns {Record<string, unknown> | null}
+ * @param {TranscriptPayload | null} held
+ * @param {import("../types").TranscriptAppend} body
+ * @returns {TranscriptPayload | null}
  */
 export function withAppend(held, body) {
   const { append, ...payload } = body;
@@ -92,7 +97,7 @@ export function displaySection(section, status, pendingScripts) {
   return section;
 }
 
-const atMs = (turn) => (turn && turn.at ? Date.parse(turn.at) || 0 : 0);
+const atMs = (/** @type {{ at?: string } | undefined} */ turn) => (turn && turn.at ? Date.parse(turn.at) || 0 : 0);
 
 /**
  * The anchor an optimistic send is stamped with at tap: the newest turn `at` (epoch ms)
@@ -134,6 +139,10 @@ export function sendKey(text) {
  */
 export function landedSends(turns) {
   const out = new Map();
+  /**
+   * @param {string | undefined} raw
+   * @param {number} at
+   */
   const add = (raw, at) => {
     const key = sendKey(raw);
     if (!(out.get(key) >= at)) out.set(key, at);

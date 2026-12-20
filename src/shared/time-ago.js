@@ -27,7 +27,10 @@ const TIERS = [
   { limit: MONTH, unit: WEEK, label: "w", next: "1mo" },
 ];
 
-/** Accept a Date, an ISO string (the bridge's wire format), or epoch ms. NaN if unparseable. */
+/**
+ * Accept a Date, an ISO string (the bridge's wire format), or epoch ms. NaN if unparseable.
+ * @param {Date | string | number | null | undefined} when
+ */
 function toMs(when) {
   if (when instanceof Date) return when.getTime();
   if (typeof when === "number") return when;
@@ -39,6 +42,13 @@ function toMs(when) {
  * Two-unit form: floor the major unit, round the remainder into the minor one, and
  * carry when the remainder rounds up to a whole major unit (89m59s → "1h 30m", not
  * "1h 60m"). Promotes to `next` when the carry crosses the tier boundary.
+ * @param {number} sec
+ * @param {number} major
+ * @param {number} minor
+ * @param {string} majorLabel
+ * @param {string} minorLabel
+ * @param {number} limit
+ * @param {string} next
  */
 function pair(sec, major, minor, majorLabel, minorLabel, limit, next) {
   let big = Math.floor(sec / major);

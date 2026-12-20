@@ -28,6 +28,8 @@
  * All IO (composing payloads, fs watchers, consumer markers) stays in server.ts.
  */
 
+import type { SessionsPayload, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
+
 type Controller = ReadableStreamDefaultController;
 
 type Conn = { deviceId?: string; seq: number };
@@ -108,7 +110,7 @@ let lastSessionsJson: string | null = null;
  * current snapshot regardless — that snapshot is what replaces the foreground
  * refetches.
  */
-export function pushSessions(payload: unknown, computedAt: number, only?: Controller): void {
+export function pushSessions(payload: SessionsPayload, computedAt: number, only?: Controller): void {
   const json = JSON.stringify(payload);
   if (only) {
     const conn = conns.get(only);
@@ -145,14 +147,11 @@ export function rememberRev(sessionId: string, payload: { turns?: unknown; rev?:
  * ship as an `append` (the stream's `deltaTurns` cut, so the client rebuilds the list with
  * `applyTranscriptEvent`); otherwise the full payload.
  */
-export type TranscriptGetBody =
-  | ({ append: { baseRev: string; fromIndex: number; newTurns: unknown[] } } & Record<string, unknown>)
-  | ({ append?: undefined } & Record<string, unknown>);
 export function transcriptGetBody(
   sessionId: string,
-  payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
+  payload: TranscriptPayload,
   deltaFrom: string | null,
-): TranscriptGetBody {
+): TranscriptPayload | TranscriptAppend {
   const baseKeys = deltaFrom ? revKeys.get(sessionId)?.find((e) => e.rev === deltaFrom)?.keys : undefined;
   const turns = payload.turns;
   const keys = Array.isArray(turns) ? turns.map(turnKey) : undefined;
@@ -223,7 +222,7 @@ export function deltaTurns(prevKeys: string[] | null, keys: string[]): { kind: "
  */
 export function pushTranscript(
   sessionId: string,
-  payload: { turns?: unknown[]; rev?: unknown } & Record<string, unknown>,
+  payload: TranscriptPayload,
 ): { kind: "snapshot" | "append"; fromIndex: number; bytes: number }[] {
   const turns = Array.isArray(payload.turns) ? payload.turns : [];
   let keys: string[] | null = null; // computed once, only if someone is subscribed
@@ -241,15 +240,14 @@ export function pushTranscript(
     sub.lastKeys = keys;
     sub.lastRev = typeof payload.rev === "string" ? payload.rev : null;
     sub.heldRev = null;
-    let bodyJson: string;
+    let ev: TranscriptEvent;
     if (delta.kind === "append") {
       const { turns: _t, ...rest } = payload;
-      bodyJson =
-        `"sessionId":${JSON.stringify(sessionId)},"kind":"append","baseRev":${JSON.stringify(baseRev)},"fromIndex":${delta.fromIndex},` +
-        `"newTurns":${JSON.stringify(turns.slice(delta.fromIndex))},"payload":${JSON.stringify(rest)}`;
+      ev = { sessionId, kind: "append", baseRev, fromIndex: delta.fromIndex, newTurns: turns.slice(delta.fromIndex), payload: rest };
     } else {
-      bodyJson = `"sessionId":${JSON.stringify(sessionId)},"kind":"snapshot","payload":${JSON.stringify(payload)}`;
+      ev = { sessionId, kind: "snapshot", payload };
     }
+    const bodyJson = JSON.stringify(ev).slice(1, -1); // sendEnvelope supplies the braces
     sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(bodyJson) });
     for (const [c, conn] of conns) {
       if (conn.deviceId === deviceId) sendEnvelope(c, conn, "transcript", computedAt, bodyJson);

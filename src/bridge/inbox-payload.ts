@@ -6,29 +6,9 @@
  * inbox meta the phone renders, so the sidebar and the phone can't disagree
  * about what section a session is in.
  */
-import type { pendingHandoff } from "../core/handoff";
-import { deriveSections, effectiveSince, showsWokeMark, type InboxSession, type Section } from "../core/inbox-model";
+import { deriveSections, effectiveSince, showsWokeMark, type InboxSession } from "../core/inbox-model";
 
-export interface InboxRowMeta {
-  group?: InboxSession["group"];
-  handoff?: ReturnType<typeof pendingHandoff>;
-  section: Section;
-  /**
-   * The age the row displays: effectiveSince, archivedAt for done rows, the
-   * park time for parked rows, and the script handover for script-waiting
-   * running rows — the anchors the sidebar ages and sorts those rows by, so the
-   * two surfaces show the same number.
-   */
-  since: number;
-  /** Wake timestamp — snoozed-and-not-yet-due rows only. */
-  wakeAt?: number;
-  /** Block note — blocked rows only (may be empty). */
-  note?: string;
-  /** The ⏰ woke mark (`showsWokeMark`). */
-  woken?: boolean;
-}
-
-import type { Session } from "../types";
+import type { InboxRowMeta, Section, Session } from "../types";
 
 /** What the bridge's own discovery knows about a session id this pass. */
 export interface DiscoverySeen {

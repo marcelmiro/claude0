@@ -6,7 +6,7 @@ browser: [portkey-design-loop.md](portkey-design-loop.md). Home is the inbox:
 
 ## Modules
 
-Unbuilt ES modules, typechecked as JS by `tsconfig.web.json`. Each file opens with what it
+Unbuilt ES modules, typechecked as JS by `tsconfig.web.json` (§ Typed bridge responses). Each file opens with what it
 owns. Listed in import order, lowest first: a module imports only modules listed before it
 (`modules.test.ts` fails on an import cycle).
 
@@ -26,6 +26,39 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 - A signal one module owns lives in that module; `state.js` holds only shared ones.
 - A new module needs an entry in the server's `STATIC` map, in `SHELL_PATHS` in `sw.js`,
   and a `modulepreload` link in `index.html`; `sw.test.ts` fails without any of them.
+
+## Typed bridge responses
+
+What the bridge sends the phone is typed once, in `src/types.ts` (§ What the bridge sends
+portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
+`/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
+`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame and
+`HistoryRow` for `/history`. Both sides read the same declarations:
+
+- `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
+  `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
+  `historyPayload`), and `stream.ts` builds the delta GET body and the pushed frames from them
+  (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
+  type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
+  drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property
+  check, so a renamed key would pass.
+- Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
+  in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
+  fetch and push lands typed), `session-format.js` and `shared/sync.js`.
+- `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
+  lives there, never in a server module (importing one drags its Bun and Node code into the
+  browser check).
+
+The JSON a response parses into is typed at the `await r.json()` that receives it, never
+cast deeper in. A response type that the client builds a stand-in for (a just-launched
+thread, a History row opened as a session) fills the fields it lacks with their empty values
+instead of loosening the type.
+
+**Strict mode grows from the leaves.** `tsconfig.web.strict.json` lists the files held to
+`strict`, and `bun run typecheck` checks them. Strict checks a file's imports too, so a module
+joins the list only once every module it imports is already on it; untyped parameters in a
+module off the list are `any`, which is where a renamed field stops being caught. Add a module
+when you next work in it, not in a sweep.
 
 ## Screens and back
 
