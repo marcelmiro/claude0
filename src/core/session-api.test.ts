@@ -879,6 +879,8 @@ test("namedQueued: a text-less entry takes the text of the bridge's send that qu
   rememberQueuedSend("/t/c.jsonl", at, at + 1000, "A");
   rememberQueuedSend("/t/c.jsonl", at + 500, at + 1500, "B");
   expect(namedQueued([{ enqueuedAt: at + 700 }, { enqueuedAt: at + 900 }], ["/t/c.jsonl"])).toEqual(["A", "B"]);
+  // …and keep their pairing once the first is dequeued
+  expect(namedQueued([{ enqueuedAt: at + 900 }], ["/t/c.jsonl"])).toEqual(["B"]);
 });
 
 test("parseQueuedPending: a desync survivor delivered later is not queued", () => {

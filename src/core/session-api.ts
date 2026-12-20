@@ -1033,7 +1033,7 @@ export type QueuedEntry = string | { enqueuedAt: number };
 
 // Sends the bridge saw Claude queue, oldest first: `from`..`to` brackets the enqueue (the
 // pre-send mark to the read that found it). Only the bridge process records any.
-const queuedSends: { path: string; from: number; to: number; text: string }[] = [];
+const queuedSends: { path: string; from: number; to: number; text: string; enqueuedAt?: number }[] = [];
 
 /** Record a send confirmed queued, so `namedQueued` can name a text-less enqueue it wrote. Kept an hour. */
 export function rememberQueuedSend(path: string, from: number, to: number, text: string): void {
@@ -1047,14 +1047,15 @@ export function rememberQueuedSend(path: string, from: number, to: number, text:
  * anywhere, so it drops.
  */
 export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
-  const used = new Set<(typeof queuedSends)[number]>(); // overlapping windows: one send names one entry
   return entries.flatMap((e) => {
     if (typeof e === "string") return [e];
-    const send = queuedSends.find(
-      (s) => !used.has(s) && paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to && s.to >= Date.now() - 3_600_000,
-    );
+    const fits = (s: (typeof queuedSends)[number]) =>
+      paths.includes(s.path) && s.from <= e.enqueuedAt && e.enqueuedAt <= s.to && s.to >= Date.now() - 3_600_000;
+    // Overlapping windows: a send stays bound to the first entry it named, across reads.
+    const send =
+      queuedSends.find((s) => fits(s) && s.enqueuedAt === e.enqueuedAt) ?? queuedSends.find((s) => fits(s) && s.enqueuedAt === undefined);
     if (!send) return [];
-    used.add(send);
+    send.enqueuedAt = e.enqueuedAt;
     return [send.text];
   });
 }
