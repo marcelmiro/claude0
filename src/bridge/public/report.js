@@ -207,13 +207,14 @@ const callsOnly = (/** @type {Item[]} */ items) =>
     )
     .filter((it) => it.turn.role !== "assistant" || it.turn.content.length);
 
-// A step with no note before its calls (the work before the first note) reads as its first call.
+// A step with no note before its calls (the work before the first note) reads as its first
+// call, drawn as a call: the tool's name, then what it did.
 function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
   if (st.note) return plainText(st.note);
   const b = toolUses(st.items)[0];
   if (!b) return "";
   const inp = /** @type {any} */ (b.input || {});
-  return b.name === "Bash" && inp.description ? inp.description : `${b.name} ${toolLabel(inp, transcript.value)}`;
+  return html`<span class="call-name">${b.name}</span> ${b.name === "Bash" && inp.description ? inp.description : toolLabel(inp, transcript.value)}`;
 }
 
 // An open step shows its note once, in full, as its head. A one-line bar standing for it pins
@@ -281,7 +282,7 @@ function Step({ st, k, searchHit, running, start }) {
     ${
       open &&
       n > 0 &&
-      html`<div class="step-body"><${StepRows.Provider} value=${true}><${Plain} items=${calls} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div>`
+      html`<div class="step-body"><div class="step-calls"><${StepRows.Provider} value=${true}><${Plain} items=${calls} searchHit=${noteHit ? null : searchHit} /></${StepRows.Provider}></div></div>`
     }
   </div>`;
 }
@@ -379,7 +380,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
     !needsYou &&
     (cur.desc
       ? html`<div class=${`live-tool desc${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
-          <span class="lt-desc">${cur.desc}</span>${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
+          <span class="lt-name">${cur.name}</span><span class="lt-desc">${cur.desc}</span>${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
         </div>`
       : html`<div class=${`live-tool${cur.live ? " on" : ""}${cur.failed ? " bad" : ""}`}>
           <span class="lt-name">${cur.name}</span>
