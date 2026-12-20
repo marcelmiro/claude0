@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
@@ -104,7 +104,8 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
     const child = crypto.randomUUID();
     // A later /handoff may reuse the slug before the receiver opens its file.
     const file = `/tmp/handoff-${child}.md`;
-    await Bun.write(file, doc.bytes, { mode: 0o600 });
+    // Bun.write ignores mode on creation. The copy must be private from the first byte.
+    await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
     const pane = await launchClaudeWindow(target, offer.repo, basename(offer.repo), child, kickoff(file, doc));
     if (!pane) throw new Error("No handoff window");
     for (let i = 0; i < 24; i++) {

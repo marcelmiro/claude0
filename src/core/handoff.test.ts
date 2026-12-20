@@ -1,9 +1,12 @@
 import "../../test/helpers/home";
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { decideHandoff, linkManualKickoff, pendingHandoff } from "./handoff";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { composeSessions, deriveSections, sessionGroups, type InboxSession } from "./inbox-model";
+import * as sessionState from "./session-state";
+import * as state from "./state";
+import * as tmux from "./tmux";
 
 const parent = crypto.randomUUID();
 const child = crypto.randomUUID();
@@ -111,6 +114,37 @@ describe("manual handoff", () => {
     expect(store.links()).toEqual([]);
     store.close();
   });
+});
+
+test("an approved launch gives the receiver a private copy even with a permissive umask", async () => {
+  const store = new InboxStore(":memory:");
+  const dir = statSync("/tmp");
+  const digest = Bun.CryptoHasher.hash("sha256", text, "hex");
+  store.offerHandoff(parent, offer({ digest, directoryId: `${dir.dev}:${dir.ino}` }));
+  const live = spyOn(sessionState, "hasInteractiveSession").mockResolvedValue(true);
+  const target = spyOn(tmux, "getMainSession").mockResolvedValue("test");
+  let copy = "";
+  let mode = 0;
+  const panes = spyOn(state, "loadPaneSessions");
+  const launch = spyOn(tmux, "launchClaudeWindow").mockImplementation(async (_target, _repo, _name, id) => {
+    copy = `/tmp/handoff-${id}.md`;
+    mode = statSync(copy).mode & 0o777;
+    panes.mockResolvedValue({ "%1": id });
+    return "%1";
+  });
+  const mask = process.umask(0o022);
+  try {
+    await Bun.write(file, text);
+    expect((await decideHandoff(store, parent, "12345678", "approve")).ok).toBeTrue();
+    expect(mode).toBe(0o600);
+    expect(await Bun.file(copy).text()).toBe(text);
+  } finally {
+    process.umask(mask);
+    for (const spy of [live, target, panes, launch]) spy.mockRestore();
+    store.close();
+    rmSync(file, { force: true });
+    if (copy) rmSync(copy, { force: true });
+  }
 });
 
 test("the grant belongs to one parent and one offer, and is claimed once across connections", async () => {
