@@ -2125,7 +2125,9 @@
       .step-meta .ldot { margin: 0; }
       .step-badge { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 54px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--surface); color: var(--muted);
         font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-variant-numeric: tabular-nums; }
-      .step-badge.bad { color: var(--red); background: rgba(255, 128, 128, 0.12); }
+      .step-badge .bad { color: var(--red); white-space: pre; }
+      /* A note-less step is already on the call surface: its failure count is red text alone. */
+      .step-fail { color: var(--red); font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
       .step-right > .chev { width: 6px; flex: none; margin: 0 3px 2px 10px; color: var(--dim-text); }
       .step-right > .chev.open { margin-bottom: 4px; }
       .step-right > .chev.ghost { visibility: hidden; }

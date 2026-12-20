@@ -265,8 +265,12 @@ function Step({ st, k, searchHit, running, start }) {
   const opens = n > 0 || cut || (open && !!st.note);
   const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
     st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
-  }${n && st.note ? html`<span class="step-badge">${plural(n, "call")}</span>` : ""}${
-    failed ? html`<span class="step-badge bad">${failed} failed</span>` : ""
+  }${
+    n && st.note
+      ? html`<span class="step-badge">${plural(n, "call")}${failed ? html`<span class="bad"> · ${failed} failed</span>` : ""}</span>`
+      : failed
+        ? html`<span class="step-fail">${failed} failed</span>`
+        : ""
   }</span><span class=${`chev${open ? " open" : ""}${opens ? "" : " ghost"}`}></span>`;
   const right = html`<span class="step-right">${meta}</span>`;
   const label = stepLabel(st);
