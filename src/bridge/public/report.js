@@ -385,7 +385,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
       <div class="live-head">
         <span class="ldot"></span>
         <span class="live-state">${needsYou ? "Needs you" : "Working"}</span>
-        <span class="live-meta">${[elapsed, steps.length && plural(steps.length, "step")].filter(Boolean).join(" · ")}<${Failed} n=${countFailed(ex.body)} /></span>
+        <span class="live-meta">${[elapsed, steps.length && plural(steps.length, "step")].filter(Boolean).join(" · ")}</span>
         <span class=${`chev${open ? " open" : ""}`}></span>
       </div>
       ${noteLine}${!rowSeen && toolLine}
