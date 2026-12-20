@@ -5,6 +5,7 @@
  */
 import { test, expect } from "bun:test";
 import {
+  buildSteps,
   exchanges,
   liveOwned,
   plainText,
@@ -49,12 +50,56 @@ test("an exchange folds its tool calls and notes; the trailing text is the reply
   );
   expect(ex.work.map((x) => x.i)).toEqual([1, 2, 3]);
   expect(ex.reply).toBe("## Findings\n\nMore.");
-  expect({ tools: ex.tools, notes: ex.notes, failed: ex.failed, ms: workedMs(ex, []) }).toEqual({
-    tools: 2,
-    notes: 1,
-    failed: 0,
-    ms: 10_000,
-  });
+  expect({ failed: ex.failed, ms: workedMs(ex, []) }).toEqual({ failed: 0, ms: 10_000 });
+});
+
+test("the fold reads as steps: each note leads the calls after it, calls before any note make a note-less step", () => {
+  const [ex] = exchanges(
+    items(
+      user("go", 0),
+      tool("Bash", 1),
+      tool("Read", 2),
+      say("Found it.", 4),
+      tool("Edit", 5),
+      say("Checking.", 8),
+      tool("Bash", 9),
+      say("Done.", 12),
+    ),
+    isPrompt,
+  );
+  const steps = buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: sg.end })));
+  expect(steps.map((st) => ({ note: st.note, items: st.items.map((x) => x.i), ms: st.ms }))).toEqual([
+    { note: "", items: [1, 2], ms: 3_000 },
+    { note: "Found it.", items: [3, 4], ms: 4_000 },
+    // The last step runs to its Claude turn's end (the reply), not past it.
+    { note: "Checking.", items: [5, 6], ms: 4_000 },
+  ]);
+});
+
+test("a step never crosses a Claude turn, and its time leaves out a wait on you", () => {
+  const done: Turn = { role: "user", at: at(40), taskNotice: "bench finished", content: [] };
+  const asked = tool("AskUserQuestion", 3, { answeredAt: at(13) });
+  const [ex] = exchanges(
+    items(
+      user("go", 0),
+      say("Asking.", 1),
+      asked,
+      tool("Bash", 15),
+      say("First.", 20),
+      done,
+      say("Back.", 41),
+      tool("Read", 42),
+      say("Second.", 50),
+    ),
+    isPrompt,
+  );
+  expect(ex.segs.length).toBe(2);
+  const steps = buildSteps(ex.segs.map((sg) => ({ items: sg.work, end: sg.end })));
+  expect(steps.map((st) => ({ note: st.note, ms: st.ms }))).toEqual([
+    { note: "Asking.", ms: 9_000 }, // 1s → 20s, minus the 10s the question waited on you
+    { note: "", ms: 1_000 }, // the notice opening the second turn: an event line, not a toggle (report.js)
+    { note: "Back.", ms: 9_000 }, // the 20s → 40s idle gap between the turns is in no step
+  ]);
 });
 
 test("an answered question, a message sent mid-turn and a mid-turn teammate report stay in view", () => {

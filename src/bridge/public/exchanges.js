@@ -12,7 +12,7 @@
  *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`
  *   (stays visible); `start`/`end` are its first and last records' times, epoch ms
  * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
- *   tools: number, failed: number, notes: number, start: number }} Exchange
+ *   failed: number, start: number }} Exchange
  *   `work` across all segs; `reply` the newest seg's that has one (the report a reader
  *   resumes); `start` the first record's time
  */
@@ -117,9 +117,7 @@ export function exchanges(items, isPrompt) {
       segs,
       work,
       reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
-      tools: toolUses(work).length,
       failed: countFailed(work),
-      notes: work.filter((it) => it.turn.role === "assistant" && (it.turn.content || []).some((b) => b.type === "text")).length,
       start: segs[0].start,
     };
   });
@@ -136,6 +134,45 @@ export function workedMs(ex, spans) {
   let sum = 0;
   for (const s of ex.segs) if (s.end > s.start) sum += s.end - s.start - waitedWithin(spans, s.start, s.end);
   return Math.max(0, sum);
+}
+
+const noteOf = (/** @type {Turn} */ t) =>
+  t.role === "assistant"
+    ? (t.content || [])
+        .filter((b) => b.type === "text" && b.text.trim())
+        .map((b) => /** @type {any} */ (b).text)
+        .join("\n")
+    : "";
+
+/**
+ * The fold as an outline: each note starts a step holding the calls after it, until the
+ * next note; calls before any note make a step with no note. A step never crosses a Claude
+ * turn (one run per seg, `end` its last record's time), so its time — to the next step's
+ * start, or the run's end — leaves out the idle gaps between turns, and waits on you.
+ * @param {{ items: Item[], end: number }[]} runs
+ * @returns {{ note: string, items: Item[], ms: number }[]}
+ */
+export function buildSteps(runs) {
+  /** @type {{ note: string, items: Item[], ms: number }[]} */
+  const out = [];
+  for (const run of runs) {
+    const from = out.length;
+    /** @type {{ note: string, items: Item[], ms: number } | null} */
+    let cur = null;
+    for (const it of run.items) {
+      const note = noteOf(it.turn);
+      if (note || !cur) out.push((cur = { note, items: [], ms: NaN }));
+      cur.items.push(it);
+    }
+    const mine = out.slice(from);
+    const spans = waitSpans(run.items.map((x) => x.turn));
+    mine.forEach((st, j) => {
+      const a = ms(st.items[0].turn.at);
+      const b = j + 1 < mine.length ? ms(mine[j + 1].items[0].turn.at) : run.end;
+      st.ms = b - a - waitedWithin(spans, a, b);
+    });
+  }
+  return out;
 }
 
 /**
