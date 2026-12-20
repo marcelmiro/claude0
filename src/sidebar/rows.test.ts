@@ -323,6 +323,18 @@ describe("renderView", () => {
     expect(plain(view.rows[11]!)).toBe(" ↓ 16 needs you");
   });
 
+  test("only parked and recent rows hidden: no indicator, focused or not", () => {
+    const quiet = [
+      ...Array.from({ length: 2 }, (_, i) => sess({ id: `n${i}`, since: NOW - (i + 1) * M })),
+      ...Array.from({ length: 4 }, (_, i) => sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } })),
+      ...Array.from({ length: 12 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * H })),
+    ];
+    for (const state of [vs(), vs({ focused: true, selectedId: "n0" })]) {
+      const view = renderView(quiet, state, { width: 30, height: 12 }, NOW);
+      expect(view.rows.join("")).not.toContain("↓");
+    }
+  });
+
   test("no overflow, no indicator line", () => {
     const view = renderView(SAMPLE, vs(), DIMS, NOW);
     expect(view.rows.join("")).not.toContain("↓");
@@ -447,7 +459,7 @@ describe("renderView", () => {
     const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 12 }, NOW);
     expect(view.scrollTop).toBe(47);
     expect(view.rows[0]).toBe("");
-    expect(plain(view.rows[9]!)).toBe(" ↓ 2 parked");
+    expect(view.rows[9]).toBe(""); // hidden parked rows are not counted
   });
 });
 

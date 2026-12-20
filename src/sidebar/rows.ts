@@ -98,12 +98,11 @@ const SECTION_HINTS: Record<Section, string> = {
   done: "↵  e f  ?",
 };
 
-// the overflow indicator's words, in section order
+// the overflow indicator's words, in section order. Only sections that may need
+// you count: hidden parked and recent rows are left unannounced.
 const SECTION_LABELS: [Section, string][] = [
   ["needs-you", "needs you"],
   ["running", "running"],
-  ["parked", "parked"],
-  ["done", "recent"],
 ];
 
 function helpLines(): string[] {
