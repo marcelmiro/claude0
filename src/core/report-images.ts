@@ -48,11 +48,11 @@ export async function saveReport(sessionId: string, origin: string, paths: strin
   }
 }
 
-export async function readReport(id: string, now = Date.now()): Promise<Report | null> {
+export async function readReport(id: string): Promise<Report | null> {
   if (!ID.test(id)) return null;
   try {
     const file = Bun.file(`${DIR}/${id}/report.json`);
-    if (now - file.lastModified >= RETENTION) return null;
+    if (Date.now() - file.lastModified >= RETENTION) return null;
     return await file.json();
   } catch {
     return null;
@@ -66,7 +66,8 @@ export async function reportImage(id: string, n: number) {
   return (await file.exists()) ? { file, type: image.type } : null;
 }
 
-export async function pruneReports(now = Date.now()) {
+export async function pruneReports() {
+  const now = Date.now();
   for (const dir of await readdir(DIR, { withFileTypes: true }).catch(() => [])) {
     if (!dir.isDirectory() || !ID.test(dir.name)) continue;
     const path = `${DIR}/${dir.name}`;
