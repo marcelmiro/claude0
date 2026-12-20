@@ -99,8 +99,9 @@ function makeScope() {
   };
 
   let windows: { focus(): Promise<void>; postMessage(m: unknown): void }[] = [];
-  const setWindows = (n: number) => {
+  const setWindows = (n: number, path = "/") => {
     windows = Array.from({ length: n }, () => ({
+      url: ORIGIN + path,
       async focus() {},
       postMessage: (m: unknown) => posted.push(m),
     }));
@@ -248,6 +249,14 @@ test("stashes even when a window already exists and the message may be dropped",
   expect(JSON.parse(h.store.get("pending")!).sessionId).toBe("s2");
   expect(h.posted).toEqual([{ type: "open-session", sessionId: "s2" }]);
   expect(h.opened).toEqual([]);
+});
+
+test("a read-only report cannot consume a notification tap", async () => {
+  const h = await loadWorker();
+  h.setWindows(1, "/?r=abc");
+  await h.dispatch("notificationclick", click("s3"));
+  expect(h.opened).toEqual(["/?s=s3"]);
+  expect(h.posted).toEqual([]);
 });
 
 // --- app shell: cache-first from the worker's own build (ADR 38) ---

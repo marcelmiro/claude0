@@ -16,7 +16,7 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 | Network      | `net.js` (patched fetch, net trace, wait timings), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                                                                                             |
 | Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                             |
 | Verbs        | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                           |
-| Views        | `images.js`, `turn.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                                                                                      |
+| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                              |
 | Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                               |
 
 - A call that would point up a layer is inverted instead: `net.js` runs the image pump
@@ -32,8 +32,8 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 What the bridge sends the phone is typed once, in `src/types.ts` (§ What the bridge sends
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
-`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame and
-`HistoryRow` for `/history`. Both sides read the same declarations:
+`?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
+`HistoryRow` for `/history` and `ReportResponse`/`ReportImages` for `/reports/:id`. Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
@@ -115,6 +115,15 @@ you were. A pending decision, failed-send review or search match takes priority.
 The floating prompt arrows and the jump-to-latest button sit over the text's right edge, so
 off the bottom they show only while you scroll (a touch or wheel scroll, not content growing)
 and fade 1.8s after you stop (`syncFloat`).
+
+## Report images
+
+The SessionStart instruction in `src/session-context.md` tells Claude to run `c0 image FILE [FILE ...]` once per illustrated reply. The CLI uses `CLAUDE_CODE_SESSION_ID` and the host’s Tailscale Serve mapping. It prints one private portkey URL after the bridge can read the saved report. Use a separate paragraph for each caption, e.g. `Figure 1. Before checkout`, and the bare URL on its own line. `reportParts` recognizes that URL only at the same origin, outside code, quotes and lists. `Illustrated` puts the numbered images under their captions and appends any uncaptioned images in file order.
+
+- **Storage.** `saveReport` in `core/report-images.ts` decodes up to 12 PNG, JPEG or WebP files (16 MiB and 32 megapixels each) and copies their original bytes into a private directory under `~/.config/claude0/reports/`. The manifest records the session, URL, dimensions and media types. The source files can disappear. Access expires after 90 days. `pruneReports` removes old directories at bridge startup and daily.
+- **Reading.** In the thread, `GET /reports/:id?images` supplies dimensions for lazy images. The terminal link `/?r=<id>` opens a read-only page with the same document renderer and room for adjacent images side by side. `GET /reports/:id` searches every reply under each prompt (one per Claude turn, the thread's exchange boundaries) in the saved session’s active transcript for the first that carries that report link. It returns that prompt’s text and that reply with the image metadata. In the thread, `reportBounds` measures an illustrated reply as one block, and Detail re-runs its opening position when the figures' sizes arrive (`aria-busy` clears). If the reply is missing or has been rewound, the page shows the saved images alone. `GET /reports/:id/:number` serves individual images. All three requests use the [bridge guard](adr/0033-bridge-access-is-identity-not-a-token.md) and bypass the shell cache.
+- **Isolation.** `index.html` boots `openReport` directly for report links. Importing the inbox’s data and stream modules would install page-hide handlers that change the last open session and push routing. The service worker also skips report tabs when focusing a notification. The report page has no back control, so `md` (`markup.js`) gives any `/?r=` link left in prose `target="_blank"`: tapping it in the installed app opens the report beside the thread instead of replacing it. `modules.test.ts` fails if the report page's import graph reaches `data.js`, `net.js`, `push.js` or `stream.js`.
+- **Viewing.** Report images and sent attachments share `Lightbox`. It opens with the whole image inset. Pinch around the detail to inspect, drag while zoomed, and tap the image, backdrop or × to close. Reopening or rotating restores the fit.
 
 ## Charts
 
