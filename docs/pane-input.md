@@ -20,7 +20,7 @@ order matters — each step clears a widget that would swallow the next step's k
 | 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
 | 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
 | 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
-| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`                                             |
+| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
 
 Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send step:
 
@@ -53,7 +53,7 @@ refuses too, unless it is the used copy (cut as above).
 Rewind is stricter than send: it discards a leftover but refuses a real draft with
 `draft-present`, and refuses `stash-occupied` even without one, because the rewound prompt
 overwrites the input and a completed `/rewind` loses the stash. The bridge logs every
-`stash-occupied`/`draft-present` refusal and failed re-stash as a `mac-draft:` line.
+`stash-occupied`/`draft-present`/`stash-cut-failed` refusal and failed re-stash as a `mac-draft:` line.
 
 Claude Code 2.1.337, lab-verified 2026-12-06:
 
