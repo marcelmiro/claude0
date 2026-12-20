@@ -130,14 +130,18 @@ async function dispose(verb, body, s = sessionMenu.value) {
   if (selectedId.value === s.id) back();
   disposalFailures.value = disposalFailures.value.filter((f) => f.id !== s.id);
   const data = await action(`/sessions/${encodeURIComponent(s.id)}/${verb}`, body, {
-    onFailure({ reason }) {
+    onFailure({ reason, uncertain }) {
+      // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
+      if (uncertain) refreshSessions();
       const failure = {
         id: s.id,
-        title: `Couldn’t ${verb} ${listTitle(s)}`,
-        reason,
-        retry() {
-          if (disposalFailures.value.includes(failure)) dispose(verb, body, s);
-        },
+        title: uncertain ? `Unconfirmed ${verb} · ${listTitle(s)}` : `Couldn’t ${verb} ${listTitle(s)}`,
+        reason: uncertain ? `Check the session first · ${reason}` : reason,
+        retry: uncertain
+          ? null
+          : () => {
+              if (disposalFailures.value.includes(failure)) dispose(verb, body, s);
+            },
       };
       disposalFailures.value = [...disposalFailures.value, failure];
     },

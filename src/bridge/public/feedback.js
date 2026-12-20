@@ -12,7 +12,7 @@ export function FailureNotice({ title, detail, label, onClick, onDismiss }) {
   return html`<div class="failure-notice" role="alert">
     ${warningIcon}
     <div><b>${title}</b><span>${detail}</span></div>
-    <button onClick=${onClick}>${label}</button>
+    ${onClick && html`<button onClick=${onClick}>${label}</button>`}
     ${onDismiss && html`<button class="dismiss" aria-label="Dismiss" onClick=${onDismiss}>✕</button>`}
   </div>`;
 }
