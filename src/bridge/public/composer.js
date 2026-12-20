@@ -75,9 +75,19 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
 // Per-session draft persisted to localStorage, so leaving the detail view (the
 // composer unmounts), an app reload, or an iOS PWA eviction never loses typed-but-
 // unsent text. Written from syncHasText — the one choke point every el.value
-// mutation already calls — so sending (value → "") clears the entry for free.
+// mutation already calls. A send keeps its text stored until the bridge confirms it,
+// so a reload or eviction mid-send can't lose it (a reload after the bridge typed it
+// but before its reply shows the text again).
 // Best-effort: storage failures are swallowed. Bounded to the newest 20 sessions.
 const DRAFTS_KEY = "claude0-drafts";
+// sid → the text of its send awaiting the bridge. Until it settles, that stored text is
+// not the session's draft: the send already holds it, and reusing it invites a duplicate.
+// Emptying a box doesn't delete it either; releaseSentDraft drops the entry first.
+const sendingDrafts = new Map();
+function unsentDraft(sid) {
+  const d = readDrafts()[sid];
+  return d && d.text !== sendingDrafts.get(sid) ? d.text : "";
+}
 function readDrafts() {
   try {
     return JSON.parse(localStorage.getItem(DRAFTS_KEY)) || {};
@@ -116,7 +126,7 @@ function saveDraft(sid, text) {
   try {
     const drafts = readDrafts();
     if (text.trim()) drafts[sid] = { text, at: Date.now() };
-    else delete drafts[sid];
+    else if (drafts[sid]?.text !== sendingDrafts.get(sid)) delete drafts[sid]; // an emptied box keeps a held send
     const ids = Object.keys(drafts).sort((a, b) => drafts[b].at - drafts[a].at);
     for (const id of ids.slice(20)) delete drafts[id];
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
@@ -202,6 +212,16 @@ export function Composer({ disabled, status }) {
   const sentMacUsed = useRef({}); // sid → the marker a successful send carried
   function retireMacUsed(sid, usedDraft) {
     if (usedDraft) sentMacUsed.current[sid] = usedDraft;
+  }
+  function holdSentDraft(sid, text) {
+    sendingDrafts.set(sid, text);
+    saveDraft(sid, text);
+  }
+  // A confirmed send drops its stored text unless something newer was typed since; a failed
+  // one keeps it for the restore.
+  function releaseSentDraft(sid, text, ok) {
+    if (sendingDrafts.get(sid) === text) sendingDrafts.delete(sid);
+    if (ok && readDrafts()[sid]?.text === text) saveDraft(sid, "");
   }
   // Flip the composer's bash mode on the same textarea node: the flip only restyles it
   // and swaps its attributes. Moving focus to a fresh autocorrect-off field made iPadOS
@@ -594,7 +614,7 @@ export function Composer({ disabled, status }) {
     if (!res.ok) return flashError(`✗ ${reasonText(res, "")}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
     if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
-    const prev = (readDrafts()[forSid] || {}).text || "";
+    const prev = unsentDraft(forSid);
     saveDraft(forSid, prev ? `${prev.replace(/\s+$/, "")} ${res.text}` : res.text);
     flashNotice("Dictation saved to the draft of the session you dictated in");
   }
@@ -703,6 +723,7 @@ export function Composer({ disabled, status }) {
     el.value = "";
     grow();
     syncHasText();
+    holdSentDraft(sid, text);
     closeSlash(); // a programmatic clear fires no input event, so onInput can't close it
     el.blur(); // drop focus so the soft keyboard dismisses on submit
     // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
@@ -721,6 +742,7 @@ export function Composer({ disabled, status }) {
       pendingSends.value = [...pendingSends.value, entry];
       lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
       const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text, usedDraft }, { pushed: true });
+      releaseSentDraft(sid, text, ok);
       if (ok) {
         entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
         pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
@@ -771,6 +793,7 @@ export function Composer({ disabled, status }) {
       fd,
       files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
     );
+    releaseSentDraft(sid, text, ok);
     if (ok) logDictations(sid, text, dictated);
     if (ok) retireMacUsed(sid, usedDraft);
     if (!ok) {
@@ -914,8 +937,7 @@ export function Composer({ disabled, status }) {
   useEffect(() => {
     // A bash-mode draft round-trips: saved as the full `!cmd` send string, and
     // setComposerText re-enters bash mode for any `!`-leading text.
-    const d = readDrafts()[sid];
-    setComposerText(d ? d.text : "");
+    setComposerText(unsentDraft(sid));
     dictations.current = []; // they belonged to the outgoing session's draft
   }, [sid]);
   const landRef = useRef(null);
