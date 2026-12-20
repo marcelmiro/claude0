@@ -1904,7 +1904,7 @@ export async function questionHook(): Promise<void> {
         kind: "question",
         tool_use_id: toolUseId,
         tool: "AskUserQuestion",
-      } satisfies PendingHold),
+      } satisfies Required<Omit<PendingHold, "input">>),
     );
   } catch {
     process.exit(0); // can't register the hold → neutral
