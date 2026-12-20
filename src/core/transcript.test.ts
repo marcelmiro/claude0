@@ -408,6 +408,13 @@ test("a turn-end <task-notification> user record is a marker turn: its summary, 
   expect(JSON.stringify(turns)).not.toContain("task-notification");
 });
 
+test("a notice whose <status> is failed is marked failed; its summary's words don't matter", () => {
+  const notice = (status: string, summary: string) =>
+    `{"type":"user","message":{"role":"user","content":"<task-notification>\\n<status>${status}</status>\\n<summary>${summary}</summary>\\n</task-notification>"}}`;
+  const turns = parseTranscript([notice("failed", "Agent x finished"), notice("completed", "the failed-tests job finished")].join("\n"));
+  expect(turns.map((t) => t.taskFailed)).toEqual([true, undefined]);
+});
+
 test("Claude Code's turn number rides on the turn that starts it, and a delivery batch shares its last record's", () => {
   // Shape from a real transcript: two notices and a peer message dequeued within 24ms start
   // one turn, and only the last record carries `turnPosition`.

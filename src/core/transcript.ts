@@ -289,7 +289,9 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
         .replace(/&apos;/g, "'")
         .replace(/&amp;/g, "&")
         .trim();
-      return { role: "user", content: [], taskNotice: summary || "Background task finished" };
+      const turn: FoldableTurn = { role: "user", content: [], taskNotice: summary || "Background task finished" };
+      if (/<status>failed<\/status>/.test(joined)) turn.taskFailed = true;
+      return turn;
     }
     const input = joined.match(BASH_INPUT);
     if (input) {

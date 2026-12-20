@@ -24,11 +24,8 @@
 // with content.)
 const isConvo = (/** @type {Turn} */ t) =>
   t.role === "user"
-    ? !!(t.bash || t.teammate || (t.content || []).length || (t.taskNotice && FAILED_NOTICE.test(t.taskNotice)))
+    ? !!(t.bash || t.teammate || (t.content || []).length || t.taskFailed)
     : (t.content || []).some((b) => b.type === "tool_use" && b.qa);
-// Claude Code's summaries: 'Background command "x" failed with exit code 1', and
-// "Background shell command didn't finish before the previous session ended".
-const FAILED_NOTICE = /\bfailed\b|didn't finish/;
 
 /** @param {Item[]} items */
 export const toolUses = (items) => items.flatMap((it) => (it.turn.content || []).filter((b) => b.type === "tool_use"));

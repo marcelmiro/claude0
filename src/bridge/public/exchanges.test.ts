@@ -199,7 +199,12 @@ test("the report is the newest reply, even when a later turn ended without one",
 
 test("a failed notice stays in view; a routine one folds", () => {
   const exs = exchanges(
-    items(user("go", 0), say("Started.", 1), notice(60, 'Background command "x" failed with exit code 1'), say("It failed.", 62)),
+    items(
+      user("go", 0),
+      say("Started.", 1),
+      { ...notice(60, 'Background command "x" failed with exit code 1'), taskFailed: true },
+      say("It failed.", 62),
+    ),
     isPrompt,
   );
   expect(exs[0].segs[1].convo.map((x) => x.i)).toEqual([2]);
