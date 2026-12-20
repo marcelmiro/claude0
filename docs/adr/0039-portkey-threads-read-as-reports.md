@@ -41,7 +41,9 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   remains, it reads "Waiting on N background tasks".
 - **Turns come from Claude Code's own turn numbers** (`turnPosition.turnIndex` on each
   record that starts one), not from counting notices: several notices delivered together
-  start one turn, and a compaction keeps the turn it interrupted.
+  start one turn. A compaction's number can't place it (Claude Code stamps the running
+  turn's or the one before), so a `/compact` opens an exchange and an autocompaction stays
+  inside the prompt's report.
 - **The footer's time and the live timer are active time**: each turn from its first
   record to its last, minus waits on a question or a plan approval. The idle gaps between
   turns count for nothing.
