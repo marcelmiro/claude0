@@ -8,7 +8,7 @@ import { countFailed, dur, exchanges, plainText, reportKey, toolUses, waitSpans,
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
-import { selectedId, transcript } from "./state.js";
+import { bubbleWidth, selectedId, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, isToolOnlyTurn, ToolBurst, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
@@ -55,6 +55,8 @@ function markPassage(root, hit) {
 
 function withMatch(body, hit, kind) {
   if (!hit) return body;
+  // Turn replaces the note's HTML when a table reflows. Re-run the marking ref with it.
+  if (kind === "note") void bubbleWidth.value;
   return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(el) => markPassage(el, hit)}>
     <div class="search-label">
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
