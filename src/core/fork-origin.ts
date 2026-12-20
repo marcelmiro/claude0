@@ -36,15 +36,24 @@ export async function forkParent(sessionId: string, path: string): Promise<strin
 /**
  * Link each session that proves to be a fork. A session that proves not to be one is
  * remembered in kv, so each transcript is read once; one with no reply yet is read again
- * next pass. The first file holds the copied records when a session spans project dirs.
+ * next pass. A session that moved project dirs spans several files, and moving back
+ * reorders them (`resolveTranscriptPaths` sorts by mtime), so every file is checked.
  */
 export async function linkForks(store: InboxStore, ids: string[], paths = resolveTranscriptPaths): Promise<void> {
   const linked = new Set(store.links().map((l) => l.child));
   for (const id of ids) {
     if (linked.has(id) || store.getKV(`not-a-fork:${id}`)) continue;
-    const first = (await paths(id))[0];
-    if (!first) continue;
-    const parent = await forkParent(id, first);
+    const files = await paths(id);
+    if (!files.length) continue;
+    let parent: string | null | undefined = null;
+    for (const file of files) {
+      const found = await forkParent(id, file);
+      if (found) {
+        parent = found;
+        break;
+      }
+      if (found === undefined) parent = undefined;
+    }
     if (parent) store.link(id, parent, "fork", Date.now());
     else if (parent === null) store.setKV(`not-a-fork:${id}`, "1");
   }

@@ -71,6 +71,14 @@ describe("linkForks", () => {
     expect(reads).toEqual([FRESH]);
   });
 
+  test("a fork that moved project dirs and back: the copied history may sit in a later file", async () => {
+    const back = await transcript("lf-moved-back", [{ type: "assistant", sessionId: CHILD }]);
+    const original = await transcript("lf-original", [{ type: "assistant", sessionId: CHILD, requestSessionId: PARENT }]);
+    const store = new InboxStore(":memory:");
+    await linkForks(store, [CHILD], async () => [back, original]);
+    expect(store.links()).toEqual([{ child: CHILD, parent: PARENT }]);
+  });
+
   test("a session already linked by a launcher or a handoff keeps its link", async () => {
     const store = new InboxStore(":memory:");
     store.link(CHILD, "55555555-5555-5555-5555-555555555555", "handoff", 1);
