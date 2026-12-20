@@ -1,0 +1,63 @@
+// Store offsets within the reply. Prompt expansion, older turns loading above it and
+// the changes card below it mustn't invalidate a bookmark.
+const key = "portkey-reading";
+const limit = 64;
+
+function positions() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(rows) ? rows.filter((p) => p && Number.isFinite(p.offset)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savedOffset(id, report) {
+  return positions().find((p) => p.id === id && p.report === report)?.offset ?? 0;
+}
+
+export function saveOffset(id, report, offset) {
+  try {
+    const other = positions().filter((p) => p.id !== id);
+    localStorage.setItem(key, JSON.stringify([{ id, report, offset }, ...other].slice(0, limit)));
+  } catch {
+    // Storage can be unavailable in a private tab.
+  }
+}
+
+export function topIn(scroller, target) {
+  return scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+}
+
+// The installed iPhone shell puts its status-bar clearance and 16px fade
+// inside the scroller. At a jump target that initial padding has scrolled away.
+export function topInset(scroller) {
+  return scroller.closest?.(".iphone-pwa") ? Math.max(16, parseFloat(getComputedStyle(scroller).paddingTop) + 8) : 8;
+}
+
+// The report is the newest reply: an exchange holds one per Claude turn, its Worked row below them.
+export function reportBounds(scroller) {
+  const docs = scroller.querySelectorAll(".reports > .ex:last-child[data-report] .doc");
+  const doc = docs[docs.length - 1];
+  if (!doc) return null;
+  // An illustrated reply is several .doc blocks around its figures: measure all of it.
+  const block = doc.closest(".illustrated") || doc;
+  const top = topIn(scroller, block);
+  const start = top - topInset(scroller);
+  const end = top + block.offsetHeight;
+  if (end - start <= scroller.clientHeight) return null;
+  const last = doc.lastElementChild;
+  const question = last && !last.matches("pre, table") && /^(?:Needs you\b)|\?\s*$/i.test(last.textContent.trim());
+  return { report: doc.closest(".ex").dataset.report, start, end, question: question ? topIn(scroller, last) : null };
+}
+
+// Leave the prompt in view when the match is near it. Deep in a long passage,
+// leave enough preceding text for context without putting the hit behind the dock.
+export function matchTop(scroller, mark) {
+  const focus = topIn(scroller, mark);
+  const exchange = mark.closest(".ex");
+  const prompt = exchange && topIn(scroller, exchange);
+  return prompt != null && focus - prompt < scroller.clientHeight * 0.55
+    ? prompt - topInset(scroller)
+    : focus - scroller.clientHeight * 0.25;
+}

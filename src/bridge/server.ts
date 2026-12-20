@@ -99,7 +99,7 @@ import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
-import { reportParts } from "./public/report-parts.js";
+import { reportReply } from "./public/report-parts.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -128,7 +128,8 @@ import {
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
 import { loadState, saveState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
-import { composeSessions, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
+import { decideHandoff, pendingHandoff } from "../core/handoff";
+import { composeSessions, sessionGroups, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
@@ -175,6 +176,9 @@ const STATIC: Record<string, string> = {
   "/report-parts.js": "report-parts.js",
   "/report-document.js": "report-document.js",
   "/lightbox.js": "lightbox.js",
+  "/reading-position.js": "reading-position.js",
+  "/search-jump.js": "search-jump.js",
+  "/failed-sends.js": "failed-sends.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",
   "/dictation.js": "dictation.js",
@@ -410,7 +414,7 @@ async function staticResponse(rel: string): Promise<Response> {
 
 function sendResult(r: SendResult): Response {
   // How often a Mac draft or stash still blocks the phone, and how often a send leaves it in the box.
-  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.restashFailed) {
+  if (r.reason === "stash-occupied" || r.reason === "draft-present" || r.reason === "stash-cut-failed" || r.restashFailed) {
     console.log(`mac-draft: ${r.restashFailed ? "restash-failed" : `refused ${r.reason}`}`);
   }
   return json(r, r.ok ? 200 : 409);
@@ -641,6 +645,11 @@ function getInboxStore(): InboxStore | null {
     }
   }
   return inboxStore;
+}
+
+// Only a failure before the first side effect can promise a retry won't repeat the action.
+function inboxUnavailable(): Response {
+  return json({ ok: false, reason: "no-store", applied: false }, 500);
 }
 
 /**
@@ -898,11 +907,15 @@ async function historyEntries(): Promise<SearchEntry[]> {
   return entries;
 }
 
-async function historyPayload(params: URLSearchParams): Promise<unknown> {
+export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]) {
+  const id = params.get("id");
   const q = (params.get("q") || "").trim();
   const repo = (params.get("repo") || "").trim();
   const before = Number(params.get("before") || NaN);
-  const entries = await historyEntries();
+  // Ranking writes match fields on cached entries. No await between ranking and
+  // copying those fields into the response, or another search can replace them.
+  const home = homedir();
+  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
   // Rank/filter before the repo facet is applied, so the chips row can show which
   // repos the current query still matches (and their counts).
@@ -915,8 +928,6 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   // sessions live). Months of history accumulate
   // temp/scratch clones Claude spawned — those get no chip (their rows still list
   // under "all" and in search).
-  const home = homedir();
-  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
   const primary = new Set<string>();
   for (const e of matched) {
     const base = (e.baseRepoPath || "").replace(/\/+$/, "");
@@ -926,6 +937,7 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   }
 
   let rows = repo ? matched.filter((e) => e.repo === repo) : matched;
+  if (id) rows = rows.filter((e) => e.sessionId === id);
   if (!q && Number.isFinite(before)) rows = rows.filter((e) => e.modified.getTime() < before);
   rows = rows.slice(0, HISTORY_PAGE);
   if (q) addContentSnippets(rows);
@@ -1102,10 +1114,14 @@ async function computeSessionsPayload(): Promise<unknown> {
         }),
       );
       const projected = new Map(value.map((r) => [r.id, r]));
+      const groups = sessionGroups(store.links(), [...value, ...composed]);
+      const handoffs = store.pendingHandoffs();
       const ordered: unknown[] = [];
       const seen = new Set<string>();
       for (const row of orderInboxRows(composed, discovery, now)) {
         seen.add(row.id);
+        row.meta.group = groups.get(row.id);
+        row.meta.handoff = pendingHandoff(handoffs.get(row.id));
         const detail = projected.get(row.id) ?? (row.snapshot ? await projectSnapshotOnly(row.snapshot, row.meta.since) : null);
         if (detail) ordered.push({ ...detail, inbox: row.meta });
       }
@@ -1647,7 +1663,7 @@ async function route(req: Request): Promise<Response> {
     return json({ ok: true });
   }
   if (method === "GET" && path === "/repos") return json(await cachedRepos(""));
-  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams));
+  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams, await historyEntries()));
 
   // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---
@@ -1744,12 +1760,16 @@ async function route(req: Request): Promise<Response> {
     if (url.searchParams.has("images")) return json({ images }, 200, headers);
     const { turns } = await getTranscript(saved.sessionId);
     const origin = new URL(saved.url).origin;
-    const exchange = exchanges(
-      turns.map((turn, i) => ({ turn, i })),
-      isPromptTurn,
-    ).find((ex) => ex.reply.includes(saved.url) && reportParts(ex.reply, origin)?.url === saved.url);
-    const prompt = exchange?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
-    return json({ images, prompt, reply: exchange?.reply, origin }, 200, headers);
+    const found = reportReply(
+      exchanges(
+        turns.map((turn, i) => ({ turn, i })),
+        isPromptTurn,
+      ),
+      saved.url,
+      origin,
+    );
+    const prompt = found?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+    return json({ images, prompt, reply: found?.reply, origin }, 200, headers);
   }
 
   const image = path.match(IMAGE_PATH);
@@ -1983,6 +2003,20 @@ async function route(req: Request): Promise<Response> {
     return json(await sessionPrs(decodeURIComponent(pr[1]!)));
   }
 
+  const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
+  if (method === "POST" && handoff) {
+    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; offerId?: unknown };
+    if (typeof body?.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
+      return json({ ok: false, reason: "bad-decision" }, 400);
+    }
+    const store = getInboxStore();
+    if (!store) return json({ ok: false, reason: "inbox-unavailable" }, 503);
+    const id = decodeURIComponent(handoff[1]!);
+    const result = await decideHandoff(store, id, body.offerId, body.decision);
+    kickSessionsPush(id);
+    return json(result, result.ok ? 200 : 409);
+  }
+
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
   if (method === "POST" && decision) {
     const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
@@ -2159,7 +2193,7 @@ async function route(req: Request): Promise<Response> {
       return json({ ok: false, reason: "bad-args" }, 400);
     }
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.snooze(id, wakeAt, now, deviceOf(req) ?? null, wakePrompt)) {
       return json({ ok: false, reason: "archived" }, 409);
     }
@@ -2176,7 +2210,7 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as { note?: unknown };
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" }, 409);
     seedInboxRow(store, id, Date.now());
     await archiveSession(id).catch(() => {});
@@ -2191,7 +2225,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unpark) {
     const id = decodeURIComponent(unpark[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (store.unpark(id, Date.now()) === null) {
       return json({ ok: false, reason: "not-parked" }, 409);
     }
@@ -2203,7 +2237,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unarchive) {
     const id = decodeURIComponent(unarchive[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" }, 409);
     historyCache = null;
     kickSessionsPush(id);
@@ -2267,6 +2301,13 @@ async function route(req: Request): Promise<Response> {
       basePath = entry.baseRepoPath;
     }
     const result = await forkSession(id, repoPath!, basePath!, s?.name);
+    if (result.ok && result.sessionId) {
+      try {
+        getInboxStore()?.link(result.sessionId, id, "fork", Date.now());
+      } catch (error) {
+        console.error("Failed to link fork", result.sessionId, error);
+      }
+    }
     historyCache = null;
     // The fork is a new session — surface it on the next pushed list.
     kickSessionsPush(result.ok ? result.sessionId : undefined);

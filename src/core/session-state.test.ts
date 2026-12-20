@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   liveProcessStartedAt,
+  hasInteractiveSession,
   loadNativeStatuses,
   nativeFilePending,
   nativeSessionIdByPid,
@@ -40,6 +41,15 @@ const base = {
   pid: process.pid,
   updatedAt: 1,
 };
+
+test("a handoff needs an interactive origin even when it has no title or messaging socket", async () => {
+  writeFile("live.json", base);
+  writeFile("print.json", { ...base, sessionId: "P", entrypoint: "sdk-cli" });
+  writeFile("dead.json", { ...base, sessionId: "D", pid: 999999 });
+  expect(await hasInteractiveSession("S", dir)).toBeTrue();
+  expect(await hasInteractiveSession("P", dir)).toBeFalse();
+  expect(await hasInteractiveSession("D", dir)).toBeFalse();
+});
 
 test("busy/idle/waiting map to running/ready/waiting", async () => {
   writeFile("1.json", { ...base, sessionId: "busy", status: "busy" });

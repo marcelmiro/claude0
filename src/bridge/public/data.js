@@ -26,6 +26,7 @@ import {
   pendingImageSends,
   pendingSends,
   rewindFloor,
+  searchJump,
   selectedId,
   sentBangs,
   sessions,
@@ -36,6 +37,7 @@ import {
   transcriptFresh,
 } from "./state.js";
 import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
+import { reviewFrom, stageFiles, takeFiles, withoutUrls } from "./failed-sends.js";
 import {
   API_TIMEOUT_MS,
   apiInFlight,
@@ -210,12 +212,17 @@ function overlaidSessions() {
 }
 
 export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
-  statusOverlays.set(sid, { status, until: Date.now() + ms, ...(unblock && { unblock }) });
+  const overlay = { status, until: Date.now() + ms, ...(unblock && { unblock }) };
+  statusOverlays.set(sid, overlay);
   sessions.value = overlaidSessions();
   // Re-derive at expiry so the true status resurfaces even with no new payload.
   setTimeout(() => {
     if (statusOverlays.has(sid)) sessions.value = overlaidSessions();
   }, ms + 100);
+  // A slow failure must not roll back a newer send or Stop.
+  return () => {
+    if (statusOverlays.get(sid) === overlay) clearStatusOverlay(sid);
+  };
 }
 
 // Answering a question or deciding an approval resumes the turn and proves you saw the
@@ -658,11 +665,13 @@ export function subscribeFresh(id, { handover = false, saved = null } = {}) {
   });
 }
 
-// Drop all staged + in-flight image object URLs (free memory) when leaving a session.
-function clearAttachments() {
+// Keep each draft's files with its text, including when View takes us to a failed send.
+function switchAttachments(id) {
+  if (reviewFrom.value?.id !== id) reviewFrom.value = null;
+  stageFiles(selectedId.value, withoutUrls(attachments.value));
   for (const a of attachments.value) URL.revokeObjectURL(a.url);
   for (const e of pendingImageSends.value) e.urls.forEach(URL.revokeObjectURL);
-  attachments.value = [];
+  attachments.value = takeFiles(id);
   pendingImageSends.value = [];
 }
 
@@ -699,10 +708,15 @@ export function restoreLastOpen() {
 // `restored`: reopened at boot by restoreLastOpen.
 // `blank`: launched from here moments ago — nothing to load, so an empty thread paints
 // instead of the skeleton. It carries no `rev`, so the first fetch still loads in full.
-export function open(id, { tap = false, restored = false, blank = false } = {}) {
+export function open(id, { tap = false, restored = false, blank = false, jump = null } = {}) {
+  // Viewing a failed send is a detour. Keep the original result for “Back to …”.
+  const review = reviewFrom.value;
+  const reviewingHit = review && review.from === searchJump.value?.id && (id === review.id || id === review.from);
+  if (jump || !reviewingHit) searchJump.value = jump;
   if (launchNotice.value?.sessionId === id) launchNotice.value = null;
   // Leaving a session before its read-grace elapsed: that glance doesn't count as read.
   if (selectedId.value && selectedId.value !== id) cancelReadTimer(selectedId.value);
+  switchAttachments(id);
   selectedId.value = id;
   saveLastOpen();
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
@@ -727,7 +741,6 @@ export function open(id, { tap = false, restored = false, blank = false } = {}) 
   closeAgents(); // drop any agent list/drill-in from the previously-open session
   diffView.value = null; // drop any diff / changed-files view from the previous session
   filesView.value = false;
-  clearAttachments();
   transcriptFresh.value = false;
   threadUnconfirmedSince = Date.now();
   // No copy in memory → try the saved one; with none either, the screen would sit on
@@ -953,10 +966,12 @@ export function back() {
   openSubscription(null); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
-  // History is a finder: once the session you found is live (opened live, restored, or a
-  // tap over History), back skips it to Home. An archived thread you were reading returns.
+  // A search keeps its results for Back, even after opening a live row or restoring it.
+  // From unfiltered History, only a still-archived thread returns to the list.
   const left = sessions.value.find((s) => s.id === selectedId.value);
-  if (left && left.status !== "archived") showHistory.value = false;
+  if (!searchJump.value && left && left.status !== "archived") showHistory.value = false;
+  searchJump.value = null;
+  switchAttachments(null);
   selectedId.value = null;
   saveLastOpen();
   transcript.value = null;
@@ -964,7 +979,6 @@ export function back() {
   rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
-  clearAttachments();
 }
 
 // Triage forward: jump to the next session needing attention (cycling past the

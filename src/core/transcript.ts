@@ -151,6 +151,7 @@ interface RawRecord {
   timestamp?: string;
   message?: { role?: string; content?: unknown };
   attachment?: { type?: string; prompt?: unknown; commandMode?: string };
+  turnPosition?: { turnIndex?: unknown };
 }
 
 /**
@@ -181,19 +182,63 @@ export function isQueuedPromptAttachment(record: { type?: string; attachment?: {
 function recordToTurn(record: RawRecord): FoldableTurn | null {
   const turn = recordToTurnBody(record);
   if (turn && typeof record.timestamp === "string" && record.timestamp) turn.at = record.timestamp;
+  const turnIndex = record.turnPosition?.turnIndex;
+  if (turn && typeof turnIndex === "number") turn.turnIndex = turnIndex;
   return turn;
+}
+
+/**
+ * Notices and peer messages delivered together start ONE Claude turn, and only the batch's
+ * last record carries `turnPosition`: copy its `turnIndex` back onto the unlabelled
+ * deliveries right before it, so each notice belongs to the turn it started. A batch is
+ * written within milliseconds (24ms observed); a notice written seconds or more before the
+ * next labelled record started no turn (a subagent's completion notice landing after its
+ * hand-back already ran one), and labelling it would date that turn from the notice.
+ */
+const BATCH_MS = 2000;
+function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
+  for (let i = turns.length - 1; i > 0; i--) {
+    const label = turns[i]!.turnIndex;
+    if (label === undefined) continue;
+    for (let j = i - 1; j >= 0; j--) {
+      const t = turns[j]!;
+      if (t.role !== "user" || t.turnIndex !== undefined || !(t.taskNotice || t.teammate)) break;
+      if (Date.parse(turns[j + 1]!.at ?? "") - Date.parse(t.at ?? "") > BATCH_MS) break;
+      t.turnIndex = label;
+    }
+  }
+  return turns;
+}
+
+/**
+ * A `queued_command` prompt's text, unwrapped. Claude writes the prompt as a string, or as
+ * content blocks when the message carries images (text blocks joined, images skipped).
+ */
+export function queuedPromptText(prompt: unknown): string {
+  if (typeof prompt === "string") return unwrapPastedContent(prompt);
+  if (!Array.isArray(prompt)) return "";
+  return unwrapPastedContent(
+    (prompt as RawBlock[]).flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"),
+  );
 }
 
 function recordToTurnBody(record: RawRecord): FoldableTurn | null {
   if (isQueuedPromptAttachment(record)) {
-    const text = typeof record.attachment?.prompt === "string" ? unwrapPastedContent(record.attachment.prompt) : "";
+    const prompt = record.attachment?.prompt;
+    const text = queuedPromptText(prompt);
     if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text)) return null;
     // A teams delivery consumed mid-turn from the input queue is still a teammate
     // message, not something the user queued — render it as a teammate turn. `queued`
     // stays set: like any attachment it is absent from Claude's /rewind picker.
     const attachedTeammate = parseTeammateDelivery(text);
     if (attachedTeammate) return { role: "user", content: [], queued: true, teammate: attachedTeammate };
-    return { role: "user", content: [{ type: "text", text }], queued: true };
+    const images = Array.isArray(prompt)
+      ? (prompt as RawBlock[]).flatMap((b, i) => {
+          const block = b?.type === "image" ? toBlock(b, record.uuid, i) : null;
+          return block ? [block] : [];
+        })
+      : [];
+    return { role: "user", content: [{ type: "text", text }, ...images], queued: true };
   }
   if (record.type !== "user" && record.type !== "assistant") return null;
   const content = record.message?.content;
@@ -251,7 +296,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
       return { role: "user", content: [], command: joined.trim() };
     }
     // A background task finishing while the session is idle starts a turn with no prompt:
-    // keep a marker so the phone opens an exchange there (docs/portkey.md § The thread as
+    // keep a marker so the phone starts a turn there (docs/portkey.md § The thread as
     // reports). One finishing mid-turn arrives as a queued attachment, dropped above.
     if (TASK_NOTIFICATION.test(joined)) {
       // Claude Code XML-escapes the summary.
@@ -263,7 +308,9 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
         .replace(/&apos;/g, "'")
         .replace(/&amp;/g, "&")
         .trim();
-      return { role: "user", content: [], taskNotice: summary || "Background task finished" };
+      const turn: FoldableTurn = { role: "user", content: [], taskNotice: summary || "Background task finished" };
+      if (/<status>(?:failed|stopped)<\/status>/.test(joined)) turn.taskFailed = true;
+      return turn;
     }
     const input = joined.match(BASH_INPUT);
     if (input) {
@@ -359,7 +406,7 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
     const turn = recordToTurn(record);
     if (turn) turns.push(turn);
   }
-  return foldBashTurns(turns);
+  return labelBatches(foldBashTurns(turns));
 }
 
 /**
@@ -472,7 +519,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     }
     turns.push(turn);
   }
-  return foldCompactCommands(foldBashTurns(turns));
+  return labelBatches(foldCompactCommands(foldBashTurns(turns)));
 }
 
 function compactInfo(meta: RawRecord["compactMetadata"]): CompactInfo {

@@ -249,6 +249,7 @@ export type SendResult = {
     | "agent-list-focused"
     | "draft-present"
     | "draft-clear-failed"
+    | "stash-cut-failed"
     | "no-input-box"
     | "no-dialog"
     | "stale-dialog"
@@ -286,7 +287,8 @@ const TRUST_YES = "Yes, I trust this folder";
 
 /** The trust gate's selected option (its `❯` row), or null when the gate isn't shown. */
 export function trustCursor(screen: string): string | null {
-  const start = screen.indexOf(TRUST_PROMPT);
+  const legacy = screen.indexOf(TRUST_PROMPT);
+  const start = legacy >= 0 ? legacy : screen.search(/^ *Trust this folder\? *$/m);
   if (start === -1) return null;
   for (const line of screen.slice(start).split("\n")) {
     const m = line.match(/^\s*❯\s+(.+?)\s*$/);
@@ -337,7 +339,7 @@ async function waitForPromptLive(paneId: string): Promise<void> {
   for (let i = 0; i < 24; i++) {
     await Bun.sleep(500); // up to ~12s for claude to boot and render its prompt
     if ((await readPaneStatusline(paneId)).statusline) return;
-    if (!trusted && (await capturePane(paneId)).includes(TRUST_PROMPT)) {
+    if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
     }
   }
@@ -470,7 +472,7 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
     // SessionStart hook can fire — registering the pane — while the trust prompt is still up
     // and blocking the statusline/input, so this is NOT gated on `!registered`: check every
     // cycle until the statusline confirms the prompt is live.
-    if (!trusted && (await capturePane(paneId)).includes(TRUST_PROMPT)) {
+    if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
     }
   }
@@ -908,6 +910,8 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     if (t.bash) slim.bash = t.bash;
     if (t.teammate) slim.teammate = t.teammate;
     if (t.taskNotice) slim.taskNotice = t.taskNotice;
+    if (t.taskFailed) slim.taskFailed = true;
+    if (t.turnIndex !== undefined) slim.turnIndex = t.turnIndex;
     out.push(slim);
   }
   return out;
@@ -1885,12 +1889,7 @@ async function prepareInput(
     // leaves shell mode. Any other shell draft is stashed: Ctrl+S leaves shell mode too —
     // but never over a held stash, which Ctrl+S destroys.
     if (shell.text && !macOnly(flattenStyled(styled, false), shell.text, true) && isUsedDraft(shell.text, outgoing, usedDraft)) {
-      await sendKey(paneId, "C-e");
-      await Bun.sleep(KEY_GAP);
-      await sendKey(paneId, "C-u");
-      await Bun.sleep(KEY_GAP);
-      styled = await capturePane(paneId, { escapes: true });
-      if (shellModeInput(flattenStyled(styled, false))?.text !== "") return { ok: false, reason: "draft-clear-failed" };
+      if (!(await cutShellRow(paneId))) return { ok: false, reason: "draft-clear-failed" };
     } else if (shell.text) {
       if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
       return { ok: true, draft: "stash", held: true };
@@ -1905,7 +1904,15 @@ async function prepareInput(
   const plain = flattenStyled(styled, false);
   const held = stashPresent(plain);
   const typed = flattenStyled(styled, true);
-  if (!inputPending(typed)) return { ok: true, draft: "none", held };
+  if (!inputPending(typed)) {
+    // A message send that finds a stash already held — left by an earlier send, or by Ctrl+S
+    // at the Mac — cuts it rather than carrying it on (`cutHeldStash`).
+    if (held && outgoing !== undefined) {
+      const cut = await cutHeldStash(paneId);
+      return cut.ok ? { ok: true, draft: "none", held: cut.held } : cut;
+    }
+    return { ok: true, draft: "none", held };
+  }
   const draft = draftText(typed);
   const cuttable = fitsKillInput(plain.split("\n"));
   // A draft the phone copied with "use" (`usedDraft`, the text portkey showed) is cut rather
@@ -1925,6 +1932,56 @@ async function prepareInput(
     return { ok: true, draft: "discard", held };
   }
   return { ok: true, draft: "stash", held: true };
+}
+
+/** C-e C-u on a one-row shell prompt: killInput is blind to shell mode; C-y recovers the cut (lab, 2.1.337). True once the `!` prompt reads empty. */
+async function cutShellRow(paneId: string): Promise<boolean> {
+  await sendKey(paneId, "C-e");
+  await Bun.sleep(KEY_GAP);
+  await sendKey(paneId, "C-u");
+  await Bun.sleep(KEY_GAP);
+  return shellModeInput(flattenStyled(await capturePane(paneId, { escapes: true }), false))?.text === "";
+}
+
+/**
+ * Pop a held stash into the empty box (Ctrl+S) and cut it into the kill ring, so a stash
+ * lives through one phone send, not every later one; C-y at the Mac recovers it. A stash
+ * the cut can't take whole (`macOnly`: a paste/image placeholder, too tall to cut, a
+ * wrapped shell command) goes back with Ctrl+S. `held`: whether a stash is still held.
+ * A failure sends nothing; the draft is in the box, still stashed, or cut (C-y).
+ */
+async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
+  await sendKey(paneId, "C-s");
+  let last: string | null = null;
+  for (let i = 0; i < 8; i++) {
+    await Bun.sleep(KEY_GAP);
+    const styled = await capturePane(paneId, { escapes: true });
+    const plain = flattenStyled(styled, false);
+    if (stashPresent(plain)) continue;
+    const shell = shellModeInput(plain);
+    const typed = flattenStyled(styled, true);
+    if (!shell?.text && !inputPending(typed)) continue;
+    // Classify only once two captures agree on the draft: one taken mid-redraw could miss a
+    // placeholder on a later row and cut a paste whose content C-y can't bring back.
+    const text = shell ? shell.text : draftText(typed);
+    if (text !== last) {
+      last = text;
+      continue;
+    }
+    if (macOnly(plain, text, !!shell)) {
+      return (await stashInput(paneId)) ? { ok: true, held: true } : { ok: false, reason: "stash-cut-failed" };
+    }
+    if (shell) {
+      if (!(await cutShellRow(paneId))) return { ok: false, reason: "stash-cut-failed" };
+      // The empty `!` prompt: Backspace leaves shell mode, as in prepareInput.
+      await sendKey(paneId, "BSpace");
+      await Bun.sleep(KEY_GAP);
+      const after = flattenStyled(await capturePane(paneId, { escapes: true }), false);
+      return shellModeInput(after) ? { ok: false, reason: "stash-cut-failed" } : { ok: true, held: false };
+    }
+    return (await killInput(paneId)) ? { ok: true, held: false } : { ok: false, reason: "stash-cut-failed" };
+  }
+  return { ok: false, reason: "stash-cut-failed" };
 }
 
 /** Whether `draft` is the one the phone copied with "use" (`usedDraft`) and the outgoing message still carries it. */

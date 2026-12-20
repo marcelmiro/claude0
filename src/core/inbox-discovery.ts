@@ -25,6 +25,7 @@ import { stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses } from "./session-state";
+import { linkForks } from "./fork-origin";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
 // hung wait — either way the session should surface. 99.86% of background scripts that
@@ -229,6 +230,10 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       now,
     );
   save();
+
+  try {
+    await linkForks(store, [...byId.keys()]);
+  } catch {}
 
   // PR numbers: `gh` per repo is slow (~0.5s), so refresh at most 5 stale rows
   // per tick (oldest first, 60s TTL) — the store is the cache, since each

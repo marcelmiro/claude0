@@ -42,3 +42,17 @@ export function reportParts(text, origin) {
   flush();
   return url ? { id: url.slice(prefix.length), url, parts } : null;
 }
+
+/**
+ * The prompt and reply that carry a report link. A prompt holds one reply per Claude turn
+ * (exchanges.js `segs`), so every reply is searched, not only the newest.
+ * @param {import("./exchanges.js").Exchange[]} exs
+ * @param {string} url @param {string} origin
+ */
+export function reportReply(exs, url, origin) {
+  for (const ex of exs) {
+    const sg = ex.segs.find((s) => s.reply.includes(url) && reportParts(s.reply, origin)?.url === url);
+    if (sg) return { prompt: ex.prompt, reply: sg.reply };
+  }
+  return null;
+}

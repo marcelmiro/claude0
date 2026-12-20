@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { zoomImage } from "./lightbox.js";
 import { md } from "./markup.js";
-import { reportParts } from "./report-parts.js";
+import { reportParts, reportReply } from "./report-parts.js";
+import { exchanges } from "./exchanges.js";
+import { isPromptTurn } from "../../shared/message-text.js";
+import type { TranscriptTurn } from "../../types";
 
 const origin = "https://vm.example.ts.net:8473";
 const id = "ab-12_CD34567890123456";
@@ -44,6 +47,26 @@ test("only a bare same-origin link illustrates a reply", () => {
 test("a report link left in prose opens in a new tab; other links don't", () => {
   for (const text of ["See " + url, "- " + url, "[link](" + url + ")"]) expect(md(text)).toContain('target="_blank"');
   expect(md("[docs](https://example.com/docs)")).not.toContain("target=");
+});
+
+test("the report link is found in an earlier reply of a prompt, not only its newest", () => {
+  const text = (role: "user" | "assistant", turnIndex: number, body: string): TranscriptTurn => ({
+    role,
+    turnIndex,
+    content: [{ type: "text", text: body }],
+  });
+  const turns = [
+    text("user", 1, "Show the checkout"),
+    text("assistant", 1, `Figure 1. Checkout\n\n${url}`),
+    text("assistant", 2, "The background job finished."),
+  ];
+  const exs = exchanges(
+    turns.map((turn, i) => ({ turn, i })),
+    isPromptTurn,
+  );
+  expect(exs[0]!.reply).toBe("The background job finished.");
+  expect(reportReply(exs, url, origin)).toEqual({ prompt: { turn: turns[0], i: 0 }, reply: `Figure 1. Checkout\n\n${url}` });
+  expect(reportReply(exs, url.replace(id, "x".repeat(22)), origin)).toBeNull();
 });
 
 test("a pinch keeps the chosen pixel under the moving midpoint, with pan bounded and fit restored", () => {

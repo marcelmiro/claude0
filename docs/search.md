@@ -20,6 +20,25 @@ appear in the entry's metadata or in that session's indexed prose. The name/summ
 branch/repo tiers are unchanged; a word found only in the conversation scores the content
 tier (20), so metadata matches rank above conversation-only ones.
 
+## Opening a result on the phone
+
+History keeps the ranked page, query, repo filter and both scroll positions while the thread
+is open. `searchJump` carries the row's match field and snippet until Back or a session switch.
+Viewing a failed send in another session keeps the result for the return trip. Back returns
+to the results even for a live or newly restored session.
+
+Only conversation and first-prompt snippets identify a passage. The index covers the whole
+file, including branches a rewind left behind. Once the full active branch is available,
+`resolveSearchHit` in `search-jump.js` compares the snippet's surrounding text with the
+visible prose in each turn. A missing passage or a metadata-only match opens the thread
+without a highlight. `Detail` includes the matching exchange in its window and `Thread`
+reveals the prompt or folded work as needed. Highlighting runs on rendered text, so a
+match inside a hidden Markdown link destination can mark the reply but has no inline word.
+
+For distant hits, `Detail` renders two windows, one at the match and one at the live end.
+They meet as the reader approaches the gap from either side. Window edges fall on exchange
+boundaries. Latest and Match jump between them without rendering the intervening turns.
+
 ## Writing the index
 
 The daemon spawns `claude0 daemon --index-once` every 30s (10 ticks), never two at once and

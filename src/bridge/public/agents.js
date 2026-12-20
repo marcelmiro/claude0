@@ -5,6 +5,7 @@ import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
 import { historySession, openSubagent, selectedId, sessions, showAgents, subTranscript, tick, transcript } from "./state.js";
 import { closeSubagent, openAgent } from "./data.js";
+import { reviewFrom } from "./failed-sends.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { Turn } from "./turn.js";
 
@@ -53,9 +54,12 @@ export function workflowStalled(p, now) {
 // report, whatever their own files say. Scripts and monitors are dropped; the rest are
 // shown stopped.
 export function bgParts(t) {
+  const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
+    review?.session ||
     (historySession.value && historySession.value.id === selectedId.value ? historySession.value : null);
+  if (review && !session) return { agents: [], workflows: [], scripts: [], ended: [] };
   const live = !session || session.status === "running" || session.status === "ready" || session.status === "waiting";
   const agents = (t && t.subagents) || [];
   const pending = (t && t.pendingScripts) || [];

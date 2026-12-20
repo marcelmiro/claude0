@@ -1,7 +1,7 @@
 import type { PaneInfo } from "../types.ts";
 import { isPermissionPrompt, questionPickerVisible } from "./status";
 import { retryOnDeadline } from "./deadline";
-import { USER_SHELL, nameArg } from "./launch-command";
+import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { clientActivityPresence } from "./presence";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
@@ -227,8 +227,15 @@ export async function sendBracketedPaste(paneId: string, text: string): Promise<
  * `exec zsh -l` leaves an inspectable shell if claude ever does exit. Returns the new
  * window's pane id (`-P -F '#{pane_id}'`).
  */
-export async function launchClaudeWindow(targetSession: string, repoPath: string, name: string, sessionId: string): Promise<string> {
-  const cmd = `claude --session-id ${sessionId}; exec ${USER_SHELL} -l`;
+export async function launchClaudeWindow(
+  targetSession: string,
+  repoPath: string,
+  name: string,
+  sessionId: string,
+  kickoff?: string,
+): Promise<string> {
+  const prompt = kickoff ? ` -- ${shellQuote(kickoff)}` : "";
+  const cmd = `claude --session-id ${sessionId}${prompt}; exec ${USER_SHELL} -l`;
   // `-d`: don't make the new window active. This launch is driven from the phone (Portkey),
   // so the Mac's tmux client must stay on whatever window the user was in — no focus steal.
   const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`

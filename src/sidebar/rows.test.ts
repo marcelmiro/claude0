@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderView, seedFallback, type ViewState, type VisibleRow } from "./rows";
-import { fmtWakeAbs, plainLen } from "./ansi";
+import { fg, fmtWakeAbs, plainLen } from "./ansi";
 import { wakeAt, type InboxSession } from "../core/inbox-model";
 
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
@@ -39,6 +39,17 @@ function vs(over: Partial<ViewState> = {}): ViewState {
 }
 
 const DIMS = { width: 30, height: 20 };
+
+test("a group stripe keeps the current-pane pin, age and width", () => {
+  const group = { id: "root", label: "Root", color: "#91BFFF" };
+  const linked = sess({ group, name: "a very long name for this narrow pane", real: { paneId: "%1", target: "main:1", status: "ready" } });
+  const view = renderView([linked], vs({ activePaneId: "%1" }), { width: 22, height: 12 }, NOW);
+  const marked = view.rows.filter((r) => r.includes(fg(group.color, "▎")));
+  expect(marked.length).toBe(2);
+  expect(marked[0]).toContain(fg("#FFFFFF", "▎"));
+  expect(marked[0]).toContain("1h");
+  for (const line of marked) expect(plainLen(line.replace(/\x1b\[[0-9;]*m/g, ""))).toBeLessThanOrEqual(22);
+});
 
 const SAMPLE = [
   sess({ id: "n1", since: NOW - 2 * H }),
@@ -232,6 +243,12 @@ describe("renderView", () => {
     expect(view.rows[view.rows.length - 2]).toContain(`until ${fmtWakeAbs(NOW + 3 * H, NOW)}`);
   });
 
+  test("selected woken snooze gets no detail line", () => {
+    const woken = sess({ id: "w1", disposition: { kind: "snoozed", until: NOW - H, at: 0 } });
+    const view = renderView([woken], vs({ focused: true, selectedId: "w1" }), DIMS, NOW);
+    expect(view.rows.join("")).not.toContain("until");
+  });
+
   test("help overlay replaces content while focused", () => {
     const view = renderView(SAMPLE, vs({ focused: true, helpVisible: true }), DIMS, NOW);
     expect(view.rows.join("")).toContain("navigate");
@@ -306,9 +323,49 @@ describe("renderView", () => {
     expect(plain(view.rows[11]!)).toBe(" ↓ 16 needs you");
   });
 
+  test("only parked and recent rows hidden: no indicator, focused or not", () => {
+    const quiet = [
+      ...Array.from({ length: 2 }, (_, i) => sess({ id: `n${i}`, since: NOW - (i + 1) * M })),
+      ...Array.from({ length: 4 }, (_, i) => sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } })),
+      ...Array.from({ length: 12 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * H })),
+    ];
+    for (const state of [vs(), vs({ focused: true, selectedId: "n0" })]) {
+      const view = renderView(quiet, state, { width: 30, height: 12 }, NOW);
+      expect(view.rows.join("")).not.toContain("↓");
+      // no line is held back: the list runs to the bottom (unfocused) or to the hints (focused)
+      const last = state.focused ? 10 : 11;
+      expect(plain(view.rows[last]!).trim()).not.toBe("");
+      expect(view.rowAtLine[last]).toBeDefined();
+    }
+  });
+
   test("no overflow, no indicator line", () => {
     const view = renderView(SAMPLE, vs(), DIMS, NOW);
     expect(view.rows.join("")).not.toContain("↓");
+  });
+
+  const group = { id: "root", label: "Gym Workout Progress", color: "#91BFFF" };
+  const grouped = (rows: InboxSession[], id: string) => rows.map((s) => (s.id === id ? { ...s, group } : s));
+
+  test("overflow, focused on a grouped row: its group label in the group's color replaces the indicator", () => {
+    const view = renderView(grouped(CROWD, "n19"), vs({ focused: true, selectedId: "n19" }), { width: 30, height: 12 }, NOW);
+    expect(view.rows[10]).toContain(fg(group.color, "▎Gym Workout Progress"));
+    expect(view.rows.join("")).not.toContain("↓");
+    expect(view.rows[11]).toContain("s b e f");
+  });
+
+  test("overflow, unfocused: a grouped row keeps the indicator", () => {
+    const view = renderView(grouped(CROWD, "n0"), vs({ selectedId: "n0" }), { width: 30, height: 12 }, NOW);
+    expect(plain(view.rows[11]!)).toStartWith(" ↓ ");
+    expect(view.rows.join("")).not.toContain("Gym Workout Progress");
+  });
+
+  test("no overflow, focused on a grouped row: the label takes a line above the hints", () => {
+    const view = renderView(grouped(SAMPLE, "n2"), vs({ focused: true, selectedId: "n2" }), DIMS, NOW);
+    expect(view.rows.length).toBe(DIMS.height);
+    expect(view.rows[DIMS.height - 2]).toContain(fg(group.color, "▎Gym Workout Progress"));
+    const plainView = renderView(SAMPLE, vs({ focused: true, selectedId: "n2" }), DIMS, NOW);
+    expect(plainView.rows.join("")).not.toContain("Gym Workout Progress");
   });
 
   test("glance mode scrolls just far enough to show this window's session, both lines", () => {
@@ -398,15 +455,17 @@ describe("renderView", () => {
 
   test("focused: one-line rows get a one-line margin, even when the top lands on a branch line", () => {
     // parked p0..p5 at lines 52..57 (after running's 44-49, blank, header). Selecting
-    // p2 (54) with margin p3 (55) in a 9-line window (detail line + hints) starts at
-    // 47, r1's branch line: it's blanked, not scrolled past, so p4 stays hidden
+    // p2 (54) with margin p3 (55) in a 9-line window (11 rows less the detail line and
+    // hints; hidden parked rows hold no line) starts at 47, r1's branch line: it's
+    // blanked, not scrolled past, so p4 stays hidden
     const parked = Array.from({ length: 6 }, (_, i) =>
       sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } }),
     );
-    const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 12 }, NOW);
+    const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 11 }, NOW);
     expect(view.scrollTop).toBe(47);
     expect(view.rows[0]).toBe("");
-    expect(plain(view.rows[9]!)).toBe(" ↓ 2 parked");
+    expect(view.rowAtLine[0]).toBeUndefined();
+    expect(view.rows.join("")).not.toContain("↓");
   });
 });
 

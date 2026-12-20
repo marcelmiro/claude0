@@ -24,6 +24,17 @@
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
 
+export interface HandoffOffer {
+  id: string;
+  task: string;
+  file: string;
+  digest: string;
+  repo: string;
+  directoryId: string;
+  handback: boolean;
+  createdAt: number;
+}
+
 export type DispositionKind = "snoozed" | "blocked";
 
 export interface DispositionRow {
@@ -32,7 +43,7 @@ export interface DispositionRow {
   /** Wake timestamp (ms) — snoozed only. */
   until: number | null;
   /** Blocked: the free-text reason. Snoozed: its wake prompt, which its check delivers, or null
-   * for a plain snooze (docs/inbox.md, Daemon and wakes). Future: may hold a session ref (ADR 0013). */
+   * for a plain snooze (docs/inbox.md, Daemon and wakes). */
   note: string | null;
   createdAt: number;
   /** A woken snooze already auto-reopened its pane — never spawn twice. */
@@ -84,6 +95,11 @@ CREATE TABLE IF NOT EXISTS links(
   parent_id  TEXT NOT NULL,
   kind       TEXT NOT NULL CHECK(kind IN ('fork','handoff')),
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handoffs(
+  parent_id TEXT PRIMARY KEY,
+  id TEXT NOT NULL,
+  offer TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS snapshot(
   session_id TEXT PRIMARY KEY,
@@ -214,6 +230,7 @@ export class InboxStore {
       // An explicit Done drops a pending check, even on a row a closed pane already archived;
       // a closed pane or a /clear in it doesn't (the check resumes the session).
       if (!meta) this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
+      this.db.query("DELETE FROM handoffs WHERE parent_id = ?").run(sessionId);
       if (this.isArchived(sessionId)) return false;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
       this.db.query("INSERT INTO archived(session_id, archived_at) VALUES (?, ?)").run(sessionId, now);
@@ -377,15 +394,23 @@ export class InboxStore {
     })();
   }
 
-  // ── provenance (forward-compat, ADR 0013 follow-up) ──────────────────────
+  // ── provenance (ADR 0013) ──────────────────────
 
-  link(childId: string, parentId: string, kind: "fork" | "handoff", now: number): void {
-    this.db
-      .query(
-        `INSERT INTO links(child_id, parent_id, kind, created_at) VALUES (?, ?, ?, ?)
+  link(childId: string, parentId: string, kind: "fork" | "handoff", now: number): boolean {
+    return (
+      this.db
+        .query(
+          `INSERT INTO links(child_id, parent_id, kind, created_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(child_id) DO NOTHING`,
-      )
-      .run(childId, parentId, kind, now);
+        )
+        .run(childId, parentId, kind, now).changes > 0
+    );
+  }
+
+  links(): { child: string; parent: string }[] {
+    return this.db
+      .query<{ child: string; parent: string }, []>("SELECT child_id AS child, parent_id AS parent FROM links ORDER BY rowid")
+      .all();
   }
 
   parentOf(childId: string): { parentId: string; kind: "fork" | "handoff" } | null {
@@ -394,6 +419,44 @@ export class InboxStore {
       kind: "fork" | "handoff";
     } | null;
     return r ? { parentId: r.parent_id, kind: r.kind } : null;
+  }
+
+  offerHandoff(parent: string, offer: HandoffOffer): void {
+    this.db.query("INSERT OR REPLACE INTO handoffs (parent_id, id, offer) VALUES (?, ?, ?)").run(parent, offer.id, JSON.stringify(offer));
+  }
+
+  pendingHandoffs(): Map<string, HandoffOffer> {
+    const rows = this.db.query<{ parent: string; offer: string }, []>("SELECT parent_id AS parent, offer FROM handoffs").all();
+    return new Map(rows.map((r) => [r.parent, JSON.parse(r.offer)]));
+  }
+
+  // Terminal, phone and manual kickoff can race. Only the winner may act.
+  takeHandoff(parent: string, id: string): HandoffOffer | null {
+    const row = this.db
+      .query<{ offer: string }, [string, string]>("DELETE FROM handoffs WHERE parent_id = ? AND id = ? RETURNING offer")
+      .get(parent, id);
+    return row ? JSON.parse(row.offer) : null;
+  }
+
+  // The kickoff socket identifies which SendMessage calls are for this handoff.
+  // The link identifies the recipient even after a resume changes that socket.
+  linkHandoff(child: string, parent: string, address: string | null, manualFile?: string): void {
+    this.db.transaction(() => {
+      if (!this.link(child, parent, "handoff", Date.now())) return;
+      if (address) this.rememberHandoffAddress(child, address);
+      if (manualFile)
+        this.db.query("DELETE FROM handoffs WHERE parent_id = ? AND json_extract(offer, '$.file') = ?").run(parent, manualFile);
+    })();
+  }
+
+  rememberHandoffAddress(child: string, address: string): void {
+    this.setKV(`handoff-address:${child}:${address}`, "1");
+  }
+
+  handoffOrigin(child: string, address: string): string | null {
+    if (!this.getKV(`handoff-address:${child}:${address}`)) return null;
+    const link = this.parentOf(child);
+    return link?.kind === "handoff" ? link.parentId : null;
   }
 
   // ── snapshot (opaque derived-activity cache, replaced per tick) ──────────
@@ -457,6 +520,8 @@ export class InboxStore {
 
   /** Wipe everything — seed/test helper, never called in normal operation. */
   reset(): void {
-    this.db.exec("DELETE FROM dispositions; DELETE FROM archived; DELETE FROM events; DELETE FROM snapshot; DELETE FROM kv;");
+    this.db.exec(
+      "DELETE FROM dispositions; DELETE FROM archived; DELETE FROM events; DELETE FROM snapshot; DELETE FROM kv; DELETE FROM links; DELETE FROM handoffs;",
+    );
   }
 }

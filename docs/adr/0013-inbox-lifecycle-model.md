@@ -1,7 +1,7 @@
 # 13. Inbox: sessions carry a lifecycle, panes exist only for active work
 
 Date: 2026-08-06
-Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05)
+Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05), linked sessions amended 2026-12-20
 
 How the inbox works — store, daemon, sidebar grammar, glyphs, the snooze form, freshness,
 process shape (formerly this ADR's addenda) — is in [docs/inbox.md](../inbox.md).
@@ -46,14 +46,18 @@ The load-bearing rules, each a real trade-off:
 - Restore is the only way back to a parked session, so it must always work, including relocated and deleted worktrees.
 - The daemon and the sidebar's self-heal are part of the contract: a sidebar that only works until the next reboot reads as broken.
 
-## Follow-up (required to fully launch): session provenance
+## Linked sessions (amended 2026-12-20)
 
-Two workflows create parent→child session relationships that today live only in the user's head (approximated by placing tmux windows adjacent): **forks** (parallel related work) and **handoffs** (fresh unbiased context for a delegated subtask, with the intent to return to the orchestrator once it lands). The inbox should group linked sessions and close the "go back to the orchestrator" loop. Deferred past the prototype week because its payoff is a wake rule _into_ the disposition model, which must exist first.
+Capture fork and handoff links at creation. A fork copies the parent's history and
+handoff documents can disappear, so matching transcripts later is unreliable.
+A fork claude0 didn't launch (Claude's in-app branch, a typed `--fork-session`) is
+linked from the marker Claude writes on the records it copied, which names the
+session they came from: a recorded fact, not a match.
 
-- **Capture at creation, never infer post-hoc.** Forks are free: `forkSession` and the sidebar's `f` key mint the child id themselves and just record the link. Handoffs need one line of cooperation from the handoff skill (stamp the parent session id into the doc, or drop a pending-link record that discovery resolves when a session cites that doc). Post-hoc inference is the fragile version — first prompts compact away, docs get deleted, and a fork's JSONL is a pre-seeded copy of the parent's, so content similarity is useless.
-- **Storage:** the `links` table in `inbox.db` (child id → `{parent, kind: fork|handoff, createdAt}`, built ahead of the feature). One level of depth is modeled; chains render as chains.
-- **Grouping:** children nest under their parent with a `↳`, exactly as worktrees nest under their base repo. Replaces the tmux-adjacency habit with something that survives window reordering.
-- **Wake rule (handoffs only):** handing off leaves the orchestrator _blocked on the child_; when the child is **archived** (the done verb — the natural end of divide-and-conquer), the parent wakes into Needs you with a "child finished" reason, same derived-wake shape as a snooze wake. Forks get grouping only — neither side waits on the other — which is why `kind` exists. Rejected: auto-switching to the parent or auto-feeding the child's result into it; waking into Needs you is enough, the human decides when to context-switch.
-- **Forward-compat hook:** the `blocked` disposition's note field must be able to hold a session ref, not just free text.
+A shared color identifies the family across inbox sections. Portkey also shows the
+origin's name. Keep each row in its usual status and age order. Nesting would hide
+which session needs attention. Both conversations often continue after a handoff,
+so neither waits for the other. Archiving a child changes only that child.
+A requested handback is a separate message, independent of archiving.
 
-The rules above were settled by a week of daily-driving a throwaway sidebar prototype (2026-08-07 → 11); the prototype branch was not kept.
+The original rules were settled by a week of daily-driving a throwaway sidebar prototype (2026-08-07 → 11); the prototype branch was not kept.

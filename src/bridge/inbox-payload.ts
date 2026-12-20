@@ -6,9 +6,12 @@
  * inbox meta the phone renders, so the sidebar and the phone can't disagree
  * about what section a session is in.
  */
+import type { pendingHandoff } from "../core/handoff";
 import { deriveSections, effectiveSince, showsWokeMark, type InboxSession, type Section } from "../core/inbox-model";
 
 export interface InboxRowMeta {
+  group?: InboxSession["group"];
+  handoff?: ReturnType<typeof pendingHandoff>;
   section: Section;
   /**
    * The age the row displays: effectiveSince, archivedAt for done rows, the

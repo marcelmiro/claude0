@@ -19,7 +19,7 @@ import { EVENTS_DIR } from "../core/hook-events";
 import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
-import { startBridge, applyTail, compressJson, isAllowedHost } from "./server";
+import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -37,6 +37,30 @@ afterAll(() => {
 
 const get = (path: string) => fetch(`${base}${path}`);
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+
+test("a saved send can find its exact session beyond the first page of History", async () => {
+  const entries = Array.from({ length: 55 }, (_, i) => ({
+    sessionId: `old-${i}`,
+    projectPath: "",
+    fullPath: "",
+    baseRepoPath: "",
+    repo: "example",
+    branch: "",
+    summary: "",
+    firstPrompt: "",
+    name: "",
+    modified: new Date(1000 - i),
+    messageCount: 0,
+    searchText: "",
+    isActive: true,
+    isDeletedWorktree: false,
+  }));
+  const ids = async (query: string) => (await historyPayload(new URLSearchParams(query), entries)).rows.map((row) => row.id);
+  expect(await ids("")).not.toContain("old-54");
+  expect(await ids("id=old-54")).toEqual(["old-54"]);
+  expect(await ids("id=old-5")).toEqual(["old-5"]);
+  expect(await ids("id=old-")).toEqual([]);
+});
 
 test("the guard refuses a foreign Host and cross-origin browser requests; the shell stays public", async () => {
   const status = async (path: string, headers: Record<string, string>, method = "GET") =>
@@ -436,6 +460,35 @@ test("/shell refuses a second command while one is running", async () => {
   await Bun.sleep(100);
   expect((await post("/shell", { command: "true" })).status).toBe(409);
   expect((await first).status).toBe(200);
+});
+
+test("a handoff decision is pinned to the offered session and cannot be replayed", async () => {
+  const { InboxStore } = await import("../core/inbox-store");
+  const store = new InboxStore();
+  const parent = crypto.randomUUID();
+  const route = `/sessions/${parent}/handoff`;
+  const decision = { offerId: "9876abcd", decision: "decline" };
+  try {
+    store.offerHandoff(parent, {
+      id: decision.offerId,
+      task: "Check the copy",
+      file: "/tmp/handoff-qa.md",
+      digest: "fixture",
+      repo: "/tmp",
+      directoryId: "fixture",
+      handback: false,
+      createdAt: Date.now(),
+    });
+    expect((await post(route, { decision: "approve" })).status).toBe(400);
+    expect((await post(route, { ...decision, decision: "unknown" })).status).toBe(400);
+    expect((await post("/sessions/another/handoff", decision)).status).toBe(409);
+    const concurrent = await Promise.all([post(route, decision), post(route, decision)]);
+    expect(concurrent.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await post(route, { ...decision, decision: "approve" })).status).toBe(409);
+    expect(store.pendingHandoffs().has(parent)).toBeFalse();
+  } finally {
+    store.close();
+  }
 });
 
 test("/sessions/:id/snooze takes a preset, or an until (ms or ISO) with a wake prompt", async () => {

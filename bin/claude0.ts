@@ -16,6 +16,8 @@ function help() {
     \x1b[36mswitch <name>\x1b[0m       Fuzzy-match a session by name and switch to it
     \x1b[36mimage FILE...\x1b[0m       Save screenshots for one private portkey report
     \x1b[36mnotify <message>\x1b[0m    Web-push a message to every subscribed device
+    \x1b[36mhandoff <file> <dir> "<task>"\x1b[0m
+                        Offer a linked handoff for approval
     \x1b[36msetup\x1b[0m               Install Claude0 for this machine's role (--role local|host|client;
                         host provisioning: --tz <zone> --swap-gb <n> --dry-run)
     \x1b[36mdoctor\x1b[0m              Check this machine's Claude0 install for its role (exit 0 = healthy)
@@ -193,6 +195,12 @@ switch (cmd) {
   case "question-hook":
     // Internal — invoked by pretooluse.sh to hold+answer an intercepted AskUserQuestion.
     await import("../src/cli").then((m) => m.questionHook());
+    break;
+  case "handoff":
+    await import("../src/core/handoff").then((m) => m.offerHandoff(process.argv.slice(3)));
+    break;
+  case "handoff-hook":
+    await import("../src/core/handoff").then((m) => m.handoffHook());
     break;
   case "peer-hook":
     // Internal — the SendMessage PreToolUse hook: wakes a session a peer message addresses after it exited.

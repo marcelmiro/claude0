@@ -1,0 +1,73 @@
+// A failed request owns its exact message, separate from whatever is now in the composer.
+import { signal } from "@preact/signals";
+
+const KEY = "claude0-failed-sends";
+function readFailures() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+export const failedSends = signal(readFailures());
+export const reviewFrom = signal(null); // View opens the original thread with a way back
+
+function saveFailures(entries) {
+  failedSends.value = entries;
+  // Files stay in memory. After an iOS eviction keep the text and require reattachment,
+  // even for an empty caption, so a retry can never silently omit part of a message.
+  try {
+    if (entries.length)
+      localStorage.setItem(
+        KEY,
+        JSON.stringify(entries, (key, value) => (key === "blob" || key === "retrying" ? undefined : value)),
+      );
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* Storage unavailable — keep the full message for this page life. */
+  }
+}
+
+export function uncertainFailure(response, data) {
+  if (response.status >= 500) return data.ok !== false || data.applied !== false;
+  return response.status === 408 || (response.ok && data.ok !== false);
+}
+
+export function keepFailed(message, failure) {
+  saveFailures([...failedSends.value.filter((m) => m.id !== message.id), { ...message, ...failure }]);
+}
+
+export function forgetFailed(message) {
+  saveFailures(failedSends.value.filter((m) => m.id !== message.id));
+}
+
+// The bridge types one keystroke sequence at a time into a pane. A second POST
+// must wait for the first response, not for the entire Claude turn to finish.
+export const sendInFlight = (sid) => failedSends.value.some((m) => m.sid === sid && m.retrying);
+
+// Persist before clearing the draft. Only this page knows there's a live request.
+// An eviction mid-POST leaves an unconfirmed message requiring explicit review.
+export function beginSend(message, sid) {
+  if (message.sid !== sid || sendInFlight(sid) || message.items.some((a) => !a.blob)) return false;
+  // Claim a retry synchronously. A second tap on the same button is a no-op.
+  if (message.reason && !failedSends.value.includes(message)) return false;
+  keepFailed(message, { retrying: true, reason: "Delivery unconfirmed", uncertain: true });
+  return true;
+}
+
+// Blob URLs belong to a mounted tray or an optimistic bubble. Navigation revokes
+// those URLs. Neither an unfinished draft nor a failed upload stores them.
+export const withUrls = (items) => items.map((a) => ({ ...a, url: URL.createObjectURL(a.blob) }));
+export const withoutUrls = (items) => items.map(({ kind, name, blob }) => ({ kind, name, blob }));
+const staged = new Map();
+
+export function stageFiles(sid, items) {
+  if (sid && items.length) staged.set(sid, [...(staged.get(sid) || []), ...items]);
+}
+
+export function takeFiles(sid) {
+  const items = staged.get(sid) || [];
+  staged.delete(sid);
+  return withUrls(items);
+}

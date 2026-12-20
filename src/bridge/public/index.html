@@ -113,6 +113,9 @@
     <link rel="modulepreload" href="/report-document.js" />
     <link rel="modulepreload" href="/report-parts.js" />
     <link rel="modulepreload" href="/lightbox.js" />
+    <link rel="modulepreload" href="/reading-position.js" />
+    <link rel="modulepreload" href="/search-jump.js" />
+    <link rel="modulepreload" href="/failed-sends.js" />
     <link rel="modulepreload" href="/waiting.js" />
     <link rel="modulepreload" href="/cards.js" />
     <link rel="modulepreload" href="/dictation.js" />
@@ -169,8 +172,13 @@
         --red-tint: rgba(255, 128, 128, 0.12); /* answer-pending badge bg = --red at low alpha */
         --red-banner: rgba(255, 128, 128, 0.16); /* connection-lost banner bg */
         --peach-tint: rgba(255, 199, 153, 0.1); /* selected option / approve pill bg */
-        --danger-bg: rgba(255, 128, 128, 0.1); /* destructive command box bg */
-        --danger-border: rgba(255, 128, 128, 0.4);
+        --decision-bg: #181818;
+        --decision-muted: #adadb0;
+        --decision-chat: #212122;
+        --command-bg: #0e0e0f;
+        --command-control: #141415;
+        --command-program: #99e5d2;
+        --command-arg: #bfbdde;
         --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; /* code-style tags/labels */
         --bubble-pad-x: 13px; /* .bubble horizontal padding — negated by full-bleed tables */
         --addbg: rgba(153, 255, 228, 0.09); /* diff added-line row (mint tint) */
@@ -411,8 +419,7 @@
       .age { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .card { background: var(--surface); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
       .card.alert { border: 1px solid var(--peach); }
-      /* card heading (question / approve / running) — referenced by cards.js but had no
-         rule, so it rendered as plain body text; bold + a gap separates it from the body. */
+      /* Terminal dialog and running tool headings. */
       .who { font-weight: 500; font-size: 13px; margin-bottom: 6px; color: var(--muted); font-family: var(--mono); }
       pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--mint); }
       .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -420,21 +427,7 @@
       .opt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; }
       .opt-label { font-weight: 600; }
       .opt-desc { color: var(--muted); font-size: 12px; line-height: 1.35; white-space: normal; }
-      .opt-preview {
-        align-self: stretch;
-        margin: 4px 0 0;
-        padding: 8px;
-        background: var(--bg);
-        border-radius: 6px;
-        color: var(--muted);
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        line-height: 1.4;
-        white-space: pre;
-        overflow-x: auto;
-        max-height: 240px;
-        overflow-y: auto;
-      }
+
       .err { color: var(--red); padding: 8px; }
       .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px 12px; height: 100%; }
       @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -766,6 +759,15 @@
       .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
       .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: var(--doc-link-line); text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
       .reports .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
+      .search-target { min-width: 0; border-left: 2px solid var(--peach); padding-left: 8px; margin: 4px 0 12px -6px; }
+      .search-target.reply { margin-bottom: 32px; }
+      .search-label { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; color: var(--peach); font: var(--meta); }
+      .reports .ex .search-target .bubble { margin-bottom: 0; }
+      .search-mark { background: rgba(255, 167, 100, 0.38); color: var(--fg); border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 167, 100, 0.38); }
+      /* One exchange's replies, one Claude turn each, then its footer row. */
+      .reports .seg-rule { border-top: 1px solid var(--hair); margin: -8px 4px 24px; }
+      .reports .doc:has(+ .wfold-wrap, + .live-wrap) { margin-bottom: 4px; }
+      .reports .ex > :is(.wfold-wrap, .live-wrap):last-child { margin-bottom: 28px; }
 
       /* Tables: open, hairline rows, numbers right-aligned and unbroken. 13px type and 8px cell
          padding are what table-layout.js measures with; dropping the outer padding only frees room. */
@@ -835,11 +837,27 @@
       /* bottom nav bar (inside the dock — thumb-reachable; carries back, title,
          status/usage, and the attention-jump button) */
       .navbar { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; margin-bottom: 4px; }
+      .report-jump, .search-nav button { flex: none; background: none; color: var(--peach); border: 0; padding: 0 4px; min-height: 44px; font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+      .report-jump { margin: -10px -3px; min-width: 82px; }
+      .navbar:has(.report-jump):has(.modebadge) { flex-wrap: wrap; }
+      .navbar:has(.modebadge) .report-jump { order: -1; flex-basis: 100%; margin: -8px 0 0; border-bottom: 1px solid var(--border); }
+      @media (max-width: 389px) {
+        .navbar:has(.report-jump) { flex-wrap: wrap; }
+        .navbar .report-jump { order: -1; flex-basis: 100%; margin: -8px 0 0; border-bottom: 1px solid var(--border); }
+      }
+      .report-jump:active, .search-nav button:active { opacity: 0.6; }
+      .search-nav { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); margin: -8px 0 8px; }
+      .search-nav span, .search-nav .match-jump { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+      .search-nav button:last-child { color: var(--muted); }
       /* ≥44px hit area (Apple HIG) without shifting layout — negative margin offsets the pad */
       .iconbtn { background: none; border: none; padding: 11px 12px; margin: -11px -6px; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; line-height: 1; }
       /* title = list-row anatomy (status dot + AI name) so the detail header and the
          home row read as the same object; the dot replaces the old status glyph */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+      .nav-label, .nav-meta { display: contents; }
+      .reading .nav-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+      .reading .nav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+      .navbar .reading .navctx { margin-left: 0; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* ConnPill. Loud on purpose: until confirmed, what's shown may be behind the real
          session — don't act on it blind. Its 1.5s delay lives in shared/wait-state.js; no
@@ -861,7 +879,7 @@
       .attn { background: none; border: 1px solid var(--peach); color: var(--peach); border-radius: 14px; padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
       .attn:active { background: var(--hover); }
 
-      /* bottom dock (composer / question / approval) — a flex child, not fixed, so it
+      /* bottom dock (composer / terminal dialog) — a flex child, not fixed, so it
          never overlaps the scroll region or sits under the keyboard */
       .dock {
         flex: none;
@@ -877,7 +895,7 @@
          which would leave an empty band between the composer and the keyboard */
       .kb .dock { padding-bottom: 8px; }
       .dock-inner { max-width: 680px; margin: 0 auto; }
-      /* Tall questions must fit the space left below the top clearance, including
+      /* Tall dialogs must fit the space left below the top clearance, including
          when the keyboard or landscape orientation reduces the viewport. Only the
          card-holding dock scrolls: an overflow on the composer's dock would clip the
          slash menu, which floats above the composer inside this box. */
@@ -888,7 +906,7 @@
       .iphone-pwa .dock-inner.card { min-height: 0; overflow-y: auto; }
       /* Floating button stack — hugs the top edge of the dock, right side. Sits in the dock's
          positioning context so it tracks the dock's top regardless of dock height (composer
-         vs. tall question card). Holds the always-on prev/next-prompt pill plus the jump-to-
+         vs. tall dialog card). Holds the always-on prev/next-prompt pill plus the jump-to-
          latest button that fades in only when scrolled up. */
       .dockbtns {
         position: absolute;
@@ -943,6 +961,36 @@
       .promptnav button + button { border-top: 1px solid var(--dim); }
       .scrollbtn svg, .promptnav svg { display: block; }
       .flash { color: var(--red); font-size: 13px; padding: 2px 4px 8px; }
+      .failure-notice {
+        display: flex; align-items: center; gap: 9px; min-height: 56px;
+        padding: 6px 12px 6px 16px;
+        background: #21191a; border-top: 1px solid #48312f; border-bottom: 1px solid #3d292a;
+        font-size: 14px;
+      }
+      .dock .failure-notice { margin: -8px -16px 8px; }
+      .flash + .failure-notice { margin-top: 0; }
+      .home-failures { flex: none; max-height: 40%; overflow-y: auto; padding-bottom: var(--safe-bottom); }
+      .failure-notice svg, .failure-title svg { flex: none; color: var(--red); }
+      .failure-notice div { flex: 1; min-width: 0; }
+      .failure-notice b, .failure-notice span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .failure-notice b { font-weight: 600; }
+      .failure-notice span { color: var(--muted); font-size: 13px; margin-top: 3px; }
+      .failure-notice button, .failure-back {
+        flex: none; padding: 0 6px; min-height: 44px; border: none;
+        color: var(--peach); background: none; font-weight: 600; font-size: 14px;
+      }
+      .failure-notice .dismiss { width: 44px; color: var(--muted); }
+      .failed-send { align-self: stretch; flex: none; border-top: 1px solid var(--border); margin-top: 18px; padding: 16px 0 6px; overflow-wrap: anywhere; }
+      .failure-title, .failure-file, .failure-actions { display: flex; align-items: center; gap: 9px; }
+      .failure-title { color: var(--red); font-size: 14px; font-weight: 600; }
+      .failure-detail { color: var(--muted); font-size: 13px; line-height: 1.4; margin: 5px 0 12px; }
+      .failure-file { font: 14px/1.5 ui-monospace, monospace; color: var(--muted); }
+      .failure-file label { margin-left: auto; color: var(--peach); font: 600 14px/44px system-ui; }
+      .failure-text { white-space: pre-wrap; max-height: 28dvh; overflow-y: auto; margin-top: 5px; }
+      .failure-actions { margin-top: 15px; }
+      .failure-actions button { flex: 1; min-height: 44px; font-size: 15px; }
+      .failure-actions .discard { color: var(--red); }
+      .failure-back { align-self: stretch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       /* standing archived notice (not an error) — muted, not the red flash tone */
       .flash.archived { color: var(--muted); }
       /* restore-on-interrupt toast — attention, not failure */
@@ -1040,6 +1088,13 @@
         font-weight: 700;
       }
       .composer .send:disabled { background: var(--surface); color: var(--dim); }
+      .composer.paused :is(.field, .cbtn, .send) {
+        background: var(--surface); border: 1px solid var(--dim); color: var(--muted); opacity: 0.9; cursor: default;
+      }
+      .composer.paused .field { align-items: center; gap: 8px; -webkit-user-select: none; user-select: none; }
+      .composer.paused .field svg { flex: none; }
+      .composer.paused .field span { line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .composer.paused .saved { color: var(--decision-muted); }
       .composer .stop {
         flex: none;
         width: 40px;
@@ -1418,6 +1473,11 @@
       }
       .donetoggle:active { background: none; color: var(--muted); }
       .donetoggle .chev { display: inline-block; width: 1em; }
+      /* every member of a fork/handoff family leads its sub-line with the family's name, in its color */
+      .familyname { color: var(--group-color); }
+      /* a short bar on the left edge, held off the rounded corners so it reads as a mark, not a border */
+      .inboxrow.grouped { position: relative; }
+      .inboxrow.grouped::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 2px 2px 0; background: var(--group-color); }
       .row.done { opacity: 0.8; }
       .row .wokemark { font-size: 11px; margin-right: 4px; vertical-align: 1px; }
 
@@ -1615,12 +1675,11 @@
       .sheethead { display: flex; align-items: center; gap: 10px; padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--sheet-line); }
       .sheethead .name { font-size: 15px; }
 
-      /* card context label (question / approve / running) — was unstyled body text */
+      /* Terminal dialog and running tool labels. */
       .who { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
       .who.danger { color: var(--red); }
 
-      /* question card: cap height so a tall (many-option) card scrolls INSIDE the dock
-         instead of clipping options off-screen; the submit bar stays pinned below it */
+      /* Terminal dialogs stay in the dock. */
       .qcard { display: flex; flex-direction: column; max-height: 68dvh; }
       .qtext { margin-bottom: 8px; }
       .qcard .opts { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; margin-top: 0; padding-top: 2px; }
@@ -1628,37 +1687,87 @@
          in its own box, so the options stay on screen */
       .dialog-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
       .qcard .dialog-opts { flex: none; }
-      .opt-head { display: flex; align-items: flex-start; gap: 8px; }
-      .opt-check { flex: none; font-size: 16px; line-height: 1; margin-top: 1px; color: var(--dim); }
-      .opt.sel { border-color: var(--peach); background: var(--peach-tint); }
-      .opt.sel .opt-check { color: var(--peach); }
-      .opt-submit { flex: none; margin-top: 10px; padding: 13px; border: none; border-radius: 10px; background: var(--peach); color: var(--bg); font-weight: 700; font-size: 15px; }
-      /* opacity:1 overrides the global button:disabled 0.4 — the muted-on-surface
-         already reads as inactive without fading it into the background. */
-      .opt-submit:disabled { background: var(--surface); color: var(--muted); opacity: 1; }
-      /* Multi-question wizard nav: Back + Next/Submit share a row. */
-      .qnav { display: flex; gap: 8px; }
-      .qnav .opt-submit { flex: 1; }
-      /* "Chat about this": secondary action below the card — declines the prompt and hands
-         the dock to the composer so you can redirect/clarify in free text. */
-      .qwrap { display: flex; flex-direction: column; min-height: 0; }
-      .chat-about { flex: none; margin-top: 8px; padding: 12px; border: 1px solid var(--dim); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; }
-
-      /* approval card: distinct primary (Allow) vs secondary (Deny); destructive
-         commands get a red command box + a warning tag. Capped like .qcard: a long
-         command scrolls inside its box so the buttons never leave the screen. */
-      .acard { display: flex; flex-direction: column; max-height: 68dvh; }
-      .acard > * { flex: none; }
-      .acard > pre, .acard > .approve-msg { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-      .approve-snooze { color: var(--peach); font-size: 14px; margin-top: 6px; }
-      .approve-msg { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .qcard .chat-about { flex: none; margin-top: 8px; padding: 12px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 600; }
+      .handoff { width: 100%; flex: none; overflow-wrap: anywhere; }
+      .handoff strong { display: block; margin: 4px 0; }
       .approve-desc { color: var(--muted); font-size: 13px; margin-bottom: 2px; }
-      pre.cmd-danger { color: var(--red); background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: 6px; padding: 8px; }
       .risk-tag { color: var(--red); font-size: 12px; font-weight: 700; margin-top: 6px; }
-      .approve-btns { display: flex; gap: 10px; margin-top: 10px; }
-      .approve-btns button { flex: 1; }
-      .btn-allow { background: var(--peach); color: var(--bg); border: none; font-weight: 700; }
-      .btn-deny { background: var(--surface); border: 1px solid var(--dim); color: var(--fg); }
+
+      /* Questions and approvals run edge to edge at the end of the same scroll as the report. */
+      .scroll.thread:has(> .decision) { padding-bottom: 0; }
+      .decision {
+        flex: none; align-self: stretch; min-width: 0; margin: 16px -12px 0; padding: 18px 18px 16px;
+        background: var(--decision-bg); border-top: 1px solid var(--peach); overflow-wrap: anywhere;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      }
+      .decision-cue { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--decision-muted); font-size: 12px; text-align: right; }
+      .decision-cue strong {
+        display: flex; align-items: center; flex: none; gap: 9px; min-height: 22px; color: var(--peach);
+        font: 620 12px/1 var(--mono); letter-spacing: 0.045em; text-transform: uppercase;
+      }
+      .decision-cue strong span {
+        display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px;
+        font-size: 14px; background: var(--peach); color: var(--bg);
+      }
+      .decision h2 { margin: 13px 0 16px; font-size: 19px; font-weight: 650; line-height: 1.3; text-wrap: pretty; }
+      .decision .opt {
+        flex-direction: row; align-items: center; gap: 12px; min-height: 65px; padding: 13px 0;
+        border: 0; border-top: 1px solid var(--chart-grid); border-radius: 0; background: none;
+      }
+      .decision .opt:active { background: var(--hover); }
+      .opt-key {
+        display: grid; place-items: center; flex: none; width: 25px; height: 25px; font: 500 13px/1 var(--mono);
+        color: var(--doc-fg); background: var(--doc-hair); border: 1px solid var(--doc-rule); border-radius: 6px;
+      }
+      .opt[aria-pressed="true"] .opt-key { color: var(--bg); background: var(--peach); border-color: var(--peach); }
+      .opt-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+      .opt-copy .opt-desc { color: var(--decision-muted); }
+      .opt-preview { margin-top: 3px; font: 440 11px/1.55 var(--mono); white-space: pre-wrap; color: var(--muted); }
+      .question .chat-about {
+        display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 10px; padding: 11px 12px;
+        text-align: left; background: var(--decision-chat); border: 1px solid var(--doc-rule); border-radius: 9px;
+      }
+      .question .chat-about:active { background: var(--hover); }
+      .question .chat-about svg { flex: none; }
+      .question .chat-about strong { display: block; font-size: 14px; font-weight: 580; line-height: 1.32; }
+      .question .chat-about small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--decision-muted); }
+      .qnav, .approve-btns { display: flex; gap: 10px; margin-top: 12px; }
+      .qnav button, .approve-btns button { flex: 1; min-height: 44px; }
+      .opt-submit, .btn-allow { background: var(--peach); color: var(--bg); border: none; font-weight: 700; }
+      .opt-submit:disabled { background: var(--doc-rule); color: var(--decision-muted); opacity: 1; }
+      .opt-submit:active, .approve-btns button:active { opacity: 0.85; }
+
+      .approval h2 { margin-bottom: 14px; }
+      .approval .snippet, .approval > pre { background: var(--command-bg); border: 1px solid var(--doc-rule); border-radius: 9px; }
+      .approval .snippet { overflow: hidden; }
+      .approval .listing, .approval > pre { padding: 12px 13px; }
+      .approval .listing { display: flex; align-items: flex-start; gap: 9px; }
+      .approval .listing > span { color: var(--muted); font: 430 12.5px/1.55 var(--mono); -webkit-user-select: none; user-select: none; }
+      .approval pre {
+        margin: 0; min-width: 0; color: var(--doc-fg); font: 430 12.5px/1.55 var(--mono); tab-size: 2;
+        white-space: pre-wrap; word-break: normal; -webkit-user-select: text; user-select: text;
+      }
+      .approval code { font: inherit; }
+      .snippet .program { color: var(--command-program); }
+      .snippet .operator { color: var(--peach); }
+      .snippet .arg { color: var(--command-arg); }
+      .snippet .disclose {
+        display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0 14px; min-height: 44px;
+        font-weight: 510; font-size: 13px; color: var(--doc-fg); background: var(--command-control);
+        border: none; border-top: 1px solid var(--chart-grid); border-radius: 0;
+      }
+      .snippet .disclose:first-child { border-top: 0; border-bottom: 1px solid var(--chart-grid); }
+      .snippet .disclose:active { background: var(--hover); }
+      .snippet .disclose:focus-visible { outline-offset: -2px; }
+      .snippet .disclose::after {
+        content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+        transform: rotate(45deg);
+      }
+      .snippet .disclose[aria-expanded="true"]::after { transform: rotate(225deg); }
+      .approval .warning { display: flex; gap: 7px; margin: 11px 0 13px; color: var(--red); font-size: 13px; font-weight: 450; line-height: 1.4; text-wrap: pretty; }
+      .approval .warning svg { flex: none; margin-top: 1px; }
+      .approve-snooze { color: var(--peach); font-size: 14px; margin-bottom: 6px; }
+      .approve-msg { margin-top: 12px; white-space: pre-wrap; }
 
       /* pending (blocked-on-you) pill on a list row — distinct from a done session */
       .pendingbadge { flex: none; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }

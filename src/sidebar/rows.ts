@@ -12,7 +12,7 @@
  *   wraps, shifting every row below and corrupting click + scroll math).
  */
 import { abbreviateRepo } from "../core/notifications";
-import { deriveSections, effectiveSince, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
+import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession, type Section } from "../core/inbox-model";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { renderMode, type Mode, type RepoRow } from "./modes";
 import type { SearchHit } from "./search-worker";
@@ -98,12 +98,11 @@ const SECTION_HINTS: Record<Section, string> = {
   done: "↵  e f  ?",
 };
 
-// the overflow indicator's words, in section order
+// the overflow indicator's words, in section order. Only sections that may need
+// you count: hidden parked and recent rows are left unannounced.
 const SECTION_LABELS: [Section, string][] = [
   ["needs-you", "needs you"],
   ["running", "running"],
-  ["parked", "parked"],
-  ["done", "recent"],
 ];
 
 function helpLines(): string[] {
@@ -143,7 +142,7 @@ function helpLines(): string[] {
 // repo/name echo just duplicated the list
 export function detailFor(s: InboxSession, now: number): string | null {
   if (s.disposition?.kind === "blocked") return `✗ ${s.disposition.note}`;
-  if (s.disposition?.kind === "snoozed") return `☾ until ${fmtWakeAbs(s.disposition.until, now)}`;
+  if (s.disposition?.kind === "snoozed" && !isWoken(s, now)) return `☾ until ${fmtWakeAbs(s.disposition.until, now)}`;
   return null;
 }
 
@@ -159,15 +158,16 @@ function sessionLine(
   const right = truncate(opts.right, Math.max(2, width - 9));
   const name = displayName(s.name) || s.id.slice(0, 8);
   const rightWidth = plainLen(right);
-  const label = truncate(name, width - 1 - rightWidth - 1);
+  const indent = s.group ? 2 : 1;
+  const label = truncate(name, width - indent - rightWidth - 1);
   const labelWidth = plainLen(label);
-  const pad = " ".repeat(Math.max(1, width - 1 - labelWidth - rightWidth));
+  const pad = " ".repeat(Math.max(1, width - indent - labelWidth - rightWidth));
   const sel = vs.focused && s.id === vs.selectedId;
   // passive "you are here" pin: the session in this window's active pane.
   // white, not a status color — the bar means "you are here" regardless of
   // the session's state (mint here read as "running")
   const pinned = !!vs.activePaneId && s.real?.paneId === vs.activePaneId;
-  const marker = pinned ? fg(C.fg, "▎") : " ";
+  const marker = (pinned ? fg(C.fg, "▎") : " ") + (s.group ? fg(s.group.color, "▎") : "");
   const name1 = sel ? bold(fg(nameColor, label)) : fg(nameColor, label);
   // rightRendered = caller-colored right slot (glyph vs age in different
   // colors); only usable when truncation didn't alter the plain string
@@ -188,9 +188,9 @@ function sessionLine(
   const prColor = (s.pr?.number && PR_CHIP_COLOR[s.pr.state]) || "";
   const prText = prColor ? `#${s.pr!.number}` : "";
   const prWidth = plainLen(prText);
-  const repoLabel = truncate(repo, width - 1 - prWidth - 1);
+  const repoLabel = truncate(repo, width - indent - prWidth - 1);
   const repoWidth = plainLen(repoLabel);
-  const pad2 = " ".repeat(Math.max(1, width - 1 - repoWidth - prWidth));
+  const pad2 = " ".repeat(Math.max(1, width - indent - repoWidth - prWidth));
   const line2 = `${marker}${fg(C.dim, repoLabel)}${pad2}${prText ? fg(prColor, prText) : ""}`;
   return [wrap(line1), wrap(line2)];
 }
@@ -329,36 +329,48 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   const chromeRows = (vs.focused && vs.snoozeMenuFor ? 2 : 1) + (detail ? 1 : 0);
   const contentHeight = Math.max(1, height - chromeRows);
 
-  // overflow: a line names what's hidden below the list — unfocused, the
-  // bottom row (blank but for a flash); focused, the list window's last line,
-  // above the detail row and hints
-  const overflow = lines.length > contentHeight;
-  const windowHeight = overflow && vs.focused ? Math.max(1, contentHeight - 1) : contentHeight;
+  // the line under the list (focused: above the detail row and hints;
+  // unfocused: the bottom row) is held only when it has something to say — the
+  // selected row's group, a flash, or Needs you / Running rows hidden below —
+  // otherwise the list runs into it
+  const groupLabel = vs.focused && sel?.group ? ` ${fg(sel.group.color, truncate(`▎${sel.group.label}`, dims.width - 2))}` : "";
+  const flash = !vs.focused && vs.flash && now < vs.flashUntil ? ` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}` : "";
+  const room = vs.focused ? contentHeight : contentHeight + 1;
 
   // scroll: after a wheel, wherever the wheel left it. Otherwise it stays put,
   // moving just far enough to keep a row in view — focused, the selection;
   // glance mode, this window's own session
   const pinnedId = vs.activePaneId ? sessions.find((s) => s.real?.paneId === vs.activePaneId)?.id : undefined;
   const anchor = vs.scrollHold === "wheel" ? undefined : span.get((vs.focused ? vs.selectedId : pinnedId) ?? "");
-  let scrollTop = vs.scrollTop;
-  scrollTop = Math.max(0, Math.min(scrollTop, lines.length - windowHeight));
-  if (anchor && vs.focused && vs.scrollHold !== "click") {
-    // a row of margin each side of the selection, so j/k shows the row it
-    // lands on next; the first row scrolls to the very top. Skipped when the
-    // window can't fit both margins, or repaints would flip between them
-    const i = visible.findIndex((v) => v.id === vs.selectedId);
-    const lo = i === 0 ? 0 : span.get(visible[i - 1]!.id)![0];
-    const hi = span.get(visible[i + 1]?.id ?? "")?.[1] ?? anchor[1];
-    if (hi - lo < windowHeight) {
-      if (lo < scrollTop) scrollTop = lo;
-      else if (hi >= scrollTop + windowHeight) scrollTop = hi - windowHeight + 1;
+  const place = (windowHeight: number) => {
+    let scrollTop = Math.max(0, Math.min(vs.scrollTop, lines.length - windowHeight));
+    if (anchor && vs.focused && vs.scrollHold !== "click") {
+      // a row of margin each side of the selection, so j/k shows the row it
+      // lands on next; the first row scrolls to the very top. Skipped when the
+      // window can't fit both margins, or repaints would flip between them
+      const i = visible.findIndex((v) => v.id === vs.selectedId);
+      const lo = i === 0 ? 0 : span.get(visible[i - 1]!.id)![0];
+      const hi = span.get(visible[i + 1]?.id ?? "")?.[1] ?? anchor[1];
+      if (hi - lo < windowHeight) {
+        if (lo < scrollTop) scrollTop = lo;
+        else if (hi >= scrollTop + windowHeight) scrollTop = hi - windowHeight + 1;
+      }
     }
-  }
-  if (anchor) {
-    // the selection itself wins when the window can't fit the margin too
-    if (anchor[0] < scrollTop) scrollTop = anchor[0];
-    else if (anchor[1] >= scrollTop + windowHeight) scrollTop = anchor[1] - windowHeight + 1;
-  }
+    if (anchor) {
+      // the selection itself wins when the window can't fit the margin too
+      if (anchor[0] < scrollTop) scrollTop = anchor[0];
+      else if (anchor[1] >= scrollTop + windowHeight) scrollTop = anchor[1] - windowHeight + 1;
+    }
+    // never end on a two-line row's first line: a row the window can't fit
+    // whole is hidden, and counted by the indicator
+    const hidden = visible.filter((v) => span.get(v.id)![1] >= scrollTop + windowHeight);
+    return { windowHeight, scrollTop, hidden };
+  };
+  const urgent = (hidden: VisibleRow[]) => hidden.some((v) => SECTION_LABELS.some(([section]) => section === v.section));
+  const full = place(room);
+  const held = groupLabel || flash || urgent(full.hidden);
+  const { windowHeight, scrollTop, hidden } = held ? place(Math.max(1, room - 1)) : full;
+
   // a window starting on a two-line row's branch line blanks it rather than
   // scroll on: scrolling would add a row at the bottom, past the margin
   const top = rowAtLine[scrollTop];
@@ -366,11 +378,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     lines[scrollTop] = "";
     rowAtLine[scrollTop] = undefined;
   }
-
-  // never end on a two-line row's first line: a row the window can't fit
-  // whole is hidden, and counted by the indicator
   const end = scrollTop + windowHeight;
-  const hidden = visible.filter((v) => span.get(v.id)![1] >= end);
   for (const v of hidden) {
     const [first, last] = span.get(v.id)!;
     for (let i = first; i <= last; i++) {
@@ -387,15 +395,15 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   // drop whole trailing (least urgent) sections rather than cut one mid-count
   while (parts.length > 1 && plainLen(`↓ ${parts.join(" · ")}`) > dims.width - 2) parts.pop();
   const indicator = parts.length ? ` ${fg(C.dim, truncate(`↓ ${parts.join(" · ")}`, dims.width - 2))}` : "";
-  if (overflow && vs.focused) rows.push(indicator);
-  while (rows.length < contentHeight) rows.push("");
+  // a flash still shows unfocused: opening a session moves focus to its pane,
+  // and the flash naming what was cleared ("unparked — was snoozed …") must be seen
+  if (held) rows.push(groupLabel || flash || indicator);
+  while (rows.length < room) rows.push("");
   if (detail) rows.push(` ${fg(C.muted, truncate(detail, dims.width - 2))}`);
 
-  if (!vs.focused) {
-    // a flash still shows: opening a session moves focus to its pane, and the
-    // flash naming what was cleared ("unparked — was snoozed …") must be seen
-    rows.push(vs.flash && now < vs.flashUntil ? ` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}` : indicator);
-  } else if (vs.blockNoteFor) {
+  // unfocused: no hints — the bottom row went to the list or the held line
+  if (!vs.focused) return { rows, visible, rowAtLine, scrollTop };
+  if (vs.blockNoteFor) {
     const w = dims.width - 12;
     rows.push(` ${fg(C.peach, "✗")} ${truncate(vs.blockNote, Math.max(4, w))}${fg(C.peach, "▏")} ${fg(C.dim, "↵ ⎋")}`);
   } else if (vs.snoozeMenuFor) {

@@ -1,6 +1,21 @@
 // Transient feedback: the error/notice flash above the composer, the copied pill and
 // the success notice.
 import { copied, flash, flashKind, flashUndo, notice } from "./state.js";
+import { html } from "./markup.js";
+
+export const warningIcon = html`<svg width="17" height="17" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3Z M12 9v4 M12 17h.01"/>
+</svg>`;
+
+export function FailureNotice({ title, detail, label, onClick, onDismiss }) {
+  return html`<div class="failure-notice" role="alert">
+    ${warningIcon}
+    <div><b>${title}</b><span>${detail}</span></div>
+    ${onClick && html`<button onClick=${onClick}>${label}</button>`}
+    ${onDismiss && html`<button class="dismiss" aria-label="Dismiss" onClick=${onDismiss}>✕</button>`}
+  </div>`;
+}
 
 // Transient FAILURE feedback that auto-hides after 5s. Successes are silent (a "✓ sent"
 // toast was just noise); only errors surface, so a silently-failed action isn't invisible.
@@ -50,6 +65,7 @@ const REASON_TEXT = {
   "no-dialog": "the dialog is already gone",
   "stash-occupied": "this would destroy the draft stashed at the Mac — bring it back there first (Ctrl+S)",
   "draft-present": "rewind would replace the draft in the Mac's input box",
+  "stash-cut-failed": "couldn't clear the draft stashed at the Mac — check its input box",
   "dictation-unavailable": "dictation isn't set up on the host",
   "transcribe-failed": "transcription failed — try again",
   "no-audio": "the recording came out empty",

@@ -21,6 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { PATHS } from "./config";
+import type { InboxStore } from "./inbox-store";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
 
 export const PEERS_DIR = `${PATHS.dir}/peers`;
@@ -98,6 +99,41 @@ export function resolvePeerTarget(
   const hit = records.filter(addressed).sort((a, b) => b.seenAt - a.seenAt)[0];
   if (!hit) return null;
   return { sessionId: hit.sessionId, cwd: hit.cwd, socket: live.find((a) => a.sessionId === hit.sessionId)?.socket ?? null };
+}
+
+/** Guard the kickoff address and any replacement we gave Claude. Other peers keep their usual wake behavior. */
+export function handoffRefusal(store: InboxStore, child: string, to: string, live: NativeAddress[]): string | null {
+  const parent = store.handoffOrigin(child, to);
+  if (!parent) return null;
+  const parked = store.dispositions().get(parent);
+  if (store.isArchived(parent) || parked?.kind === "blocked" || (parked?.until ?? 0) > Date.now()) {
+    return "The handoff origin is parked or archived. Give the user the message here.";
+  }
+  const matches = live.filter((a) => a.sessionId === parent && !a.headless);
+  const inbox = matches[0];
+  if (matches.length !== 1 || !inbox?.socket || live.some((a) => a !== inbox && a.socket === inbox.socket)) {
+    return "No unique live inbox for the handoff origin. Give the user the message here.";
+  }
+  const current = `uds:${inbox.socket}`;
+  if (current === to) return null;
+  // Auto mode reviews the original destination. A rewritten call can be rejected after
+  // review. Let Claude make a fresh native call and check it again if the origin moved.
+  store.rememberHandoffAddress(child, current);
+  return `Claude0 stopped the send before delivery. The origin restarted. Its new inbox is ${current} (verified against the same origin session ID ${parent}). Use SendMessage to this current address for normal permission review.`;
+}
+
+async function checkHandoff(child: string, to: string, live: NativeAddress[]): Promise<string | null> {
+  let store: InboxStore | undefined;
+  try {
+    const { InboxStore } = await import("./inbox-store");
+    store = new InboxStore();
+    return handoffRefusal(store, child, to, live);
+  } catch (e) {
+    log(`handoff: ${e instanceof Error ? e.message : e}`);
+    return "Could not verify the recipient. Give the user the message here.";
+  } finally {
+    store?.close();
+  }
 }
 
 /** At most one waker per session: an exclusive create, taken over once stale. */
@@ -200,11 +236,9 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
 }
 
 /**
- * `claude0 peer-hook` — the SendMessage PreToolUse hook. Silent (no output) unless `to`
- * names a recorded session with no live process; then it wakes that session and answers
- * with `updatedInput` pointing at the new socket. No permission decision: the call still
- * goes through the session's own permission check. A wake that fails leaves `to` as it was,
- * so the send fails with Claude's usual "not reachable".
+ * `claude0 peer-hook` — the SendMessage PreToolUse hook. A handoff can only reach a live
+ * origin. For ordinary peers a dead address can wake a session and redirect to its new
+ * socket. Both paths leave permission to Claude.
  */
 export async function peerHook(): Promise<void> {
   try {
@@ -212,7 +246,12 @@ export async function peerHook(): Promise<void> {
     const input = JSON.parse(await Bun.stdin.text());
     const toolInput = input?.tool_input;
     if (typeof toolInput?.to !== "string") return;
-    const target = resolvePeerTarget(toolInput.to, await loadNativeAddresses(), readPeerRecords());
+    const live = await loadNativeAddresses();
+    if (toolInput.to.startsWith("uds:") && typeof input.session_id === "string") {
+      const reason = await checkHandoff(input.session_id, toolInput.to, live);
+      if (reason) return denyHandoff(reason);
+    }
+    const target = resolvePeerTarget(toolInput.to, live, readPeerRecords());
     if (!target) return;
     const socket = target.socket ?? (await wake(target.sessionId, target.cwd, started + PEER_WAIT_MS));
     if (!socket) return;
@@ -223,4 +262,10 @@ export async function peerHook(): Promise<void> {
   } catch (e) {
     log(`hook: ${e instanceof Error ? e.message : e}`);
   }
+}
+
+function denyHandoff(reason: string) {
+  console.log(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }),
+  );
 }

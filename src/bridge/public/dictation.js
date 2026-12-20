@@ -5,7 +5,14 @@ import { signal } from "@preact/signals";
 // One mic stream for the page's life: iOS asks permission once per app launch and a
 // stopped stream re-prompts sooner. The button spins (grey) only while that stream is being
 // (re)acquired — nothing records then — and red from the moment the recorder starts.
-export const mic = { stream: null };
+export const mic = { stream: null, hidden: false };
+// After the app was hidden, iOS can leave the kept stream live and unmuted yet delivering
+// nothing: every empty take so far (12-05, 12-20 twice) began within ~1s of a return. iOS
+// already mutes or ends it on most returns (109 times by 11-21), so re-acquiring after every
+// hide costs little more than it already does.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) mic.hidden = true;
+});
 export const DICTATION_ATTEMPTS = 3;
 // An upload with no response (offline, tailnet blip) keeps retrying this long; a
 // recording is never thrown away for a network hiccup shorter than this.
@@ -54,7 +61,8 @@ export async function ensureMic() {
   // iOS can mute the kept stream (seen after the app sat in the background) and leave it
   // muted: still "live", no orange mic dot, and it records silence until the app restarts.
   // Only a fresh getUserMedia gets the mic back.
-  if (!track || track.readyState !== "live" || track.muted) {
+  if (!track || track.readyState !== "live" || track.muted || mic.hidden) {
+    mic.hidden = false;
     if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
     mic.stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO });
     track = mic.stream.getAudioTracks()[0];

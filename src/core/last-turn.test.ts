@@ -143,6 +143,12 @@ const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt") =
 
 test("isPromptRecord: queued-prompt attachments count; task-notification mode doesn't", () => {
   expect(isPromptRecord(queuedPrompt("also fix the tests", "t"))).toBe(true);
+  // A send with an image is written as blocks, not a string.
+  const withImage = {
+    ...queuedPrompt("", "t"),
+    attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] },
+  };
+  expect(isPromptRecord(withImage)).toBe(true);
   expect(isPromptRecord(queuedPrompt("<task-notification>\n<task-id>b1</task-id>", "t", "task-notification"))).toBe(false);
   // Same NON_PROMPT gate as typed prompts — a queued slash-command echo is plumbing.
   expect(isPromptRecord(queuedPrompt("<command-message>/foo</command-message>", "t"))).toBe(false);
