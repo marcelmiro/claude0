@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
-import { loadNativeAddresses } from "./session-state";
+import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
 import { getMainSession, launchClaudeWindow } from "./tmux";
 
@@ -28,18 +28,19 @@ async function readDocument(file: string) {
     const origin = bytes.toString().split(/^## Origin\s*$/m);
     const section = origin.length === 2 ? origin[1]!.split(/^## /m)[0]! : "";
     const parent = section.match(/^- Claude session ID: (\S+)$/m)?.[1];
-    const address = section.match(/^- Session: (.+)$/m)?.[1];
+    const address = section.match(/^- Reply address: (uds:\/.+|unavailable)$/m)?.[1];
     const consent = section.match(/^- Handback: (approved|not approved)$/m)?.[1];
     if (!parent || !uuid.test(parent) || !address || !consent) throw new Error("Missing handoff origin or handback decision");
     const digest = Bun.CryptoHasher.hash("sha256", bytes, "hex");
-    return { parent, address, handback: consent === "approved", digest, bytes };
+    if (address === "unavailable" && consent === "approved") throw new Error("Handback needs a reply address");
+    return { parent, address: address === "unavailable" ? null : address, handback: consent === "approved", digest, bytes };
   } finally {
     await fd.close();
   }
 }
 
-function kickoff(file: string, doc: { address: string; handback: boolean }): string {
-  return `Continue from ${file}. Origin session: ${doc.address}. Handback ${doc.handback ? "approved" : "not approved"}.`;
+function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
+  return `Continue from ${file}. Origin session: ${doc.address ?? "unavailable"}. Handback ${doc.handback ? "approved" : "not approved"}.`;
 }
 
 async function directoryId(path: string) {
@@ -48,18 +49,14 @@ async function directoryId(path: string) {
   return `${info.dev}:${info.ino}`;
 }
 
-async function matchesOrigin(parent: string, address: string) {
-  const live = (await loadNativeAddresses()).filter((a) => a.name === address);
-  return live.length === 1 && live[0]!.sessionId === parent && !live[0]!.headless;
-}
-
 export async function offerHandoff(args: string[]) {
   try {
     const [file, destination, task] = args;
     if (!file || !destination || !task?.trim() || task.length > 200 || args.length !== 3 || !process.env.TMUX_PANE)
       throw new Error('Usage in tmux: claude0 handoff <file> <project-dir> "<short task>"');
-    const { parent, digest, address, handback } = await readDocument(file);
-    if (parent !== process.env.CLAUDE_CODE_SESSION_ID || !(await matchesOrigin(parent, address))) {
+    const doc = await readDocument(file);
+    const { parent, digest, handback } = doc;
+    if (parent !== process.env.CLAUDE_CODE_SESSION_ID || !(await hasInteractiveSession(parent))) {
       throw new Error("The origin no longer matches this session. Regenerate the handoff.");
     }
     const repo = await realpath(destination);
@@ -70,7 +67,6 @@ export async function offerHandoff(args: string[]) {
       digest,
       repo,
       directoryId: await directoryId(repo),
-      address,
       handback,
       createdAt: Date.now(),
     };
@@ -82,7 +78,7 @@ export async function offerHandoff(args: string[]) {
     }
     console.log(`Offered “${task}” in ${repo}. Nothing started.
 When Claude is idle, reply here with "approve handoff ${offer.id}" or "decline handoff ${offer.id}", or decide in Portkey.
-Manual kickoff: ${kickoff(file, offer)}`);
+Manual kickoff: ${kickoff(file, doc)}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Could not offer handoff");
     process.exitCode = 1;
@@ -101,7 +97,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
     if (doc.digest !== offer.digest || doc.parent !== parent || (await directoryId(offer.repo)) !== offer.directoryId) {
       return { ok: false, reason: "The handoff or project changed. Request a fresh offer." };
     }
-    if (!(await matchesOrigin(parent, doc.address))) return { ok: false, reason: "The origin address changed. Request a fresh offer." };
+    if (!(await hasInteractiveSession(parent))) return { ok: false, reason: "The origin is no longer open. Request a fresh offer." };
     const target = await getMainSession();
     if (!target) return { ok: false, reason: "No tmux session is available." };
     const child = crypto.randomUUID();
@@ -113,7 +109,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
     for (let i = 0; i < 24; i++) {
       await Bun.sleep(400);
       if ((await loadPaneSessions())[pane] === child) {
-        store.link(child, parent, "handoff", Date.now());
+        store.linkHandoff(child, parent, doc.address);
         return { ok: true, sessionId: child };
       }
     }
@@ -137,7 +133,7 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
       if (line && isInputRecord(JSON.parse(line))) return;
     }
   }
-  store.linkKickoff(child, doc.parent, file);
+  store.linkHandoff(child, doc.parent, doc.address, file);
 }
 
 export async function handoffHook() {

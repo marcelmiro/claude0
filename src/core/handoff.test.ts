@@ -8,8 +8,8 @@ import { composeSessions, deriveSections, sessionGroups, type InboxSession } fro
 const parent = crypto.randomUUID();
 const child = crypto.randomUUID();
 const file = `/tmp/handoff-${child}.md`;
-const address = "Dictation";
-const text = `# Vocabulary\n## Origin\n\n- Session: ${address}\n- Claude session ID: ${parent}\n- Handback: not approved\n\n## Working with the origin\n`;
+const address = "uds:/tmp/cc-socks/100.sock";
+const text = `# Vocabulary\n## Origin\n\n- Reply address: ${address}\n- Claude session ID: ${parent}\n- Handback: not approved\n\n## Working with the origin\n`;
 const kickoff = `Continue from ${file}. Origin session: ${address}. Handback not approved.`;
 
 function offer(overrides: Partial<HandoffOffer> = {}): HandoffOffer {
@@ -20,7 +20,6 @@ function offer(overrides: Partial<HandoffOffer> = {}): HandoffOffer {
     digest: "old",
     repo: "/tmp",
     directoryId: "old",
-    address,
     handback: false,
     createdAt: Date.now(),
     ...overrides,
@@ -41,8 +40,29 @@ describe("manual handoff", () => {
     await Bun.write(`${projects}/origin/${parent}.jsonl`, "{}\n");
     await linkManualKickoff(store, child, kickoff, projects);
     expect(store.parentOf(child)).toEqual({ parentId: parent, kind: "handoff" });
+    expect(store.handoffOrigin(child, address)).toBe(parent);
+    expect(store.handoffOrigin(child, "uds:/another.sock")).toBeNull();
     expect(store.pendingHandoffs().size).toBe(0);
     expect((await decideHandoff(store, parent, "12345678", "approve")).ok).toBeFalse();
+    store.close();
+  });
+
+  test("a handoff without messaging still links, with no return address", async () => {
+    const store = new InboxStore(":memory:");
+    await Bun.write(file, text.replace(address, "unavailable"));
+    await Bun.write(`${projects}/origin/${parent}.jsonl`, "{}\n");
+    await linkManualKickoff(store, child, kickoff.replace(address, "unavailable"), projects);
+    expect(store.parentOf(child)).toEqual({ parentId: parent, kind: "handoff" });
+    expect(store.handoffOrigin(child, "unavailable")).toBeNull();
+    store.close();
+  });
+
+  test("only the first link can set the return address when launch and prompt hooks race", () => {
+    const store = new InboxStore(":memory:");
+    store.linkHandoff(child, parent, address);
+    store.linkHandoff(child, crypto.randomUUID(), "uds:/other.sock");
+    expect(store.handoffOrigin(child, address)).toBe(parent);
+    expect(store.handoffOrigin(child, "uds:/other.sock")).toBeNull();
     store.close();
   });
 
@@ -57,6 +77,7 @@ describe("manual handoff", () => {
     store.link(fork, child, "fork", 1);
     await linkManualKickoff(store, fork, kickoff, projects);
     expect(store.parentOf(fork)).toEqual({ parentId: child, kind: "fork" });
+    expect(store.handoffOrigin(fork, address)).toBeNull();
     expect(store.pendingHandoffs().size).toBe(1);
     store.close();
   });

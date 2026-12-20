@@ -393,7 +393,6 @@ test("a handoff decision is pinned to the offered session and cannot be replayed
       digest: "fixture",
       repo: "/tmp",
       directoryId: "fixture",
-      address: "origin",
       handback: false,
       createdAt: Date.now(),
     });

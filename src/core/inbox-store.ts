@@ -31,7 +31,6 @@ export interface HandoffOffer {
   digest: string;
   repo: string;
   directoryId: string;
-  address: string;
   handback: boolean;
   createdAt: number;
 }
@@ -397,13 +396,15 @@ export class InboxStore {
 
   // ── provenance (ADR 0013) ──────────────────────
 
-  link(childId: string, parentId: string, kind: "fork" | "handoff", now: number): void {
-    this.db
-      .query(
-        `INSERT INTO links(child_id, parent_id, kind, created_at) VALUES (?, ?, ?, ?)
+  link(childId: string, parentId: string, kind: "fork" | "handoff", now: number): boolean {
+    return (
+      this.db
+        .query(
+          `INSERT INTO links(child_id, parent_id, kind, created_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(child_id) DO NOTHING`,
-      )
-      .run(childId, parentId, kind, now);
+        )
+        .run(childId, parentId, kind, now).changes > 0
+    );
   }
 
   links(): { child: string; parent: string }[] {
@@ -437,11 +438,25 @@ export class InboxStore {
     return row ? JSON.parse(row.offer) : null;
   }
 
-  linkKickoff(child: string, parent: string, file: string): void {
+  // The kickoff socket identifies which SendMessage calls are for this handoff.
+  // The link identifies the recipient even after a resume changes that socket.
+  linkHandoff(child: string, parent: string, address: string | null, manualFile?: string): void {
     this.db.transaction(() => {
-      this.link(child, parent, "handoff", Date.now());
-      this.db.query("DELETE FROM handoffs WHERE parent_id = ? AND json_extract(offer, '$.file') = ?").run(parent, file);
+      if (!this.link(child, parent, "handoff", Date.now())) return;
+      if (address) this.rememberHandoffAddress(child, address);
+      if (manualFile)
+        this.db.query("DELETE FROM handoffs WHERE parent_id = ? AND json_extract(offer, '$.file') = ?").run(parent, manualFile);
     })();
+  }
+
+  rememberHandoffAddress(child: string, address: string): void {
+    this.setKV(`handoff-address:${child}:${address}`, "1");
+  }
+
+  handoffOrigin(child: string, address: string): string | null {
+    if (!this.getKV(`handoff-address:${child}:${address}`)) return null;
+    const link = this.parentOf(child);
+    return link?.kind === "handoff" ? link.parentId : null;
   }
 
   // ── snapshot (opaque derived-activity cache, replaced per tick) ──────────

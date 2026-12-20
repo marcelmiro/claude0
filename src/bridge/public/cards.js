@@ -325,7 +325,7 @@ export function HandoffCard({ current, sessionId }) {
     <div class="who">Linked handoff</div>
     <strong>${offer.task}</strong>
     <div class="approve-desc">${offer.repo}</div>
-    <div class="approve-desc">${offer.handback ? "Will report back here when done." : "No automatic handback."}</div>
+    <div class="approve-desc">${offer.handback ? "Completion message requested here." : "No completion message requested."}</div>
     <div class="approve-btns">
       <button class="btn-deny" disabled=${!!busy} onClick=${() => decide("decline")}>${busy === "decline" ? "Declining…" : "Decline"}</button>
       <button class="btn-allow" disabled=${!!busy} onClick=${() => decide("approve")}>${busy === "approve" ? "Starting…" : "Approve & start"}</button>
