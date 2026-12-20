@@ -1,9 +1,11 @@
 // Session verbs: POSTs to the bridge that flash a failure and refresh on success.
+import { signal } from "@preact/signals";
 import { formatWakeAbs } from "/wake-abs.js";
 import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, selectedId, sessionMenu, transcript } from "./state.js";
 import { keepTurnsForUpCount } from "./transcript.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { flashError, notify, reasonText } from "./feedback.js";
+import { uncertainFailure } from "./failed-sends.js";
 import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
@@ -12,30 +14,35 @@ import { streamLive } from "./stream.js";
 // answer/decision/message server-side and returns {ok,reason}. Failures flash and return
 // false; success is silent and returns the response body (the caller updates the UI
 // optimistically).
-export async function action(path, body, { pushed = false } = {}) {
+const flashFailure = (failure) => flashError(`✗ ${failure.reason}`);
+export async function action(path, body, { pushed = false, onFailure = flashFailure, signal = slowTimeout() } = {}) {
   try {
+    // The browser supplies the multipart boundary for attachments.
+    const multipart = body instanceof FormData;
     const r = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: slowTimeout(), // fork/send block server-side until the pane confirms
+      headers: multipart ? undefined : { "content-type": "application/json" },
+      body: multipart ? body : JSON.stringify(body),
+      signal,
     });
     let data = {};
     try {
       data = await r.json();
     } catch {}
-    if (r.ok && data.ok !== false) {
+    if (r.ok && data.ok === true) {
       // `pushed`: the change lands as a transcript append the live stream pushes.
       if (!(pushed && streamLive())) refreshTranscriptSoon();
       refreshSessionsSoon();
       return data;
     }
-    flashError(`✗ ${reasonText(data, r.status)}`);
-    return false;
+    onFailure({
+      reason: r.ok && !data.reason ? NO_RESPONSE : reasonText(data, r.status),
+      uncertain: uncertainFailure(r, data),
+    });
   } catch {
-    flashError(`✗ ${NO_RESPONSE}`);
-    return false;
+    onFailure({ reason: NO_RESPONSE, uncertain: true });
   }
+  return false;
 }
 
 // Like action(), but always refreshes on success (no `pushed` gate) and returns null on
@@ -62,28 +69,6 @@ export async function actionJson(path, body) {
   } catch {
     flashError(`✗ ${NO_RESPONSE}`);
     return null;
-  }
-}
-
-// Multipart sibling of action() for image uploads — identical result handling, but lets
-// the browser set the multipart boundary (no JSON content-type header).
-export async function actionForm(path, formData, signal = slowTimeout()) {
-  try {
-    const r = await fetch(path, { method: "POST", body: formData, signal });
-    let data = {};
-    try {
-      data = await r.json();
-    } catch {}
-    if (r.ok && data.ok !== false) {
-      if (!streamLive()) refreshTranscriptSoon(); // the image send lands as a pushed append
-      refreshSessionsSoon();
-      return true;
-    }
-    flashError(`✗ ${reasonText(data, r.status)}`);
-    return false;
-  } catch {
-    flashError(`✗ ${NO_RESPONSE}`);
-    return false;
   }
 }
 
@@ -133,39 +118,43 @@ export async function rewind(mode) {
   composerPrefill.value = { text: m.text, sessionId: sid };
 }
 
-export async function archiveSession() {
-  const s = sessionMenu.value;
-  sessionMenu.value = null;
-  if (!s) return;
-  cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
-  // If we're viewing the session we just archived, drop back to the list.
-  if (selectedId.value === s.id) back();
-  await action(`/sessions/${encodeURIComponent(s.id)}/archive`, {});
+// These disposals close the thread before their request resolves. Keep failures on
+// Home, where a detail-only flash would never be seen. A retry keeps the same target.
+export const disposalFailures = signal([]);
+export function dismissDisposal(failure) {
+  disposalFailures.value = disposalFailures.value.filter((f) => f !== failure);
 }
-
-// Inbox verbs (ADR 0013). Snooze/block are disposals: they kill the pane and park the
-// row, so disposing the open session drops back to the list (same as archive). Unpark
-// and un-archive only edit the row's lifecycle — no navigation.
-export async function snoozeSession(preset) {
-  const s = sessionMenu.value;
+async function dispose(verb, body, s = sessionMenu.value) {
   sessionMenu.value = null;
   if (!s) return;
   cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
   if (selectedId.value === s.id) back();
-  const data = await actionJson(`/sessions/${encodeURIComponent(s.id)}/snooze`, { preset });
+  disposalFailures.value = disposalFailures.value.filter((f) => f.id !== s.id);
+  const data = await action(`/sessions/${encodeURIComponent(s.id)}/${verb}`, body, {
+    onFailure({ reason, uncertain }) {
+      // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
+      if (uncertain) refreshSessions();
+      const failure = {
+        id: s.id,
+        title: uncertain ? `Unconfirmed ${verb} · ${listTitle(s)}` : `Couldn’t ${verb} ${listTitle(s)}`,
+        reason: uncertain ? `Check the session first · ${reason}` : reason,
+        retry: uncertain
+          ? null
+          : () => {
+              if (disposalFailures.value.includes(failure)) dispose(verb, body, s);
+            },
+      };
+      disposalFailures.value = [...disposalFailures.value, failure];
+    },
+  });
   // Toast the resolved wake — a one-tap disposal is otherwise invisible (the sheet
   // closes and the row files under Parked), so a mis-tapped preset would go unnoticed.
   if (data && data.wakeAt) notify(`Snoozed until ${formatWakeAbs(data.wakeAt, Date.now())}`);
 }
 
-export async function blockSession(note) {
-  const s = sessionMenu.value;
-  sessionMenu.value = null;
-  if (!s) return;
-  cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
-  if (selectedId.value === s.id) back();
-  await action(`/sessions/${encodeURIComponent(s.id)}/block`, { note });
-}
+export const archiveSession = () => dispose("archive", {});
+export const snoozeSession = (preset) => dispose("snooze", { preset });
+export const blockSession = (note) => dispose("block", { note });
 
 export async function unparkSession() {
   const s = sessionMenu.value;

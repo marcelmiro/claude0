@@ -3,16 +3,13 @@ Claude0 Ideas Backlog
 
 ## Mobile bridge (portkey)
 
-### Ready to build
-- #9 — Search jumps. Open at the matching passage even when revisiting a report. Expand folded work if needed and highlight the match. Let me jump to the latest reply or return to the same query, filters and scroll position. Skip the highlight for title or summary matches alone.
-
 ### Other ideas
 - Show agent screenshots and images inline in reports. Tap to enlarge. In Claude Code, link privately to the same image.
 - Let me step through Needs you in inbox order, including sessions I’ve already read. Reply, snooze or archive to advance. Skip leaves the session in Needs you. Keep one row per session on Home and reserve ⚡ for unread sessions.
 - Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
-- If archive, snooze or block fails after I leave a session, show the error on Home and name the session.
 - Let me type a custom answer to one question in a multi-question prompt without losing my other selections.
 - Ask from anywhere. Dictate a request from the iPhone Action button or Portkey and start a new session with it as the first message. Use the repo the request names, or the chat repo when it names none. Show which repo it chose, with one tap to relaunch in another.
+- Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
 
 ### Experiments
 - Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.

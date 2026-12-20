@@ -167,3 +167,9 @@ export function formatAge(iso) {
 export function listTitle(s) {
   return s.name || s.label || s.summary || s.branch || s.id.slice(0, 8);
 }
+
+// Older sessions can fall outside discovery's 24h sweep. Detail still needs their header and restore state.
+export function archivedSession(row) {
+  if (row.isActive) return null;
+  return { ...row, label: listTitle(row), status: "archived", lastTurn: row.modified };
+}

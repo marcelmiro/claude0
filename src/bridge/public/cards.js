@@ -1,5 +1,5 @@
-// Session questions, approvals, optional handoffs and terminal dialogs.
-import { useState } from "preact/hooks";
+// Questions and approvals end the report. Terminal dialogs stay in the dock.
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
@@ -9,11 +9,28 @@ import { flashError, flashNotice } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
-// The server's /answer takes one selection PER QUESTION (a prompt may carry several):
-// each entry is a number (single-select) or number[] (multi-select), in question order.
-export function QuestionCard({ questions, toolUseId }) {
-  // Optimistic: drop the card the instant an option is tapped — the composer takes the
-  // dock immediately instead of waiting out the POST + transcript refetch. Reverts with
+// The initial scroll belongs to Detail (including search and restored reading positions).
+// Only an explicit change of step or expanded command should move the reader here.
+function useDecisionResize(value, onResize) {
+  const previous = useRef(value);
+  useLayoutEffect(() => {
+    if (value !== previous.current) onResize();
+    previous.current = value;
+  }, [value]);
+}
+
+function DecisionHeading({ label, hint, title }) {
+  return html`
+    <div class="decision-cue">
+      <strong><span aria-hidden="true">❯</span>${label}</strong>
+      <span>${hint}</span>
+    </div>
+    <h2>${title}</h2>
+  `;
+}
+
+export function QuestionCard({ questions, toolUseId, onResize }) {
+  // Optimistic: unlock the composer on answer, before the POST and refetch. Reverts with
   // a bespoke message on failure. Raw fetch (not action(), which auto-flashes the raw
   // reason code). After a SUCCESSFUL answer there is no idle transcript poll and a
   // swallowed answer produces no SSE event, so a verify timer drives the refetch: if
@@ -113,128 +130,66 @@ export function QuestionCard({ questions, toolUseId }) {
       })
       .catch(() => revert(NO_RESPONSE));
   };
-  return html`
-    <div class="qwrap">
-      ${
-        questions.length > 1
-          ? html`<${MultiQuestionCard} questions=${questions} post=${post} />`
-          : html`<${SingleQuestionCard} q=${questions[0]} post=${post} />`
-      }
-      <button class="chat-about" onClick=${chat}>💬 Chat about this</button>
-    </div>
-  `;
-}
 
-// Single question — multiSelect: accumulate a set + explicit Submit. single-select:
-// tap an option to answer immediately. Options scroll in a capped card (#2).
-function SingleQuestionCard({ q, post }) {
-  const multi = q.multiSelect;
-  const [sel, setSel] = useState(() => new Set());
-  const toggle = (i) => {
-    const next = new Set(sel);
-    next.has(i) ? next.delete(i) : next.add(i);
-    setSel(next);
-  };
-  return html`
-    <div class="card alert qcard">
-      <div class="who">question${multi ? " · select all that apply" : ""}</div>
-      <div class="qtext">${q.question}</div>
-      <div class="opts">
-        ${q.options.map(
-          (o, i) => html`
-            <button
-              class="opt ${multi && sel.has(i) ? "sel" : ""}"
-              key=${i}
-              onClick=${() => (multi ? toggle(i) : post([i]))}
-            >
-              <span class="opt-head">
-                ${multi && html`<span class="opt-check">${sel.has(i) ? "☑" : "☐"}</span>`}
-                <span class="opt-label">${o.label}</span>
-              </span>
-              ${o.description && html`<span class="opt-desc">${o.description}</span>`}
-              ${o.preview && html`<pre class="opt-preview">${o.preview}</pre>`}
-            </button>
-          `,
-        )}
-      </div>
-      ${
-        multi &&
-        html`<button
-        class="opt-submit"
-        disabled=${sel.size === 0}
-        onClick=${() => post([[...sel].sort((a, b) => a - b)])}
-      >
-        Submit${sel.size ? ` (${sel.size})` : ""}
-      </button>`
-      }
-    </div>
-  `;
-}
-
-// Multi-question wizard — one question per screen, Back/Next, final Submit posts a
-// per-question selection array. single-select = tap-to-select; multi-select = checkboxes.
-// Submit needs every single-select answered (a multi-select may be left empty).
-function MultiQuestionCard({ questions, post }) {
   const [step, setStep] = useState(0);
-  // picks[i]: a number (single-select, null until chosen) or a Set (multi-select).
+  useDecisionResize(step, onResize);
   const [picks, setPicks] = useState(() => questions.map((q) => (q.multiSelect ? new Set() : null)));
   const q = questions[step];
-  const multi = q.multiSelect;
   const pick = picks[step];
+  const wizard = questions.length > 1;
   const last = step === questions.length - 1;
+  function choose(i) {
+    if (!wizard && !q.multiSelect) return post([i]);
+    const next = picks.slice();
+    if (q.multiSelect) {
+      next[step] = new Set(pick);
+      pick.has(i) ? next[step].delete(i) : next[step].add(i);
+    } else next[step] = i;
+    setPicks(next);
+  }
 
-  const update = (next) => {
-    const copy = picks.slice();
-    copy[step] = next;
-    setPicks(copy);
-  };
-  const toggle = (i) => {
-    const next = new Set(pick);
-    next.has(i) ? next.delete(i) : next.add(i);
-    update(next);
-  };
-  const ready = questions.every((qq, i) => (qq.multiSelect ? true : picks[i] != null));
-  const submit = () => post(questions.map((qq, i) => (qq.multiSelect ? [...picks[i]].sort((a, b) => a - b) : picks[i])));
-
+  // /answer takes one index or sorted set of indices per question. In a wizard
+  // only the single-select questions are required.
+  const ready = wizard ? picks.every((p) => p != null) : !!pick?.size;
+  const submit = () => post(picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p)));
+  const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
   return html`
-    <div class="card alert qcard">
-      <div class="who">
-        question ${step + 1} of ${questions.length}${multi ? " · select all that apply" : ""}
-      </div>
-      <div class="qtext">${q.question}</div>
-      <div class="opts">
-        ${q.options.map(
-          (o, i) => html`
-            <button
-              class="opt ${multi ? (pick.has(i) ? "sel" : "") : pick === i ? "sel" : ""}"
-              key=${i}
-              onClick=${() => (multi ? toggle(i) : update(i))}
-            >
-              <span class="opt-head">
-                ${
-                  multi
-                    ? html`<span class="opt-check">${pick.has(i) ? "☑" : "☐"}</span>`
-                    : html`<span class="opt-check">${pick === i ? "◉" : "◯"}</span>`
-                }
-                <span class="opt-label">${o.label}</span>
-              </span>
+    <section class="decision question">
+      <${DecisionHeading} label="Answer needed" hint=${wizard ? `${step + 1} of ${questions.length} · ${hint}` : hint} title=${q.question} />
+      ${q.options.map((o, i) => {
+        const selected = q.multiSelect ? pick.has(i) : pick === i;
+        return html`
+          <button class="opt" key=${i} aria-pressed=${wizard || q.multiSelect ? selected : undefined} onClick=${() => choose(i)}>
+            <span class="opt-key" aria-hidden="true">${q.multiSelect ? (selected ? "✓" : "") : i + 1}</span>
+            <span class="opt-copy">
+              <span class="opt-label">${o.label}</span>
               ${o.description && html`<span class="opt-desc">${o.description}</span>`}
-              ${o.preview && html`<pre class="opt-preview">${o.preview}</pre>`}
-            </button>
-          `,
-        )}
-      </div>
-      <div class="qnav">
-        <button class="opt-submit" disabled=${step === 0} onClick=${() => setStep(step - 1)}>
-          Back
-        </button>
-        ${
-          last
-            ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit</button>`
-            : html`<button class="opt-submit" onClick=${() => setStep(step + 1)}>Next</button>`
-        }
-      </div>
-    </div>
+              ${o.preview && html`<code class="opt-preview">${o.preview}</code>`}
+            </span>
+          </button>
+        `;
+      })}
+      ${
+        (wizard || q.multiSelect) &&
+        html`<div class="qnav">
+          ${wizard && html`<button disabled=${step === 0} onClick=${() => setStep(step - 1)}>Back</button>`}
+          ${
+            last
+              ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit${!wizard && pick.size ? ` (${pick.size})` : ""}</button>`
+              : html`<button class="opt-submit" disabled=${pick == null} onClick=${() => setStep(step + 1)}>Next</button>`
+          }
+        </div>`
+      }
+      <button class="chat-about" onClick=${chat}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 16.1H7l-4.6 3L3.8 14A6.4 6.4 0 0 1 2 9.7 6.8 6.8 0 0 1 8.8 3h2.7A6.5 6.5 0 0 1 18 9.65 6.48 6.48 0 0 1 11 16.1ZM7.3 9.6h.1m2.75 0h.1m2.75 0h.1m7.38-.08A6.08 6.08 0 0 1 20 17l1.2 4.1-4.5-2.3h-3.2a5.4 5.4 0 0 1-3.15-1" />
+        </svg>
+        <span>
+          <strong>Chat about this</strong>
+          <small>${wizard || q.multiSelect ? "Dismiss without submitting your choices." : "Dismiss the question and type a reply."}</small>
+        </span>
+      </button>
+    </section>
   `;
 }
 
@@ -243,11 +198,59 @@ function MultiQuestionCard({ questions, post }) {
 const DESTRUCTIVE =
   /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\b|mkfs|chmod\s+-R|chown\s+-R|truncate|shutdown|reboot|kill(all)?)\b|>\s*\/|:\(\)\s*\{/;
 
-export function ApprovalCard({ approval }) {
+// Colour just the shell preview. Heredocs may contain any language. Keep every
+// token as text so selecting the expanded code copies the exact original command.
+function shellLine(line) {
+  let start = true;
+  return line.split(/(\s+|[;&|<>]+)/).map((token) => {
+    if (!token.trim()) return token;
+    const operator = /^[;&|<>]/.test(token);
+    const kind = operator ? "operator" : start ? "program" : /^[-"']/.test(token) ? "arg" : "";
+    start = /^[;&|]/.test(token);
+    return kind ? html`<span class=${kind}>${token}</span>` : token;
+  });
+}
+
+function Command({ command, onResize }) {
+  const [open, setOpen] = useState(false);
+  useDecisionResize(open, onResize);
+  const lines = command.split("\n");
+  const long = lines.length > 4 || command.length > 160;
+  // A setup line like "cd" can hide the action. Skip blank leading lines only in a clipped preview.
+  const start =
+    long && !open
+      ? Math.max(
+          0,
+          lines.findIndex((line) => line.trim()),
+        )
+      : 0;
+  const preview = long && !open ? lines.slice(start, start + 4).join("\n") : command;
+  const shown = !open && preview.length > 160 ? preview.slice(0, 160) + "…" : preview;
+  const first = shown.split("\n", 1)[0];
+  const label = lines.length > 4 ? `Show all ${lines.length} lines` : "Show full command";
+  const toggle = () =>
+    long &&
+    html`<button class="disclose" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      ${open ? "Collapse command" : label}
+    </button>`;
+  return html`
+    <div class="snippet">
+      ${open && toggle()}
+      <div class="listing">
+        <span aria-hidden="true">$</span>
+        <pre><code>${shellLine(first)}${shown.slice(first.length)}</code></pre>
+      </div>
+      ${toggle()}
+    </div>
+  `;
+}
+
+export function ApprovalCard({ approval, onResize }) {
   const input = approval.input || {};
   // A snooze-self call reads as its wake time and prompt (the bridge parses the command).
   const snooze = approval.snooze;
-  const detail = snooze ? "" : input.command || editedPath(input);
+  const command = !snooze && typeof input.command === "string" ? input.command : "";
+  const detail = snooze ? "" : command || editedPath(input);
   // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
   // name: a `message` (Slack's send) as its raw text, the rest as `key: value` lines. The message
   // is Slack mrkdwn, not GFM: rendered as markdown, `~7k … ~5k` struck through and `*bold*` went
@@ -262,8 +265,7 @@ export function ApprovalCard({ approval }) {
           .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v, null, 2) : v}`)
           .join("\n");
   const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
-  // Optimistic: clear the card on tap (Allow flips the dock to the running tool / composer
-  // instantly); revert on failure, safety-timeout if the prompt somehow stays up.
+  // Unlock the editor on tap. Revert on failure or if the prompt stays up.
   function decide(decision) {
     const id = selectedId.value;
     deciding.value = id;
@@ -283,20 +285,29 @@ export function ApprovalCard({ approval }) {
       if (deciding.value === id) deciding.value = null;
     }, 5000);
   }
+  const description = input.description || (command ? "Run this command?" : "");
+  const title = command && !/[.!?]$/.test(description) ? `${description}?` : description;
   return html`
-    <div class="card alert acard">
-      <div class="who ${risky ? "danger" : ""}">approve · ${approval.tool}</div>
-      ${input.description && html`<div class="approve-desc">${input.description}</div>`}
-      ${detail && html`<pre class=${risky ? "cmd-danger" : ""}>${detail}</pre>`}
-      ${snooze && html`<div class="approve-snooze">snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
-      ${args && html`<pre>${args}</pre>`}
+    <section class="decision approval">
+      <${DecisionHeading} label="Approval needed" hint=${title && approval.tool} title=${title || approval.tool} />
+      ${command ? html`<${Command} command=${command} onResize=${onResize} />` : detail && html`<pre><code>${detail}</code></pre>`}
+      ${snooze && html`<div class="approve-snooze">Snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
+      ${args && html`<pre><code>${args}</code></pre>`}
       ${message && html`<div class="approve-msg">${message}</div>`}
-      ${risky && html`<div class="risk-tag">⚠ destructive — review carefully</div>`}
+      ${
+        risky &&
+        html`<div class="warning">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M10.3 4a2 2 0 0 1 3.4 0l8.5 14.5a2 2 0 0 1-1.7 3H3.5a2 2 0 0 1-1.7-3L10.3 4ZM12 9v5m0 3v.1" />
+          </svg>
+          <span>Potentially destructive. Review the command.</span>
+        </div>`
+      }
       <div class="approve-btns">
         <button class="btn-deny" onClick=${() => decide("deny")}>Deny</button>
         <button class="btn-allow" onClick=${() => decide("allow")}>Allow</button>
       </div>
-    </div>
+    </section>
   `;
 }
 

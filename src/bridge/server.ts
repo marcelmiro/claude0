@@ -170,6 +170,9 @@ const STATIC: Record<string, string> = {
   "/turn.js": "turn.js",
   "/exchanges.js": "exchanges.js",
   "/report.js": "report.js",
+  "/reading-position.js": "reading-position.js",
+  "/search-jump.js": "search-jump.js",
+  "/failed-sends.js": "failed-sends.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",
   "/dictation.js": "dictation.js",
@@ -638,6 +641,11 @@ function getInboxStore(): InboxStore | null {
   return inboxStore;
 }
 
+// Only a failure before the first side effect can promise a retry won't repeat the action.
+function inboxUnavailable(): Response {
+  return json({ ok: false, reason: "no-store", applied: false }, 500);
+}
+
 /**
  * A verb (snooze/block/archive) on a session the daemon has never snapshotted —
  * born since its last 3s tick, or the daemon down since before the session
@@ -893,11 +901,15 @@ async function historyEntries(): Promise<SearchEntry[]> {
   return entries;
 }
 
-async function historyPayload(params: URLSearchParams): Promise<unknown> {
+export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]) {
+  const id = params.get("id");
   const q = (params.get("q") || "").trim();
   const repo = (params.get("repo") || "").trim();
   const before = Number(params.get("before") || NaN);
-  const entries = await historyEntries();
+  // Ranking writes match fields on cached entries. No await between ranking and
+  // copying those fields into the response, or another search can replace them.
+  const home = homedir();
+  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
   // Rank/filter before the repo facet is applied, so the chips row can show which
   // repos the current query still matches (and their counts).
@@ -910,8 +922,6 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   // sessions live). Months of history accumulate
   // temp/scratch clones Claude spawned — those get no chip (their rows still list
   // under "all" and in search).
-  const home = homedir();
-  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
   const primary = new Set<string>();
   for (const e of matched) {
     const base = (e.baseRepoPath || "").replace(/\/+$/, "");
@@ -921,6 +931,7 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   }
 
   let rows = repo ? matched.filter((e) => e.repo === repo) : matched;
+  if (id) rows = rows.filter((e) => e.sessionId === id);
   if (!q && Number.isFinite(before)) rows = rows.filter((e) => e.modified.getTime() < before);
   rows = rows.slice(0, HISTORY_PAGE);
   if (q) addContentSnippets(rows);
@@ -1646,7 +1657,7 @@ async function route(req: Request): Promise<Response> {
     return json({ ok: true });
   }
   if (method === "GET" && path === "/repos") return json(await cachedRepos(""));
-  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams));
+  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams, await historyEntries()));
 
   // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---
@@ -2149,7 +2160,7 @@ async function route(req: Request): Promise<Response> {
       return json({ ok: false, reason: "bad-args" }, 400);
     }
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.snooze(id, wakeAt, now, deviceOf(req) ?? null, wakePrompt)) {
       return json({ ok: false, reason: "archived" }, 409);
     }
@@ -2166,7 +2177,7 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as { note?: unknown };
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" }, 409);
     seedInboxRow(store, id, Date.now());
     await archiveSession(id).catch(() => {});
@@ -2181,7 +2192,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unpark) {
     const id = decodeURIComponent(unpark[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (store.unpark(id, Date.now()) === null) {
       return json({ ok: false, reason: "not-parked" }, 409);
     }
@@ -2193,7 +2204,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && unarchive) {
     const id = decodeURIComponent(unarchive[1]!);
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "no-store" }, 500);
+    if (!store) return inboxUnavailable();
     if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" }, 409);
     historyCache = null;
     kickSessionsPush(id);
