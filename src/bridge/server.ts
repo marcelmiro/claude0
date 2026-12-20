@@ -935,7 +935,7 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
   if (q) addContentSnippets(rows);
 
   const payload: HistoryRow[] = await Promise.all(
-    rows.map(async (e) => ({
+    rows.map(async (e): Promise<HistoryRow> => ({
       id: e.sessionId,
       repo: e.repo,
       branch: e.branch,
