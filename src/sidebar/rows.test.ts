@@ -332,6 +332,10 @@ describe("renderView", () => {
     for (const state of [vs(), vs({ focused: true, selectedId: "n0" })]) {
       const view = renderView(quiet, state, { width: 30, height: 12 }, NOW);
       expect(view.rows.join("")).not.toContain("↓");
+      // no line is held back: the list runs to the bottom (unfocused) or to the hints (focused)
+      const last = state.focused ? 10 : 11;
+      expect(plain(view.rows[last]!).trim()).not.toBe("");
+      expect(view.rowAtLine[last]).toBeDefined();
     }
   });
 
@@ -451,15 +455,17 @@ describe("renderView", () => {
 
   test("focused: one-line rows get a one-line margin, even when the top lands on a branch line", () => {
     // parked p0..p5 at lines 52..57 (after running's 44-49, blank, header). Selecting
-    // p2 (54) with margin p3 (55) in a 9-line window (detail line + hints) starts at
-    // 47, r1's branch line: it's blanked, not scrolled past, so p4 stays hidden
+    // p2 (54) with margin p3 (55) in a 9-line window (11 rows less the detail line and
+    // hints; hidden parked rows hold no line) starts at 47, r1's branch line: it's
+    // blanked, not scrolled past, so p4 stays hidden
     const parked = Array.from({ length: 6 }, (_, i) =>
       sess({ id: `p${i}`, disposition: { kind: "snoozed", until: NOW + (i + 1) * H, at: 0 } }),
     );
-    const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 12 }, NOW);
+    const view = renderView([...CROWD, ...parked], vs({ focused: true, selectedId: "p2" }), { width: 30, height: 11 }, NOW);
     expect(view.scrollTop).toBe(47);
     expect(view.rows[0]).toBe("");
-    expect(view.rows[9]).toBe(""); // hidden parked rows are not counted
+    expect(view.rowAtLine[0]).toBeUndefined();
+    expect(view.rows.join("")).not.toContain("↓");
   });
 });
 

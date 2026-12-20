@@ -267,7 +267,7 @@ async function waitForPromptLive(paneId: string): Promise<void> {
   for (let i = 0; i < 24; i++) {
     await Bun.sleep(500); // up to ~12s for claude to boot and render its prompt
     if ((await readPaneStatusline(paneId)).statusline) return;
-    if (!trusted && (await capturePane(paneId)).includes(TRUST_PROMPT)) {
+    if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
     }
   }
@@ -400,7 +400,7 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
     // SessionStart hook can fire — registering the pane — while the trust prompt is still up
     // and blocking the statusline/input, so this is NOT gated on `!registered`: check every
     // cycle until the statusline confirms the prompt is live.
-    if (!trusted && (await capturePane(paneId)).includes(TRUST_PROMPT)) {
+    if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
     }
   }
