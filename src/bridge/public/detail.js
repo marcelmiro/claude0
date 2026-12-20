@@ -1,5 +1,5 @@
 // A session's screen: its header, thread, cards and composer.
-import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
 import { html } from "./markup.js";
@@ -21,6 +21,7 @@ import {
   pendingSends,
   restoring,
   rewindFloor,
+  searchJump,
   selectedId,
   sendOrder,
   sentBangs,
@@ -33,17 +34,20 @@ import {
 } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
 import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
-import { back, gotoNextAttention, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
+import { back, gotoNextAttention, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { restoreSession } from "./actions.js";
 import { lpProps, lpStartCopyOnly } from "./press.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { CompactingRow, RunningTool, Working } from "./turn.js";
 import { Thread } from "./report.js";
+import { matchTop, reportBounds, savedOffset, saveOffset, topIn, topInset } from "./reading-position.js";
+import { resolveSearchHit } from "./search-jump.js";
+import { failedSends, reviewFrom } from "./failed-sends.js";
 import { liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, RunningTag, SendingTag, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, QuestionCard } from "./cards.js";
-import { Composer } from "./composer.js";
+import { Composer, FailedSend, PendingComposer, SendNotice } from "./composer.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
@@ -96,10 +100,9 @@ export function Detail() {
   const dd = decidingDialog.value;
   const dialog =
     optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
-  // While blocked on a question/approval/dialog, the structured answer UI takes the dock —
-  // otherwise it's the free-text composer (this is the "replace the message box with
-  // the question/answers" behavior).
-  const blocked = questions || approval || dialog;
+  // Only terminal dialogs occupy the dock. A question or approval ends the report.
+  const decision = questions || approval;
+  const blocked = decision || dialog;
   // The thread's live row stands in for the running-tool and working rows while the
   // current turn sits in its last exchange.
   const sending =
@@ -109,7 +112,7 @@ export function Detail() {
     displayTurns,
     {
       status,
-      asked: !!(questions || approval),
+      asked: !!decision,
       dialog: !!dialog,
       compacting: compactingLive,
       sending,
@@ -134,6 +137,12 @@ export function Detail() {
   const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
   const hideJump = useRef(null); // pending timer that hides it after reaching the bottom
   const lastId = useRef(null);
+  const search = searchJump.value?.id === selectedId.value ? searchJump.value : null;
+  const retry = useRef(null);
+  const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
+  const reviewing = reviewFrom.value?.id === selectedId.value || failures.length > 0;
+  const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
+  const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
   // Thread window: a long thread draws only its newest turns (all of them took ~300ms of
   // frozen main thread at 2,400 turns), and grows upward as the reader nears the top.
@@ -142,7 +151,10 @@ export function Detail() {
   // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
   // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
   const win = useRef({ id: null, from: 0, fresh: false, grown: false });
+  const gap = useRef(null);
+  const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
+  if (!searchHit || gap.current?.search !== search) gap.current = null;
   if (t && !t.partial) {
     const newest = Math.max(0, keepTurns - THREAD_WINDOW);
     const w = win.current;
@@ -151,11 +163,35 @@ export function Detail() {
     else if (!w.fresh && transcriptFresh.value)
       win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
     else if (w.from > newest) w.from = newest;
+    if (searchHit && searchHit.index < win.current.from) {
+      // Keep the match and the live tail mounted. A match years back shouldn't
+      // require laying out every intervening exchange to show its first frame.
+      const from = searchHit.index + THREAD_WINDOW;
+      if (from + THREAD_WINDOW < win.current.from) gap.current = { search, from, to: win.current.from };
+      win.current.from = searchHit.index;
+      win.current.grown = true;
+    }
   }
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
   // Never split an exchange: the window starts at a prompt (its work folds to one row, so
   // a long one costs nothing until opened).
   while (start > 0 && !startsExchange(turns[start], isPromptTurn)) start--;
+  const skip = gap.current;
+  if (skip) {
+    skip.to = Math.min(skip.to, keepTurns - THREAD_WINDOW);
+    while (skip.from < skip.to && !startsExchange(turns[skip.from], isPromptTurn)) skip.from++;
+    while (skip.to > skip.from && !startsExchange(turns[skip.to], isPromptTurn)) skip.to--;
+    if (skip.to <= skip.from || searchHit.index >= skip.from) gap.current = null;
+  }
+  function fillGap() {
+    const el = scrollRef.current;
+    const marker = el?.querySelector(".thread-gap");
+    if (!marker || gap.current !== skip) return;
+    filledAbove.current = topIn(el, marker) < el.scrollTop + el.clientHeight / 2;
+    if (filledAbove.current) skip.to -= THREAD_WINDOW_STEP;
+    else skip.from += THREAD_WINDOW_STEP;
+    setWinGrown((n) => n + 1);
+  }
   // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
   // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
   const lastScrollAt = useRef(0);
@@ -251,22 +287,92 @@ export function Detail() {
     return () => clearInterval(iv);
   }, [sendsInFlight > 0, queuedCount > 0, restorePending]);
 
-  // Track whether we're pinned to the bottom of the thread. The 80px slack keeps auto-follow
-  // alive through small jitters; the floating controls (down button + prompt-nav pill) appear
-  // once the reader has scrolled up past that same slack — so "not following" ⇒ buttons shown —
-  // and linger 3s after following resumes so prev-prompt stays tappable right after scrolling down.
+  // Allow slack while following live output. A reading or decision target needs
+  // an exact position, even if it happens to be close to the end.
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
-  function syncFloat() {
+  const reading = useRef(null);
+  const showOnScroll = useRef(false);
+  const [jumpLabel, setJumpLabel] = useState("");
+  const bookmark = useRef(null);
+  const saveTimer = useRef(null);
+  function flushBookmark() {
+    clearTimeout(saveTimer.current);
+    const b = bookmark.current;
+    if (b) saveOffset(b.id, b.report, b.offset);
+    bookmark.current = null;
+  }
+  useLayoutEffect(() => {
+    document.addEventListener("visibilitychange", flushBookmark);
+    return () => {
+      document.removeEventListener("visibilitychange", flushBookmark);
+      flushBookmark();
+    };
+  }, [selectedId.value]);
+  function recordPosition() {
+    const el = scrollRef.current;
+    const r = reading.current;
+    if (!r || el.scrollTop < r.start - 2 || el.scrollTop >= r.end) return;
+    bookmark.current = { id: selectedId.value, report: r.report, offset: Math.max(0, el.scrollTop - r.start) };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flushBookmark, 250);
+  }
+  function updateJump(el) {
+    if (searchHit) {
+      const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
+      if (mark) {
+        const box = el.getBoundingClientRect();
+        const pos = mark.getBoundingClientRect();
+        return setJumpLabel(pos.bottom < box.top ? "↑ Match" : pos.top > box.bottom ? "↓ Match" : "");
+      }
+    }
+    const r = reading.current;
+    if (!r) return setJumpLabel("");
+    const atEnd = el.scrollTop + el.clientHeight >= r.end - 2;
+    setJumpLabel(atEnd ? "↑ Start" : r.question != null ? "↓ Question" : "↓ End");
+  }
+  function jumpWithinThread() {
+    showOnScroll.current = false;
+    setShowJump(false);
+    const el = scrollRef.current;
+    const r = reading.current;
+    const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
+    if (mark) el.scrollTop = matchTop(el, mark);
+    else if (r) {
+      const closing = r.question == null ? el.scrollHeight : Math.min(r.question, r.end - el.clientHeight + 16);
+      el.scrollTo({ top: el.scrollTop + el.clientHeight >= r.end - 2 ? r.start : closing, behavior: "smooth" });
+    }
+  }
+  function showDecision() {
+    const el = scrollRef.current;
+    const card = el?.querySelector(".decision");
+    if (!card) return;
+    showOnScroll.current = false;
+    setShowJump(false);
+    el.scrollTop = topIn(el, card) - topInset(el);
+    follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+  }
+  function syncFloat(scrolled = false) {
     const el = scrollRef.current;
     if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    updateJump(el);
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || decision || searchHit ? 2 : 80);
     // Only scrolling UP stops following. Content that grows between a pin and its scroll
     // event (an image decoding, a card landing) also reads as "off the bottom", and unpinning
     // on that stranded a session opened from its stale cached copy at the old last message.
     if (atBottom) follow.current = true;
     else if (el.scrollTop < lastTop.current) follow.current = false;
     lastTop.current = el.scrollTop;
-    if (!follow.current) {
+    // Leave the text unobstructed on arrival. Prompt navigation is still
+    // available while moving through the report or a search result.
+    if (!follow.current && (reading.current || searchHit || decision)) {
+      if (!scrolled || !showOnScroll.current) return;
+      setShowJump(true);
+      clearTimeout(hideJump.current);
+      hideJump.current = setTimeout(() => {
+        hideJump.current = null;
+        setShowJump(false);
+      }, 1800);
+    } else if (!follow.current) {
       clearTimeout(hideJump.current);
       hideJump.current = null;
       setShowJump(true);
@@ -286,7 +392,8 @@ export function Detail() {
   function jumpToBottom() {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    showOnScroll.current = false;
+    el.scrollTo({ top: el.scrollHeight, behavior: search ? "instant" : "smooth" });
   }
 
   // Prev/next-prompt navigation: scroll to the user message just above (dir -1) or below
@@ -350,27 +457,57 @@ export function Detail() {
     return () => resized.disconnect();
   }, []);
 
-  // After each render: re-pin to the newest output (forced on session switch) unless the
-  // user has scrolled up to read history. Must be a layout effect: pinned after paint, each
-  // content swap (tail slice, full branch, session switch) shows one frame mid-thread.
-  const prevPaint = useRef({ partial: false, scrollHeight: 0, start: 0 }); // last render's tail-slice state + window start
+  // Resolve the opening target before paint. A tail slice, a cached copy and a
+  // confirmed thread can all arrive in succession during the same open.
+  const prevPaint = useRef(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (lastId.current !== selectedId.value) {
       lastId.current = selectedId.value;
+      prevPaint.current = null;
+      showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
       hideJump.current = null;
       setShowJump(false); // a new session opens at the bottom: no lingering controls
     }
-    if (follow.current) el.scrollTop = el.scrollHeight;
-    else if ((prevPaint.current.partial && t && !t.partial) || start < prevPaint.current.start) {
+    const prev = prevPaint.current;
+    const report = finished && t && !t.partial && !search && !reviewing ? reportBounds(el) : null;
+    reading.current = report;
+    const card = el.querySelector(".decision");
+    const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
+    // The cached thread can be several replies behind. A fresh copy may replace
+    // its opening position until the reader moves, even on a tall card/report.
+    const opening = follow.current || !prev?.moved;
+    if (mark && prev?.matched !== search) {
+      follow.current = false;
+      el.scrollTop = matchTop(el, mark);
+    } else if (opening && card && card !== prev?.card && !mark) {
+      showDecision();
+    } else if (opening && report && report.report !== prev?.report) {
+      follow.current = false;
+      el.scrollTop = Math.min(report.end - el.clientHeight + 16, report.start + savedOffset(selectedId.value, report.report));
+    } else if (follow.current || (opening && !mark && !card && !report) || (sending && !prev?.sending)) {
+      follow.current = true;
+      el.scrollTop = el.scrollHeight;
+    } else if ((prev?.partial && t && !t.partial) || start < prev?.start || filledAbove.current) {
       // The full branch just replaced a tail slice, or the window grew upward, prepending
       // history above the viewport — offset by the height delta so the turn being read doesn't move.
-      el.scrollTop += el.scrollHeight - prevPaint.current.scrollHeight;
+      el.scrollTop += el.scrollHeight - prev.scrollHeight;
     }
-    prevPaint.current = { partial: !!(t && t.partial), scrollHeight: el.scrollHeight, start };
+    filledAbove.current = false;
+    prevPaint.current = {
+      partial: !!t?.partial,
+      scrollHeight: el.scrollHeight,
+      start,
+      card,
+      sending,
+      report: report?.report,
+      matched: mark ? search : null,
+      moved: prev?.moved,
+      top: el.scrollTop,
+    };
     // Recompute button visibility after the DOM settles (new content can push us off the
     // bottom without firing a scroll event), so the controls don't lag behind streaming.
     syncFloat();
@@ -390,7 +527,14 @@ export function Detail() {
       const now = `${el.scrollHeight} ${el.clientHeight}`;
       if (now === size) return;
       size = now;
+      const prev = prevPaint.current;
       if (follow.current) el.scrollTop = el.scrollHeight;
+      else if (prev?.card && !prev.moved && !prev.matched) {
+        // File and PR counts can arrive after a tall decision has been positioned.
+        el.scrollTop = topIn(el, prev.card) - topInset(el);
+        prev.top = el.scrollTop;
+      }
+      if (reading.current) reading.current = reportBounds(el);
     };
     // `.turnlist` is `display: contents` (no box of its own), so its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
@@ -423,6 +567,8 @@ export function Detail() {
   const slPercent = slParts[0] && slParts[0].match(/\((\d+)%\)/);
   const percent = slPercent ? Number(slPercent[1]) : usage ? usage.percent : null;
   const tokens = slPercent ? parseTokenCount(slParts[0]) : usage ? usage.tokens : null;
+  const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
+  const beforeLive = decision && ownsLive;
   return html`
     <div
       class="screen detail"
@@ -431,9 +577,18 @@ export function Detail() {
       <div
         class="scroll thread"
         ref=${scrollRef}
+        onTouchMove=${() => (showOnScroll.current = true)}
+        onWheel=${() => (showOnScroll.current = true)}
         onScroll=${() => {
           lastScrollAt.current = Date.now();
-          syncFloat();
+          const prev = prevPaint.current;
+          const moved = prev && Math.abs(scrollRef.current.scrollTop - prev.top) > 1;
+          if (moved) {
+            prev.moved = true;
+            prev.top = scrollRef.current.scrollTop;
+            recordPosition();
+          }
+          syncFloat(moved);
         }}
       >
         ${!t && html`<${ThreadSkeleton} />`}
@@ -477,24 +632,24 @@ export function Detail() {
           // compaction starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
-          const items = [];
-          for (let i = start; i < Math.min(turns.length, keepTurns); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
-          return html`<${Thread}
-            items=${items}
-            live=${ownsLive}
-            finished=${!compactingLive && !blocked && status !== "running" && status !== "waiting"}
-            needsYou=${!!blocked}
-            upBy=${upByIndex}
-            editAfter=${editAfter}
-            partial=${!!(t && t.partial)}
-            onReportDone=${(anchor, ex) => {
-              // A long report just finished under a reader following the bottom: open at its top.
-              const sc = scrollRef.current;
-              if (!sc || !follow.current || ex.offsetHeight < sc.clientHeight * 0.8) return;
-              follow.current = false;
-              sc.scrollTop += anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
-            }}
-          />`;
+          function thread(from, to) {
+            const items = [];
+            for (let i = from; i < Math.min(turns.length, to); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
+            return html`<${Thread}
+                items=${items}
+                live=${to === keepTurns && ownsLive}
+                beforeLive=${beforeLive && changes}
+                searchHit=${searchHit}
+                needsYou=${!!blocked}
+                upBy=${upByIndex}
+                editAfter=${editAfter}
+                partial=${!!(t && t.partial)}
+              />`;
+          }
+          if (!gap.current) return thread(start, keepTurns);
+          return html`${thread(start, skip.from)}
+            <${EarlierTurns} root=${scrollRef} onNear=${fillGap} key=${`${skip.from}:${skip.to}`} gap />
+            ${thread(skip.to, keepTurns)}`;
         })()}</div>
         ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
         ${[
@@ -580,7 +735,32 @@ export function Detail() {
           )}
         ${!ownsLive && t && t.pendingTool && !blocked && !liveInThread && html`<${RunningTool} tool=${t.pendingTool} />`}
         ${!ownsLive && t && status === "running" && !blocked && !t.pendingTool && !compactingLive && html`<${Working} since=${t.lastPromptAt} />`}
-        ${!archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`}
+        ${!beforeLive && changes}
+        ${failures.map(
+          (m) => html`<${FailedSend}
+          key=${m.id}
+          message=${m}
+          retry=${retry}
+          disabled=${blocked || archived || !session}
+          landed=${hasLanded(m.items.length ? stripAttachmentPrefix(m.text).trim() : bangKey(m.text), m.after)}
+        />`,
+        )}
+        ${
+          reviewFrom.value?.from &&
+          html`<button class="failure-back" onClick=${() => open(reviewFrom.value.from)}>
+          ‹ Back to ${reviewFrom.value.title}
+        </button>`
+        }
+        ${
+          questions
+            ? html`<${QuestionCard}
+                key=${`${selectedId.value}:${t.pendingTool?.toolUseId || questions[0].question}`}
+                questions=${questions}
+                toolUseId=${t.pendingTool?.toolUseId}
+                onResize=${showDecision}
+              />`
+            : approval && html`<${ApprovalCard} key=${approval.tool_use_id} approval=${approval} onResize=${showDecision} />`
+        }
       </div>
       <div class="dock">
         <div class="dockbtns">
@@ -602,7 +782,7 @@ export function Detail() {
           </div>`
           }
           <button
-            class=${`scrollbtn${showJump ? " show" : ""}`}
+            class=${`scrollbtn${showJump && !search ? " show" : ""}`}
             onClick=${jumpToBottom}
             aria-label="Scroll to latest"
           >
@@ -612,7 +792,7 @@ export function Detail() {
             </svg>
           </button>
         </div>
-        <div class=${"dock-inner" + (blocked ? " card" : "")}>
+        <div class=${"dock-inner" + (dialog && !decision ? " card" : "")}>
           ${
             archived
               ? session && (session.restorable === "yes" || session.restorable === "relocated")
@@ -658,20 +838,38 @@ export function Detail() {
                 }
               </div>`
           }
+          ${
+            search &&
+            html`<div class="search-nav">
+            <button onClick=${back}>‹ Results</button>
+            ${
+              jumpLabel
+                ? html`<button class="match-jump" onClick=${jumpWithinThread}>${jumpLabel} · ${search.query}</button>`
+                : html`<span>${search.query}</span>`
+            }
+            <button onClick=${jumpToBottom}>Latest ⌄</button>
+          </div>`
+          }
+          <${SendNotice} />
           <div class="navbar">
-            <button class="iconbtn" onClick=${back} aria-label="Back to sessions">‹</button>
-            <div class="navtitle">
+            <button class="iconbtn" onClick=${back} aria-label=${search ? "Back to results" : "Back to sessions"}>‹</button>
+            <div class=${jumpLabel && !search ? "navtitle reading" : "navtitle"}>
               ${session && html`<span class="dot" style=${dotStyle(session)}></span>`}
-              <span class="navname">${session ? listTitle(session) : "session"}</span>
-              ${
-                percent != null &&
-                html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
-                >${percent}%</span
-              >`
-              }
-              ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
-              <${ConnPill} />
+              <div class="nav-label">
+                <span class="navname">${session ? listTitle(session) : "session"}</span>
+                <div class="nav-meta">
+                  ${
+                    percent != null &&
+                    html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+                    >${percent}%</span
+                  >`
+                  }
+                  ${mode && !/auto/i.test(mode) && html`<span class="modebadge">${shortMode(mode)}</span>`}
+                  <${ConnPill} />
+                </div>
+              </div>
             </div>
+            ${!search && jumpLabel && html`<button class="report-jump" onClick=${jumpWithinThread}>${jumpLabel}</button>`}
             <!-- Right-aligned cluster, most changeable first: an item only moves when something
                  to its right changes, so ⚡ (driven by other sessions) leads and ⋯ stays put. -->
             ${
@@ -713,13 +911,11 @@ export function Detail() {
             }
           </div>
           ${
-            questions
-              ? html`<${QuestionCard} questions=${questions} toolUseId=${t.pendingTool && t.pendingTool.toolUseId} />`
-              : approval
-                ? html`<${ApprovalCard} approval=${approval} />`
-                : dialog
-                  ? html`<${DialogCard} dialog=${dialog} />`
-                  : html`<${Composer} disabled=${archived} status=${status} />`
+            decision
+              ? html`<${PendingComposer} question=${!!questions} />`
+              : dialog
+                ? html`<${DialogCard} dialog=${dialog} />`
+                : html`<${Composer} disabled=${archived} status=${status} retry=${retry} />`
           }
         </div>
       </div>
@@ -746,16 +942,16 @@ const SCROLL_SETTLE_MS = 150;
 // An empty trigger above a windowed thread: grows the window once it comes within ~600px
 // of view, so scrolling up rarely reaches the top of what's drawn. Keyed by the window start — a fresh observer per
 // growth step keeps growing while the reader is still near the top.
-function EarlierTurns({ root, onNear }) {
+function EarlierTurns({ root, onNear, gap = false }) {
   const ref = useRef(null);
   useEffect(() => {
     if (!ref.current || !root.current) return;
     const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && onNear(), {
       root: root.current,
-      rootMargin: "600px 0px 0px 0px",
+      rootMargin: gap ? "600px 0px" : "600px 0px 0px 0px",
     });
     io.observe(ref.current);
     return () => io.disconnect();
   }, []);
-  return html`<div class="earlier-turns" ref=${ref}></div>`;
+  return html`<div class=${gap ? "earlier-turns thread-gap" : "earlier-turns"} ref=${ref}></div>`;
 }

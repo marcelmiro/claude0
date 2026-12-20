@@ -1,51 +1,64 @@
 // History: the windowless archive, browsed by day or searched.
 import { signal } from "@preact/signals";
+import { useLayoutEffect } from "preact/hooks";
 import { html } from "./markup.js";
 import { historySession, showHistory, tick } from "./state.js";
 import { slowTimeout } from "./net.js";
 import { formatAge, listTitle, repoRank } from "./session-format.js";
 import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
+import { snippetHit } from "./search-jump.js";
+import { SessionFailures } from "./composer.js";
 
 const history = signal(null); // /history payload {rows, before, repos} | null = loading
 const historyQuery = signal(""); // search box text (debounced into refreshHistory)
 const historyRepo = signal(""); // active repo chip ("" = all)
 const historyMore = signal(false); // a page-append fetch is in flight
+const historyError = signal(false);
+let position; // History unmounts while Detail is open
 
 // Fetch-on-open by design (no SSE): an archive doesn't change while you look at it,
 // and the actions that DO change it (archive/restore) already refetch.
 let historySeq = 0; // supersede stale responses while typing
 async function refreshHistory(opts = {}) {
   const seq = ++historySeq;
+  historyError.value = false;
   const params = new URLSearchParams();
   const q = historyQuery.value.trim();
   if (q) params.set("q", q);
-  if (historyRepo.value) params.set("repo", historyRepo.value);
+  const repo = historyRepo.value;
+  if (repo) params.set("repo", repo);
   if (opts.before) params.set("before", String(opts.before));
   try {
     const r = await fetch(`/history?${params}`, { signal: slowTimeout() });
-    if (!r.ok) return;
+    if (!r.ok) throw new Error(String(r.status));
     const data = await r.json();
     if (seq !== historySeq) return; // a newer query/page fetch superseded this one
-    history.value = opts.before && history.value ? { ...data, rows: [...history.value.rows, ...data.rows] } : data;
+    if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];
+    history.value = { ...data, q, repo };
   } catch {
-    /* keep whatever page we already show; the offline banner covers connectivity */
+    if (seq === historySeq && !opts.before) historyError.value = true;
   }
 }
 
 let historyDebounce;
 function setHistoryQuery(q) {
+  historySeq++;
+  historyError.value = false;
   historyQuery.value = q;
   clearTimeout(historyDebounce);
   historyDebounce = setTimeout(() => refreshHistory(), 250);
 }
 
 function setHistoryRepo(repo) {
+  clearTimeout(historyDebounce);
   historyRepo.value = repo;
   refreshHistory();
 }
 
 export function openHistory() {
+  clearTimeout(historyDebounce);
+  position = null;
   showHistory.value = true;
   history.value = null;
   historyQuery.value = "";
@@ -57,7 +70,8 @@ export function openHistory() {
 // than discovery's 24h sweep and thus absent from sessions.value — stash a
 // session-shaped stand-in so Detail can render the header + restore bar; the
 // transcript itself is fetched by id and needs no discovery entry.
-function openHistoryRow(row) {
+function openHistoryRow(row, query, root) {
+  position = { top: root.querySelector(".scroll").scrollTop, left: root.querySelector(".chips")?.scrollLeft };
   historySession.value = row.isActive
     ? null
     : {
@@ -72,7 +86,7 @@ function openHistoryRow(row) {
         modified: row.modified,
         lastTurn: row.modified,
       };
-  open(row.id);
+  open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
 }
 
 // Day bucket label for History browse mode: today / yesterday / "fri 18 jul".
@@ -87,15 +101,10 @@ function dayLabel(iso, now) {
 
 // Snippet text with the first query word that appears in it wrapped for highlight —
 // the "why did this row match" cue. Built as elements, never raw HTML.
-function highlightSnippet(snippet, query) {
-  const words = (query || "").toLowerCase().split(/\s+/).filter(Boolean);
-  const lower = snippet.toLowerCase();
-  for (const w of words) {
-    const i = lower.indexOf(w);
-    if (i === -1) continue;
-    return html`${snippet.slice(0, i)}<span class="hl">${snippet.slice(i, i + w.length)}</span>${snippet.slice(i + w.length)}`;
-  }
-  return snippet;
+function highlightSnippet(snippet, query, field) {
+  const hit = snippetHit(snippet, query, field);
+  if (!hit) return snippet;
+  return html`${snippet.slice(0, hit.start)}<span class="hl">${hit.word}</span>${snippet.slice(hit.start + hit.word.length)}`;
 }
 
 // History: the windowless archive. Browse = day-grouped by recency with infinite
@@ -105,7 +114,15 @@ export function History() {
   const h = history.value;
   const q = historyQuery.value.trim();
   const { rootRef } = useSwipeBack(() => (showHistory.value = false));
-  const rows = h ? h.rows : [];
+  useLayoutEffect(() => {
+    if (!position) return;
+    rootRef.current.querySelector(".scroll").scrollTop = position.top;
+    const chips = rootRef.current.querySelector(".chips");
+    if (chips) chips.scrollLeft = position.left;
+  }, []);
+  // Never open a previous query's snippet using the text now in the search box.
+  const stale = h && (h.q !== q || h.repo !== historyRepo.value);
+  const rows = h && !stale ? h.rows : [];
 
   // Chips: Recent repos first (the new-session picker's order), then by match count. The
   // server only facets repos under configured repository roots — temp/scratch clones get no chip.
@@ -114,7 +131,7 @@ export function History() {
     : [];
 
   const loadMore = async () => {
-    if (!h || !h.before || historyMore.value) return;
+    if (!h || stale || !h.before || historyMore.value) return;
     historyMore.value = true;
     await refreshHistory({ before: h.before });
     historyMore.value = false;
@@ -131,7 +148,7 @@ export function History() {
     const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || row.summary || "";
     const sub = rawSub && rawSub !== title ? rawSub : "";
     return html`
-      <button type="button" class="row" key=${row.id} onClick=${() => openHistoryRow(row)}>
+      <button type="button" class="row" key=${row.id} onClick=${() => openHistoryRow(row, q, rootRef.current)}>
         <span
           class="dot"
           style=${`background:${row.isActive ? "var(--mint)" : "transparent"};box-shadow:inset 0 0 0 1.5px ${
@@ -140,7 +157,7 @@ export function History() {
         ></span>
         <span class="grow">
           <span class="name">${title}<span class="repotag">${row.repo === "~" ? "home" : row.repo}</span></span>
-          ${sub && html`<span class="sub">${q && row.matchSnippet ? highlightSnippet(sub, q) : sub}</span>`}
+          ${sub && html`<span class="sub">${q && row.matchSnippet ? highlightSnippet(sub, q, row.matchField) : sub}</span>`}
         </span>
         <span class="age">${formatAge(row.modified)}</span>
       </button>`;
@@ -188,8 +205,12 @@ export function History() {
       </div>`
       }
       <div class="scroll" onScroll=${onScroll}>
-        ${h === null && html`<div class="sub" style="padding:8px">loading history…</div>`}
-        ${h !== null && rows.length === 0 && html`<div class="sub" style="padding:8px">${q ? "no matches in titles, prompts or transcript ends" : "no sessions"}</div>`}
+        ${
+          historyError.value
+            ? html`<button class="row" onClick=${() => refreshHistory()}>Couldn’t load results. Tap to retry.</button>`
+            : (h === null || stale) && html`<div class="sub" style="padding:8px">${q ? "searching…" : "loading history…"}</div>`
+        }
+        ${!historyError.value && !stale && h !== null && rows.length === 0 && html`<div class="sub" style="padding:8px">${q ? "no matching sessions" : "no sessions"}</div>`}
         ${
           q
             ? rows.map(renderRow)
@@ -204,6 +225,7 @@ export function History() {
         }
         ${historyMore.value && html`<div class="sub" style="padding:8px">loading…</div>`}
       </div>
+      <${SessionFailures} />
     </div>
   `;
 }

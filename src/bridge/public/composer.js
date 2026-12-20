@@ -15,14 +15,27 @@ import {
   selectedId,
   sendOrder,
   sentBangs,
+  sessions,
   skillPins,
   transcript,
 } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
-import { flashError, flashNotice, reasonText } from "./feedback.js";
-import { clearStatusOverlay, refreshTranscript, setStatusOverlay } from "./data.js";
-import { action, actionForm } from "./actions.js";
+import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
+import { clearStatusOverlay, open, refreshTranscript, setStatusOverlay } from "./data.js";
+import { action, disposalFailures, dismissDisposal } from "./actions.js";
+import { listTitle } from "./session-format.js";
+import {
+  beginSend,
+  failedSends,
+  forgetFailed,
+  keepFailed,
+  reviewFrom,
+  sendInFlight,
+  stageFiles,
+  withUrls,
+  withoutUrls,
+} from "./failed-sends.js";
 import {
   DICTATION_ATTEMPTS,
   DICTATION_OFFLINE_MS,
@@ -71,6 +84,102 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
   }
 }
 
+// An undecodable image (e.g. an SVG) goes up as a file. The bridge accepts only
+// the image types it knows.
+async function prepareAttachment(file) {
+  const blob = file.type.startsWith("image/") ? await downscale(file) : file;
+  if (blob === file && file.size > MAX_FILE_BYTES) {
+    flashError(`✗ ${file.name || "file"} is over 30MB`);
+    return null;
+  }
+  return { kind: blob === file ? "file" : "image", blob, name: file.name || "file" };
+}
+
+function sessionTitle(sid) {
+  return listTitle(sessions.value.find((s) => s.id === sid) || { id: sid });
+}
+
+export function SessionFailures() {
+  if (!disposalFailures.value.length && !failedSends.value.some((m) => !m.retrying)) return null;
+  return html`<div class="home-failures">
+    ${disposalFailures.value.map(
+      (failure) => html`<${FailureNotice}
+        key=${failure.id}
+        title=${failure.title}
+        detail=${failure.reason}
+        label="Retry"
+        onClick=${failure.retry}
+        onDismiss=${() => dismissDisposal(failure)}
+      />`,
+    )}
+    <${SendNotice} />
+  </div>`;
+}
+
+export function SendNotice() {
+  const other = failedSends.value.findLast((m) => m.sid !== selectedId.value && !m.retrying);
+  if (!other) return null;
+  function view() {
+    const from = selectedId.value;
+    reviewFrom.value = { id: other.sid, from, title: from && sessionTitle(from) };
+    open(other.sid);
+  }
+  const summary = other.items.length ? other.items.map((a) => a.name).join(", ") : other.text.trim().slice(0, 40);
+  const missing = other.items.some((a) => !a.blob);
+  return html`<${FailureNotice}
+    title=${`${other.items.length ? "Upload" : "Send"} ${other.uncertain ? "unconfirmed" : "failed"} in ${other.title}`}
+    detail=${`${summary} · ${missing ? "Reattach to retry" : "Saved for retry"}`}
+    label="View ›" onClick=${view}
+  />`;
+}
+
+export function FailedSend({ message, retry, disabled, landed }) {
+  const { title, text, items, reason, uncertain } = message;
+  const missing = items.some((a) => !a.blob);
+  const [discard, setDiscard] = useState(false);
+  async function reattach(file, item) {
+    if (!file) return;
+    const added = await prepareAttachment(file);
+    if (!added || !failedSends.value.includes(message)) return;
+    if (added.name !== item.name || added.kind !== item.kind) return flashError(`✗ Choose ${item.name}`);
+    Object.assign(item, added);
+    failedSends.value = [...failedSends.value];
+  }
+  function resend() {
+    if ((uncertain || landed) && !confirm("This message may have arrived. Send it again?")) return;
+    retry.current?.(message);
+  }
+  return html`<div class="failed-send">
+    <div class="failure-title" role="alert">${warningIcon}
+      ${`${items.length ? "Upload" : "Send"} ${uncertain || landed ? "unconfirmed" : "failed"} in ${title}`}
+    </div>
+    <div class="failure-detail">${landed ? "A matching message is already in the thread." : uncertain ? `${reason} · Check the thread before sending again.` : reason}</div>
+    ${items.map(
+      (a) => html`<div class="failure-file">
+      <span>${a.name}</span>
+      ${
+        !a.blob &&
+        html`<label>Reattach<input hidden type="file" onChange=${(e) => {
+          const file = e.target.files[0];
+          e.target.value = "";
+          reattach(file, a);
+        }}/></label>`
+      }
+    </div>`,
+    )}
+    ${text && html`<div class="failure-text">${text}</div>`}
+    <div class="failure-actions">
+      ${
+        discard
+          ? html`<button onClick=${() => setDiscard(false)}>Cancel</button>
+            <button class="discard" onClick=${() => forgetFailed(message)}>Discard message</button>`
+          : html`<button onClick=${() => setDiscard(true)}>Discard</button>
+            <button class="primary" disabled=${disabled || missing || sendInFlight(message.sid)} onClick=${resend}>Retry here</button>`
+      }
+    </div>
+  </div>`;
+}
+
 // --- Composer drafts ---------------------------------------------------------
 // Per-session draft persisted to localStorage, so leaving the detail view (the
 // composer unmounts), an app reload, or an iOS PWA eviction never loses typed-but-
@@ -89,6 +198,9 @@ function readDrafts() {
 // hidden for that text until the user empties the composer or the Mac draft changes, and a
 // send carries it as `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
 const MAC_USED_KEY = "claude0-mac-used";
+// A sent copy stops belonging to the draft immediately. Hide the row until the
+// stream updates the box, including across a composer remount during the request.
+const sentMacUsed = new Map();
 function readMacUsed() {
   try {
     return JSON.parse(localStorage.getItem(MAC_USED_KEY)) || {};
@@ -127,7 +239,7 @@ function saveDraft(sid, text) {
 // the pane regardless of status; Claude queues input while running, accepts it at the
 // prompt). Sent text shows immediately as an optimistic bubble until the transcript
 // catches up. Enter sends, Shift+Enter / the multiline keyboard inserts a newline.
-export function Composer({ disabled, status }) {
+export function Composer({ disabled, status, retry }) {
   const ref = useRef(null);
   // The Return-twice submit runs a `send` bound when the textarea was last replaced, so
   // `send` reads the status through this ref, never its own stale closure.
@@ -140,7 +252,7 @@ export function Composer({ disabled, status }) {
   const pasteWasEmpty = useRef(false); // pre-paste field emptiness (input's e.data is null for pastes)
   const [hasText, setHasText] = useState(false); // drives the Stop⇄Send toggle; uncontrolled textarea
   const [, bumpMacUsed] = useState(0); // re-render after MAC_USED_KEY changes
-  const macUsed = readMacUsed()[selectedId.value] || ""; // read through: the composer outlives a session switch
+  const macUsed = readMacUsed()[selectedId.value] || sentMacUsed.get(selectedId.value) || "";
   const stopArmed = useRef(false); // first Stop tap arms; a second within 3s fires (double-tap confirm)
   const disarmTimer = useRef(null);
   // Bash mode: a typed leading "!" flips the composer into command mode — the "!" lifts
@@ -180,7 +292,7 @@ export function Composer({ disabled, status }) {
     el.style.height = Math.min(el.scrollHeight, 100) + "px"; // the CSS max-height
   }
   // The textarea is uncontrolled, so hasText must be resynced at EVERY site that mutates
-  // el.value — onInput fires for keystrokes, but selectSlash() and the failed-send restore
+  // el.value — onInput fires for keystrokes, but selectSlash() and the draft restore
   // assign el.value directly (no native input event). Call this at all of them. The same
   // every-mutation invariant makes it the one place the persisted draft stays current.
   function syncHasText() {
@@ -191,17 +303,9 @@ export function Composer({ disabled, status }) {
     if (el) saveDraft(selectedId.value, bashRef.current && el.value ? "!" + el.value : el.value);
   }
   function markMacUsed(text) {
+    sentMacUsed.delete(selectedId.value);
     setMacUsed(selectedId.value, text);
     bumpMacUsed((n) => n + 1);
-  }
-  // A marker a successful send already carried never rides another: the bridge would cut a
-  // later Mac draft with the same text from any message containing it. It still hides the row
-  // until the Mac box stops showing that draft — clearing it on the send's reply would flash
-  // the just-cut draft until the stream pushes the emptied box. A failed send keeps it live:
-  // the restored composer still holds the copy.
-  const sentMacUsed = useRef({}); // sid → the marker a successful send carried
-  function retireMacUsed(sid, usedDraft) {
-    if (usedDraft) sentMacUsed.current[sid] = usedDraft;
   }
   // Flip the composer's bash mode on the same textarea node: the flip only restyles it
   // and swaps its attributes. Moving focus to a fresh autocorrect-off field made iPadOS
@@ -417,22 +521,14 @@ export function Composer({ disabled, status }) {
   // Images are downscaled and sent as images (Claude sees them); anything else — or an image
   // the browser can't decode — goes up as a file whose path rides in the message.
   async function addFiles(files) {
+    const owner = selectedId.value;
     const added = [];
     for (const f of files) {
-      // downscale hands back the original when the browser can't decode it (an SVG, say):
-      // that goes as a file, since the bridge takes only the image types it knows.
-      const blob = f.type.startsWith("image/") ? await downscale(f) : f;
-      if (blob !== f) {
-        added.push({ kind: "image", blob, url: URL.createObjectURL(blob), name: f.name });
-        continue;
-      }
-      if (f.size > MAX_FILE_BYTES) {
-        flashError(`✗ ${f.name || "file"} is over 30MB`);
-        continue;
-      }
-      added.push({ kind: "file", blob: f, url: URL.createObjectURL(f), name: f.name || "file" });
+      const item = await prepareAttachment(f);
+      if (item) added.push(item);
     }
-    if (added.length) attachments.value = [...attachments.value, ...added];
+    if (owner !== selectedId.value) stageFiles(owner, added);
+    else if (added.length) attachments.value = [...attachments.value, ...withUrls(added)];
   }
   // Leave bash mode with the typed command kept as plain message text.
   function leaveBashKeepingText() {
@@ -684,7 +780,7 @@ export function Composer({ disabled, status }) {
       })
       .catch(() => {});
   }
-  async function send() {
+  function send() {
     const el = ref.current;
     if (!el) return;
     // Bash mode sends the full `!cmd` string (the glyph's "!" re-attached, command
@@ -696,9 +792,16 @@ export function Composer({ disabled, status }) {
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
     // Read at send time: the Return-twice submit runs a `send` bound when the textarea was last replaced.
-    const marker = readMacUsed()[sid];
-    const usedDraft = marker && sentMacUsed.current[sid] !== marker ? marker : undefined;
+    const usedDraft = readMacUsed()[sid];
     const dictated = dictations.current;
+    const message = { id: crypto.randomUUID(), sid, title: sessionTitle(sid), text, items: withoutUrls(items), usedDraft, dictated };
+    if (!beginSend(message, selectedId.value)) return;
+    if (usedDraft) {
+      sentMacUsed.set(sid, usedDraft);
+      setMacUsed(sid, "");
+    }
+    attachments.value = [];
+    for (const item of items) URL.revokeObjectURL(item.url);
     dictations.current = [];
     el.value = "";
     grow();
@@ -707,48 +810,63 @@ export function Composer({ disabled, status }) {
     el.blur(); // drop focus so the soft keyboard dismisses on submit
     // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
     if (bashRef.current) exitBash({ focus: false });
+    deliver(message);
+  }
+  // Retry uses the same delivery and interrupt path, without reading or clearing
+  // the live draft. A decision or a session switch may have unmounted this box.
+  useLayoutEffect(() => {
+    retry.current = (message) => {
+      if (!disabled && sid === selectedId.value && beginSend(message, sid)) deliver(message);
+    };
+    return () => (retry.current = null);
+  }, [sid, disabled]);
+  async function deliver(message) {
+    const { sid, text, items, usedDraft, dictated } = message;
+    const url = `/sessions/${encodeURIComponent(sid)}/message`;
     // Optimistic status: a delivered message means the turn is (about to be) running —
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
     // A prompt to an idle session opens a new exchange; until it lands the thread's live
     // row must not take over the previous one (`liveOwned`). Read before the overlay below.
     const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
-    setStatusOverlay(sid, "running");
+    const revertStatus = setStatusOverlay(sid, "running");
     const after = newestTurnAt(transcript.value?.turns);
+    function onFailure(failure) {
+      revertStatus();
+      if (usedDraft && sentMacUsed.get(sid) === usedDraft) sentMacUsed.delete(sid);
+      keepFailed({ ...message, after }, failure);
+    }
+    function onSuccess() {
+      forgetFailed(message);
+      logDictations(sid, text, dictated);
+    }
     if (items.length === 0) {
       const entry = { text, after, sentAt: Date.now(), fresh };
       if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
-      lastSentText.set(sid, { text, after, queued: false }); // restore-on-interrupt candidate
-      const ok = await action(`/sessions/${encodeURIComponent(sid)}/message`, { text, usedDraft }, { pushed: true });
-      if (ok) {
-        entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
-        pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
+      const candidate = { text, after, queued: false };
+      lastSentText.set(sid, candidate);
+      const ok = await action(url, { text, usedDraft }, { pushed: true, onFailure });
+      if (!ok) {
+        pendingSends.value = pendingSends.value.filter((p) => p !== entry);
+        if (lastSentText.get(sid) === candidate) lastSentText.delete(sid);
+        return;
       }
+      onSuccess();
+      entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
+      pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
       // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
       // and the session is still running.
       const ir = interruptRestore.value;
-      if (ok?.queued && lastSentText.get(sid)?.text === text) lastSentText.set(sid, { text, after, queued: true });
-      if (ok?.queued && ir?.sessionId === sid && ir.text === text) {
+      if (ok.queued) candidate.queued = true;
+      if (ok.queued && ir?.sessionId === sid && ir.text === text) {
         interruptRestore.value = null;
         clearStatusOverlay(sid);
       }
       const command = text.trim().startsWith("!") || isSlashCommand(text);
-      if (ok && (ok.queued || command) && pendingSends.value.includes(entry)) {
+      if ((ok.queued || command) && pendingSends.value.includes(entry)) {
         const delivered = { queued: !!ok.queued, ...(command && { deliveredAt: Date.now() }) };
         pendingSends.value = pendingSends.value.map((p) => (p === entry ? { ...p, ...delivered } : p));
-      }
-      if (ok) logDictations(sid, text, dictated);
-      if (ok) retireMacUsed(sid, usedDraft);
-      if (!ok) {
-        clearStatusOverlay(sid); // never reached the pane — no turn is starting
-        pendingSends.value = pendingSends.value.filter((p) => p !== entry);
-        lastSentText.delete(sid); // never reached the pane — an interrupt can't hand it back
-        // Restore so nothing is silently lost (mirrors the image path below). If the user
-        // navigated away mid-await the box belongs to another session (or is unmounted) —
-        // persist under the sending session instead so the draft is waiting on return.
-        if (selectedId.value === sid) setComposerText(text);
-        else saveDraft(sid, text);
       }
       return;
     }
@@ -761,25 +879,25 @@ export function Composer({ disabled, status }) {
     const files = items.filter((it) => it.kind === "file");
     images.forEach((it, i) => fd.append("image", it.blob, `image${i}.jpg`));
     files.forEach((it) => fd.append("file", it.blob, it.name));
-    const entry = { text, urls: images.map((it) => it.url), files: files.map((it) => safeUploadName(it.name)), after, fresh };
+    const entry = {
+      text,
+      urls: images.map((it) => URL.createObjectURL(it.blob)),
+      files: files.map((it) => safeUploadName(it.name)),
+      after,
+      fresh,
+    };
     pendingImageSends.value = [...pendingImageSends.value, entry];
-    attachments.value = [];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
     // the message, or the restored draft invites a second, duplicate send.
-    const ok = await actionForm(
-      `/sessions/${encodeURIComponent(sid)}/message`,
-      fd,
-      files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
-    );
-    if (ok) logDictations(sid, text, dictated);
-    if (ok) retireMacUsed(sid, usedDraft);
-    if (!ok) {
-      clearStatusOverlay(sid); // never reached the pane — no turn is starting
-      // Restore so nothing is silently lost; keep the URLs alive for the retry.
+    const ok = await action(url, fd, {
+      pushed: true,
+      signal: files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
+      onFailure,
+    });
+    if (ok) onSuccess();
+    else if (pendingImageSends.value.includes(entry)) {
+      entry.urls.forEach(URL.revokeObjectURL);
       pendingImageSends.value = pendingImageSends.value.filter((e) => e !== entry);
-      attachments.value = items;
-      if (selectedId.value === sid) setComposerText(text);
-      else saveDraft(sid, text);
     }
   }
   // Bash mode's no-autocorrect attributes, set as attributes on whichever textarea is current.
@@ -882,6 +1000,7 @@ export function Composer({ disabled, status }) {
       if (enterArmed.current && el.value.trim() !== "") {
         enterArmed.current = false;
         e.preventDefault(); // cancel the second newline
+        if (sendInFlight(selectedId.value)) return flashNotice("Still sending the previous message");
         el.value = el.value.replace(/\n$/, ""); // drop the newline the first Enter added
         send();
       } else {
@@ -911,7 +1030,7 @@ export function Composer({ disabled, status }) {
   // persist it under the wrong session's draft. The prefill effect below runs after and
   // keeps precedence (a rewind's text overwrites; keepDraft yields — a draft stored for
   // this session IS the draft restore-on-interrupt must yield to).
-  useEffect(() => {
+  useLayoutEffect(() => {
     // A bash-mode draft round-trips: saved as the full `!cmd` send string, and
     // setComposerText re-enters bash mode for any `!`-leading text.
     const d = readDrafts()[sid];
@@ -943,7 +1062,8 @@ export function Composer({ disabled, status }) {
   // One-shot autofill after a rewind: drop the rewound message back into the box (TUI parity).
   // Guarded on sessionId so a stale prefill never lands in the wrong session's composer; the
   // steady-state/mount re-fire (value null) is a no-op.
-  useEffect(() => {
+  // Restore the draft and focus in the same render as the Chat tap, before iOS loses the gesture.
+  useLayoutEffect(() => {
     const p = composerPrefill.value;
     if (!p || p.sessionId !== sid) return;
     const el = ref.current;
@@ -954,19 +1074,19 @@ export function Composer({ disabled, status }) {
       // keyboard — writing the "" would wipe whatever is typed and delete the saved draft.
       if (p.text) setComposerText(p.text, { focus: true });
       el.focus();
+      if (!p.text) el.setSelectionRange(el.value.length, el.value.length);
     }
     composerPrefill.value = null;
   }, [composerPrefill.value]);
   const macDraft = transcript.value && transcript.value.macDraft;
   // The used marker lasts until the Mac box shows a different draft. No draft at all ends it
-  // only once a send carried it (retireMacUsed): before that, a dialog over the box or a
+  // only once a send carried it: before that, a dialog over the box or a
   // failed capture reads as none for a refresh.
   const macText = macDraft && macDraft.text;
   useEffect(() => {
     if (!macUsed) return;
     const sid = selectedId.value;
-    if (macText ? sameDraftText(macText, macUsed) : sentMacUsed.current[sid] !== macUsed) return;
-    delete sentMacUsed.current[sid];
+    if (macText ? sameDraftText(macText, macUsed) : sentMacUsed.get(sid) !== macUsed) return;
     markMacUsed("");
   }, [macText, macUsed]);
   // "use": the Mac draft goes above anything typed, as its own paragraph.
@@ -975,7 +1095,6 @@ export function Composer({ disabled, status }) {
     const typed = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
     const draft = (macDraft.shell ? "!" : "") + macDraft.text;
     setComposerText(typed.trim() ? draft + "\n\n" + typed : draft, { focus: true });
-    delete sentMacUsed.current[selectedId.value]; // a fresh copy rides the next send again
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
   }
@@ -1057,7 +1176,7 @@ export function Composer({ disabled, status }) {
             >
               ■
             </button>`
-            : html`<button class="send" disabled=${disabled} onClick=${send} aria-label="Send">↑</button>`
+            : html`<button class="send" disabled=${disabled || sendInFlight(sid)} onClick=${send} aria-label="Send">↑</button>`
         }
       </div>
     </div>
@@ -1079,6 +1198,30 @@ const CB_ICONS = {
   </svg>`,
   slash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 4L9 20" /></svg>`,
 };
+
+// Leave the live editor unmounted while Claude waits. No keyboard, paste, send or
+// dictation handlers can bypass the question or approval.
+export function PendingComposer({ question }) {
+  const draft = readDrafts()[selectedId.value]?.text;
+  const mic = dictationAvailable.value;
+  const reason = question ? "Answer the question or choose Chat about this." : "Choose Allow or Deny to continue.";
+  return html`
+    <div class="composer paused">
+      <div class="cbwrap">
+        <button class="cbtn" aria-label=${mic ? "Dictate" : "Composer actions"} disabled>${mic ? CB_ICONS.mic : "＋"}</button>
+      </div>
+      <div class="field" role="textbox" aria-label="Message" aria-disabled="true" aria-description=${reason}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <rect x="5" y="10.3" width="14" height="10.6" rx="2.6" />
+          <path d="M8 10V7a4 4 0 1 1 8 0v3" />
+        </svg>
+        <span class=${draft ? "saved" : "hint"}>${draft || (question ? "Question pending" : "Approval pending")}</span>
+      </div>
+      <button class="send" aria-label="Send" disabled>↑</button>
+    </div>
+  `;
+}
+
 const isTextField = (el) => el instanceof HTMLElement && el.matches("textarea, input:not([type=checkbox]):not([type=file])");
 function keepKeyboardDown() {
   const onFocus = (e) => {

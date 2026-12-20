@@ -8,6 +8,7 @@ import { error, inboxAware, inboxStale, launching, launchNotice, pickerLaunch, s
 import { NO_RESPONSE } from "./net.js";
 import { dotStyle, HOME_SECTIONS, homeSection, listTitle } from "./session-format.js";
 import { open } from "./data.js";
+import { SessionFailures } from "./composer.js";
 import { enablePush, pushEligible } from "./push.js";
 import { connect } from "./stream.js";
 import { rowPress } from "./press.js";
@@ -277,6 +278,7 @@ export function List() {
           `,
         )}
       </div>
+      <${SessionFailures} />
     </div>
   `;
 }

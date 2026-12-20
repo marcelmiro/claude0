@@ -169,6 +169,9 @@ const STATIC: Record<string, string> = {
   "/turn.js": "turn.js",
   "/exchanges.js": "exchanges.js",
   "/report.js": "report.js",
+  "/reading-position.js": "reading-position.js",
+  "/search-jump.js": "search-jump.js",
+  "/failed-sends.js": "failed-sends.js",
   "/waiting.js": "waiting.js",
   "/cards.js": "cards.js",
   "/dictation.js": "dictation.js",
@@ -897,6 +900,10 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   const repo = (params.get("repo") || "").trim();
   const before = Number(params.get("before") || NaN);
   const entries = await historyEntries();
+  // Ranking writes match fields on cached entries. No await between ranking and
+  // copying those fields into the response, or another search can replace them.
+  const home = homedir();
+  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
 
   // Rank/filter before the repo facet is applied, so the chips row can show which
   // repos the current query still matches (and their counts).
@@ -909,8 +916,6 @@ async function historyPayload(params: URLSearchParams): Promise<unknown> {
   // sessions live). Months of history accumulate
   // temp/scratch clones Claude spawned — those get no chip (their rows still list
   // under "all" and in search).
-  const home = homedir();
-  const roots = (await loadConfig()).repositories.roots.map((p) => p.replace(/^~/, home).replace(/\/+$/, ""));
   const primary = new Set<string>();
   for (const e of matched) {
     const base = (e.baseRepoPath || "").replace(/\/+$/, "");

@@ -1,21 +1,35 @@
 # Questions, approvals and dialogs
 
-How a session blocked on the user gets a phone card: held AskUserQuestion calls, tool
-approvals, and Claude Code dialogs covering the input box. The named docblocks carry the
-implementation detail. Decisions: [ADR 8](adr/0008-question-hold-not-send-keys.md)
-(questions stay hook-held), [ADR 31](adr/0031-dialogs-covering-the-input-box.md) (dialogs
-are surfaced and answered). Code: `src/cli.ts` (hook scripts), `core/hook-events.ts`,
-`core/tmux.ts`, `core/session-api.ts`, `bridge/server.ts`. Typing into the pane, including
-the framed-row and digit hazards: [pane-input.md](pane-input.md) and the CLAUDE.md gotchas.
+Portkey can answer a held AskUserQuestion, approve a tool, or respond to a Claude Code
+dialog covering the input box. [ADR 8](adr/0008-question-hold-not-send-keys.md) explains
+the question hold and [ADR 31](adr/0031-dialogs-covering-the-input-box.md) covers terminal
+dialogs. See [pane-input.md](pane-input.md) for the framed-row and digit hazards.
 
-## Which card a session gets
+## Where the prompt appears
+
+`Detail` puts the active question or approval after the report in the same scroll region.
+The changes and PR cards sit above the live row during a decision so the agent’s explanation
+stays immediately above the choices.
+`QuestionCard` and `ApprovalCard` in `bridge/public/cards.js` keep selections and command
+expansion local to that tool call. Changing question steps or expanding a command asks
+`showDecision` to bring the heading back into view. A preview shows the first nonblank
+command line, clipped for long scripts. The warning checks the whole command and expanding
+the preview reveals the original, selectable text.
+
+The dock keeps its navigation and shows `PendingComposer` in place of the editor. It reads
+the session's saved draft and has no input handlers. “Chat about this” declines the whole
+question, including any unsubmitted choices. It opens the editor with the caret after
+the restored draft. Answering or deciding also restores the editor, without focusing it.
+Only a terminal dialog keeps its own card in the dock.
+
+## Which prompt a session gets
 
 The bridge checks these in order, so each blocked session gets exactly one kind
 (`pendingKind`, `bridge/server.ts`):
 
 1. **Question:** an open AskUserQuestion in the hook event log (`pendingToolCall`).
 2. **Approval:** a pending-file approval, or a permission prompt on the pane asking about the
-   pending tool call (`isAttachedApproval`, `promptIsFor`). Either way the card gets the
+   pending tool call (`isAttachedApproval`, `promptIsFor`). Either way the phone gets the
    call's full logged input (`loggedToolInput`): a command or file path, else the tool's
    arguments (an MCP call's, a Slack send's message). A `snooze-self` call shows its wake
    time and prompt in place of the command, so `snoozeSelfRequest` parses only a fully
@@ -23,17 +37,17 @@ The bridge checks these in order, so each blocked session gets exactly one kind
 3. **Dialog:** neither of the above, and `liveDialog` accepts what `parseDialog` reads off
    the pane (`resolveDialog`). A subagent's permission prompt always lands here: the
    approval hook and the event log skip subagents' tools, so the card can only show what
-   the pane shows. Its command gets the approval card's destructive warning.
+   the pane shows. Its command gets the same destructive-command check as an approval.
 
-The Home badge and the conversation's card share these predicates, so a badge never promises
-a card that doesn't render. They differ in when they look. Home evaluates dialogs only for
+The Home badge and the conversation use the same predicates, so they agree on which
+prompt to show. They differ in when they look. Home evaluates dialogs only for
 `waiting` sessions. The open conversation recomposes its payload, dialog included, on every
 JSONL append (the transcript watcher), on the 2.5s poll while a send or queue is in flight,
 and on the 15s poll while background work is live. A dialog opened at the terminal
 mid-turn fires no hook event and changes no status, so the card appears at the next of
 those, not instantly.
 
-The card itself doesn't poll. A tap hides it optimistically (`decidingDialog`). The hide
+The dialog card doesn't poll. A tap hides it optimistically (`decidingDialog`). The hide
 lifts when a payload arrives without that dialog, when the post fails, or after 5s, so a
 dialog still on the pane comes back.
 

@@ -1,0 +1,97 @@
+import { afterEach, expect, test } from "bun:test";
+import {
+  beginSend,
+  failedSends,
+  forgetFailed,
+  keepFailed,
+  sendInFlight,
+  stageFiles,
+  takeFiles,
+  withUrls,
+  withoutUrls,
+} from "./failed-sends.js";
+
+const message = (id: string, sid = "a") => ({ id, sid, text: "Here’s the retry log.", items: [] });
+const file = (name: string) => ({ name, kind: "file", blob: new Blob([name]) });
+const refused = { reason: "no-pane", uncertain: false };
+
+afterEach(() => {
+  failedSends.value = [];
+});
+
+test("a slow failure in A never consumes B’s draft files or the next files staged in A", () => {
+  const first = withUrls([file("retries.csv")]);
+  const upload = { ...message("upload"), items: withoutUrls(first) };
+  expect(beginSend(upload, "a")).toBe(true);
+  URL.revokeObjectURL(first[0]!.url);
+  stageFiles("a", [file("new.csv")]);
+  stageFiles("b", [file("schema.json")]);
+  keepFailed(upload, refused);
+  const failure = failedSends.value[0];
+  expect(failure.items[0]).not.toHaveProperty("url");
+  expect(failure.items[0].blob).toBe(first[0]!.blob);
+  expect(beginSend(failure, "b")).toBe(false);
+  expect(beginSend(failure, "a")).toBe(true);
+  for (const [sid, name] of [
+    ["b", "schema.json"],
+    ["a", "new.csv"],
+  ]) {
+    const staged = takeFiles(sid);
+    expect(staged).toMatchObject([{ name }]);
+    URL.revokeObjectURL(staged[0]!.url);
+    expect(takeFiles(sid)).toEqual([]);
+  }
+});
+
+test("one POST per session, including retry, with independent failures and out-of-order responses", () => {
+  const first = { ...message("one"), usedDraft: "retry log", dictated: [{ raw: "retry lock", final: "retry log" }] };
+  const second = message("two");
+  const other = message("three", "b");
+  expect(beginSend(first, "a")).toBe(true);
+  expect(beginSend(second, "a")).toBe(false);
+  expect(beginSend(other, "b")).toBe(true);
+  keepFailed(other, refused);
+  keepFailed(first, refused);
+  expect(beginSend(second, "a")).toBe(true);
+  keepFailed(second, refused);
+  const [, retry, next] = failedSends.value;
+  expect(retry).toMatchObject(first);
+  expect(beginSend(retry, "a")).toBe(true);
+  expect(beginSend(retry, "a")).toBe(false);
+  expect(beginSend(next, "a")).toBe(false);
+  expect(beginSend(message("four"), "a")).toBe(false);
+  keepFailed(retry, refused);
+  expect(sendInFlight("a")).toBe(false);
+  expect(beginSend(retry, "a")).toBe(false); // stale tap after the second failure
+  expect(beginSend(next, "a")).toBe(true);
+  forgetFailed(next);
+  expect(failedSends.value).toEqual([
+    { ...other, ...refused },
+    { ...first, ...refused },
+  ]);
+});
+
+test("eviction during the original POST or retry keeps the text and blocks an incomplete upload", () => {
+  let saved = "";
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { setItem: (_key: string, value: string) => (saved = value), removeItem: () => (saved = "") },
+  });
+  try {
+    const upload = { ...message("upload"), items: [file("retries.csv")] };
+    expect(beginSend(upload, "a")).toBe(true);
+    const [restored] = JSON.parse(saved);
+    expect(restored).toMatchObject({ text: upload.text, sid: "a", uncertain: true, items: [{ name: "retries.csv" }] });
+    expect(restored.items[0]).not.toHaveProperty("blob");
+    expect(restored).not.toHaveProperty("retrying");
+    failedSends.value = [restored];
+    expect(beginSend(restored, "a")).toBe(false);
+    restored.items[0].blob = upload.items[0]!.blob;
+    expect(beginSend(restored, "a")).toBe(true);
+    expect(JSON.parse(saved)).toEqual([{ ...restored, items: [{ name: "retries.csv", kind: "file" }] }]);
+    forgetFailed(restored);
+    expect(saved).toBe("");
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
