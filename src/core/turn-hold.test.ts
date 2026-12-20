@@ -13,6 +13,14 @@ import {
   WAIT_GONE_GRACE_MS,
 } from "./turn-hold";
 
+test("the status lines every session is told to write (session-context.md) are the ones the hold parses", async () => {
+  const context = await Bun.file(`${import.meta.dir}/../session-context.md`).text();
+  const running = context.match(/`(Running: [^`]+)`/)?.[1];
+  const needsYou = context.match(/`(Needs you: [^`]+)`/)?.[1];
+  expect(running && endsRunning(`Report.\n\n${running}`)).toBe(true);
+  expect(needsYou && asksUser(`Report.\n\n${needsYou}`)).toBe(true);
+});
+
 let dir: string;
 let n = 0;
 beforeEach(() => {

@@ -67,7 +67,8 @@ forever. Real data had a 3-day-old wait on a live pane.
   current Claude process launched (a fork's copied records and a previous process's tasks
   can't wake it), the turn's final text asks nothing (no `?` near its end, no "Needs you"
   line), and the turn was started by a task notification or an agent's hand-back, or ends
-  on a `Running:` status line. The alert is released as if the turn had just ended once
+  on a `Running:` status line (a convention claude0 teaches every session itself, so the
+  rule doesn't depend on one user's CLAUDE.md). The alert is released as if the turn had just ended once
   the session has sat `ready` 60s with no such wait (the grace covers the gap before the
   notification starts the next turn), or 60m after the turn ended; it is dropped when a
   new turn starts or the user views the session. Held, it arrives late, and is lost only
