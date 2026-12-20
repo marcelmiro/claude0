@@ -80,13 +80,17 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
 // but before its reply shows the text again).
 // Best-effort: storage failures are swallowed. Bounded to the newest 20 sessions.
 const DRAFTS_KEY = "claude0-drafts";
-// sid → the text of its send awaiting the bridge. Until it settles, that stored text is
-// not the session's draft: the send already holds it, and reusing it invites a duplicate.
-// Emptying a box doesn't delete it either; releaseSentDraft drops the entry first.
+// sid → { text, at } of its send awaiting the bridge, `at` naming the stored entry the send
+// wrote. Until it settles, that entry is not the session's draft: the send already holds
+// it, and reusing it invites a duplicate. Emptying a box doesn't delete it either. Any later
+// save — even of the same text, as restore-on-interrupt makes — is a real draft again.
 const sendingDrafts = new Map();
+function heldBySend(sid, d) {
+  return !!d && d.at === sendingDrafts.get(sid)?.at;
+}
 function unsentDraft(sid) {
   const d = readDrafts()[sid];
-  return d && d.text !== sendingDrafts.get(sid) ? d.text : "";
+  return d && !heldBySend(sid, d) ? d.text : "";
 }
 function readDrafts() {
   try {
@@ -126,7 +130,7 @@ function saveDraft(sid, text) {
   try {
     const drafts = readDrafts();
     if (text.trim()) drafts[sid] = { text, at: Date.now() };
-    else if (drafts[sid]?.text !== sendingDrafts.get(sid)) delete drafts[sid]; // an emptied box keeps a held send
+    else if (!heldBySend(sid, drafts[sid])) delete drafts[sid]; // an emptied box keeps a held send
     const ids = Object.keys(drafts).sort((a, b) => drafts[b].at - drafts[a].at);
     for (const id of ids.slice(20)) delete drafts[id];
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
@@ -214,14 +218,16 @@ export function Composer({ disabled, status }) {
     if (usedDraft) sentMacUsed.current[sid] = usedDraft;
   }
   function holdSentDraft(sid, text) {
-    sendingDrafts.set(sid, text);
     saveDraft(sid, text);
+    sendingDrafts.set(sid, { text, at: readDrafts()[sid]?.at });
   }
-  // A confirmed send drops its stored text unless something newer was typed since; a failed
+  // A confirmed send drops its stored text unless the draft was saved again since; a failed
   // one keeps it for the restore.
   function releaseSentDraft(sid, text, ok) {
-    if (sendingDrafts.get(sid) === text) sendingDrafts.delete(sid);
-    if (ok && readDrafts()[sid]?.text === text) saveDraft(sid, "");
+    if (sendingDrafts.get(sid)?.text !== text) return; // a newer send holds the slot
+    const held = heldBySend(sid, readDrafts()[sid]);
+    sendingDrafts.delete(sid);
+    if (ok && held) saveDraft(sid, "");
   }
   // Flip the composer's bash mode on the same textarea node: the flip only restyles it
   // and swaps its attributes. Moving focus to a fresh autocorrect-off field made iPadOS
