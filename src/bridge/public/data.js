@@ -352,6 +352,7 @@ export async function refreshSessions() {
       return (authed.value = false);
     }
     if (!r.ok) return;
+    /** @type {SessionsPayload} */
     const data = await r.json();
     if (seq < listAppliedSeq) return; // a newer response already applied — never regress
     if (!applySessions(data)) return;
