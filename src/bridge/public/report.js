@@ -297,9 +297,9 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   // last finished one, dimmed — so the line never empties between calls.
   let cur = null;
   // A Bash call reads by its description, and the call in flight shows its own time.
-  const desc = (/** @type {any} */ inp, /** @type {string} */ name) => (name === "Bash" && inp.description) || "";
+  const desc = (/** @type {{ description?: string }} */ inp, /** @type {string} */ name) => (name === "Bash" && inp.description) || "";
   for (const it of now0.body)
-    for (const b of (it.turn.content || []).filter((/** @type {any} */ c) => c.type === "tool_use"))
+    for (const b of toolUses([it]))
       cur = {
         name: b.name,
         detail: toolLabel(b.input || {}, t),
