@@ -90,7 +90,9 @@ function Plain({ items, collapsed = false, searchHit }) {
   return out;
 }
 
-// Open/closed per exchange, shared by the live row and the fold it becomes.
+// Open/closed per exchange, shared by the live row and the fold it becomes (and, in variant C,
+// per step). Only while the thread stays up: leaving the session clears it (Thread), so a
+// session always opens with everything folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
 function useOpen(/** @type {string} */ key, reveal) {
@@ -222,9 +224,10 @@ function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
 function Step({ st, k, searchHit, running, start }) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
   // Whether it starts open is settled when the step first draws: a later step arriving
-  // never closes one under the reader.
-  const [startOpen] = useState(start);
+  // never closes one under the reader, nor does the live row turning into its Worked row.
+  const [startOpen] = useState(() => openByKey.get(k) ?? start);
   const open = override ?? (!!searchHit || startOpen);
+  openByKey.set(k, open);
   const failed = countFailed(st.items);
   const noteHit = searchHit && searchHit.index === st.items[0].i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -508,6 +511,12 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   const hitIn = (group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
+  useLayoutEffect(
+    () => () => {
+      for (const m of [openByKey, preOpen]) for (const key of [...m.keys()]) if (key.startsWith(`${sid}:`)) m.delete(key);
+    },
+    [sid],
+  );
   let prevAt = null;
   return html`<div ref=${ref} class=${`reports fv-${foldVariant.value}`}>
     ${exs.map((ex, n) => {
