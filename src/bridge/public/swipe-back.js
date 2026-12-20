@@ -69,7 +69,7 @@ export function useSwipeBack(onBack, deps = []) {
     const token = {};
     swipeScreens.push(token);
 
-    /** @param {TouchEvent & { target: Element }} e a touch always targets an element */
+    /** @param {TouchEvent} e */
     function onStart(e) {
       if (swipeScreens[swipeScreens.length - 1] !== token) return; // not the visible screen
       const p = e.changedTouches[0];
@@ -78,13 +78,14 @@ export function useSwipeBack(onBack, deps = []) {
       // edge zone. Only there: a selection left in the composer must not block the swipe.
       const sel = document.getSelection();
       const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
-      const el = node && (node.nodeType === 1 ? /** @type {Element} */ (node) : node.parentElement);
+      const el = node && (node instanceof Element ? node : node.parentElement);
       const selecting = !!(el && el.closest(".doc"));
-      if (selecting || !inSwipeEdgeZone(p.clientX) || (e.target.closest && e.target.closest(".cbwrap"))) {
+      const target = e.target instanceof Element ? e.target : null;
+      if (selecting || !inSwipeEdgeZone(p.clientX) || (target && target.closest(".cbwrap"))) {
         drag.current = { x: p.clientX, y: p.clientY, active: false, dx: 0, decided: true };
         return;
       }
-      drag.current = { x: p.clientX, y: p.clientY, active: false, dx: 0, decided: false, hScroller: hScrollerAt(e.target) };
+      drag.current = { x: p.clientX, y: p.clientY, active: false, dx: 0, decided: false, hScroller: hScrollerAt(target) };
       if (rootRef.current) rootRef.current.style.transition = "none";
     }
     /** @param {TouchEvent} e */
@@ -131,13 +132,13 @@ export function useSwipeBack(onBack, deps = []) {
       el.style.opacity = "";
     }
 
-    document.addEventListener("touchstart", /** @type {(e: TouchEvent) => void} */ (onStart), { passive: true });
+    document.addEventListener("touchstart", onStart, { passive: true });
     document.addEventListener("touchmove", onMove, { passive: false });
     document.addEventListener("touchend", onEnd, { passive: true });
     document.addEventListener("touchcancel", onEnd, { passive: true });
     return () => {
       swipeScreens.splice(swipeScreens.indexOf(token), 1);
-      document.removeEventListener("touchstart", /** @type {(e: TouchEvent) => void} */ (onStart));
+      document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);
       document.removeEventListener("touchcancel", onEnd);
