@@ -28,15 +28,18 @@ const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
 test("a long report is the exchange's newest reply, opens at its start and recognizes a closing question", () => {
-  const older = { ...box(-900), offsetHeight: 400 };
+  const older = { ...box(-900), offsetHeight: 400, closest: () => null };
   const doc = {
     ...box(125),
-    closest: () => ({ dataset: { report: "reply" } }),
+    closest: (s: string) => (s === ".ex" ? { dataset: { report: "reply" } } : null),
     offsetHeight: 1300,
     lastElementChild: { ...box(1230), textContent: "Needs you: Pick a branch.", matches: () => false },
   };
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
   expect(reportBounds(thread)).toEqual({ report: "reply", start: 1057, end: 2365, question: 2170 });
+  // An open step's note in the Worked row below is a document too, never the report.
+  const stepNote = { ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) };
+  expect(reportBounds({ ...thread, querySelectorAll: () => [older, doc, stepNote] })).toEqual(reportBounds(thread));
   doc.lastElementChild.textContent = "Done.";
   expect(reportBounds(thread)).toMatchObject({ start: 1057, question: null });
   doc.offsetHeight = 200;
