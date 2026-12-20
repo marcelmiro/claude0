@@ -286,10 +286,9 @@ export function markUnconfirmed() {
 
 // Apply one /sessions payload (from a stream push or a fallback GET) to the app's
 // state. Returns false on a malformed payload (never poison the render with it).
-/** @param {SessionsPayload | SessionRow[]} data */
+/** @param {SessionsPayload} data */
 function applySessions(data, asOf = Date.now(), fresh = true) {
-  // Payload is `{sessions, inboxStale}`; a bare array (older server) still parses.
-  const list = Array.isArray(data) ? data : data && Array.isArray(data.sessions) ? data.sessions : null;
+  const list = data && Array.isArray(data.sessions) ? data.sessions : null;
   if (!list) return false;
   rawSessions = list;
   // Prune overlays whose session left the list entirely (killed/archived mid-action) —
