@@ -207,14 +207,14 @@ const callsOnly = (/** @type {Item[]} */ items) =>
     )
     .filter((it) => it.turn.role !== "assistant" || it.turn.content.length);
 
-// A step with no note before its calls (the work before the first note) reads as its first
-// call, drawn as a call: the tool's name, then what it did.
+// Calls before any note have no words of Claude's to stand for them: their step is the call
+// card itself, titled by a tally of its tools ("Bash ×3 · Read"), so no one call is singled out.
 function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
   if (st.note) return plainText(st.note);
-  const b = toolUses(st.items)[0];
-  if (!b) return "";
-  const inp = /** @type {any} */ (b.input || {});
-  return html`<span class="call-name">${b.name}</span> ${b.name === "Bash" && inp.description ? inp.description : toolLabel(inp, transcript.value)}`;
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const b of toolUses(callsOnly(st.items))) counts.set(b.name, (counts.get(b.name) || 0) + 1);
+  return [...counts].map(([name, c], i) => html`${i ? " · " : ""}<span class="call-name">${name}</span>${c > 1 ? ` ×${c}` : ""}`);
 }
 
 // An open step shows its note once, in full, as its head. A one-line bar standing for it pins
@@ -265,7 +265,7 @@ function Step({ st, k, searchHit, running, start }) {
   const opens = n > 0 || cut || (open && !!st.note);
   const meta = html`<span class="step-meta">${running ? html`<span class="ldot"></span>` : ""}${
     st.ms >= 60_000 ? html`<span class="step-time">${dur(st.ms)}</span>` : ""
-  }${n ? html`<span class="step-badge">${plural(n, "call")}</span>` : ""}${
+  }${n && st.note ? html`<span class="step-badge">${plural(n, "call")}</span>` : ""}${
     failed ? html`<span class="step-badge bad">${failed} failed</span>` : ""
   }</span><span class=${`chev${open ? " open" : ""}${opens ? "" : " ghost"}`}></span>`;
   const right = html`<span class="step-right">${meta}</span>`;
