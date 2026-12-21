@@ -8,7 +8,7 @@
  *
  *   bun run scripts/shoot.ts [--out <dir>] [--port <n>] [--cdp-port <n>] [--keep]
  *
- * Requires Google Chrome (or set CHROME=/path/to/chrome). Writes list.png, detail.png
+ * Requires Chrome or Chromium on PATH (or set CHROME=/path/to/chrome). Writes list.png, detail.png
  * and the other screens to <dir> (default: $TMPDIR/c0-shots).
  */
 
@@ -36,12 +36,13 @@ function resolveChrome(): string {
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
   ];
   for (const c of candidates) if (existsSync(c)) return c;
-  throw new Error("Chrome not found — install it or set CHROME=/path/to/chrome");
+  for (const name of ["google-chrome", "chromium", "chromium-browser"]) {
+    const found = Bun.which(name);
+    if (found) return found;
+  }
+  throw new Error("Chrome not found — install it, put chromium on PATH, or set CHROME=/path/to/chrome");
 }
 
 async function waitFor(fn: () => Promise<boolean>, label: string, tries = 80, gap = 100) {
@@ -109,7 +110,40 @@ async function navigate(cdp: CDP, url: string) {
   await loaded;
 }
 
-async function shoot(cdp: CDP, file: string, settleMs = 700) {
+// The app renders after the load event (index.html imports app.js dynamically), so every
+// step waits for an element first. A missing one throws, so a broken navigation fails the
+// run instead of saving the list's pixels under another screen's name.
+async function waitForSelector(cdp: CDP, selector: string, timeoutMs = 5000) {
+  const expression = `!!document.querySelector(${JSON.stringify(selector)})`;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { result } = await cdp.send<{ result: { value?: unknown } }>("Runtime.evaluate", { expression, returnByValue: true });
+    if (result.value === true) return;
+    await Bun.sleep(100);
+  }
+  throw new Error(`${selector} never appeared`);
+}
+
+async function click(cdp: CDP, selector: string) {
+  await waitForSelector(cdp, selector);
+  await cdp.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)}).click()` });
+}
+
+// A cold boot on the list. The app stamps the open session into localStorage on pagehide and
+// reopens it at boot (restoreLastOpen in data.js), so leave the page before wiping it.
+async function home(cdp: CDP) {
+  await navigate(cdp, "about:blank");
+  await cdp.send("Storage.clearDataForOrigin", { origin: BASE, storageTypes: "local_storage" });
+  await navigate(cdp, `${BASE}/`);
+}
+
+// `screen` is an element only that screen has; the shot fails without it.
+async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
+  try {
+    await waitForSelector(cdp, screen);
+  } catch {
+    throw new Error(`${file}: its screen never showed (${screen} not found)`);
+  }
   await Bun.sleep(settleMs); // let the SPA fetch + render + finish entry animations
   const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   await Bun.write(join(OUT, file), Buffer.from(data, "base64")); // Bun.write makes parent dirs
@@ -161,28 +195,26 @@ async function main() {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 402, height: 874, deviceScaleFactor: 2, mobile: true });
 
   // 3b. Session list — the bridge admits its own bind address (request-guard.ts).
-  await navigate(cdp, `${BASE}/`);
-  await shoot(cdp, "list.png");
+  await home(cdp);
+  await shoot(cdp, "list.png", ".inboxrow");
 
   // 3c. Open the new-session repo picker → repos ordered, worktrees nested under base.
-  await cdp.send("Runtime.evaluate", { expression: "document.querySelector('[aria-label=\"New session\"]')?.click()" });
-  await shoot(cdp, "newsession.png");
+  await click(cdp, '[aria-label="New session"]');
+  await shoot(cdp, "newsession.png", ".screen.newsession");
 
   // 3d. Open the first (blocked) session → detail with the question card + styled tags.
-  await navigate(cdp, `${BASE}/`);
-  await cdp.send("Runtime.evaluate", { expression: "document.querySelector('.row')?.click()" });
-  await shoot(cdp, "detail.png", 900);
+  await home(cdp);
+  await click(cdp, ".inboxrow");
+  await shoot(cdp, "detail.png", ".screen.detail", 900);
 
   // 3e. Open the background-work sheet (🤖/⏳ pill) → script row + agent grouping.
-  await cdp.send("Runtime.evaluate", { expression: "document.querySelector('.agentspill')?.click()" });
-  await shoot(cdp, "agents.png");
+  await click(cdp, ".agentspill");
+  await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
 
   // 3f. History (clock button in the list header) → day groups + repo chips.
-  await navigate(cdp, `${BASE}/`);
-  await cdp.send("Runtime.evaluate", {
-    expression: "document.querySelector('[aria-label=\"Session history\"]')?.click()",
-  });
-  await shoot(cdp, "history.png", 600);
+  await home(cdp);
+  await click(cdp, '[aria-label="Session history"]');
+  await shoot(cdp, "history.png", ".daycount", 600);
 
   // 3g. Type a query → flat ranked results with highlighted match snippets. Set the
   // value via the native setter so Preact's onInput fires like a real keystroke.
@@ -193,7 +225,7 @@ async function main() {
       i.dispatchEvent(new Event('input', { bubbles: true }));
     })()`,
   });
-  await shoot(cdp, "history-search.png", 800); // 250ms debounce + fetch
+  await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
 
   log(`done → ${OUT}`);
 }
