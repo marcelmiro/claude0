@@ -136,7 +136,24 @@ CREATE TABLE IF NOT EXISTS checks(
 export class InboxStore {
   readonly db: Database;
 
-  constructor(path: string = `${PATHS.dir}/inbox.db`) {
+  constructor(path: string = `${PATHS.dir}/inbox.db`, { existingOnly = false } = {}) {
+    // Dev bridges can execute verbs, but only the installed services may initialize or
+    // migrate the shared DB. Compare columns rather than historical CREATE text.
+    if (existingOnly) {
+      using expected = new Database(":memory:");
+      expected.exec(SCHEMA);
+      const columns = (db: Database) =>
+        db
+          .query("SELECT m.name, c.* FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type='table' ORDER BY m.name, c.cid")
+          .values();
+      this.db = new Database(path, { readwrite: true, create: false });
+      this.db.exec("PRAGMA busy_timeout = 2000");
+      if (JSON.stringify(columns(this.db)) !== JSON.stringify(columns(expected))) {
+        this.db.close();
+        throw new Error("Live inbox schema differs from this checkout. Use c0 dev up without --live.");
+      }
+      return;
+    }
     this.db = new Database(path, { create: true });
     // WAL: concurrent readers + one writer; busy_timeout instead of SQLITE_BUSY
     // throws when the refresher's write overlaps a verb.
