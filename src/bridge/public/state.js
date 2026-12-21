@@ -74,7 +74,9 @@ export const openSubagent = signal(
 );
 export const subTranscript = signal(/** @type {SubTranscript | null} */ (null)); // the open subagent's conversation
 // A single-file diff pushed over the detail (null = closed); `from`/`to`/`tier` name its changed-files tier.
-export const diffView = signal(/** @type {{ path: string, orig?: string, from?: string, to?: string, tier?: string } | null} */ (null));
+export const diffView = signal(
+  /** @type {{ path: string, orig?: string, from?: string, to?: string, tier?: import("../../types").TierKey } | null} */ (null),
+);
 export const filesView = signal(false); // full changed-files list pushed over the detail
 // Clock driving the relative-age labels. Ages used to recompute only when a refetch
 // replaced `sessions`, so on a quiet list a row sat at "2m" for an hour. Ticking a

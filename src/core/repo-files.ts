@@ -13,6 +13,7 @@ import { resolve, dirname, sep } from "node:path";
 import { resolveSessionPane } from "./session-api";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { listPanes } from "./tmux";
+import type { TierKey } from "../types";
 
 // git's empty-tree object — diff target for an unborn HEAD (repo with no commits).
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -394,8 +395,6 @@ function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
     .sort((a, b) => b.mtime - a.mtime)
     .map((x) => x.f);
 }
-
-export type TierKey = "uncommitted" | "unpushed" | "pushed";
 
 export interface ChangeTier {
   key: TierKey;

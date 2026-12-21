@@ -657,6 +657,9 @@ export interface SessionRow {
 }
 
 /** Which field a query matched, for the "why did this row show up" line in both UIs. */
+/** A changed-files tier: the work not yet committed, committed but not pushed, or pushed on the branch. */
+export type TierKey = "uncommitted" | "unpushed" | "pushed";
+
 export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
 
 /** One row of `GET /history`: a session from the windowless archive, live or not. */
