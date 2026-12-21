@@ -186,11 +186,17 @@ const PUBLIC_DIR = `${import.meta.dir}/public`;
 // Demo/test mode: serve canned data (fixtures.ts) instead of querying core/, so the UI
 // renders deterministically with no live sessions. Auth + static serving stay real.
 const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
-// Only the installed bridge represents a phone for the hooks and runs maintenance.
-const PRIMARY = !FIXTURES && !process.env.CLAUDE0_DEV;
-// Every bridge discovery goes through here, so a dev bridge's discovery never writes panes/.
+const DEV = !!process.env.CLAUDE0_DEV;
+// A sandbox dev bridge runs with HOME in a throwaway directory (src/dev/sandbox.ts).
+const SANDBOX = DEV && !!process.env.CLAUDE0_SANDBOX;
+// Only the installed bridge pushes, names sessions and runs maintenance.
+const PRIMARY = !FIXTURES && !DEV;
+// The bridges whose claude0 state is their own: they write markers and panes/ and own an
+// inbox. A live dev bridge shares the installed bridge's state, so it only reads it.
+const OWNS_HOME = !FIXTURES && (!DEV || SANDBOX);
+// Every bridge discovery goes through here, so a live dev bridge's discovery never writes panes/.
 const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>
-  discoverSessions({ ...opts, persistPanes: PRIMARY });
+  discoverSessions({ ...opts, persistPanes: OWNS_HOME });
 
 // Explicit allow-map: request path → file under public/. Never join a raw
 // url.pathname onto PUBLIC_DIR (path traversal). Unlisted paths → 404.
@@ -708,7 +714,7 @@ let inboxStore: InboxStore | null = null;
 function getInboxStore(): InboxStore | null {
   if (!inboxStore) {
     try {
-      inboxStore = new InboxStore(undefined, { existingOnly: !PRIMARY });
+      inboxStore = new InboxStore(undefined, { existingOnly: !OWNS_HOME });
     } catch {
       return null;
     }
@@ -1297,9 +1303,9 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
 // so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
 const BRIDGE_CONSUMER = `${PATHS.dir}/bridge-consumer`;
-// A dev bridge is not the phone: it never writes these markers.
+// A live dev bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
-  if (!PRIMARY) return;
+  if (!OWNS_HOME) return;
   try {
     closeSync(openSync(path, "w")); // create/truncate → bumps mtime to now
   } catch {
@@ -1307,7 +1313,7 @@ function touchMarker(path: string): void {
   }
 }
 function clearMarker(path: string): void {
-  if (!PRIMARY) return;
+  if (!OWNS_HOME) return;
   try {
     unlinkSync(path);
   } catch {
@@ -1319,7 +1325,7 @@ function clearMarker(path: string): void {
 // Additive to the aggregate BRIDGE_CONSUMER above, which both PreToolUse holds
 // (approval and question) read and which must keep its exact semantics.
 function touchDeviceConsumer(deviceId: string): void {
-  if (!PRIMARY) return;
+  if (!OWNS_HOME) return;
   try {
     mkdirSync(CONSUMERS_DIR, { recursive: true });
   } catch {
@@ -2547,6 +2553,10 @@ function watchLiveState(): void {
 export function startBridge(): ReturnType<typeof Bun.serve> {
   const host = process.env.CLAUDE0_BRIDGE_HOST ?? "127.0.0.1";
   const port = Number(process.env.CLAUDE0_BRIDGE_PORT ?? "8473");
+  // A sandbox bridge writes markers and panes/ under HOME: refuse one not pointed at its sandbox.
+  if (SANDBOX && (!process.env.CLAUDE0_HOME || process.env.CLAUDE0_HOME !== homedir())) {
+    throw new Error("A sandbox bridge needs HOME and CLAUDE0_HOME set to its sandbox. Use c0 dev up --sandbox.");
+  }
 
   if (!isAllowedHost(host)) {
     throw new Error(`CLAUDE0_BRIDGE_HOST=${host} is not loopback — refusing to bind (fail-closed; reach it through tailscale serve)`);
@@ -2557,7 +2567,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // see user config before the first route-level loadConfig() refreshes it.
   void loadConfig().catch(() => {});
 
-  if (!PRIMARY && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
+  if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
     if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
