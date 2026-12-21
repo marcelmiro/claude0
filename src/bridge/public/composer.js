@@ -704,7 +704,11 @@ export function Composer({ disabled, status, retry }) {
           signal: AbortSignal.timeout(60_000),
         });
         status = r.status;
-        res = await r.json().catch(() => ({ ok: false, reason: String(r.status) }));
+        res = await r.json().catch(() => {
+          /** @type {{ ok: false, reason: `${number}` }} */
+          const unparsed = { ok: false, reason: `${r.status}` };
+          return unparsed;
+        });
       } catch (err) {
         res = { ok: false, reason: err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE };
       }
