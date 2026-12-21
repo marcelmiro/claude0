@@ -756,7 +756,7 @@ function toolResultText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((p) => (p && typeof p === "object" && p.type === "text" && typeof p.text === "string" ? p.text : ""))
+    .map((p) => (p && typeof p === "object" && typeof p.text === "string" ? p.text : ""))
     .filter(Boolean)
     .join("\n");
 }
@@ -1025,7 +1025,7 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
         try {
           const rec: TranscriptRecord = JSON.parse(line);
           if (e.text === null) {
-            const early = rec.type === "user" && typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
+            const early = typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
             if (rec.type === "user" && early >= 0 && early <= 100) e.delivered = true;
           } else if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
         } catch {
@@ -1294,7 +1294,7 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
     } catch {
       continue; // partial line at the chunk's leading edge — skip it
     }
-    const u = rec?.type === "assistant" ? rec.message?.usage : undefined;
+    const u = rec?.message?.usage;
     if (u && typeof u.input_tokens === "number") {
       const tokens = u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
       const size = tokens > 200_000 ? 1_000_000 : 200_000;
@@ -1478,8 +1478,8 @@ export async function userEnqueueAfter(
         } catch {
           continue; // a mark taken mid-line leaves a partial first line
         }
-        const enqueue = rec.type === "queue-operation" && rec.operation === "enqueue" ? rec : null;
-        if (enqueue && (typeof enqueue.content !== "string" || isUserQueueEntry(enqueue.content))) return true;
+        const enqueue = rec.type === "queue-operation" && rec.operation === "enqueue";
+        if (enqueue && (typeof rec.content !== "string" || isUserQueueEntry(rec.content))) return true;
         if (rec.type === "queue-operation" && rec.operation === "dequeue") dequeued = true;
         if (cancelLine && rec.type === "system" && rec.subtype === "local_command") canceled = true;
         if (dequeued && canceled) return true;

@@ -123,14 +123,9 @@ interface FoldableTurn extends TranscriptTurn {
   bashOutput?: { stdout: string; stderr: string };
 }
 
-/** A record's message content, on the record types that carry a `message` (user, assistant, api-request-blob). */
-export function recordContent(record: TranscriptRecord): RecordContent | undefined {
-  return record.type === "user" || record.type === "assistant" || record.type === "api-request-blob" ? record.message?.content : undefined;
-}
-
-/** A user record's `toolUseResult` in its object form, the one carrying named fields. */
+/** A record's `toolUseResult` in its object form, the one carrying named fields. */
 export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseResult, string | unknown[]> | undefined {
-  const result = record.type === "user" ? record.toolUseResult : undefined;
+  const result = record.toolUseResult;
   return typeof result === "object" && !Array.isArray(result) ? result : undefined;
 }
 
@@ -162,7 +157,7 @@ export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
 function recordToTurn(record: TranscriptRecord): FoldableTurn | null {
   const turn = recordToTurnBody(record);
   if (turn && typeof record.timestamp === "string" && record.timestamp) turn.at = record.timestamp;
-  const turnIndex = record.type === "user" ? record.turnPosition?.turnIndex : undefined;
+  const turnIndex = record.turnPosition?.turnIndex;
   if (turn && typeof turnIndex === "number") turn.turnIndex = turnIndex;
   return turn;
 }
@@ -201,7 +196,7 @@ export function queuedPromptText(prompt: RecordContent | undefined): string {
 }
 
 function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
-  if (record.type === "attachment" && isQueuedPromptAttachment(record)) {
+  if (isQueuedPromptAttachment(record)) {
     const prompt = record.attachment?.prompt;
     const text = queuedPromptText(prompt);
     if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text)) return null;
@@ -323,7 +318,7 @@ function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   // The post-compaction summary is a `user` record carrying the entire summary as its text.
   // Flag it so the UI labels it a "continued from compacted summary" divider rather than a
   // giant user bubble — the branch literally originated from a compact here.
-  if (record.type === "user" && record.isCompactSummary) return { role: record.type, content: visible, compactSummary: true };
+  if (record.isCompactSummary) return { role: record.type, content: visible, compactSummary: true };
 
   return { role: record.type, content: visible };
 }
@@ -458,7 +453,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     id =
       typeof record.parentUuid === "string"
         ? record.parentUuid
-        : record.type === "system" && typeof record.logicalParentUuid === "string"
+        : typeof record.logicalParentUuid === "string"
           ? record.logicalParentUuid
           : null;
     // Claude Code sometimes writes a compact_boundary whose `logicalParentUuid` exists
@@ -468,7 +463,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     // BEFORE the boundary in file order — the true pre-compact tip — instead of silently
     // truncating everything earlier. Only a boundary gets this recovery: an arbitrary
     // dangling parent still stops the walk (deepest intact suffix).
-    if (record.type === "system" && record.subtype === "compact_boundary" && (id === null || !byId.has(id))) {
+    if (record.subtype === "compact_boundary" && (id === null || !byId.has(id))) {
       const boundaryIdx = scanIndex.get(record.uuid ?? "") ?? Infinity;
       id = null;
       for (let i = mainline.length - 1; i >= 0; i--) {
@@ -485,7 +480,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   const turns: FoldableTurn[] = [];
   let boundary: CompactInfo | null = null; // the compact_boundary awaiting its summary turn
   for (const record of withInterruptSubmissions(chain, children, liveSince)) {
-    if (record.type === "system" && record.subtype === "compact_boundary") {
+    if (record.subtype === "compact_boundary") {
       boundary = compactInfo(record.compactMetadata);
       continue;
     }
@@ -500,7 +495,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   return labelBatches(foldCompactCommands(foldBashTurns(turns)));
 }
 
-function compactInfo(meta: Extract<TranscriptRecord, { type: "system" }>["compactMetadata"]): CompactInfo {
+function compactInfo(meta: TranscriptRecord["compactMetadata"]): CompactInfo {
   const info: CompactInfo = {};
   if (meta?.trigger === "manual" || meta?.trigger === "auto") info.trigger = meta.trigger;
   if (typeof meta?.preTokens === "number") info.preTokens = meta.preTokens;
@@ -572,13 +567,14 @@ function withInterruptSubmissions(
 }
 
 function isToolResult(record: TranscriptRecord): boolean {
-  const content = record.type === "user" ? record.message?.content : undefined;
-  return Array.isArray(content) && content.some((b) => b?.type === "tool_result");
+  const content = record.message?.content;
+  return record.type === "user" && Array.isArray(content) && content.some((b) => b?.type === "tool_result");
 }
 
 function isInterruptMarker(record: TranscriptRecord): boolean {
-  const content = record.type === "user" ? record.message?.content : undefined;
+  const content = record.message?.content;
   return (
+    record.type === "user" &&
     Array.isArray(content) &&
     content.some((b) => b?.type === "text" && typeof b.text === "string" && b.text.startsWith("[Request interrupted by user"))
   );

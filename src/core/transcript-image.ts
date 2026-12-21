@@ -6,7 +6,6 @@
 import type { TranscriptRecord } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
-import { recordContent } from "./transcript";
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -34,7 +33,7 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
         }
         if (record.uuid !== uuid) continue; // a child naming it as parentUuid
         // A queued_command absorbed mid-turn carries its images in its attachment's prompt.
-        const content = recordContent(record) ?? (record.type === "attachment" ? record.attachment?.prompt : undefined);
+        const content = record.message?.content ?? record.attachment?.prompt;
         const block = Array.isArray(content) ? content[index] : undefined;
         const src = block?.type === "image" ? block.source : undefined;
         if (src?.type !== "base64" || typeof src.data !== "string" || typeof src.media_type !== "string") return null;

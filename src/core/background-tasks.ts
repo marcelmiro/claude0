@@ -60,7 +60,7 @@ import type {
   WorkflowProgress,
 } from "../types";
 import { subagentStatus } from "./agent-status";
-import { recordContent, toolUseResultObject } from "./transcript";
+import { toolUseResultObject } from "./transcript";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -91,7 +91,7 @@ const USAGE_DURATION_RE = USAGE_FIELD("duration_ms");
 function blockText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((b) => (b && typeof b === "object" && b.type === "text" ? String(b.text ?? "") : "")).join("\n");
+  return content.map((b) => (b && typeof b === "object" && "text" in b ? String(b.text ?? "") : "")).join("\n");
 }
 
 /** Parse one transcript's background tasks, launch-order preserved. Never throws. */
@@ -186,7 +186,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
     }
     // Claude Code's copy of an API request: it replays already-logged messages, untimestamped.
     if (rec.type === "api-request-blob") return;
-    const content = recordContent(rec);
+    const content = rec.message?.content;
     const ts = typeof rec.timestamp === "string" ? rec.timestamp : undefined;
     const toolUseResult = toolUseResultObject(rec);
 
@@ -268,11 +268,10 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       if (taskId) launch(taskId, "script", lastBashInput.slice(0, LABEL_CAP), lastBashInput, taskId, content, ts);
     }
 
-    const attachment = rec.type === "attachment" ? rec.attachment : undefined;
-    const recordText = rec.type === "queue-operation" || rec.type === "system" ? rec.content : undefined;
+    const attachment = rec.attachment;
     const notifText =
       blockText(content) +
-      (typeof recordText === "string" ? recordText : "") +
+      (typeof rec.content === "string" ? rec.content : "") +
       (typeof attachment?.prompt === "string" ? attachment.prompt : "");
     if (notifText.includes("<task-notification>")) {
       // One notice can name several tasks: after a restart the harness reports every task

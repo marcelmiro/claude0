@@ -203,8 +203,7 @@ export function isInputRecord(rec: TranscriptRecord): boolean {
   if (isPromptRecord(rec)) return true;
   if (rec.type !== "user" || rec.isMeta === true || rec.isSidechain === true) return false;
   const content = rec.message?.content;
-  const first = Array.isArray(content) ? content[0] : undefined;
-  const text = typeof content === "string" ? content : first?.type === "text" ? first.text : undefined;
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content[0]?.text : undefined;
   return typeof text === "string" && text.trimStart().startsWith("<command-");
 }
 

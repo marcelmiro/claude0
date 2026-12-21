@@ -939,7 +939,7 @@ test("parseActiveBranch stitches a session split across files (cwd re-home)", ()
 });
 
 describe("recordProse — what search indexes", () => {
-  const u = (content: RecordContent, extra: Partial<Extract<TranscriptRecord, { type: "user" }>> = {}): TranscriptRecord => ({
+  const u = (content: RecordContent, extra: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
     type: "user",
     message: { role: "user", content },
     ...extra,

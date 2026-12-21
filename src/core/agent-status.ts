@@ -6,8 +6,6 @@
 
 import type { RecordBlock, TranscriptRecord } from "../types";
 
-type ConvoRecord = Extract<TranscriptRecord, { type: "user" | "assistant" }>;
-
 const TAIL_START = 65536; // 64KB initial window
 const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; this is slack
 
@@ -85,7 +83,7 @@ export async function subagentStatus(jsonlPath: string): Promise<"done" | "runni
   return status;
 }
 
-function tailBlocks(r: ConvoRecord | undefined): RecordBlock[] {
+function tailBlocks(r: TranscriptRecord | undefined): RecordBlock[] {
   const content = r?.message?.content;
   return Array.isArray(content) ? content : [];
 }
@@ -101,7 +99,7 @@ const TERMINAL_TOOLS = new Set(["SubagentHandback", "StructuredOutput"]);
  * the whole trailing run is read, not just the last pair. A later prompt (a resumed
  * agent) or a failed call leaves it running.
  */
-function endedByTool(convo: ConvoRecord[]): boolean {
+function endedByTool(convo: TranscriptRecord[]): boolean {
   let i = convo.length - 1;
   const results: RecordBlock[] = [];
   for (; i >= 0 && convo[i]!.type === "user"; i--) {
@@ -109,16 +107,13 @@ function endedByTool(convo: ConvoRecord[]): boolean {
     if (blocks.length === 0 || blocks.some((b) => b.type !== "tool_result")) return false;
     results.push(...blocks);
   }
-  const calls: Extract<RecordBlock, { type: "tool_use" }>[] = [];
+  const calls: RecordBlock[] = [];
   for (; i >= 0 && convo[i]!.type === "assistant"; i--) calls.push(...tailBlocks(convo[i]).filter((b) => b.type === "tool_use"));
-  // Every block in `results` is a tool_result (checked above); the type test narrows.
-  return calls.some(
-    (c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.type === "tool_result" && r.tool_use_id === c.id && !r.is_error),
-  );
+  return calls.some((c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.tool_use_id === c.id && !r.is_error));
 }
 
 /** The user stopped the agent: its last record is the harness's "[Request interrupted by user" line. */
-function interrupted(last: ConvoRecord | undefined): boolean {
+function interrupted(last: TranscriptRecord | undefined): boolean {
   if (last?.type !== "user") return false;
   const content = last.message?.content;
   const text = typeof content === "string" ? content : tailBlocks(last).find((b) => b.type === "text")?.text;

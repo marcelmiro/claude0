@@ -279,13 +279,33 @@ export interface HookEvent<ToolInput = unknown> {
 // so every field is optional and only the fields claude0 reads are listed. Value types come
 // from real transcripts (Claude Code 2.1.3xx).
 
-/** A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is `TranscriptBlock`). Other block types exist and are skipped. */
-export type RecordBlock =
-  | { type: "text"; text?: string }
-  | { type: "thinking"; thinking?: string }
-  | { type: "tool_use"; id?: string; name?: string; input?: Record<string, unknown> }
-  | { type: "tool_result"; tool_use_id?: string; content?: string | RecordBlock[]; is_error?: boolean }
-  | { type: "image"; source?: { type?: string; media_type?: string; data?: string } };
+/**
+ * A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is
+ * `TranscriptBlock`). Other block types exist and are skipped. Each field is declared on every
+ * block and its comment says which block type carries it today: readers read a field without
+ * checking the block's type first, so a field Claude Code moves to another block type is still read.
+ */
+export interface RecordBlock {
+  type: "text" | "thinking" | "tool_use" | "tool_result" | "image";
+  /** text blocks. */
+  text?: string;
+  /** thinking blocks. */
+  thinking?: string;
+  /** tool_use blocks. */
+  id?: string;
+  /** tool_use blocks. */
+  name?: string;
+  /** tool_use blocks. */
+  input?: Record<string, unknown>;
+  /** tool_result blocks. */
+  tool_use_id?: string;
+  /** tool_result blocks. */
+  content?: string | RecordBlock[];
+  /** tool_result blocks. */
+  is_error?: boolean;
+  /** image blocks. */
+  source?: { type?: string; media_type?: string; data?: string };
+}
 
 /** A message's `content`: plain text, or blocks. */
 export type RecordContent = string | RecordBlock[];
@@ -300,8 +320,15 @@ export type ToolUseResult =
       workflowName?: string; // Workflow
     };
 
-/** Fields any transcript record may carry; conversational records (user, assistant, system, attachment) carry all but `isMeta`. */
-interface RecordEnvelope {
+/**
+ * One line of a session transcript (`~/.claude/projects/<dir>/<id>.jsonl`). Other types
+ * (mode, ai-title, pr-link, …) exist. Each field is declared on every record and its comment
+ * says which record types carry it today: readers keep reading a field without checking the
+ * record's type first, so a field Claude Code moves to another record type is still read.
+ */
+export interface TranscriptRecord {
+  type: "user" | "assistant" | "system" | "attachment" | "queue-operation" | "last-prompt" | "api-request-blob";
+  // Envelope: user, assistant, system and attachment records carry all of these but `isMeta`.
   uuid?: string;
   /** Null on a tree root (the first record, a compact boundary). */
   parentUuid?: string | null;
@@ -313,54 +340,43 @@ interface RecordEnvelope {
   /** Claude's own injections (skill bodies, reminders), not a turn. */
   isMeta?: boolean;
   userType?: string;
+  /** user, assistant and api-request-blob records (Claude Code's copy of an API request: replays messages already logged, untimestamped); `usage` only on assistant. */
+  message?: {
+    role?: string;
+    content?: RecordContent;
+    usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+  };
+  /** user: the summary record Claude writes after a compaction. */
+  isCompactSummary?: boolean;
+  /** user. */
+  turnPosition?: { turnIndex?: number; promptIndex?: number };
+  /** user: what started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
+  turnOrigin?: string;
+  /** user. */
+  origin?: { kind?: string };
+  /** user: when the sender sent it, on a message delivered from the input queue. */
+  sentAtMs?: number;
+  /** user. */
+  toolUseResult?: ToolUseResult;
+  /** assistant. */
+  isApiErrorMessage?: boolean;
+  /** assistant, on a record a fork copied from its parent: the session whose request produced it. */
+  requestSessionId?: string;
+  /** system. */
+  subtype?: string;
+  /** system and queue-operation. */
+  content?: string;
+  /** system, on a `compact_boundary` (whose `parentUuid` is null): the pre-compaction tip. */
+  logicalParentUuid?: string;
+  /** system, on a `compact_boundary`. */
+  compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
+  /** attachment. */
+  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string };
+  /** queue-operation. */
+  operation?: "enqueue" | "dequeue" | "remove" | "popAll";
+  /** last-prompt. */
+  lastPrompt?: string;
 }
-
-/** One line of a session transcript (`~/.claude/projects/<dir>/<id>.jsonl`), by `type`. Other types (mode, ai-title, pr-link, …) exist; read a record only after narrowing on `type`. */
-export type TranscriptRecord =
-  | (RecordEnvelope & {
-      type: "user";
-      message?: { role?: string; content?: RecordContent };
-      /** The summary record Claude writes after a compaction. */
-      isCompactSummary?: boolean;
-      turnPosition?: { turnIndex?: number; promptIndex?: number };
-      /** What started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
-      turnOrigin?: string;
-      origin?: { kind?: string };
-      /** When the sender sent it, on a message delivered from the input queue. */
-      sentAtMs?: number;
-      toolUseResult?: ToolUseResult;
-    })
-  | (RecordEnvelope & {
-      type: "assistant";
-      message?: {
-        role?: string;
-        content?: RecordContent;
-        usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
-      };
-      isApiErrorMessage?: boolean;
-      /** On an assistant record a fork copied from its parent: the session whose request produced it. */
-      requestSessionId?: string;
-    })
-  | (RecordEnvelope & {
-      type: "system";
-      subtype?: string;
-      content?: string;
-      /** On a `compact_boundary` (whose `parentUuid` is null): the pre-compaction tip. */
-      logicalParentUuid?: string;
-      compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
-    })
-  | (RecordEnvelope & {
-      type: "attachment";
-      attachment?: { type?: string; prompt?: RecordContent; commandMode?: string };
-    })
-  | (RecordEnvelope & {
-      type: "queue-operation";
-      operation?: "enqueue" | "dequeue" | "remove" | "popAll";
-      content?: string;
-    })
-  | (RecordEnvelope & { type: "last-prompt"; lastPrompt?: string })
-  /** Claude Code's copy of an API request: replays messages already logged, untimestamped. */
-  | (RecordEnvelope & { type: "api-request-blob"; message?: { role?: string; content?: RecordContent } });
 
 /** `~/.claude/sessions/<pid>.json`: a running Claude process's session, status and messaging address. */
 export interface NativeSessionFile {
