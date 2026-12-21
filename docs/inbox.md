@@ -78,7 +78,7 @@ typed is the approval: the receiver launches at once, once per `/handoff`, as lo
 as it is among their last two inputs, so answering the handback question still
 counts (`authorizeLaunch`). Otherwise it registers one offer per origin. If
 registration is unavailable, it returns just the manual kickoff.
-A new offer replaces the last. Offers expire after a day or when the origin is
+A new offer or a launch replaces the last. Offers expire after a day or when the origin is
 archived. Handback consent only covers the completion message.
 
 - Decide in Portkey or submit `approve handoff <code>` or `decline handoff <code>`
