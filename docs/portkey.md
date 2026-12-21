@@ -88,7 +88,8 @@ are untyped: the check never compares the props an `html` call passes with a com
 the component's body is checked against, not its callers. The conventions:
 
 - A handler bound in a template takes `ElementEvent<E, T>` (`markup.js`): the event with its
-  `target` an element (`T`, for an input that reads its own value). A listener added with
+  `target` an element and its `currentTarget` the element it is bound to (`T`, for an input
+  that reads its own value). A listener added with
   `addEventListener` narrows `e.target` itself (`instanceof Element`).
 - An element ref is typed at its `useRef(/** @type {HTMLDivElement | null} */ (null))` and
   read behind a check, even where the element is always mounted.

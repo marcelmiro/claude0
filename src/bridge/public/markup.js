@@ -7,11 +7,11 @@ import { HINT, chartedTables } from "./charts.js";
 
 export const html = htm.bind(h);
 /**
- * An event a handler bound in an `html` template receives: it fires on, and from, an element
- * (`T`, for a handler on an input that reads its own value).
+ * An event a handler bound in an `html` template receives: it comes from an element and fires
+ * on the one it is bound to (`T`, for a handler on an input that reads its own value).
  * @template {Event} [E=Event]
  * @template {Element} [T=Element]
- * @typedef {E & { target: T, currentTarget: Element }} ElementEvent
+ * @typedef {E & { target: Element, currentTarget: T }} ElementEvent
  */
 /** What an `html` template renders. @typedef {ReturnType<typeof html>} Markup */
 

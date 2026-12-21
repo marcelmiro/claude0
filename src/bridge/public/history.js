@@ -188,7 +188,7 @@ export function History() {
           type="search"
           placeholder="search sessions…"
           value=${historyQuery.value}
-          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setHistoryQuery(e.target.value)}
+          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setHistoryQuery(e.currentTarget.value)}
         />
       </div>
       ${

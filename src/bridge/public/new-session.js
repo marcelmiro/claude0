@@ -282,7 +282,7 @@ export function NewSession() {
           autocorrect="off"
           spellcheck=${false}
           value=${query}
-          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setQuery(e.target.value)}
+          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setQuery(e.currentTarget.value)}
           onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
             if (e.key === "Enter" && enterTarget) {
               e.preventDefault();

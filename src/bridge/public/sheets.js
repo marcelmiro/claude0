@@ -193,7 +193,7 @@ export function SessionSheet() {
                       class="blockinput"
                       placeholder="blocked on…"
                       value=${note}
-                      onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setNote(e.target.value)}
+                      onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setNote(e.currentTarget.value)}
                       onKeyDown=${(/** @type {KeyboardEvent} */ e) => e.key === "Enter" && blockSession(note)}
                     />
                     <button class="accent-fill" onClick=${() => blockSession(note)}>Block</button>

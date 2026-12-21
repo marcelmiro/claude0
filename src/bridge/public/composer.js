@@ -205,8 +205,8 @@ export function FailedSend({ message, retry, disabled, landed }) {
         html`<label>Reattach<input hidden type="file" onChange=${(
           /** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e,
         ) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
           reattach(file, a);
         }}/></label>`
       }
@@ -1612,8 +1612,8 @@ function ComposerButton({
         multiple
         style="display:none"
         onChange=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => {
-          const files = [...(e.target.files || [])];
-          e.target.value = ""; // allow re-picking the same file
+          const files = [...(e.currentTarget.files || [])];
+          e.currentTarget.value = ""; // allow re-picking the same file
           if (files.length) onFiles(files);
         }}
       />

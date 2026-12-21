@@ -140,7 +140,7 @@ export function Shell() {
                 spellcheck="false"
                 autocomplete="off"
                 disabled=${!!pending}
-                onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLTextAreaElement>} */ e) => setHasText(!!e.target.value.trim())}
+                onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLTextAreaElement>} */ e) => setHasText(!!e.currentTarget.value.trim())}
               ></textarea>
             </div>
             <button class="send" disabled=${!hasText || !!pending} onClick=${run} aria-label="Run">↑</button>
