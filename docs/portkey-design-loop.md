@@ -66,7 +66,8 @@ Each shot is the installed home-screen app on the owner's device:
   Linux Chrome drew the body in plain monospace, 7–13% narrow. `fc-match` reads a `-` as
   a size separator: test `'system\-ui'`, not `system-ui`.
 - **Text widths** came out within 0–1.6% of the owner's iPhone screenshots across 16
-  strings at 11–16px. Measure text-dependent geometry with `eval:` steps, not
+  strings at 11–16px, with `iosTracking()` adding the tracking Core Text applies and Chrome
+  doesn't (`installedApp()` beside it is the display-mode patch). Measure text-dependent geometry with `eval:` steps, not
   `inspect-ui measure`, which has neither the fonts nor the tracking.
 
 ## Comparison board
