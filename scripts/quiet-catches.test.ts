@@ -109,6 +109,8 @@ test("an error callback that drops its error is flagged; one that traces, reject
     "console.error(x);", // 15: a call, not a callback
     'const opts = { error: "boom" };', // 16: not a function
     "Bun.listen({ socket: { error(_s, err: Error): void { traceCatch(err); } } });", // 17: a return type
+    "Bun.connect({ socket: { error: function (_s, e) {} } });", // 18: a function expression dropping it
+    "Bun.connect({ socket: { error: function (_s, e) { traceCatch(e); } } });", // 19: traced
   ].join("\n");
-  expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5]);
+  expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5, 18]);
 });

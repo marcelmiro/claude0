@@ -3,7 +3,7 @@
  * and a `.then(ok, onError)` rejection handler must each call `traceCatch(<its error>)`, pass
  * that error to `reject`, or only rethrow (end in a statement-level `throw`, with no return,
  * continue or break); a nested catch's or handler's own trace doesn't count, and a handler must
- * be an arrow. An error callback (a socket's `error(s, err) {…}` or `error: (s, err) => …`, and an
+ * be an arrow. An error callback (a socket's `error(s, err) {…}`, `error: (s, err) => …` or `error: function (s, err) {…}`, and an
  * `.on("error", …)`/`.once("error", …)` listener) must handle one of its named parameters the same way.
  * On top of that, `catch {`, `catch (_e)`,
  * and a `.catch(…)` argument that isn't an arrow with a named parameter are flagged outright.
@@ -183,7 +183,9 @@ export function quietCatches(source: string): number[] {
     const isMethod = /^\s*(?::[^;{}()=]*)?\{/.test(text.slice(closing(text, params) + 1));
     if (isMethod && quietCallback(callback(text, params))) at(m.index);
   }
-  for (const m of text.matchAll(/\berror\s*:\s*(?=(?:async\s*)?(?:\([^)]*\)(?:\s*:[^={]+?)?|[A-Za-z$][\w$]*)\s*=>)/g))
+  for (const m of text.matchAll(
+    /\berror\s*:\s*(?:(?:async\s*)?function\b\s*(?=\()|(?=(?:async\s*)?(?:\([^)]*\)(?:\s*:[^={]+?)?|[A-Za-z$][\w$]*)\s*=>))/g,
+  ))
     if (quietCallback(callback(text, m.index + m[0].length))) at(m.index);
   // The event name is string content, blanked in `text`: match it in the source, at an offset that is code.
   for (const m of source.matchAll(/\.(?:on|once)\(\s*(["'])error\1\s*,/g)) {
