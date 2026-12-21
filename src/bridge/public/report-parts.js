@@ -27,7 +27,7 @@ export function reportParts(text, origin) {
     const caption = token.raw.trim().match(/^Figure ([1-9]\d?)\. +(.+)$/);
     if (caption) {
       flush();
-      parts.push({ number: Number(caption[1]), text: caption[2] });
+      parts.push({ number: Number(caption[1]), text: caption[2] ?? "" });
       continue;
     }
     for (const line of token.raw.split(/(?<=\n)/)) {

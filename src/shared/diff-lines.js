@@ -47,7 +47,7 @@ export function parseDiffLines(patch) {
       continue;
     }
     if (inHunk) {
-      const marker = raw[0];
+      const marker = raw[0] ?? "";
       if (raw === "") {
         // A blank line inside a hunk: either a context line whose single space was stripped
         // by some tool, or the artifact of the patch's trailing newline (popped below).

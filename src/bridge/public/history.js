@@ -4,6 +4,7 @@ import { useLayoutEffect } from "preact/hooks";
 import { html } from "./markup.js";
 import { historySession, showHistory, tick } from "./state.js";
 import { slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { archivedSession, formatAge, listTitle, repoRank } from "./session-format.js";
 import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
@@ -41,7 +42,7 @@ async function refreshHistory(opts = {}) {
     const r = await fetch(`/history?${params}`, { signal: slowTimeout() });
     if (!r.ok) throw new Error(String(r.status));
     /** @type {HistoryPayload} */
-    const data = await r.json();
+    const data = await bridgeJson(r);
     if (seq !== historySeq) return; // a newer query/page fetch superseded this one
     if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];
     history.value = { ...data, q, repo };

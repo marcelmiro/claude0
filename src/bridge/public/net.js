@@ -106,7 +106,18 @@ const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navi
 /** @returns {NetTraceRequest} */
 function readNetTrace() {
   try {
-    return JSON.parse(localStorage.getItem(NET_TRACE_KEY) || "[]");
+    const stored = JSON.parse(localStorage.getItem(NET_TRACE_KEY) || "[]");
+    /** @type {unknown[]} */
+    const list = Array.isArray(stored) ? stored : [];
+    /** @type {NetTraceRequest} */
+    const entries = [];
+    for (const e of list) {
+      if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+      /** @type {[string, unknown][]} */
+      const fields = Object.entries(e);
+      entries.push(Object.fromEntries(fields));
+    }
+    return entries;
   } catch {
     return [];
   }

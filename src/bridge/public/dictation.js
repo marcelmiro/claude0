@@ -70,6 +70,7 @@ export async function ensureMic() {
     if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
     mic.stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO });
     track = mic.stream.getAudioTracks()[0];
+    if (!track) throw new Error("it gave no audio track");
     if (track.muted) throw new Error("another app is using it");
   }
   const inputs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "audioinput");
@@ -193,9 +194,12 @@ export function startRecorder(stream) {
 export function wordChanges(a, b) {
   const x = a.split(/\s+/).filter(Boolean);
   const y = b.split(/\s+/).filter(Boolean);
-  const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
-  for (let i = x.length - 1; i >= 0; i--)
-    for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const L = Array.from({ length: x.length + 1 }, () => Array.from({ length: y.length + 1 }, () => 0));
+  const lcs = (/** @type {number} */ i, /** @type {number} */ j) => L[i]?.[j] ?? 0;
+  for (let i = x.length - 1; i >= 0; i--) {
+    const row = L[i] ?? [];
+    for (let j = y.length - 1; j >= 0; j--) row[j] = x[i] === y[j] ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1));
+  }
   const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   /** @type {string[]} */
   const out = [];
@@ -212,12 +216,19 @@ export function wordChanges(a, b) {
   let i = 0;
   let j = 0;
   while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && x[i] === y[j]) {
+    const xi = x[i],
+      yj = y[j];
+    if (xi !== undefined && xi === yj) {
       flush();
       i++;
       j++;
-    } else if (j < y.length && (i === x.length || L[i][j + 1] >= L[i + 1][j])) ins.push(y[j++]);
-    else del.push(x[i++]);
+    } else if (yj !== undefined && (xi === undefined || lcs(i, j + 1) >= lcs(i + 1, j))) {
+      ins.push(yj);
+      j++;
+    } else {
+      if (xi !== undefined) del.push(xi);
+      i++;
+    }
   }
   flush();
   return out;

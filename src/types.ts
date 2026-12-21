@@ -1003,6 +1003,11 @@ export type TranscriptEvent =
       payload: Omit<TranscriptPayload, "turns">;
     };
 
+/** One `data:` frame of the event stream as `sendEnvelope` (`bridge/stream.ts`) writes it: its type, the connection's frame number and when the body was computed, then the body. */
+export type StreamFrame = { seq: number; computedAt: number } & (
+  { type: "sessions"; payload: SessionsPayload } | ({ type: "transcript" } & TranscriptEvent)
+);
+
 /** The request guard's 403 (`bridge/request-guard.ts`). */
 export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
 

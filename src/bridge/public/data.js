@@ -53,6 +53,7 @@ import {
   startWait,
   traceNet,
 } from "./net.js";
+import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
@@ -150,7 +151,7 @@ async function flushSaved() {
   try {
     for (const [id, data] of batch) {
       const headers = { "content-type": "application/json", "x-saved-at": String(Date.now()) };
-      await store.put(savedKey(id), new Response(JSON.stringify(data), { headers }));
+      await store.put(savedKey(id), new Response(saveBody(data), { headers }));
     }
     await pruneSaved(store);
   } catch (e) {
@@ -184,7 +185,7 @@ function loadSaved(id) {
       const store = await savedStore();
       const r = store && (await store.match(savedKey(id)));
       if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
-      return await r.json();
+      return savedBody(await r.text());
     } catch (e) {
       traceSavedFailure("load", e); // falls back to the tail paint
       return null;
@@ -346,7 +347,7 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
-    localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    localStorage.setItem("claude0-sessions", saveBody(list));
     localStorage.setItem("claude0-sessions-at", String(asOf));
   } catch {
     /* private mode / quota — persistence is best-effort */
@@ -357,7 +358,8 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
 // Boot's instant paint: the list applySessions last persisted. True when one was painted.
 export function paintSavedSessions() {
   try {
-    const saved = JSON.parse(localStorage.getItem("claude0-sessions") || "null");
+    /** @type {SessionRow[] | null} */
+    const saved = savedBody(localStorage.getItem("claude0-sessions"));
     if (Array.isArray(saved) && saved.length) {
       // Before the list: effects on it (the unread prefetch) must see it unconfirmed.
       listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
@@ -381,7 +383,7 @@ export async function refreshSessions() {
       /** @type {Partial<GuardRefusal>} */
       let refusal;
       try {
-        refusal = await r.json();
+        refusal = await bridgeJson(r);
       } catch {
         refusal = {};
       }
@@ -390,7 +392,7 @@ export async function refreshSessions() {
     }
     if (!r.ok) return;
     /** @type {SessionsPayload} */
-    const data = await r.json();
+    const data = await bridgeJson(r);
     if (seq < listAppliedSeq) return; // a newer response already applied — never regress
     if (!applySessions(data)) return;
     listAppliedSeq = seq;
@@ -480,7 +482,7 @@ export async function refreshTranscript() {
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript${q}`);
     if (!r.ok) return;
     /** @type {TranscriptResponse} */
-    const body = await r.json();
+    const body = await bridgeJson(r);
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     // Whether the held copy was current, and what the link carried (compressed bytes).
     const kind = "unchanged" in body ? "unchanged" : "append" in body ? "delta" : heldRev ? "changed" : "full";
@@ -525,7 +527,7 @@ async function fetchTailPaint(id) {
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/transcript?tail=${TAIL_TURNS}`);
     if (!r.ok) return;
     /** @type {TranscriptPayload} */
-    const data = await r.json();
+    const data = await bridgeJson(r);
     if (id !== selectedId.value) return; // session switched mid-flight — drop stale response
     if (seq < txAppliedSeq) return; // a full copy already landed — never regress to a partial
     txAppliedSeq = seq;
@@ -682,7 +684,7 @@ export async function refreshSubagent() {
       return;
     }
     /** @type {SessionTranscript} */
-    const data = await r.json();
+    const data = await bridgeJson(r);
     if (openSubagent.value?.agentId !== o.agentId || id !== selectedId.value) return;
     subTranscript.value = data;
   } catch {
@@ -793,7 +795,17 @@ window.addEventListener("pagehide", saveLastOpen);
 export function restoreLastOpen() {
   try {
     const last = JSON.parse(localStorage.getItem(LAST_OPEN_KEY) || "null");
-    if (!last || selectedId.value || Date.now() - last.at > RESTORE_WINDOW_MS) return;
+    // `saveLastOpen`'s stamp.
+    if (
+      !last ||
+      typeof last !== "object" ||
+      !("id" in last) ||
+      typeof last.id !== "string" ||
+      !("at" in last) ||
+      typeof last.at !== "number"
+    )
+      return;
+    if (selectedId.value || Date.now() - last.at > RESTORE_WINDOW_MS) return;
     if (sessions.value.some((s) => s.id === last.id)) open(last.id, { restored: true });
   } catch {
     /* unreadable stamp — stay on Home */
@@ -911,7 +923,7 @@ async function prefetchTranscript(s) {
     const r = await fetch(`/sessions/${encodeURIComponent(s.id)}/transcript${q}`, { signal: ctrl.signal });
     if (!r.ok) return;
     /** @type {TranscriptResponse} */
-    const body = await r.json();
+    const body = await bridgeJson(r);
     if (ctrl.signal.aborted) return;
     let data;
     if ("unchanged" in body) {
@@ -1007,8 +1019,8 @@ export function closeSubagent() {
   openSubagent.value = null;
   subTranscript.value = null;
   // Back on the detail: hand focus to the pill the drill-in was reached from.
-  const pill = /** @type {HTMLElement | null} */ (document.querySelector(".agentspill"));
-  if (pill) pill.focus();
+  const pill = document.querySelector(".agentspill");
+  if (pill instanceof HTMLElement) pill.focus();
 }
 
 // Reading a session clears its unread glow — but only after a 2s grace period (the
@@ -1107,5 +1119,5 @@ export function gotoNextAttention() {
   if (others.length === 0) return back();
   const cur = queue.findIndex((s) => s.id === selectedId.value);
   const next = cur >= 0 ? queue[(cur + 1) % queue.length] : queue[0];
-  open(next.id);
+  if (next) open(next.id);
 }

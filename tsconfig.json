@@ -13,5 +13,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "bin/**/*.ts", "scripts/**/*.ts"]
+  "include": ["src/**/*.ts", "bin/**/*.ts", "scripts/**/*.ts"],
+  // Declarations for the browser programs (tsconfig.web.json, tsconfig.sw.json), not Bun's.
+  "exclude": ["src/bridge/web-types"]
 }

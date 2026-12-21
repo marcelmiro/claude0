@@ -117,3 +117,29 @@ test("eviction during the original POST or retry keeps the text and blocks an in
     Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
+
+test("a saved attachment of an unknown shape still blocks Retry until the files are reattached", async () => {
+  const stored = [
+    { ...message("unknown"), items: [{ kind: "image", name: "chart.png" }, { kind: "pdf" }] },
+    { ...message("not-a-list"), items: { kind: "file", name: "q3.pdf" } },
+  ];
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => JSON.stringify(stored), setItem: () => {} },
+  });
+  try {
+    // A query string loads a second copy of the module, which reads storage as the page does at boot.
+    const fresh: typeof import("./failed-sends.js") = await import(`${import.meta.dir}/failed-sends.js?stored-shape`);
+    const [restored] = fresh.failedSends.value;
+    expect(restored?.items).toEqual([
+      { kind: "image", name: "chart.png", url: undefined },
+      { kind: "file", name: "attachment" },
+    ]);
+    expect(fresh.beginSend(restored!, "a")).toBe(false);
+    const notList = fresh.failedSends.value[1];
+    expect(notList?.items).toEqual([{ kind: "file", name: "attachment" }]);
+    expect(fresh.beginSend(notList!, "a")).toBe(false);
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
