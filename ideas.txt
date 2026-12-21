@@ -25,8 +25,6 @@ Claude0 Ideas Backlog
 - Let me open a linked session directly from another member of its group in Portkey.
 - Let me choose what wakes a parked session — a linked ticket closing, a PR check failing, a review arriving or a PR becoming mergeable. Allow a fallback time. Return the session to Needs you once, on the first trigger. Never merge the PR automatically.
 - Filter all inbox sections to one repo without changing their order.
-- Let a session start its own linked session for a side task, with the same approval `/handoff` asks for. Start with a `claude0` command the session calls through Bash, which permission rules already gate and which needs no server; build an MCP server only if sessions fail to find the command.
-- Teach sessions when to use a subagent and when to start a linked session: a subagent when the result feeds the current task with no back-and-forth with me, a new session when the work outlives the turn, needs its own branch or a conversation with me, or would swamp the context. Survey recent transcripts for misrouted work first (subagents that ran very long or returned huge reports, declined handoff offers), then put the rule in `session-context.md` and the `/handoff` skill.
 
 ## Low priority
 - Swipe to triage. Swipe a row on Portkey Home to reveal Snooze and Archive.
