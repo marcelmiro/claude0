@@ -7,7 +7,7 @@
  *       the standard screens on a fresh fixtures bridge: list, newsession, detail, agents,
  *       history, history-search
  *   bun run shoot <url> [step…] [--device D] [--out DIR] [--keep]
- *       one state of a running portkey (`c0 dev up`'s Local URL, `scripts/lab.sh bridge`).
+ *       one state of a running portkey (`c0 dev up`'s Local URL).
  *       Steps run in order:
  *         tap:SEL         a touch tap on the element's center (scrolled into view first)
  *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's action sheet

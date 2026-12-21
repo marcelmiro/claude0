@@ -668,6 +668,14 @@ removed checkout every 30 seconds. The owner and same-origin checks still apply.
 - **Fixture mode** (the default) uses a temporary home. Unimplemented fixture routes return 404.
   Stream subscriptions and diagnostics still work. Live and fixture ports come
   from separate ranges so an old fixture tab cannot reconnect to a live dev bridge.
+- **Sandbox** (`--sandbox`) runs a real Claude in a second unit, `<unit>-claude`
+  (`src/dev/sandbox.ts`), and points the bridge's `HOME` at that unit's directory. It
+  owns that home like the installed bridge owns the real one: phone markers, `panes/`
+  and the inbox are its own. It never pushes, names sessions or mines vocabulary, and
+  refuses to start unless `HOME` and `CLAUDE0_HOME` agree. The bridge unit binds to the
+  Claude unit, so stopping Claude stops it, while `c0 dev restart` restarts only the
+  bridge. See [the sandbox](portkey-design-loop.md#sandbox).
 
-The installed daemon, monitor and hooks keep running their installed versions.
+The installed daemon, monitor and hooks keep running their installed versions; only
+a sandbox runs this checkout's hooks and daemon discovery, on its own home.
 A dev bridge tests the bridge side of those interactions. Use only trusted worktrees.

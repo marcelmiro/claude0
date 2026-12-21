@@ -26,7 +26,7 @@ Entry: `bin/claude0.ts` (CLI router) → `src/cli.ts` (subcommands), `src/sideba
 
 ## Ops duties (do them directly)
 
-For Portkey experiments and PRs on the Linux host, work in a separate worktree. Run `c0 dev up` (canned fixture sessions) for automated interactions; `c0 dev up --live` gives **live reads and writes** and is only for the owner's review of a trusted branch. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 dev restart` after backend edits, `c0 dev list` to find links, `c0 dev down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
+For Portkey experiments and PRs on the Linux host, work in a separate worktree. Run `c0 dev up` (canned fixture sessions) or `c0 dev up --sandbox` (a real Claude, throwaway state) for automated interactions; `c0 dev up --live` gives **live reads and writes** and is only for the owner's review of a trusted branch. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 dev restart` after backend edits, `c0 dev list` to find links, `c0 dev down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
 
 For the installed checkout these are routine, durably-authorized actions — **do them yourself, don't just tell the user**:
 
@@ -40,7 +40,7 @@ For the installed checkout these are routine, durably-authorized actions — **d
 - Processes share state through `~/.config/claude0/` (config.json, state.json, panes/, verdicts/, …): monitor (fresh per tick), daemon (sidebar renderer, plus its search worker, search indexer and preview popups), bridge.
 - Session discovery correlates Claude process TTYs with tmux pane TTYs, plus per-pane files under `panes/` written by the SessionStart hook (`claude0 setup` installs it); discovery's own fallback resolutions only fill panes with no file (`savePaneSessions` `onlyNew`), never overwrite the hook's ([ADR 25](docs/adr/0025-fork-transcript-seeding.md)). Session data: `~/.claude/projects/*/{sessions-index.json,<id>.jsonl}`.
 - Portkey can't connect (red "offline" pill, or "no response (network)" on screens without one): the phone's queued request failures are `net-trace:` lines in `journalctl --user -u claude0-bridge`; whether the device reached the VM at all is `sudo journalctl -u tailscaled | grep "new contact"` — [docs/portkey.md § Network trace](docs/portkey.md#network-trace).
-- Portkey design work — its design principles, driving and screenshotting it as the owner's iPhone/iPad draws it (`bun run shoot`, never inspect-ui screenshots), the real-Claude TUI lab (`scripts/lab.sh`): [docs/portkey-design-loop.md](docs/portkey-design-loop.md); review a UI change with the `portkey-ux-reviewer` agent. Backlog: `ideas.txt`.
+- Portkey design work — its design principles, driving and screenshotting it as the owner's iPhone/iPad draws it (`bun run shoot`, never inspect-ui screenshots), a real Claude in a throwaway home (`c0 dev up --sandbox`): [docs/portkey-design-loop.md](docs/portkey-design-loop.md); review a UI change with the `portkey-ux-reviewer` agent. Backlog: `ideas.txt`.
 
 ## Conventions
 

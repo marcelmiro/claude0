@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { devUnit, served } from "./cli";
+import { devUnit, parseUp, served } from "./cli";
+import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
   expect(devUnit("/one/topic")).not.toBe(devUnit("/two/topic"));
@@ -18,7 +19,7 @@ test("port allocation skips both permanent services and foreground tunnels", () 
 
 // Run in separate processes like systemd. Even the live-mode bridge sees
 // only a throwaway inbox and a nonexistent tmux socket.
-function bridge(home: string, fixtures: boolean) {
+function bridge(home: string, fixtures: boolean, extra: Record<string, string> = {}) {
   return Bun.spawn(
     [process.execPath, "--env-file=/dev/null", "-e", 'import {startBridge} from "./src/bridge/server"; console.log(startBridge().port)'],
     {
@@ -31,6 +32,7 @@ function bridge(home: string, fixtures: boolean) {
         CLAUDE0_BRIDGE_PORT: "0",
         CLAUDE0_DEV: "1",
         CLAUDE0_BRIDGE_FIXTURES: fixtures ? "1" : "",
+        ...extra,
       },
       stdout: "pipe",
       stderr: "inherit",
@@ -95,6 +97,93 @@ test("parallel dev bridges serve independent data, share no phone presence and s
     if (!demo.killed) demo.kill();
     await Promise.all([live.exited, demo.exited]);
     store.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("up parses one mode, sandbox sessions and Claude's own flags", () => {
+  const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
+  expect(parseUp([])).toEqual({ mode: "fixtures", withSessions: [], claudeArgs: [] });
+  expect(parseUp(["--live"]).mode).toBe("live");
+  expect(parseUp(["--sandbox", "--with", id, "--", "--model", "haiku"])).toEqual({
+    mode: "sandbox",
+    withSessions: [id],
+    claudeArgs: ["--model", "haiku"],
+  });
+  for (const bad of [
+    ["--live", "--sandbox"],
+    ["--live", "--", "x"],
+    ["--with", id],
+    ["--sandbox", "--with"],
+    ["--sandbox", "--with", "../x"],
+  ]) {
+    expect(() => parseUp(bad)).toThrow();
+  }
+});
+
+test("a sandbox keeps every claude0 and Claude path inside its directory", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "c0-sbx-"));
+  const real = join(dir, "real");
+  const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
+  const proj = join(real, ".claude/projects/-home-x-repo");
+  mkdirSync(join(proj, id, "subagents"), { recursive: true });
+  await Bun.write(join(proj, id + ".jsonl"), "{}\n");
+  await Bun.write(join(proj, id, "subagents/a.jsonl"), "{}\n");
+  await Bun.write(join(real, ".claude/settings.json"), JSON.stringify({ statusLine: { type: "command", command: "x" }, model: "opus" }));
+  await Bun.write(join(real, ".config/claude0/config.json"), "{}");
+  const p = sandboxPaths(join(dir, "sbx"));
+  try {
+    await buildSandbox(p, { repo: join(import.meta.dir, "../.."), realHome: real, withSessions: [id] });
+    for (const f of ["session-start.sh", "event.sh", "pretooluse.sh", "question-pretooluse.sh", "peer-pretooluse.sh"]) {
+      const hook = readFileSync(join(p.c0, "hooks", f), "utf8");
+      expect(hook).not.toContain("~/.config");
+      expect(hook).not.toContain("$HOME/.config");
+    }
+    const settings = JSON.parse(readFileSync(join(p.config, "settings.json"), "utf8"));
+    expect(settings.statusLine).toEqual({ type: "command", command: "x" });
+    expect(settings.model).toBeUndefined();
+    expect(JSON.stringify(settings.hooks)).toContain(join(p.c0, "hooks/session-start.sh"));
+    const trust = JSON.parse(readFileSync(join(p.config, ".claude.json"), "utf8"));
+    expect(trust.projects[realpathSync(p.project)].hasTrustDialogAccepted).toBe(true);
+    expect(existsSync(join(p.config, "projects/-home-x-repo", id + ".jsonl"))).toBe(true);
+    expect(existsSync(join(p.config, "projects/-home-x-repo", id, "subagents/a.jsonl"))).toBe(true);
+    expect(existsSync(join(p.c0, "config.json"))).toBe(true);
+    expect(readFileSync(join(p.home, "bin/claude0"), "utf8")).toContain("bin/claude0.ts");
+    await expect(
+      buildSandbox(sandboxPaths(join(dir, "sbx2")), {
+        repo: join(import.meta.dir, "../.."),
+        realHome: real,
+        withSessions: ["0".repeat(8) + "-0000-0000-0000-" + "0".repeat(12)],
+      }),
+    ).rejects.toThrow("No transcript");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a sandbox bridge writes the phone markers into its own home, and refuses any other home", async () => {
+  const home = mkdtempSync(join(tmpdir(), "c0-sbx-bridge-"));
+  const dir = home + "/.config/claude0";
+  mkdirSync(dir + "/events", { recursive: true });
+  const device = "dev-test-device";
+  const child = bridge(home, false, { CLAUDE0_SANDBOX: "1" });
+  const astray = bridge(home, false, { CLAUDE0_SANDBOX: "1", CLAUDE0_HOME: home + "/elsewhere" });
+  try {
+    const base = await address(child);
+    const stream = await fetch(base + "/stream?device=" + device);
+    await fetch(base + "/stream/open", {
+      method: "POST",
+      headers: { "x-claude0-device": device },
+      body: JSON.stringify({ sessionId: null }),
+    });
+    for (const f of ["/bridge-consumer", "/consumers/" + device]) expect(existsSync(dir + f)).toBe(true);
+    expect((await fetch(base + "/push/vapid-key")).status).toBe(403);
+    await stream.body!.cancel();
+    expect(await astray.exited).not.toBe(0);
+  } finally {
+    child.kill();
+    astray.kill();
+    await Promise.all([child.exited, astray.exited]);
     rmSync(home, { recursive: true, force: true });
   }
 });

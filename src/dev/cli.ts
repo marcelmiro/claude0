@@ -1,23 +1,31 @@
 import { randomInt } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { isValidSessionId } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { findTranscript, sandboxDir, sandboxPaths } from "./sandbox";
 
-const usage = `Usage: c0 dev up [--live] | list | restart | down
+const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
+       c0 dev say TEXT | tmux ARGS… | env        (sandbox only)
 Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours.
-Default: canned fixture sessions. --live runs real sessions: its actions are real.
-Refresh for frontend edits. Restart for backend edits, keeping both URLs.`;
+Default: canned fixture sessions.
+--sandbox: a real Claude in its own tmux server, its hooks, transcripts and settings all
+  throwaway; --with copies your sessions' transcripts in. Drive it with say/tmux.
+--live: real sessions, real actions. Only for the owner's review of a trusted branch.
+Refresh for frontend edits. Restart for backend edits, keeping both URLs and the sandbox Claude.`;
+
+export type Mode = "fixtures" | "sandbox" | "live";
 
 export function devUnit(root: string): string {
   return "c0-dev-" + Bun.SHA256.hash(root, "hex").slice(0, 16);
 }
 
-// A stale fixture tab reconnects to its original port. Never use it for live actions.
-async function pickPort(fixtures: boolean) {
+// A stale fixture tab reconnects to its original port. Never put a live bridge there.
+async function pickPort(live: boolean) {
   const status = await serveStatus();
   for (let i = 0; i < 20; i++) {
-    const port = fixtures ? randomInt(25000, 30000) : randomInt(20000, 25000);
+    const port = live ? randomInt(20000, 25000) : randomInt(25000, 30000);
     if (served(status, port)) continue;
     try {
       const probe = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
@@ -46,19 +54,37 @@ export function served(config: ServeConfig, port: number): boolean {
 export interface Dev {
   root: string;
   branch: string;
-  fixtures: boolean;
+  mode: Mode;
   local: string;
   phone: string;
 }
 
+const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Claude", live: "LIVE sessions" };
+
 function print(dev: Dev) {
-  console.log(`${dev.branch} · ${dev.fixtures ? "fixtures" : "LIVE sessions"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`);
+  console.log(`${dev.branch} · ${LABEL[dev.mode]} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`);
+  if (dev.mode === "sandbox") console.log("  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t sandbox");
+}
+
+/** `up` flags: `--live`, or `--sandbox [--with ID…] [-- CLAUDE ARGS…]`, or nothing (fixtures). */
+export function parseUp(args: string[]): { mode: Mode; withSessions: string[]; claudeArgs: string[] } {
+  const dash = args.indexOf("--");
+  const claudeArgs = dash < 0 ? [] : args.slice(dash + 1);
+  const flags = dash < 0 ? args : args.slice(0, dash);
+  if (flags.length === 1 && flags[0] === "--live" && dash < 0) return { mode: "live", withSessions: [], claudeArgs };
+  if (!flags.length && dash < 0) return { mode: "fixtures", withSessions: [], claudeArgs };
+  if (flags[0] !== "--sandbox") throw new Error(usage);
+  const rest = flags.slice(1);
+  if (rest.length && rest[0] !== "--with") throw new Error(usage);
+  const withSessions = rest.slice(1);
+  if (rest.length && !withSessions.length) throw new Error(usage);
+  for (const id of withSessions) if (!isValidSessionId(id)) throw new Error(`Not a session id: ${id}`);
+  return { mode: "sandbox", withSessions, claudeArgs };
 }
 
 export async function dev(args: string[]) {
-  const [command, flag] = args;
+  const [command, ...rest] = args;
   if (command === "--help" || command === "-h") return console.log(usage);
-  if (args.length > 2 || (flag !== undefined && !(command === "up" && flag === "--live"))) throw new Error(usage);
   const runtime = process.env.XDG_RUNTIME_DIR;
   if (process.platform !== "linux" || !runtime) throw new Error("c0 dev requires the Linux host with a systemd user manager.");
   if (command === "list") {
@@ -75,65 +101,126 @@ export async function dev(args: string[]) {
     if (!count) console.log("No running dev bridges.");
     return;
   }
-  if (!command || !["up", "restart", "down"].includes(command)) throw new Error(usage);
+  if (!command || !["up", "restart", "down", "say", "tmux", "env"].includes(command)) throw new Error(usage);
+  const up = command === "up" ? parseUp(rest) : null;
+  if (!up && ["restart", "down", "env"].includes(command) && rest.length) throw new Error(usage);
   const root = (await Bun.$`git rev-parse --show-toplevel`.quiet().nothrow().text()).trim();
   const repo = resolve(import.meta.dir, "../..");
   if (!root || (await getBaseRepoPath(root)) !== (await getBaseRepoPath(repo))) throw new Error("Run from a claude0 worktree.");
   const unit = devUnit(root);
+  const claudeUnit = `${unit}-claude`;
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
   const current: Dev | null = (await info.exists()) ? await info.json() : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
+
+  if (command === "say" || command === "tmux" || command === "env") {
+    if (current?.mode !== "sandbox") throw new Error("No sandbox here. Run c0 dev up --sandbox first.");
+    const p = sandboxPaths(sandboxDir(runtime, unit));
+    if (command === "env") return console.log(`TMUX=${p.socket},0,0 CLAUDE0_HOME=${p.home} HOME=${p.home}`);
+    if (command === "tmux") {
+      const r = Bun.spawnSync(["tmux", "-S", p.socket, ...rest], { stdio: ["inherit", "inherit", "inherit"] });
+      process.exitCode = r.exitCode;
+      return;
+    }
+    if (!rest.length) throw new Error(usage);
+    // -l types the text literally; Enter goes separately so a paste burst can't swallow it.
+    await Bun.$`tmux -S ${p.socket} send-keys -t sandbox -l -- ${rest.join(" ")}`.quiet();
+    await Bun.sleep(300);
+    await Bun.$`tmux -S ${p.socket} send-keys -t sandbox Enter`.quiet();
+    return;
+  }
+
   if (command === "down") {
     if (!current) return console.log("No running dev bridge here.");
-    await Bun.$`systemctl --user stop ${unit}`.quiet();
+    await Bun.$`systemctl --user stop ${unit} ${claudeUnit}`.quiet().nothrow();
     return console.log(`Stopped ${current.phone}`);
   }
-  const fixtures = flag !== "--live";
-  if (current && command === "up") {
-    if (current.fixtures !== fixtures) throw new Error("A different mode is running. Run c0 dev down before switching.");
+  if (current && up) {
+    if (current.mode !== up.mode) throw new Error("A different mode is running. Run c0 dev down before switching.");
     return print(current);
   }
 
   const entry = `${root}/src/dev/serve.ts`;
   if (!(await Bun.file(entry).exists())) throw new Error("This checkout predates c0 dev. Update the branch first.");
-  const logs = `journalctl --user -u ${unit} -n 20`;
+  const logs = (u: string) => `journalctl --user -u ${u} -n 20`;
   if (command === "restart") {
     if (!current) throw new Error("No running dev bridge here. Run c0 dev up first.");
-    if ((await Bun.$`systemctl --user restart ${unit}`.quiet().nothrow()).exitCode) throw new Error(`Restart failed. See ${logs}`);
-  } else {
-    const port = await pickPort(fixtures);
-    const home = fixtures ? `${runtime}/${unit}` : homedir();
-    const env = Bun.file(`${homedir()}/.config/claude0/bridge.env`);
-    const owner = (await env.exists()) ? envValue(await env.text(), "CLAUDE0_BRIDGE_OWNER") : undefined;
-    const path = `${homedir()}/.bun/bin:${homedir()}/.local/bin:/usr/local/bin:/usr/bin:/bin`;
-    const options = [
-      "--user",
-      "--quiet",
-      "--collect",
-      "--unit=" + unit,
-      "--working-directory=" + root,
-      "--service-type=notify",
+    if ((await Bun.$`systemctl --user restart ${unit}`.quiet().nothrow()).exitCode) throw new Error(`Restart failed. See ${logs(unit)}`);
+    return print(await info.json());
+  }
+  if (!up) throw new Error(usage);
+
+  const path = `${homedir()}/.bun/bin:${homedir()}/.local/bin:/usr/local/bin:/usr/bin:/bin`;
+  const common = (u: string) => [
+    "--user",
+    "--quiet",
+    "--collect",
+    "--unit=" + u,
+    "--working-directory=" + root,
+    "--service-type=notify",
+    "-p",
+    "NotifyAccess=all",
+    "-p",
+    "RuntimeMaxSec=12h",
+    "-p",
+    "RuntimeDirectory=" + u,
+    "-p",
+    "RuntimeDirectoryMode=0700",
+    "--setenv=PATH=" + path,
+  ];
+  // UnsetEnvironment applies after every assignment, so a sandbox must not list what it sets.
+  const unset = up.mode === "sandbox" ? "TMUX_PANE CLAUDE0_BRIDGE_HOST" : "TMUX TMUX_PANE CLAUDE0_HOME CLAUDE0_BRIDGE_HOST";
+
+  if (up.mode === "sandbox") {
+    for (const id of up.withSessions) {
+      if (!findTranscript(`${homedir()}/.claude/projects`, id)) throw new Error(`No transcript for session ${id}.`);
+    }
+    const sandbox = [
+      ...common(claudeUnit),
       "-p",
-      "NotifyAccess=all",
+      "TimeoutStartSec=90s",
       "-p",
-      "TimeoutStartSec=15s",
-      "-p",
-      "RuntimeMaxSec=12h",
-      "-p",
-      "RuntimeDirectory=" + unit,
-      "-p",
-      "RuntimeDirectoryMode=0700",
-      "-p",
-      "UnsetEnvironment=TMUX TMUX_PANE CLAUDE0_HOME CLAUDE0_BRIDGE_HOST",
-      "--setenv=PATH=" + path,
-      "--setenv=HOME=" + home,
-      "--setenv=CLAUDE0_DEV=1",
-      "--setenv=CLAUDE0_BRIDGE_PORT=" + port,
-      "--setenv=CLAUDE0_BRIDGE_FIXTURES=" + (fixtures ? "1" : ""),
+      "UnsetEnvironment=" + unset,
+      "--setenv=CLAUDE0_SANDBOX=1",
+      "--setenv=CLAUDE0_SANDBOX_WITH=" + up.withSessions.join(" "),
+      "--setenv=CLAUDE0_SANDBOX_ARGS=" + JSON.stringify(up.claudeArgs),
     ];
-    if (owner) options.push("--setenv=CLAUDE0_BRIDGE_OWNER=" + owner);
-    const result = await Bun.$`systemd-run ${options} ${process.execPath} --env-file=/dev/null ${entry}`.quiet().nothrow();
-    if (result.exitCode) throw new Error(`Dev bridge failed to start. ${result.stderr.toString().trim()} See ${logs}`);
+    const r = await Bun.$`systemd-run ${sandbox} ${process.execPath} --env-file=/dev/null ${root}/src/dev/sandbox.ts`.quiet().nothrow();
+    if (r.exitCode) throw new Error(`Sandbox Claude failed to start. ${r.stderr.toString().trim()} See ${logs(claudeUnit)}`);
+  }
+
+  const port = await pickPort(up.mode === "live");
+  const env = Bun.file(`${homedir()}/.config/claude0/bridge.env`);
+  const owner = (await env.exists()) ? envValue(await env.text(), "CLAUDE0_BRIDGE_OWNER") : undefined;
+  const sandbox = sandboxPaths(sandboxDir(runtime, unit));
+  const home = { fixtures: `${runtime}/${unit}`, sandbox: sandbox.home, live: homedir() }[up.mode];
+  const bridge = [
+    ...common(unit),
+    "-p",
+    "TimeoutStartSec=15s",
+    "-p",
+    "UnsetEnvironment=" + unset,
+    "--setenv=HOME=" + home,
+    "--setenv=CLAUDE0_DEV=1",
+    "--setenv=CLAUDE0_BRIDGE_PORT=" + port,
+    "--setenv=CLAUDE0_BRIDGE_FIXTURES=" + (up.mode === "fixtures" ? "1" : ""),
+  ];
+  if (up.mode === "sandbox") {
+    // The bridge stops with its Claude, but `c0 dev restart` restarts only the bridge.
+    bridge.push("-p", `BindsTo=${claudeUnit}.service`, "-p", `After=${claudeUnit}.service`);
+    bridge.push("--setenv=CLAUDE0_SANDBOX=1", "--setenv=CLAUDE0_HOME=" + sandbox.home, `--setenv=TMUX=${sandbox.socket},0,0`);
+  }
+  if (owner) bridge.push("--setenv=CLAUDE0_BRIDGE_OWNER=" + owner);
+  const result = await Bun.$`systemd-run ${bridge} ${process.execPath} --env-file=/dev/null ${entry}`.quiet().nothrow();
+  if (result.exitCode) {
+    if (up.mode === "sandbox") await Bun.$`systemctl --user stop ${claudeUnit}`.quiet().nothrow();
+    throw new Error(`Dev bridge failed to start. ${result.stderr.toString().trim()} See ${logs(unit)}`);
   }
   print(await info.json());
+  if (up.mode === "sandbox") {
+    const s = await Bun.file(`${sandbox.dir}/sandbox.json`)
+      .json()
+      .catch(() => null);
+    if (s?.sessionId) console.log(`  Claude session ${s.sessionId}`);
+  }
 }

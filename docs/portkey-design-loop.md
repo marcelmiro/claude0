@@ -36,7 +36,7 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    `c0 dev up --live` is for the owner reviewing a trusted branch on **live sessions**:
    live actions affect the real inbox and tmux, and even opening an unread thread clears
    attention. Agents don't drive live mode; for real Claude Code states use the
-   [TUI lab](#real-claude-tui-lab).
+   [sandbox](#sandbox).
 2. Drive and screenshot the printed **Local** URL with `bun run shoot <url> [step…]`
    ([Screenshots](#screenshots)) and review the shots with `portkey-ux-reviewer`.
    `inspect-ui` is for `a11y`, `audit`, `console` and `net` only.
@@ -93,24 +93,28 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
 - First `session open` after Chrome auto-launch can report SESSION_STALE —
   re-open.
 
-## Real Claude TUI lab
+## Sandbox
 
 For behaviour that needs real Claude Code TUI states (dialogs, mid-turn switches,
-hook events) without touching live sessions, the inbox, or the phone:
-`scripts/lab.sh up [claude args…] | say <text> | bridge | down` (usage in its
-header). `up` prints the session id and its events log; `bridge` prints a URL to
-drive with `bun run shoot` as in the loop above.
+hook events, bridge sends) without touching live sessions, the inbox, or the phone:
+`c0 dev up --sandbox [--with <session-id>…] [-- <claude args>…]`, e.g.
+`-- --model haiku`. One per worktree. It prints the dev bridge's URLs and the sandbox
+Claude's session id; drive the URL with `bun run shoot` as in the loop above.
 
-- **Keys and screen:** `tmux -L c0lab send-keys -t lab <keys>`,
-  `tmux -L c0lab capture-pane -p -t lab`.
-- **claude0 code against the lab:** prefix it with
-  `TMUX=$(tmux -L c0lab display -p '#{socket_path}'),0,0 CLAUDE0_HOME=/tmp/claude0-lab/home`.
-- **No user settings:** the lab Claude runs with `--setting-sources project,local`,
-  so `~/.claude/settings.json` contributes nothing but its `statusLine` (no
-  plugins, permissions or default model). Pick the model with `up --model …`.
-- **`/model` and `/effort` write the global `~/.claude/settings.json`.** `down`
-  warns when it changed while the lab was up and keeps the pre-lab copy at
-  `/tmp/claude0-lab-settings-before.json`; restore it by hand.
-- The lab bridge's "inbox snapshot is stale" banner is expected (no daemon).
-- `down` leaves the lab folder's trust entry in `~/.claude.json`: live sessions
-  write that file concurrently, so the script never edits it.
+- **Keys and screen:** `c0 dev say <text>` types the text and presses Enter.
+  `c0 dev tmux <args>` runs tmux on the sandbox's server, whose one window is
+  `sandbox`: `c0 dev tmux send-keys -t sandbox Escape`,
+  `c0 dev tmux capture-pane -p -t sandbox`.
+- **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
+- **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
+  its trust entry, transcripts, `/model` and `/effort` writes and settings live there;
+  of `~/.claude/settings.json` only the `statusLine` is copied. The claude0 hooks are this
+  checkout's, writing into the sandbox's claude0 directory, and the daemon's discovery
+  pass runs on the sandbox every 3s. `c0 dev down` deletes all of it.
+- **What doesn't:** it is a real Claude with your files and network. It starts in an
+  empty git repo, but anything it runs reaches the real filesystem.
+- **Not in the sandbox:** the monitor and the sidebar, so no ⚡ attention, window-name
+  prefixes or snooze wakes.
+- **`--with`** copies those sessions' transcripts in, so the sandbox bridge renders real
+  threads (archived) without live data. Copies are private to the sandbox; never put
+  screenshots of them on a PR (the repo is public).
