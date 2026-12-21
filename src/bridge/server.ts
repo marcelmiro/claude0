@@ -1359,7 +1359,7 @@ function clientErrorLine(e: unknown, device: string | undefined): string | null 
     message: capped(entry.message, C.message),
     source: capped(entry.source, C.source),
     stack: capped(entry.stack, C.stack),
-  };
+  } satisfies Record<keyof ClientError | "device", unknown>; // a new ClientError field fails here until it's logged
   return `client-error: ${JSON.stringify(fields)}`;
 }
 
