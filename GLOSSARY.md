@@ -67,7 +67,7 @@ The Inbox section holding snoozed and blocked sessions, always expanded. A snooz
 The Inbox section for sessions awaiting a human response — every live session sitting at a prompt files here, plus snooze wakes and turns that finished while unattended. The aim is to clear it by actioning each item. An item leaves only by reply/approve (observed as a derived status transition), snooze/blocked, or archive — never by focus, glance, or notification tap. No silent decay.
 
 **Recently done**:
-Derived-archived sessions from the last 24h, shown muted at the bottom of the Inbox. Purely derived — no authored state.
+Derived-archived sessions from the last 24h, shown muted at the bottom of the Inbox (the sidebar lists the 5 newest; search reaches the rest). Purely derived — no authored state.
 
 **Unread**:
 A session with activity the user hasn't viewed yet. Always derived and client-cleared on viewing — never authored state (an authored read/unread flag was rejected; see ADR 13's rejected list).
