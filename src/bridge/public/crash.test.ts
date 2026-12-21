@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { clientError, enqueue, flushQueue, installCrashReport, isBrowserNotice, PAGE_CAP, readQueue, REPEAT_WINDOW_MS, reportGate } from "./crash.js";
+import {
+  clientError,
+  enqueue,
+  flushQueue,
+  installCrashReport,
+  isBrowserNotice,
+  PAGE_CAP,
+  readQueue,
+  REPEAT_WINDOW_MS,
+  reportGate,
+} from "./crash.js";
 import { CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 import type { ClientError, ClientErrorRequest } from "../../types";
 
