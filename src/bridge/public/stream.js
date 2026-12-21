@@ -22,6 +22,7 @@ import { followNotificationTap, initPush } from "./push.js";
  * @typedef {import("../../types").DictationAvailability} DictationAvailability
  */
 
+/** @type {EventSource | null} */
 let es = null;
 
 // Last time the stream demonstrably worked (open, broadcast, or server ping). The
@@ -166,11 +167,12 @@ export async function connect() {
 // watchdog stays quiet for its full 40s window while the burst owns recovery
 // — two uncoordinated timers would tear down each other's half-connected
 // EventSource during exactly the window this exists to cover.
-let burstTimer = null;
+/** @type {number | undefined} */
+let burstTimer;
 let burstStartedAt = 0;
 function stopBurst() {
   clearInterval(burstTimer);
-  burstTimer = null;
+  burstTimer = undefined;
 }
 function startBurst() {
   stopBurst();
@@ -225,6 +227,7 @@ function resync() {
 // Advance the age clock once a minute while the page is visible — the labels' finest
 // unit is minutes, so anything faster is wasted renders. A backgrounded tab stops
 // ticking; `resync` catches it up on return.
+/** @type {number | undefined} */
 let tickTimer;
 function startTick() {
   if (tickTimer) return;
@@ -232,7 +235,7 @@ function startTick() {
 }
 function stopTick() {
   clearInterval(tickTimer);
-  tickTimer = null;
+  tickTimer = undefined;
 }
 startTick();
 

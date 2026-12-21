@@ -8,18 +8,21 @@ import { Lightbox } from "./lightbox.js";
 import { lightbox } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
 
+/** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
+
+/** @param {{ text: string, width: number, onTap?: OnTap }} props */
 function Prose({ text, width, onTap }) {
-  const ref = useRef(null);
+  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const out = md(text, width);
   useLayoutEffect(() => alignNumbers(ref.current), [out]);
   return html`<div ref=${ref} class="bubble md doc"
-    onClick=${(e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
+    onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 
 /** @param {{ src: string, number: number, image: import("../../types").ReportImage | undefined, caption: string }} props */
 function Figure({ src, number, image, caption }) {
-  const [state, setState] = useState("loading");
+  const [state, setState] = useState(/** @type {"loading" | "ready" | "failed"} */ ("loading"));
   return html`<figure>
     ${
       !image
@@ -56,7 +59,7 @@ async function loadReport(id, imagesOnly = false) {
 
 /**
  * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
- *   width: number, onTap?: (e: MouseEvent, text: string) => unknown }} props
+ *   width: number, onTap?: OnTap }} props
  */
 function Illustrated({ id, parts, images, width, onTap }) {
   const [loaded, setLoaded] = useState(images);
@@ -66,21 +69,25 @@ function Illustrated({ id, parts, images, width, onTap }) {
         .then((r) => setLoaded(r.images))
         .catch(() => setLoaded([]));
   }, [id]);
-  const remaining = new Set(loaded ? loaded.map((_, i) => i + 1) : parts.map((p) => p.number).filter(Boolean));
+  const remaining = new Set(loaded ? loaded.map((_, i) => i + 1) : parts.map((p) => p.number).filter((n) => n !== undefined));
+  /** @type {import("./markup.js").Markup[]} */
   const blocks = [];
+  /** @type {import("./markup.js").Markup[]} */
   let figures = [];
   function flush() {
     // preventDefault: a figure tap inside a Worked step note must not also toggle the step (report.js Step).
-    if (figures.length) blocks.push(html`<div class="report-figures" onClick=${(e) => e.preventDefault()}>${figures}</div>`);
+    if (figures.length)
+      blocks.push(html`<div class="report-figures" onClick=${(/** @type {Event} */ e) => e.preventDefault()}>${figures}</div>`);
     figures = [];
   }
+  /** @param {number} number @param {string} caption */
   function add(number, caption) {
     remaining.delete(number);
     const src = `/reports/${id}/${number}`;
     figures.push(html`<${Figure} key=${src} src=${src} number=${number} image=${loaded?.[number - 1]} caption=${caption}/>`);
   }
   for (const part of parts) {
-    if (remaining.has(part.number)) add(part.number, part.text);
+    if (part.number && remaining.has(part.number)) add(part.number, part.text);
     else {
       flush();
       blocks.push(html`<${Prose} text=${part.number ? `Figure ${part.number}. ${part.text}` : part.text} width=${width} onTap=${onTap}/>`);
@@ -90,10 +97,11 @@ function Illustrated({ id, parts, images, width, onTap }) {
   flush();
   return html`<div class="illustrated" aria-busy=${!loaded}>${blocks}
     ${!loaded && !parts.some((p) => p.number) && html`<div class="imgmark">Loading images…</div>`}
-    ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
+    ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
   </div>`;
 }
 
+/** @param {{ text: string, width: number, onTap?: OnTap }} props */
 export function Doc({ text, width, onTap }) {
   const report = useMemo(() => reportParts(text, location.origin), [text]);
   if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap}/>`;
@@ -102,10 +110,11 @@ export function Doc({ text, width, onTap }) {
 
 /** @param {{ id: string, report: import("../../types").ReportResponse }} props */
 function ReportPage({ id, report }) {
-  const ref = useRef(null);
+  const ref = useRef(/** @type {HTMLElement | null} */ (null));
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
+    if (!el) return;
     const resize = new ResizeObserver(() => setWidth(el.clientWidth - 8));
     resize.observe(el);
     return () => resize.disconnect();
@@ -118,8 +127,10 @@ function ReportPage({ id, report }) {
   </article></main><${Lightbox}/>`;
 }
 
+/** @param {string} id */
 export async function openReport(id) {
   const app = document.getElementById("app");
+  if (!app) return;
   app.classList.add("report-page");
   let page;
   try {

@@ -6,7 +6,7 @@
 // `isPrompt` is transcript.js's isPromptTurn, passed in so this module imports nothing.
 
 /**
- * @typedef {import("../../types").TranscriptTurn} Turn
+ * @typedef {import("../../types").SlimTurn} Turn
  * @typedef {{ turn: Turn, i: number }} Item a turn and its index in the full branch
  * @typedef {{ body: Item[], work: Item[], convo: Item[], replyItems: Item[], reply: string, start: number, end: number }} Seg
  *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`

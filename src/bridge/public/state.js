@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
  * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
  * @typedef {{ text: string, after: number, sentAt: number, fresh: boolean, ackMs?: number, queued?: boolean, deliveredAt?: number }} PendingSend
  * @typedef {{ text: string, urls: string[], files: string[], after: number, fresh: boolean }} PendingImageSend
- * @typedef {(import("../../types").SessionTranscript & { unavailable?: undefined }) | { turns: import("../../types").TranscriptTurn[], unavailable: true }} SubTranscript
+ * @typedef {(import("../../types").SessionTranscript & { unavailable?: undefined }) | { turns: import("../../types").SlimTurn[], unavailable: true }} SubTranscript
  */
 
 export const authed = signal(false);
@@ -62,7 +62,7 @@ export const sessionMenu = signal(/** @type {SessionRow | null} */ (null)); // l
 export const configSheet = signal(false); // /model, /effort or the session sheet → combined model+effort picker
 export const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effort confirmation line
 export const loadingAuth = signal(true); // boot-time auth check + initial session load
-export const attachments = signal(/** @type {import("./failed-sends.js").Attachment[]} */ ([])); // staged in the composer
+export const attachments = signal(/** @type {import("./failed-sends.js").TrayAttachment[]} */ ([])); // staged in the composer
 export const pendingImageSends = signal(/** @type {PendingImageSend[]} */ ([])); // optimistic attachment bubbles awaiting transcript catch-up (fresh: as pendingSends)
 export const connected = signal(true); // SSE stream health — false: "reconnecting" where the banner shows (Shell, History, picker)
 export const showAgents = signal(false); // subagent-list sheet open over the detail

@@ -11,8 +11,10 @@ import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, onRequestSettled } from "./n
 // A failed load falls back to the "🖼 image" chip.
 const IMG_QUIET_MS = 400;
 let imgTimer = 0;
+/** @type {(() => void)[]} */
 const imgWaiting = []; // start callbacks in mount order — newest last
 let imgActive = 0;
+/** @type {Set<string>} */
 const imgLoaded = new Set(); // srcs that loaded once: a re-mount shows them at once (HTTP cache)
 function pumpImages() {
   const t = transcript.value;
@@ -25,7 +27,7 @@ function pumpImages() {
   }
   while (imgActive < 2 && imgWaiting.length) {
     imgActive++;
-    imgWaiting.pop()();
+    imgWaiting.pop()?.();
   }
 }
 effect(pumpImages); // re-check when the transcript lands or turns fresh
@@ -36,10 +38,11 @@ onRequestSettled(pumpImages); // and when the app's own requests go quiet
 // `src`, not the ref alone: its phase and loader slot belong to one image, Detail stays
 // mounted across session switches with turns keyed by index, and a fork shares its parent's
 // record uuids (the seeded transcript is a copy).
-export const imageSrc = (ref) => `/sessions/${encodeURIComponent(selectedId.value)}/image/${ref}`;
+export const imageSrc = (/** @type {string} */ ref) => `/sessions/${encodeURIComponent(String(selectedId.value))}/image/${ref}`;
+/** @param {{ src: string }} props */
 export function TranscriptImage({ src }) {
   const known = imgLoaded.has(src);
-  const [phase, setPhase] = useState(known ? "loading" : "wait"); // wait → loading → shown | failed
+  const [phase, setPhase] = useState(/** @type {"wait" | "loading" | "shown" | "failed"} */ (known ? "loading" : "wait")); // wait → loading → shown | failed
   const holding = useRef(false); // owns one of the loader's slots
   const release = () => {
     if (!holding.current) return;

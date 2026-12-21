@@ -6,6 +6,7 @@ export const REPORT_ID = /^[\w-]{22}$/;
 
 /** A reply split around its figures: prose, or the caption of figure `number`. @typedef {{ number?: number, text: string }} ReportPart */
 
+/** @param {string} text @param {string} origin */
 export function reportParts(text, origin) {
   const prefix = origin + "/?r=";
   if (!text.includes(prefix)) return null;
@@ -35,7 +36,7 @@ export function reportParts(text, origin) {
         !url &&
         value.startsWith(prefix) &&
         REPORT_ID.test(value.slice(prefix.length)) &&
-        token.tokens.some((t) => t.type === "link" && t.raw === value)
+        token.tokens?.some((t) => t.type === "link" && t.raw === value)
       )
         url = value;
       else prose += line;

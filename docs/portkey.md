@@ -71,12 +71,8 @@ Both sides read the same declarations:
   caches (`state.js`'s `sessions`, `transcript` and `historySession`, `history.js`'s
   `history`, `shell.js`'s scrollback, `files.js`'s caches), component state (`files.js`'s
   `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
-  `{ offline: true }` placeholder and narrowed by the placeholder's key), and the components
-  and helpers annotated with `@param` (`files.js`, `new-session.js`, `history.js`, `list.js`'s
-  inbox rows, `turn.js`'s `Turn`, `shell.js`'s run row, the composer's slash menu and dictate response,
-  `dictation.js`'s `liveComposer.land`). The browser
-  check isn't strict, so any other unannotated parameter or `useState(null)` reads as `any`
-  and a renamed field passes there: annotate a reader when you work in it.
+  `{ offline: true }` placeholder and narrowed by the placeholder's key), and every
+  component's props and helper's parameters through `@param`.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).
@@ -85,20 +81,31 @@ The JSON a response parses into is typed at the `await r.json()` that receives i
 cast deeper in. A body the server may refuse is typed as the union it sends (`X | Refusal`)
 and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), never by the
 success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
-instead of failing, so a renamed field would pass. Outside strict mode `!body.ok` never
-narrows to the refusal (without `strictNullChecks` any `ok` might be undefined); only
-`body.ok` narrows to the success. The client's own fallback for a body that isn't JSON goes
+instead of failing, so a renamed field would pass. The client's own fallback for a body that isn't JSON goes
 through `try { x = await r.json() } catch { x = {} }` with `x` typed `Partial<…>`, never
 `r.json().catch(() => fallback)`: that expression is `any`, so neither the body nor the
 fallback is checked. A response type that the client builds a
 stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
 lacks with their empty values instead of loosening the type.
 
-**Strict mode grows from the leaves.** `tsconfig.web.strict.json` lists the files held to
-`strict`, and `bun run typecheck` checks them. Strict checks a file's imports too, so a module
-joins the list only once every module it imports is already on it; untyped parameters in a
-module off the list are `any`, which is where a renamed field stops being caught. Add a module
-when you next work in it, not in a sweep.
+**All of portkey is strict.** `tsconfig.web.json` runs `strict` with `noImplicitReturns` and
+`noFallthroughCasesInSwitch`, so an unannotated parameter, an untyped `useRef(null)` or
+`useState(null)`, or a nullable value read unchecked fails `bun run typecheck`. htm templates
+are untyped: the check never compares the props an `html` call passes with a component's
+`@param`, nor a handler bound there with the event it gets, so those annotations are what
+the component's body is checked against, not its callers. The conventions:
+
+- A handler bound in a template takes `ElementEvent<E, T>` (`markup.js`): the event with its
+  `target` an element and its `currentTarget` the element it is bound to (`T`, for an input
+  that reads its own value). A listener added with
+  `addEventListener` narrows `e.target` itself (`instanceof Element`).
+- An element ref is typed at its `useRef(/** @type {HTMLDivElement | null} */ (null))` and
+  read behind a check, even where the element is always mounted.
+- A tool call's raw arguments (a hook's `tool_input`, the approval card's `input`) are
+  `ToolInput` (`src/types.ts`): every field `unknown`, read behind `typeof`. The thread's
+  turns are `SlimTurn`s, whose tool inputs `slimTurns` cut to string `ToolArgs`.
+- `beginSend` returns `message is SendableMessage` (`failed-sends.js`): past it, every file
+  of the message is in memory, which `deliver` needs to upload them.
 
 ## Screens and back
 

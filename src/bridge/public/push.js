@@ -22,12 +22,14 @@ const IS_STANDALONE =
   (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
   /** @type {Navigator & { standalone?: boolean }} */ (window.navigator).standalone === true;
 
+/** @param {string} s */
 function b64urlToBytes(s) {
   const pad = "=".repeat((4 - (s.length % 4)) % 4);
   const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+/** @param {ServiceWorkerRegistration} reg */
 async function subscribePush(reg) {
   /** @type {PushVapidKey | Refusal} */
   const vapid = await (await fetch("/push/vapid-key")).json();

@@ -70,10 +70,20 @@ import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 // Last-fetched payloads per session, so re-opening a session paints instantly
 // (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
 // hopping between sessions doesn't grow memory unchecked.
+/**
+ * @template K, V
+ * @param {Map<K, V>} map
+ * @param {K} key
+ * @param {V} value
+ * @param {number} [max]
+ */
 export function boundedSet(map, key, value, max = 20) {
   map.delete(key); // re-insert → newest position
   map.set(key, value);
-  if (map.size > max) map.delete(map.keys().next().value);
+  if (map.size > max) {
+    const oldest = map.keys().next();
+    if (!oldest.done) map.delete(oldest.value);
+  }
 }
 /** @type {Map<string, TranscriptPayload>} */
 const transcriptCache = new Map(); // sessionId → last /transcript payload (open() paints it)
@@ -104,18 +114,25 @@ const SAVE_DELAY_MS = 30_000;
 /** @type {Map<string, TranscriptPayload>} */
 const unsaved = new Map(); // sessionId → newest copy not written yet
 let saveTimer = 0;
-const savedKey = (id) => `/saved-thread/${encodeURIComponent(id)}`;
+const savedKey = (/** @type {string} */ id) => `/saved-thread/${encodeURIComponent(id)}`;
 // The first storage failure per page life rides the net trace (`kind: "storage"`): without it a
 // quota or a refused store would read exactly like having nothing saved.
 let savedFailureTraced = false;
+/** @param {string} op @param {unknown} error */
 function traceSavedFailure(op, error) {
   if (savedFailureTraced) return;
   savedFailureTraced = true;
-  traceNet({ kind: "storage", at: new Date().toISOString(), op, error: (error && error.name) || "Error" });
+  traceNet({
+    kind: "storage",
+    at: new Date().toISOString(),
+    op,
+    error: (error instanceof Object && "name" in error && error.name) || "Error",
+  });
 }
 const savedStore = () =>
   typeof caches === "undefined" ? Promise.resolve(null) : caches.open(SAVED_CACHE).catch((e) => (traceSavedFailure("open", e), null));
 
+/** @param {string} id @param {TranscriptPayload} data */
 function saveSoon(id, data) {
   unsaved.set(id, data);
   saveTimer ||= setTimeout(flushSaved, SAVE_DELAY_MS);
@@ -140,6 +157,7 @@ async function flushSaved() {
   }
 }
 
+/** @param {Cache} store */
 async function pruneSaved(store) {
   const kept = [];
   for (const req of await store.keys()) {
@@ -183,6 +201,7 @@ function loadSaved(id) {
 }
 
 // An open that found no copy in memory: paint the saved one, as open() paints a cached copy.
+/** @param {string} id */
 async function restoreSaved(id) {
   const data = await loadSaved(id);
   if (!data) return false;
@@ -214,6 +233,7 @@ setTimeout(
 // (`overlayResolved` in shared/sync.js), never on contradiction. An answer/approve
 // overlay (`unblock`) also hides the pending and unread flags: the dot draws `pending`
 // over status (`dotStyle`), so masking status alone left it red until the server caught up.
+/** @type {Map<string, { status: "running" | "ready", until: number, unblock?: boolean }>} */
 const statusOverlays = new Map(); // sid → {status: "running"|"ready", until, unblock?}
 /** @type {SessionRow[] | null} */
 let rawSessions = null; // the last server-truth list, before overlays
@@ -233,6 +253,12 @@ function overlaidSessions() {
   });
 }
 
+/**
+ * @param {string} sid
+ * @param {"running" | "ready"} status
+ * @param {number} [ms]
+ * @param {boolean} [unblock]
+ */
 export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
   const overlay = { status, until: Date.now() + ms, ...(unblock && { unblock }) };
   statusOverlays.set(sid, overlay);
@@ -252,11 +278,13 @@ export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
 // completion racing an open, and no turn can complete while the unblocked tool starts.
 // 4s, not 10s: a chained next approval keeps `pending` set, and the overlay would hide its
 // red dot until expiry.
+/** @param {string} sid */
 export function setUnblockOverlay(sid) {
   setStatusOverlay(sid, "running", 4000, true);
   fetch(`/sessions/${encodeURIComponent(sid)}/read`, { method: "POST" }).catch(() => {});
 }
 
+/** @param {string} sid */
 export function clearStatusOverlay(sid) {
   if (statusOverlays.delete(sid)) sessions.value = overlaidSessions();
 }
@@ -357,7 +385,7 @@ export async function refreshSessions() {
         refusal = {};
       }
       error.value = `bridge refused this page (${refusal.reason ?? "forbidden"})`;
-      return (authed.value = false);
+      return void (authed.value = false);
     }
     if (!r.ok) return;
     /** @type {SessionsPayload} */
@@ -402,7 +430,6 @@ const VOLATILE = {
   compactingSince: true,
   autoCompactWindow: true,
 };
-const VOLATILE_FIELDS = Object.keys(VOLATILE);
 
 // Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,
 // polls, post-action refreshes) and a slow full response can land after — and would
@@ -420,16 +447,26 @@ let txAppliedSeq = 0;
  */
 function withVolatile(held, data) {
   const merged = { ...held };
-  for (const k of VOLATILE_FIELDS) {
-    if (k in data) merged[k] = data[k];
-    else delete merged[k]; // omitted volatile field = cleared (e.g. question resolved)
-  }
+  swapIn(merged, data, VOLATILE);
   return merged;
+}
+/**
+ * Each of `keys`' keys copied from `from` onto `to`, or deleted from `to` where `from` lacks it.
+ * @template {string} K
+ * @param {{ [P in K]?: unknown }} to
+ * @param {{ [P in K]?: unknown }} from
+ * @param {Record<K, true>} keys
+ */
+function swapIn(to, from, keys) {
+  for (const k in keys) {
+    if (k in from) to[k] = from[k];
+    else delete to[k]; // omitted volatile field = cleared (e.g. question resolved)
+  }
 }
 
 // Offer the held revision: an unchanged transcript comes back as the volatile fields only,
 // a changed one (`delta`) as an append over the held copy when the bridge still remembers it.
-const revQuery = (rev) => (rev ? `?rev=${encodeURIComponent(rev)}&delta=1` : "");
+const revQuery = (/** @type {string | null | undefined} */ rev) => (rev ? `?rev=${encodeURIComponent(rev)}&delta=1` : "");
 
 export async function refreshTranscript() {
   const id = selectedId.value;
@@ -479,6 +516,7 @@ export async function refreshTranscript() {
 // seq guard keeps it from overwriting a full copy that landed first, and the
 // stale-session check keeps it from painting into a different session after a switch.
 const TAIL_TURNS = 40;
+/** @param {string} id */
 async function fetchTailPaint(id) {
   const seq = ++txReqSeq;
   try {
@@ -654,8 +692,10 @@ export async function refreshSubagent() {
 // land within a few hundred ms, and each fired a full /sessions + /transcript pair. The
 // leading call runs immediately; calls inside the window collapse into one trailing run.
 // Sites that must await a guaranteed-fresh result (connect, boot) call the raw functions.
+/** @param {() => unknown} fn @param {number} [ms] */
 function coalesce(fn, ms = 300) {
   let last = 0;
+  /** @type {number | null} */
   let timer = null;
   return () => {
     const now = Date.now();
@@ -687,7 +727,7 @@ export const refreshTranscriptSoon = coalesce(refreshTranscript);
 let openSubChain = Promise.resolve();
 // `handover`: the user opened this thread, so this device takes the session's push
 // (handOverSource). Reconnects and rebases re-post without it — they aren't a look.
-const postSubscription = (sessionId, rev = null, handover = false) =>
+const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null, handover = false) =>
   fetch("/stream/open", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -695,6 +735,7 @@ const postSubscription = (sessionId, rev = null, handover = false) =>
   }).catch(() => {
     /* the fallback GET path still keeps the thread alive */
   });
+/** @param {string | null} sessionId */
 function openSubscription(sessionId) {
   openSubChain = openSubChain.then(() => postSubscription(sessionId));
 }
@@ -703,6 +744,10 @@ function openSubscription(sessionId) {
 // subscribe answers with a zero-turn append instead of re-shipping the whole thread
 // uncompressed. A step superseded by a later open/back is skipped.
 // `saved`: an open's saved-copy read — the GET waits for it, to offer that copy's rev.
+/**
+ * @param {string} id
+ * @param {{ handover?: boolean, saved?: Promise<boolean> | null }} [opts]
+ */
 export function subscribeFresh(id, { handover = false, saved = null } = {}) {
   openSubChain = openSubChain.then(async () => {
     await saved;
@@ -714,12 +759,13 @@ export function subscribeFresh(id, { handover = false, saved = null } = {}) {
 }
 
 // Keep each draft's files with its text, including when View takes us to a failed send.
+/** @param {string | null} id */
 function switchAttachments(id) {
   if (reviewFrom.value?.id !== id) reviewFrom.value = null;
   stageFiles(selectedId.value, withoutUrls(attachments.value));
   for (const a of attachments.value) URL.revokeObjectURL(a.url);
   for (const e of pendingImageSends.value) e.urls.forEach(URL.revokeObjectURL);
-  attachments.value = takeFiles(id);
+  attachments.value = id ? takeFiles(id) : [];
   pendingImageSends.value = [];
 }
 
@@ -780,7 +826,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   startWait("open", {
     cached: !!cached,
     ...(row?.unread && { unread: true }),
-    ...(prefetchedCopies.has(cached) && { prefetched: true }),
+    ...(cached && prefetchedCopies.has(cached) && { prefetched: true }),
     ...(tap && { tap }),
     ...(restored && { restored }),
   });
@@ -821,11 +867,15 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
 // again only after it stops — each download costs the bridge a full transcript compose.
 const PREFETCH_QUIET_MS = 400;
 const PREFETCH_MAX = 5;
+/** @type {Map<string, { lastTurn: string, ok: boolean }>} */
 const prefetched = new Map(); // sessionId → { lastTurn, ok }: ok = its copy was cached
+/** @type {WeakSet<TranscriptPayload>} */
 const prefetchedCopies = new WeakSet(); // cached copies that came from a prefetch, for the open wait-trace
+/** @type {{ id: string, ctrl: AbortController } | null} */
 let prefetching = null; // { id, ctrl } of the prefetch in flight
 let prefetchTimer = 0;
 
+/** @param {SessionRow} s */
 function prefetchDue(s) {
   const p = prefetched.get(s.id);
   if (!p || (p.ok && !transcriptCache.has(s.id))) return true; // never fetched, or evicted from the cache
@@ -904,6 +954,7 @@ onRequestSettled(schedulePrefetch); // the app's own requests went quiet
 // (or drops from the active list) and a DIFFERENT live session now holds that pane, that's
 // the successor — open it. A real kill leaves the pane empty (no successor), so the restore
 // bar still shows. Called after every sessions refresh; stateless beyond the remembered pane.
+/** @type {{ id: string, paneId: string } | null} */
 let openSessionPane = null; // { id, paneId } of the currently-open session while it was live
 function followClearedSession() {
   const id = selectedId.value;
@@ -918,12 +969,17 @@ function followClearedSession() {
   }
   // The open session is archived/gone. Follow to a live session on the same pane, if any.
   if (!openSessionPane || openSessionPane.id !== id) return;
-  const succ = sessions.value.find((s) => s.paneId === openSessionPane.paneId && s.id !== id && s.status !== "archived");
+  const { paneId } = openSessionPane;
+  const succ = sessions.value.find((s) => s.paneId === paneId && s.id !== id && s.status !== "archived");
   if (succ) open(succ.id);
 }
 
 // Drill into one subagent: stash the row (+ siblings, for the footer prev/next nav),
 // close the list sheet, then fetch its conversation.
+/**
+ * @param {import("../../types").SubagentSummary} agent
+ * @param {import("../../types").SubagentSummary[]} siblings
+ */
 export function openAgent(agent, siblings) {
   openSubagent.value = {
     agentId: agent.agentId,
@@ -974,7 +1030,9 @@ export function closeSubagent() {
 // its later release doesn't push. Clears locally + on the bridge
 // (which writes needsAttention:false to state.json so the Mac's ⚡ clears too); a
 // failed POST leaves the bridge's flag set, so the next payload restores the glow.
+/** @type {Map<string, number>} */
 const readTimers = new Map();
+/** @param {string} id */
 export function cancelReadTimer(id) {
   const t = readTimers.get(id);
   if (t !== undefined) {
@@ -986,6 +1044,7 @@ export function cancelReadTimers() {
   for (const t of readTimers.values()) clearTimeout(t);
   readTimers.clear();
 }
+/** @param {string} id */
 export function markRead(id) {
   const s = sessions.value.find((x) => x.id === id);
   if (!s || !(s.unread || s.held) || readTimers.has(id) || selectedId.value !== id || !transcriptFresh.value) return;
@@ -1033,6 +1092,8 @@ export function back() {
   rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
+  diffView.value = null; // a diff or changed-files view belongs to the closed session
+  filesView.value = false;
 }
 
 // Triage forward: jump to the next session needing attention (cycling past the
