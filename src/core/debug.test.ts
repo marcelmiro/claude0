@@ -68,6 +68,31 @@ test("a thrown value String() can't convert is traced without throwing out of th
   expect(() => traceCatch(Object.create(null))).not.toThrow();
 });
 
+test("a catch that fires every tick writes one line a minute per error kind, counting the rest", () => {
+  enable();
+  const probe = (pid: number) => {
+    try {
+      throw Object.assign(new Error(`EACCES: permission denied, scandir '/proc/${pid}/fd'`), { code: "EACCES" });
+    } catch (err) {
+      traceCatch(err);
+    }
+  };
+  // One calling line, as in a real probe round: the caller's frame is part of the call site.
+  const round = (from: number, to: number) => {
+    for (let pid = from; pid <= to; pid++) probe(pid);
+  };
+  round(1, 400);
+  expect(readFileSync(LOG, "utf8").trimEnd().split("\n")).toHaveLength(1);
+  tick(); // past the recheck interval, still inside the repeat window
+  round(401, 401);
+  expect(readFileSync(LOG, "utf8").trimEnd().split("\n")).toHaveLength(1);
+  setSystemTime(new Date((clock += 60_000)));
+  round(402, 402);
+  const lines = readFileSync(LOG, "utf8").trimEnd().split("\n");
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toMatch(/\/proc\/402\/fd' \(\+400 like it since the last line\)$/);
+});
+
 test("deleting debug.log turns logging off at once, without the next write recreating it", () => {
   enable();
   traceCatch(new Error("before"));

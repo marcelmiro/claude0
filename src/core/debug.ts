@@ -19,6 +19,10 @@ const APPEND_EXISTING = constants.O_WRONLY | constants.O_APPEND;
 const WRITER = `${process.argv[2] ?? basename(process.argv[1] ?? "bun")} ${process.pid}`;
 let enabledAt = 0;
 let enabled = false;
+// Many catches fire on a normal path every tick (a missing file, another user's /proc/<pid>/fd):
+// one line per call site and error kind per TRACE_REPEAT_MS, so they can't push everything else past the trim.
+const TRACE_REPEAT_MS = 60_000;
+const lastTrace = new Map<string, { at: number; skipped: number }>();
 
 function debugEnabled(): boolean {
   const now = Date.now();
@@ -81,8 +85,19 @@ function callerSite(stack: string | undefined): string {
 export function traceCatch(err: unknown): void {
   if (!debugEnabled()) return;
   try {
+    const site = callerSite(new Error().stack);
+    const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : undefined;
+    const key = `${site}|${code ?? (err instanceof Error ? err.name : typeof err)}`;
+    const now = Date.now();
+    const last = lastTrace.get(key);
+    if (last && now - last.at < TRACE_REPEAT_MS) {
+      last.skipped++;
+      return;
+    }
+    lastTrace.set(key, { at: now, skipped: 0 });
     const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    append(`caught ${callerSite(new Error().stack)}: ${text.split("\n")[0]}`);
+    const repeats = last?.skipped ? ` (+${last.skipped} like it since the last line)` : "";
+    append(`caught ${site}: ${text.split("\n")[0]}${repeats}`);
   } catch {
     // String() throws on a null-prototype value: a trace must never skip the catch's own fallback.
   }
