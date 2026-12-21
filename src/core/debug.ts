@@ -2,11 +2,12 @@
  * Opt-in debug logging — active only while `~/.config/claude0/debug.log` exists (create
  * the file to enable, delete to disable; a running process notices within DEBUG_RECHECK_MS).
  * Every process appends to the one file — monitor, daemon, bridge, CLI — so each line names
- * its writer, and lines are appended, never rewritten: a read-modify-write would drop the
- * other processes' lines. Trimmed by size; all IO in try/catch so logging never throws.
+ * its writer, and lines are appended: a read-modify-write per line would drop the other
+ * processes' lines. Past DEBUG_MAX_BYTES the older half is cut, which can lose a line another
+ * process appends during the cut. All IO in try/catch so logging never throws.
  */
 
-import { closeSync, constants, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
 import { basename } from "node:path";
 import { PATHS } from "./config";
 
@@ -14,8 +15,9 @@ import { PATHS } from "./config";
 const logPath = () => `${PATHS.dir}/debug.log`;
 const DEBUG_RECHECK_MS = 5_000;
 const DEBUG_MAX_BYTES = 512 * 1024;
-// Append without O_CREAT: a write racing the owner's delete must not switch logging back on.
+// Never O_CREAT: a write racing the owner's delete must not switch logging back on.
 const APPEND_EXISTING = constants.O_WRONLY | constants.O_APPEND;
+const TRUNCATE_EXISTING = constants.O_WRONLY | constants.O_TRUNC;
 const WRITER = `${process.argv[2] ?? basename(process.argv[1] ?? "bun")} ${process.pid}`;
 let enabledAt = 0;
 let enabled = false;
@@ -43,7 +45,12 @@ function append(msg: string): void {
     if (statSync(path).size > DEBUG_MAX_BYTES) {
       const text = readFileSync(path, "utf8");
       const keep = text.slice(text.indexOf("\n", text.length / 2) + 1);
-      writeFileSync(path, keep);
+      const trunc = openSync(path, TRUNCATE_EXISTING);
+      try {
+        writeSync(trunc, keep);
+      } finally {
+        closeSync(trunc);
+      }
     }
     const ts = new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
     const fd = openSync(path, APPEND_EXISTING);
