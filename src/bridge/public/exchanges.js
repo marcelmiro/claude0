@@ -12,7 +12,7 @@
  *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`
  *   (stays visible); `start`/`end` are its first and last records' times, epoch ms
  * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
- *   failed: number, start: number }} Exchange
+ *   start: number }} Exchange
  *   `work` across all segs; `reply` the newest seg's that has one (the report a reader
  *   resumes); `start` the first record's time
  */
@@ -117,7 +117,6 @@ export function exchanges(items, isPrompt) {
       segs,
       work,
       reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
-      failed: countFailed(work),
       start: segs[0].start,
     };
   });
