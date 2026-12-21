@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row)
 
 ## Context
 
@@ -29,9 +29,14 @@ terminal's own screen beside each one (branch `prototype/report-view`):
   turns that background notices or peer messages start belong to it, not to exchanges of
   their own: a session that fans out work would otherwise read as a column of "Worked 8s"
   rows. Each turn's reply is the trailing run of its text-only assistant turns, rendered as
-  a document: full width, unboxed, with natively selectable text. Every finished reply stays
-  in view, in order. An answered question, a `!` command, a teammate report and a failed
-  notice stay in view too, because they're conversation, not work.
+  a document: full width, unboxed, with natively selectable text. Only the newest reply
+  stays in view: the turns before it fold into one row under the prompt, since stacked
+  replies left no telling where the latest one started, and the newest is the one that
+  carries the state (29% of exchanges held two or more replies, 14% five or more; 89% of
+  the earlier ones ended `Running:`). A question an earlier reply asked folds with it; the
+  newest reply is told to restate what's still open. An answered question, a `!` command, a
+  teammate report and a failed notice stay in view with the turn they belong to, because
+  they're conversation, not work.
 - **One footer row per exchange, under the newest reply.** It folds every turn's tool
   calls, the notes between them and the routine notices: "Worked 1m · 7 steps". With
   several replies no single row can sit in time order, so the footer is a total, where a

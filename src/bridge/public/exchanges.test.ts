@@ -8,6 +8,7 @@ import {
   buildSteps,
   countFailed,
   exchanges,
+  foldEarlier,
   liveOwned,
   plainText,
   reportKey,
@@ -248,6 +249,41 @@ test("a stray notice after a turn ends adds no time: only the next numbered turn
   );
   expect(workedMs(exs[0]!, [])).toBe(15_000);
   expect(replies(exs[0]!).filter(Boolean)).toEqual(["First.", "Second."]);
+});
+
+test("only the newest reply shows: every turn before it folds, questions included", () => {
+  const exs = exchanges(
+    items(
+      { ...user("go", 0), turnIndex: 1 },
+      say("Started.\n\nRunning: bench", 10),
+      notice(100, "bench finished", 2),
+      say("ink is blocked.\n\nNeeds you: pin it?", 110),
+      peer(200, 3),
+      say("Reviewer passed it.\n\nNeeds you: merge?", 210),
+    ),
+    isPrompt,
+  );
+  const { earlier, latest } = foldEarlier(exs[0]!.segs);
+  expect(earlier.map((sg) => sg.reply)).toEqual(["Started.\n\nRunning: bench", "ink is blocked.\n\nNeeds you: pin it?"]);
+  expect(latest.map((sg) => sg.reply)).toEqual(["Reviewer passed it.\n\nNeeds you: merge?"]);
+  expect(latest[0]!.convo).toHaveLength(1); // the peer message that woke it stays with it
+});
+
+test("nothing folds with one reply, or when the only reply is the first turn's", () => {
+  const one = exchanges(items(user("go", 0), tool("Read", 5), say("Done.", 10)), isPrompt)[0]!;
+  expect(foldEarlier(one.segs).earlier).toEqual([]);
+  expect(foldEarlier(one.segs).latest.map((sg) => sg.reply)).toEqual(["Done."]);
+  // A later turn with a peer message but no reply: the reply stays the newest, the message after it.
+  const later = exchanges(
+    items({ ...user("go", 0), turnIndex: 1 }, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)),
+    isPrompt,
+  )[0]!;
+  const { earlier, latest } = foldEarlier(later.segs);
+  expect(earlier).toEqual([]);
+  expect(latest.map((sg) => [sg.reply, sg.convo.length])).toEqual([
+    ["First.", 0],
+    ["", 1],
+  ]);
 });
 
 test("the report is the newest reply, even when a later turn ended without one", () => {

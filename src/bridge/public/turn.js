@@ -74,8 +74,17 @@ function firstLine(body) {
   return line.length > 120 ? line.slice(0, 120) + "…" : line;
 }
 
-/** @param {{ msg: TeammateMessage }} props */
-function TeammateRow({ msg }) {
+// Idle = a bare idle_notification ping without a lifted summary. "No summary" alone
+// isn't enough: agent-message reports carry no summary attribute but are real content.
+export const isIdlePing = (/** @type {TeammateMessage} */ m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
+
+// A background agent's report is addressed from its hex agentId — byline it with the
+// agent's description instead. Named teammates ("ux") match no agentId and keep their name.
+export const senderName = (/** @type {TeammateMessage} */ msg) =>
+  ((transcript.value && transcript.value.subagents) || []).find((a) => a.agentId === msg.id)?.description || msg.id;
+
+/** @param {{ msg: TeammateMessage, at?: string }} props */
+function TeammateRow({ msg, at }) {
   const [open, setOpen] = useState(false);
   const tint = (msg.color && TM_COLORS[msg.color]) || "var(--muted)";
   let body = msg.body;
@@ -84,12 +93,11 @@ function TeammateRow({ msg }) {
     body = JSON.stringify(JSON.parse(msg.body), null, 2);
     isJson = true;
   } catch {}
-  // A background agent's report is addressed from its hex agentId — byline it with the
-  // agent's description instead. Named teammates ("ux") match no agentId and keep their name.
-  const agent = ((transcript.value && transcript.value.subagents) || []).find((a) => a.agentId === msg.id);
   return html`<div class="tm-bubble" style=${`border-left-color:${open ? tint : "var(--border)"}`}>
     <div class="tm-head" onClick=${() => setOpen(!open)}>
-      <div class="tm-byline"><span style=${`color:${tint}`}>🤝 ${(agent && agent.description) || msg.id}</span><span class="tm-chev">${open ? "▾" : "▸"}</span></div>
+      <div class="tm-byline"><span style=${`color:${tint}`}>🤝 ${senderName(msg)}</span>${
+        at && html`<span class="tm-at">${fmtGap(Date.parse(at))}</span>`
+      }<span class="tm-chev">${open ? "▾" : "▸"}</span></div>
       <div class="tm-sum">${msg.summary || firstLine(msg.body)}</div>
     </div>
     ${
@@ -252,8 +260,9 @@ export function fmtGap(ms) {
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
 // turn's caption; thinking is omitted and tool results survive only as the summary
 // folded into each chip.
-/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean }} props */
-export function Turn({ turn, upCount, canCode }) {
+// `stamp`: a peer message's card shows when it arrived (the newest reply's wake, which has no line of its own).
+/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean }} props */
+export function Turn({ turn, upCount, canCode, stamp = false }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
   // one card, not a giant user bubble. Tap reveals the summary.
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
@@ -282,13 +291,10 @@ export function Turn({ turn, upCount, canCode }) {
   // reports worth reading (bylined bubble); bare idle pings are plumbing, collapsed to
   // one near-invisible line per turn. No long-press handlers — no text to restore.
   if (turn.teammate) {
-    // Idle = a bare idle_notification ping without a lifted summary. "No summary" alone
-    // isn't enough: agent-message reports carry no summary attribute but are real content.
-    const isIdle = (/** @type {TeammateMessage} */ m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
-    const reports = turn.teammate.filter((m) => !isIdle(m));
-    const idle = turn.teammate.filter(isIdle);
+    const reports = turn.teammate.filter((m) => !isIdlePing(m));
+    const idle = turn.teammate.filter(isIdlePing);
     return html`<div class="turn">
-      ${reports.map((m, i) => html`<${TeammateRow} key=${i} msg=${m} />`)}
+      ${reports.map((m, i) => html`<${TeammateRow} key=${i} msg=${m} at=${stamp ? turn.at : undefined} />`)}
       ${
         idle.length > 0 &&
         html`<div class="tm-idle">

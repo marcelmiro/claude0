@@ -91,6 +91,38 @@ export const FIXTURE_SESSIONS: SessionRow[] = [
     inbox: { section: "needs-you", since: agoMs(5 * 60_000) },
   },
   {
+    id: "fix-wakeups",
+    repo: "claude0",
+    branch: "main",
+    status: "ready",
+    name: "Backfill Dry Run",
+    label: "Backfill Dry Run",
+    pending: null,
+    unread: true,
+    messageCount: 18,
+    summary: "Dry-run the verdicts backfill and review it",
+    statusSource: "event",
+    modified: ago(3 * 60_000),
+    lastTurn: ago(3 * 60_000),
+    inbox: { section: "needs-you", since: agoMs(3 * 60_000) },
+  },
+  {
+    id: "fix-wakeups-long",
+    repo: "claude0",
+    branch: "main",
+    status: "ready",
+    name: "Agent Fan-out",
+    label: "Agent Fan-out",
+    pending: null,
+    unread: true,
+    messageCount: 18,
+    summary: "Dry-run the verdicts backfill and review it",
+    statusSource: "event",
+    modified: ago(3 * 60_000),
+    lastTurn: ago(3 * 60_000),
+    inbox: { section: "needs-you", since: agoMs(3 * 60_000) },
+  },
+  {
     id: "push-retry",
     repo: "claude0",
     branch: "push-retry-backoff",
@@ -985,6 +1017,173 @@ export function fixtureSessions(): SessionsPayload {
   return { sessions: FIXTURE_SESSIONS, inboxStale: false };
 }
 
+// One exchange woken three times after its first reply (a background dry-run, a peer
+// session's review, the dry-run again): the turns before the newest reply fold into one row.
+const call = (id: string, name: string, input: Record<string, unknown>, head: string) => ({
+  type: "tool_use" as const,
+  id,
+  name,
+  input,
+  result: { ok: true, head, lines: 1 },
+});
+const say = (at: number, text: string): TranscriptPayload["turns"][number] => ({
+  role: "assistant",
+  at: ago(at * m),
+  content: [{ type: "text", text }],
+});
+const FIXTURE_WAKEUPS: TranscriptPayload = {
+  turns: [
+    { role: "user", at: ago(70 * m), turnIndex: 1, content: [{ type: "text", text: "how many verdict files are stale?" }] },
+    {
+      role: "assistant",
+      at: ago(69.5 * m),
+      content: [call("w0", "Bash", { command: "ls ~/.config/claude0/verdicts | wc -l", description: "Count verdict files" }, "412")],
+    },
+    say(69, "**412 verdict files, 37 stale** (no live pane). They're 9 KB in total, so nothing urgent.\n\nDone: close me."),
+    {
+      role: "user",
+      at: ago(60 * m),
+      turnIndex: 2,
+      content: [
+        {
+          type: "text",
+          text: "write a backfill that drops the stale ones, dry-run it in the background, and get the reviewer session to look at the script",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      at: ago(59 * m),
+      content: [call("w1", "Write", { file_path: "/home/u/dev/claude0/scripts/prune-verdicts.ts" }, "File created")],
+    },
+    {
+      role: "assistant",
+      at: ago(58.5 * m),
+      content: [
+        call(
+          "w2",
+          "Bash",
+          {
+            command: "bun scripts/prune-verdicts.ts --dry-run",
+            description: "Dry-run the prune in the background",
+            run_in_background: true,
+          },
+          "Command running in background with ID: b7",
+        ),
+      ],
+    },
+    { role: "assistant", at: ago(58 * m), content: [call("w3", "SendMessage", { to: "reviewer" }, "Message sent")] },
+    say(
+      57.5,
+      "Wrote `scripts/prune-verdicts.ts`: it deletes a verdict file only when no pane in `panes/` points at its session.\n\nThe dry-run is running in the background and the reviewer session has the script.\n\nRunning: dry-run, armed: background task notification",
+    ),
+    { role: "user", at: ago(41 * m), turnIndex: 3, content: [], taskNotice: "Dry-run the prune in the background" },
+    { role: "assistant", at: ago(40.5 * m), content: [call("w4", "Read", { file_path: "/tmp/prune-dry-run.log" }, "37 would delete")] },
+    say(
+      40,
+      "**Dry-run: 37 files would go, all stale.** None belongs to a live pane.\n\n| Group | Files |\n|---|---:|\n| No pane file | 31 |\n| Pane file, dead pane | 6 |\n| Live pane | 0 |\n\nWaiting on the reviewer before running it for real.\n\nRunning: reviewer, armed: peer message",
+    ),
+    {
+      role: "user",
+      at: ago(22 * m),
+      turnIndex: 4,
+      content: [],
+      teammate: [
+        {
+          id: "reviewer",
+          color: "green",
+          summary: "prune-verdicts reviewed: 1 finding",
+          body: "The script reads `panes/` once at start; a pane created mid-run could lose its verdict. Re-read before each delete.",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      at: ago(21 * m),
+      content: [call("w5", "Edit", { file_path: "/home/u/dev/claude0/scripts/prune-verdicts.ts" }, "updated")],
+    },
+    {
+      role: "assistant",
+      at: ago(20.5 * m),
+      content: [
+        call(
+          "w6",
+          "Bash",
+          { command: "bun scripts/prune-verdicts.ts --dry-run", description: "Re-run the dry-run after the fix", run_in_background: true },
+          "Command running in background with ID: b8",
+        ),
+      ],
+    },
+    say(
+      20,
+      "Fixed the reviewer's finding: the script now re-reads `panes/` before each delete. Re-running the dry-run to confirm the count holds.\n\nRunning: dry-run, armed: background task notification",
+    ),
+    { role: "user", at: ago(4 * m), turnIndex: 5, content: [], taskNotice: "Re-run the dry-run after the fix" },
+    { role: "assistant", at: ago(3.5 * m), content: [call("w7", "Read", { file_path: "/tmp/prune-dry-run.log" }, "37 would delete")] },
+    say(
+      3,
+      "**Still 37 files, same list.** The re-read changed nothing on this run, as expected with no new panes.\n\nThe real run deletes 37 files under `~/.config/claude0/verdicts/` and can't be undone, though the monitor rebuilds any verdict it needs on its next tick.\n\nNeeds you: run the prune for real? (I recommend yes)",
+    ),
+  ],
+  usage: { tokens: 64_000 },
+  approval: null,
+  dialog: null,
+  macDraft: null,
+};
+
+// Eight replies in one exchange: agents reporting in one by one, one older reply still
+// asking a question nobody answered (it folds too; the newest reply restates it).
+const fanTurns: TranscriptPayload["turns"] = [
+  {
+    role: "user",
+    at: ago(200 * m),
+    turnIndex: 1,
+    content: [{ type: "text", text: "fan out one agent per repo to bump bun to 1.5, report as each lands" }],
+  },
+  { role: "assistant", at: ago(199 * m), content: [call("x0", "Agent", { description: "Bump bun in claude0" }, "launched")] },
+  say(198, "Launched 6 agents, one per repo. I'll report each as it lands.\n\nRunning: 6 agents, armed: task notifications"),
+];
+const repos = ["claude0", "cortex", "ink", "vigil", "waypoint", "maestro"];
+repos.forEach((r, n) => {
+  const at = 190 - n * 22;
+  fanTurns.push({ role: "user", at: ago(at * m), turnIndex: 2 + n, content: [], taskNotice: `Bump bun in ${r}` });
+  fanTurns.push({
+    role: "assistant",
+    at: ago((at - 0.5) * m),
+    content: [call(`x${n + 1}`, "Bash", { command: "gh pr view", description: `Check the ${r} PR` }, "open")],
+  });
+  const tail =
+    n === 5
+      ? "Needs you: merge all six PRs? (I recommend yes)"
+      : `Running: ${5 - n} agent${5 - n === 1 ? "" : "s"}, armed: task notifications`;
+  const body =
+    n === 2
+      ? `**${r}: blocked.** The lockfile pins a native module that has no 1.5 build.\n\nNeeds you: pin ${r} to 1.4 for now, or wait for the module? (I recommend pin)`
+      : `**${r}: PR open, CI green.** ${n + 1} of 6 done.\n\n${tail}`;
+  fanTurns.push(say(at - 1, body));
+});
+fanTurns.push({
+  role: "user",
+  at: ago(50 * m),
+  turnIndex: 9,
+  content: [],
+  teammate: [
+    {
+      id: "reviewer",
+      color: "green",
+      summary: "six bun PRs reviewed: all fine",
+      body: "All six diffs are lockfile and engines bumps only.",
+    },
+  ],
+});
+fanTurns.push(
+  say(
+    49,
+    "**The reviewer passed all six PRs.** Nothing else changed.\n\nNeeds you: merge all six? ink is still waiting on your pin-or-wait answer above. (I recommend merge, and pin ink)",
+  ),
+);
+const FIXTURE_FANOUT: TranscriptPayload = { ...FIXTURE_WAKEUPS, turns: fanTurns };
+
 /** The canned transcript for a session id, also its stream snapshot in fixtures mode. */
 export function fixtureTranscript(id: string): TranscriptPayload {
   // The open question blocks only the session whose list row says "question" — on the
@@ -995,6 +1194,8 @@ export function fixtureTranscript(id: string): TranscriptPayload {
     FIXTURE_SESSIONS.find((s) => s.id === id)?.status === "running"
       ? FIXTURE_TRANSCRIPT
       : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
+  if (id === "fix-wakeups") return FIXTURE_WAKEUPS;
+  if (id === "fix-wakeups-long") return FIXTURE_FANOUT;
   if (id === "fix-dialog") return { ...tx, openQuestion: undefined, dialog: FIXTURE_DIALOG };
   if (id === "fix-approval") return { ...tx, openQuestion: undefined, approval: FIXTURE_APPROVAL };
   // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
