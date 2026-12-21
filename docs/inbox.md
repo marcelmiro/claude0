@@ -329,6 +329,13 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   Parked/Recent dim. Names are white in Needs You and Running, muted below. Within rows,
   peach marks only signal (reason glyphs, ⚡, stale ages). Rows are two-line (name + dim
   repo/PR) in Needs You and Running, one-line elsewhere.
+- **Recent lists its 5 newest** (`RECENT_SHOWN`, `src/sidebar/rows.ts`); its header
+  counts the whole 24h window, and a dim `+N more · / to search` line, not a row (j/k
+  skip it), stands for the rest. Search reaches them: its empty query lists the 50 most
+  recently active sessions, and a word finds any. A sixth row shows outright rather than
+  as `+1 more`, and a focused selection keeps its row past the cap — an archive elsewhere
+  shifts Recent down, and the renderer's keys act only on visible rows. Portkey's Home is
+  unaffected.
 - Emoji are allowed in the sidebar: the renderer writes raw SGR and clears each line before
   repainting, and tmux 3.4 and `Bun.stringWidth` both measure them as two cells.
 - **Right slot.** `⚡` = unread (the monitor's `needsAttention` flag for the row's pane —
