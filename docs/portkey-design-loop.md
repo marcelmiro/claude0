@@ -51,35 +51,23 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 
 ## Screenshots
 
-`bun run shoot` is the one way to screenshot portkey (usage in `scripts/shoot.ts`'s
-header): with no URL it shoots the standard screens on a fresh fixtures bridge; with a
-URL it runs steps (`click:`, `hold:` for a long-press, `type:`, `waitfor:`, `wait:`,
-`eval:`, `shot:`) and writes a PNG per `shot:`. A hook in `.claude/settings.json`
-refuses `inspect-ui`'s `shot`, `act` and `sweep` in this repo, since a shot from it is
-none of the following:
+`bun run shoot` is the only way to screenshot portkey; usage and steps are in
+`scripts/shoot.ts`'s header. A hook (`.claude/hooks/no-inspect-ui-shots.sh`) refuses
+`inspect-ui`'s `shot`, `act` and `sweep` in this repo: they draw a Linux desktop Chrome.
+Each shot is the installed home-screen app on the owner's device:
 
-- **The installed app on the owner's devices**, as the bridge's `viewport-trace:` lines
-  report them: iPhone 393×793 @3x with a 34px bottom inset (the page starts below the
-  status bar, so compare with a device screenshot from the app's content down); iPad
-  1366×992 landscape or 1024×1334 portrait (`--device ipad`, `ipad-portrait`) @2x with
-  25px. Safari's UA, touch, and `display-mode: standalone`, which Chrome's media
-  emulation doesn't apply, so the script rewrites it to `all` in `matchMedia` and the
-  page's `@media` rules.
-- **Apple's fonts.** The CSS asks for `-apple-system`, `BlinkMacSystemFont`,
-  `system-ui` and `ui-monospace`, which Linux lacks (the body fell through to plain
-  monospace, 7–13% narrow). `bun run shoot setup` installs SF Pro and SF Mono into
-  `~/.local/share/fonts/apple` and writes `~/.config/fontconfig/conf.d/60-portkey-ios.conf`,
-  aliasing the system names to SF Pro Text (the cut iOS uses below 20pt; the variable
-  `SF Pro` renders Display widths in Chrome) and SF Mono, with `binding="same"`, without
-  which Chrome skips the substitute. Every run checks this first. `fc-match` reads a `-`
-  as a size separator: test `'system\-ui'`, not `system-ui`.
-- **iOS text tracking.** `scripts/ios-text.js` runs in every page: Core Text applies the
-  font's size-dependent tracking (`trak`: −0.15px at 14px, −0.23px at 15px), Chrome
-  doesn't. Against the owner's iPhone screenshots, 16 strings at 11–16px came out within
-  0–1.6% of the device's widths, 0.6–3.8% wide with the fonts alone.
-
-Measure text-dependent geometry with `eval:` steps, not `inspect-ui measure`, for the
-same reasons.
+- **Device sizes** come from the bridge's `viewport-trace:` lines for the owner's devices
+  (`journalctl --user -u claude0-bridge | grep viewport-trace`): iPhone 393×793 @3x with a
+  34px bottom inset, iPad 1366×992 landscape or 1024×1334 portrait @2x with 25px. The page
+  starts below the status bar, so compare with a device screenshot from the app's content
+  down. Re-measure there when a device changes.
+- **Fonts:** `bun run shoot setup` installs Apple's SF Pro and SF Mono and writes
+  `~/.config/fontconfig/conf.d/60-portkey-ios.conf`; every run checks it. Without them a
+  Linux Chrome drew the body in plain monospace, 7–13% narrow. `fc-match` reads a `-` as
+  a size separator: test `'system\-ui'`, not `system-ui`.
+- **Text widths** came out within 0–1.6% of the owner's iPhone screenshots across 16
+  strings at 11–16px. Measure text-dependent geometry with `eval:` steps, not
+  `inspect-ui measure`, which has neither the fonts nor the tracking.
 
 ## Comparison board
 

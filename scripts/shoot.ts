@@ -9,16 +9,18 @@
  *   bun run shoot <url> [step…] [--device D] [--out DIR] [--keep]
  *       one state of a running portkey (`c0 dev up`'s Local URL, `scripts/lab.sh bridge`).
  *       Steps run in order:
- *         click:SEL       waitfor:SEL      wait:MS          shot:NAME  (writes NAME.png)
- *         hold:SEL        long-press (touch held 600ms), e.g. a session row's action sheet
+ *         tap:SEL         a touch tap on the element's center (scrolled into view first)
+ *         hold:SEL        a long-press (touch held 600ms), e.g. a session row's action sheet
  *         type:SEL:TEXT   sets an input's value as a keystroke would
+ *         waitfor:SEL     wait:MS
  *         eval:JS         prints the expression's JSON result (promises are awaited)
- *       With no shot: step, one shot.png after the last step.
+ *         shot:NAME       writes NAME.png; with no shot: step, one shot.png after the last step
  *   bun run shoot check   are Apple's fonts set up here? (exit 1 with the fix when not)
  *   bun run shoot setup   install Apple's SF Pro and SF Mono for this user and alias the system
  *                         font names to them (Linux; idempotent; needs curl, 7z, cpio)
  *
- * --device: iphone (default) | ipad (landscape) | ipad-portrait. --out: default $TMPDIR/c0-shots.
+ * --device: iphone (default) | ipad (landscape) | ipad-portrait. --out: default a new directory
+ * per run under $TMPDIR, printed at the end, so parallel runs never overwrite each other.
  * Requires Chrome or Chromium on PATH (or set CHROME=/path/to/chrome).
  */
 
@@ -36,7 +38,7 @@ const flag = (name: string, def: string) => {
   args.splice(i, 2);
   return v ?? def;
 };
-const OUT = flag("--out", join(tmpdir(), "c0-shots"));
+const OUT_FLAG = flag("--out", "");
 const DEVICE_NAME = flag("--device", "iphone");
 const KEEP = args.includes("--keep");
 const positional = args.filter((a) => a !== "--keep");
@@ -126,29 +128,109 @@ async function setup() {
   log("set up");
 }
 
-// Runs before the app's own scripts on every page: the installed app's display mode and the
-// iOS text tracking (scripts/ios-text.js) once the body exists. Chrome's display-mode media
-// emulation doesn't take, so `(display-mode: standalone)` is rewritten to `all` in both
-// matchMedia and the page's @media rules.
-async function pageInit(): Promise<string> {
-  const iosText = await Bun.file(join(import.meta.dir, "ios-text.js")).text();
-  return `(() => {
+// --- Runs inside the page, before the app's own scripts. Sent as source text
+// (Function.prototype.toString), so these may use only browser globals: nothing from this
+// file's scope reaches the page.
+
+/** The installed home-screen app: `navigator.standalone`, and `(display-mode: standalone)`,
+ *  which Chrome's media emulation doesn't apply, rewritten to `all` in matchMedia and in the
+ *  page's @media rules. */
+function installedApp() {
   Object.defineProperty(Navigator.prototype, "standalone", { get: () => true });
-  const STANDALONE = /\\(\\s*display-mode\\s*:\\s*standalone\\s*\\)/g;
+  const standalone = /\(\s*display-mode\s*:\s*standalone\s*\)/g;
   const matchMedia = window.matchMedia.bind(window);
-  window.matchMedia = (q) => matchMedia(q.replace(STANDALONE, "all"));
-  const rewrite = (rules) => {
+  window.matchMedia = (query: string) => matchMedia(query.replace(standalone, "all"));
+  const rewrite = (rules: CSSRuleList) => {
     for (const r of rules) {
-      if (r instanceof CSSMediaRule && STANDALONE.test(r.media.mediaText)) r.media.mediaText = r.media.mediaText.replace(STANDALONE, "all");
-      STANDALONE.lastIndex = 0;
-      if (r.cssRules) rewrite(r.cssRules);
+      if (r instanceof CSSMediaRule) {
+        const text = r.media.mediaText.replace(standalone, "all");
+        if (text !== r.media.mediaText) r.media.mediaText = text;
+      }
+      if (r instanceof CSSGroupingRule) rewrite(r.cssRules);
     }
   };
   document.addEventListener("DOMContentLoaded", () => {
     for (const sheet of document.styleSheets) rewrite(sheet.cssRules);
-    ${iosText}
   });
-})();`;
+}
+
+/** iOS's text tracking. iOS draws `-apple-system` in SF Pro Text below 20pt and SF Pro Display
+ *  from 20pt, and Core Text adds the font's size-dependent tracking (its `trak` table: looser
+ *  below 12pt, tighter above), which Chrome ignores, so the text came out up to 3.8% wide even
+ *  with the fonts. This sets each system-font element's letter-spacing to the author's value plus
+ *  the tracking, and moves 20px+ text to SF Pro Display. Monospace keeps the author's spacing (SF
+ *  Mono has no `trak`). Re-applied once per frame after any DOM change. */
+function iosTracking() {
+  // SF-Pro.ttf's `trak` table, normal track: [point size, 1/2048 em].
+  const TRAK: Array<[number, number]> = [
+    [6, 82],
+    [9, 38],
+    [10, 24],
+    [11, 12],
+    [12, 0],
+    [13, -12],
+    [14, -22],
+    [15, -32],
+    [16, -40],
+    [17, -52],
+    [20, -46],
+    [22, -24],
+    [24, 6],
+    [28, 28],
+    [32, 26],
+    [36, 21],
+    [50, 14],
+    [64, 7],
+    [80, 0],
+  ];
+  const trackEm = (size: number) => {
+    let prev = TRAK[0]!;
+    if (size <= prev[0]) return prev[1] / 2048;
+    for (const next of TRAK) {
+      if (size <= next[0]) return (prev[1] + ((next[1] - prev[1]) * (size - prev[0])) / (next[0] - prev[0])) / 2048;
+      prev = next;
+    }
+    return 0;
+  };
+  const system = /^\s*(-apple-system|BlinkMacSystemFont|system-ui|"SF Pro (Text|Display)")\b/;
+  const touched = new Set<HTMLElement>();
+  const apply = () => {
+    // Clear ours first, so every read below is the author's value, not one we set.
+    for (const e of touched) {
+      e.style.removeProperty("letter-spacing");
+      e.style.removeProperty("font-family");
+    }
+    touched.clear();
+    const plan: Array<[HTMLElement, number, string | null]> = [];
+    for (const e of document.querySelectorAll<HTMLElement>("body, body *")) {
+      const cs = getComputedStyle(e);
+      const size = parseFloat(cs.fontSize);
+      const base = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing);
+      const sys = system.test(cs.fontFamily);
+      plan.push([e, sys ? base + trackEm(size) * size : base, sys && size >= 20 ? `"SF Pro Display", ${cs.fontFamily}` : null]);
+    }
+    for (const [e, spacing, family] of plan) {
+      e.style.setProperty("letter-spacing", `${spacing}px`);
+      if (family) e.style.setProperty("font-family", family);
+      touched.add(e);
+    }
+  };
+  const watch = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] };
+  let queued = false;
+  const observer = new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      observer.disconnect();
+      apply();
+      observer.observe(document.body, watch);
+    });
+  });
+  document.addEventListener("DOMContentLoaded", () => {
+    apply();
+    observer.observe(document.body, watch);
+  });
 }
 
 function resolveChrome(): string {
@@ -227,7 +309,8 @@ class CDP {
 
 async function openCDP(cdpPort: number): Promise<CDP> {
   const targets: Array<{ type: string; webSocketDebuggerUrl: string }> = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
-  const page = targets.find((t) => t.type === "page") ?? targets[0];
+  const page = targets.find((t) => t.type === "page");
+  if (!page) throw new Error("Chrome has no page target");
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise<void>((res, rej) => {
     ws.addEventListener("open", () => res());
@@ -249,7 +332,7 @@ async function emulate(cdp: CDP, d: Device) {
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, left: 0, right: 0, bottom: d.safeBottom } });
   await cdp.send("Emulation.setUserAgentOverride", { userAgent: d.ua });
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: await pageInit() });
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${installedApp})();(${iosTracking})();` });
 }
 
 async function navigate(cdp: CDP, url: string) {
@@ -280,20 +363,28 @@ async function waitForSelector(cdp: CDP, selector: string) {
   throw new Error(`${selector} never appeared`);
 }
 
-async function click(cdp: CDP, selector: string) {
+// The element's center in the viewport, scrolled into view first.
+async function touchPoint(cdp: CDP, selector: string): Promise<{ x: number; y: number }> {
   await waitForSelector(cdp, selector);
-  await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)}).click()`);
+  return (await evaluate(
+    cdp,
+    `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" });
+      const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+  )) as { x: number; y: number };
+}
+
+// A real touch, so pointer and touch handlers run as on the phone, then Chrome's own click.
+async function tap(cdp: CDP, selector: string) {
+  const point = await touchPoint(cdp, selector);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
 }
 
 // A touch held on the element's center: the long-press that opens a session row's sheet.
 async function hold(cdp: CDP, selector: string) {
-  await waitForSelector(cdp, selector);
-  const [x, y] = (await evaluate(
-    cdp,
-    `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" });
-      const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
-  )) as [number, number];
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  const point = await touchPoint(cdp, selector);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
   await Bun.sleep(600);
   // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
   // sheet's backdrop, which closes it), where iOS keeps it on the row.
@@ -322,6 +413,8 @@ async function home(cdp: CDP, base: string) {
   await navigate(cdp, `${base}/`);
 }
 
+let OUT = "";
+
 async function capture(cdp: CDP, file: string) {
   // Fonts loaded, then two frames so the iOS tracking has re-applied to the last render.
   await evaluate(cdp, "document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))");
@@ -347,21 +440,21 @@ async function standardScreens(cdp: CDP, base: string) {
   await shoot(cdp, "list.png", ".inboxrow");
 
   // Open the new-session repo picker → repos ordered, worktrees nested under base.
-  await click(cdp, '[aria-label="New session"]');
+  await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
   // Open the first (blocked) session → detail with the question card + styled tags.
   await home(cdp, base);
-  await click(cdp, ".inboxrow");
+  await tap(cdp, ".inboxrow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
 
   // Open the background-work sheet (🤖/⏳ pill) → script row + agent grouping.
-  await click(cdp, ".agentspill");
+  await tap(cdp, ".agentspill");
   await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
 
   // History (clock button in the list header) → day groups + repo chips.
   await home(cdp, base);
-  await click(cdp, '[aria-label="Session history"]');
+  await tap(cdp, '[aria-label="Session history"]');
   await shoot(cdp, "history.png", ".daycount", 600);
 
   // Type a query → flat ranked results with highlighted match snippets.
@@ -377,7 +470,7 @@ async function steps(cdp: CDP, url: string, list: string[]) {
   for (const step of list) {
     const i = step.indexOf(":");
     const [kind, arg] = i < 0 ? [step, ""] : [step.slice(0, i), step.slice(i + 1)];
-    if (kind === "click") await click(cdp, arg);
+    if (kind === "tap") await tap(cdp, arg);
     else if (kind === "hold") await hold(cdp, arg);
     else if (kind === "waitfor") await waitForSelector(cdp, arg);
     else if (kind === "wait") await Bun.sleep(Number(arg));
@@ -389,7 +482,7 @@ async function steps(cdp: CDP, url: string, list: string[]) {
     else if (kind === "shot") {
       await capture(cdp, `${arg || "shot"}.png`);
       shots++;
-    } else throw new Error(`unknown step ${step} (click hold type waitfor wait eval shot)`);
+    } else throw new Error(`unknown step ${step} (tap hold type waitfor wait eval shot)`);
   }
   if (!shots) await capture(cdp, "shot.png");
 }
@@ -409,6 +502,7 @@ async function main() {
   if (!(await fontsOk())) throw new Error("Apple's fonts aren't set up here: run bun run shoot setup");
   const CHROME = resolveChrome();
   const url = positional[0];
+  OUT = OUT_FLAG || mkdtempSync(join(tmpdir(), "c0-shots-"));
 
   let base = "";
   if (!url) {

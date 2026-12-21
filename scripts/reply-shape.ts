@@ -74,7 +74,7 @@ function tally(g: Group, blocks: Block[]) {
   const notes = blocks.slice(0, lastTool + 1).filter(text);
   if (notes.length) g.withNotes++;
   g.notes += notes.length;
-  for (const n of notes) g.firstLines.push(n.text!.trim().split("\n")[0].length);
+  for (const n of notes) g.firstLines.push((n.text!.trim().split("\n")[0] ?? "").length);
 }
 
 let files = 0;
@@ -127,11 +127,11 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   }
 }
 
-const q = (a: number[], x: number) => (a.length ? [...a].sort((u, v) => u - v)[Math.floor(x * (a.length - 1))] : 0);
+const q = (a: number[], x: number) => (a.length ? ([...a].sort((u, v) => u - v)[Math.floor(x * (a.length - 1))] ?? 0) : 0);
 const pct = (k: number, n: number) => (n ? `${Math.round((100 * k) / n)}%` : "–");
 const share = (g: Group, re: RegExp) => pct(g.finals.filter((t) => re.test(t)).length, g.finals.length);
 const wideTables = (g: Group) => {
-  const cols = g.finals.flatMap((t) => [...t.matchAll(/^\|(.+)\|\s*\n\|[-:| ]+\|/gm)].map((m) => m[1].split("|").length));
+  const cols = g.finals.flatMap((t) => [...t.matchAll(/^\|(.+)\|\s*\n\|[-:| ]+\|/gm)].map((m) => (m[1] ?? "").split("|").length));
   return `${cols.filter((c) => c > 4).length}/${cols.length}`;
 };
 const order = ["none", "v27", "context-file"].filter((n) => groups.has(n));
