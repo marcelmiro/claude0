@@ -18,6 +18,10 @@ _Avoid_: TUI (the retired full-screen app), panel
 The phone web app (installed PWA) served by the bridge. Portkey is the client surface; the _bridge_ is the HTTP server process behind it — a change can touch one without the other.
 _Avoid_: mobile app, web app, phone UI, bridge (when the client is meant)
 
+**Dev bridge**:
+A worktree's own portkey (`c0 dev up`) on its own port and phone link, beside the installed one: canned fixture sessions by default, real sessions with `--live`. Never the phone for alerts or holds.
+_Avoid_: lab (that is `scripts/lab.sh`, the real-Claude TUI lab), preview
+
 **Session**:
 One Claude Code conversation, identified by its UUID, backed by a transcript JSONL on disk.
 

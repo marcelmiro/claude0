@@ -92,11 +92,19 @@ describe("device_id (wake push routing)", () => {
     );`);
     old.exec("INSERT INTO dispositions(session_id, kind, until, created_at) VALUES ('pre', 'snoozed', 5, 1)");
     old.close();
+    expect(() => new InboxStore(path, { existingOnly: true })).toThrow("schema");
+    const untouched = new Database(path, { readonly: true });
+    expect(untouched.query("SELECT name FROM sqlite_master WHERE type='table'").all()).toEqual([{ name: "dispositions" }]);
+    untouched.close();
     const a = new InboxStore(path); // migrates
     expect(a.dispositions().get("pre")!.deviceId).toBeNull();
     a.snooze("pre", 9, 2, "dev-x");
     a.close();
+    const dev = new InboxStore(path, { existingOnly: true });
+    expect(dev.block("dev", "trial", 10)).toBe(true);
+    dev.close();
     const b = new InboxStore(path); // reopen — ALTER must not re-fire
+    expect(b.dispositions().get("dev")!.note).toBe("trial");
     expect(b.dispositions().get("pre")!.deviceId).toBe("dev-x");
     b.close();
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
