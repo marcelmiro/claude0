@@ -5,8 +5,22 @@
  */
 
 import { test, expect } from "bun:test";
-import { questionAnswerKeys, multiQuestionKeys, answerKeys, chatRowKey, freeTextRowFocused } from "./tmux";
+import {
+  questionAnswerKeys,
+  multiQuestionKeys,
+  answerKeys,
+  chatRowKey,
+  freeTextRowFocused,
+  splitOnce,
+  PANE_FORMAT,
+  parsePaneLine,
+  PANE_COORD_FORMAT,
+  parsePaneCoordLine,
+  WINDOW_FORMAT,
+  parseWindowLine,
+} from "./tmux";
 import { questionPickerVisible } from "./status";
+import { expandFormat } from "../../test/helpers/tmux-format";
 
 test("single-select presses the option's 1-based digit, then Enter to submit", () => {
   expect(questionAnswerKeys(0)).toEqual(["1", "Enter"]);
@@ -223,4 +237,51 @@ test("freeTextRowFocused: ctrl+g footer hint → focused (no key is safe)", () =
 test("freeTextRowFocused: ordinary option-select widget → not focused", () => {
   expect(freeTextRowFocused(WIDGET_SINGLE)).toBe(false);
   expect(freeTextRowFocused(WIDGET_MULTISELECT)).toBe(false);
+});
+
+// --- `-F` parsers: a session or window name with spaces (or the separator) must not
+//     shift the fixed fields. tmux rewrites `:` in a session name to `_`, so names here
+//     hold spaces and `<|>` but never `:`. ---
+
+test("splitOnce keeps every later separator in the tail", () => {
+  expect(splitOnce("@3<|>my <|> sess", "<|>")).toEqual(["@3", "my <|> sess"]);
+  expect(splitOnce("@3", "<|>")).toBeNull();
+});
+
+test("parsePaneLine: spaced names and a spaced path land in their own fields", () => {
+  const line = expandFormat(PANE_FORMAT, {
+    pane_tty: "/dev/pts/3",
+    pane_id: "%7",
+    window_index: "2",
+    session_name: "my work <|> sess",
+    pane_current_path: "/home/u/my repo",
+    window_name: "⚡c0/fix the <|> thing: now",
+  });
+  expect(parsePaneLine(line)).toEqual({
+    tty: "/dev/pts/3",
+    paneId: "%7",
+    sessionName: "my work <|> sess",
+    windowIndex: 2,
+    windowName: "⚡c0/fix the <|> thing: now",
+    currentPath: "/home/u/my repo",
+  });
+  expect(parsePaneLine("")).toBeNull();
+});
+
+test("parsePaneCoordLine: the resurrect coordinate keeps a spaced session name whole", () => {
+  const line = expandFormat(PANE_COORD_FORMAT, {
+    pane_id: "%7",
+    window_index: "2",
+    pane_index: "1",
+    session_name: "my work sess",
+    pane_current_path: "/home/u/my: repo",
+  });
+  expect(parsePaneCoordLine(line)).toEqual({ paneId: "%7", coord: "my work sess:2.1", cwd: "/home/u/my: repo" });
+  expect(parsePaneCoordLine("")).toBeNull();
+});
+
+test("parseWindowLine: a spaced session name doesn't swallow the window name", () => {
+  const line = expandFormat(WINDOW_FORMAT, { window_index: "4", session_name: "my work sess", window_name: "c0/a: b c" });
+  expect(parseWindowLine(line)).toEqual({ sessionName: "my work sess", windowIndex: 4, windowName: "c0/a: b c" });
+  expect(parseWindowLine("")).toBeNull();
 });

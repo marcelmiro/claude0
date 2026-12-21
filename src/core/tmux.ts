@@ -1,4 +1,4 @@
-import type { PaneInfo } from "../types.ts";
+import type { PaneCoord, PaneInfo } from "../types.ts";
 import { isPermissionPrompt, questionPickerVisible } from "./status";
 import { retryOnDeadline } from "./deadline";
 import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
@@ -34,36 +34,78 @@ export async function getMainSession(): Promise<string | null> {
 }
 
 /**
+ * Split `line` at the first `sep`: the head is a fixed field, the rest keeps any further
+ * `sep` hits. Every `-F` parser peels its fixed fields off the front with this, so the
+ * free-text field a format ends on (a session or window name, a path) can't shift them.
+ * Null when `sep` is absent.
+ */
+export function splitOnce(line: string, sep: string): [string, string] | null {
+  const i = line.indexOf(sep);
+  return i < 0 ? null : [line.slice(0, i), line.slice(i + sep.length)];
+}
+
+/**
+ * tmux rewrites `:` and `.` in a session name to `_`, so the first `:` after
+ * `#{session_name}` always ends it. The window name is the free-text tail; the path
+ * before it ends at the first `<|>` — the one field order can't make exact, since a
+ * window name and a path can each hold any printable text.
+ */
+export const PANE_FORMAT = "#{pane_tty} #{pane_id} #{window_index} #{session_name}:#{pane_current_path}<|>#{window_name}";
+
+/** One `PANE_FORMAT` line, or null when it isn't one. */
+export function parsePaneLine(line: string): PaneInfo | null {
+  const [tty, paneId, windowIndex, ...rest] = line.split(" ");
+  const session = splitOnce(rest.join(" "), ":");
+  const pathAndName = session && splitOnce(session[1], "<|>");
+  if (!tty || !paneId || !windowIndex || !session || !pathAndName) return null;
+  return {
+    tty,
+    paneId,
+    sessionName: session[0],
+    windowIndex: parseInt(windowIndex, 10),
+    windowName: pathAndName[1],
+    currentPath: pathAndName[0],
+  };
+}
+
+/**
  * List all tmux panes across every session and window.
  * Returns an empty array if tmux is not running or the command fails.
  */
 export async function listPanes(): Promise<PaneInfo[]> {
   try {
-    const output = await retryOnDeadline(
-      () =>
-        Bun.$`tmux list-panes -a -F '#{pane_tty} #{pane_id} #{session_name} #{window_index} #{window_name} #{pane_current_path}'`
-          .quiet()
-          .text(),
-      5000,
-      "tmux list-panes",
-    );
+    const output = await retryOnDeadline(() => Bun.$`tmux list-panes -a -F ${PANE_FORMAT}`.quiet().text(), 5000, "tmux list-panes");
 
-    const lines = output.trim().split("\n").filter(Boolean);
-
-    return lines.map((line) => {
-      const [tty, paneId, sessionName, windowIndexStr, windowName, ...pathParts] = line.split(" ");
-      return {
-        tty: tty!,
-        paneId: paneId!,
-        sessionName: sessionName!,
-        windowIndex: parseInt(windowIndexStr!, 10),
-        windowName: windowName!,
-        currentPath: pathParts.join(" "),
-      };
-    });
+    return output
+      .trim()
+      .split("\n")
+      .map(parsePaneLine)
+      .filter((p) => p !== null);
   } catch {
     return [];
   }
+}
+
+/** `#{session_name}` before a `:` for the reason on `PANE_FORMAT`; the cwd is the free-text tail. */
+export const PANE_COORD_FORMAT = "#{pane_id} #{window_index}.#{pane_index} #{session_name}:#{pane_current_path}";
+
+/** One `PANE_COORD_FORMAT` line → the pane and its resurrect coordinate (`session:window.pane`), or null. */
+export function parsePaneCoordLine(line: string): PaneCoord | null {
+  const [paneId, windowPane, ...rest] = line.split(" ");
+  const session = splitOnce(rest.join(" "), ":");
+  if (!paneId || !windowPane || !session) return null;
+  return { paneId, coord: `${session[0]}:${windowPane}`, cwd: session[1] };
+}
+
+/** `#{session_name}` before a `:` for the reason on `PANE_FORMAT`; the window name is the free-text tail. */
+export const WINDOW_FORMAT = "#{window_index} #{session_name}:#{window_name}";
+
+/** One `WINDOW_FORMAT` line, or null when it isn't one. */
+export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "windowIndex" | "windowName"> | null {
+  const index = splitOnce(line, " ");
+  const session = index && splitOnce(index[1], ":");
+  if (!index || !index[0] || !session) return null;
+  return { sessionName: session[0], windowIndex: parseInt(index[0], 10), windowName: session[1] };
 }
 
 /**
