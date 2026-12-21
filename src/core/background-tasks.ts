@@ -91,7 +91,7 @@ const USAGE_DURATION_RE = USAGE_FIELD("duration_ms");
 function blockText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((b) => (b && typeof b === "object" && "text" in b ? String(b.text ?? "") : "")).join("\n");
+  return content.map((b) => (b && typeof b === "object" && b.type === "text" ? String(b.text ?? "") : "")).join("\n");
 }
 
 /** Parse one transcript's background tasks, launch-order preserved. Never throws. */
