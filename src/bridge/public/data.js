@@ -350,7 +350,12 @@ export async function refreshSessions() {
     if (r.status === 403) {
       // request-guard.ts refused this page (wrong host, or not the tailnet owner)
       /** @type {Partial<Refusal>} */
-      const refusal = await r.json().catch(() => ({}));
+      let refusal;
+      try {
+        refusal = await r.json();
+      } catch {
+        refusal = {};
+      }
       error.value = `bridge refused this page (${refusal.reason ?? "forbidden"})`;
       return (authed.value = false);
     }

@@ -54,8 +54,17 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ selections, toolUseId }),
     })
-      .then((r) => r.json().catch(() => ({})))
-      .then((/** @type {Partial<ActionReply>} */ d) => {
+      .then(async (r) => {
+        /** @type {Partial<ActionReply>} */
+        let d;
+        try {
+          d = await r.json();
+        } catch {
+          d = {};
+        }
+        return d;
+      })
+      .then((d) => {
         if (!active()) return; // reconciled or superseded while the POST was in flight
         if (d && d.ok) {
           refreshTranscriptSoon();
@@ -106,8 +115,17 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       headers: { "content-type": "application/json" },
       body: "{}",
     })
-      .then((r) => r.json().catch(() => ({})))
-      .then((/** @type {Partial<ActionReply>} */ d) => {
+      .then(async (r) => {
+        /** @type {Partial<ActionReply>} */
+        let d;
+        try {
+          d = await r.json();
+        } catch {
+          d = {};
+        }
+        return d;
+      })
+      .then((d) => {
         // not-presented = the question isn't answerable right now (picker not on
         // screen, a permission prompt is up, or someone's typing in it at the desk) —
         // say so rather than echo the code.

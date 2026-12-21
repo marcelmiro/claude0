@@ -447,8 +447,17 @@ export function Composer({ disabled, status, retry }) {
       headers: { "content-type": "application/json" },
       body: "{}",
     })
-      .then((r) => r.json().catch(() => ({})))
-      .then((/** @type {Partial<ActionReply>} */ d) => {
+      .then(async (r) => {
+        /** @type {Partial<ActionReply>} */
+        let d;
+        try {
+          d = await r.json();
+        } catch {
+          d = {};
+        }
+        return d;
+      })
+      .then((d) => {
         if (d && d.ok === false) return restore(d.reason || "interrupt failed");
         if (typeof d?.queued !== "boolean") return; // no read of Claude's queue — keep the guess
         // A send confirmed queued before the tap was already in the file at the bridge's

@@ -89,7 +89,12 @@ export async function restoreSession() {
     // Blocks until Claude's prompt is live (~7-12s) — needs the slow tier.
     const r = await fetch(`/sessions/${encodeURIComponent(id)}/restore`, { method: "POST", signal: slowTimeout() });
     /** @type {Partial<ActionReply>} */
-    const data = await r.json().catch(() => ({}));
+    let data;
+    try {
+      data = await r.json();
+    } catch {
+      data = {};
+    }
     if (r.ok && data.ok !== false) {
       await refreshSessions();
       if (id === selectedId.value) await refreshTranscript();

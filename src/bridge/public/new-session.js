@@ -41,7 +41,12 @@ export async function launchSession(repo) {
       signal: slowTimeout(), // blocks until the new pane's prompt is live
     });
     /** @type {Partial<ActionReply>} */
-    const data = await r.json().catch(() => ({}));
+    let data;
+    try {
+      data = await r.json();
+    } catch {
+      data = {};
+    }
     if (!r.ok || data.ok === false) return launchFailed(repo, `launch failed: ${data.reason || r.status}`);
     await refreshSessions();
   } catch {

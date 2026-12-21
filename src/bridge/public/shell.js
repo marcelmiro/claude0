@@ -92,7 +92,12 @@ export function Shell() {
         body: JSON.stringify({ command }),
       });
       /** @type {ShellRunReply | Partial<Refusal>} */
-      const data = await r.json().catch(() => ({}));
+      let data;
+      try {
+        data = await r.json();
+      } catch {
+        data = {};
+      }
       if (r.ok && data.ok === true) shellRuns.value = [...(shellRuns.value || []), data.run];
       else error.value = data.ok === false && data.reason === "busy" ? "a command is still running" : "command failed to run";
     } catch {
