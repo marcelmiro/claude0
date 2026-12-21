@@ -94,7 +94,7 @@ export function Detail() {
   const imageCaptions = new Set(imageSends.map((e) => captionKey(e.text)));
   const queuedCaptions = new Set(queued.filter((q) => stripAttachmentPrefix(q) !== q).map(captionKey));
   const queuedShown = queued.filter((q) => stripAttachmentPrefix(q) === q || !imageCaptions.has(captionKey(q)));
-  // A compaction in flight renders as one live divider row (CompactingRow), standing in
+  // A compaction in flight renders as one live card (CompactingRow), standing in
   // for both the /compact sent from here (until its summary lands) and the bridge's
   // `compacting`. A summary newer than the PreCompact means it already landed.
   const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));

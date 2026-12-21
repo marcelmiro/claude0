@@ -65,10 +65,11 @@ import { nativeStatus, parkedJobSessions } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
+import { autoCompactWindow } from "../core/auto-compact";
 import { homedir } from "os";
 import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
-import { listSlashCommands, type SlashCommand } from "../core/skills";
+import { listSlashCommands } from "../core/skills";
 import {
   buildContext,
   cleanDictation,
@@ -86,8 +87,8 @@ import {
 } from "../core/dictation";
 import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab";
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
-import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan, type SessionPrs } from "../core/session-prs";
-import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } from "../core/pull-request";
+import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan } from "../core/session-prs";
+import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
@@ -128,22 +129,41 @@ import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
-import { fixtureData } from "./fixtures";
-import { runShell, SHELL_HISTORY, type ShellRun } from "../core/shell-run";
+import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
+import { runShell, SHELL_HISTORY } from "../core/shell-run";
 import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
 import type {
+  ActionReply,
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  ComposerConfig,
+  DictationAvailability,
+  DictationCleanup,
+  DictationOutcome,
+  DictateRefusal,
+  DictateResponse,
+  HistoryPayload,
   HistoryRow,
   PendingApproval,
+  PullRequestInfo,
+  PushRecent,
+  PushSubscribed,
+  PushVapidKey,
+  Refusal,
+  RepoEntry,
   ReportImages,
   ReportResponse,
   RestoreState,
   Session,
+  SessionPrs,
   SessionRow,
   SessionsPayload,
+  ShellRun,
+  ShellRunReply,
+  ShellScrollback,
+  SlashCommand,
   TranscriptPayload,
   TranscriptUnchanged,
 } from "../types";
@@ -255,7 +275,7 @@ async function dictationContextFor(sessionId: string): Promise<DictationContext>
   // The last discovery, not sessionsPayload(): a cache over 10s old makes that wait on a
   // full recompute, in front of the transcription the user is waiting for.
   const row = (lastDiscovered ?? []).find((s) => s.id === sessionId);
-  const skillNames = (Array.isArray(skills) ? (skills as SlashCommand[]) : []).filter((k) => k.source !== "builtin").map((k) => k.name);
+  const skillNames = (Array.isArray(skills) ? skills : []).filter((k) => k.source !== "builtin").map((k) => k.name);
   return buildContext({
     repo: row?.repo,
     branch: row?.branch,
@@ -613,24 +633,22 @@ async function markSessionRead(sessionId: string): Promise<void> {
 // falls back to a real discovery only before the first projection exists.
 // Base rows you've worked in lately carry `recent` (0 = most used) — the picker's Recent
 // section, ranked from transcript activity (`recentRepos`).
-async function reposPayload(): Promise<
-  Array<{ name: string; path: string; branch: string; isWorktree: boolean; recent?: number; head?: string; committedAt?: number }>
-> {
+async function reposPayload(): Promise<RepoEntry[]> {
   const cfg = await loadConfig();
   const sessions = lastDiscovered ?? (await discover()).sessions;
   const sessionRepos = sessions.filter((s) => s.repoPath).map((s) => ({ name: s.repo, path: s.repoPath }));
   const repos = await discoverRepos(sessionRepos, cfg.repositories.roots);
   const recent = await recentRepos(repos.filter((r) => !r.isWorktree).map((r) => r.path));
-  return repos.map((r) => {
+  return repos.map((r): RepoEntry => {
     const rank = r.isWorktree ? -1 : recent.indexOf(r.path);
     return {
       name: r.name,
       path: r.path,
       branch: r.currentBranch,
       isWorktree: !!r.isWorktree,
-      ...(rank === -1 ? {} : { recent: rank }),
-      ...(r.head ? { head: r.head } : {}),
-      ...(r.committedAt ? { committedAt: r.committedAt } : {}),
+      recent: rank === -1 ? undefined : rank,
+      head: r.head ? r.head : undefined,
+      committedAt: r.committedAt ? r.committedAt : undefined,
     };
   });
 }
@@ -667,7 +685,7 @@ function getInboxStore(): InboxStore | null {
 
 // Only a failure before the first side effect can promise a retry won't repeat the action.
 function inboxUnavailable(): Response {
-  return json({ ok: false, reason: "no-store", applied: false }, 500);
+  return json({ ok: false, reason: "no-store", applied: false } satisfies ActionReply, 500);
 }
 
 /**
@@ -833,9 +851,9 @@ function sessionPrs(sessionId: string): Promise<SessionPrs> {
 // GET /sessions/:id/skills — slash-commands scoped to the session's repo. Cached per
 // resolved repo dir (30s TTL); the "" key holds the builtin+user fallback used when a
 // session's pane/repo can't be resolved (archived / no live pane).
-const skillsCache = new Map<string, { list: unknown; ts: number }>();
+const skillsCache = new Map<string, { list: SlashCommand[]; ts: number }>();
 
-async function sessionSkills(sessionId: string): Promise<unknown> {
+async function sessionSkills(sessionId: string): Promise<SlashCommand[]> {
   let repoDir = "";
   try {
     const paneId = await resolveSessionPane(sessionId);
@@ -918,7 +936,7 @@ async function historyEntries(): Promise<SearchEntry[]> {
   return entries;
 }
 
-export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]) {
+export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]): Promise<HistoryPayload> {
   const id = params.get("id");
   const q = (params.get("q") || "").trim();
   const repo = (params.get("repo") || "").trim();
@@ -976,7 +994,9 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
     rows: payload,
     // Cursor only while browsing, and only when the page filled (more may exist).
     before: !q && rows.length === HISTORY_PAGE ? rows[rows.length - 1]!.modified.getTime() : null,
-    repos: [...repoCounts.entries()].filter(([r]) => primary.has(r)).map(([r, count]) => ({ repo: r, count })),
+    repos: [...repoCounts.entries()]
+      .filter(([r]) => primary.has(r))
+      .map(([r, count]): HistoryPayload["repos"][number] => ({ repo: r, count })),
   };
 }
 
@@ -1363,9 +1383,7 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
   }
   txComposing.set(sessionId, false);
   try {
-    const payload = FIXTURES
-      ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as TranscriptPayload)
-      : await composeTranscriptPayload(sessionId);
+    const payload = FIXTURES ? fixtureTranscript(sessionId) : await composeTranscriptPayload(sessionId);
     if (payload) {
       const turns = Array.isArray(payload.turns) ? payload.turns.length : 0;
       for (const f of stream.pushTranscript(sessionId, payload)) {
@@ -1452,7 +1470,7 @@ function streamResponse(deviceId?: string): Response {
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
       // its subscription on every open, carrying the rev it holds, and that request
       // decides between a snapshot and a zero-turn append.
-      const cached = FIXTURES ? (fixtureData("GET", "/sessions") as SessionsPayload) : sessionsCache?.value;
+      const cached = FIXTURES ? fixtureSessions() : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
       if (cached) stream.pushSessions(cached, cachedAt, controller);
       // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt
@@ -1561,7 +1579,15 @@ async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> 
   const statusline = pane ? await readPaneStatusline(pane, capture) : {};
   if (tx.pendingScripts) tx.pendingScripts = withScreenTotals(tx.pendingScripts, capture);
   const draft = pane ? await macDraft(txId, pane) : null;
-  return { ...tx, approval, dialog, ...statusline, macDraft: draft, ...(await compactingField(txId)) };
+  return {
+    ...tx,
+    approval,
+    dialog,
+    ...statusline,
+    macDraft: draft,
+    ...(await compactingField(txId)),
+    autoCompactWindow: await autoCompactWindow(),
+  };
 }
 
 /**
@@ -1605,21 +1631,18 @@ async function route(req: Request): Promise<Response> {
 
   // --- Everything below is protected (request-guard.ts) ---
   const verdict = await guard(req);
-  if (verdict !== "ok") return json({ ok: false, reason: verdict }, 403);
+  if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies Refusal, 403);
 
   if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
 
   // Fixture misses must never reach real actions. Only share the stream protocol and diagnostics.
   if (FIXTURES) {
+    // The canned transcript honors `?tail` too — this branch returns before the
+    // real transcript handler below, and the design loop needs the partial paint.
+    const fixtureTx = method === "GET" ? path.match(TRANSCRIPT_PATH)?.[1] : undefined;
+    if (fixtureTx !== undefined) return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
     const fixture = fixtureData(method, path, url.searchParams);
-    if (fixture !== undefined) {
-      // The canned transcript honors `?tail` too — this branch returns before the
-      // real transcript handler below, and the design loop needs the partial paint.
-      if (method === "GET" && TRANSCRIPT_PATH.test(path)) {
-        return json(applyTail(fixture as TranscriptPayload, url.searchParams.get("tail")));
-      }
-      return json(fixture);
-    }
+    if (fixture !== undefined) return json(fixture);
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" && ["/stream/open", "/push/goodbye", "/net/trace", "/dictation/trace", "/viewport/trace"].includes(path));
@@ -1638,11 +1661,11 @@ async function route(req: Request): Promise<Response> {
   // --- Web Push: per-device subscriptions (see core/web-push.ts) ---
   if (method === "GET" && path === "/push/vapid-key") {
     try {
-      return json({ key: await getVapidPublicKey() });
+      return json({ key: await getVapidPublicKey() } satisfies PushVapidKey);
     } catch {
       // Keypair generation/persist failed — refuse rather than hand out a key
       // that won't survive the process (the client retries on next launch).
-      return json({ ok: false, reason: "vapid-unavailable" }, 500);
+      return json({ ok: false, reason: "vapid-unavailable" } satisfies Refusal, 500);
     }
   }
   if (method === "POST" && path === "/push/subscribe") {
@@ -1658,7 +1681,7 @@ async function route(req: Request): Promise<Response> {
       typeof sub.keys?.p256dh !== "string" ||
       typeof sub.keys?.auth !== "string"
     ) {
-      return json({ ok: false, reason: "bad-args" }, 400);
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     saveSubscription(body.deviceId, {
       endpoint: sub.endpoint,
@@ -1670,14 +1693,14 @@ async function route(req: Request): Promise<Response> {
   // can't see a server-side prune (404/410/VAPID-mismatch), so the client asks.
   if (method === "GET" && path === "/push/subscribed") {
     const d = url.searchParams.get("device");
-    return json({ subscribed: isValidDeviceId(d) && getSubscription(d) !== null });
+    return json({ subscribed: isValidDeviceId(d) && getSubscription(d) !== null } satisfies PushSubscribed);
   }
   // Which sessions we pushed to this device lately, so the page can tell a
   // notification tap from a manual app open (it diffs this against the shade —
   // see shared/tap-target.js). Delete-on-read: one push, one attribution.
   if (method === "GET" && path === "/push/recent") {
     const d = url.searchParams.get("device");
-    return json({ pushes: isValidDeviceId(d) ? takeRecentPushes(d) : {} });
+    return json({ pushes: isValidDeviceId(d) ? takeRecentPushes(d) : {} } satisfies PushRecent);
   }
   // sendBeacon target fired on visibilitychange→hidden: the client closes its
   // EventSource FIRST (so no heartbeat re-touches the marker on a lingering
@@ -1700,18 +1723,19 @@ async function route(req: Request): Promise<Response> {
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---
   // Runs are kept in memory only — a pasted line can carry a credential, so neither the
   // scrollback nor the log ever holds the command text.
-  if (method === "GET" && path === "/shell") return json({ runs: shellRuns }, 200, { "cache-control": "no-store" });
+  if (method === "GET" && path === "/shell")
+    return json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" });
   if (method === "POST" && path === "/shell") {
     const body = (await req.json().catch(() => ({}))) as { command?: unknown };
-    if (typeof body.command !== "string" || !body.command.trim()) return json({ ok: false, reason: "bad-args" }, 400);
-    if (shellBusy) return json({ ok: false, reason: "busy" }, 409);
+    if (typeof body.command !== "string" || !body.command.trim()) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    if (shellBusy) return json({ ok: false, reason: "busy" } satisfies Refusal, 409);
     shellBusy = true;
     try {
       const run = await runShell(body.command);
       shellRuns.push(run);
       if (shellRuns.length > SHELL_HISTORY) shellRuns.splice(0, shellRuns.length - SHELL_HISTORY);
       console.error(`shell: exit ${run.exit ?? "killed"} in ${run.ms}ms`);
-      return json({ ok: true, run }, 200, { "cache-control": "no-store" });
+      return json({ ok: true, run } satisfies ShellRunReply, 200, { "cache-control": "no-store" });
     } finally {
       shellBusy = false;
     }
@@ -1720,11 +1744,11 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && path === "/sessions/new") {
     const body = (await req.json().catch(() => ({}))) as { path?: unknown; name?: unknown; sessionId?: unknown };
     if (typeof body.path !== "string" || typeof body.name !== "string") {
-      return json({ ok: false, reason: "bad-args" }, 400);
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     // The phone mints the id so a launch whose response the network lost is still found by it.
     const sid = body.sessionId ?? crypto.randomUUID();
-    if (typeof sid !== "string" || !isValidSessionId(sid)) return json({ ok: false, reason: "bad-args" }, 400);
+    if (typeof sid !== "string" || !isValidSessionId(sid)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await createSession(body.path, body.name, sid));
   }
 
@@ -1733,7 +1757,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(transcript[1]!);
     // Same shape check as /stream/open (and enforced again inside the resolver): a
     // metacharacter id must 400, not glob its way into other sessions' transcripts.
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-args" }, 400);
+    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     // Fast path: the client holds this exact transcript revision (`?rev=`), so skip rebuilding
     // and re-shipping the turns — the payload that scales with thread length. Everything
     // that can change WITHOUT the file changing still ships fresh: the pending
@@ -1766,6 +1790,7 @@ async function route(req: Request): Promise<Response> {
           ...statusline,
           macDraft: pane ? await macDraft(txId, pane) : null,
           ...(await compactingField(txId)),
+          autoCompactWindow: await autoCompactWindow(),
         } satisfies TranscriptUnchanged);
       }
     }
@@ -1808,7 +1833,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(image[1]!);
     const txId = (await parkedJobSessions()).get(id) ?? id;
     const img = await readTranscriptImage(txId, decodeURIComponent(image[2]!));
-    if (!img) return json({ ok: false, reason: "not-found" }, 404);
+    if (!img) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     // A ref names one record's block, which Claude Code never rewrites — cache for good.
     return new Response(img.bytes, {
       headers: { "content-type": img.mediaType, "cache-control": "private, max-age=31536000, immutable" },
@@ -1826,12 +1851,12 @@ async function route(req: Request): Promise<Response> {
     // Shape-check the id like deviceId below: it reaches resolveTranscriptPath's Glob,
     // where metacharacters ("*", "../") would widen the scan past the named session.
     if (sid !== null && (typeof sid !== "string" || !isValidSessionId(sid))) {
-      return json({ ok: false, reason: "bad-args" }, 400);
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     // Device identity rides the x-claude0-device header here (the app patches fetch);
     // only /stream itself uses ?device=, since EventSource can't set headers.
     const deviceId = deviceOf(req);
-    if (!deviceId) return json({ ok: false, reason: "no-device" }, 400);
+    if (!deviceId) return json({ ok: false, reason: "no-device" } satisfies Refusal, 400);
     stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
     if (PRIMARY && sid && body.handover === true) handOverSource(sid, deviceId);
     void watchSubscription(deviceId, sid);
@@ -1847,7 +1872,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(subagent[1]!);
     const agentId = decodeURIComponent(subagent[2]!);
     const tx = await getSubagentTranscript(id, agentId);
-    if (!tx) return json({ ok: false, reason: "not-found" }, 404);
+    if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     return json(tx);
   }
 
@@ -1858,11 +1883,11 @@ async function route(req: Request): Promise<Response> {
 
   // --- Dictation (ADR 37, docs/portkey.md § Dictation): transcribe returns the raw text
   // fast; the client then asks for the cleanup, which reuses the context gathered here. ---
-  if (method === "GET" && path === "/dictation") return json({ available: !!openaiKey() });
+  if (method === "GET" && path === "/dictation") return json({ available: !!openaiKey() } satisfies DictationAvailability);
   // The composer button's pinned skills (config ui.composerSkills).
   if (method === "GET" && path === "/composer") {
     const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
-    return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills });
+    return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills } satisfies ComposerConfig);
   }
   // Portkey's network trace (docs/portkey.md § Network trace): one `net-trace:` line per
   // failure the device queued while the network was down, and one `wait-trace:` line per
@@ -1894,12 +1919,12 @@ async function route(req: Request): Promise<Response> {
   const dictate = path.match(/^\/sessions\/([^/]+)\/dictate$/);
   if (method === "POST" && dictate) {
     const id = decodeURIComponent(dictate[1]!);
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" }, 400);
+    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
-    if (!key) return json({ ok: false, reason: "dictation-unavailable" }, 409);
+    if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
     const form = await req.formData().catch(() => null);
     const audio = form?.get("audio");
-    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" }, 400);
+    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400);
     if (PRIMARY) refreshVocabIfStale(); // mining re-runs process.argv[1], which in a dev bridge is src/dev/serve.ts
     const t0 = performance.now();
     const ctx = await dictationContextFor(id);
@@ -1910,21 +1935,21 @@ async function route(req: Request): Promise<Response> {
     );
     if ("error" in r) {
       console.error(`dictation: transcribe failed: ${r.error}`);
-      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" }, 400); // final: the client retries only 5xx
-      return json({ ok: false, reason: "transcribe-failed" }, 502);
+      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400); // final: the client retries only 5xx
+      return json({ ok: false, reason: "transcribe-failed" } satisfies DictateRefusal, 502);
     }
-    if (!r.text) return json({ ok: true, id: null, text: "" });
+    if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictateResponse);
     const mic = String(form?.get("mic") ?? "").slice(0, 120);
     const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
     void keepDictationAudio(takeId, audio);
-    return json({ ok: true, id: takeId, text: r.text });
+    return json({ ok: true, id: takeId, text: r.text } satisfies DictateResponse);
   }
 
   const dictClean = path.match(/^\/dictation\/([^/]+)\/clean$/);
   if (method === "POST" && dictClean) {
     const takeId = decodeURIComponent(dictClean[1]!);
     const p = takeDictation(takeId);
-    if (!p) return json({ ok: false, reason: "not-found" }, 404);
+    if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     const t0 = performance.now();
     const r = await cleanDictation(p.raw, p.ctx);
     const ms = Math.round(performance.now() - t0);
@@ -1938,10 +1963,10 @@ async function route(req: Request): Promise<Response> {
     });
     if ("error" in r) {
       console.error(`dictation: cleanup failed: ${r.error}`);
-      return json({ ok: false, reason: "clean-failed" }, 502);
+      return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
     }
     if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
-    return json({ ok: true, text: r.final, guarded: r.guarded });
+    return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
   }
 
   if (method === "POST" && path === "/dictation/outcome") {
@@ -1952,14 +1977,14 @@ async function route(req: Request): Promise<Response> {
         )
       : [];
     if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length)
-      return json({ ok: false, reason: "bad-request" }, 400);
+      return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
     logDictationOutcome({
       sessionId: b.sessionId,
       dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })),
       sent: b.sent,
     });
     // Awaited (a claude -p check per candidate, usually none) so portkey can show what was learned, with an Undo.
-    return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) });
+    return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) } satisfies DictationOutcome);
   }
 
   if (method === "POST" && path === "/dictation/forget") {
@@ -1967,8 +1992,8 @@ async function route(req: Request): Promise<Response> {
     const pairs = Array.isArray(b.pairs)
       ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string")
       : [];
-    if (!pairs.length) return json({ ok: false, reason: "bad-request" }, 400);
-    return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" }, 500);
+    if (!pairs.length) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
+    return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" } satisfies Refusal, 500);
   }
 
   // --- Repo-scoped read-only diff access (Portkey Layer 1) — containment-guarded to the
@@ -1984,7 +2009,7 @@ async function route(req: Request): Promise<Response> {
   const changes = path.match(/^\/sessions\/([^/]+)\/changes$/);
   if (method === "GET" && changes) {
     const data = await cachedBranchChanges(decodeURIComponent(changes[1]!));
-    if (!data) return json({ ok: false, reason: "no-repo" }, 404);
+    if (!data) return json({ ok: false, reason: "no-repo" } satisfies Refusal, 404);
     return json(data);
   }
 
@@ -1995,12 +2020,12 @@ async function route(req: Request): Promise<Response> {
   const diff = path.match(/^\/sessions\/([^/]+)\/diff$/);
   if (method === "GET" && diff) {
     const rel = url.searchParams.get("path");
-    if (!rel) return json({ ok: false, reason: "no-path" }, 400);
+    if (!rel) return json({ ok: false, reason: "no-path" } satisfies Refusal, 400);
     const id = decodeURIComponent(diff[1]!);
     const root = await repoRootForSession(id);
-    if (!root) return json({ ok: false, reason: "no-repo" }, 404);
+    if (!root) return json({ ok: false, reason: "no-repo" } satisfies Refusal, 404);
     const abs = safeRepoPath(root, decodeURIComponent(rel));
-    if (!abs) return json({ ok: false, reason: "not-found" }, 404);
+    if (!abs) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     const relPath = relTo(root, abs);
     const changed = await cachedBranchChanges(id);
     // Only a range this session's own chain published is honoured: the endpoints reach git as
@@ -2038,10 +2063,10 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && handoff) {
     const body = (await req.json().catch(() => ({}))) as { decision?: unknown; offerId?: unknown };
     if (typeof body?.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
-      return json({ ok: false, reason: "bad-decision" }, 400);
+      return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const store = getInboxStore();
-    if (!store) return json({ ok: false, reason: "inbox-unavailable" }, 503);
+    if (!store) return json({ ok: false, reason: "inbox-unavailable" } satisfies Refusal, 503);
     const id = decodeURIComponent(handoff[1]!);
     const result = await decideHandoff(store, id, body.offerId, body.decision);
     kickSessionsPush(id);
@@ -2052,7 +2077,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && decision) {
     const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
     if (body.decision !== "allow" && body.decision !== "deny") {
-      return json({ ok: false, reason: "bad-decision" }, 400);
+      return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined; // the card's tool
@@ -2073,7 +2098,8 @@ async function route(req: Request): Promise<Response> {
     // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
     const text = Array.isArray(body.text) && body.text.every((s) => typeof s === "string") ? body.text.map(String) : undefined;
     if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
-    if (!Number.isInteger(body.option) || typeof body.label !== "string") return json({ ok: false, reason: "bad-args" }, 400);
+    if (!Number.isInteger(body.option) || typeof body.label !== "string")
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }, text));
   }
 
@@ -2085,7 +2111,7 @@ async function route(req: Request): Promise<Response> {
       mode?: unknown;
     };
     if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
-      return json({ ok: false, reason: "bad-args" }, 400);
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     const id = decodeURIComponent(rewind[1]!);
     const r = await rewindSession(id, body.upCount, body.text, body.mode);
@@ -2099,16 +2125,16 @@ async function route(req: Request): Promise<Response> {
     // Multipart = a message with attachments; JSON = the original text-only path.
     if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
       const form = await req.formData().catch(() => null);
-      if (!form) return json({ ok: false, reason: "bad-form" }, 400);
+      if (!form) return json({ ok: false, reason: "bad-form" } satisfies Refusal, 400);
       // multipart/form-data encoding rewrites every LF in a text field to CRLF (per spec,
       // unlike the JSON path), so a multi-line caption would reach the pane — and Claude's
       // transcript record — as CRLF, and the client's optimistic bubble (LF) never retires.
       const text = typeof form.get("text") === "string" ? (form.get("text") as string).replace(/\r\n/g, "\n") : "";
       const files = form.getAll("image").filter((v): v is File => v instanceof File);
       const docs = form.getAll("file").filter((v): v is File => v instanceof File);
-      if (!text.trim() && files.length === 0 && docs.length === 0) return json({ ok: false, reason: "empty" }, 400);
+      if (!text.trim() && files.length === 0 && docs.length === 0) return json({ ok: false, reason: "empty" } satisfies Refusal, 400);
       const saved = await saveUploadedImages(files);
-      if ("error" in saved) return json({ ok: false, reason: saved.error }, 400);
+      if ("error" in saved) return json({ ok: false, reason: saved.error } satisfies Refusal, 400);
       const docPaths: string[] = [];
       for (const f of docs) docPaths.push(await saveUploadedFile(await f.arrayBuffer(), f.name));
       pruneOldUploads();
@@ -2121,7 +2147,7 @@ async function route(req: Request): Promise<Response> {
     }
     const body = (await req.json().catch(() => ({}))) as { text?: unknown; usedDraft?: unknown };
     const text = body.text;
-    if (typeof text !== "string") return json({ ok: false, reason: "bad-text" }, 400);
+    if (typeof text !== "string") return json({ ok: false, reason: "bad-text" } satisfies Refusal, 400);
     const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
     const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
@@ -2140,7 +2166,7 @@ async function route(req: Request): Promise<Response> {
       Array.isArray(sels) &&
       sels.length > 0 &&
       sels.every((s) => typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")));
-    if (!valid) return json({ ok: false, reason: "bad-selection" }, 400);
+    if (!valid) return json({ ok: false, reason: "bad-selection" } satisfies Refusal, 400);
     const id = decodeURIComponent(answer[1]!);
     // A parked job's open question lives in the JOB session's hook state; its pane
     // resolves back through the parent (resolveSessionPane's parked-job join).
@@ -2197,7 +2223,7 @@ async function route(req: Request): Promise<Response> {
     historyCache = null; // the just-archived session should surface in History at once
     kickSessionsPush(id); // the killed pane drops from the next pushed list
     // A pane-less inbox row (parked/woken) archives successfully via the store alone.
-    return result.ok || stored ? json({ ok: true }) : sendResult(result);
+    return result.ok || stored ? json({ ok: true } satisfies ActionReply) : sendResult(result);
   }
 
   // Inbox verbs (ADR 0013): park / unpark / un-archive from the phone. The store is the
@@ -2221,18 +2247,18 @@ async function route(req: Request): Promise<Response> {
             : NaN;
     const wakePrompt = typeof body.prompt === "string" && body.prompt.trim() ? body.prompt.trim() : null;
     if (!Number.isFinite(wakeAt) || wakeAt <= now || (body.prompt !== undefined && !wakePrompt)) {
-      return json({ ok: false, reason: "bad-args" }, 400);
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
     if (!store.snooze(id, wakeAt, now, deviceOf(req) ?? null, wakePrompt)) {
-      return json({ ok: false, reason: "archived" }, 409);
+      return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
     }
     seedInboxRow(store, id, now);
     await archiveSession(id).catch(() => {}); // kill the pane; no-pane is fine
     kickSessionsPush(id);
     // wakeAt lets the client toast the resolved moment without re-deriving it
-    return json({ ok: true, wakeAt });
+    return json({ ok: true, wakeAt } satisfies ActionReply);
   }
 
   const block = path.match(/^\/sessions\/([^/]+)\/block$/);
@@ -2242,11 +2268,11 @@ async function route(req: Request): Promise<Response> {
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
-    if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" }, 409);
+    if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
     seedInboxRow(store, id, Date.now());
     await archiveSession(id).catch(() => {});
     kickSessionsPush(id);
-    return json({ ok: true });
+    return json({ ok: true } satisfies ActionReply);
   }
 
   // Explicit unpark (unblock / unsnooze): the row returns to Needs You pane-less; no pane
@@ -2258,10 +2284,10 @@ async function route(req: Request): Promise<Response> {
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
     if (store.unpark(id, Date.now()) === null) {
-      return json({ ok: false, reason: "not-parked" }, 409);
+      return json({ ok: false, reason: "not-parked" } satisfies Refusal, 409);
     }
     kickSessionsPush(id);
-    return json({ ok: true });
+    return json({ ok: true } satisfies ActionReply);
   }
 
   const unarchive = path.match(/^\/sessions\/([^/]+)\/unarchive$/);
@@ -2269,10 +2295,10 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(unarchive[1]!);
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
-    if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" }, 409);
+    if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" } satisfies Refusal, 409);
     historyCache = null;
     kickSessionsPush(id);
-    return json({ ok: true });
+    return json({ ok: true } satisfies ActionReply);
   }
 
   // Restore (resume an archived session in a new tmux window; blocks until its prompt is
@@ -2285,14 +2311,14 @@ async function route(req: Request): Promise<Response> {
     const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.
-    if (s && s.status !== "archived") return json({ ok: true, sessionId: id });
+    if (s && s.status !== "archived") return json({ ok: true, sessionId: id } satisfies ActionReply);
     let repoPath = s?.repoPath;
     let basePath = s?.baseRepoPath;
     if (!s) {
       // Older than discovery's 24h archived sweep — a History row. Resolve its repo
       // paths from the same engine that listed it.
       const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" }, 404);
+      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       repoPath = entry.projectPath;
       basePath = entry.baseRepoPath;
     }
@@ -2327,7 +2353,7 @@ async function route(req: Request): Promise<Response> {
     let basePath = s?.baseRepoPath;
     if (!s) {
       const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" }, 404);
+      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       repoPath = entry.projectPath;
       basePath = entry.baseRepoPath;
     }
@@ -2378,16 +2404,16 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as { model?: unknown; effort?: unknown };
     const hasModel = typeof body.model === "string";
     const hasEffort = typeof body.effort === "string";
-    if (hasModel === hasEffort) return json({ ok: false, reason: "bad-args" }, 400); // need exactly one
+    if (hasModel === hasEffort) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400); // need exactly one
     if (hasModel) {
-      if (!isModelArg(body.model as string)) return json({ ok: false, reason: "bad-args" }, 400);
+      if (!isModelArg(body.model as string)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
       return sendResult(await setSessionModelEffort(id, "model", body.model as string));
     }
-    if (!isEffortArg(body.effort as string)) return json({ ok: false, reason: "bad-args" }, 400);
+    if (!isEffortArg(body.effort as string)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await setSessionModelEffort(id, "effort", body.effort as string));
   }
 
-  return json({ ok: false, reason: "not-found" }, 404);
+  return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
 }
 
 // ---------------------------------------------------------------------------
@@ -2519,7 +2545,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
       } catch (e) {
         const url = new URL(req.url);
         console.error(`unhandled error on ${req.method} ${url.pathname}:`, e);
-        return json({ ok: false, reason: "internal-error" }, 500);
+        return json({ ok: false, reason: "internal-error" } satisfies Refusal, 500);
       }
     },
   });

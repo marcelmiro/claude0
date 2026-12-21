@@ -8,6 +8,13 @@ import { flashError } from "./feedback.js";
 import { markRead, open } from "./data.js";
 import { watchShellUpdates } from "./update.js";
 
+/**
+ * @typedef {import("../../types").PushRecent} PushRecent
+ * @typedef {import("../../types").PushSubscribed} PushSubscribed
+ * @typedef {import("../../types").PushVapidKey} PushVapidKey
+ * @typedef {import("../../types").Refusal} Refusal
+ */
+
 // The bell shows only in the true first-run case (permission not yet asked); once
 // granted, a lost/pruned subscription silently self-heals on every launch.
 export const pushEligible = signal(false);
@@ -22,10 +29,12 @@ function b64urlToBytes(s) {
 }
 
 async function subscribePush(reg) {
-  const { key } = await (await fetch("/push/vapid-key")).json();
+  /** @type {PushVapidKey | Refusal} */
+  const vapid = await (await fetch("/push/vapid-key")).json();
+  if ("reason" in vapid) throw new Error(vapid.reason);
   const sub = await reg.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: b64urlToBytes(key),
+    applicationServerKey: b64urlToBytes(vapid.key),
   });
   const keys = sub.toJSON().keys;
   await fetch("/push/subscribe", {
@@ -58,7 +67,9 @@ export async function initPush() {
     if (!reg.pushManager) return;
     if (Notification.permission === "granted") {
       const r = await fetch(`/push/subscribed?device=${encodeURIComponent(DEVICE_ID)}`);
-      const { subscribed } = await r.json();
+      /** @type {PushSubscribed | Refusal} */
+      const reply = await r.json();
+      const subscribed = "reason" in reply ? false : reply.subscribed;
       const local = await reg.pushManager.getSubscription();
       if (!subscribed || !local) await subscribePush(reg);
     } else if (Notification.permission === "default") {
@@ -120,6 +131,7 @@ async function takeStashedTap() {
     const res = await cache.match("pending");
     if (!res) return null;
     await cache.delete("pending");
+    /** @type {{ sessionId: string, at: number }} */
     const { sessionId, at } = await res.json();
     return sessionId && Date.now() - at <= 120_000 ? sessionId : null;
   } catch {
@@ -136,6 +148,7 @@ async function takePushedRecord() {
   try {
     const r = await fetch(`/push/recent?device=${encodeURIComponent(DEVICE_ID)}`);
     if (!r.ok) return {};
+    /** @type {PushRecent} */
     const { pushes } = await r.json();
     return pushes || {};
   } catch {

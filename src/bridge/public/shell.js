@@ -8,6 +8,14 @@ import { NO_RESPONSE } from "./net.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 
+/**
+ * @typedef {import("../../types").Refusal} Refusal
+ * @typedef {import("../../types").ShellRun} ShellRun
+ * @typedef {import("../../types").ShellRunReply} ShellRunReply
+ * @typedef {import("../../types").ShellScrollback} ShellScrollback
+ */
+
+/** @type {import("@preact/signals").Signal<ShellRun[] | null>} */
 const shellRuns = signal(null); // scrollback from GET /shell: null = loading, [] = empty
 const shellPending = signal(""); // command in flight (one at a time — the bridge refuses a second)
 
@@ -16,7 +24,9 @@ export async function openShell() {
   shellRuns.value = null;
   try {
     const r = await fetch("/shell");
-    shellRuns.value = r.ok ? (await r.json()).runs : [];
+    /** @type {ShellScrollback | null} */
+    const data = r.ok ? await r.json() : null;
+    shellRuns.value = data ? data.runs : [];
   } catch {
     shellRuns.value = [];
   }
@@ -27,6 +37,7 @@ export async function openShell() {
 // scrolls sideways rather than wrapping (see .shellrun in index.html) — `ls -l` wrapped
 // at phone width is unreadable. Only the latest run shows in full: older ones clamp to
 // a few lines behind a tap, since the last output is what the sheet was opened for.
+/** @param {{ run: ShellRun, latest: boolean }} props */
 function ShellRunRow({ run, latest }) {
   const [expanded, setExpanded] = useState(false);
   const lines = run.stdout ? run.stdout.replace(/\n$/, "").split("\n") : [];
@@ -80,9 +91,15 @@ export function Shell() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ command }),
       });
-      const data = await r.json().catch(() => ({}));
-      if (r.ok && data.run) shellRuns.value = [...(shellRuns.value || []), data.run];
-      else error.value = data.reason === "busy" ? "a command is still running" : "command failed to run";
+      /** @type {ShellRunReply | Partial<Refusal>} */
+      let data;
+      try {
+        data = await r.json();
+      } catch {
+        data = {};
+      }
+      if (r.ok && data.ok === true) shellRuns.value = [...(shellRuns.value || []), data.run];
+      else error.value = data.ok === false && data.reason === "busy" ? "a command is still running" : "command failed to run";
     } catch {
       error.value = NO_RESPONSE;
     } finally {

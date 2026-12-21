@@ -864,7 +864,6 @@ test("parseActiveBranch folds /compact into the summary turn and carries its com
     trigger: "manual",
     preTokens: 412000,
     postTokens: 19000,
-    durationMs: 66000,
     command: "/compact keep the API notes",
   });
 });
@@ -894,7 +893,7 @@ test("parseActiveBranch keeps an auto-compaction's metadata and folds no neighbo
     '{"type":"user","uuid":"c1","parentUuid":"sum","message":{"role":"user","content":"<command-name>/pr-triage</command-name>"}}',
   ].join("\n");
   const turns = parseActiveBranch(raw);
-  expect(turns[2]!.compact).toEqual({ trigger: "auto", preTokens: 472000, postTokens: 27000, durationMs: 100000 });
+  expect(turns[2]!.compact).toEqual({ trigger: "auto", preTokens: 472000, postTokens: 27000 });
   expect(turns[3]!.command).toBe("/pr-triage");
 });
 

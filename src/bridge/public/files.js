@@ -8,21 +8,37 @@ import { slowTimeout } from "./net.js";
 import { boundedSet } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
+/**
+ * @typedef {import("../../types").BranchChanges} BranchChanges
+ * @typedef {import("../../types").ChangedFile} ChangedFile
+ * @typedef {import("../../types").ChangeTier} ChangeTier
+ * @typedef {import("../../types").FileDiff} FileDiff
+ * @typedef {import("../../types").SessionPr} SessionPr
+ * @typedef {import("../../types").SessionPrs} SessionPrs
+ * @typedef {{ error: true }} RequestFailed the bridge answered, but not with the body
+ * @typedef {{ offline: true }} Unreachable the request never got an answer
+ */
+
+/** @type {Map<string, BranchChanges>} */
 const changesDataCache = new Map(); // sessionId → last /changes payload (ChangesCard/FilesView)
+/** @type {Map<string, SessionPrs>} */
 const prDataCache = new Map(); // sessionId → last /pr payload (useSessionPrs)
 
 // Git status letter → color class (A added, M modified, D deleted; else muted).
+/** @type {Record<string, string>} */
 const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
 
 // "branch vs base" — the baseline every changed-files surface is measured against. The list
 // is everything this BRANCH changed vs its base (committed and uncommitted, your own earlier
 // edits and any parallel session's included), not an attribution of what this session did.
 // Saying so is what stops "+248 −301" reading as "the agent wrote all that".
+/** @param {Pick<BranchChanges, "branch" | "base"> | null} d */
 const baseline = (d) => (d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "");
 // The thread strip's branch line: the leaf only, and the base only when it isn't main. The
 // namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, so
 // they distinguish nothing while eating the width the ticket slug needs (the file list's
 // header keeps the full baseline); past that, CSS ellipsis.
+/** @param {BranchChanges | null} d */
 const stripBaseline = (d) =>
   d && d.branch ? baseline({ ...d, branch: d.branch.slice(d.branch.lastIndexOf("/") + 1), base: d.base === "main" ? "" : d.base }) : "";
 
@@ -36,6 +52,7 @@ const TIER_META = {
 
 // A tier's header: what the group is, how many files, and how much code moved in THAT range —
 // the "how much has changed but isn't pushed" number, per group rather than one branch total.
+/** @param {ChangeTier} tier */
 function tierHead(tier) {
   const m = TIER_META[tier.key];
   const n = tier.files.length;
@@ -52,10 +69,12 @@ function tierHead(tier) {
 // The card's one-line answer to "has any of this left the Mac?", from the same /changes
 // payload the totals come from. Null when everything is on GitHub — then the PR's own LOC
 // keeps the slot, as it always has.
+/** @param {BranchChanges | null} d */
 const syncChip = (d) => (!d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null);
 
 // One file's status badge + path (dir dimmed, filename bright) + LOC delta — shared by the
 // changed-files card preview and the full list so both read identically.
+/** @param {ChangedFile} f */
 function fileLine(f) {
   const slash = f.path.lastIndexOf("/");
   const dir = slash >= 0 ? f.path.slice(0, slash + 1) : "";
@@ -102,6 +121,7 @@ export function ChangesCard() {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) return;
+        /** @type {BranchChanges} */
         const d = await r.json();
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
@@ -189,7 +209,7 @@ const isUniform = (lines) => {
 };
 export function DiffView() {
   const v = diffView.value;
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(/** @type {FileDiff | RequestFailed | Unreachable | null} */ (null));
   const [wrap, setWrap] = useState(false);
   const [full, setFull] = useState(false);
   const { rootRef } = useSwipeBack(() => (diffView.value = null), [v ? v.path : null]);
@@ -212,6 +232,7 @@ export function DiffView() {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/diff?${q}`, { signal: slowTimeout() });
         // A failed REQUEST is not a git answer: keep the two apart so an unreachable bridge
         // never renders as "this file has no changes".
+        /** @type {FileDiff | { error: true }} */
         const d = r.ok ? await r.json() : { error: true };
         if (!stale) setData(d);
       } catch {
@@ -221,13 +242,13 @@ export function DiffView() {
     return () => (stale = true);
   }, [path, orig, sid, from, to]);
   if (!v) return null;
-  const bad = data && (data.error || data.offline);
+  const diff = data && !("error" in data) && !("offline" in data) ? data : null;
   // Re-indent to 2 spaces per level: a 4-space file at depth 5 spends 20 of ~45 phone columns
   // before the first character. Leading whitespace only, levels preserved — see narrowIndent.
-  const parsed = data && !bad && data.patch ? narrowIndent(parseDiffLines(data.patch)) : [];
+  const parsed = diff && diff.patch ? narrowIndent(parseDiffLines(diff.patch)) : [];
   // A non-empty patch that strips to zero display lines is a metadata-only change (file
   // mode, pure rename) — render a notice, not a blank body.
-  const metaOnly = data && !bad && data.patch && parsed.length === 0;
+  const metaOnly = diff && diff.patch && parsed.length === 0;
   const ok = parsed.length > 0;
   const lines = parsed;
   const plain = ok && isUniform(lines);
@@ -237,8 +258,8 @@ export function DiffView() {
   const shown = full ? body : body.slice(0, DIFF_COLLAPSE);
   // For a tier diff the ref pair ("origin/feat…HEAD") is noise — the group's own name is what
   // says the patch is scoped, and it's the name the reader just tapped under.
-  const scope = v.tier ? TIER_META[v.tier].label : baseline(data) || "—";
-  const sub = data && !bad ? `${scope} · +${data.add} −${data.del}` : path;
+  const scope = v.tier ? TIER_META[v.tier].label : baseline(diff) || "—";
+  const sub = diff ? `${scope} · +${diff.add} −${diff.del}` : path;
   // The basename alone is ambiguous in any repo with repeated leaf names (`app/[slug]/page.tsx`
   // vs `app/s/page.tsx`), so the header carries the directory too — dimmed and truncating, the
   // same treatment the file list uses.
@@ -252,10 +273,10 @@ export function DiffView() {
         <span class="grow"
           ><span class="fl-path dv-name"
             >${
-              data && data.status ? html`<span class=${"fl-badge " + (STATUS_CLASS[data.status] || "st-o")}>${data.status}</span>` : ""
+              diff && diff.status ? html`<span class=${"fl-badge " + (STATUS_CLASS[diff.status] || "st-o")}>${diff.status}</span>` : ""
             }<span class="fl-dir">${dir}</span><span class="fl-base">${base}</span></span
           ><span class="sub">${sub}</span
-          >${data && data.orig && html`<span class="sub dv-rename">renamed from ${data.orig}</span>`}</span
+          >${diff && diff.orig && html`<span class="sub dv-rename">renamed from ${diff.orig}</span>`}</span
         >
         ${
           ok &&
@@ -270,12 +291,12 @@ export function DiffView() {
       </div>
       <div class="scroll" style="padding:0">
         ${!data && html`<div class="sub" style="padding:12px">loading…</div>`}
-        ${data && data.offline && html`<div class="guard">Couldn't reach the bridge — diff not loaded.</div>`}
-        ${data && data.error && html`<div class="guard">Couldn't load this file — it may have moved.</div>`}
-        ${data && data.empty && html`<div class="guard">No changes vs ${data.base || "the base branch"}.</div>`}
+        ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — diff not loaded.</div>`}
+        ${data && "error" in data && html`<div class="guard">Couldn't load this file — it may have moved.</div>`}
+        ${diff && diff.empty && html`<div class="guard">No changes vs ${diff.base || "the base branch"}.</div>`}
         ${metaOnly && html`<div class="guard">Metadata-only change (file mode or rename) — no content diff.</div>`}
-        ${data && data.binary && html`<div class="guard">Binary file — not shown.</div>`}
-        ${data && data.tooLarge && html`<div class="guard">Diff too large to preview.</div>`}
+        ${diff && diff.binary && html`<div class="guard">Binary file — not shown.</div>`}
+        ${diff && diff.tooLarge && html`<div class="guard">Diff too large to preview.</div>`}
         ${
           ok &&
           html`<div class=${"diffbody" + (wrap ? " wrap" : "") + (plain ? " plain" : "")}>
@@ -303,6 +324,7 @@ export function DiffView() {
 
 // The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md) — the
 // exits from this glance surface to the real review surface (docs/adr/0001, 0005).
+/** @param {string | null} sid */
 function useSessionPrs(sid) {
   // Same stale-while-revalidate and refetch triggers as ChangesCard: the last-known set paints
   // instantly, the fetch replaces it (the /pr route rebuilds the set from the transcript each
@@ -317,6 +339,7 @@ function useSessionPrs(sid) {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/pr`, { signal: slowTimeout() });
         if (!r.ok) return;
+        /** @type {SessionPrs} */
         const fresh = await r.json();
         boundedSet(prDataCache, sid, fresh);
         if (!stale) setD(fresh);
@@ -329,12 +352,15 @@ function useSessionPrs(sid) {
   return d && Array.isArray(d.prs) ? d : null;
 }
 
+/** @param {SessionPr} p */
 const isOpen = (p) => p.state === "open" || p.state === "draft";
 // The number's colour is the PR's state, so a plain open PR needs no word. A word shows only
 // when it changes the next step (failing checks, changes requested) or names a state the
 // colour alone doesn't (draft, closed, merged). Checks running and approved are left out:
 // both mean "nothing to do yet".
+/** @type {Record<SessionPr["state"], string>} */
 const NUM_TONE = { open: "prl-open", draft: "prl-dim", merged: "prl-merged", closed: "prl-dim" };
+/** @param {SessionPr} p */
 const prStatus = (p) =>
   p.state === "merged"
     ? ["merged", "prl-merged"]
@@ -349,6 +375,7 @@ const prStatus = (p) =>
             : null;
 // Every title opens with its conventional-commit prefix (`feat(scope): `): kept, but dimmed,
 // so the words that tell PRs apart lead.
+/** @param {string} t */
 const titleParts = (t) => {
   const m = /^(\w+(?:\([^)]*\))?!?:\s*)(.*)$/.exec(t);
   return m ? html`<span class="prl-cc">${m[1]}</span>${m[2]}` : t;
@@ -356,7 +383,9 @@ const titleParts = (t) => {
 // One line per PR: [repo] #N, the title's start, the status word. Repos name every line once
 // any line is in another repo than the session's — named on some lines only, the bare ones
 // read as ambiguous.
+/** @param {SessionPr[]} prs @param {string} repo */
 const repoShown = (prs, repo) => prs.some((p) => p.repo !== repo);
+/** @param {{ p: SessionPr, showRepo: boolean }} props */
 function PrLine({ p, showRepo }) {
   const st = prStatus(p);
   return html`<a class="prl" href=${p.url} target="_blank" rel="noreferrer">
@@ -387,10 +416,11 @@ export function PrCard() {
 
 // Top of the changed-files list: the measured branch's state when it has no PR — not pushed,
 // or pushed without one (a link to GitHub's form) — then every PR, open before landed.
+/** @param {{ sid: string | null }} props */
 function ListPrs({ sid }) {
   const d = useSessionPrs(sid);
   if (!d) return null;
-  const b = d.branch || {};
+  const b = d.branch;
   return html`
     ${
       b.state === "local-only" &&
@@ -417,7 +447,7 @@ function ListPrs({ sid }) {
 export function FilesView() {
   const open = filesView.value;
   const rev = transcript.value && transcript.value.rev;
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(/** @type {BranchChanges | RequestFailed | Unreachable | null} */ (null));
   const online = connected.value;
   const { rootRef } = useSwipeBack(() => (filesView.value = false), [open]);
   const sid = selectedId.value;
@@ -431,22 +461,28 @@ export function FilesView() {
     (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
-        const d = r.ok ? await r.json() : { error: true };
-        if (r.ok) boundedSet(changesDataCache, sid, d);
+        if (!r.ok) {
+          if (!stale) setData({ error: true });
+          return;
+        }
+        /** @type {BranchChanges} */
+        const d = await r.json();
+        boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
       } catch {
         // Unreachable bridge: hold the last known list (see ChangesCard) and say so only
         // when there's nothing to hold.
-        if (!stale) setData((prev) => (prev && prev.files ? prev : { offline: true }));
+        if (!stale) setData((prev) => (prev && "files" in prev ? prev : { offline: true }));
       }
     })();
     return () => (stale = true);
   }, [open, sid, rev, online]);
   if (!open) return null;
-  const bad = data && (data.error || data.offline);
-  const files = (data && data.files) || [];
-  const tiers = (data && data.tiers) || [];
+  const changes = data && !("error" in data) && !("offline" in data) ? data : null;
+  const files = (changes && changes.files) || [];
+  const tiers = (changes && changes.tiers) || [];
   const grouped = tiers.length > 0;
+  /** @param {ChangedFile} f @param {ChangeTier | null} tier */
   const row = (f, tier) => html`<div
     class="changerow"
     role="button"
@@ -465,10 +501,9 @@ export function FilesView() {
              group headers already carry the honest per-range counts. -->
         <span class="grow"
           ><span class="name">Changed files</span>${
-            data &&
-            !bad &&
+            changes &&
             html`<span class="sub"
-            >${grouped ? baseline(data) : `${files.length}${baseline(data) ? ` · ${baseline(data)}` : ""}`}</span
+            >${grouped ? baseline(changes) : `${files.length}${baseline(changes) ? ` · ${baseline(changes)}` : ""}`}</span
           >`
           }</span
         >
@@ -476,9 +511,9 @@ export function FilesView() {
       <div class="scroll">
         <${ListPrs} sid=${sid} />
         ${!data && html`<div class="sub" style="padding:8px">loading…</div>`}
-        ${data && data.offline && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
-        ${data && data.error && html`<div class="guard">No live repo for this session.</div>`}
-        ${data && !bad && files.length === 0 && !grouped && html`<div class="guard">No file changes yet.</div>`}
+        ${data && "offline" in data && html`<div class="guard">Couldn't reach the bridge — list not loaded.</div>`}
+        ${data && "error" in data && html`<div class="guard">No live repo for this session.</div>`}
+        ${changes && files.length === 0 && !grouped && html`<div class="guard">No file changes yet.</div>`}
         ${
           grouped
             ? tiers.map(
