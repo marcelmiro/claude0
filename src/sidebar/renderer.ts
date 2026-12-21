@@ -18,7 +18,7 @@
  * early within ~150ms of any inbox.db commit.
  * Stands down while `M-S` hides sidebars or autostart is off.
  */
-import { openSync, writeSync, closeSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { InboxStore } from "../core/inbox-store";
 import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
@@ -32,10 +32,11 @@ import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
 import { renderView, seedFallback, SNOOZE_UNITS, type ViewState, type VisibleRow } from "./rows";
 import { filterRepos, jumpRepo, type Mode } from "./modes";
-import type { SearchRequest, SearchResponse } from "./search-worker";
+import { parseSearchResponse, type SearchRequest, type SearchResponse } from "./search-protocol";
 import { C, fmtWakeAbs } from "./ansi";
 import { popupGeometry, previewPath, type PreviewFile } from "../preview/viewer";
 import { wakeLatch } from "../core/wake-latch";
+import { isRecord, parseJson, str } from "../core/parse";
 
 const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 
@@ -200,7 +201,8 @@ export function runSidebarRenderer(): void {
               const line = buf.slice(0, nl);
               buf = buf.slice(nl + 1);
               try {
-                const res: SearchResponse = JSON.parse(line);
+                const res = parseSearchResponse(line);
+                if (!res) continue;
                 // the worker answers only the newest request of a burst —
                 // everything older is settled empty-handed
                 for (const [seq, resolve] of waiting) {
@@ -231,8 +233,8 @@ export function runSidebarRenderer(): void {
     return new Promise((resolve) => {
       waiting.set(seq, resolve);
       try {
-        proc.stdin.write(`${JSON.stringify(req)}\n`);
-        proc.stdin.flush();
+        void proc.stdin.write(`${JSON.stringify(req)}\n`);
+        void proc.stdin.flush();
       } catch {
         waiting.delete(seq);
         resolve(null);
@@ -806,7 +808,7 @@ export function runSidebarRenderer(): void {
         .sort((a, b) => Number(b[1]) - Number(a[1]));
       const c = clients[0];
       if (!c) throw new Error("no client on this window");
-      const [name, , , cw, ch, status, position] = c as [string, string, string, string, string, string, string];
+      const [name = "", , , cw = "", ch = "", status = "", position = ""] = c;
       const statusLines = status === "off" ? 0 : status === "on" ? 1 : Number(status) || 1;
       const geometry = popupGeometry({
         sidebar: win.width,
@@ -823,7 +825,7 @@ export function runSidebarRenderer(): void {
       });
       console.error(`[sidebar] preview window=${win.windowId} items=${file.ids.length} index=${file.index}`);
     } catch (e) {
-      console.error(`[sidebar] preview failed: ${e instanceof Error ? e.message : e}`);
+      console.error(`[sidebar] preview failed: ${e instanceof Error ? e.message : String(e)}`);
       showFlash(win, "preview failed");
       paint(win);
     }
@@ -1576,7 +1578,7 @@ export function runSidebarRenderer(): void {
             await Bun.$`tmux resize-pane -t ${stub.paneId} -x ${COLS}`.quiet();
           }
         } catch (e) {
-          console.error(`[sidebar] ensure ${winId} failed:`, (e as { stderr?: Buffer }).stderr?.toString() ?? e);
+          console.error(`[sidebar] ensure ${winId} failed:`, e instanceof Bun.$.ShellError ? e.stderr.toString() : e);
         }
       }),
     );
@@ -1701,7 +1703,7 @@ export function runSidebarRenderer(): void {
   // ── input socket ─────────────────────────────────────────────────────────
 
   try {
-    require("node:fs").rmSync(SIDEBAR_SOCK, { force: true });
+    rmSync(SIDEBAR_SOCK, { force: true });
   } catch {}
   // Protocol: one greeting line, then raw bytes. A stub sends `hello <pane>`
   // and every subsequent byte is that pane's stdin verbatim (nc can't frame);
@@ -1794,7 +1796,8 @@ export function runSidebarRenderer(): void {
     try {
       let previous: Partial<SidebarKeysMarker> = {};
       try {
-        previous = JSON.parse(await Bun.file(marker).text());
+        const v = parseJson(await Bun.file(marker).text());
+        if (isRecord(v)) previous = { focus: str(v.focus), toggle: str(v.toggle) };
       } catch {}
       for (const [prev, current] of [
         [previous.focus, keys.sidebarFocus],
@@ -1904,7 +1907,7 @@ export function runSidebarRenderer(): void {
   // async callback's promise, so one hung tmux call would freeze rendering
   // forever (while the daemon's other loops live on). The watchdog races
   // every tick; a hang logs the phase it died in and the loop keeps going.
-  (async () => {
+  void (async () => {
     while (true) {
       tickWake.clear(); // a commit from here on needs another tick
       try {
@@ -1929,7 +1932,7 @@ export function runSidebarRenderer(): void {
   // window name instead of up to a 1s tick later.
   let wokeFor = -1;
   let stateMtime = 0;
-  (async () => {
+  void (async () => {
     while (true) {
       await Bun.sleep(150);
       try {

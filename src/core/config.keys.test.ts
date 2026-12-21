@@ -15,10 +15,9 @@ describe("ui.composerSkills validation", () => {
   });
 
   test("rejects anything that isn't a list of /commands", () => {
-    const cfg = base() as unknown as { ui: { composerSkills: unknown } };
+    const cfg = base();
     for (const bad of ["/compact", ["compact"], ["/"], ["/two words"], [7]]) {
-      cfg.ui.composerSkills = bad;
-      expect(() => validateConfig(cfg)).toThrow("ui.composerSkills");
+      expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, composerSkills: bad } })).toThrow("ui.composerSkills");
     }
   });
 });
@@ -31,11 +30,9 @@ describe("ui.repoAbbreviations validation", () => {
   });
 
   test("rejects non-string and empty values", () => {
-    const cfg = base() as unknown as { ui: { repoAbbreviations: unknown } };
-    cfg.ui.repoAbbreviations = { claude0: 7 };
-    expect(() => validateConfig(cfg)).toThrow("ui.repoAbbreviations.claude0");
-    cfg.ui.repoAbbreviations = { claude0: "" };
-    expect(() => validateConfig(cfg)).toThrow("ui.repoAbbreviations.claude0");
+    const cfg = base();
+    expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, repoAbbreviations: { claude0: 7 } } })).toThrow("ui.repoAbbreviations.claude0");
+    expect(() => validateConfig({ ...cfg, ui: { ...cfg.ui, repoAbbreviations: { claude0: "" } } })).toThrow("ui.repoAbbreviations.claude0");
   });
 });
 
@@ -44,8 +41,7 @@ describe("notifications.pushContact validation", () => {
     const cfg = base();
     cfg.notifications.pushContact = "mailto:me@example.com";
     expect(validateConfig(cfg).notifications.pushContact).toBe("mailto:me@example.com");
-    (cfg.notifications as { pushContact: unknown }).pushContact = 5;
-    expect(() => validateConfig(cfg)).toThrow("notifications.pushContact");
+    expect(() => validateConfig({ ...cfg, notifications: { ...cfg.notifications, pushContact: 5 } })).toThrow("notifications.pushContact");
   });
 });
 
@@ -63,11 +59,10 @@ describe("tmux.keys", () => {
   });
 
   test("rejects unknown key names and malformed specs", () => {
-    const cfg = base() as unknown as { tmux: unknown };
-    cfg.tmux = { keys: { bogus: "M-x" } };
-    expect(() => validateConfig(cfg)).toThrow("tmux.keys");
-    cfg.tmux = { keys: { popup: "prefix a" } }; // the retired TUI popup key
-    expect(() => validateConfig(cfg)).toThrow("unknown key: popup");
+    const cfg = base();
+    expect(() => validateConfig({ ...cfg, tmux: { keys: { bogus: "M-x" } } })).toThrow("tmux.keys");
+    // the retired TUI popup key
+    expect(() => validateConfig({ ...cfg, tmux: { keys: { popup: "prefix a" } } })).toThrow("unknown key: popup");
     cfg.tmux = { keys: { next: "prefix" } };
     expect(() => validateConfig(cfg)).toThrow("tmux.keys.next");
   });
@@ -125,10 +120,8 @@ describe("deployment.role", () => {
     const cfg = base();
     cfg.deployment = { role: "host" };
     expect(validateConfig(cfg).deployment).toEqual({ role: "host" });
-    (cfg.deployment as { role: unknown }).role = "server";
-    expect(() => validateConfig(cfg)).toThrow("deployment.role");
-    (cfg as unknown as { deployment: unknown }).deployment = { role: "host", extra: 1 };
-    expect(() => validateConfig(cfg)).toThrow("deployment contains unknown");
+    expect(() => validateConfig({ ...cfg, deployment: { role: "server" } })).toThrow("deployment.role");
+    expect(() => validateConfig({ ...cfg, deployment: { role: "host", extra: 1 } })).toThrow("deployment contains unknown");
   });
 
   test("resolveRole: configured value wins over inference", () => {

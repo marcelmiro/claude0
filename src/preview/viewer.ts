@@ -9,10 +9,11 @@ import { appendFileSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { PATHS } from "../core/config";
 import { forgetTranscripts, getTranscript } from "../core/session-api";
 import { resolveTranscriptPaths } from "../core/last-turn";
-import type { SlimTurn } from "../types";
+import type { SlimTurn, Written } from "../types";
 import { parseInput } from "../sidebar/input";
 import { C, fg } from "../sidebar/ansi";
 import { paintLine, plain, renderTranscript, type Doc, type Highlight } from "./render";
+import { isRecord, num, str, strings } from "../core/parse";
 
 /** What the daemon hands the viewer: the rows J/K flip through and where to start. */
 export interface PreviewFile {
@@ -21,6 +22,13 @@ export interface PreviewFile {
   index: number;
   /** seeds find — the search query, or "" from the inbox */
   query: string;
+}
+
+/** A preview file as the daemon wrote it, or null without session ids. */
+function parsePreviewFile(v: unknown): PreviewFile | null {
+  const ids = isRecord(v) ? strings(v.ids) : undefined;
+  if (!isRecord(v) || !ids?.length) return null;
+  return { ids, index: num(v.index) ?? 0, query: str(v.query) ?? "" } satisfies Written<PreviewFile>;
 }
 
 export const previewPath = (windowId: string) => `${PATHS.dir}/preview/${windowId}.json`;
@@ -139,21 +147,22 @@ export function bestMatch(matches: Match[]): number {
 
 export async function runPreview(windowId: string | undefined): Promise<void> {
   if (!windowId) return;
-  let file: PreviewFile;
+  let file: unknown;
   try {
-    file = JSON.parse(readFileSync(previewPath(windowId), "utf8")) as PreviewFile;
+    file = JSON.parse(readFileSync(previewPath(windowId), "utf8"));
   } catch (e) {
-    log(`open window=${windowId} unreadable preview file: ${e instanceof Error ? e.message : e}`);
+    log(`open window=${windowId} unreadable preview file: ${e instanceof Error ? e.message : String(e)}`);
     return;
   }
-  const ids = file.ids;
+  const preview = parsePreviewFile(file);
   // a daemon still running older code writes another shape — say so instead of a silent flash
-  if (!Array.isArray(ids) || !ids.length) {
+  if (!preview) {
     log(`open window=${windowId} no session ids in the preview file (daemon needs a restart?)`);
     return;
   }
-  let idx = Math.max(0, Math.min(file.index, ids.length - 1));
-  let query = file.query.trim();
+  const { ids } = preview;
+  let idx = Math.max(0, Math.min(preview.index, ids.length - 1));
+  let query = preview.query.trim();
   let editing: string | null = null; // the find line being typed
   let top = 0;
   let matches: Match[] = [];

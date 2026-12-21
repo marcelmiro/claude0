@@ -4,6 +4,14 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { DEFAULT_CONFIG, PATHS, ensureUserConfig, loadConfig, parseConfigJson, validateConfig } from "./config";
+import { isRecord, parseJson } from "./parse";
+
+/** config.json as written, and its notifications section, for the tests that edit the file by hand. */
+function readWritten(): { config: Record<string, unknown>; notifications: Record<string, unknown> } {
+  const config = parseJson(readFileSync(PATHS.config, "utf8"));
+  if (!isRecord(config) || !isRecord(config.notifications)) throw new Error("config.json has no notifications section");
+  return { config, notifications: config.notifications };
+}
 
 beforeEach(() => {
   rmSync(PATHS.dir, { recursive: true, force: true });
@@ -46,22 +54,22 @@ test("invalid JSON and unknown keys are rejected instead of silently defaulted",
 
 test("ensureUserConfig materializes newly shipped keys without overwriting explicit values", async () => {
   await ensureUserConfig();
-  const config = JSON.parse(readFileSync(PATHS.config, "utf8"));
+  const { config, notifications } = readWritten();
   // A file written before terminalBundleId shipped, with a user-chosen sibling value.
-  delete config.notifications.terminalBundleId;
-  config.notifications.native = false;
+  delete notifications.terminalBundleId;
+  notifications.native = false;
   writeFileSync(PATHS.config, JSON.stringify(config, null, 2));
 
   expect(await ensureUserConfig()).toBe(false); // merged, not created
-  const merged = JSON.parse(readFileSync(PATHS.config, "utf8"));
+  const merged = readWritten();
   expect(merged.notifications.terminalBundleId).toBe(DEFAULT_CONFIG.notifications.terminalBundleId);
   expect(merged.notifications.native).toBe(false);
 
   // An explicit "" is a real value (no -activate) — merge must never replace it.
   merged.notifications.terminalBundleId = "";
-  writeFileSync(PATHS.config, JSON.stringify(merged, null, 2));
+  writeFileSync(PATHS.config, JSON.stringify(merged.config, null, 2));
   await ensureUserConfig();
-  const kept = JSON.parse(readFileSync(PATHS.config, "utf8"));
+  const kept = readWritten();
   expect(kept.notifications.terminalBundleId).toBe("");
 });
 
@@ -74,10 +82,10 @@ test("ensureUserConfig leaves an invalid file untouched (throws before the back-
 
 test("deployment is never back-filled by the missing-key merge — only setup writes it", async () => {
   await ensureUserConfig();
-  expect(JSON.parse(readFileSync(PATHS.config, "utf8")).deployment).toBeUndefined();
+  expect(readWritten().config.deployment).toBeUndefined();
   // A present role survives the merge untouched.
-  const withRole = { ...JSON.parse(readFileSync(PATHS.config, "utf8")), deployment: { role: "host" } };
+  const withRole = { ...readWritten().config, deployment: { role: "host" } };
   writeFileSync(PATHS.config, JSON.stringify(withRole, null, 2));
   await ensureUserConfig();
-  expect(JSON.parse(readFileSync(PATHS.config, "utf8")).deployment).toEqual({ role: "host" });
+  expect(readWritten().config.deployment).toEqual({ role: "host" });
 });

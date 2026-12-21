@@ -20,6 +20,10 @@
 import { readFileSync, mkdirSync, rmSync } from "node:fs";
 import { configCache, PATHS, writeAtomic } from "./config";
 import type { StoredSubscription, PushPayload, EncryptSeams } from "../types";
+import { has, isRecord, recordOf } from "./parse";
+
+/** Bytes backed by a plain ArrayBuffer: what WebCrypto and fetch accept as a BufferSource. */
+type Bytes = Uint8Array<ArrayBuffer>;
 
 const VAPID_PATH = `${PATHS.dir}/push-vapid.json`;
 const SUBS_PATH = `${PATHS.dir}/push-subscriptions.json`;
@@ -48,7 +52,7 @@ export function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
 }
 
-export function fromB64url(s: string): Uint8Array {
+export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(Buffer.from(s, "base64url"));
 }
 
@@ -56,9 +60,9 @@ export function fromB64url(s: string): Uint8Array {
 // Atomic JSON stores
 // ---------------------------------------------------------------------------
 
-function readJson<T>(path: string): T | null {
+function readJson(path: string): unknown {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as T;
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
@@ -74,7 +78,15 @@ function writeJson(path: string, value: unknown): void {
 // ---------------------------------------------------------------------------
 
 function readSubscriptions(): Record<string, StoredSubscription> {
-  return readJson<Record<string, StoredSubscription>>(SUBS_PATH) ?? {};
+  const v = readJson(SUBS_PATH);
+  const subs: Record<string, StoredSubscription> = {};
+  if (isRecord(v))
+    for (const [deviceId, s] of Object.entries(v)) {
+      const keys = isRecord(s) ? s.keys : undefined;
+      if (isRecord(s) && has(s, "endpoint", "string") && isRecord(keys) && has(keys, "p256dh", "string") && has(keys, "auth", "string"))
+        subs[deviceId] = { endpoint: s.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+    }
+  return subs;
 }
 
 export function saveSubscription(deviceId: string, sub: StoredSubscription): void {
@@ -133,7 +145,7 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
   if (!isValidDeviceId(deviceId) || !sessionId) return;
   try {
     mkdirSync(PUSHED_DIR, { recursive: true });
-    const prev = readJson<Record<string, number>>(pushedPath(deviceId)) ?? {};
+    const prev = recordOf(readJson(pushedPath(deviceId)), "number") ?? {};
     const kept: Record<string, number> = {};
     for (const [id, at] of Object.entries(prev)) {
       if (now - at <= PUSHED_TTL_MS) kept[id] = at;
@@ -152,7 +164,7 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
 export function takeRecentPushes(deviceId: string, now = Date.now()): Record<string, number> {
   if (!isValidDeviceId(deviceId)) return {};
   const path = pushedPath(deviceId);
-  const prev = readJson<Record<string, number>>(path);
+  const prev = recordOf(readJson(path), "number");
   if (!prev) return {};
   try {
     rmSync(path, { force: true });
@@ -187,9 +199,11 @@ export async function getVapidPublicKey(): Promise<string> {
  * swallows it; the `/push/vapid-key` route turns it into a 500).
  */
 async function loadOrCreateVapid(): Promise<VapidFile> {
-  const existing = readJson<VapidFile>(VAPID_PATH);
-  if (existing?.publicKey && existing.privateJwk) return existing;
-  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
+  const existing = readJson(VAPID_PATH);
+  // The JWK object is passed to importKey as written, so its fields stay WebCrypto's to check.
+  if (isRecord(existing) && has(existing, "publicKey", "string") && existing.publicKey && isRecord(existing.privateJwk))
+    return { publicKey: existing.publicKey, privateJwk: existing.privateJwk };
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
   const created: VapidFile = {
     publicKey: b64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))),
     privateJwk: await crypto.subtle.exportKey("jwk", pair.privateKey),
@@ -218,14 +232,12 @@ export async function vapidAuthHeader(endpointOrigin: string, contact: string | 
 // RFC 8291 payload encryption (aes128gcm, single record)
 // ---------------------------------------------------------------------------
 
-async function hkdf(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, bits: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", ikm as BufferSource, "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(
-    await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: info as BufferSource }, key, bits),
-  );
+async function hkdf(ikm: Bytes, salt: Bytes, info: Bytes, bits: number): Promise<Bytes> {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, bits));
 }
 
-function concat(...parts: Uint8Array[]): Uint8Array {
+function concat(...parts: Bytes[]): Bytes {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let off = 0;
   for (const p of parts) {
@@ -239,15 +251,9 @@ function concat(...parts: Uint8Array[]): Uint8Array {
  * Encrypt `plaintext` for a subscription's (p256dh, auth) pair. Returns the full
  * aes128gcm body: header (salt ‖ rs ‖ idlen ‖ sender public key) ‖ ciphertext.
  */
-export async function encryptPayload(
-  plaintext: Uint8Array,
-  p256dh: Uint8Array,
-  auth: Uint8Array,
-  seams: EncryptSeams = {},
-): Promise<Uint8Array> {
-  const uaPublic = await crypto.subtle.importKey("raw", p256dh as BufferSource, { name: "ECDH", namedCurve: "P-256" }, false, []);
-  const sender =
-    seams.senderKeys ?? ((await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair);
+export async function encryptPayload(plaintext: Bytes, p256dh: Bytes, auth: Bytes, seams: EncryptSeams = {}): Promise<Bytes> {
+  const uaPublic = await crypto.subtle.importKey("raw", p256dh, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const sender = seams.senderKeys ?? (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]));
   const asPublicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", sender.publicKey));
   const salt = seams.salt ?? crypto.getRandomValues(new Uint8Array(16));
 
@@ -261,13 +267,9 @@ export async function encryptPayload(
   const nonce = await hkdf(ikm, salt, text("Content-Encoding: nonce\0"), 96);
 
   // Single (last) record: plaintext ‖ 0x02 delimiter
-  const aesKey = await crypto.subtle.importKey("raw", cek as BufferSource, "AES-GCM", false, ["encrypt"]);
+  const aesKey = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
   const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce as BufferSource },
-      aesKey,
-      concat(plaintext, new Uint8Array([0x02])) as BufferSource,
-    ),
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, concat(plaintext, new Uint8Array([0x02]))),
   );
 
   // Header: salt(16) ‖ rs=4096 (uint32 BE) ‖ idlen=65 ‖ as_public(65)
@@ -333,7 +335,7 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
           TTL: "86400",
           Urgency: "high",
         },
-        body: body as BodyInit,
+        body,
         signal: controller.signal,
       });
       if ([401, 403, 404, 410].includes(res.status)) removeSubscription(deviceId);

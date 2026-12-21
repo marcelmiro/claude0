@@ -102,13 +102,13 @@ test("eviction during the original POST or retry keeps the text and blocks an in
   try {
     const upload = { ...message("upload"), items: [file("retries.csv")] };
     expect(beginSend(upload, "a")).toBe(true);
-    const [restored] = JSON.parse(saved);
-    expect(restored).toMatchObject({ text: upload.text, sid: "a", uncertain: true, items: [{ name: "retries.csv" }] });
-    expect(restored.items[0]).not.toHaveProperty("blob");
-    expect(restored).not.toHaveProperty("retrying");
+    // What a relaunch reads back: the message without its file's bytes, and not marked retrying.
+    const restoredItem: { name: string; kind: "file"; blob?: Blob } = { name: "retries.csv", kind: "file" };
+    const restored = { ...upload, reason: "Delivery unconfirmed", uncertain: true, items: [restoredItem] };
+    expect(JSON.parse(saved)).toEqual([restored]);
     failedSends.value = [restored];
     expect(beginSend(restored, "a")).toBe(false);
-    restored.items[0].blob = upload.items[0]!.blob;
+    restoredItem.blob = upload.items[0]!.blob;
     expect(beginSend(restored, "a")).toBe(true);
     expect(JSON.parse(saved)).toEqual([{ ...restored, items: [{ name: "retries.csv", kind: "file" }] }]);
     forgetFailed(restored);
@@ -129,6 +129,7 @@ test("a saved attachment of an unknown shape still blocks Retry until the files 
   });
   try {
     // A query string loads a second copy of the module, which reads storage as the page does at boot.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- a query-string import is untyped; the annotation names the module it loads
     const fresh: typeof import("./failed-sends.js") = await import(`${import.meta.dir}/failed-sends.js?stored-shape`);
     const [restored] = fresh.failedSends.value;
     expect(restored?.items).toEqual([

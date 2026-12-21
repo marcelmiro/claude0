@@ -61,7 +61,7 @@ describe("linkForks", () => {
     const reads: string[] = [];
     const paths = async (id: string) => {
       reads.push(id);
-      return files[id] ? [files[id]!] : [];
+      return files[id] ? [files[id]] : [];
     };
     const store = new InboxStore(":memory:");
     await linkForks(store, [CHILD, OTHER, FRESH], paths);

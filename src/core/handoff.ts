@@ -3,7 +3,7 @@ import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { eventsNewestFirst } from "./hook-events";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
-import type { ActionReply, HandoffRefusalText, HookEvent, PendingHandoff } from "../types";
+import type { ActionReply, HandoffRefusalText, PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { authorizeLaunch } from "./launch-auth";
@@ -11,6 +11,7 @@ import { trustCursor } from "./session-api";
 import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
 import { capturePane, getMainSession, launchClaudeWindow } from "./tmux";
+import { parseRecord, parseHookEvent } from "./claude-formats";
 
 const documentPath = /^\/tmp\/handoff-[a-zA-Z0-9._-]+\.md$/;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
@@ -277,7 +278,8 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
   if (!(await resolveTranscriptPath(doc.parent, projectsDir))) return;
   for (const path of await resolveTranscriptPaths(child, projectsDir)) {
     for await (const line of jsonlLines(path)) {
-      if (line && isInputRecord(JSON.parse(line))) return;
+      const rec = parseRecord(line);
+      if (rec && isInputRecord(rec)) return;
     }
   }
   store.linkHandoff(child, doc.parent, doc.address, file);
@@ -285,8 +287,14 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
 
 export async function handoffHook() {
   if (!process.env.TMUX_PANE || !process.env.CLAUDE_PID) return;
-  const event: HookEvent = await Bun.stdin.json();
-  if (event.hook_event_name !== "UserPromptSubmit" || event.agent_id || typeof event.prompt !== "string" || !uuid.test(event.session_id))
+  const event = parseHookEvent(await Bun.stdin.text());
+  if (
+    !event ||
+    event.hook_event_name !== "UserPromptSubmit" ||
+    event.agent_id ||
+    typeof event.prompt !== "string" ||
+    !uuid.test(event.session_id)
+  )
     return;
   const prompt = event.prompt.trim();
   const match = /^(approve|decline) handoff ([a-f0-9]{8})$/.exec(prompt);

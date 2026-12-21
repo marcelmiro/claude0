@@ -74,7 +74,7 @@ window.fetch = (input, init = {}) => {
     .then(
       (r) => {
         if (r.status >= 500) traced({ status: r.status });
-        else flushNetTrace();
+        else void flushNetTrace();
         linkDeadSince.value = 0;
         return r;
       },

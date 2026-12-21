@@ -21,6 +21,13 @@ import { subagentStatus } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
 
+/** The text of a turn's first block; throws when it isn't a text block. */
+function textOf(turn: TranscriptTurn | undefined): string {
+  const b = turn?.content[0];
+  if (b?.type !== "text") throw new Error("the turn doesn't open with a text block");
+  return b.text;
+}
+
 const WORK = join(PATHS.dir, "subagent-fixtures");
 
 beforeEach(() => {
@@ -196,15 +203,18 @@ test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, des
   // (depth ?? 1) ties → description alpha < zeta. A done agent's jsonl is immutable, so
   // its mtime is its completion instant — surfaced as finishedAt. A running agent carries
   // startedAt instead: its meta file is written once, at spawn.
+  const [running, done] = list;
+  expect(typeof running?.startedAt).toBe("string");
+  expect(typeof done?.finishedAt).toBe("string");
   expect(list).toEqual([
-    { agentId: "aaa", agentType: "general-purpose", description: "alpha task", status: "running", startedAt: expect.any(String) },
+    { agentId: "aaa", agentType: "general-purpose", description: "alpha task", status: "running", startedAt: running?.startedAt },
     {
       agentId: "bbb",
       agentType: "Explore",
       description: "zeta task",
       status: "done",
       spawnDepth: 1,
-      finishedAt: expect.any(String),
+      finishedAt: done?.finishedAt,
     },
   ]);
 });
@@ -243,11 +253,10 @@ test("capOpeningTurn: truncates a >2KB opening user block, leaves the body untou
     { role: "assistant", content: [block("a".repeat(5000))] },
   ];
   capOpeningTurn(turns);
-  const first = turns[0]!.content[0] as Extract<TranscriptBlock, { type: "text" }>;
-  expect(first.text.length).toBeLessThanOrEqual(2048 + "… (truncated)".length);
-  expect(first.text.endsWith("… (truncated)")).toBe(true);
-  const body = turns[1]!.content[0] as Extract<TranscriptBlock, { type: "text" }>;
-  expect(body.text.length).toBe(5000); // assistant body untouched
+  const first = textOf(turns[0]);
+  expect(first.length).toBeLessThanOrEqual(2048 + "… (truncated)".length);
+  expect(first.endsWith("… (truncated)")).toBe(true);
+  expect(textOf(turns[1]).length).toBe(5000); // assistant body untouched
 });
 
 test("capOpeningTurn: a fork's inherited Agent call is dropped so its brief opens (and is capped)", () => {
@@ -259,12 +268,11 @@ test("capOpeningTurn: a fork's inherited Agent call is dropped so its brief open
   capOpeningTurn(turns);
   expect(turns).toHaveLength(2);
   expect(turns[0]!.role).toBe("user");
-  expect((turns[0]!.content[0] as Extract<TranscriptBlock, { type: "text" }>).text.endsWith("… (truncated)")).toBe(true);
+  expect(textOf(turns[0]).endsWith("… (truncated)")).toBe(true);
 });
 
 test("capOpeningTurn: opening assistant turn (no leading user) untouched", () => {
   const turns: TranscriptTurn[] = [{ role: "assistant", content: [block("a".repeat(5000))] }];
   capOpeningTurn(turns);
-  const first = turns[0]!.content[0] as Extract<TranscriptBlock, { type: "text" }>;
-  expect(first.text.length).toBe(5000);
+  expect(textOf(turns[0]).length).toBe(5000);
 });

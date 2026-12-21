@@ -14,6 +14,7 @@ import { test, expect } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { HOOK_SCRIPTS } from "./cli";
 import { EVENTS_DIR, eventLogPath, readEvents } from "./core/hook-events";
+import { isRecord } from "./core/parse";
 
 const hookPath = `${TEST_HOME}/event-hook.sh`;
 
@@ -81,6 +82,6 @@ test("each logged line carries logged_at, without disturbing the payload", async
   const proc = Bun.spawn(["bash", hookPath], { stdin: Buffer.from(payload), env: { ...process.env, HOME: TEST_HOME } });
   expect(await proc.exited).toBe(0);
   const logged = JSON.parse(readFileSync(eventLogPath("sess-a"), "utf8"));
-  expect(logged.custom_instructions).toBe('keep {x} & "y"');
-  expect(logged.logged_at).toBeGreaterThanOrEqual(before);
+  expect(logged).toMatchObject({ custom_instructions: 'keep {x} & "y"' });
+  expect(isRecord(logged) ? logged.logged_at : null).toBeGreaterThanOrEqual(before);
 });

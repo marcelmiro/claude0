@@ -56,7 +56,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
   const argv = setsid ? [setsid, shell, "-lc", command] : [shell, "-lc", command];
   const started = Date.now();
   let killed = false;
-  let proc: ReturnType<typeof Bun.spawn>;
+  let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
     proc = Bun.spawn(argv, { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   } catch (e) {
@@ -64,7 +64,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
       command,
       exit: null,
       stdout: "",
-      stderr: `could not start ${shell}: ${(e as Error).message}`,
+      stderr: `could not start ${shell}: ${e instanceof Error ? e.message : String(e)}`,
       ms: 0,
       truncated: false,
       at: Date.now(),
@@ -80,10 +80,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
     }
   };
   const timer = setTimeout(kill, timeoutMs);
-  const [out, err] = await Promise.all([
-    drain(proc.stdout as ReadableStream<Uint8Array>, cap),
-    drain(proc.stderr as ReadableStream<Uint8Array>, cap),
-  ]);
+  const [out, err] = await Promise.all([drain(proc.stdout, cap), drain(proc.stderr, cap)]);
   // Output past the cap is discarded, not a reason to stop: a noisy command still finishes.
   const exit = await proc.exited;
   clearTimeout(timer);

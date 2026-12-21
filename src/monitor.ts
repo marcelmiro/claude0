@@ -68,6 +68,7 @@ import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import { homedir } from "os";
 import { readFileSync, unlinkSync, writeFileSync } from "fs";
 import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, TransitionEvent } from "./types";
+import { has, isRecord, parseJson } from "./core/parse";
 
 // ---------------------------------------------------------------------------
 // Debug logging — only active when ~/.config/claude0/debug.log exists
@@ -184,14 +185,18 @@ function acquireMonitorLock(): boolean {
       // Held. Stale if the holder is dead or older than the monitor's own 20s
       // force-exit — then reclaim once.
       try {
-        const { pid, ts }: MonitorLock = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
-        let alive = true;
-        try {
-          process.kill(pid, 0);
-        } catch {
-          alive = false;
+        const lock = parseJson(readFileSync(MONITOR_LOCK, "utf8"));
+        if (!isRecord(lock)) return false; // being written
+        // A lock object without both fields holds nothing: reclaim it.
+        if (has(lock, "pid", "number") && has(lock, "ts", "number")) {
+          let alive = true;
+          try {
+            process.kill(lock.pid, 0);
+          } catch {
+            alive = false;
+          }
+          if (alive && Date.now() - lock.ts < 20_000) return false;
         }
-        if (alive && Date.now() - ts < 20_000) return false;
         unlinkSync(MONITOR_LOCK);
       } catch {
         return false;
@@ -316,7 +321,7 @@ async function main(): Promise<void> {
           (s) => s.tmuxSession === activeSession && String(s.tmuxWindow) === activeWindow && s.status === "running",
         );
         await debugLog(`auto-clear ⚡ on active window ${activeSession}:${activeWindow} (${activeWindowName})`);
-        await syncWindowPrefix(activeSession!, parseInt(activeWindow!, 10), otherPanesHaveAttention, anyRunning);
+        await syncWindowPrefix(activeSession, parseInt(activeWindow, 10), otherPanesHaveAttention, anyRunning);
       }
     }
   } catch {
@@ -365,7 +370,7 @@ async function main(): Promise<void> {
   // Rebuild previous statuses from saved state
   const previousStatuses = new Map<string, SessionStatus>();
   for (const [key, s] of Object.entries(state.sessions)) {
-    previousStatuses.set(key, s.status as SessionStatus);
+    previousStatuses.set(key, s.status);
   }
 
   // Detect transitions
@@ -381,7 +386,8 @@ async function main(): Promise<void> {
   // first — quickDiscoverActive resolved ids before hook events / fork correction.
   const sidOf = (s: Session): string => (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
   const readyIds = [...new Set(sessions.filter((s) => s.status === "ready" && sidOf(s)).map(sidOf))];
-  const liveTasks: Map<string, ScriptWaitEntry["pending"]> = readyIds.length > 0 ? await liveScriptTasks(readyIds) : new Map();
+  const liveTasks: Map<string, ScriptWaitEntry["pending"]> =
+    readyIds.length > 0 ? await liveScriptTasks(readyIds) : new Map<string, ScriptWaitEntry["pending"]>();
   const scriptWaitIds = new Map<string, ScriptWait>();
   for (const [id, live] of liveTasks) {
     const kind = waitKind(live);
@@ -465,13 +471,14 @@ async function main(): Promise<void> {
   // the viewed pane should still get attention + notifications.
   const notable = transitions.filter((e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId));
   for (const event of notable) {
+    if (event.classification === "none") continue; // filtered out above
     if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
       await debugLog(`hold ${event.sessionKey}: turn end held`);
       holds.set(event.sessionKey, { since: now, sessionId: sidOf(event.session) });
       continue;
     }
     needsAttention.add(event.sessionKey);
-    attentionTypes.set(event.sessionKey, event.classification as "blocked" | "turnComplete");
+    attentionTypes.set(event.sessionKey, event.classification);
   }
 
   // Clear attention for the pane the user has been looking at for the read dwell

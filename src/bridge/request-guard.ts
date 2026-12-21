@@ -15,6 +15,7 @@
  */
 
 import type { GuardRefusalCode } from "../types";
+import { isRecord, num, parseJson, str, strings } from "../core/parse";
 
 export interface GuardRequest {
   host: string | null;
@@ -71,6 +72,25 @@ export interface TailscaleStatus {
   Self?: StatusNode;
   Peer?: Record<string, StatusNode>;
   User?: Record<string, { LoginName?: string }>;
+}
+
+function statusNode(v: unknown): StatusNode {
+  return isRecord(v) ? { DNSName: str(v.DNSName), UserID: num(v.UserID), Tags: strings(v.Tags) } : {};
+}
+
+/** `tailscale status --json`, each field kept only when it has the type tailscale writes; null unless an object. */
+export function parseTailscaleStatus(text: string): TailscaleStatus | null {
+  const v = parseJson(text);
+  if (!isRecord(v)) return null;
+  const { Self, Peer, User } = v;
+  return {
+    Self: Self === undefined ? undefined : statusNode(Self),
+    // A peer that isn't an object still counts as one, so it keeps a tagged node's owner ambiguous.
+    Peer: isRecord(Peer) ? Object.fromEntries(Object.entries(Peer).map(([key, p]) => [key, statusNode(p)])) : undefined,
+    User: isRecord(User)
+      ? Object.fromEntries(Object.entries(User).map(([id, u]) => [id, { LoginName: isRecord(u) ? str(u.LoginName) : undefined }]))
+      : undefined,
+  };
 }
 
 export interface TailnetIdentity {

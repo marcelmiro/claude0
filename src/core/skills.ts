@@ -1,7 +1,8 @@
 import { homedir } from "os";
 import { existsSync } from "fs";
 import { basename, join } from "path";
-import type { ClaudeSettings, InstalledPlugins, SlashCommand } from "../types";
+import type { SlashCommand } from "../types";
+import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from "./claude-formats";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -40,9 +41,8 @@ function parseFrontmatter(text: string): { name?: string; description?: string }
   const out: { name?: string; description?: string } = {};
   for (const line of block.split("\n")) {
     const m = line.match(/^(name|description):\s*(.*)$/);
-    if (m && out[m[1] as "name" | "description"] === undefined) {
-      out[m[1] as "name" | "description"] = m[2]!.trim();
-    }
+    const key = m?.[1];
+    if ((key === "name" || key === "description") && out[key] === undefined) out[key] = (m?.[2] ?? "").trim();
   }
   return out;
 }
@@ -90,18 +90,13 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
   return out;
 }
 
-async function readJson<T>(path: string): Promise<T | undefined> {
+/** The file's text, or "" when it can't be read (which every parser reads as null). */
+async function readText(path: string): Promise<string> {
   try {
-    const value: T = await Bun.file(path).json();
-    return value;
+    return await Bun.file(path).text();
   } catch {
-    return undefined;
+    return "";
   }
-}
-
-interface PluginManifest {
-  name?: string;
-  skills?: string | string[];
 }
 
 /**
@@ -119,15 +114,15 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
   }
   const enabled: Record<string, boolean> = {};
   for (const file of settingsFiles) {
-    Object.assign(enabled, (await readJson<ClaudeSettings>(file))?.enabledPlugins);
+    Object.assign(enabled, parseClaudeSettings(await readText(file))?.enabledPlugins);
   }
-  const installed = (await readJson<InstalledPlugins>(join(claudeHome, "plugins", "installed_plugins.json")))?.plugins ?? {};
+  const installed = parseInstalledPlugins(await readText(join(claudeHome, "plugins", "installed_plugins.json")))?.plugins ?? {};
 
   const out: SlashCommand[] = [];
   for (const [id, on] of Object.entries(enabled)) {
     const root = on ? installed[id]?.find((e) => e.installPath !== undefined && existsSync(e.installPath))?.installPath : undefined;
     if (!root) continue;
-    const manifest = await readJson<PluginManifest>(join(root, ".claude-plugin", "plugin.json"));
+    const manifest = parsePluginManifest(await readText(join(root, ".claude-plugin", "plugin.json")));
     const found = await readClaudeDir(root, "plugin");
     for (const rel of [manifest?.skills ?? []].flat()) {
       const dir = join(root, rel);

@@ -22,7 +22,9 @@ import {
 import { stopCarriesContextWindow } from "./hook-events";
 import { resolveResurrect, resurrectOptionSet, resurrectRenderDir } from "./resurrect";
 import type { ResurrectResolution } from "./resurrect";
-import type { ClaudeAuthStatus, Config, DeploymentRole, TmuxKeys } from "../types";
+import type { Config, DeploymentRole, TmuxKeys } from "../types";
+import { claudeLoggedIn } from "./claude-formats";
+import { isRecord, parseJson } from "./parse";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
 export type DoctorStatus = "ok" | "warn" | "fail";
@@ -284,11 +286,7 @@ function authCheck(): DoctorCheck {
     async run() {
       const gh = await probe(["gh", "auth", "status"]);
       const claude = await probe(["claude", "auth", "status"]);
-      let loggedIn = false;
-      try {
-        const auth: ClaudeAuthStatus = JSON.parse(claude.out);
-        loggedIn = auth?.loggedIn === true;
-      } catch {}
+      const loggedIn = claudeLoggedIn(claude.out);
       return [
         gh.code === 0 ? ok("GitHub CLI is authenticated") : fail("GitHub CLI is not authenticated (gh auth login)"),
         loggedIn ? ok("Claude Code is authenticated") : fail("Claude Code is not authenticated (claude login)"),
@@ -447,14 +445,12 @@ export function servesPortkey(statusJson: string, port: string): boolean {
 }
 
 export function portkeyOrigin(statusJson: string, port: string): string | null {
-  try {
-    type Web = Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
-    const web = ((JSON.parse(statusJson) as { Web?: Web }).Web ?? {}) as Web;
-    const key = Object.keys(web).find((k) => k.endsWith(`:${port}`));
-    return key && web[key]?.Handlers?.["/"]?.Proxy === `http://127.0.0.1:${port}` ? `https://${key}` : null;
-  } catch {
-    return null;
-  }
+  const status = parseJson(statusJson);
+  const web = isRecord(status) && isRecord(status.Web) ? status.Web : {};
+  const key = Object.keys(web).find((k) => k.endsWith(`:${port}`));
+  const site = key === undefined ? undefined : web[key];
+  const root = isRecord(site) && isRecord(site.Handlers) ? site.Handlers["/"] : undefined;
+  return key && isRecord(root) && root.Proxy === `http://127.0.0.1:${port}` ? `https://${key}` : null;
 }
 
 function tailscaleCheck(): DoctorCheck {

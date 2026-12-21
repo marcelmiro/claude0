@@ -2,7 +2,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, utimesSync } 
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { HOOK_REGISTRATIONS, HOOK_SCRIPTS } from "../cli";
+import { parseClaudeSettings } from "../core/claude-formats";
 import { resolveTranscriptPaths } from "../core/last-turn";
+import { parseJson, strings } from "../core/parse";
 
 // A sandbox is a real Claude in its own tmux server whose claude0 hooks, transcripts, trust
 // entry and /model writes all land in one throwaway directory (docs/portkey-design-loop.md
@@ -65,7 +67,7 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
   }
   let statusLine: unknown;
   try {
-    statusLine = (await Bun.file(join(opts.realHome, ".claude/settings.json")).json()).statusLine;
+    statusLine = parseClaudeSettings(await Bun.file(join(opts.realHome, ".claude/settings.json")).text())?.statusLine;
   } catch {}
   await Bun.write(join(p.config, "settings.json"), JSON.stringify({ hooks, ...(statusLine ? { statusLine } : {}) }, null, 2));
   // Onboarding done and the project trusted, so Claude opens straight at its input box.
@@ -106,7 +108,7 @@ async function main() {
   if (!dir || !process.env.CLAUDE0_SANDBOX) throw new Error("Use c0 dev up --sandbox.");
   const p = sandboxPaths(dir);
   const withSessions = (process.env.CLAUDE0_SANDBOX_WITH ?? "").split(" ").filter(Boolean);
-  const claudeArgs: string[] = JSON.parse(process.env.CLAUDE0_SANDBOX_ARGS ?? "[]");
+  const claudeArgs = strings(parseJson(process.env.CLAUDE0_SANDBOX_ARGS ?? "[]")) ?? [];
   await buildSandbox(p, { repo: root, realHome: homedir(), withSessions });
 
   // -f /dev/null keeps the user's tmux.conf (and claude0's status-right monitor) out. -g env

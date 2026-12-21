@@ -175,7 +175,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
   const data = await action(`/sessions/${encodeURIComponent(s.id)}/${verb}`, body, {
     onFailure({ reason, uncertain }) {
       // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
-      if (uncertain) refreshSessions();
+      if (uncertain) void refreshSessions();
       /** @type {DisposalFailure} */
       const failure = {
         id: s.id,
@@ -184,7 +184,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
         retry: uncertain
           ? null
           : () => {
-              if (disposalFailures.value.includes(failure)) dispose(verb, body, s);
+              if (disposalFailures.value.includes(failure)) void dispose(verb, body, s);
             },
       };
       disposalFailures.value = [...disposalFailures.value, failure];

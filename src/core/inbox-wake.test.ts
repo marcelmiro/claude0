@@ -26,17 +26,14 @@ function snoozed(id: string, until: number, over: Partial<DispositionRow> = {}):
 
 describe("dueWakes", () => {
   test("due = snoozed, past until, unclaimed, not archived, no live pane", () => {
-    const disp = new Map([
+    const disp = new Map<string, DispositionRow>([
       snoozed("due", NOW - 1),
       snoozed("exactly-now", NOW),
       snoozed("future", NOW + 1),
       snoozed("claimed", NOW - 1, { autoResumed: true }),
       snoozed("archived", NOW - 1),
       snoozed("live", NOW - 1),
-      [
-        "blocked",
-        { sessionId: "blocked", kind: "blocked" as const, until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null },
-      ] as [string, DispositionRow],
+      ["blocked", { sessionId: "blocked", kind: "blocked", until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null }],
     ]);
     const woken = dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW, new Set());
     expect(woken.map((w) => w.sessionId).sort()).toEqual(["due", "exactly-now"]);

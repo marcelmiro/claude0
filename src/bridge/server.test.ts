@@ -20,6 +20,7 @@ import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
+import { isRecord, parseJson } from "../core/parse";
 import type { TranscriptPayload } from "../types";
 
 let server: ReturnType<typeof startBridge>;
@@ -33,7 +34,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  server?.stop(true);
+  void server?.stop(true);
 });
 
 const get = (path: string) => fetch(`${base}${path}`);
@@ -125,7 +126,7 @@ test("an image batch requires a session and decodable raster files", async () =>
   const sid = crypto.randomUUID();
   await expect(saveReport("", base, [icon])).rejects.toThrow("Claude Code");
   await expect(saveReport(sid, base, [])).rejects.toThrow("Usage");
-  await expect(saveReport(sid, base, Array(13).fill(icon))).rejects.toThrow("Usage");
+  await expect(saveReport(sid, base, new Array<string>(13).fill(icon))).rejects.toThrow("Usage");
   const truncated = `${PATHS.dir}/${sid}.png`;
   await Bun.write(truncated, Bun.file(icon).slice(0, 64));
   try {
@@ -137,10 +138,12 @@ test("an image batch requires a session and decodable raster files", async () =>
 });
 
 test("/checkout names the checkout this bridge loaded and its HEAD", async () => {
-  const body = (await (await get("/checkout")).json()) as { dir: string; head: string | null };
+  const body = await (await get("/checkout")).json();
   const repo = `${import.meta.dir}/../..`;
-  expect(body.dir).toBe(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"]).stdout.toString().trim());
-  expect(body.head).toBe(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.toString().trim());
+  expect(body).toMatchObject({
+    dir: Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"]).stdout.toString().trim(),
+    head: Bun.spawnSync(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.toString().trim(),
+  });
 });
 
 test("the app shell refuses to be framed — a framed app passes the guard as same-origin", async () => {
@@ -154,8 +157,8 @@ test("the app shell refuses to be framed — a framed app passes the guard as sa
 test("/push/vapid-key returns a 65-byte P-256 key", async () => {
   const res = await get("/push/vapid-key");
   expect(res.status).toBe(200);
-  const { key } = (await res.json()) as { key: string };
-  expect(fromB64url(key).length).toBe(65);
+  const body = await res.json();
+  expect(isRecord(body) && typeof body.key === "string" ? fromB64url(body.key).length : null).toBe(65);
 });
 
 test("/push/subscribe validates deviceId, https endpoint, and keys", async () => {
@@ -179,14 +182,8 @@ test("/push/subscribe validates deviceId, https endpoint, and keys", async () =>
 });
 
 test("/push/subscribed reflects server truth per device", async () => {
-  const yes = (await (await get("/push/subscribed?device=route-test-device")).json()) as {
-    subscribed: boolean;
-  };
-  expect(yes.subscribed).toBe(true);
-  const no = (await (await get("/push/subscribed?device=never-subscribed-dev")).json()) as {
-    subscribed: boolean;
-  };
-  expect(no.subscribed).toBe(false);
+  expect(await (await get("/push/subscribed?device=route-test-device")).json()).toMatchObject({ subscribed: true });
+  expect(await (await get("/push/subscribed?device=never-subscribed-dev")).json()).toMatchObject({ subscribed: false });
 });
 
 test("/push/goodbye unlinks the device's consumer marker (text/plain body)", async () => {
@@ -247,13 +244,8 @@ async function readStreamUntil(
       buf += decoder.decode(value, { stream: true });
       for (const line of buf.split("\n")) {
         if (!line.startsWith("data: ")) continue;
-        let ev: Record<string, unknown>;
-        try {
-          ev = JSON.parse(line.slice(6));
-        } catch {
-          continue;
-        }
-        if (pred(ev)) return ev;
+        const ev = parseJson(line.slice(6));
+        if (isRecord(ev) && pred(ev)) return ev;
       }
     }
   } finally {
@@ -273,8 +265,8 @@ test(
     expect(ev).not.toBeNull();
     expect(typeof ev!.seq).toBe("number");
     expect(typeof ev!.computedAt).toBe("number");
-    const payload = ev!.payload as { sessions: unknown[] };
-    expect(Array.isArray(payload.sessions)).toBe(true);
+    const payload = ev!.payload;
+    expect(isRecord(payload) && Array.isArray(payload.sessions)).toBe(true);
   },
   COLD_SESSIONS_MS,
 );
@@ -290,14 +282,17 @@ test("/stream/open subscribes the device and pushes a transcript snapshot", asyn
   const ev = await readStreamUntil("/stream?device=stream-test-dev", (e) => e.type === "transcript" && e.sessionId === "no-such-session");
   expect(ev).not.toBeNull();
   expect(ev!.kind).toBe("snapshot");
-  const payload = ev!.payload as { turns: unknown[] };
-  expect(Array.isArray(payload.turns)).toBe(true);
+  const payload = ev!.payload;
+  expect(isRecord(payload) && Array.isArray(payload.turns)).toBe(true);
 });
 
 test("/stream/open hands the push over only on an explicit open, never a reconnect", async () => {
   saveSubscription("handover-ipad", { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
   markPortkeySource("handover-sess", { deviceId: "handover-iphone" });
-  const target = () => JSON.parse(readFileSync(`${SOURCE_DIR}/handover-sess.json`, "utf8")).deviceId;
+  const target = () => {
+    const marker = parseJson(readFileSync(`${SOURCE_DIR}/handover-sess.json`, "utf8"));
+    return isRecord(marker) ? marker.deviceId : undefined;
+  };
   const open = (body: object) =>
     fetch(`${base}/stream/open`, {
       method: "POST",
@@ -381,7 +376,8 @@ test(
   async () => {
     const r = await fetch(`${base}/sessions`, { headers: { "accept-encoding": "gzip" } });
     expect(r.status).toBe(200);
-    expect(Array.isArray((await r.json()).sessions)).toBe(true);
+    const body = await r.json();
+    expect(isRecord(body) && Array.isArray(body.sessions)).toBe(true);
   },
   COLD_SESSIONS_MS,
 );
@@ -425,9 +421,9 @@ test("applyTail ignores absent, zero, negative, huge, and garbage tail values", 
 test("GET /transcript?tail on an unknown session returns the (short) payload un-marked", async () => {
   const r = await fetch(`${base}/sessions/never-existed/transcript?tail=40`, {});
   expect(r.status).toBe(200);
-  const body = (await r.json()) as { turns: unknown[]; partial?: boolean };
-  expect(Array.isArray(body.turns)).toBe(true);
-  expect(body.partial).toBeUndefined();
+  const body = await r.json();
+  expect(isRecord(body) && Array.isArray(body.turns)).toBe(true);
+  expect(body).not.toHaveProperty("partial");
 });
 
 test("/stream/open rejects a sessionId with glob/path metacharacters", async () => {
@@ -452,12 +448,10 @@ test("/shell runs a command on the host and keeps it in the scrollback", async (
   expect((await post("/shell", { command: "" })).status).toBe(400);
   const res = await post("/shell", { command: "printf hello; printf oops >&2; exit 2" });
   expect(res.status).toBe(200);
-  const { run } = (await res.json()) as { run: { exit: number; stdout: string; stderr: string } };
-  expect(run.exit).toBe(2);
-  expect(run.stdout).toBe("hello");
-  expect(run.stderr).toBe("oops");
-  const { runs } = (await (await get("/shell")).json()) as { runs: Array<{ command: string }> };
-  expect(runs.at(-1)?.command).toBe("printf hello; printf oops >&2; exit 2");
+  expect(await res.json()).toMatchObject({ run: { exit: 2, stdout: "hello", stderr: "oops" } });
+  const shell = await (await get("/shell")).json();
+  const runs = isRecord(shell) && Array.isArray(shell.runs) ? shell.runs : [];
+  expect(runs.at(-1)).toMatchObject({ command: "printf hello; printf oops >&2; exit 2" });
 });
 
 test("/shell refuses a second command while one is running", async () => {
@@ -579,11 +573,11 @@ test("/decision refuses a card for a different tool than the one waiting now", a
   );
   const stale = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_earlier" });
   expect(stale.status).toBe(409);
-  expect(((await stale.json()) as { reason?: string }).reason).toBe("stale-approval");
+  expect(await stale.json()).toMatchObject({ reason: "stale-approval" });
   expect(existsSync(`${DECISIONS_DIR}/${id}.json`)).toBe(false);
   const current = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_now" });
   expect(current.status).toBe(200);
-  expect(JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8")).decision).toBe("allow");
+  expect(JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"))).toMatchObject({ decision: "allow" });
   rmSync(`${PENDING_DIR}/${id}.json`, { force: true });
   rmSync(`${DECISIONS_DIR}/${id}.json`, { force: true });
 });

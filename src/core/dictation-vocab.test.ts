@@ -41,7 +41,7 @@ describe("classifyByShape", () => {
   const keptTerms = kept.map((k) => k.term);
 
   test("keeps acronyms and identifiers by shape", () => {
-    expect(keptTerms).toEqual(expect.arrayContaining(["DNC", "pr-triage", "claude0"]));
+    for (const term of ["DNC", "pr-triage", "claude0"]) expect(keptTerms).toContain(term);
   });
   test("an identifier takes its capitalised spelling when that's used at least a fifth of the time", () => {
     const s: TermStats = new Map();

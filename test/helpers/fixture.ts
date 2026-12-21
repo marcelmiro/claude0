@@ -15,8 +15,3 @@ const FIXTURES_DIR = join(import.meta.dir, "..", "fixtures");
 export function fixture(rel: string): string {
   return readFileSync(join(FIXTURES_DIR, rel), "utf8");
 }
-
-/** Parsed JSON of a fixture under `test/fixtures/`. */
-export function fixtureJson(rel: string): unknown {
-  return JSON.parse(fixture(rel));
-}

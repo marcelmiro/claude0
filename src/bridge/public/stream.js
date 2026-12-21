@@ -85,7 +85,7 @@ export function connectStream() {
     streamLostAt = 0;
     connected.value = true;
     if (selectedId.value) subscribeFresh(selectedId.value);
-    if (openSubagent.value) refreshSubagent();
+    if (openSubagent.value) void refreshSubagent();
     refreshComposerConfig();
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
@@ -115,7 +115,7 @@ export function connectStream() {
     if (msg.type === "sessions") {
       if (applySessionsPush(msg) && pendingTapCheck) {
         pendingTapCheck = false;
-        followNotificationTap();
+        void followNotificationTap();
       }
       return;
     }
@@ -140,19 +140,19 @@ setInterval(() => {
   if (Date.now() - lastStreamActivity < 40_000) return;
   stampStream();
   connectStream();
-  refreshSessions();
-  if (selectedId.value) refreshTranscript();
+  void refreshSessions();
+  if (selectedId.value) void refreshTranscript();
 }, 10_000);
 
 export async function connect() {
   error.value = "";
   loadingAuth.value = true;
   try {
-    refreshRepos(); // History chips rank by Recent before the picker is ever opened
+    void refreshRepos(); // History chips rank by Recent before the picker is ever opened
     await refreshSessions();
     if (authed.value) {
       connectStream();
-      initPush();
+      void initPush();
     }
   } catch {
     error.value = NO_RESPONSE;
@@ -222,10 +222,10 @@ function resync() {
   setTimeout(() => {
     if (!pendingTapCheck) return;
     pendingTapCheck = false;
-    refreshSessions().then(followNotificationTap);
+    void refreshSessions().then(followNotificationTap);
   }, 2500);
   connectStream();
-  if (openSubagent.value) refreshSubagent();
+  if (openSubagent.value) void refreshSubagent();
 }
 // Advance the age clock once a minute while the page is visible — the labels' finest
 // unit is minutes, so anything faster is wasted renders. A backgrounded tab stops

@@ -9,6 +9,7 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { rmSync } from "node:fs";
 import { PATHS } from "./config";
+import { recordOf } from "./parse";
 import {
   b64url,
   fromB64url,
@@ -85,19 +86,10 @@ test("vapidAuthHeader emits a verifiable ES256 JWT with aud/exp/sub", async () =
   const [h, c, s] = m![1]!.split(".");
   const claims = JSON.parse(Buffer.from(c!, "base64url").toString());
   expect(JSON.parse(Buffer.from(h!, "base64url").toString())).toEqual({ typ: "JWT", alg: "ES256" });
-  expect(claims.aud).toBe("https://web.push.apple.com");
-  expect(claims.sub).toBe("mailto:x@y.z");
-  expect(claims.exp).toBe(1_700_000_000 + 12 * 3600);
+  expect(claims).toMatchObject({ aud: "https://web.push.apple.com", sub: "mailto:x@y.z", exp: 1_700_000_000 + 12 * 3600 });
   // Signature verifies against the persisted public key
-  const pub = await crypto.subtle.importKey("raw", fromB64url(m![2]!) as BufferSource, { name: "ECDSA", namedCurve: "P-256" }, false, [
-    "verify",
-  ]);
-  const ok = await crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    pub,
-    fromB64url(s!) as BufferSource,
-    new TextEncoder().encode(`${h}.${c}`),
-  );
+  const pub = await crypto.subtle.importKey("raw", fromB64url(m![2]!), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, fromB64url(s!), new TextEncoder().encode(`${h}.${c}`));
   expect(ok).toBe(true);
 });
 
@@ -143,10 +135,16 @@ afterEach(() => {
 function stubFetch(status: number): { calls: { url: string; headers: Record<string, string> }[] } {
   const calls: { url: string; headers: Record<string, string> }[] = [];
   // sendWebPush passes its headers as a plain object.
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), headers: init?.headers as Record<string, string> });
-    return new Response(null, { status });
-  }) as typeof fetch;
+  globalThis.fetch = Object.assign(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
+        headers: recordOf(init?.headers, "string") ?? {},
+      });
+      return new Response(null, { status });
+    },
+    { preconnect: realFetch.preconnect },
+  );
   return { calls };
 }
 
@@ -184,8 +182,11 @@ test("sendWebPush reports delivery: true only when the push service accepts", as
   expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(true);
   stubFetch(503);
   expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
-  globalThis.fetch = (async () => {
-    throw new Error("network down");
-  }) as unknown as typeof fetch;
+  globalThis.fetch = Object.assign(
+    async () => {
+      throw new Error("network down");
+    },
+    { preconnect: realFetch.preconnect },
+  );
   expect(await sendWebPush("dev-a", { title: "t", body: "b", sessionId: "s1" })).toBe(false);
 });

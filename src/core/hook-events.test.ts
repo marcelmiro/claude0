@@ -26,7 +26,8 @@ import {
   contextWindowSize,
   stopCarriesContextWindow,
 } from "./hook-events";
-import { fixtureJson } from "../../test/helpers/fixture";
+import { fixture } from "../../test/helpers/fixture";
+import { parseHookEvent } from "./claude-formats";
 import type { HookEvent } from "../types";
 
 beforeEach(() => {
@@ -40,7 +41,7 @@ function writeLog(sessionId: string, events: HookEvent[]): void {
 }
 
 function ev(partial: Partial<HookEvent> & { hook_event_name: HookEvent["hook_event_name"] }, transcript: string): HookEvent {
-  return { session_id: "s", cwd: "/tmp", transcript_path: transcript, ...partial } as HookEvent;
+  return { session_id: "s", cwd: "/tmp", transcript_path: transcript, ...partial };
 }
 
 // --- contextWindowSize (the window Claude Code reports on tool/Stop events) ---------
@@ -86,7 +87,9 @@ test("contextWindowSize: found in the rotated half; null with no log or no event
 test("stopCarriesContextWindow: reads a Stop logged with spaced JSON, as the logger keeps payload spacing", () => {
   const spaced = (o: object) => JSON.stringify(o, null, 1).replace(/\n/g, " ");
   expect(stopCarriesContextWindow(spaced({ session_id: "s", hook_event_name: "Stop" }))).toBe(false);
-  expect(stopCarriesContextWindow(spaced({ hook_event_name: "Stop", context_window: { context_window_size: 200_000 } }))).toBe(true);
+  expect(
+    stopCarriesContextWindow(spaced({ session_id: "s", hook_event_name: "Stop", context_window: { context_window_size: 200_000 } })),
+  ).toBe(true);
   expect(stopCarriesContextWindow(spaced({ hook_event_name: "UserPromptSubmit" }))).toBeNull();
 });
 
@@ -415,7 +418,7 @@ test("pendingToolCall: a subagent's AskUserQuestion is still surfaced (the quest
 
 test("pendingToolCall maps AskUserQuestion questions[0] → structured options", () => {
   const id = "sess-ask";
-  const ask = fixtureJson("hooks/pretooluse-askuserquestion.json") as HookEvent;
+  const ask = parseHookEvent(fixture("hooks/pretooluse-askuserquestion.json"))!;
   writeLog(id, [ask]);
   const call = pendingToolCall(id);
   expect(call?.name).toBe("AskUserQuestion");
@@ -517,7 +520,11 @@ test("compactionInFlight: since is when the PreCompact was logged; absent on an 
 });
 
 // logged_at leads each line, as event.sh stamps it into the object's first brace
-const stamped = (at: number, e: Record<string, unknown>) => ({ logged_at: at, session_id: "tp", ...e }) as unknown as HookEvent;
+const stamped = (at: number, e: Omit<HookEvent, "session_id"> & { tool_response?: string }): HookEvent => ({
+  logged_at: at,
+  session_id: "tp",
+  ...e,
+});
 
 test("typedPromptAfter: the newest typed prompt after the anchor, skipping task notifications and subagent hand-backs", () => {
   writeLog("tp", [

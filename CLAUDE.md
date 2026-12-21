@@ -17,7 +17,7 @@ bun run status            # Tmux status-right monitor
 bun run check             # Before calling it done: typecheck, lint, format check, then bun test
 bun test                  # Run tests (bun:test)
 bun run typecheck         # bun check on the TS, then on portkey's JS in strict mode (tsconfig.web.json) and its service worker (tsconfig.sw.json); bun runs none of them itself, the pre-commit hook does
-bun run lint              # bun lint, rules in bunfig.toml [lint]; a warning fails it. The pre-commit hook lints the staged files
+bun run lint              # bun lint --type-aware in three passes (scripts/lint.ts): portkey's browser JS against tsconfig.web.json, its service worker against tsconfig.sw.json, the rest against tsconfig.json. Rules in bunfig.toml [lint]; a warning fails it. The pre-commit hook lints the staged files
 bun run fmt               # bun fmt, writes in place; options in bunfig.toml [fmt]. The pre-commit hook checks the staged files
 bun run bin/claude0.ts <cmd>   # Test any subcommand without installing (e.g. `list`)
 ```
@@ -52,6 +52,7 @@ For the installed checkout these are routine, durably-authorized actions — **d
 - A pre-commit typecheck that fails only in files you didn't stage is another session's in-progress work in this shared checkout: confirm none of the errors name your staged files, commit with `--no-verify`, and tell the user which files failed.
 - **Vibe mode**: single-dev repo, no Linear, no plan docs. Every change ships as a PR triaged at `pr-triage: light`, except two kinds worked directly in this base checkout and pushed to `main` when asked: markdown only, and 20 changed lines or fewer. Create a worktree per the global rule for Portkey experiments and PRs, or if `git status` shows uncommitted changes in files your task will touch.
 - All shell/IO in try/catch returning empty defaults — never crash the daemon or the bridge.
+- **No `as` casts in TS** (`as const` and `satisfies` stay; lint fails a narrowing one). `JSON.parse` and `.json()` return `unknown` (`src/strict-json.d.ts`): Claude Code's formats are read through their one parser in `core/claude-formats.ts`, claude0's own files through small parsers built from `core/parse.ts` that fall back to the reader's default.
 - Stream transcript IO in long-lived processes (`jsonlLines()` or windowed byte reads) — one `.text()` of a multi-MB JSONL permanently ratchets RSS (freed malloc pages don't return to the OS; the bridge hit a ~1GB plateau on a 3MB heap).
 - Dates and times render through hard-coded English formats (`shared/wake-abs.js`), never locale-sensitive `Intl` — Bun ignores `LANG` for its default locale and ICU builds disagree on locale data.
 - Vesper palette: `bg=#101010 fg=#FFFFFF muted=#A0A0A0 dim=#505050 surface=#1C1C1C peach=#FFC799 mint=#99FFE4 red=#FF8080`. Status colors: waiting/ready=peach, running=mint, idle=dim.

@@ -102,7 +102,7 @@ export interface NotificationConfig {
 }
 
 export interface SessionNotificationState {
-  status: string;
+  status: Session["status"];
   needsAttention: boolean;
   /** Classification of the transition that caused attention */
   attentionType?: "blocked" | "turnComplete";
@@ -172,7 +172,7 @@ export interface PushPayload {
 
 /** Test seam for RFC 8291 encryption: the §5 vector fixes salt + sender keypair. */
 export interface EncryptSeams {
-  salt?: Uint8Array; // 16 bytes
+  salt?: Uint8Array<ArrayBuffer>; // 16 bytes
   senderKeys?: CryptoKeyPair; // ECDH P-256 — the "ephemeral" application-server pair
 }
 
@@ -247,13 +247,13 @@ export interface Config {
 
 /**
  * Raw Claude Code hook payload, verbatim (snake_case). One JSON object per line
- * in `events/<session_id>.jsonl`. `event-status.test.ts` casts the committed
- * fixtures (`hooks/*.json`) `as HookEvent` and feeds them straight to
- * `deriveStatus`, so this IS the on-disk shape — no normalization layer.
+ * in `events/<session_id>.jsonl`, read through `parseHookEvent` (core/claude-formats.ts).
+ * `event-status.test.ts` parses the committed fixtures (`hooks/*.json`) with it and
+ * feeds them straight to `deriveStatus`, so this IS the on-disk shape — no normalization layer.
  * Re-exported from `core/event-status.ts` to satisfy the test import path.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
-export interface HookEvent<Input = ToolInput> {
+export interface HookEvent {
   session_id: string;
   hook_event_name:
     | "SessionStart"
@@ -265,12 +265,13 @@ export interface HookEvent<Input = ToolInput> {
     | "SubagentStop"
     | "PreCompact"
     | "PostCompact";
-  transcript_path: string; // absolute path to the JSONL transcript (free on every event)
-  cwd: string;
+  // On every event Claude Code sends, but no reader needs them, so parseHookEvent doesn't require them.
+  transcript_path?: string; // absolute path to the JSONL transcript
+  cwd?: string;
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: Input; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
+  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
@@ -282,10 +283,10 @@ export interface HookEvent<Input = ToolInput> {
 }
 
 // --- What Claude Code writes -----------------------------------------------------------
-// Files Claude Code writes and claude0 only reads. Each format is read through one of these
-// types (`const r: TranscriptRecord = JSON.parse(line)`) and nothing validates it at runtime,
-// so every field is optional and only the fields claude0 reads are listed. Value types come
-// from real transcripts (Claude Code 2.1.3xx).
+// Files Claude Code writes and claude0 only reads. Each format is read through one parser in
+// `core/claude-formats.ts` (`parseRecord(line)`), which checks only that the line is an object
+// with the fields every line carries, so every other field is optional and only the fields
+// claude0 reads are listed. Value types come from real transcripts (Claude Code 2.1.3xx).
 
 /**
  * A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is
@@ -294,7 +295,7 @@ export interface HookEvent<Input = ToolInput> {
  * checking the block's type first, so a field Claude Code moves to another block type is still read.
  */
 export interface RecordBlock {
-  type: "text" | "thinking" | "tool_use" | "tool_result" | "image";
+  type: "text" | "thinking" | "tool_use" | "tool_result" | "image" | "tool_reference" | (string & {});
   /** text blocks. */
   text?: string;
   /** thinking blocks. */
@@ -335,7 +336,7 @@ export type ToolUseResult =
  * record's type first, so a field Claude Code moves to another record type is still read.
  */
 export interface TranscriptRecord {
-  type: "user" | "assistant" | "system" | "attachment" | "queue-operation" | "last-prompt" | "api-request-blob";
+  type: "user" | "assistant" | "system" | "attachment" | "queue-operation" | "last-prompt" | "api-request-blob" | (string & {});
   // Envelope: user, assistant, system and attachment records carry all of these but `isMeta`.
   uuid?: string;
   /** Null on a tree root (the first record, a compact boundary). */
@@ -348,6 +349,8 @@ export interface TranscriptRecord {
   /** Claude's own injections (skill bodies, reminders), not a turn. */
   isMeta?: boolean;
   userType?: string;
+  /** What started the session ("cli", "t3-code", …). */
+  entrypoint?: string;
   /** user, assistant and api-request-blob records (Claude Code's copy of an API request: replays messages already logged, untimestamped); `usage` only on assistant. */
   message?: {
     role?: string;
@@ -381,7 +384,17 @@ export interface TranscriptRecord {
   /** system, on a `compact_boundary`. */
   compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
   /** attachment; a queued prompt's may carry its own time and origin. */
-  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string; timestamp?: string; origin?: { kind?: string } };
+  attachment?: {
+    type?: string;
+    prompt?: RecordContent;
+    commandMode?: string;
+    timestamp?: string;
+    origin?: { kind?: string };
+    /** A hook's output (`hook_success`): which event, and what it printed. */
+    hookEvent?: string;
+    stdout?: string;
+    content?: string;
+  };
   /** queue-operation. */
   operation?: "enqueue" | "dequeue" | "remove" | "popAll";
   /** last-prompt. */
@@ -395,8 +408,8 @@ export interface NativeSessionFile {
   cwd?: string;
   /** "bg" is a parked job (`parkedJobSessions`). */
   kind?: "interactive" | "bg";
-  /** "busy" | "idle" | "waiting" | "shell" (`mapStatus`). */
-  status?: string;
+  /** Read by `mapStatus`. */
+  status?: "busy" | "idle" | "waiting" | "shell" | (string & {});
   startedAt?: number;
   updatedAt?: number;
   name?: string;
@@ -421,9 +434,10 @@ export interface InstalledPlugins {
   plugins?: Record<string, { installPath?: string }[]>;
 }
 
-/** `claude auth status` output. */
-export interface ClaudeAuthStatus {
-  loggedIn?: boolean;
+/** A plugin's `.claude-plugin/plugin.json`. */
+export interface PluginManifest {
+  name?: string;
+  skills?: string | string[];
 }
 
 /** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`. */
@@ -445,6 +459,8 @@ export interface ClaudeSettings {
   enabledPlugins?: Record<string, boolean>;
   /** The context size autocompaction works within. */
   autoCompactWindow?: number;
+  /** Copied as-is into a dev sandbox's settings, never read. */
+  statusLine?: unknown;
 }
 
 /**
@@ -1231,10 +1247,13 @@ export interface ShellRunReply {
   run: ShellRun;
 }
 
+/** A file's `git diff --name-status` letter vs base: A(dded) / M(odified) / D(eleted) / R(enamed) / T(ype), and git's rarer C, U, X, B. */
+export type GitFileStatus = "A" | "M" | "D" | "R" | "T" | "C" | "U" | "X" | "B";
+
 export interface FileDiff {
   branch: string;
   base: string; // default-branch name diffed against ("" when falling back to HEAD/empty)
-  status?: string; // single-letter status vs base: A(dded) / M(odified) / D(eleted). Absent when empty.
+  status?: GitFileStatus; // A / M / D / R vs base. Absent when empty.
   orig?: string; // for a rename (status R), the OLD path — the view says "renamed from …"
   add: number;
   del: number;
@@ -1246,7 +1265,7 @@ export interface FileDiff {
 
 export interface ChangedFile {
   path: string; // for a rename, the NEW path
-  status: string; // git status vs base: A(dded) / M(odified) / D(eleted) / R(enamed) / T(ype)
+  status: GitFileStatus;
   orig?: string; // for a rename (status R), the OLD path — lets the diff view render the true rename
   add: number;
   del: number;

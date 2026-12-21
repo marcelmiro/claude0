@@ -3,9 +3,9 @@
  * a byte-free marker with a `ref` ("<record uuid>/<block index>", `toBlock` in
  * core/transcript.ts); Claude Code keeps the image itself base64-inlined in that record.
  */
-import type { TranscriptRecord } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
+import { parseRecord } from "./claude-formats";
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -25,12 +25,8 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
     for (const path of [...(await resolveTranscriptPaths(sessionId, projectsDir))].reverse()) {
       for await (const line of jsonlLines(path)) {
         if (!line.includes(uuid)) continue; // skip the parse for every other record
-        let record: TranscriptRecord;
-        try {
-          record = JSON.parse(line);
-        } catch {
-          continue;
-        }
+        const record = parseRecord(line);
+        if (!record) continue;
         if (record.uuid !== uuid) continue; // a child naming it as parentUuid
         // A queued_command absorbed mid-turn carries its images in its attachment's prompt.
         const content = record.message?.content ?? record.attachment?.prompt;

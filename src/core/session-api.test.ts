@@ -82,7 +82,12 @@ import { PENDING_DIR, DECISIONS_DIR } from "./approval";
 import { deadPid } from "../../test/helpers/dead-pid";
 import { PATHS } from "./config";
 import { fixture } from "../../test/helpers/fixture";
-import type { PendingToolCall } from "../types";
+import type { PendingToolCall, SlimTurn } from "../types";
+
+/** A slimmed turn's tool calls, in order. */
+function toolUses(turn: SlimTurn | undefined) {
+  return (turn?.content ?? []).filter((b) => b.type === "tool_use");
+}
 
 beforeEach(() => {
   rmSync(EVENTS_DIR, { recursive: true, force: true });
@@ -315,10 +320,10 @@ test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
       ],
     },
   ];
-  const block = slimTurns(turns)[0]!.content[0] as { type: "tool_use"; input: Record<string, string> };
-  expect(Object.keys(block.input)).toEqual(["command", "description"]); // timeout/content dropped
-  expect(block.input.command!.length).toBeLessThanOrEqual(201); // 200 + "…"
-  expect(block.input.command!.endsWith("…")).toBe(true);
+  const { input } = toolUses(slimTurns(turns)[0])[0]!;
+  expect(Object.keys(input ?? {})).toEqual(["command", "description"]); // timeout/content dropped
+  expect(input?.command?.length).toBeLessThanOrEqual(201); // 200 + "…"
+  expect(input?.command?.endsWith("…")).toBe(true);
 });
 
 test("slimTurns: a SubagentHandback call becomes the agent's report as a text block", () => {
@@ -353,7 +358,7 @@ test("slimTurns: SendMessage keeps recipient, summary and the full message body"
       ],
     },
   ];
-  const block = slimTurns(turns)[0]!.content[0] as { input: Record<string, string> };
+  const block = toolUses(slimTurns(turns)[0])[0]!;
   expect(block.input).toEqual({ to: "team-lead", summary: "Resend fixes 5-14", message: body });
 });
 
@@ -373,7 +378,7 @@ test("slimTurns: Agent/WebFetch/Skill chips get their describing fields; empty s
       ],
     },
   ];
-  const [agent, fetch, skill] = slimTurns(turns)[0]!.content as Array<{ input: Record<string, string> }>;
+  const [agent, fetch, skill] = toolUses(slimTurns(turns)[0]);
   expect(agent!.input).toEqual({ description: "Trace the cookie path", subagent_type: "Explore" });
   expect(fetch!.input).toEqual({ url: "https://x.y/z" });
   expect(skill!.input).toEqual({ skill: "code-review", args: "HEAD~1" });
@@ -404,7 +409,7 @@ test("slimTurns: tool_result (next user turn) is folded into its tool_use as a s
   ];
   const out = slimTurns(turns);
   expect(out).toHaveLength(1); // the result-only user turn is still dropped
-  const [ok, bad, open] = out[0]!.content as Array<{ result?: { ok: boolean; head: string; lines: number } }>;
+  const [ok, bad, open] = toolUses(out[0]);
   expect(ok!.result).toEqual({ ok: true, head: "12 pass", lines: 2 });
   expect(bad!.result!.ok).toBe(false);
   expect(bad!.result!.lines).toBe(2);
@@ -437,15 +442,12 @@ test("slimTurns: answered AskUserQuestion → qa pairs + question lifted into de
       ],
     },
   ];
-  const block = slimTurns(turns)[0]!.content[0] as {
-    input: Record<string, string>;
-    qa?: Array<{ q: string; a: string }>;
-  };
+  const block = toolUses(slimTurns(turns)[0])[0]!;
   expect(block.qa).toEqual([
     { q: "Which storage?", a: "HttpOnly cookie" },
     { q: "Block until live?", a: "Yes, block" },
   ]);
-  expect(block.input.description).toBe("Which storage?");
+  expect(block.input?.description).toBe("Which storage?");
 });
 
 test("slimTurns: declined/unparseable AskUserQuestion → no qa, chip fallback keeps the result", () => {
@@ -459,14 +461,10 @@ test("slimTurns: declined/unparseable AskUserQuestion → no qa, chip fallback k
       content: [{ type: "tool_result" as const, tool_use_id: "q1", is_error: true, content: "User declined to answer" }],
     },
   ];
-  const block = slimTurns(turns)[0]!.content[0] as {
-    qa?: unknown;
-    result?: { ok: boolean; head: string; lines: number };
-    input: Record<string, string>;
-  };
+  const block = toolUses(slimTurns(turns)[0])[0]!;
   expect(block.qa).toBeUndefined();
   expect(block.result).toEqual({ ok: false, head: "User declined to answer", lines: 1 });
-  expect(block.input.description).toBe("Pick one");
+  expect(block.input?.description).toBe("Pick one");
 });
 
 test("slimTurns: the turn timestamp rides along", () => {
@@ -1127,9 +1125,7 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
   expect(r).toEqual({ ok: true });
   // A question decision was written carrying the selected label (keyed by question text).
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec.kind).toBe("question");
-  expect(dec.tool_use_id).toBe("tuq_1");
-  expect(dec.answers).toEqual({ Pick: "B" });
+  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", answers: { Pick: "B" } });
 });
 
 test("answerSessionQuestion: toolUseId mismatch → stale-question, current question untouched", async () => {
@@ -1151,8 +1147,7 @@ test("answerSessionQuestion: matching toolUseId → answers via the file channel
   writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
   expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec.tool_use_id).toBe("tuq_1");
-  expect(dec.answers).toEqual({ Pick: "B" });
+  expect(dec).toMatchObject({ tool_use_id: "tuq_1", answers: { Pick: "B" } });
 });
 
 test("answerSessionQuestion: abandoned hold (hook process gone) → send-keys fallback, no decision written", async () => {
@@ -1203,10 +1198,8 @@ test("clarifySessionQuestion: hook holding → writes a clarify decision, no pan
   writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
   expect(await clarifySessionQuestion(id)).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
-  expect(dec.kind).toBe("question");
-  expect(dec.tool_use_id).toBe("tuq_1");
-  expect(dec.clarify).toBe(true);
-  expect(dec.answers).toBeUndefined();
+  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", clarify: true });
+  expect(dec).not.toHaveProperty("answers");
 });
 
 test("interruptSession: no pane mapping → no-pane, sends nothing", async () => {

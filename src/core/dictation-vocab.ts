@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
-import type { TranscriptRecord } from "../types";
+import { parseRecord } from "./claude-formats";
+import { has, isRecord, parseJson, strings } from "./parse";
 
 export const VOCAB_PATH = `${PATHS.dir}/dictation-vocab.json`;
 export const VOCAB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -32,12 +33,8 @@ const INJECTED =
 /** The prompt text of a transcript line when it's something a human typed or dictated, else null. */
 export function humanPromptText(line: string): string | null {
   if (!line.includes('"type":"user"')) return null;
-  let o: TranscriptRecord;
-  try {
-    o = JSON.parse(line);
-  } catch {
-    return null;
-  }
+  const o = parseRecord(line);
+  if (!o) return null;
   if (o.type !== "user" || o.isMeta || o.isSidechain || (o.userType && o.userType !== "external")) return null;
   const c = o.message?.content;
   let text = "";
@@ -239,8 +236,10 @@ export async function runDictationVocab(): Promise<void> {
 
 export function readPersonalVocab(): PersonalVocab | null {
   try {
-    const v = JSON.parse(readFileSync(VOCAB_PATH, "utf8")) as PersonalVocab;
-    return Array.isArray(v.terms) ? v : null;
+    const v = parseJson(readFileSync(VOCAB_PATH, "utf8"));
+    return isRecord(v) && has(v, "generatedAt", "number") && Array.isArray(v.terms)
+      ? { generatedAt: v.generatedAt, terms: strings(v.terms) ?? [] }
+      : null;
   } catch {
     return null;
   }

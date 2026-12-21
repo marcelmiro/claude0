@@ -7,37 +7,9 @@
  * leaves with it. stdin closing (the daemon died) also ends it.
  */
 import { addContentSnippets, loadAllSessions, searchEntries, type SearchEntry } from "../core/search";
-import type { MatchField } from "../types";
+import { parseSearchRequest, type SearchHit, type SearchRequest, type SearchResponse } from "./search-protocol";
 import { indexProgress } from "../core/search-index";
 import { loadNameCache } from "../core/names";
-
-export interface SearchRequest {
-  seq: number;
-  q: string;
-  limit: number;
-}
-
-/** What a result row and an open need — the entry minus its search fields. */
-export interface SearchHit {
-  sessionId: string;
-  name: string;
-  firstPrompt: string;
-  repo: string;
-  branch: string;
-  projectPath: string;
-  /** epoch ms of the last conversational turn */
-  modified: number;
-  matchField?: MatchField;
-  matchSnippet?: string;
-}
-
-export interface SearchResponse {
-  seq: number;
-  total: number;
-  hits: SearchHit[];
-  /** Percent done while the conversation index's first build runs. */
-  indexing?: number;
-}
 
 /** Entries older than this are reloaded — after answering, never before. */
 const STALE_MS = 15_000;
@@ -120,9 +92,7 @@ export async function searchWorker(): Promise<void> {
     while ((nl = buf.indexOf("\n")) !== -1) {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
-      try {
-        if (line) latest = JSON.parse(line);
-      } catch {}
+      latest = parseSearchRequest(line) ?? latest;
     }
     if (latest) await answer(latest);
   }

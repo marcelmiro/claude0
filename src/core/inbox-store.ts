@@ -24,6 +24,7 @@
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
 import type { Written } from "../types";
+import { has, hasOneOf, isOneOf, isRecord, parseJson, str } from "./parse";
 
 export interface HandoffOffer {
   id: string;
@@ -77,6 +78,80 @@ export interface InboxEventMeta {
 export type LatestEvent = {
   [T in keyof InboxEventMeta]: { type: T; meta: Exclude<InboxEventMeta[T], undefined> | null };
 }[keyof InboxEventMeta];
+
+/** A stored offer, or null when the row doesn't hold one (`offerHandoff` writes the whole offer). */
+function parseHandoffOffer(text: string): HandoffOffer | null {
+  const v = parseJson(text);
+  return isRecord(v) &&
+    has(v, "id", "string") &&
+    has(v, "task", "string") &&
+    has(v, "file", "string") &&
+    has(v, "digest", "string") &&
+    has(v, "repo", "string") &&
+    has(v, "directoryId", "string") &&
+    has(v, "handback", "boolean") &&
+    has(v, "createdAt", "number")
+    ? {
+        id: v.id,
+        task: v.task,
+        file: v.file,
+        digest: v.digest,
+        repo: v.repo,
+        directoryId: v.directoryId,
+        handback: v.handback,
+        createdAt: v.createdAt,
+      }
+    : null;
+}
+
+const DISPOSITION_KINDS: Record<DispositionKind, true> = { snoozed: true, blocked: true };
+const EVENT_TYPES: Record<keyof InboxEventMeta, true> = {
+  snooze: true,
+  block: true,
+  unpark: true,
+  archive: true,
+  unarchive: true,
+  auto_resume: true,
+  check_done: true,
+  transition: true,
+};
+const UNPARK_REASONS: Record<InboxEventMeta["unpark"]["reason"], true> = { manual: true, "peer-message": true, reply: true };
+const ARCHIVE_REASONS: Record<NonNullable<InboxEventMeta["archive"]>["reason"], true> = { "pane-closed": true, replaced: true };
+const CHECK_DONE_HOWS: Record<InboxEventMeta["check_done"]["how"], true> = { sent: true, resumed: true };
+
+/** The event a row holds, its meta kept when it has the shape `event` writes for that type; null for a type `InboxEventMeta` doesn't name. */
+function latestEventOf(type: string, m: unknown): LatestEvent | null {
+  if (!isOneOf(type, EVENT_TYPES)) return null;
+  const v = isRecord(m) ? m : {};
+  switch (type) {
+    case "snooze":
+      return { type, meta: has(v, "until", "number") ? { until: v.until, wakePrompt: str(v.wakePrompt) } : null };
+    case "block":
+      return { type, meta: has(v, "note", "string") ? { note: v.note } : null };
+    case "unpark":
+      return {
+        type,
+        meta: hasOneOf(v, "reason", UNPARK_REASONS) && hasOneOf(v, "was", DISPOSITION_KINDS) ? { reason: v.reason, was: v.was } : null,
+      };
+    case "archive":
+      return { type, meta: hasOneOf(v, "reason", ARCHIVE_REASONS) ? { reason: v.reason } : null };
+    case "unarchive":
+    case "auto_resume":
+      return { type, meta: null };
+    case "check_done":
+      return { type, meta: hasOneOf(v, "how", CHECK_DONE_HOWS) ? { how: v.how } : null };
+    case "transition":
+      return {
+        type,
+        meta:
+          has(v, "to", "string") && has(v, "source", "string") && (v.from === null || typeof v.from === "string")
+            ? { from: v.from, to: v.to, source: v.source }
+            : null,
+      };
+    default:
+      return type satisfies never;
+  }
+}
 
 export interface InboxEvent {
   id: number;
@@ -162,7 +237,7 @@ export class InboxStore {
     // Column-existence-guarded ALTER (not a blanket try/catch, which would also
     // swallow disk-full/corruption errors): DBs created before device_id existed
     // get the column added; CREATE IF NOT EXISTS never rewrites an existing table.
-    const cols = this.db.query("PRAGMA table_info(dispositions)").all() as Array<{ name: string }>;
+    const cols = this.db.query<{ name: string }, []>("PRAGMA table_info(dispositions)").all();
     if (!cols.some((c) => c.name === "device_id")) {
       this.db.exec("ALTER TABLE dispositions ADD COLUMN device_id TEXT");
     }
@@ -177,7 +252,7 @@ export class InboxStore {
    * change-poll for long-lived readers (own writes refresh explicitly).
    */
   dataVersion(): number {
-    return (this.db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
+    return this.db.query<{ data_version: number }, []>("PRAGMA data_version").get()?.data_version ?? 0;
   }
 
   private event<T extends keyof InboxEventMeta>(
@@ -244,7 +319,7 @@ export class InboxStore {
    */
   clearDisposition(sessionId: string, now: number, reason: InboxEventMeta["unpark"]["reason"]): DispositionKind | null {
     return this.db.transaction(() => {
-      const prev = this.db.query("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId) as { kind: DispositionKind } | null;
+      const prev = this.db.query<{ kind: DispositionKind }, [string]>("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId);
       if (!prev) return null;
       this.db.query("DELETE FROM dispositions WHERE session_id = ?").run(sessionId);
       this.event(sessionId, now, "unpark", { reason, was: prev.kind });
@@ -315,12 +390,11 @@ export class InboxStore {
   }
 
   checks(): CheckRow[] {
-    const rows = this.db.query("SELECT session_id, at, prompt, created_at FROM checks").all() as Array<{
-      session_id: string;
-      at: number;
-      prompt: string;
-      created_at: number;
-    }>;
+    const rows = this.db
+      .query<{ session_id: string; at: number; prompt: string; created_at: number }, []>(
+        "SELECT session_id, at, prompt, created_at FROM checks",
+      )
+      .all();
     return rows.map((r) => ({ sessionId: r.session_id, at: r.at, prompt: r.prompt, createdAt: r.created_at }));
   }
 
@@ -357,16 +431,19 @@ export class InboxStore {
 
   dispositions(): Map<string, DispositionRow> {
     const rows = this.db
-      .query("SELECT session_id, kind, until, note, created_at, auto_resumed, device_id FROM dispositions")
-      .all() as Array<{
-      session_id: string;
-      kind: DispositionKind;
-      until: number | null;
-      note: string | null;
-      created_at: number;
-      auto_resumed: number;
-      device_id: string | null;
-    }>;
+      .query<
+        {
+          session_id: string;
+          kind: DispositionKind;
+          until: number | null;
+          note: string | null;
+          created_at: number;
+          auto_resumed: number;
+          device_id: string | null;
+        },
+        []
+      >("SELECT session_id, kind, until, note, created_at, auto_resumed, device_id FROM dispositions")
+      .all();
     return new Map(
       rows.map((r) => [
         r.session_id,
@@ -385,10 +462,7 @@ export class InboxStore {
 
   /** sessionId → archivedAt. Full history; callers window it (24h = RECENT). */
   archivedAt(): Map<string, number> {
-    const rows = this.db.query("SELECT session_id, archived_at FROM archived").all() as Array<{
-      session_id: string;
-      archived_at: number;
-    }>;
+    const rows = this.db.query<{ session_id: string; archived_at: number }, []>("SELECT session_id, archived_at FROM archived").all();
     return new Map(rows.map((r) => [r.session_id, r.archived_at]));
   }
 
@@ -399,24 +473,21 @@ export class InboxStore {
    * the next snapshot replace.
    */
   latestEvent(sessionId: string): LatestEvent | null {
-    const r = this.db.query("SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1").get(sessionId) as {
-      type: LatestEvent["type"];
-      meta: string | null;
-    } | null;
-    if (!r) return null;
-    try {
-      return { type: r.type, meta: r.meta === null ? null : JSON.parse(r.meta) };
-    } catch {
-      return { type: r.type, meta: null };
-    }
+    const r = this.db
+      .query<{ type: string; meta: string | null }, [string]>(
+        "SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return r ? latestEventOf(r.type, r.meta === null ? undefined : parseJson(r.meta)) : null;
   }
 
   events(sessionId?: string, limit = 100): InboxEvent[] {
-    const rows = (
-      sessionId
-        ? this.db.query("SELECT * FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT ?").all(sessionId, limit)
-        : this.db.query("SELECT * FROM events ORDER BY at DESC, id DESC LIMIT ?").all(limit)
-    ) as Array<{ id: number; session_id: string; at: number; type: string; meta: string | null }>;
+    type Row = { id: number; session_id: string; at: number; type: string; meta: string | null };
+    const rows = sessionId
+      ? this.db
+          .query<Row, [string, number]>("SELECT * FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT ?")
+          .all(sessionId, limit)
+      : this.db.query<Row, [number]>("SELECT * FROM events ORDER BY at DESC, id DESC LIMIT ?").all(limit);
     return rows.map((r) => ({ id: r.id, sessionId: r.session_id, at: r.at, type: r.type, meta: r.meta }));
   }
 
@@ -430,9 +501,9 @@ export class InboxStore {
     return this.db.transaction(() => {
       // A disposition newer than discovery's last look was made by the run now observed (an
       // approved snooze-self parks its own session before its pane is killed): not a reply to it.
-      const made = this.db.query("SELECT created_at FROM dispositions WHERE session_id = ?").get(sessionId) as {
-        created_at: number;
-      } | null;
+      const made = this.db
+        .query<{ created_at: number }, [string]>("SELECT created_at FROM dispositions WHERE session_id = ?")
+        .get(sessionId);
       const was = made && made.created_at > lastSeen ? null : this.clearDisposition(sessionId, now, "reply");
       this.unarchive(sessionId, now);
       return was;
@@ -459,10 +530,9 @@ export class InboxStore {
   }
 
   parentOf(childId: string): { parentId: string; kind: "fork" | "handoff" } | null {
-    const r = this.db.query("SELECT parent_id, kind FROM links WHERE child_id = ?").get(childId) as {
-      parent_id: string;
-      kind: "fork" | "handoff";
-    } | null;
+    const r = this.db
+      .query<{ parent_id: string; kind: "fork" | "handoff" }, [string]>("SELECT parent_id, kind FROM links WHERE child_id = ?")
+      .get(childId);
     return r ? { parentId: r.parent_id, kind: r.kind } : null;
   }
 
@@ -472,7 +542,12 @@ export class InboxStore {
 
   pendingHandoffs(): Map<string, HandoffOffer> {
     const rows = this.db.query<{ parent: string; offer: string }, []>("SELECT parent_id AS parent, offer FROM handoffs").all();
-    return new Map(rows.map((r) => [r.parent, JSON.parse(r.offer)]));
+    return new Map(
+      rows.flatMap((r) => {
+        const offer = parseHandoffOffer(r.offer);
+        return offer ? [[r.parent, offer]] : [];
+      }),
+    );
   }
 
   // Terminal, phone and manual kickoff can race. Only the winner may act.
@@ -480,7 +555,7 @@ export class InboxStore {
     const row = this.db
       .query<{ offer: string }, [string, string]>("DELETE FROM handoffs WHERE parent_id = ? AND id = ? RETURNING offer")
       .get(parent, id);
-    return row ? JSON.parse(row.offer) : null;
+    return row ? parseHandoffOffer(row.offer) : null;
   }
 
   // The kickoff socket identifies which SendMessage calls are for this handoff.
@@ -513,12 +588,8 @@ export class InboxStore {
       .query<{ meta: string }, [string]>("SELECT meta FROM events WHERE session_id = ? AND type = 'snooze' AND meta IS NOT NULL")
       .all(sessionId);
     return rows.flatMap((r) => {
-      try {
-        const prompt = (JSON.parse(r.meta) as { wakePrompt?: unknown }).wakePrompt;
-        return typeof prompt === "string" ? [prompt] : [];
-      } catch {
-        return [];
-      }
+      const meta = parseJson(r.meta);
+      return isRecord(meta) && typeof meta.wakePrompt === "string" ? [meta.wakePrompt] : [];
     });
   }
 
@@ -572,18 +643,16 @@ export class InboxStore {
   }
 
   loadSnapshot(): Array<{ sessionId: string; data: string; updatedAt: number }> {
-    const rows = this.db.query("SELECT session_id, data, updated_at FROM snapshot").all() as Array<{
-      session_id: string;
-      data: string;
-      updated_at: number;
-    }>;
+    const rows = this.db
+      .query<{ session_id: string; data: string; updated_at: number }, []>("SELECT session_id, data, updated_at FROM snapshot")
+      .all();
     return rows.map((r) => ({ sessionId: r.session_id, data: r.data, updatedAt: r.updated_at }));
   }
 
   // ── kv (tiny shared prefs, e.g. parked-expanded) ─────────────────────────
 
   getKV(key: string): string | null {
-    const r = this.db.query("SELECT value FROM kv WHERE key = ?").get(key) as { value: string } | null;
+    const r = this.db.query<{ value: string }, [string]>("SELECT value FROM kv WHERE key = ?").get(key);
     return r?.value ?? null;
   }
 

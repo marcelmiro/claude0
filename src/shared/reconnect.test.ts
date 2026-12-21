@@ -36,7 +36,8 @@ test("withTimeout defaults opts and never overrides a caller signal", () => {
 });
 
 test("the injected signal actually aborts", async () => {
-  const { signal } = withTimeout({}, 5) as { signal: AbortSignal };
+  const { signal } = withTimeout({}, 5);
+  if (!signal) throw new Error("withTimeout set no signal");
   await new Promise((r) => setTimeout(r, 20));
   expect(signal.aborted).toBe(true);
 });

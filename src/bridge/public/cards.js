@@ -88,7 +88,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           setTimeout(() => {
             if (!active()) return;
             if (selectedId.value !== id) return void (decidingQuestion.value = null); // left the session
-            refreshTranscript().then(() => {
+            void refreshTranscript().then(() => {
               if (!active()) return; // the refetch reconciled it — answer landed
               decidingQuestion.value = null;
               flashError("✗ answer may not have landed — try again");
@@ -100,7 +100,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           const reason = (d && d.reason) || "answer failed";
           if (reason === "stale-question") {
             flashError("✗ question changed — refreshing");
-            refreshTranscript();
+            void refreshTranscript();
           } else if (reason === "not-presented") {
             flashError("✗ couldn't reach the prompt — check the Mac");
           } else {
@@ -158,7 +158,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         setTimeout(() => {
           if (clarifying.value !== id) return; // reconciled — the question resolved
           if (selectedId.value !== id) return void (clarifying.value = null); // left the session
-          refreshTranscript().then(() => {
+          void refreshTranscript().then(() => {
             if (clarifying.value !== id) return; // the refetch reconciled it — deny landed
             clarifying.value = null;
             flashError("✗ chat about this may not have landed — try again");
@@ -323,14 +323,14 @@ export function ApprovalCard({ approval, onResize }) {
     // the turn with the refusal.)
     setUnblockOverlay(id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
-    action(
+    void action(
       `/sessions/${encodeURIComponent(id)}/decision`,
       /** @satisfies {DecisionRequest} */ ({ decision, toolUseId: approval.tool_use_id }),
     ).then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
         if (deciding.value === id) deciding.value = null;
-        refreshTranscript(); // a refused card is stale or gone: show what is up now
+        void refreshTranscript(); // a refused card is stale or gone: show what is up now
       }
     });
     setTimeout(() => {
@@ -419,11 +419,11 @@ export function DialogCard({ dialog }) {
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
     };
-    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, /** @satisfies {DialogRequest} */ ({ ...body, text: dialog.text })).then(
+    void action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, /** @satisfies {DialogRequest} */ ({ ...body, text: dialog.text })).then(
       (ok) => {
         if (ok) return;
         clear();
-        refreshTranscript(); // a refused card is stale or gone: show the dialog up now
+        void refreshTranscript(); // a refused card is stale or gone: show the dialog up now
       },
     );
     setTimeout(clear, 5000);

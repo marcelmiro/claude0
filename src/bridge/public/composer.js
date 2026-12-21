@@ -164,7 +164,7 @@ export function SendNotice() {
       const row = page.rows.find((s) => s.id === other.sid);
       if (reviewFrom.value !== review) return;
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
-      if (row?.isActive) refreshSessions();
+      if (row?.isActive) void refreshSessions();
     } catch {
       if (reviewFrom.value === review) reviewFrom.value = { ...review, notice: "Couldn’t check History. Reopen to try again." };
     }
@@ -211,7 +211,7 @@ export function FailedSend({ message, retry, disabled, landed }) {
         ) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = "";
-          reattach(file, a);
+          void reattach(file, a);
         }}/></label>`
       }
     </div>`,
@@ -602,7 +602,7 @@ export function Composer({ disabled, status, retry }) {
   /** @param {File[]} files */
   function onFiles(files) {
     if (bashRef.current) leaveBashKeepingText();
-    addFiles(files);
+    void addFiles(files);
   }
   // A copied image arrives as a clipboard file. Text paste keeps the browser default, and so
   // does a mixed clipboard (e.g. an image copied off a web page also carries text).
@@ -611,7 +611,7 @@ export function Composer({ disabled, status, retry }) {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
-    addFiles(files);
+    void addFiles(files);
   }
   // Images are downscaled and sent as images (Claude sees them); anything else — or an image
   // the browser can't decode — goes up as a file whose path rides in the message.
@@ -680,7 +680,7 @@ export function Composer({ disabled, status, retry }) {
   // otherwise run as a shell command.
   function dictateTap() {
     if (bashRef.current && dict.current.phase === "idle") leaveBashKeepingText();
-    micTap();
+    void micTap();
   }
   /** @param {string} url */
   function removeAttachment(url) {
@@ -708,7 +708,7 @@ export function Composer({ disabled, status, retry }) {
       const message = err instanceof Object && "message" in err ? err.message : undefined;
       d.phase = "idle";
       setDictFace("idle");
-      micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
+      void micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
       // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
       if (name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${message || err}`);
@@ -725,7 +725,7 @@ export function Composer({ disabled, status, retry }) {
     // captured rather than show red over a mic that hears nothing.
     if (track)
       track.onended = track.onmute = () => {
-        if (dict.current.phase === "recording") finishDictation();
+        if (dict.current.phase === "recording") void finishDictation();
       };
     d.recorder = startRecorder(stream);
     d.stopMeter = startMeter(stream);
@@ -831,7 +831,7 @@ export function Composer({ disabled, status, retry }) {
     const entry = { id: res.id, raw: res.text, final: res.text };
     insertDictation(res.text);
     dictations.current.push(entry);
-    if (res.id) cleanDictation(forSid, res.id, entry);
+    if (res.id) void cleanDictation(forSid, res.id, entry);
     return true;
   }
   // Append to the end of the box, spaced from what's there — never at the caret, which a
@@ -903,7 +903,7 @@ export function Composer({ disabled, status, retry }) {
         const learned = "reason" in reply ? undefined : reply.learned;
         if (!learned?.length) return;
         const forget = () =>
-          fetch("/dictation/forget", {
+          void fetch("/dictation/forget", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(/** @satisfies {DictationForgetRequest} */ ({ pairs: learned })),
@@ -946,13 +946,13 @@ export function Composer({ disabled, status, retry }) {
     el.blur(); // drop focus so the soft keyboard dismisses on submit
     // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
     if (bashRef.current) exitBash({ focus: false });
-    deliver(message, after);
+    void deliver(message, after);
   }
   // Retry uses the same delivery and interrupt path, without reading or clearing
   // the live draft. A decision or a session switch may have unmounted this box.
   useLayoutEffect(() => {
     retry.current = (message) => {
-      if (!disabled && sid === selectedId.value && beginSend(message, sid)) deliver(message);
+      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message);
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
@@ -1194,12 +1194,12 @@ export function Composer({ disabled, status, retry }) {
   // lands in the session's composer if it's open again by then, else in its saved draft.
   // A mic still starting is abandoned (micTap checks the phase after acquiring).
   useEffect(() => {
-    const onHide = () => document.hidden && dict.current.phase === "recording" && finishDictation();
+    const onHide = () => void (document.hidden && dict.current.phase === "recording" && finishDictation());
     document.addEventListener("visibilitychange", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       const d = dict.current;
-      if (d.phase === "recording") finishDictation();
+      if (d.phase === "recording") void finishDictation();
       else if (d.phase === "arming") d.phase = "idle";
     };
   }, []);

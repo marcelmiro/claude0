@@ -12,7 +12,7 @@
     "status": "bun run src/monitor.ts",
     "test": "bun test",
     "typecheck": "bun scripts/require-bun.ts && bun check --no-script && bun check --no-script -p tsconfig.web.json && bun check --no-script -p tsconfig.sw.json",
-    "lint": "bun scripts/require-bun.ts && bun lint --no-script --max-warnings=0",
+    "lint": "bun scripts/lint.ts",
     "fmt": "bun scripts/require-bun.ts && bun fmt --no-script",
     "check": "bun run typecheck && bun run lint && bun run fmt --check && bun test",
     "shoot": "bun run scripts/shoot.ts"

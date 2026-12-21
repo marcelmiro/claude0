@@ -19,7 +19,7 @@ import { useSwipeBack } from "./swipe-back.js";
 export function openNewSession() {
   if (pickerLaunch.value?.error) pickerLaunch.value = null; // a pending launch survives a reopen
   showNewSession.value = true;
-  refreshRepos();
+  void refreshRepos();
 }
 
 /** @param {RepoEntry} repo */
@@ -288,7 +288,7 @@ export function NewSession() {
           onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
             if (e.key === "Enter" && enterTarget) {
               e.preventDefault();
-              launchSession(enterTarget);
+              void launchSession(enterTarget);
             }
           }}
         />

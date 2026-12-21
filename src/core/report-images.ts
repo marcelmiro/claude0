@@ -6,6 +6,7 @@ import { bridgePort, portkeyOrigin, probe } from "./doctor";
 import { isValidSessionId } from "./last-turn";
 import { REPORT_ID } from "../bridge/public/report-parts.js";
 import type { ReportImage } from "../types";
+import { has, isRecord } from "./parse";
 
 const DIR = `${PATHS.dir}/reports`;
 const RETENTION = 90 * 86_400_000;
@@ -14,6 +15,17 @@ interface Report {
   sessionId: string;
   url: string;
   images: ReportImage[];
+}
+
+/** A `report.json` as `saveReport` wrote it, or null: an image that doesn't parse would shift the numbering of the rest. */
+function parseReport(v: unknown): Report | null {
+  if (!isRecord(v) || !has(v, "sessionId", "string") || !has(v, "url", "string") || !Array.isArray(v.images)) return null;
+  const images: ReportImage[] = [];
+  for (const i of v.images) {
+    if (!isRecord(i) || !has(i, "width", "number") || !has(i, "height", "number") || !has(i, "type", "string")) return null;
+    images.push({ width: i.width, height: i.height, type: i.type });
+  }
+  return { sessionId: v.sessionId, url: v.url, images };
 }
 
 async function saveImage(path: string, dest: string) {
@@ -54,7 +66,7 @@ export async function readReport(id: string): Promise<Report | null> {
   try {
     const file = Bun.file(`${DIR}/${id}/report.json`);
     if (Date.now() - file.lastModified >= RETENTION) return null;
-    return await file.json();
+    return parseReport(await file.json());
   } catch {
     return null;
   }

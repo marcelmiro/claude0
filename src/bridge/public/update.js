@@ -53,7 +53,7 @@ async function inspect() {
  */
 export function watchShellUpdates(reg) {
   registration = reg;
-  navigator.serviceWorker.addEventListener("controllerchange", inspect);
+  navigator.serviceWorker.addEventListener("controllerchange", () => void inspect());
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden)
       reg
@@ -61,7 +61,7 @@ export function watchShellUpdates(reg) {
         .catch(() => {})
         .finally(inspect);
   });
-  inspect();
+  void inspect();
 }
 
 /** Resolves once a build newer than the active worker is active, or at once when there is none. */

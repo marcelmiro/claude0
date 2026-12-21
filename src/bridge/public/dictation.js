@@ -150,7 +150,7 @@ export function holdScreenAwake() {
   const lock = navigator.wakeLock
     ? navigator.wakeLock.request("screen").catch((err) => (dtrace("wake-lock-failed", { error: String(err && err.message) }), null))
     : (dtrace("wake-lock-failed", { error: "unsupported" }), Promise.resolve(null));
-  return () => lock.then((l) => l && l.release().catch(() => {}));
+  return () => void lock.then((l) => l && l.release().catch(() => {}));
 }
 /**
  * @param {MediaStream} stream

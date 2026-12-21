@@ -14,6 +14,37 @@ ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**
 "no-control-regex" = "off"
 # Best-effort cleanup (kill a child, remove a temp file) swallows its error on purpose.
 "no-empty" = ["warn", { allowEmptyCatch = true }]
+# Type-aware (`bun lint --type-aware`): an unhandled promise, an `any` flowing into typed code, and
+# a narrowing `as` are errors. Claude Code's formats are parsed in core/claude-formats.ts, claude0's
+# own files with core/parse.ts, so a cast has no place left to be needed.
+"typescript/no-floating-promises" = "error"
+"typescript/no-misused-promises" = "error"
+"typescript/await-thenable" = "error"
+"typescript/no-unsafe-assignment" = "error"
+"typescript/no-unsafe-argument" = "error"
+"typescript/no-unsafe-member-access" = "error"
+"typescript/no-unsafe-return" = "error"
+"typescript/no-unsafe-call" = "error"
+"typescript/no-unsafe-type-assertion" = "error"
+"typescript/no-unnecessary-type-assertion" = "error"
+"typescript/switch-exhaustiveness-check" = ["error", { considerDefaultExhaustiveForUnions = true }]
+"typescript/only-throw-error" = "error"
+# An async function with no await still turns a throw into a rejected promise, which callers and
+# test seams rely on (tmux sends, doctor checks' run): dropping `async` would change that.
+"typescript/require-await" = "off"
+"require-await" = "off"
+
+# Portkey's browser JS reads its JSON untyped until its own strict pass lands; there the unsafe-*
+# rules would flag every read, so only the promise rules run on it.
+[[lint.overrides]]
+files = ["src/bridge/public/**/*.js", "src/shared/**/*.js"]
+rules = { "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-call" = "off" }
+
+# bun lint fails to parse this file's JSDoc `@overload` ("Identifier 'loadReport' has already been
+# declared") whenever a type-aware rule is on, so none run on it.
+[[lint.overrides]]
+files = ["src/bridge/public/report-document.js"]
+rules = { "typescript/no-floating-promises" = "off", "typescript/no-misused-promises" = "off", "typescript/await-thenable" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/no-unnecessary-type-assertion" = "off", "typescript/switch-exhaustiveness-check" = "off", "typescript/only-throw-error" = "off" }
 
 [fmt]
 printWidth = 140
