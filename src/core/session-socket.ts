@@ -32,7 +32,10 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
           if (s.write(line) < Buffer.byteLength(line)) done(new Error("short write"));
           s.end();
         },
-        close: (_s, e) => done(e),
+        close: (_s, e) => {
+          if (e) traceCatch(e);
+          done();
+        },
         error: (_s, e) => {
           clearTimeout(timer);
           reject(e);
