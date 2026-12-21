@@ -14,9 +14,7 @@ Claude0 Ideas Backlog
 - Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
 
 ### Dev bridges (`c0 dev`)
-- Fold `scripts/lab.sh` into `c0 dev` as a third mode (e.g. `--sandbox`): a real Claude in its own tmux server with throwaway hooks, one per worktree, so parallel sessions stop sharing the single lab. Then delete `lab.sh`.
 - Before/after screenshot board for each portkey PR: run base and branch dev bridges, take the same screens, put the pair in the PR description.
-- Fixtures built from real transcripts: copy chosen session JSONLs into a fixture dev bridge's home so rendering bugs reproduce without live data.
 
 ### Experiments
 - Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
