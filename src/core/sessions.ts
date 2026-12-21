@@ -96,6 +96,7 @@ export async function discoverSessions(opts?: {
   }
 
   // Phase A: Gather tmux panes and Claude processes in parallel.
+  const panesListedAt = Date.now();
   const [panes, claudeProcesses] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   // Build a TTY→process map. ps reports "ttys001", tmux reports "/dev/ttys001".
@@ -175,7 +176,7 @@ export async function discoverSessions(opts?: {
   if (opts?.persistPanes !== false) {
     await savePaneSessions(forkFixes);
     await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
-    await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)));
+    await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }
 
   // Phase B: Discover archived sessions from index files. With `archivedTtlMs` (bridge

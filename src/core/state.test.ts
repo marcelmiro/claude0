@@ -67,14 +67,23 @@ test("processHookEvents: reading is non-destructive (no truncate race)", async (
 
 test("reconcilePaneFiles drops only files for panes absent from tmux", async () => {
   await savePaneSessions({ "%1": "live", "%2": "dead" });
-  await reconcilePaneFiles(new Set(["%1"]));
+  const listedAt = Date.now() + 1000;
+  await reconcilePaneFiles(new Set(["%1"]), listedAt);
   expect(await loadPaneSessions()).toEqual({ "%1": "live" });
 });
 
 test("reconcilePaneFiles keeps every file when the live set is empty (a failed tmux list, not an empty server)", async () => {
   await savePaneSessions({ "%1": "a", "%2": "b" });
-  await reconcilePaneFiles(new Set());
+  await reconcilePaneFiles(new Set(), Date.now() + 1000);
   expect(await loadPaneSessions()).toEqual({ "%1": "a", "%2": "b" });
+});
+
+test("reconcilePaneFiles keeps a file written after its pane list was taken (a pane opened mid-discovery)", async () => {
+  const listedAt = Date.now();
+  await Bun.sleep(5);
+  await savePaneSessions({ "%1": "live", "%9": "new-pane" });
+  await reconcilePaneFiles(new Set(["%1"]), listedAt);
+  expect(await loadPaneSessions()).toEqual({ "%1": "live", "%9": "new-pane" });
 });
 
 // --- phonePushed: scoped to one attention episode ----------------------------------

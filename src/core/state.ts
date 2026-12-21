@@ -1,4 +1,4 @@
-import { readdir, unlink, rename, writeFile, mkdir, link } from "node:fs/promises";
+import { readdir, unlink, rename, writeFile, mkdir, link, stat } from "node:fs/promises";
 import { PATHS } from "./config";
 import type { AggregateStatus, HeldAlert, State, Session, SessionNotificationState } from "../types";
 
@@ -60,8 +60,10 @@ export async function savePaneSessions(map: Record<string, string>, { onlyNew = 
  *  on the full live-pane set (not "has a claude process") so a transient ps/tmux miss can't
  *  delete a still-live mapping — preserving the old disk-survives-a-cache-miss safety net.
  *  An empty set never prunes: `listPanes()` returns [] when tmux hangs or errors, and pruning
- *  on that wipes every mapping, leaving live panes id-less until their next SessionStart. */
-export async function reconcilePaneFiles(livePaneIds: Set<string>): Promise<void> {
+ *  on that wipes every mapping, leaving live panes id-less until their next SessionStart.
+ *  A file written at or after `listedAt` belongs to a pane opened after the list was taken:
+ *  only its SessionStart hook writes it, so pruning it would leave that pane id-less for good. */
+export async function reconcilePaneFiles(livePaneIds: Set<string>, listedAt: number): Promise<void> {
   if (livePaneIds.size === 0) return;
   try {
     const files = await readdir(PANES_DIR);
@@ -69,6 +71,7 @@ export async function reconcilePaneFiles(livePaneIds: Set<string>): Promise<void
       files.map(async (f) => {
         if (f.endsWith(".tmp") || livePaneIds.has(f)) return;
         try {
+          if ((await stat(`${PANES_DIR}/${f}`)).mtimeMs >= listedAt) return;
           await unlink(`${PANES_DIR}/${f}`);
         } catch {}
       }),
