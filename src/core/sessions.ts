@@ -69,6 +69,7 @@ export function resolvePaneSessionId(
 let archivedCache: { ts: number; activeKey: string; sessions: Session[] } | null = null;
 
 export async function discoverSessions(opts?: {
+  persistPanes?: boolean;
   skipArchivedSummaries?: boolean;
   nameMap?: Record<string, string>;
   archivedTtlMs?: number;
@@ -171,9 +172,11 @@ export async function discoverSessions(opts?: {
   // resolutions the hook never wrote, never over a file the hook already wrote. Prune files for
   // panes that have left tmux entirely (the full pane set, not just claude panes, so a
   // transient miss can't drop a live mapping).
-  await savePaneSessions(forkFixes);
-  await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
-  await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)));
+  if (opts?.persistPanes !== false) {
+    await savePaneSessions(forkFixes);
+    await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
+    await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)));
+  }
 
   // Phase B: Discover archived sessions from index files. With `archivedTtlMs` (bridge
   // opt-in — never for skipArchivedSummaries results, whose entries lack summaries),

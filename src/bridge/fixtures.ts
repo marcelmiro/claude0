@@ -11,6 +11,7 @@
 import type {
   ActionReply,
   BranchChanges,
+  ComposerConfig,
   DictationAvailability,
   DictationCleanup,
   DictationOutcome,
@@ -26,6 +27,7 @@ import type {
   PaneDialog,
   PendingApproval,
   SessionsPayload,
+  SlashCommand,
   ShellScrollback,
   TranscriptPayload,
   TranscriptTurn,
@@ -952,10 +954,6 @@ const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   repos: [{ repo: "claude0", count: 2 }],
 };
 
-/**
- * Canned payload for a request, or `undefined` if this isn't a fixture route (so the
- * caller falls through to the real handler — e.g. `/stream` keeps its live SSE).
- */
 // The failing run: also what a fixture `POST /shell` answers.
 const FIXTURE_FAILED_RUN: ShellRun = {
   command: "git -C ~/dev/claude0 stauts",
@@ -1043,9 +1041,14 @@ type FixtureBody =
   | DictationAvailability
   | DictateResponse
   | DictationCleanup
-  | DictationOutcome;
+  | DictationOutcome
+  | ComposerConfig
+  | SlashCommand[];
 
 export function fixtureData(method: string, path: string, params?: URLSearchParams): FixtureBody | undefined {
+  if (method === "GET" && path === "/composer") return { skills: ["/compact"] };
+  if (method === "GET" && /^\/sessions\/[^/]+\/skills$/.test(path))
+    return [{ name: "compact", source: "builtin", description: "Summarize the conversation to free up context" }];
   if (method === "GET" && path === "/sessions") return fixtureSessions();
   if (method === "GET" && path === "/repos") return FIXTURE_REPOS;
   if (method === "GET" && path === "/history") {
