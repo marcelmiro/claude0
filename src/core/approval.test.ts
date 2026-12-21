@@ -263,6 +263,16 @@ test("reapDeadSessionFiles removes dead ids across all dirs, keeps live", () => 
   expect(existsSync(`${DECISIONS_DIR}/dead.json`)).toBe(false);
 });
 
+test("reapDeadSessionFiles reaps nothing against an empty live set (a failed ps or tmux probe reads as no sessions)", () => {
+  writeFileSync(eventLogPath("live"), "{}\n");
+  writeFileSync(`${PENDING_DIR}/live.json`, "{}");
+
+  reapDeadSessionFiles(new Set());
+
+  expect(existsSync(eventLogPath("live"))).toBe(true);
+  expect(existsSync(`${PENDING_DIR}/live.json`)).toBe(true);
+});
+
 test("reapDeadSessionFiles leaves in-flight `.tmp` files alone (Stop-hook trim race)", () => {
   // The Stop hook trims an over-budget log via `tail > <id>.jsonl.tmp && mv`.
   // The reaper must not delete the temp mid-rename — `<id>` is live, and the
