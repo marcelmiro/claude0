@@ -10,6 +10,7 @@ import { useSwipeBack } from "./swipe-back.js";
 
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").NewSessionRequest} NewSessionRequest
  * @typedef {import("../../types").RepoEntry} RepoEntry
  * @typedef {{ base: RepoEntry, wts: RepoEntry[] }} RepoGroup a base checkout and its worktrees
  */
@@ -37,7 +38,7 @@ export async function launchSession(repo) {
     const r = await fetch("/sessions/new", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: repo.path, name: repo.name, sessionId }),
+      body: JSON.stringify(/** @satisfies {NewSessionRequest} */ ({ path: repo.path, name: repo.name, sessionId })),
       signal: slowTimeout(), // blocks until the new pane's prompt is live
     });
     /** @type {Partial<ActionReply>} */

@@ -107,6 +107,24 @@ the component's body is checked against, not its callers. The conventions:
 - `beginSend` returns `message is SendableMessage` (`failed-sends.js`): past it, every file
   of the message is in memory, which `deliver` needs to upload them.
 
+## Typed bridge requests
+
+Every JSON body the phone POSTs is typed once too, in `src/types.ts` (§ What portkey sends
+the bridge): `MessageRequest`, `AnswerRequest`, `DecisionRequest`, `RewindRequest` and one
+per other route. Request bodies are untrusted network input, so the two sides hold them
+differently:
+
+- Portkey builds each body as its type before `JSON.stringify`: `/** @satisfies {X} */ ({ … })`
+  on the literal, or `/** @type {X} */` on the variable holding it, so a renamed or missing
+  field fails there. `actions.js`'s `action()` takes only a `VerbRequest` (the session verbs'
+  bodies) or a `FormData`. A builder that passes a wider object through (the dictation list,
+  the push keys, the net-trace queue) still sends an extra key unchecked, as with responses.
+- `server.ts` reads a body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of
+  every member, for a union), each value `unknown`. A route narrows each field with its own
+  `typeof`/`isValidSessionId`/`isRecord` check before use, so reading a field the type no
+  longer has, or passing one on unchecked, fails `bun check`. Never type a body as an
+  already-valid `X`.
+
 ## Screens and back
 
 There is no router: `App` shows the first set screen signal in a fixed order — the open

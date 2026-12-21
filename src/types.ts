@@ -1315,3 +1315,116 @@ export interface SessionPrs {
   /** False when a lookup failed (gh offline, auth): an open PR may be missing, so "all merged" can't be said. */
   complete: boolean;
 }
+
+// --- What portkey sends the bridge -----------------------------------------------------
+// Every JSON body the phone POSTs. Portkey builds each as its type and server.ts reads it as
+// `Untrusted<X>`, narrowing each field with a runtime check before use (docs/portkey.md
+// § Typed bridge requests), so a field renamed on one side fails the typecheck on the other.
+
+type AllKeys<T> = T extends unknown ? keyof T : never;
+
+/**
+ * A request body as the bridge parses it: the keys of `T` (of every member, for a union),
+ * each value unchecked network input until a `typeof` or guard narrows it.
+ */
+export type Untrusted<T> = { [K in AllKeys<T>]?: unknown };
+
+/** `POST /push/subscribe`: this device's Web Push subscription, `keys` as `PushSubscription.toJSON()` gives them. */
+export interface PushSubscribeRequest {
+  deviceId: string;
+  subscription: { endpoint: string; keys?: { p256dh?: string; auth?: string } };
+}
+
+/** `POST /shell`: one command line to run on the host. */
+export interface ShellRequest {
+  command: string;
+}
+
+/** `POST /sessions/new`: the repo to launch Claude in. The phone mints `sessionId` so a launch whose response was lost is still found by it. */
+export interface NewSessionRequest {
+  path: string;
+  name: string;
+  sessionId?: string;
+}
+
+/** `POST /stream/open`: the one session this device has open (`null` = none), the transcript revision it holds, and whether the user opened it (`handover`). */
+export interface StreamOpenRequest {
+  sessionId: string | null;
+  rev: string | null;
+  handover?: true;
+}
+
+/** `POST /net/trace`: the phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
+export type NetTraceRequest = Record<string, unknown>[];
+
+/** A dictation inserted into a draft: as heard, and as it ended up when the message was sent. */
+export interface DictatedText {
+  id?: string | null;
+  raw: string;
+  final: string;
+}
+
+/** `POST /dictation/outcome`: what dictation inserted vs the message finally sent. */
+export interface DictationOutcomeRequest {
+  sessionId: string;
+  dictations: DictatedText[];
+  sent: string;
+}
+
+/** `POST /dictation/forget`: learned mis-hearings to drop again (the Undo on the "Learned" notice). */
+export interface DictationForgetRequest {
+  pairs: DictationOutcome["learned"];
+}
+
+/** `POST /sessions/:id/handoff`: approve or decline a linked-handoff offer. */
+export interface HandoffRequest {
+  offerId: string;
+  decision: "approve" | "decline";
+}
+
+/** `POST /sessions/:id/decision`: answer the approval card, pinned to the tool it showed. */
+export interface DecisionRequest {
+  decision: "allow" | "deny";
+  reason?: string;
+  toolUseId?: string;
+}
+
+/** The dialog card's tap: an option it rendered (label-pinned), or Escape. */
+export type DialogChoice = { option: number; label: string } | { dismiss: true };
+
+/** `POST /sessions/:id/dialog`: the tap, plus the dialog lines the card showed (the bridge refuses a tap from a stale card). */
+export type DialogRequest = DialogChoice & { text?: string[] };
+
+/** `POST /sessions/:id/rewind`: rewind to before the message `upCount` prompts up, whose text must match. */
+export interface RewindRequest {
+  upCount: number;
+  text: string;
+  mode: "conversation" | "both";
+}
+
+/** `POST /sessions/:id/message` without attachments (those go as multipart form data). */
+export interface MessageRequest {
+  text: string;
+  usedDraft?: string;
+}
+
+/** `POST /sessions/:id/answer`: one entry per question, an option index or (multi-select) sorted indices. */
+export interface AnswerRequest {
+  selections: (number | number[])[];
+  toolUseId?: string;
+}
+
+/** `POST /sessions/:id/snooze`: the phone sends a `preset`; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
+export interface SnoozeRequest {
+  preset?: string;
+  until?: number | string;
+  prompt?: string;
+}
+
+/** `POST /sessions/:id/block`: the note the session is blocked on. */
+export interface BlockRequest {
+  note: string;
+}
+
+/** `POST /sessions/:id/config`: exactly one of a model or an effort to switch to. */
+export type ConfigRequest = { model: string } | { effort: string };

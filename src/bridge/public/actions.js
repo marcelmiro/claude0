@@ -12,6 +12,16 @@ import { streamLive } from "./stream.js";
 
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").BlockRequest} BlockRequest
+ * @typedef {import("../../types").ConfigRequest} ConfigRequest
+ * @typedef {import("../../types").DecisionRequest} DecisionRequest
+ * @typedef {import("../../types").DialogRequest} DialogRequest
+ * @typedef {import("../../types").HandoffRequest} HandoffRequest
+ * @typedef {import("../../types").MessageRequest} MessageRequest
+ * @typedef {import("../../types").RewindRequest} RewindRequest
+ * @typedef {import("../../types").SnoozeRequest} SnoozeRequest
+ * @typedef {Record<string, never>} EmptyRequest the `{}` a verb with no arguments sends
+ * @typedef {MessageRequest | DecisionRequest | HandoffRequest | DialogRequest | RewindRequest | SnoozeRequest | BlockRequest | EmptyRequest} VerbRequest a session verb's JSON body
  * @typedef {{ reason: string | number, uncertain: boolean }} ActionFailure why a verb failed (an HTTP status when the bridge gave no reason), and whether it may have landed anyway
  * @typedef {{ id: string, title: string, reason: string | number, retry: (() => void) | null }} DisposalFailure
  */
@@ -23,7 +33,7 @@ import { streamLive } from "./stream.js";
 const flashFailure = (/** @type {ActionFailure} */ failure) => flashError(`✗ ${failure.reason}`);
 /**
  * @param {string} path
- * @param {Record<string, unknown> | FormData} body
+ * @param {VerbRequest | FormData} body
  * @param {{ pushed?: boolean, onFailure?: (failure: ActionFailure) => void, signal?: AbortSignal }} [opts]
  */
 export async function action(path, body, { pushed = false, onFailure = flashFailure, signal = slowTimeout() } = {}) {
@@ -59,7 +69,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
 
 // Like action(), but always refreshes on success (no `pushed` gate) and returns null on
 // failure — for callers reading extra fields (the /config confirmation `line`).
-/** @param {string} path @param {Record<string, unknown>} body */
+/** @param {string} path @param {ConfigRequest | EmptyRequest} body */
 export async function actionJson(path, body) {
   try {
     const r = await fetch(path, {
@@ -118,11 +128,11 @@ export async function restoreSession() {
   }
 }
 
-/** @param {string} mode */
+/** @param {RewindRequest["mode"]} mode */
 export async function rewind(mode) {
   const m = menuText.value;
   menuText.value = null;
-  if (!m) return;
+  if (!m || m.upCount === undefined) return; // the sheet offers Rewind only on a message with an upCount
   // Snapshot BEFORE the await: the target's truncation point + the transcript's current disk
   // revision. Rewind is offered only at the prompt (idle), so the tail is stable here.
   const sid = selectedId.value;
@@ -130,11 +140,14 @@ export async function rewind(mode) {
   const t = transcript.value;
   const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
   const rev0 = t ? t.rev : undefined;
-  const ok = await action(`/sessions/${encodeURIComponent(sid)}/rewind`, {
-    upCount: m.upCount,
-    text: m.text,
-    mode,
-  });
+  const ok = await action(
+    `/sessions/${encodeURIComponent(sid)}/rewind`,
+    /** @satisfies {RewindRequest} */ ({
+      upCount: m.upCount,
+      text: m.text,
+      mode,
+    }),
+  );
   if (!ok || sid !== selectedId.value) return; // failed (action flashed) or switched away
   if (keepTurns >= 0) rewindFloor.value = { keepTurns, rev: rev0 };
   composerPrefill.value = { text: m.text, sessionId: sid };
@@ -149,7 +162,7 @@ export function dismissDisposal(failure) {
 }
 /**
  * @param {string} verb
- * @param {Record<string, unknown>} body
+ * @param {SnoozeRequest | BlockRequest | EmptyRequest} body
  */
 async function dispose(verb, body, s = sessionMenu.value) {
   sessionMenu.value = null;
@@ -181,8 +194,8 @@ async function dispose(verb, body, s = sessionMenu.value) {
 }
 
 export const archiveSession = () => dispose("archive", {});
-export const snoozeSession = (/** @type {string} */ preset) => dispose("snooze", { preset });
-export const blockSession = (/** @type {string} */ note) => dispose("block", { note });
+export const snoozeSession = (/** @type {string} */ preset) => dispose("snooze", /** @satisfies {SnoozeRequest} */ ({ preset }));
+export const blockSession = (/** @type {string} */ note) => dispose("block", /** @satisfies {BlockRequest} */ ({ note }));
 
 export async function unparkSession() {
   const s = sessionMenu.value;

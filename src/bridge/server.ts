@@ -136,21 +136,33 @@ import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type 
 import type {
   ActionReply,
   AnswerRefusalCode,
+  AnswerRequest,
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  BlockRequest,
   ComposerConfig,
+  ConfigRequest,
+  DecisionRequest,
+  DialogRequest,
   DictationAvailability,
   DictationCleanup,
   DictationOutcome,
   DictateRefusal,
   DictateResponse,
+  DictatedText,
+  DictationForgetRequest,
+  DictationOutcomeRequest,
   GuardRefusal,
+  HandoffRequest,
   HistoryPayload,
   HistoryRow,
+  MessageRequest,
+  NewSessionRequest,
   PendingApproval,
   PullRequestInfo,
   PushRecent,
+  PushSubscribeRequest,
   PushSubscribed,
   PushVapidKey,
   Refusal,
@@ -158,17 +170,22 @@ import type {
   ReportImages,
   ReportResponse,
   RestoreState,
+  RewindRequest,
   Session,
   SessionPrs,
   SessionRow,
   SessionsPayload,
   ShellRefusal,
+  ShellRequest,
   ShellRun,
   ShellRunReply,
   ShellScrollback,
   SlashCommand,
+  SnoozeRequest,
+  StreamOpenRequest,
   TranscriptPayload,
   TranscriptUnchanged,
+  Untrusted,
 } from "../types";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
@@ -350,6 +367,19 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
     status,
     headers: { "content-type": "application/json", ...extra },
   });
+}
+
+/**
+ * A route's JSON body (docs/portkey.md § Typed bridge requests): `T`'s keys, every value
+ * unchecked until the route narrows it. A body that isn't JSON reads as `{}`; a JSON `null`
+ * still throws at the first field read (the unhandled-error 500).
+ */
+function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
+  return req.json().catch(() => ({}));
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 // Large full transcripts justify Brotli's extra CPU on a mobile link. Run it
@@ -1673,23 +1703,21 @@ async function route(req: Request): Promise<Response> {
     }
   }
   if (method === "POST" && path === "/push/subscribe") {
-    const body = (await req.json().catch(() => ({}))) as {
-      deviceId?: unknown;
-      subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
-    };
-    const sub = body.subscription;
+    const body = await jsonBody<PushSubscribeRequest>(req);
+    const sub: Untrusted<PushSubscribeRequest["subscription"]> | undefined = isRecord(body.subscription) ? body.subscription : undefined;
+    const keys: Untrusted<PushSubscribeRequest["subscription"]["keys"]> | undefined = isRecord(sub?.keys) ? sub.keys : undefined;
     if (
       !isValidDeviceId(body.deviceId) ||
       typeof sub?.endpoint !== "string" ||
       !sub.endpoint.startsWith("https://") ||
-      typeof sub.keys?.p256dh !== "string" ||
-      typeof sub.keys?.auth !== "string"
+      typeof keys?.p256dh !== "string" ||
+      typeof keys.auth !== "string"
     ) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
     saveSubscription(body.deviceId, {
       endpoint: sub.endpoint,
-      keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+      keys: { p256dh: keys.p256dh, auth: keys.auth },
     });
     return json({ ok: true });
   }
@@ -1730,7 +1758,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "GET" && path === "/shell")
     return json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" });
   if (method === "POST" && path === "/shell") {
-    const body = (await req.json().catch(() => ({}))) as { command?: unknown };
+    const body = await jsonBody<ShellRequest>(req);
     if (typeof body.command !== "string" || !body.command.trim())
       return json({ ok: false, reason: "bad-args" } satisfies ShellRefusal, 400);
     if (shellBusy) return json({ ok: false, reason: "busy" } satisfies ShellRefusal, 409);
@@ -1747,7 +1775,7 @@ async function route(req: Request): Promise<Response> {
   }
 
   if (method === "POST" && path === "/sessions/new") {
-    const body = (await req.json().catch(() => ({}))) as { path?: unknown; name?: unknown; sessionId?: unknown };
+    const body = await jsonBody<NewSessionRequest>(req);
     if (typeof body.path !== "string" || typeof body.name !== "string") {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
@@ -1851,7 +1879,7 @@ async function route(req: Request): Promise<Response> {
   // holds the current transcript revision), then append/snapshot deltas as it changes
   // (JSONL watcher + hook events). `sessionId: null` unsubscribes.
   if (method === "POST" && path === "/stream/open") {
-    const body = (await req.json().catch(() => ({}))) as { sessionId?: unknown; rev?: unknown; handover?: unknown };
+    const body = await jsonBody<StreamOpenRequest>(req);
     const sid = body.sessionId;
     // Shape-check the id like deviceId below: it reaches resolveTranscriptPath's Glob,
     // where metacharacters ("*", "../") would widen the scan past the named session.
@@ -1898,10 +1926,12 @@ async function route(req: Request): Promise<Response> {
   // failure the device queued while the network was down, and one `wait-trace:` line per
   // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
   if (method === "POST" && path === "/net/trace") {
-    const entries = (await req.json().catch(() => [])) as unknown;
+    // NetTraceRequest, logged as it is.
+    const entries: unknown = await req.json().catch(() => []);
     if (Array.isArray(entries)) {
-      for (const e of entries.slice(0, 50)) {
-        const tag = (e as { kind?: unknown } | null)?.kind === "wait" ? "wait-trace" : "net-trace";
+      const list: unknown[] = entries.slice(0, 50);
+      for (const e of list) {
+        const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
         console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
       }
     }
@@ -1975,12 +2005,12 @@ async function route(req: Request): Promise<Response> {
   }
 
   if (method === "POST" && path === "/dictation/outcome") {
-    const b = (await req.json().catch(() => ({}))) as { sessionId?: unknown; sent?: unknown; dictations?: unknown };
-    const dictations = Array.isArray(b.dictations)
-      ? b.dictations.filter(
-          (d): d is { id?: unknown; raw: string; final: string } => typeof d?.raw === "string" && typeof d?.final === "string",
-        )
-      : [];
+    const b = await jsonBody<DictationOutcomeRequest>(req);
+    const items: unknown[] = Array.isArray(b.dictations) ? b.dictations : [];
+    const dictations = items.filter(
+      (d): d is Untrusted<DictatedText> & Pick<DictatedText, "raw" | "final"> =>
+        isRecord(d) && typeof d.raw === "string" && typeof d.final === "string",
+    );
     if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length)
       return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
     logDictationOutcome({
@@ -1993,10 +2023,11 @@ async function route(req: Request): Promise<Response> {
   }
 
   if (method === "POST" && path === "/dictation/forget") {
-    const b = (await req.json().catch(() => ({}))) as { pairs?: unknown };
-    const pairs = Array.isArray(b.pairs)
-      ? b.pairs.filter((p): p is { heard: string; meant: string } => typeof p?.heard === "string" && typeof p?.meant === "string")
-      : [];
+    const b = await jsonBody<DictationForgetRequest>(req);
+    const items: unknown[] = Array.isArray(b.pairs) ? b.pairs : [];
+    const pairs = items.filter(
+      (p): p is DictationForgetRequest["pairs"][number] => isRecord(p) && typeof p.heard === "string" && typeof p.meant === "string",
+    );
     if (!pairs.length) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
     return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" } satisfies Refusal, 500);
   }
@@ -2066,7 +2097,7 @@ async function route(req: Request): Promise<Response> {
 
   const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
   if (method === "POST" && handoff) {
-    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; offerId?: unknown };
+    const body = await jsonBody<HandoffRequest>(req);
     if (typeof body?.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
@@ -2080,7 +2111,7 @@ async function route(req: Request): Promise<Response> {
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
   if (method === "POST" && decision) {
-    const body = (await req.json().catch(() => ({}))) as { decision?: unknown; reason?: unknown; toolUseId?: unknown };
+    const body = await jsonBody<DecisionRequest>(req);
     if (body.decision !== "allow" && body.decision !== "deny") {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
@@ -2098,23 +2129,19 @@ async function route(req: Request): Promise<Response> {
   // `{dismiss: true}` presses Escape.
   const dialog = path.match(/^\/sessions\/([^/]+)\/dialog$/);
   if (method === "POST" && dialog) {
-    const body = (await req.json().catch(() => ({}))) as { option?: unknown; label?: unknown; dismiss?: unknown; text?: unknown };
+    const body = await jsonBody<DialogRequest>(req);
     const id = decodeURIComponent(dialog[1]!);
     // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
     const text = Array.isArray(body.text) && body.text.every((s) => typeof s === "string") ? body.text.map(String) : undefined;
     if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
-    if (!Number.isInteger(body.option) || typeof body.label !== "string")
+    if (typeof body.option !== "number" || !Number.isInteger(body.option) || typeof body.label !== "string")
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    return sendResult(await answerDialog(id, { option: body.option as number, label: body.label }, text));
+    return sendResult(await answerDialog(id, { option: body.option, label: body.label }, text));
   }
 
   const rewind = path.match(/^\/sessions\/([^/]+)\/rewind$/);
   if (method === "POST" && rewind) {
-    const body = (await req.json().catch(() => ({}))) as {
-      upCount?: unknown;
-      text?: unknown;
-      mode?: unknown;
-    };
+    const body = await jsonBody<RewindRequest>(req);
     if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
@@ -2134,7 +2161,8 @@ async function route(req: Request): Promise<Response> {
       // multipart/form-data encoding rewrites every LF in a text field to CRLF (per spec,
       // unlike the JSON path), so a multi-line caption would reach the pane — and Claude's
       // transcript record — as CRLF, and the client's optimistic bubble (LF) never retires.
-      const text = typeof form.get("text") === "string" ? (form.get("text") as string).replace(/\r\n/g, "\n") : "";
+      const caption = form.get("text");
+      const text = typeof caption === "string" ? caption.replace(/\r\n/g, "\n") : "";
       const files = form.getAll("image").filter((v): v is File => v instanceof File);
       const docs = form.getAll("file").filter((v): v is File => v instanceof File);
       if (!text.trim() && files.length === 0 && docs.length === 0) return json({ ok: false, reason: "empty" } satisfies Refusal, 400);
@@ -2150,7 +2178,7 @@ async function route(req: Request): Promise<Response> {
       if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: message.trim() ? message : undefined });
       return sendResult(r);
     }
-    const body = (await req.json().catch(() => ({}))) as { text?: unknown; usedDraft?: unknown };
+    const body = await jsonBody<MessageRequest>(req);
     const text = body.text;
     if (typeof text !== "string") return json({ ok: false, reason: "bad-text" } satisfies Refusal, 400);
     const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
@@ -2161,22 +2189,26 @@ async function route(req: Request): Promise<Response> {
 
   const answer = path.match(/^\/sessions\/([^/]+)\/answer$/);
   if (method === "POST" && answer) {
-    const body = (await req.json().catch(() => ({}))) as { selections?: unknown; toolUseId?: unknown };
+    const body = await jsonBody<AnswerRequest>(req);
     const sels = body.selections;
     // Optional pin to the question the client rendered — a stale card must not answer
     // the question that replaced it. Older cached clients omit it; the gate is skipped.
     const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined;
     // One entry per question: each is a number (single-select) or number[] (multi-select).
-    const valid =
-      Array.isArray(sels) &&
-      sels.length > 0 &&
-      sels.every((s) => typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")));
-    if (!valid) return json({ ok: false, reason: "bad-selection" } satisfies Refusal<AnswerRefusalCode>, 400);
+    if (
+      !Array.isArray(sels) ||
+      sels.length === 0 ||
+      !sels.every(
+        (s): s is AnswerRequest["selections"][number] =>
+          typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")),
+      )
+    )
+      return json({ ok: false, reason: "bad-selection" } satisfies Refusal<AnswerRefusalCode>, 400);
     const id = decodeURIComponent(answer[1]!);
     // A parked job's open question lives in the JOB session's hook state; its pane
     // resolves back through the parent (resolveSessionPane's parked-job join).
     const txId = (await parkedJobSessions()).get(id) ?? id;
-    const r = await answerSessionQuestion(txId, sels as (number | number[])[], toolUseId);
+    const r = await answerSessionQuestion(txId, sels, toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
   }
@@ -2240,7 +2272,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(snooze[1]!);
     // Phone: {preset}. An agent snoozing its own session (dotfiles `snooze-self`): {until, prompt}
     // — until is epoch ms or an ISO time, prompt the message the session resumes with.
-    const body = (await req.json().catch(() => ({}))) as { preset?: unknown; until?: unknown; prompt?: unknown };
+    const body = await jsonBody<SnoozeRequest>(req);
     const now = Date.now();
     const wakeAt =
       typeof body.preset === "string" && isWakePreset(body.preset)
@@ -2269,7 +2301,7 @@ async function route(req: Request): Promise<Response> {
   const block = path.match(/^\/sessions\/([^/]+)\/block$/);
   if (method === "POST" && block) {
     const id = decodeURIComponent(block[1]!);
-    const body = (await req.json().catch(() => ({}))) as { note?: unknown };
+    const body = await jsonBody<BlockRequest>(req);
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
@@ -2406,16 +2438,15 @@ async function route(req: Request): Promise<Response> {
   const config = path.match(/^\/sessions\/([^/]+)\/config$/);
   if (method === "POST" && config) {
     const id = decodeURIComponent(config[1]!);
-    const body = (await req.json().catch(() => ({}))) as { model?: unknown; effort?: unknown };
-    const hasModel = typeof body.model === "string";
-    const hasEffort = typeof body.effort === "string";
-    if (hasModel === hasEffort) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400); // need exactly one
-    if (hasModel) {
-      if (!isModelArg(body.model as string)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-      return sendResult(await setSessionModelEffort(id, "model", body.model as string));
-    }
-    if (!isEffortArg(body.effort as string)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    return sendResult(await setSessionModelEffort(id, "effort", body.effort as string));
+    const body = await jsonBody<ConfigRequest>(req);
+    const model = typeof body.model === "string" ? body.model : undefined;
+    const effort = typeof body.effort === "string" ? body.effort : undefined;
+    // need exactly one, from its allowlist
+    if (model !== undefined && effort === undefined && isModelArg(model))
+      return sendResult(await setSessionModelEffort(id, "model", model));
+    if (effort !== undefined && model === undefined && isEffortArg(effort))
+      return sendResult(await setSessionModelEffort(id, "effort", effort));
+    return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
   }
 
   return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);

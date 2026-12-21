@@ -65,7 +65,7 @@ export function buildContext(input: {
   for (const t of input.turns) {
     for (const b of t.content) {
       if (b.type === "tool_use" && b.input && typeof b.input === "object") {
-        const p = (b.input as Record<string, unknown>).file_path ?? (b.input as Record<string, unknown>).path;
+        const p = b.input.file_path ?? b.input.path;
         if (typeof p === "string" && p) files.push(p.split("/").pop()!);
       } else if (b.type === "text" && b.text.trim()) {
         prose.push(`${t.role}: ${b.text.trim().slice(0, 800)}`);

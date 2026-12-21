@@ -316,7 +316,7 @@ export function ConfigSheet() {
   const t = transcript.value;
   const curModel = t && t.model;
   const curEffort = t && t.effort;
-  const apply = async (/** @type {Record<string, unknown>} */ body) => {
+  const apply = async (/** @type {import("../../types").ConfigRequest} */ body) => {
     const sid = selectedId.value;
     close();
     if (!sid) return;
