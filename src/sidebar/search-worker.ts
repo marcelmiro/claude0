@@ -10,6 +10,7 @@ import { addContentSnippets, loadAllSessions, searchEntries, type SearchEntry } 
 import { parseSearchRequest, type SearchHit, type SearchRequest, type SearchResponse } from "./search-protocol";
 import { indexProgress } from "../core/search-index";
 import { loadNameCache } from "../core/names";
+import { traceCatch } from "../core/debug";
 
 /** Entries older than this are reloaded — after answering, never before. */
 const STALE_MS = 15_000;
@@ -64,7 +65,9 @@ export async function searchWorker(): Promise<void> {
       if (!entries) await load();
       else if (!reloading && Date.now() - loadedAt > STALE_MS) {
         reloading = load()
-          .catch(() => {})
+          .catch((err: unknown) => {
+            traceCatch(err);
+          })
           .finally(() => {
             reloading = null;
           });
@@ -76,6 +79,7 @@ export async function searchWorker(): Promise<void> {
       process.stdout.write(`${JSON.stringify(res)}\n`);
       console.error(`[search-worker] q=${JSON.stringify(req.q)} hits=${total} ms=${(performance.now() - t0).toFixed(1)}`);
     } catch (e) {
+      traceCatch(e);
       console.error("[search-worker] query failed:", e);
       process.stdout.write(`${JSON.stringify({ seq: req.seq, total: 0, hits: [] } satisfies SearchResponse)}\n`);
     }

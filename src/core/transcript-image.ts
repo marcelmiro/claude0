@@ -6,6 +6,7 @@
 import { jsonlLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -37,7 +38,8 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
         return { bytes: new Uint8Array(Buffer.from(src.data, "base64")), mediaType: src.media_type };
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // unreadable file — same as not found
   }
   return null;

@@ -9,6 +9,7 @@ import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import type { DictationOutcome, TranscriptTurn } from "../types";
 import { has, isRecord, parseJson, str } from "./parse";
+import { traceCatch } from "./debug";
 
 export const OPENAI_KEY_PATH = `${PATHS.dir}/openai-key`;
 const STT_MODEL = "gpt-transcribe";
@@ -24,7 +25,8 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 export function openaiKey(): string | null {
   try {
     return readFileSync(OPENAI_KEY_PATH, "utf8").trim() || null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -123,13 +125,17 @@ export async function transcribe(
       body,
       signal: AbortSignal.timeout(STT_TIMEOUT_MS),
     });
-    const j = await r.json().catch(() => ({}));
+    const j = await r.json().catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
     if (!r.ok) {
       const message = isRecord(j) && isRecord(j.error) ? str(j.error.message) : undefined;
       return { error: `openai ${r.status}: ${message ?? ""}`.trim().slice(0, 200) };
     }
     return { text: ((isRecord(j) ? str(j.text) : undefined) ?? "").trim() };
   } catch (e) {
+    traceCatch(e);
     return { error: `openai: ${String(e).slice(0, 200)}` };
   }
 }
@@ -278,7 +284,8 @@ export async function keepDictationAudio(id: string, audio: Blob, keep = 200): P
       .map((f) => ({ f, t: statSync(`${AUDIO_DIR}/${f}`).mtimeMs }))
       .sort((a, b) => b.t - a.t);
     for (const { f } of files.slice(keep)) unlinkSync(`${AUDIO_DIR}/${f}`);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* best-effort */
   }
 }
@@ -384,7 +391,8 @@ export function readLearned(): Correction[] {
         ? [{ heard: c.heard, meant: c.meant, count: c.count, at: c.at }]
         : [],
     );
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -434,7 +442,8 @@ export function recordCorrections(confirmed: { heard: string; meant: string }[])
     writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) } satisfies LearnedFile));
     const known = new Set(prev.map(pairKey));
     return confirmed.filter((c) => !known.has(pairKey(c)));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -445,7 +454,8 @@ export function forgetCorrections(pairs: { heard: string; meant: string }[]): bo
   try {
     writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(pairKey(c))) } satisfies LearnedFile));
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -457,7 +467,8 @@ function appendDictationLog(entry: Record<string, unknown>): void {
   try {
     mkdirSync(PATHS.dir, { recursive: true });
     appendFileSync(DICTATION_LOG_PATH, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* best-effort */
   }
 }

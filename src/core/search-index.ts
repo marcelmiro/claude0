@@ -12,6 +12,7 @@ import { homedir } from "os";
 import { PATHS } from "./config";
 import { recordProse } from "./transcript";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export const SEARCH_DB = `${PATHS.dir}/search.db`;
 /** Bump on any schema or extraction change: the writer deletes the file and rebuilds. */
@@ -48,7 +49,8 @@ CREATE INDEX IF NOT EXISTS prose_rows_session ON prose_rows(session_id);
 function schemaVersion(db: Database): string | null {
   try {
     return db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value ?? null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // fresh file, no meta table yet
   }
 }
@@ -81,7 +83,8 @@ function openWriter(dbPath: string): Database {
       return create(dbPath);
     }
     db.close();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // corrupt — fall through to a rebuild
   }
   deleteIndex(dbPath);
@@ -201,7 +204,8 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
       let st;
       try {
         st = statSync(path);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
       const sessionId = path.slice(path.lastIndexOf("/") + 1, -".jsonl".length);
@@ -262,7 +266,8 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
           const { prose, end } = await readProse(p.path, p.from, p.size, p.sessionId);
           batch.push({ p, prose, end });
           bytes += p.size - p.from;
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           // vanished or unreadable mid-pass — the next pass sees it again
         }
       }
@@ -326,7 +331,8 @@ function readerDb(dbPath = SEARCH_DB): Database | null {
   let ino: number;
   try {
     ino = statSync(dbPath).ino;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     reader?.db.close();
     reader = null;
     return null; // no index yet — every query retries
@@ -337,7 +343,8 @@ function readerDb(dbPath = SEARCH_DB): Database | null {
   try {
     reader = { db: new Database(dbPath, { readonly: true }), ino };
     return reader.db;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -354,7 +361,8 @@ export const searchIndex: ContentIndex = {
         )
         .all(q);
       return new Set(rows.map((r) => r.session_id));
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return undefined; // schema not created yet, or a writer mid-rebuild
     }
   },
@@ -371,7 +379,8 @@ export const searchIndex: ContentIndex = {
         )
         .get(q, sessionId);
       return row ? cutSnippet(row.text, word) : undefined;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return undefined;
     }
   },
@@ -401,7 +410,8 @@ export function indexProgress(): number | null {
     if (built) return null;
     const p = db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'progress'").get();
     return p ? Number(p.value) : 0;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // a writer that can't build (no FTS5) must not leave "indexing 0%" up forever
   }
 }

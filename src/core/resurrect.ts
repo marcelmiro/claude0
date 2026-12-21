@@ -13,6 +13,7 @@ import type { DeploymentRole } from "../types";
 import { getBaseRepoPath } from "./git";
 import { recoverWorktreeTranscript, isDirectory } from "./recover";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
+import { traceCatch } from "./debug";
 
 /**
  * The cwd `save-sessions` should record for a session, given the pane's current cwd and
@@ -107,7 +108,8 @@ export async function resurrectOptionSet(): Promise<boolean> {
   try {
     const out = await Bun.$`tmux show-option -gqv @resurrect-save-dir`.quiet().text();
     return out.trim().length > 0;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }

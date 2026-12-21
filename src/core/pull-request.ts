@@ -11,6 +11,7 @@
 
 import type { PullRequestInfo } from "../types";
 import { has, isRecord, parseJson, str } from "./parse";
+import { traceCatch } from "./debug";
 
 /**
  * `git@github.com:owner/repo.git` / `https://github.com/owner/repo` → `owner/repo`.
@@ -29,7 +30,8 @@ async function git(root: string, args: string[]): Promise<string> {
   try {
     const r = await Bun.$`git -C ${root} ${args}`.nothrow().quiet();
     return r.exitCode === 0 ? r.stdout.toString().trim() : "";
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -49,7 +51,8 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
         .quiet();
     if (r.exitCode === 0) return r.stdout.toString().trim();
     return r.stderr.toString().includes("no pull requests found") ? "" : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // gh not installed
   }
 }

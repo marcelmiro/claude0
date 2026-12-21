@@ -3,6 +3,7 @@ import { existsSync } from "fs";
 import { basename, join } from "path";
 import type { SlashCommand } from "../types";
 import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -68,9 +69,13 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
         try {
           const fm = parseFrontmatter(await Bun.file(`${skillsDir}/${rel}`).text());
           out.push({ name: folder, description: fm.description ?? "", source });
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   const cmdDir = `${claudeDir}/commands`;
@@ -82,9 +87,13 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
         try {
           const fm = parseFrontmatter(await Bun.file(`${cmdDir}/${rel}`).text());
           out.push({ name, description: fm.description ?? "", source });
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   return out;
@@ -94,7 +103,8 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
 async function readText(path: string): Promise<string> {
   try {
     return await Bun.file(path).text();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -129,7 +139,9 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
       try {
         const fm = parseFrontmatter(await Bun.file(join(dir, "SKILL.md")).text());
         found.push({ name: basename(dir), description: fm.description ?? "", source: "plugin" });
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
     const plugin = manifest?.name ?? id.split("@")[0];
     for (const c of found) out.push({ ...c, name: `${plugin}:${c.name}` });

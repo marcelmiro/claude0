@@ -15,6 +15,7 @@ import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { listPanes } from "./tmux";
 import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, GitFileStatus, TierKey } from "../types";
 import { isOneOf } from "./parse";
+import { traceCatch } from "./debug";
 
 // git's empty-tree object — diff target for an unborn HEAD (repo with no commits).
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -44,7 +45,8 @@ export async function repoRootForSession(sessionId: string): Promise<string | nu
   // same base — otherwise a symlinked repo path (e.g. /tmp → /private/tmp) desyncs the two.
   try {
     return realpathSync(root);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return root;
   }
 }
@@ -60,7 +62,8 @@ export function safeRepoPath(root: string, rel: string): string | null {
   let realRoot: string;
   try {
     realRoot = realpathSync(root);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
   const abs = resolve(realRoot, rel);
@@ -73,7 +76,8 @@ export function safeRepoPath(root: string, rel: string): string | null {
     try {
       existing = realpathSync(existing);
       break;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       tail.unshift(existing.slice(dirname(existing).length + 1));
       existing = dirname(existing);
     }
@@ -125,7 +129,8 @@ async function untrackedNumstat(abs: string): Promise<{ add: number; del: number
     }
     if (last !== 10) add++;
     return { add, del: 0, binary: false };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return { add: 0, del: 0, binary: false };
   }
 }
@@ -381,7 +386,9 @@ function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
       let mtime = 0;
       try {
         mtime = statSync(`${root}/${f.path}`).mtimeMs; // deleted files sort last (mtime 0)
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       return { f, mtime };
     })
     .sort((a, b) => b.mtime - a.mtime)

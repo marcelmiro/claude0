@@ -25,6 +25,7 @@ import type { ResurrectResolution } from "./resurrect";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { claudeLoggedIn } from "./claude-formats";
 import { isRecord, parseJson } from "./parse";
+import { traceCatch } from "./debug";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
 export type DoctorStatus = "ok" | "warn" | "fail";
@@ -74,7 +75,8 @@ const fail = (label: string): DoctorResult => ({ status: "fail", label });
 async function readText(path: string): Promise<string | null> {
   try {
     return await Bun.file(path).text();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -93,7 +95,8 @@ export async function probe(cmd: string[], timeoutMs = PROBE_TIMEOUT_MS): Promis
     const code = await child.exited;
     clearTimeout(killer);
     return { code: code ?? -1, out: out.trim() };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return { code: -1, out: "" };
   }
 }
@@ -159,7 +162,9 @@ export async function importAccepted(entry: string, aux: string, fragment: strin
     for await (const f of new Bun.Glob("*").scan({ cwd: aux, absolute: true, followSymlinks: true })) {
       if ((await Bun.file(f).text()).includes(fragment)) return true;
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return false;
 }
 
@@ -233,7 +238,9 @@ function fragmentsCheck(): DoctorCheck {
         let rendered: string | null = null;
         try {
           rendered = template === null ? null : fragment.render(template);
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
         results.push(
           installed !== null && installed === rendered && !/^\{\{[A-Z_]+\}\}/m.test(installed)
             ? ok(`current Claude0-owned ${fragment.kind} fragment is installed`)
@@ -356,7 +363,8 @@ function executable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -396,7 +404,8 @@ function tmuxCheck(): DoctorCheck {
         const { table, key } = parseTmuxKey(spec);
         const bound = (await probe(["tmux", "list-keys", "-T", table, key])).out;
         results.push(bound.includes("claude0 next") ? ok("Claude0 next binding is active") : fail(`${spec} is not bound to claude0 next`));
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         results.push(fail(`tmux.keys.next is invalid: ${spec}`));
       }
       return results;
@@ -428,7 +437,8 @@ function bridgeCheck(): DoctorCheck {
         return [
           response.status === 200 ? ok("bridge GET /sessions = 200") : fail(`bridge GET /sessions = ${response.status} (expected 200)`),
         ];
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return [fail(`bridge is not answering on 127.0.0.1:${port}`)];
       }
     },
@@ -635,7 +645,8 @@ function searchIndexCheck(): DoctorCheck {
         const mem = new Database(":memory:");
         mem.exec("CREATE VIRTUAL TABLE t USING fts5(x)");
         mem.close();
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return [fail("this Bun's SQLite has no FTS5 — search can't index conversations")];
       }
       const path = `${ctx.home}/.config/claude0/search.db`;
@@ -651,7 +662,8 @@ function searchIndexCheck(): DoctorCheck {
             ? ok("search index is current (FTS5)")
             : warn(`search index last updated ${Math.round(age / 60_000)} min ago — is the daemon running?`),
         ];
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return [warn("search index is unreadable — delete it and the daemon rebuilds it")];
       }
     },
@@ -673,7 +685,8 @@ function contextWindowCheck(): DoctorCheck {
       let files: string[];
       try {
         files = readdirSync(dir);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return [warn(`can't list ${dir} — the context-window check sees no session`)];
       }
       let unreadable = 0;
@@ -681,7 +694,8 @@ function contextWindowCheck(): DoctorCheck {
         if (!existsSync(`${dir}/${f}`)) return ""; // no rotated half yet
         try {
           return readFileSync(`${dir}/${f}`, "utf8");
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           unreadable++;
           return "";
         }
@@ -758,6 +772,7 @@ export async function runDoctor(ctx: DoctorContext, print: (line: string) => voi
     try {
       checkResults = await check.run(ctx);
     } catch (error) {
+      traceCatch(error);
       checkResults = [fail(`${check.name} check crashed: ${error instanceof Error ? error.message : String(error)}`)];
     }
     for (const result of checkResults) {

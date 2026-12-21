@@ -9,6 +9,7 @@ import type { HookEvent } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export type LaunchKind = "spawn" | "handoff";
 
@@ -73,7 +74,9 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
           entries.push({ at, promptId: null, human: true, turnStart: false, text: queuedPromptText(r.attachment.prompt) });
         }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   // A session that moved project dirs and back spans files out of order (ADR 29).
   return entries.sort((a, b) => a.at.localeCompare(b.at));

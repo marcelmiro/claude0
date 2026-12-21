@@ -7,6 +7,7 @@ import { isValidSessionId } from "./last-turn";
 import { REPORT_ID } from "../bridge/public/report-parts.js";
 import type { ReportImage } from "../types";
 import { has, isRecord } from "./parse";
+import { traceCatch } from "./debug";
 
 const DIR = `${PATHS.dir}/reports`;
 const RETENTION = 90 * 86_400_000;
@@ -67,7 +68,8 @@ export async function readReport(id: string): Promise<Report | null> {
     const file = Bun.file(`${DIR}/${id}/report.json`);
     if (Date.now() - file.lastModified >= RETENTION) return null;
     return parseReport(await file.json());
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -81,12 +83,16 @@ export async function reportImage(id: string, n: number) {
 
 export async function pruneReports() {
   const now = Date.now();
-  for (const dir of await readdir(DIR, { withFileTypes: true }).catch(() => [])) {
+  for (const dir of await readdir(DIR, { withFileTypes: true }).catch((err: unknown) => {
+    traceCatch(err);
+    return [];
+  })) {
     if (!dir.isDirectory() || !REPORT_ID.test(dir.name)) continue;
     const path = `${DIR}/${dir.name}`;
     try {
       if (now - (await stat(path)).mtimeMs >= RETENTION) await rm(path, { recursive: true, force: true });
     } catch (error) {
+      traceCatch(error);
       console.error("report cleanup failed", error);
     }
   }

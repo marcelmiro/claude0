@@ -12,6 +12,7 @@ import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
 import { capturePane, getMainSession, launchClaudeWindow } from "./tmux";
 import { parseRecord, parseHookEvent } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 const documentPath = /^\/tmp\/handoff-[a-zA-Z0-9._-]+\.md$/;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
@@ -103,6 +104,7 @@ export async function offerHandoff(args: string[]) {
 When Claude is idle, reply here with "approve handoff ${offer.id}" or "decline handoff ${offer.id}", or decide in Portkey.
 Manual kickoff: ${kickoff(file, doc)}`);
   } catch (error) {
+    traceCatch(error);
     console.error(error instanceof Error ? error.message : "Could not offer handoff");
     process.exitCode = 1;
   }
@@ -132,6 +134,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
           : "Window opened. Check the new pane before retrying. Claude hasn’t registered yet.",
     };
   } catch (error) {
+    traceCatch(error);
     console.error("Handoff launch failed", error);
     return { ok: false, reason: "Couldn’t confirm the handoff. Check tmux before requesting a new offer." };
   }
@@ -263,6 +266,7 @@ export async function spawnSession(args: string[]) {
       store.close();
     }
   } catch (error) {
+    traceCatch(error);
     console.error(error instanceof Error ? error.message : "Could not start the session");
     process.exitCode = 1;
   }
@@ -307,6 +311,7 @@ export async function handoffHook() {
     const reason = !result.ok ? result.reason : result.sessionId ? "Handoff started in a new window." : "Handoff declined.";
     console.log(`claude0 already handled this decision. Tell the user only: ${reason} Do not run tools or retry.`);
   } catch (error) {
+    traceCatch(error);
     console.error(match ? "Could not process the handoff" : "Could not link handoff", error);
     if (match) console.log("Could not process the handoff. Ask the user to check tmux. Do not retry.");
   } finally {

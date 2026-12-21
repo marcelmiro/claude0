@@ -14,6 +14,7 @@ import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import { parseRecord } from "./claude-formats";
 import { has, isRecord, parseJson, strings } from "./parse";
+import { traceCatch } from "./debug";
 
 export const VOCAB_PATH = `${PATHS.dir}/dictation-vocab.json`;
 export const VOCAB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -189,11 +190,13 @@ function transcriptFiles(root: string): string[] {
       try {
         if (!statSync(d).isDirectory()) continue;
         for (const f of readdirSync(d)) if (f.endsWith(".jsonl")) files.push(join(d, f));
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         /* unreadable dir */
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* no projects dir */
   }
   return files;
@@ -211,7 +214,8 @@ export async function mineVocab(root = join(homedir(), ".claude/projects")): Pro
           countTerms(text, stats);
         }
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* unreadable transcript */
     }
   }
@@ -240,7 +244,8 @@ export function readPersonalVocab(): PersonalVocab | null {
     return isRecord(v) && has(v, "generatedAt", "number") && Array.isArray(v.terms)
       ? { generatedAt: v.generatedAt, terms: strings(v.terms) ?? [] }
       : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -266,6 +271,7 @@ export function refreshVocabIfStale(now = Date.now()): void {
       const proc = Bun.spawn([process.execPath, process.argv[1]!, "dictation-vocab"], { stdout: "ignore", stderr: "inherit" });
       await proc.exited;
     } catch (e) {
+      traceCatch(e);
       console.error(`[dictation-vocab] spawn failed: ${String(e)}`);
     } finally {
       mining = null;

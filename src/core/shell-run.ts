@@ -9,6 +9,7 @@
 
 import { homedir } from "os";
 import type { ShellRun } from "../types";
+import { traceCatch } from "./debug";
 
 export const SHELL_TIMEOUT_MS = 30_000;
 export const SHELL_OUTPUT_CAP = 64 * 1024;
@@ -37,7 +38,8 @@ async function drain(stream: ReadableStream<Uint8Array> | null, cap: number): Pr
       chunks.push(take);
       size += take.length;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // A killed child closes the pipe abruptly; whatever was read is the output.
   }
   return { text: Buffer.concat(chunks).toString("utf8"), truncated };
@@ -60,6 +62,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
   try {
     proc = Bun.spawn(argv, { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   } catch (e) {
+    traceCatch(e);
     return {
       command,
       exit: null,
@@ -75,7 +78,8 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
     try {
       if (setsid) process.kill(-proc.pid, "SIGKILL");
       else proc.kill("SIGKILL");
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // already gone
     }
   };

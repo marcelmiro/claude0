@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseClaudeSettings } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /**
  * Claude Code's `autoCompactWindow` user setting: the context size autocompaction works
@@ -11,7 +12,8 @@ export async function autoCompactWindow(claudeHome = join(homedir(), ".claude"))
   try {
     const v = parseClaudeSettings(await Bun.file(join(claudeHome, "settings.json")).text())?.autoCompactWindow;
     return typeof v === "number" && v > 0 ? v : undefined;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return undefined;
   }
 }

@@ -16,6 +16,7 @@
 
 import type { GuardRefusalCode } from "../types";
 import { isRecord, num, parseJson, str, strings } from "../core/parse";
+import { traceCatch } from "../core/debug";
 
 export interface GuardRequest {
   host: string | null;
@@ -56,7 +57,8 @@ export function guardRequest(req: GuardRequest, ctx: GuardContext): GuardVerdict
   if (req.origin !== null) {
     try {
       return new URL(req.origin).host.toLowerCase() === host ? "ok" : "cross-origin";
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return "cross-origin"; // `null` (opaque origin) and garbage alike
     }
   }

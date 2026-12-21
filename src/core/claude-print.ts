@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { resolveClaudePath } from "./names";
+import { traceCatch } from "./debug";
 
 const CLAUDE_PATH = resolveClaudePath();
 
@@ -52,6 +53,7 @@ export async function claudePrint(opts: {
     if (proc.exitCode !== 0) return { error: `exit ${proc.exitCode}: ${(err || out).trim().slice(0, 200)}` };
     return { text: out.trim() };
   } catch (e) {
+    traceCatch(e);
     return { error: `spawn: ${String(e).slice(0, 200)}` };
   }
 }

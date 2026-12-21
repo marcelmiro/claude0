@@ -3,6 +3,7 @@ import { isPermissionPrompt, questionPickerVisible } from "./status";
 import { retryOnDeadline } from "./deadline";
 import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { clientActivityPresence } from "./presence";
+import { traceCatch } from "./debug";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
  *  "is this pane just sitting at a shell?" (reset keep-list, restore-sessions
@@ -28,7 +29,8 @@ export async function getMainSession(): Promise<string | null> {
     // Return session:windowId so new-window -a inserts after the active window
     const windowId = (await Bun.$`tmux display-message -t ${session} -p '#{window_id}'`.quiet().text()).trim();
     return windowId ? `${session}:${windowId}` : session;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -81,7 +83,8 @@ export async function listPanes(): Promise<PaneInfo[]> {
       .split("\n")
       .map(parsePaneLine)
       .filter((p) => p !== null);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -125,7 +128,8 @@ export async function capturePane(paneId: string, options?: { escapes?: boolean 
     if (options?.escapes) args.push("-e");
     const output = await retryOnDeadline(() => Bun.$`tmux capture-pane ${args}`.quiet().text(), 5000, "tmux capture-pane");
     return output;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -139,7 +143,8 @@ export async function renameWindow(sessionName: string, windowIndex: number, nam
     // multiple interpolated variables with Unicode chars (like ⚡) cause
     // internal variable names to leak into arguments.
     Bun.spawnSync(["tmux", "rename-window", "-t", `${sessionName}:${windowIndex}`, name]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // window may have closed
   }
 }
@@ -150,7 +155,8 @@ export async function renameWindow(sessionName: string, windowIndex: number, nam
 export async function killPane(paneId: string): Promise<void> {
   try {
     await Bun.$`tmux kill-pane -t ${paneId}`.quiet();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may already be gone
   }
 }
@@ -162,7 +168,8 @@ export async function getWindowName(sessionName: string, windowIndex: number): P
   try {
     const output = await Bun.$`tmux display-message -t ${sessionName}:${windowIndex} -p '#{window_name}'`.quiet().text();
     return output.trim();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -179,7 +186,8 @@ export async function displayMessage(message: string): Promise<void> {
     if (client) {
       await Bun.$`tmux display-message -c ${client} ${message}`.quiet();
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // no tmux clients attached
   }
 }
@@ -191,7 +199,8 @@ export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
   try {
     const args = ["-t", paneId, ...keys];
     await Bun.$`tmux send-keys ${args}`.quiet();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -215,7 +224,8 @@ export async function sendTextAndEnter(paneId: string, text: string): Promise<vo
     Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", "--", text]);
     await Bun.sleep(250);
     Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "Enter"]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -224,7 +234,8 @@ export async function sendTextAndEnter(paneId: string, text: string): Promise<vo
 export async function sendKey(paneId: string, key: string): Promise<void> {
   try {
     Bun.spawnSync(["tmux", "send-keys", "-t", paneId, key]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -233,7 +244,8 @@ export async function sendKey(paneId: string, key: string): Promise<void> {
 export async function sendLiteral(paneId: string, text: string): Promise<void> {
   try {
     Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", "--", text]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -249,7 +261,8 @@ export async function sendLiteral(paneId: string, text: string): Promise<void> {
 export async function sendBracketedPaste(paneId: string, text: string): Promise<void> {
   try {
     Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", `\x1b[200~${text}\x1b[201~`]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -408,7 +421,8 @@ export async function scrollToBottom(paneId: string): Promise<void> {
   try {
     const alt = (await Bun.$`tmux display-message -p -t ${paneId} '#{alternate_on}'`.quiet().text()).trim();
     if (alt === "1") await sendKey(paneId, "C-End");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // pane may have closed
   }
 }
@@ -433,7 +447,8 @@ export async function atDeskFocus(paneId: string): Promise<boolean> {
     // Presence = a client of this session typed within the window. Only a positive
     // "present" releases — "unknown" keeps holding.
     return (await clientActivityPresence(session)) === "present";
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -557,7 +572,8 @@ export async function switchToPane(paneId: string, sessionName: string, windowIn
   try {
     await Bun.$`tmux select-window -t ${sessionName}:${windowIndex}`.quiet();
     await Bun.$`tmux select-pane -t ${paneId}`.quiet();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // ignore — pane may have closed between selection and switch
   }
 }

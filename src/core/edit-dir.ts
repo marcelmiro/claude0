@@ -26,6 +26,7 @@ import { toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestByNumber } from "./pull-request";
 import type { PullRequestInfo } from "../types";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export interface EditScan {
   /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */
@@ -86,7 +87,8 @@ export async function scanEditDir(
     }
     scan.offset = size;
     return scan;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return prev ?? null;
   }
 }
@@ -96,7 +98,8 @@ export async function liveEditDir(scan: EditScan | null | undefined, fallback: s
   if (!scan?.dir || scan.dir === fallback) return fallback;
   try {
     return (await stat(scan.dir)).isDirectory() ? scan.dir : fallback;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return fallback;
   }
 }

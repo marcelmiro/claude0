@@ -55,6 +55,7 @@ import { subagentStatus } from "./agent-status";
 import { toolUseResultObject } from "./transcript";
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { has, hasOneOf, isRecord, num, str } from "./parse";
+import { traceCatch } from "./debug";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -467,12 +468,14 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
       names.map(async (name) => {
         try {
           files.push({ name, mtimeMs: (await Bun.file(`${dir}/${name}`).stat()).mtimeMs });
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           // vanished between the scan and the stat
         }
       }),
     );
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // unreadable projects dir — no agent transcripts
   }
   const present = new Set(files.map((f) => f.name));
@@ -487,7 +490,8 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
       for (const t of pendingScripts(await parseBackgroundTasksFile(`${dir}/${name}`))) {
         if (t.kind === "script") pending.push({ ...t, src: name });
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // unreadable agent transcript — no tasks from it
     }
   }
@@ -524,7 +528,8 @@ const pathCache = new Map<string, { seen: number; scan: Promise<TaskScan> }>();
 export async function pendingScriptsAt(path: string): Promise<BackgroundTask[]> {
   try {
     return liveScripts([...(await cachedTasks(path)), ...(await agentScriptsAt(path))]);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -602,7 +607,8 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
       phase = meta.workflowPhase;
     }
     return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }

@@ -11,6 +11,7 @@ import { appendFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync 
 import { homedir } from "os";
 import { PATHS, loadConfig } from "./core/config";
 import { decidePaste, lockOwnerAlive, pasteImageLockDir, RECEIVE_COMMAND, SSH_OPTIONS } from "./core/image-paste";
+import { traceCatch } from "./core/debug";
 
 const LOCK_DIR = pasteImageLockDir(process.env.CLAUDE0_HOME ?? homedir());
 const PNG_PATH = `${PATHS.dir}/paste-image.png`;
@@ -19,7 +20,9 @@ const LOG_PATH = `${PATHS.dir}/paste-image.log`;
 function log(line: string): void {
   try {
     appendFileSync(LOG_PATH, `${new Date().toISOString()} ${line}\n`);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 async function notify(message: string): Promise<void> {
@@ -43,7 +46,8 @@ function acquireLock(): "acquired" | "held" {
     try {
       renameSync(staging, LOCK_DIR); // fails while LOCK_DIR exists non-empty
       return "acquired";
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       if (lockOwnerAlive(LOCK_DIR)) break;
       rmSync(LOCK_DIR, { recursive: true, force: true });
     }
@@ -77,12 +81,16 @@ export async function pasteImage(): Promise<void> {
     mkdirSync(PATHS.dir, { recursive: true });
     if (acquireLock() === "held") return; // a sibling run from the same key press is already pasting
   } catch (error) {
+    traceCatch(error);
     log(`lock failed: ${error instanceof Error ? error.message : String(error)}`);
     await notify("Image paste could not start — see paste-image.log");
     return;
   }
   try {
-    const config = await loadConfig().catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+    const config = await loadConfig().catch((error: unknown) => {
+      traceCatch(error);
+      return error instanceof Error ? error : new Error(String(error));
+    });
     if (config instanceof Error) {
       log(`refused: ${config.message}`);
       await notify("Invalid claude0 config — run claude0 doctor");
@@ -112,6 +120,7 @@ export async function pasteImage(): Promise<void> {
     log(`failed (${code}): ${reason}`);
     await notify(reason);
   } catch (error) {
+    traceCatch(error);
     // A missing ssh/osascript or an unreadable pasteboard file must still end in a notification.
     const reason = error instanceof Error ? error.message : String(error);
     log(`crashed: ${reason}`);

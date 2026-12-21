@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { has, isRecord, parseJson } from "./parse";
+import { traceCatch } from "./debug";
 
 /** Looking this long reads a session: the same grace portkey gives an open thread (`markRead`, bridge/public/data.js). */
 export const READ_DWELL_MS = 2_000;
@@ -27,7 +28,8 @@ export function loadViewing(): Viewing | null {
   try {
     const v = parseJson(readFileSync(VIEWING, "utf8"));
     return isRecord(v) && has(v, "pane", "string") && has(v, "since", "number") ? { pane: v.pane, since: v.since } : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -35,7 +37,8 @@ export function loadViewing(): Viewing | null {
 export function saveViewing(v: Viewing | null): void {
   try {
     writeAtomic(VIEWING, JSON.stringify(v));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal: the next tick restarts the dwell
   }
 }

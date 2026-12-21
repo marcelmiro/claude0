@@ -1,6 +1,7 @@
 import { homedir } from "os";
 import { TICKET_ID_SOURCE } from "./git";
 import { has, isRecord, parseJson, recordOf } from "./parse";
+import { traceCatch } from "./debug";
 
 // Config root honors the CLAUDE0_HOME test seam (matches config.ts); unset in prod → real home.
 const CLAUDE0_ROOT = process.env.CLAUDE0_HOME ?? homedir();
@@ -45,12 +46,15 @@ export async function acquireNamingLock(): Promise<boolean> {
         try {
           process.kill(lock.pid, 0);
           return false;
-        } catch {} // dead → stale
+        } catch (err) {
+          traceCatch(err);
+        } // dead → stale
       }
     }
     await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies NamingLock));
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -59,7 +63,9 @@ export async function releaseNamingLock(): Promise<void> {
   try {
     const { unlink } = await import("fs/promises");
     await unlink(NAMING_LOCK);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -91,9 +97,13 @@ export async function loadNamingSkips(): Promise<Map<string, number>> {
         } else {
           live.set(id, elapsed);
         }
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return live;
 }
 
@@ -109,7 +119,9 @@ export function inNamingCooldown(skips: Map<string, number>, sessionId: string, 
 export async function setNamingSkip(sessionId: string): Promise<void> {
   try {
     await Bun.write(`${NAMING_SKIP_DIR}/${sessionId}`, ""); // creates the dir
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**
@@ -544,11 +556,16 @@ async function logNamingFailure(line: string): Promise<void> {
     const { appendFile, rename, stat } = await import("fs/promises");
     const size = await stat(NAMING_LOG).then(
       (s) => s.size,
-      () => 0,
+      (err: unknown) => {
+        traceCatch(err);
+        return 0;
+      },
     );
     if (size > NAMING_LOG_MAX) await rename(NAMING_LOG, `${NAMING_LOG}.1`);
     await appendFile(NAMING_LOG, `${new Date().toISOString()} pid=${process.pid} ${line}\n`);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** Claude CLI error text printed to stdout with exit 0. Phrases, never single words —
@@ -601,6 +618,7 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
     const name = normalizeName(usable);
     return name ? { name } : { name: "", failure: `empty after normalize ${clip(result)}` };
   } catch (e) {
+    traceCatch(e);
     return { name: "", failure: `spawn ${clip(String(e))}` };
   }
 }
@@ -618,7 +636,8 @@ export async function loadNameCache(): Promise<NameCache> {
   try {
     const cache = parseNameCache(await Bun.file(CACHE_PATH).text());
     if (cache) return cache;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // No cache or malformed
   }
   return { version: 6, names: {}, sources: {} };
@@ -633,7 +652,8 @@ export async function saveNameCache(cache: NameCache): Promise<void> {
     await Bun.write(tmp, JSON.stringify(cache, null, 2));
     const { rename } = await import("fs/promises");
     await rename(tmp, CACHE_PATH);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal
   }
 }
@@ -668,7 +688,9 @@ export async function pruneNameCacheIfLarge(cache: NameCache, projectsDir: strin
       liveIds.add(p.slice(p.lastIndexOf("/") + 1, -".jsonl".length));
     }
     pruneNameCache(cache, liveIds);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**

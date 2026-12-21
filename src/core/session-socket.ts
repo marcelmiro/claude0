@@ -7,6 +7,7 @@
  * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
  */
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
@@ -31,11 +32,20 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
           if (s.write(line) < Buffer.byteLength(line)) done(new Error("short write"));
           s.end();
         },
-        close: () => done(),
-        error: (_s, e) => done(e),
+        close: (_s, e) => {
+          if (e) traceCatch(e);
+          done();
+        },
+        error: (_s, e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
         data() {},
       },
-    }).catch((e) => done(e instanceof Error ? e : new Error(String(e))));
+    }).catch((e: unknown) => {
+      traceCatch(e);
+      done(e instanceof Error ? e : new Error(String(e)));
+    });
   });
 }
 
@@ -48,13 +58,15 @@ export async function sendToSession(socket: string, transcript: string, text: st
   let from: number;
   try {
     from = (await file.stat()).size;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return { sent: false, reason: "no transcript" };
   }
   const line = `${JSON.stringify({ msgV: 1, msg_id: crypto.randomUUID(), type: "user", message: { role: "user", content: text }, priority: "next" })}\n`;
   try {
     await writeLine(socket, line, 3_000);
   } catch (e) {
+    traceCatch(e);
     return { sent: false, reason: `socket: ${e instanceof Error ? e.message : String(e)}` };
   }
   for (const end = Date.now() + confirmMs; Date.now() < end;) {
@@ -62,7 +74,9 @@ export async function sendToSession(socket: string, transcript: string, text: st
     try {
       const size = (await file.stat()).size;
       if (size > from && enqueued(await file.slice(from, size).text(), text)) return { sent: true, confirmed: true };
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   return { sent: true, confirmed: false };
 }

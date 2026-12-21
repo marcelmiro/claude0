@@ -1,6 +1,7 @@
 import type { ClaudeProcess } from "../types.ts";
 import { nativeSessionIdByPid } from "./session-state";
 import { retryOnDeadline } from "./deadline";
+import { traceCatch } from "./debug";
 
 /**
  * Session id from a claude process command line, or undefined.
@@ -95,7 +96,8 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
     }
 
     return results;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }

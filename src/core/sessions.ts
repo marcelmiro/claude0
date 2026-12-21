@@ -14,6 +14,7 @@ import { jsonlLines } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
 import { unwrapPastedContent } from "./pasted-content";
 import { queuedPromptText } from "./transcript";
+import { traceCatch } from "./debug";
 
 const home = homedir();
 
@@ -303,7 +304,8 @@ async function enrichUnmatchedSessions(
         try {
           const stat = await Bun.file(path).stat();
           if (stat) candidates.push({ sessionId, mtime: stat.mtimeMs });
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           continue;
         }
       }
@@ -440,7 +442,8 @@ async function enrichUnmatchedSessions(
         // paneSessionCache. Only lsof-confirmed and window-name-confirmed
         // mappings should be cached, to prevent wrong mappings from persisting.
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // Skip this repo
     }
   }
@@ -529,7 +532,10 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
           .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
         return detectStatus(plain, true);
       },
-      (): StatusResult => ({ status: "ready" }),
+      (err: unknown): StatusResult => {
+        traceCatch(err);
+        return { status: "ready" };
+      },
     ),
     getGitBranch(repoPath),
     findActiveSessionInfo(projectsDir, repoPath, knownSessionId),
@@ -639,7 +645,8 @@ export async function readNamingExtras(
       // Growth since the last naming decides whether that name still fits.
       transcriptBytes: Bun.file(jsonlPath).size,
     };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return none;
   }
 }
@@ -701,7 +708,8 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
         const clean = text.replace(/\s+/g, " ").trim();
         if (!clean || isNamingNoise(clean)) continue;
         prompts.push(clean.length > 150 ? clean.slice(0, 150) + "..." : clean);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
@@ -718,7 +726,8 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     if (middle.length <= 3) return { middlePrompts: middle, dominantBranch };
     const picks = [0.25, 0.5, 0.75].map((f) => middle[Math.floor(f * (middle.length - 1))]!);
     return { middlePrompts: [...new Set(picks)], dominantBranch };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return { middlePrompts: [], dominantBranch: "" };
   }
 }
@@ -758,12 +767,14 @@ async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
         if (clean.length >= 100) return clean.length > 300 ? clean.slice(0, 300) + "..." : clean;
         if (!fallback) fallback = clean;
         if (++seen >= 15) break;
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
     return fallback;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -794,7 +805,8 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
       const clean = m[1]!.replace(/\s+/g, " ").trim();
       if (!clean) return undefined;
       return clean.length > 500 ? clean.slice(0, 500) + "..." : clean;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return undefined;
     }
   });
@@ -811,7 +823,8 @@ async function getLatestAssistantReply(jsonlPath: string): Promise<string> {
       if (!text) return undefined;
       const clean = text.replace(/\s+/g, " ").trim();
       return clean.length > 300 ? clean.slice(0, 300) + "..." : clean;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return undefined;
     }
   });
@@ -850,7 +863,8 @@ async function scanTailForLine(path: string, matcher: (line: string) => string |
       // Re-scan overlap is bounded: the next pass reads [newStart, start+partial).
       scannedTo = start + firstNl + 1;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -861,7 +875,9 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
   try {
     const stat = await Bun.file(`${expectedDir}/${sessionId}.jsonl`).stat();
     if (stat) return expectedDir;
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 
   // Fallback: scan all project dirs for this session's JSONL
   try {
@@ -869,7 +885,9 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
     for await (const path of glob.scan({ cwd: projectsDir, absolute: true })) {
       return path.replace(`/${sessionId}.jsonl`, "");
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 
   return null;
 }
@@ -888,7 +906,9 @@ async function readSessionInfo(
     if (stat) {
       modified = new Date(stat.mtimeMs).toISOString();
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 
   const summary = await getFirstUserPrompt(jsonlPath);
   const firstPrompt = summary;
@@ -937,7 +957,9 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
         let baseRepoPath = metadata.projectPath;
         try {
           baseRepoPath = await getBaseRepoPath(metadata.projectPath);
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
         const repo = repoNameFromPath(baseRepoPath);
         const summary = metadata.lastAssistantMessage || metadata.firstPrompt || "";
 
@@ -956,11 +978,13 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
           name: "",
           tmuxPane: undefined,
         });
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Glob scan failed — not fatal
   }
 
@@ -987,7 +1011,10 @@ function getGitBranch(projectPath: string): Promise<string> {
     .text()
     .then(
       (s) => s.trim(),
-      () => "",
+      (err: unknown) => {
+        traceCatch(err);
+        return "";
+      },
     );
   gitBranchCache.set(projectPath, { ts: Date.now(), branch });
   return branch;
@@ -1020,7 +1047,8 @@ async function parseJsonlMetadata(filePath: string): Promise<JsonlMetadata | nul
     const meta = await parseJsonlMetadataUncached(filePath);
     jsonlMetadataCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, meta });
     return meta;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -1087,7 +1115,8 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
             lastAssistantMessage = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
           }
         }
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
@@ -1096,7 +1125,8 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
     if (!projectPath) return null;
 
     return { projectPath, gitBranch, messageCount, firstPrompt, lastAssistantMessage };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -1180,13 +1210,15 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
         // Collapse whitespace and truncate
         const clean = text.replace(/\s+/g, " ").trim();
         return clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
 
     return "";
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }
@@ -1212,7 +1244,8 @@ export async function getLatestUserPrompt(sessionPath: string): Promise<string> 
       if (!parsed) return undefined;
       if (parsed.type !== "last-prompt") return undefined;
       return clipPrompt(parsed.lastPrompt || "") || undefined;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return undefined;
     }
   });
@@ -1239,9 +1272,13 @@ async function newestPromptInTail(sessionPath: string): Promise<string> {
         if (!rec) continue;
         const text = clipPrompt(promptTextOf(rec));
         if (text) return text;
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return "";
 }
 
@@ -1315,13 +1352,15 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
         if (clean.length < 20) continue;
 
         snippets.push(clean.length > 100 ? clean.slice(0, 100) : clean);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
     }
 
     return snippets;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }

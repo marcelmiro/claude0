@@ -32,6 +32,7 @@ import { resolveTranscriptPath } from "./last-turn";
 import { parkedJobSessions } from "./session-state";
 import { PATHS, writeAtomic } from "./config";
 import { bool, has, isRecord, num, parseJson, str } from "./parse";
+import { traceCatch } from "./debug";
 
 const CACHE_PATH = `${PATHS.dir}/script-wait.json`;
 /** Drop entries untouched for this long, so the file tracks recent sessions only. */
@@ -97,7 +98,8 @@ function parseEntry(v: unknown): ScriptWaitEntry | null {
 async function loadCache(): Promise<ScriptWaitCache> {
   try {
     return parseScriptWaitCache(await Bun.file(CACHE_PATH).text());
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return {};
   }
 }
@@ -219,7 +221,8 @@ export async function liveScriptTasks(
         dirty = true;
       }
       current.set(id, entry);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // unreadable transcript — no verdict, no ⏳
     }
   }
@@ -263,7 +266,8 @@ export async function liveScriptTasks(
       }
     }
     if (dirty) writeAtomic(CACHE_PATH, JSON.stringify(merged));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Unwritable cache — the verdicts above are still correct for this call.
   }
   return out;

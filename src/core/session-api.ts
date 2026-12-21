@@ -74,6 +74,7 @@ import type {
 } from "../types";
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { isRecord } from "./parse";
+import { traceCatch } from "./debug";
 
 // The model/effort arg forms Claude accepts (`/model <x>`, `/effort <x>`) — the switcher's
 // allowlists. Note the `[1m]` suffix, NOT the bare alias: the picker's "Opus" and "Default"
@@ -321,7 +322,9 @@ export async function seedForkName(parentId: string, sourceId: string, forkId: s
     const signal = path ? await getLatestUserPrompt(path) : "";
     const cache = await loadNameCache();
     if (inheritName(cache, parentId, forkId, signal)) await saveNameCache(cache);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**
@@ -336,7 +339,8 @@ async function seedForkTranscript(parentId: string, forkId: string, effectivePat
     if (!parentPath) return;
     const dest = `${homedir()}/.claude/projects/${effectivePath.replace(/\//g, "-")}/${forkId}.jsonl`;
     await Bun.write(dest, Bun.file(parentPath));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Parent transcript unreadable / dest dir missing — leave the fork empty-until-first-turn.
   }
 }
@@ -361,7 +365,8 @@ export async function restoreState(sessionId: string, repoPath: string, baseRepo
 async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await Bun.file(path).stat()).isDirectory();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false; // missing path / stat failure
   }
 }
@@ -597,7 +602,8 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
           const parsed = parseSubagentMeta(await Bun.file(`${dir}/${name}`).text());
           if (!parsed) continue; // half-written meta — skip this row
           meta = parsed;
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           continue; // corrupt/unreadable (or half-written) meta — skip this row
         }
         metaCache.set(`${dir}/${name}`, meta);
@@ -621,11 +627,14 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
         try {
           const stat = await Bun.file(jsonlPath).stat();
           if (stat) summary.finishedAt = new Date(stat.mtimeMs).toISOString();
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
       out.push(summary);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return []; // missing dir / scan failure
   }
   return out;
@@ -670,7 +679,8 @@ export async function getSubagentTranscript(sessionId: string, agentId: string):
     const lines: string[] = [];
     try {
       for await (const line of jsonlLines(agentPath)) lines.push(line);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       continue; // not under this dir — try the next-older one
     }
     const turns = slimTurns(parseTranscript(lines));
@@ -905,7 +915,10 @@ async function statSurvivors(paths: string[]): Promise<{ path: string; stat: { s
     paths.map((p) =>
       Bun.file(p)
         .stat()
-        .catch(() => null),
+        .catch((err: unknown) => {
+          traceCatch(err);
+          return null;
+        }),
     ),
   );
   return paths.flatMap((path, i) => {
@@ -1035,7 +1048,8 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
             const early = typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
             if (rec.type === "user" && early >= 0 && early <= 100) e.delivered = true;
           } else if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           // torn/partial line
         }
       }
@@ -1211,7 +1225,8 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
       rev: entry.rev,
       cwd: entry.cwd,
     };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return emptyBranch(); // missing/unreadable transcript
   }
 }
@@ -1275,7 +1290,8 @@ export async function readContextUsage(transcriptPath: string): Promise<ContextU
     if (!bytes) return null;
     const text = await file.slice(Math.max(0, bytes - 65536)).text();
     return contextUsageFromLines(text.split("\n"));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // missing/unreadable transcript — no usage
   }
   return null;
@@ -1434,7 +1450,8 @@ export async function queuedAtMark(mark: { path: string; size: number }): Promis
     const replay = queueReplay();
     for await (const line of jsonlLines(mark.path, 0, mark.size)) replay.feed(line);
     return replay.pending().some((e) => typeof e === "string");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return undefined;
   }
 }
@@ -1485,7 +1502,8 @@ export async function userEnqueueAfter(
         if (dequeued && canceled) return true;
       }
       offset += end;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // unreadable file — retry until the deadline
     }
     if (Date.now() >= deadline) return false;
@@ -1724,7 +1742,8 @@ export async function macDraft(sessionId: string, paneId: string): Promise<MacDr
     if (!draft?.text) promptsMemo.delete(sessionId);
     else if (!draft.shell && (await isLeftoverDraft(sessionId, draft.text))) draft.text = "";
     return draft && (draft.text || draft.stashed) ? draft : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -2645,10 +2664,14 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
               .join("");
             if (text) out.push(text);
           }
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return out;
 }
 

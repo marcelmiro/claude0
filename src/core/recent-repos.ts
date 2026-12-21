@@ -1,6 +1,7 @@
 import { homedir } from "os";
 import { readdir, stat } from "fs/promises";
 import { WORKTREES_DIR } from "./git";
+import { traceCatch } from "./debug";
 
 const RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const RECENT_LIMIT = 6;
@@ -27,7 +28,8 @@ export async function recentRepos(
   let dirs: string[];
   try {
     dirs = await readdir(projectsDir);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
   const keys = basePaths.map((base) => ({
@@ -42,7 +44,8 @@ export async function recentRepos(
     let files: string[];
     try {
       files = await readdir(`${projectsDir}/${dir}`);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       continue;
     }
     for (const f of files) {
@@ -54,7 +57,8 @@ export async function recentRepos(
         u.count++;
         u.latest = Math.max(u.latest, mtime);
         usage.set(key.base, u);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // transcript removed mid-scan
       }
     }

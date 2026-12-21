@@ -22,6 +22,7 @@ import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes, splitOnce } from "./tmux";
 import type { PaneInfo } from "../types";
+import { traceCatch } from "./debug";
 
 export interface DueWake {
   sessionId: string;
@@ -98,7 +99,8 @@ export async function stampWakeAttention(paneId: string): Promise<boolean> {
         ready = true;
         break;
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return false; // pane died
     }
     await Bun.sleep(1000);
@@ -197,9 +199,12 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
           const { getSubscription, listDeviceIds, sendWebPush } = await import("./web-push");
           const targets = w.deviceId && getSubscription(w.deviceId) ? [w.deviceId] : process.platform === "darwin" ? [] : listDeviceIds();
           await Promise.all(targets.map((id) => sendWebPush(id, { title, body, sessionId: w.sessionId })));
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // best-effort per session; the claim stands (no wake retry storm), the
       // row still resurfaces in Needs You via the sidebar's woken derivation
     }
@@ -349,6 +354,7 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         store.unarchive(c.sessionId, now);
       }
     } catch (e) {
+      traceCatch(e);
       deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }

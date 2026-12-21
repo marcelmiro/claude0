@@ -11,6 +11,7 @@ import { listPendingApprovals, PENDING_DIR } from "./approval";
 import { CONSUMERS_DIR, sendWebPush } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
 import type { PushPayload } from "../types";
+import { traceCatch } from "./debug";
 
 export const ATTENTION_PREFIX = "⚡";
 export const RUNNING_PREFIX = "🔄";
@@ -145,7 +146,8 @@ function hasTerminalNotifier(): boolean {
   try {
     const result = Bun.spawnSync(["which", "terminal-notifier"]);
     _hasTerminalNotifier = result.exitCode === 0;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     _hasTerminalNotifier = false;
   }
   return _hasTerminalNotifier;
@@ -203,8 +205,8 @@ export function sendNativeNotification(
         stderr: "ignore",
       });
     }
-  })().catch(() => {
-    // Non-fatal
+  })().catch((err: unknown) => {
+    traceCatch(err); // non-fatal
   });
 }
 
@@ -328,7 +330,8 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
     const holdKey = `${hold.tool_use_id}:${hold.ts}`;
     try {
       if (readFileSync(sidecar, "utf8") === holdKey) continue; // this hold already pushed
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* no sidecar — not pushed yet */
     }
     const event: TransitionEvent = {
@@ -341,7 +344,8 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
     if (!(await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache)))) continue;
     try {
       writeFileSync(sidecar, holdKey);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* worst case: a duplicate push next tick */
     }
   }
@@ -393,7 +397,8 @@ export function pushAction(sessionId: string): string {
 export function deviceConnected(deviceId: string): boolean {
   try {
     return Date.now() - statSync(`${CONSUMERS_DIR}/${deviceId}`).mtimeMs < 40_000;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false; // marker missing — device not connected
   }
 }

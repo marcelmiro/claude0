@@ -29,6 +29,7 @@
  */
 
 import type { SessionsPayload, StreamFrame, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
+import { traceCatch } from "../core/debug";
 
 type Controller = Pick<ReadableStreamDefaultController, "enqueue">;
 
@@ -83,7 +84,8 @@ export function pushRaw(frame: string): void {
   for (const c of conns.keys()) {
     try {
       c.enqueue(bytes);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       conns.delete(c); // controller closed between cancel and push
     }
   }
@@ -106,7 +108,8 @@ function sendEnvelope(c: Controller, conn: Conn, computedAt: number, body: Encod
   const frame = `data: ${head.slice(0, -1)},${body.json}}\n\n`;
   try {
     c.enqueue(encoder.encode(frame));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     conns.delete(c);
   }
 }
