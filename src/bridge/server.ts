@@ -2140,7 +2140,8 @@ async function route(req: Request): Promise<Response> {
     const body = await jsonBody<DialogRequest>(req);
     const id = decodeURIComponent(dialog[1]!);
     // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
-    const text = Array.isArray(body.text) && body.text.every((s) => typeof s === "string") ? body.text.map(String) : undefined;
+    const lines: unknown[] | undefined = Array.isArray(body.text) ? body.text : undefined;
+    const text = lines && lines.every((s) => typeof s === "string") ? lines.map(String) : undefined;
     if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
     if (typeof body.option !== "number" || !Number.isInteger(body.option) || typeof body.label !== "string")
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
@@ -2198,13 +2199,13 @@ async function route(req: Request): Promise<Response> {
   const answer = path.match(/^\/sessions\/([^/]+)\/answer$/);
   if (method === "POST" && answer) {
     const body = await jsonBody<AnswerRequest>(req);
-    const sels = body.selections;
+    const sels: unknown[] | undefined = Array.isArray(body.selections) ? body.selections : undefined;
     // Optional pin to the question the client rendered — a stale card must not answer
     // the question that replaced it. Older cached clients omit it; the gate is skipped.
     const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined;
     // One entry per question: each is a number (single-select) or number[] (multi-select).
     if (
-      !Array.isArray(sels) ||
+      !sels ||
       sels.length === 0 ||
       !sels.every(
         (s): s is AnswerRequest["selections"][number] =>
