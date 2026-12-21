@@ -669,7 +669,7 @@ removed checkout every 30 seconds. The owner and same-origin checks still apply.
   Stream subscriptions and diagnostics still work. Live and fixture ports come
   from separate ranges so an old fixture tab cannot reconnect to a live dev bridge.
 - **Sandbox** (`--sandbox`) runs a real Claude in a second unit, `<unit>-claude`
-  (`src/dev/sandbox.ts`), and points the bridge's `HOME` at that unit's directory. It
+  (`src/dev/sandbox.ts`), and points the bridge's `HOME` at the `home/` folder in that unit's directory. It
   owns that home like the installed bridge owns the real one: phone markers, `panes/`
   and the inbox are its own. It never pushes, names sessions or mines vocabulary, and
   refuses to start unless `HOME` and `CLAUDE0_HOME` agree. The bridge unit binds to the

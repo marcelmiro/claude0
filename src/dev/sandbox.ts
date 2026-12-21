@@ -143,7 +143,7 @@ async function main() {
     const screen = (await t("capture-pane", "-p", "-t", "sandbox").nothrow()).stdout.toString();
     if (panes.length && screen.includes("❯")) {
       const sessionId = (await Bun.file(join(p.c0, "panes", panes[0]!)).text()).trim();
-      await Bun.write(join(dir, "sandbox.json"), JSON.stringify({ sessionId, socket: p.socket, home: p.home }));
+      await Bun.write(join(dir, "sandbox.json"), JSON.stringify({ sessionId }));
       await Bun.$`systemd-notify --ready`.quiet();
       break;
     }
