@@ -87,8 +87,9 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
   `screen=` in the bridge's `viewport-trace:` lines). `fc-match` reads a `-` as a size
   separator: test `'system\-ui'`, not `system-ui`.
 
-`bun run shoot` captures the fixture screens headlessly
-(list/detail/agents PNGs); `inspect-ui` is the interactive tool.
+`bun run shoot` captures the fixture screens headlessly (list, new session, detail,
+agents, history, history search; Chrome or Chromium from PATH, or `CHROME=`) and fails
+when a screen never opens; `inspect-ui` is the interactive tool.
 
 ## Real Claude TUI lab
 
