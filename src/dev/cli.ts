@@ -153,14 +153,17 @@ export async function dev(args: string[]) {
     const sessionId = session[0];
     if (sessionId !== undefined && !isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
     const files = await loadPaneSessions(`${p.c0}/panes`);
-    const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id}"}`.quiet().text()).trim().split("\n");
+    // Live means a Claude process on the pane's tty: a pane whose Claude exited is a shell that
+    // keeps its panes/ file and Claude's last screen, and typed text there runs as a command.
+    const ttys = new Set((await findClaudeProcesses()).map((proc) => `/dev/${proc.tty}`));
+    const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id} #{pane_tty}"}`.quiet().text())
+      .trim()
+      .split("\n")
+      .map((row) => row.split(" "))
+      .filter(([, tty]) => ttys.has(tty!))
+      .map(([pane]) => pane!);
     const target = paneFor(files, live, sessionId);
     if (command === "pane") return console.log(target);
-    // A pane whose Claude exited is a shell, where typed text runs as a command (ADR 12), and
-    // its screen still shows Claude's last input box: check for the process on the pane's tty.
-    const tty = (await Bun.$`tmux -S ${p.socket} display-message -p -t ${target} ${"#{pane_tty}"}`.quiet().text()).trim();
-    if (!(await findClaudeProcesses()).some((proc) => `/dev/${proc.tty}` === tty))
-      throw new Error(`No Claude runs in pane ${target}: it exited to a shell.`);
     // A dialog covering the box would take the text as answers (ADR 31).
     const screen = (await Bun.$`tmux -S ${p.socket} capture-pane -p -t ${target}`.quiet().text()).split("\n");
     const row = inputBoxRow(screen);
