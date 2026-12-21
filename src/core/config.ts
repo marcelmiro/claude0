@@ -3,6 +3,7 @@ import { dirname, resolve } from "path";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
+import { isOneOf } from "./parse";
 
 // CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
@@ -92,7 +93,8 @@ function booleanAt(value: unknown, path: string): boolean {
   return value;
 }
 
-const TMUX_KEY_NAMES = ["next", "sidebarFocus", "sidebarToggle"] as const satisfies readonly (keyof TmuxKeys)[];
+const TMUX_KEYS: Record<keyof TmuxKeys, true> = { next: true, sidebarFocus: true, sidebarToggle: true };
+const TMUX_KEY_NAMES = Object.keys(TMUX_KEYS).filter((k) => isOneOf(k, TMUX_KEYS));
 
 function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
