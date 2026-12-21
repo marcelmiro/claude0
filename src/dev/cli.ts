@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { loadPaneSessions } from "../core/state";
 import { sandboxDir, sandboxPaths } from "./sandbox";
 
 const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
@@ -147,12 +147,7 @@ export async function dev(args: string[]) {
     if ((command === "pane" && rest.length > 1) || (command === "say" && !text.length)) throw new Error(usage);
     const sessionId = session[0] ?? (await Bun.file(`${p.dir}/sandbox.json`).json()).sessionId;
     if (!isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
-    const panes = `${p.c0}/panes`;
-    const files = Object.fromEntries(
-      readdirSync(panes)
-        .filter((f) => !f.endsWith(".tmp"))
-        .map((f) => [f, readFileSync(`${panes}/${f}`, "utf8").trim()]),
-    );
+    const files = await loadPaneSessions(`${p.c0}/panes`);
     const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id}"}`.quiet().text()).trim().split("\n");
     const target = paneFor(files, live, sessionId);
     if (command === "pane") return console.log(target);
