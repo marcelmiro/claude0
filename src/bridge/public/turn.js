@@ -11,11 +11,22 @@ import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
 import { imageSrc, TranscriptImage } from "./images.js";
 
+/**
+ * @typedef {import("../../types").SlimTurn} TranscriptTurn
+ * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
+ * @typedef {import("../../types").SlimToolInput} ToolInput
+ * @typedef {Extract<import("../../types").TranscriptBlock<ToolInput>, { type: "tool_use" }>} ToolUse
+ * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
+ * @typedef {Pick<import("../../types").ToolArgs, "command" | "description" | "file_path" | "notebook_path" | "pattern" | "skill" | "args" | "url" | "query" | "summary"> & { filePath?: string }} LabelledCall
+ *   what a tool call's label reads: a tool_use input, or the hook's pending call (`filePath`)
+ */
+
 // A folded `!` bash turn: right-aligned peach mono command bubble, then the output as a
 // full-width rail — stdout mint (clamped at 8 lines behind a tap-to-expand row), stderr
 // red after it. Output is literal text, never markdown. Empty output renders nothing
 // (killed mid-command, or a genuinely silent command).
 export const BASH_CLAMP_LINES = 8;
+/** @param {{ bash: NonNullable<TranscriptTurn["bash"]>, upCount: number, canCode: boolean }} props */
 function BashTurn({ bash, upCount, canCode }) {
   const [expanded, setExpanded] = useState(false);
   const lines = bash.stdout ? bash.stdout.split("\n") : [];
@@ -39,6 +50,7 @@ function BashTurn({ bash, upCount, canCode }) {
 
 // The harness assigns each teammate a color name so multi-agent chatter scans by
 // sender; map the names onto the Vesper-adjacent tokens (unknown names → muted).
+/** @type {Record<string, string | undefined>} */
 const TM_COLORS = {
   green: "var(--mint)",
   yellow: "var(--yellow)",
@@ -57,14 +69,16 @@ const TM_COLORS = {
 // the byline+summary only, so selecting text in an expanded body can't collapse it.
 // Head preview for agent-message reports, which carry no summary — first non-empty
 // body line, ellipsized so a long opening sentence doesn't balloon the collapsed row.
+/** @param {string} body */
 function firstLine(body) {
   const line = (body.split("\n").find((l) => l.trim()) || "").trim();
   return line.length > 120 ? line.slice(0, 120) + "…" : line;
 }
 
+/** @param {{ msg: TeammateMessage }} props */
 function TeammateRow({ msg }) {
   const [open, setOpen] = useState(false);
-  const tint = TM_COLORS[msg.color] || "var(--muted)";
+  const tint = (msg.color && TM_COLORS[msg.color]) || "var(--muted)";
   let body = msg.body;
   let isJson = false;
   try {
@@ -90,12 +104,14 @@ function TeammateRow({ msg }) {
 
 // The subagent an Agent chip drills into: the call's `description` is the same string
 // the harness writes to the agent's meta.json (a duplicate description → first match).
+/** @param {string | undefined} description */
 function agentFor(description) {
   const list = (transcript.value && transcript.value.subagents) || [];
   return description ? list.find((a) => a.description === description) || null : null;
 }
 
 // Seconds → "42s" / "3m 07s" / "1h 12m" for the running-tool timer.
+/** @param {number} secs */
 export function fmtElapsed(secs) {
   if (secs < 60) return `${secs}s`;
   const m = Math.floor(secs / 60);
@@ -104,6 +120,7 @@ export function fmtElapsed(secs) {
 }
 
 // Re-render once a second while mounted (the live chip's elapsed timer).
+/** @param {boolean} on */
 export function useTick(on) {
   const [, set] = useState(0);
   useEffect(() => {
@@ -116,6 +133,7 @@ export function useTick(on) {
 // Display path for a chip: repo-relative when inside the session's cwd (a worktree's
 // absolute path is all prefix noise — only the repo and filename read), else with the
 // home dir shortened to ~. Display-only; tap targets keep the absolute path.
+/** @param {string | undefined} p @param {TranscriptPayload | null} t */
 function relPath(p, t) {
   if (!p) return p;
   if (t && t.cwd && p.startsWith(t.cwd + "/")) return p.slice(t.cwd.length + 1);
@@ -126,6 +144,8 @@ function relPath(p, t) {
  * The one-line label a tool call reads as: its command, else the path (skipped by an Edit or
  * Read chip, which draws the path itself), pattern, skill, description, url, query.
  * Takes a tool_use input or the hook's pending call (`filePath`).
+ * @param {LabelledCall} input
+ * @param {TranscriptPayload | null} t
  */
 export function toolLabel(input, t, withPath = true) {
   const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
@@ -143,8 +163,10 @@ export function toolLabel(input, t, withPath = true) {
 // Set by a Worked step around its calls (report.js `Step`).
 export const StepRows = createContext(false);
 
+/** @param {{ b: ToolUse, at: string | undefined }} props */
 function ToolChip({ b, at }) {
   const [open, setOpen] = useState(false);
+  /** @type {ToolInput} */
   const input = b.input || {};
   const name = b.name || "tool";
   const t = transcript.value;
@@ -213,10 +235,11 @@ function ToolChip({ b, at }) {
 // Time-gap label between turns: the clock alone today, "Yesterday 13:06", else "24/08 13:06".
 // Hard-coded 24h + dd/MM like shared/wake-abs.js — locale-sensitive Intl formatting is
 // deliberately not relied on in this repo (CLAUDE.md, Conventions).
+/** @param {number} ms */
 export function fmtGap(ms) {
   const d = new Date(ms);
   const now = new Date();
-  const two = (n) => String(n).padStart(2, "0");
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
   const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
   if (d.toDateString() === now.toDateString()) return time;
   const y = new Date(now);
@@ -230,7 +253,7 @@ export function fmtGap(ms) {
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
 // turn's caption; thinking is omitted and tool results survive only as the summary
 // folded into each chip.
-/** @param {{ turn: import("../../types").TranscriptTurn, upCount: number, canCode: boolean }} props */
+/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean }} props */
 export function Turn({ turn, upCount, canCode }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
   // one card, not a giant user bubble. Tap reveals the summary.
@@ -262,7 +285,7 @@ export function Turn({ turn, upCount, canCode }) {
   if (turn.teammate) {
     // Idle = a bare idle_notification ping without a lifted summary. "No summary" alone
     // isn't enough: agent-message reports carry no summary attribute but are real content.
-    const isIdle = (m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
+    const isIdle = (/** @type {TeammateMessage} */ m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
     const reports = turn.teammate.filter((m) => !isIdle(m));
     const idle = turn.teammate.filter(isIdle);
     return html`<div class="turn">
@@ -271,7 +294,8 @@ export function Turn({ turn, upCount, canCode }) {
         idle.length > 0 &&
         html`<div class="tm-idle">
         ${idle.map(
-          (m, i) => html`<span style=${`color:${TM_COLORS[m.color] || "var(--dim)"}`}>${m.id}</span>${i < idle.length - 1 ? ", " : ""}`,
+          (m, i) =>
+            html`<span style=${`color:${(m.color && TM_COLORS[m.color]) || "var(--dim)"}`}>${m.id}</span>${i < idle.length - 1 ? ", " : ""}`,
         )}
         ${" went idle"}
       </div>`
@@ -312,7 +336,7 @@ export function Turn({ turn, upCount, canCode }) {
         role === "assistant"
           ? html`<div
               class="bubble assistant md"
-              onClick=${(e) => assistantTap(e, b.text)}
+              onClick=${(/** @type {import("./markup.js").ElementEvent<MouseEvent>} */ e) => assistantTap(e, b.text)}
               ...${lpProps(lpStartAsst(b.text))}
               dangerouslySetInnerHTML=${{ __html: md(shown, bubbleWidth.value) }}
             ></div>`
@@ -341,15 +365,19 @@ export function Turn({ turn, upCount, canCode }) {
 // hasn't reached the thread yet — a live chip standing in until ToolChip takes over in
 // place. Read-only info, never Allow/Deny. Its timer counts from when this client first
 // saw the call (hook events carry no timestamp); bounded so the map can't grow forever.
+/** @type {Map<string, number>} */
 const liveSeen = new Map();
+/** @param {string} toolUseId */
 function liveSince(toolUseId) {
   if (!toolUseId) return null;
   if (!liveSeen.has(toolUseId)) {
-    if (liveSeen.size >= 50) liveSeen.delete(liveSeen.keys().next().value);
+    const oldest = liveSeen.keys().next();
+    if (liveSeen.size >= 50 && !oldest.done) liveSeen.delete(oldest.value);
     liveSeen.set(toolUseId, Date.now());
   }
   return liveSeen.get(toolUseId);
 }
+/** @param {{ tool: import("../../types").PendingToolCall }} props */
 export function RunningTool({ tool }) {
   const detail = tool.command || relPath(tool.filePath, transcript.value) || tool.pattern || tool.description || "";
   const since = liveSince(tool.toolUseId);
@@ -368,6 +396,7 @@ export function RunningTool({ tool }) {
 // percent the dock shows, over the statusline's window; token counts when there's none, an
 // archived session) and a bar of the same, ticked where autocompaction fires. Tap for the
 // summary; open, the card's top pins like the Worked fold's header (docs/portkey.md).
+/** @param {{ turn: TranscriptTurn }} props */
 function CompactRow({ turn }) {
   const [open, setOpen] = useState(false);
   const openTop = useRef(0);
@@ -452,6 +481,7 @@ function ContextBar({ g }) {
 // as progress, and nothing here moves until the summary lands. The line holds the bar's
 // height, so landing swaps line for bar without moving the card. `since` (epoch ms) absent →
 // no time yet.
+/** @param {{ since: number | null | undefined }} props */
 export function CompactingRow({ since }) {
   useTick(since != null);
   const secs = since != null ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : null;
@@ -473,6 +503,7 @@ export function CompactingRow({ since }) {
 // this covers the thinking/writing stretches between tool calls. Elapsed counts from
 // lastPromptAt — the prompt that started the turn — so a glance answers "quick reply or
 // long haul?". A compaction shows CompactingRow instead: lastPromptAt predates it.
+/** @param {{ since: string | undefined }} props */
 export function Working({ since }) {
   const start = since ? Date.parse(since) : NaN;
   useTick(!isNaN(start));

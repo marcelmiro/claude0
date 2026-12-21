@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, transcriptGetBody, turnKey } from "./stream";
 import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
-import type { TranscriptAppend, TranscriptPayload, TranscriptTurn } from "../types";
+import type { TranscriptAppend, TranscriptPayload, SlimTurn } from "../types";
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
 
@@ -64,8 +64,8 @@ function connect(deviceId: string): { frames: () => Record<string, unknown>[]; c
   };
 }
 
-const turnsOf = (...texts: string[]): TranscriptTurn[] => texts.map((t) => ({ role: "user", content: [{ type: "text", text: t }] }));
-const tx = (rev: string, turns: TranscriptTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({
+const turnsOf = (...texts: string[]): SlimTurn[] => texts.map((t) => ({ role: "user", content: [{ type: "text", text: t }] }));
+const tx = (rev: string, turns: SlimTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({
   approval: null,
   dialog: null,
   macDraft: null,

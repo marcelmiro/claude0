@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "nod
 import { PATHS } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
-import type { PendingApproval, PendingHold, PendingQuestion, Written } from "../types";
+import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written } from "../types";
 
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
@@ -156,7 +156,7 @@ export function listPendingApprovals(): PendingApproval[] {
  * this on every transcript push while a prompt is up, so it walks newest first and stops at
  * the match — the pending call's event sits near the end of a log that runs to MBs.
  */
-export function loggedToolInput(sessionId: string, toolUseId: string): unknown {
+export function loggedToolInput(sessionId: string, toolUseId: string): ToolInput | undefined {
   for (const e of eventsNewestFirst(sessionId)) {
     if (e.hook_event_name === "PreToolUse" && e.tool_use_id === toolUseId) return e.tool_input;
   }

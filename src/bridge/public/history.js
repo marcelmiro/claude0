@@ -21,11 +21,13 @@ const historyQuery = signal(""); // search box text (debounced into refreshHisto
 const historyRepo = signal(""); // active repo chip ("" = all)
 const historyMore = signal(false); // a page-append fetch is in flight
 const historyError = signal(false);
+/** @type {{ top: number, left: number | undefined } | null | undefined} */
 let position; // History unmounts while Detail is open
 
 // Fetch-on-open by design (no SSE): an archive doesn't change while you look at it,
 // and the actions that DO change it (archive/restore) already refetch.
 let historySeq = 0; // supersede stale responses while typing
+/** @param {{ before?: number | null }} [opts] */
 async function refreshHistory(opts = {}) {
   const seq = ++historySeq;
   historyError.value = false;
@@ -48,7 +50,9 @@ async function refreshHistory(opts = {}) {
   }
 }
 
+/** @type {number | undefined} */
 let historyDebounce;
+/** @param {string} q */
 function setHistoryQuery(q) {
   historySeq++;
   historyError.value = false;
@@ -57,6 +61,7 @@ function setHistoryQuery(q) {
   historyDebounce = setTimeout(() => refreshHistory(), 250);
 }
 
+/** @param {string} repo */
 function setHistoryRepo(repo) {
   clearTimeout(historyDebounce);
   historyRepo.value = repo;
@@ -75,15 +80,16 @@ export function openHistory() {
 
 /** @param {HistoryRow} row @param {string} query @param {HTMLElement} root */
 function openHistoryRow(row, query, root) {
-  position = { top: root.querySelector(".scroll").scrollTop, left: root.querySelector(".chips")?.scrollLeft };
+  position = { top: root.querySelector(".scroll")?.scrollTop ?? 0, left: root.querySelector(".chips")?.scrollLeft };
   historySession.value = archivedSession(row);
   open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
 }
 
 // Day bucket label for History browse mode: today / yesterday / "fri 18 jul".
+/** @param {string} iso @param {number} now */
 function dayLabel(iso, now) {
   const d = new Date(iso);
-  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const startOf = (/** @type {Date} */ x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((startOf(new Date(now)) - startOf(d)) / 86400000);
   if (diff <= 0) return "today";
   if (diff === 1) return "yesterday";
@@ -92,6 +98,7 @@ function dayLabel(iso, now) {
 
 // Snippet text with the first query word that appears in it wrapped for highlight —
 // the "why did this row match" cue. Built as elements, never raw HTML.
+/** @param {string} snippet @param {string} query @param {import("../../types").MatchField | undefined} field */
 function highlightSnippet(snippet, query, field) {
   const hit = snippetHit(snippet, query, field);
   if (!hit) return snippet;
@@ -106,10 +113,12 @@ export function History() {
   const q = historyQuery.value.trim();
   const { rootRef } = useSwipeBack(() => (showHistory.value = false));
   useLayoutEffect(() => {
-    if (!position) return;
-    rootRef.current.querySelector(".scroll").scrollTop = position.top;
-    const chips = rootRef.current.querySelector(".chips");
-    if (chips) chips.scrollLeft = position.left;
+    const root = rootRef.current;
+    const scroll = root && root.querySelector(".scroll");
+    if (!position || !root || !scroll) return;
+    scroll.scrollTop = position.top;
+    const chips = root.querySelector(".chips");
+    if (chips) chips.scrollLeft = position.left ?? 0;
   }, []);
   // Never open a previous query's snippet using the text now in the search box.
   const stale = h && (h.q !== q || h.repo !== historyRepo.value);
@@ -127,7 +136,7 @@ export function History() {
     await refreshHistory({ before: h.before });
     historyMore.value = false;
   };
-  const onScroll = (e) => {
+  const onScroll = (/** @type {import("./markup.js").ElementEvent} */ e) => {
     const el = e.target;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) loadMore();
   };
@@ -140,7 +149,7 @@ export function History() {
     const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || row.summary || "";
     const sub = rawSub && rawSub !== title ? rawSub : "";
     return html`
-      <button type="button" class="row" key=${row.id} onClick=${() => openHistoryRow(row, q, rootRef.current)}>
+      <button type="button" class="row" key=${row.id} onClick=${() => rootRef.current && openHistoryRow(row, q, rootRef.current)}>
         <span
           class="dot"
           style=${`background:${row.isActive ? "var(--mint)" : "transparent"};box-shadow:inset 0 0 0 1.5px ${
@@ -179,7 +188,7 @@ export function History() {
           type="search"
           placeholder="search sessions…"
           value=${historyQuery.value}
-          onInput=${(e) => setHistoryQuery(e.target.value)}
+          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setHistoryQuery(e.currentTarget.value)}
         />
       </div>
       ${

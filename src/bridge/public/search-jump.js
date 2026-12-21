@@ -3,7 +3,7 @@
 /**
  * @param {string} snippet
  * @param {string} query
- * @param {import("../../types").MatchField} field
+ * @param {import("../../types").MatchField | undefined} field
  * @returns {{ start: number, word: string } | null}
  */
 export function snippetHit(snippet, query, field) {

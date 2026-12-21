@@ -46,14 +46,15 @@ export const NO_RESPONSE = "no response (network)";
 export const linkDeadSince = signal(0);
 export let apiInFlight = 0; // gates transcript images (pumpImages) until the app's own requests settle
 export let apiSettledAt = 0;
+/** @type {Set<() => void>} */
 const settleListeners = new Set(); // e.g. the transcript image loader's pump
-export const onRequestSettled = (fn) => settleListeners.add(fn);
+export const onRequestSettled = (/** @type {() => void} */ fn) => settleListeners.add(fn);
 window.fetch = (input, init = {}) => {
   const headers = new Headers(init.headers || {});
   headers.set("x-claude0-device", DEVICE_ID);
   const startedAt = Date.now();
   const opts = withTimeout({ ...init, headers }, API_TIMEOUT_MS);
-  const traced = (extra) => {
+  const traced = (/** @type {{ status?: number, error?: { name: string } }} */ extra) => {
     const failure = fetchFailure({
       url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       method: init.method || "GET",
@@ -100,6 +101,7 @@ document.addEventListener("visibilitychange", () => {
 });
 export const noteForeground = () => (foregroundAt = Date.now());
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
+/** @returns {Record<string, unknown>[]} */
 function readNetTrace() {
   try {
     return JSON.parse(localStorage.getItem(NET_TRACE_KEY) || "[]");
@@ -107,6 +109,7 @@ function readNetTrace() {
     return [];
   }
 }
+/** @param {Record<string, unknown> | null} entry */
 export function traceNet(entry) {
   if (!entry) return;
   try {
@@ -141,21 +144,30 @@ async function flushNetTrace() {
 // takes — opening a session, coming back to the app, the first launch, a send — riding
 // the trace queue above as `kind: "wait"` entries. A wait cut short (another screen, the
 // app backgrounded) is recorded with that outcome, so abandoned slow waits still count.
+/** @type {Map<string, { startedAt: number, ctx: Record<string, unknown>, marks: Record<string, number> }>} */
 const waits = new Map(); // what → { startedAt, ctx, marks }
+/**
+ * @param {string} what
+ * @param {Record<string, unknown>} [ctx]
+ * @param {number} [startedAt]
+ */
 export function startWait(what, ctx = {}, startedAt = Date.now()) {
   endWait(what, "left");
   waits.set(what, { startedAt, ctx, marks: {} });
 }
+/** @param {string} what @param {string} step */
 export function markWait(what, step) {
   const w = waits.get(what);
   if (w && !(step in w.marks)) w.marks[step] = Date.now() - w.startedAt;
 }
 // Context learned mid-wait (what a request returned, how big the thread is); first value wins.
+/** @param {string} what @param {Record<string, unknown>} fields */
 export function noteWait(what, fields) {
   const w = waits.get(what);
   if (!w) return;
   for (const [k, v] of Object.entries(fields)) if (!(k in w.ctx)) w.ctx[k] = v;
 }
+/** @param {string} what @param {string} [outcome] */
 export function endWait(what, outcome = "ok") {
   const w = waits.get(what);
   if (!w) return;
@@ -175,6 +187,7 @@ export function endWait(what, outcome = "ok") {
 }
 // End once the frame after the current render is on screen, so `ms` counts drawing; a
 // newer wait of the same kind started meanwhile is left alone.
+/** @param {string} what */
 export function endWaitAfterPaint(what) {
   const w = waits.get(what);
   if (!w) return;
@@ -183,6 +196,7 @@ export function endWaitAfterPaint(what) {
 // A send from tap to the thread showing it (`outcome` "queued": to Claude's queue showing
 // it instead). `ack`: the bridge had typed it. `queued`: Claude queued it behind a running
 // turn, so `ms` includes that wait. Never the text.
+/** @param {import("./state.js").PendingSend} p @param {string} outcome */
 export function sendWait(p, outcome) {
   if (!p.sentAt) return;
   const t = p.text.trim();
@@ -205,11 +219,14 @@ export function sendWait(p, outcome) {
 // `landed` is its key's newest turn `at` minus the send's anchor (null: the key never
 // landed), and `near` is the landed key sharing the longest prefix with it — where they
 // part, as a few codepoints from each side, not the text.
+/** @param {import("./state.js").PendingSend} p */
 function sendMiss(p) {
   const key = sendKey(bangKey(p.text));
   const turns = (transcript.value && transcript.value.turns) || [];
   const landed = landedSends(turns);
-  const cps = (s, i) => [...s.slice(i, i + 3)].map((c) => c.codePointAt(0).toString(16)).join(" ");
+  const cps = (/** @type {string} */ s, /** @type {number} */ i) =>
+    [...s.slice(i, i + 3)].map((c) => c.codePointAt(0)?.toString(16)).join(" ");
+  /** @type {{ lcp: number, len: number, sent: string, got: string } | null} */
   let near = null;
   for (const [k, at] of landed) {
     if (at <= p.after) continue;
@@ -217,7 +234,8 @@ function sendMiss(p) {
     while (i < k.length && k[i] === key[i]) i++;
     if (!near || i > near.lcp) near = { lcp: i, len: k.length, sent: cps(key, i), got: cps(k, i) };
   }
-  return { landed: landed.has(key) ? landed.get(key) - p.after : null, len: key.length, after: p.after, turns: turns.length, near };
+  const at = landed.get(key);
+  return { landed: at !== undefined ? at - p.after : null, len: key.length, after: p.after, turns: turns.length, near };
 }
 export let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {

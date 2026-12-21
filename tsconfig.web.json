@@ -1,7 +1,8 @@
 // The browser side: portkey's modules and the shared files it loads unbuilt, checked as
-// JavaScript against DOM types. Not strict: the files carry no annotations, so strict mode
-// only adds implicit-`any` reports. The preact, @preact/signals, htm and marked
-// devDependencies are here for their types; the browser loads the copies in public/vendor/.
+// JavaScript against DOM types, in strict mode: an unannotated parameter, a nullable value
+// read unchecked or a missing return fails (docs/portkey.md § Typed bridge responses). The
+// preact, @preact/signals, htm and marked devDependencies are here for their types; the
+// browser loads the copies in public/vendor/.
 {
   "compilerOptions": {
     "target": "ESNext",
@@ -13,7 +14,9 @@
     "checkJs": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "strict": false,
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     // `/sync.js` and the rest: the bridge serves src/shared/ files at the root.
     "paths": { "/*": ["./src/shared/*"] }
   },

@@ -56,7 +56,7 @@ export function List() {
   // — the list unmounts while a detail screen shows). Offset, not row: the list live-sorts
   // between visits, so an approximate position beats chasing a moved row. Module-level on
   // purpose — a fresh app launch starts at the top, where attention-first sorting belongs.
-  const scrollRef = useRef(null);
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [compact, setCompact] = useState(listScrollTop > COMPACT_HEAD_AT);
   // Layout effect: apply before paint, so the list never flashes a top-of-list frame.
   useLayoutEffect(() => {
@@ -83,6 +83,7 @@ export function List() {
   /** @param {import("../../types").SessionRow} s */
   const renderInboxRow = (s) => {
     const ib = s.inbox;
+    if (!ib) return null; // homeSection files only rows with `inbox`
     // Sub-line = repo + the parked detail (wake countdown / block note) only. The
     // summary is deliberately absent: sections mix repos so every row already pays for
     // a repo label, and truncated first-prompt fragments read as bloat at a glance.
@@ -90,7 +91,7 @@ export function List() {
     const blocked = ib.note != null;
     // A family member drops a repo it shares with the family's original: the group name
     // already places it, and the room goes to the detail (a stall, a done count).
-    const familyRepo = ib.group && ib.group.id !== s.id && all.find((r) => r.id === ib.group.id)?.repo;
+    const familyRepo = ib.group && ib.group.id !== s.id && all.find((r) => r.id === ib.group?.id)?.repo;
     const repo = familyRepo === s.repo ? "" : s.repo === "~" ? "home" : s.repo;
     // Background work names itself on the sub-line whatever the status — a workflow by
     // its progress (the same words as the sheet), a script by its label, running agents
@@ -108,7 +109,7 @@ export function List() {
             [workflowCount(bgProgress), bgProgress.phase].filter(Boolean).join(" · ")
           : `🧩 ${bg.label}`
         : bg.kind === "agents"
-          ? `🤖 ${bg.count > 1 ? `${bg.count} agents · ` : ""}${bg.label}`
+          ? `🤖 ${(bg.count ?? 0) > 1 ? `${bg.count} agents · ` : ""}${bg.label}`
           : bg.kind === "service"
             ? `serving · ${bg.label}`
             : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
@@ -137,7 +138,7 @@ export function List() {
     const zap = s.unread && html`<span class="zapmark" title="unread">⚡</span>`;
     // mid-turn ⏳ contradicts nothing — same rule as the window prefix (desiredPrefix);
     // a service hands the turn back, so it never earns the "still working" mark
-    const script = s.status !== "running" && s.pendingScripts > 0 && !(bg && bg.kind === "service");
+    const script = s.status !== "running" && (s.pendingScripts ?? 0) > 0 && !(bg && bg.kind === "service");
     return html`
       <button
         type="button"
@@ -145,7 +146,7 @@ export function List() {
         key=${s.id}
         style=${ib.group && { "--group-color": ib.group.color }}
         ...${rowPress(s)}
-        onContextMenu=${(e) => e.preventDefault()}
+        onContextMenu=${(/** @type {Event} */ e) => e.preventDefault()}
       >
         <span class="grow">
           <span class="name ${isOriginal ? "familyname" : ""}"
@@ -180,7 +181,7 @@ export function List() {
       <div
         class="scroll"
         ref=${scrollRef}
-        onScroll=${(e) => {
+        onScroll=${(/** @type {import("./markup.js").ElementEvent} */ e) => {
           listScrollTop = e.currentTarget.scrollTop;
           setCompact(listScrollTop > COMPACT_HEAD_AT);
         }}
@@ -241,6 +242,7 @@ export function List() {
             onClick=${() => {
               const n = launchNotice.value;
               launchNotice.value = null;
+              if (!n) return;
               if (n.error) launchSession(n.repo);
               else if (n.sessionId) open(n.sessionId, { blank: true });
             }}

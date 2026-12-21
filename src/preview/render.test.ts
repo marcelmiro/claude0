@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import type { TranscriptTurn } from "../types";
+import type { SlimTurn } from "../types";
 import { C } from "../sidebar/ansi";
 import { fmtGap, markdown, paintLine, plain, renderTranscript, wrap } from "./render";
 
 const NOW = new Date(2026, 10, 5, 15, 0).getTime();
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString();
-const text = (role: "user" | "assistant", t: string, mins?: number): TranscriptTurn => ({
+const text = (role: "user" | "assistant", t: string, mins?: number): SlimTurn => ({
   role,
   content: [{ type: "text", text: t }],
   ...(mins !== undefined ? { at: at(mins) } : {}),
 });
-const tool = (name: string, input: Record<string, string>, ok = true, head = ""): TranscriptTurn => ({
+const tool = (name: string, input: Record<string, string>, ok = true, head = ""): SlimTurn => ({
   role: "assistant",
   content: [{ type: "tool_use", id: name + Math.random(), name, input, result: { ok, head, lines: 1 } }],
 });
-const render = (turns: TranscriptTurn[], extra: { lastPromptAt?: number; cwd?: string } = {}) =>
+const render = (turns: SlimTurn[], extra: { lastPromptAt?: number; cwd?: string } = {}) =>
   renderTranscript(turns, { width: 40, now: NOW, ...extra });
-const lines = (turns: TranscriptTurn[], extra = {}) => render(turns, extra).lines.map(plain);
+const lines = (turns: SlimTurn[], extra = {}) => render(turns, extra).lines.map(plain);
 
 describe("wrap", () => {
   test("soft breaks drop the space they land on; hard breaks keep indentation", () => {
@@ -46,7 +46,7 @@ describe("renderTranscript grammar", () => {
   });
 
   test("a delivery is one dim line: summary, else idle for a bare ping, else the body's first line", () => {
-    const tm = (id: string, summary: string, body: string): TranscriptTurn => ({
+    const tm = (id: string, summary: string, body: string): SlimTurn => ({
       role: "user",
       content: [],
       teammate: [{ id, summary, body }],

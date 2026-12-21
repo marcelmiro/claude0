@@ -4,7 +4,7 @@ import { md } from "./markup.js";
 import { reportParts, reportReply } from "./report-parts.js";
 import { exchanges } from "./exchanges.js";
 import { isPromptTurn } from "../../shared/message-text.js";
-import type { TranscriptTurn } from "../../types";
+import type { SlimTurn } from "../../types";
 
 const origin = "https://vm.example.ts.net:8473";
 const id = "ab-12_CD34567890123456";
@@ -50,7 +50,7 @@ test("a report link left in prose opens in a new tab; other links don't", () => 
 });
 
 test("the report link is found in an earlier reply of a prompt, not only its newest", () => {
-  const text = (role: "user" | "assistant", turnIndex: number, body: string): TranscriptTurn => ({
+  const text = (role: "user" | "assistant", turnIndex: number, body: string): SlimTurn => ({
     role,
     turnIndex,
     content: [{ type: "text", text: body }],

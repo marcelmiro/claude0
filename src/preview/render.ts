@@ -5,7 +5,7 @@
  * block taxonomy (tool bursts fold, time gaps label, thinking stays hidden).
  */
 import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
-import type { TranscriptBlock, TranscriptTurn } from "../types";
+import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
 import { C } from "../sidebar/ansi";
 import { stripAttachmentPrefix } from "../shared/message-text.js";
 
@@ -42,7 +42,7 @@ export interface RenderOpts {
 }
 
 type Style = Omit<Span, "t">;
-type Tool = Extract<TranscriptBlock, { type: "tool_use" }>;
+type Tool = Extract<TranscriptBlock<SlimToolInput>, { type: "tool_use" }>;
 
 const GAP_MS = 5 * 60_000;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -296,7 +296,7 @@ function relPath(p: string, cwd: string | undefined): string {
 
 /** The one argument a tool line shows — portkey's chip label order. */
 export function toolArg(b: Tool, cwd?: string): string {
-  const input = (b.input ?? {}) as Record<string, string | undefined>;
+  const input = b.input ?? {};
   const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
   const arg =
     input.command ||
@@ -319,7 +319,7 @@ function toolLines(b: Tool, o: RenderOpts): Line[] {
       ...prefixed([{ t: "  ⎿ ", fg: C.dim }], wrap([{ t: p.a }], o.width - 4)),
     ]);
   }
-  const input = (b.input ?? {}) as Record<string, string | undefined>;
+  const input = b.input ?? {};
   const dot = b.result ? (b.result.ok ? C.mint : C.red) : C.dim;
   const who = [input.subagent_type, input.to && `→ ${input.to}`].filter(Boolean).join(" ");
   const arg = toolArg(b, o.cwd);
@@ -345,7 +345,7 @@ function toolLines(b: Tool, o: RenderOpts): Line[] {
 }
 
 /** One line for a run of tool-only turns: portkey's burst tally. */
-function burstLine(turns: TranscriptTurn[], max: number): Line {
+function burstLine(turns: SlimTurn[], max: number): Line {
   const counts = new Map<string, number>();
   const files = new Set<string>();
   let failed = 0;
@@ -354,7 +354,7 @@ function burstLine(turns: TranscriptTurn[], max: number): Line {
       if (b.type !== "tool_use") continue;
       counts.set(b.name, (counts.get(b.name) ?? 0) + 1);
       if (b.result && !b.result.ok) failed++;
-      const input = (b.input ?? {}) as Record<string, string | undefined>;
+      const input = b.input ?? {};
       const p = input.file_path || input.notebook_path;
       if (p) files.add(p.slice(p.lastIndexOf("/") + 1));
     }
@@ -377,7 +377,7 @@ function burstLine(turns: TranscriptTurn[], max: number): Line {
 }
 
 /** A delivery's one-line head: its summary, else "idle" for a bare ping, else its first line. */
-function teammateHead(m: NonNullable<TranscriptTurn["teammate"]>[number]): string {
+function teammateHead(m: NonNullable<SlimTurn["teammate"]>[number]): string {
   if (m.summary) return m.summary;
   if (/"type"\s*:\s*"idle_notification"/.test(m.body)) return "idle";
   return (
@@ -389,7 +389,7 @@ function teammateHead(m: NonNullable<TranscriptTurn["teammate"]>[number]): strin
 }
 
 /** A turn that is nothing but tool calls (an answered question is conversation). */
-export function isToolOnly(t: TranscriptTurn): boolean {
+export function isToolOnly(t: SlimTurn): boolean {
   return (
     t.role === "assistant" &&
     !t.compactSummary &&
@@ -422,7 +422,7 @@ function promptLines(text: string, o: RenderOpts, lead: Span = { t: "❯ ", fg: 
   return prefixed([lead], wrap([{ t: text }], o.width - 2), C.surface);
 }
 
-function bashLines(bash: NonNullable<TranscriptTurn["bash"]>, o: RenderOpts): Line[] {
+function bashLines(bash: NonNullable<SlimTurn["bash"]>, o: RenderOpts): Line[] {
   const lines = promptLines(bash.command, o, { t: "! ", fg: C.peach });
   const output = `${bash.stdout}\n${bash.stderr}`.split("\n").filter((l) => l.trim());
   output.slice(0, 3).forEach((l, i) =>
@@ -441,7 +441,7 @@ function bashLines(bash: NonNullable<TranscriptTurn["bash"]>, o: RenderOpts): Li
 }
 
 /** One turn → its items (each item is separated from the next by a blank line). */
-function turnItems(t: TranscriptTurn, o: RenderOpts): { lines: Line[]; prompt?: boolean }[] {
+function turnItems(t: SlimTurn, o: RenderOpts): { lines: Line[]; prompt?: boolean }[] {
   if (t.compactSummary) {
     const label = " compacted ";
     const side = Math.max(2, Math.floor((Math.min(o.width, 60) - label.length) / 2));
@@ -476,7 +476,7 @@ function turnItems(t: TranscriptTurn, o: RenderOpts): { lines: Line[]; prompt?: 
   return items;
 }
 
-export function renderTranscript(turns: TranscriptTurn[], o: RenderOpts): Doc {
+export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
   const lines: Line[] = [];
   const prompts: number[] = [];
   const add = (item: Line[], prompt = false) => {

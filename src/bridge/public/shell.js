@@ -69,8 +69,8 @@ function ShellRunRow({ run, latest }) {
 // (memory only), so leaving and returning still shows the last runs.
 export function Shell() {
   const { rootRef } = useSwipeBack(() => (showShell.value = false));
-  const ref = useRef(null);
-  const scrollRef = useRef(null);
+  const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [hasText, setHasText] = useState(false);
   const runs = shellRuns.value;
   const pending = shellPending.value;
@@ -81,7 +81,7 @@ export function Shell() {
   async function run() {
     const el = ref.current;
     const command = el ? el.value.trim() : "";
-    if (!command || shellPending.value) return;
+    if (!el || !command || shellPending.value) return;
     shellPending.value = command;
     el.value = "";
     setHasText(false);
@@ -140,7 +140,7 @@ export function Shell() {
                 spellcheck="false"
                 autocomplete="off"
                 disabled=${!!pending}
-                onInput=${(e) => setHasText(!!e.target.value.trim())}
+                onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLTextAreaElement>} */ e) => setHasText(!!e.currentTarget.value.trim())}
               ></textarea>
             </div>
             <button class="send" disabled=${!hasText || !!pending} onClick=${run} aria-label="Run">↑</button>
