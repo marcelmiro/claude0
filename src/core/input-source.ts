@@ -21,7 +21,7 @@ import { readFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { readEvents } from "./hook-events";
 import { getSubscription } from "./web-push";
-import type { InputSource } from "../types";
+import type { InputSource, Written } from "../types";
 
 export const SOURCE_DIR = `${PATHS.dir}/source`;
 
@@ -49,16 +49,15 @@ function markerPath(sessionId: string): string {
 export function markPortkeySource(sessionId: string, opts: { deviceId?: string; text?: string } = {}): void {
   try {
     mkdirSync(SOURCE_DIR, { recursive: true });
-    const marker: SourceMarker = {};
-    if (opts.deviceId != null) marker.deviceId = opts.deviceId;
-    if (opts.text != null) marker.text = opts.text;
     const events = readEvents(sessionId);
+    let turnPromptId: string | undefined;
     for (let i = events.length - 1; i >= 0; i--) {
       if (events[i]!.hook_event_name === "UserPromptSubmit" && events[i]!.prompt_id) {
-        marker.turnPromptId = events[i]!.prompt_id;
+        turnPromptId = events[i]!.prompt_id;
         break;
       }
     }
+    const marker: Written<SourceMarker> = { deviceId: opts.deviceId ?? undefined, text: opts.text ?? undefined, turnPromptId };
     writeAtomic(markerPath(sessionId), JSON.stringify(marker));
   } catch {
     // Non-fatal — a missed marker just means no push for this action.
@@ -76,7 +75,10 @@ export function handOverSource(sessionId: string, deviceId: string): void {
     if (!getSubscription(deviceId)) return;
     const marker = JSON.parse(readFileSync(markerPath(sessionId), "utf8")) as SourceMarker;
     if (marker.deviceId === deviceId) return;
-    writeAtomic(markerPath(sessionId), JSON.stringify({ ...marker, deviceId } satisfies SourceMarker));
+    writeAtomic(
+      markerPath(sessionId),
+      JSON.stringify({ deviceId, text: marker.text, turnPromptId: marker.turnPromptId } satisfies Written<SourceMarker>),
+    );
   } catch {
     // No marker (TUI-driven) or unreadable — nothing to hand over.
   }
