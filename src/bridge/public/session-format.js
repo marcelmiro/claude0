@@ -148,15 +148,6 @@ export function usageColor(tokens) {
   return tokens > 500_000 ? "var(--red)" : tokens > 300_000 ? "var(--peach)" : "var(--muted)";
 }
 
-// "313.7k" / "1.0M" / "45000" from the statusline's token segment → a number.
-/** @param {string} s */
-export function parseTokenCount(s) {
-  const m = /([\d.]+)\s*([km])?/i.exec(s);
-  if (!m) return null;
-  const mult = m[2] ? (m[2].toLowerCase() === "m" ? 1e6 : 1e3) : 1;
-  return Number(m[1]) * mult;
-}
-
 // The pane's mode line ("⏸ plan mode on", "bypass permissions on") reduced to the one word
 // that distinguishes it — the badge shares the title row. The marker glyph renders as a box
 // in the app's mono font.

@@ -73,6 +73,7 @@ test("check sets are role-dispatched; darwin-only checks skip cleanly off-darwin
   expect(names(ctx({ role: "host", platform: "linux" }))).toEqual([
     ...BASE_CHECKS,
     "search-index",
+    "context-window",
     "host-tools",
     "units",
     "tmux",
@@ -81,10 +82,32 @@ test("check sets are role-dispatched; darwin-only checks skip cleanly off-darwin
     "sysctl",
     "swap",
   ]);
-  expect(names(ctx({ role: "local", platform: "darwin" }))).toEqual([...BASE_CHECKS, "search-index", "daemon-present"]);
+  expect(names(ctx({ role: "local", platform: "darwin" }))).toEqual([...BASE_CHECKS, "search-index", "context-window", "daemon-present"]);
   expect(names(ctx({ role: "client", platform: "darwin" }))).toEqual([...BASE_CHECKS, "daemon-absent", "image-paste"]);
   expect(names(ctx({ role: "client", platform: "linux" }))).toEqual(BASE_CHECKS);
-  expect(names(ctx({ role: "local", platform: "linux" }))).toEqual([...BASE_CHECKS, "search-index"]);
+  expect(names(ctx({ role: "local", platform: "linux" }))).toEqual([...BASE_CHECKS, "search-index", "context-window"]);
+});
+
+// --- context-window ---
+
+test("context-window: warns when a session's newest Stop came without context_window", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  expect((await check("context-window", ctx()))[0]!.status).toBe("ok"); // no logs at all
+  mkdirSync(dir, { recursive: true });
+  const stop = (cw: boolean) =>
+    JSON.stringify({ session_id: "s", hook_event_name: "Stop", ...(cw ? { context_window: { context_window_size: 1_000_000 } } : {}) });
+  writeFileSync(`${dir}/a.jsonl`, [stop(false), stop(true)].join("\n") + "\n");
+  writeFileSync(`${dir}/b.jsonl`, JSON.stringify({ session_id: "b", hook_event_name: "UserPromptSubmit" }) + "\n"); // no turn ended yet
+  expect(await check("context-window", ctx())).toEqual([
+    { status: "ok", label: "Claude Code reports the context window in hook input (1 session)" },
+  ]);
+  // The newest Stop decides, and the rotated half is read before the current one.
+  writeFileSync(`${dir}/c.jsonl.old`, stop(true) + "\n");
+  writeFileSync(`${dir}/c.jsonl`, stop(false) + "\n");
+  const [r] = await check("context-window", ctx());
+  expect(r!.status).toBe("warn");
+  expect(r!.label).toStartWith("1 of 2 sessions'");
 });
 
 // --- exit-code contract ---

@@ -23,6 +23,7 @@ import {
   logQuestionClosed,
   compactionInFlight,
   typedPromptAfter,
+  contextWindowSize,
 } from "./hook-events";
 import { fixtureJson } from "../../test/helpers/fixture";
 import type { HookEvent } from "../types";
@@ -40,6 +41,31 @@ function writeLog(sessionId: string, events: HookEvent[]): void {
 function ev(partial: Partial<HookEvent> & { hook_event_name: HookEvent["hook_event_name"] }, transcript: string): HookEvent {
   return { session_id: "s", cwd: "/tmp", transcript_path: transcript, ...partial } as HookEvent;
 }
+
+// --- contextWindowSize (the window Claude Code reports on tool/Stop events) ---------
+
+test("contextWindowSize: the newest main-thread event's size; a subagent's is skipped", () => {
+  const cw = (n: number) => ({ context_window: { context_window_size: n } });
+  writeLog("w", [
+    ev({ hook_event_name: "PreToolUse", ...cw(1_000_000) }, "/t"),
+    ev({ hook_event_name: "Stop", ...cw(200_000) }, "/t"),
+    ev({ hook_event_name: "SubagentStop", agent_id: "a1", ...cw(1_000_000) }, "/t"),
+    ev({ hook_event_name: "UserPromptSubmit", prompt: "next" }, "/t"),
+  ]);
+  expect(contextWindowSize("w")).toBe(200_000);
+});
+
+test("contextWindowSize: found in the rotated half; null with no log or no event carrying it", () => {
+  writeFileSync(
+    `${eventLogPath("r")}.old`,
+    JSON.stringify(ev({ hook_event_name: "Stop", context_window: { context_window_size: 1_000_000 } }, "/t")) + "\n",
+  );
+  writeLog("r", [ev({ hook_event_name: "UserPromptSubmit", prompt: "hi" }, "/t")]);
+  expect(contextWindowSize("r")).toBe(1_000_000);
+  writeLog("none", [ev({ hook_event_name: "Notification" }, "/t")]);
+  expect(contextWindowSize("none")).toBeNull();
+  expect(contextWindowSize("missing")).toBeNull();
+});
 
 // --- eventSourcedStatus (pure edges: status = newest determining edge) ---------
 

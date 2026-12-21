@@ -89,6 +89,48 @@ export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
 }
 
 /**
+ * The session's context-window size in tokens, from its newest main-thread hook event that
+ * carries Claude Code's `context_window.context_window_size` (tool, Stop and SubagentStop
+ * events do; prompt, notification, compact and SessionStart events don't). No other file
+ * records it: the transcript's model id reads the same at 200k and 1M. Null when no logged
+ * event carries it — an older Claude Code, or no tool call since the log was reaped.
+ */
+export function contextWindowSize(sessionId: string): number | null {
+  for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
+    for (const line of linesNewestFirst(path)) {
+      if (!line.includes('"context_window_size"')) continue; // skip parsing MB tool responses
+      try {
+        const e = JSON.parse(line) as HookEvent;
+        const size = e.context_window?.context_window_size;
+        if (!e.agent_id && typeof size === "number" && size > 0) return size;
+      } catch {
+        // corrupt/half-written line — skip
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether the newest Stop in a session's hook log (rotated half first, then current) carried
+ * `context_window` — null when the log holds no Stop. The hook input field is undocumented
+ * (only the statusline input documents it), so `claude0 doctor` watches for it vanishing.
+ */
+export function stopCarriesContextWindow(log: string): boolean | null {
+  const lines = log.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i]!.includes('"hook_event_name":"Stop"')) continue;
+    try {
+      const e = JSON.parse(lines[i]!) as HookEvent;
+      if (e.hook_event_name === "Stop") return typeof e.context_window?.context_window_size === "number";
+    } catch {
+      // corrupt/half-written line — skip
+    }
+  }
+  return null;
+}
+
+/**
  * Epoch ms of the newest prompt typed after `after` — a UserPromptSubmit whose text
  * `isTypedPromptText` accepts — or null. Walks newest-first and stops at the first line
  * logged at or before `after`; only prompt lines are parsed, because a turn's logged

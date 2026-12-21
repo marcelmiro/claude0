@@ -6,7 +6,6 @@ import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/m
 import { html, md } from "./markup.js";
 import { anchorFold, bubbleWidth, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
-import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
 import { imageSrc, TranscriptImage } from "./images.js";
@@ -365,7 +364,7 @@ export function RunningTool({ tool }) {
 }
 
 // A finished compaction as a card: its title, how full the context was before → after (the
-// percent the dock shows, over the statusline's window; token counts when there's none, an
+// percent the dock shows, over the session's window; token counts when it's unknown, as for an
 // archived session) and a bar of the same, ticked where autocompaction fires. Tap for the
 // summary; open, the card's top pins like the Worked fold's header (docs/portkey.md).
 function CompactRow({ turn }) {
@@ -418,10 +417,9 @@ function CompactRow({ turn }) {
   </div>`;
 }
 
-// The model's window, from the statusline's "used/size" (what the dock's percent is over).
+// The session's window (what the dock's percent is over); null when unknown.
 function windowSize() {
-  const sl = transcript.value && transcript.value.statusline;
-  return sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
+  return (transcript.value && transcript.value.contextWindow) || null;
 }
 
 /**
@@ -455,8 +453,8 @@ function ContextBar({ g }) {
 export function CompactingRow({ since }) {
   useTick(since != null);
   const secs = since != null ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : null;
-  const sl = transcript.value && transcript.value.statusline;
-  const used = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[0] || "") : null;
+  const u = transcript.value && transcript.value.usage;
+  const used = u ? u.tokens : null;
   return html`<div class="compact-wrap"><div class="compact-card live"><div class="compact-top">
     <div class="compact-head">
       <span class="ldot"></span><span class="compact-title">Compacting</span>

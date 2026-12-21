@@ -51,6 +51,7 @@ import {
   queuedAtMark,
   clearPaneInput,
   readContextUsage,
+  contextWindow,
   pickerCursorText,
   cursorMatches,
   parseModeMenu,
@@ -944,15 +945,26 @@ test("readContextUsage: sums input + cache_creation + cache_read of the LAST ass
     ].join("\n") + "\n",
   );
   const u = await readContextUsage(path);
-  expect(u).toEqual({ tokens: 178779, size: 200_000, percent: 89 });
+  expect(u).toEqual({ tokens: 178779 });
 });
 
-test("readContextUsage: infers the 1M window when usage exceeds 200k", async () => {
+test("readContextUsage: a compaction newer than the last reply reads its postTokens", async () => {
   const path = join(PATHS.dir, "usage-b.jsonl");
-  writeFileSync(path, txLine({ input_tokens: 250_000, cache_read_input_tokens: 0 }) + "\n");
-  const u = await readContextUsage(path);
-  expect(u?.size).toBe(1_000_000);
-  expect(u?.percent).toBe(25);
+  const boundary = (post?: number) =>
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      compactMetadata: { preTokens: 141_560, ...(post ? { postTokens: post } : {}) },
+    });
+  const summary = JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: 'the "usage" so far' } });
+  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary(4_640), summary].join("\n") + "\n");
+  expect(await readContextUsage(path)).toEqual({ tokens: 4_640 });
+  // The next reply measures the context again.
+  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary(4_640), summary, txLine({ input_tokens: 9_000 })].join("\n") + "\n");
+  expect(await readContextUsage(path)).toEqual({ tokens: 9_000 });
+  // A boundary without postTokens says nothing — never the stale pre-compaction count.
+  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary()].join("\n") + "\n");
+  expect(await readContextUsage(path)).toBeNull();
 });
 
 test("readContextUsage: missing file / no usage → null", async () => {
@@ -960,6 +972,22 @@ test("readContextUsage: missing file / no usage → null", async () => {
   const empty = join(PATHS.dir, "usage-empty.jsonl");
   writeFileSync(empty, JSON.stringify({ type: "user", message: { role: "user", content: "hi" } }) + "\n");
   expect(await readContextUsage(empty)).toBeNull();
+});
+
+// --- contextWindow (the dock's and the compaction card's denominator) -----------
+
+test("contextWindow: the hook log's size wins over the statusline's; the statusline fills in without it", () => {
+  mkdirSync(EVENTS_DIR, { recursive: true });
+  writeFileSync(
+    join(EVENTS_DIR, "cw-hook.jsonl"),
+    JSON.stringify({ session_id: "cw-hook", hook_event_name: "Stop", context_window: { context_window_size: 200_000 } }) + "\n",
+  );
+  expect(contextWindow("cw-hook", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(200_000);
+  expect(contextWindow("cw-none", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(1_000_000);
+  expect(contextWindow("cw-none", "141.3k/200k (70%)")).toBe(200_000);
+  // A statusline without the used/size fragment, or none at all, gives no window.
+  expect(contextWindow("cw-none", "main | Opus 5.5 | ctx 12%")).toBeUndefined();
+  expect(contextWindow("cw-none", undefined)).toBeUndefined();
 });
 
 // --- rewind picker parsing (calibrated against live claude 2.1.x capture-pane) --
