@@ -763,7 +763,7 @@ describe("scanAgentScripts", () => {
     agentFile("agent-a1.jsonl", bashLaunch("toolu_1", "bone"), 1000);
     agentFile("agent-a2.jsonl", bashLaunch("toolu_2", "btwo"), 1000);
     const first = await scanAgentScripts(SESSION);
-    expect(await scanAgentScripts(SESSION, first)).toBe(first!);
+    expect(await scanAgentScripts(SESSION, first)).toBe(first);
 
     // a1 is rewritten WITHOUT its mtime moving past the scan: it must not be re-read.
     agentFile("agent-a1.jsonl", bashLaunch("toolu_1", "bstale"), 1000);

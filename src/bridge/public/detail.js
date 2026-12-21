@@ -278,8 +278,8 @@ export function Detail() {
   useEffect(() => {
     if (activeWork === 0) return;
     const iv = setInterval(() => {
-      refreshTranscript();
-      if (openSubagent.value) refreshSubagent();
+      void refreshTranscript();
+      if (openSubagent.value) void refreshSubagent();
     }, 15000);
     return () => clearInterval(iv);
   }, [activeWork]);
@@ -315,7 +315,7 @@ export function Detail() {
     if (sendsInFlight === 0 && queuedCount === 0 && !restorePending) return;
     const iv = setInterval(() => {
       if (streamLive() && Date.now() - lastTranscriptPushAt < 10_000) return;
-      refreshTranscript();
+      void refreshTranscript();
     }, 2500);
     return () => clearInterval(iv);
   }, [sendsInFlight > 0, queuedCount > 0, restorePending]);

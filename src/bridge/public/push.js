@@ -191,5 +191,5 @@ export async function followNotificationTap() {
   const known = id && sessions.value.some((s) => s.id === id);
   if (known && selectedId.value !== id) open(id, { tap: true });
   else if (known) markRead(id); // already open — still consume the ⚡ this tap answered
-  dismissNotifications(); // you're looking now — clear the shade + badge
+  void dismissNotifications(); // you're looking now — clear the shade + badge
 }

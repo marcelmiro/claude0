@@ -5,9 +5,10 @@
  * newest input the user gave. It is a guard against a session misreading or running
  * away, not a sandbox: any session with Bash can open tmux windows itself.
  */
-import type { HookEvent, TranscriptRecord } from "../types";
+import type { HookEvent } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
+import { parseRecord } from "./claude-formats";
 
 export type LaunchKind = "spawn" | "handoff";
 
@@ -59,12 +60,8 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
     try {
       for await (const line of jsonlLines(path)) {
         if (!line.includes('"kind":"human"') && !(promptId && line.includes(promptId))) continue;
-        let r: TranscriptRecord;
-        try {
-          r = JSON.parse(line);
-        } catch {
-          continue;
-        }
+        const r = parseRecord(line);
+        if (!r) continue;
         if (r.isSidechain || r.isCompactSummary) continue;
         // Some queued attachments carry their time only inside `attachment`; with none, keep file order.
         const at = r.timestamp ?? r.attachment?.timestamp ?? entries.at(-1)?.at ?? "";

@@ -10,6 +10,7 @@
  */
 
 import type { PullRequestInfo } from "../types";
+import { has, isRecord, parseJson, str } from "./parse";
 
 /**
  * `git@github.com:owner/repo.git` / `https://github.com/owner/repo` → `owner/repo`.
@@ -65,6 +66,18 @@ type Check = {
   startedAt?: string | null;
 };
 
+/** A `statusCheckRollup` entry: a CheckRun or a StatusContext, gh's nulls read as absent. */
+function check(c: Record<string, unknown>): Check {
+  return {
+    name: str(c.name),
+    workflowName: str(c.workflowName),
+    context: str(c.context),
+    conclusion: str(c.conclusion),
+    state: str(c.state),
+    startedAt: str(c.startedAt),
+  };
+}
+
 /** The rollup keeps every run of a check on the head, re-runs included: only the newest of each counts. */
 function latestChecks(rollup: Check[]): Check[] {
   const newest = new Map<string, Check>();
@@ -77,34 +90,34 @@ function latestChecks(rollup: Check[]): Check[] {
 }
 
 export function parsePr(raw: string): Extract<PullRequestInfo, { number: number }> | null {
-  try {
-    const pr = JSON.parse(raw) as {
-      number: number;
-      state: string;
-      isDraft: boolean;
-      title: string;
-      url: string;
-      reviewDecision?: string;
-      additions: number;
-      deletions: number;
-      headRefName: string;
-      statusCheckRollup?: Check[];
-    };
-    const state = pr.isDraft && pr.state === "OPEN" ? "draft" : (pr.state.toLowerCase() as "open" | "merged" | "closed");
-    return {
-      state,
-      branch: pr.headRefName,
-      number: pr.number,
-      title: pr.title,
-      url: pr.url,
-      add: pr.additions,
-      del: pr.deletions,
-      failing: latestChecks(pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
-      reviewDecision: pr.reviewDecision ? pr.reviewDecision : undefined,
-    };
-  } catch {
+  const pr = parseJson(raw);
+  if (
+    !isRecord(pr) ||
+    !has(pr, "number", "number") ||
+    !has(pr, "state", "string") ||
+    !has(pr, "title", "string") ||
+    !has(pr, "url", "string") ||
+    !has(pr, "additions", "number") ||
+    !has(pr, "deletions", "number") ||
+    !has(pr, "headRefName", "string")
+  )
     return null;
-  }
+  const lower = pr.state.toLowerCase();
+  const state =
+    pr.isDraft === true && pr.state === "OPEN" ? "draft" : lower === "open" || lower === "merged" || lower === "closed" ? lower : null;
+  if (!state) return null;
+  const rollup = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.flatMap((c) => (isRecord(c) ? [check(c)] : [])) : [];
+  return {
+    state,
+    branch: pr.headRefName,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    add: pr.additions,
+    del: pr.deletions,
+    failing: latestChecks(rollup).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
+    reviewDecision: str(pr.reviewDecision) || undefined,
+  };
 }
 
 /**

@@ -28,6 +28,7 @@ import { Glob } from "bun";
 import type { NativeSessionFile } from "../types";
 import type { SessionStatus } from "./status";
 import { questionHeld } from "./approval";
+import { parseNativeSessionFile } from "./claude-formats";
 
 /** Where Claude writes `<pid>.json` status records — the daemon also watches it to wake discovery. */
 export const NATIVE_STATUS_DIR = `${homedir()}/.claude/sessions`;
@@ -66,7 +67,8 @@ async function scanRecords(dir: string): Promise<NativeSessionFile[]> {
   try {
     for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
       try {
-        records.push(JSON.parse(await Bun.file(file).text()));
+        const record = parseNativeSessionFile(await Bun.file(file).text());
+        if (record) records.push(record);
       } catch {
         // Malformed/unreadable file — skip without poisoning other entries.
       }
@@ -151,7 +153,7 @@ export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promis
  */
 export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<string | null> {
   try {
-    const parsed: NativeSessionFile = JSON.parse(await Bun.file(`${dir}/${pid}.json`).text());
+    const parsed = parseNativeSessionFile(await Bun.file(`${dir}/${pid}.json`).text());
     if (parsed?.kind !== "interactive") return null;
     const sessionId = parsed?.sessionId;
     return typeof sessionId === "string" && sessionId ? sessionId : null;
@@ -296,7 +298,8 @@ export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise
   try {
     for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
       try {
-        const parsed: NativeSessionFile = JSON.parse(await Bun.file(file).text());
+        const parsed = parseNativeSessionFile(await Bun.file(file).text());
+        if (!parsed) continue;
         const { sessionId, name } = parsed;
         if (parsed.kind !== "interactive" || typeof sessionId !== "string" || typeof name !== "string") continue;
         if (!pidAlive(parsed.pid)) continue;

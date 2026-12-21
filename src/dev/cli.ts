@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { has, isRecord } from "../core/parse";
 
 const usage = `Usage: c0 dev up [--live] | list | restart | down
 Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours.
@@ -35,8 +36,17 @@ interface ServeConfig {
   Foreground?: Record<string, ServeConfig>;
 }
 
+function serveConfig(v: unknown): ServeConfig {
+  if (!isRecord(v)) return {};
+  const { TCP, Foreground } = v;
+  return {
+    TCP: isRecord(TCP) ? TCP : undefined,
+    Foreground: isRecord(Foreground) ? Object.fromEntries(Object.entries(Foreground).map(([k, fg]) => [k, serveConfig(fg)])) : undefined,
+  };
+}
+
 export async function serveStatus(): Promise<ServeConfig> {
-  return Bun.$`tailscale serve status --json`.quiet().json();
+  return serveConfig(await Bun.$`tailscale serve status --json`.quiet().json());
 }
 
 export function served(config: ServeConfig, port: number): boolean {
@@ -49,6 +59,18 @@ export interface Dev {
   fixtures: boolean;
   local: string;
   phone: string;
+}
+
+/** A `dev.json` as `c0 dev up` wrote it, or null. */
+function parseDev(v: unknown): Dev | null {
+  return isRecord(v) &&
+    has(v, "root", "string") &&
+    has(v, "branch", "string") &&
+    has(v, "fixtures", "boolean") &&
+    has(v, "local", "string") &&
+    has(v, "phone", "string")
+    ? { root: v.root, branch: v.branch, fixtures: v.fixtures, local: v.local, phone: v.phone }
+    : null;
 }
 
 function print(dev: Dev) {
@@ -64,9 +86,11 @@ export async function dev(args: string[]) {
   if (command === "list") {
     let count = 0;
     for await (const file of new Bun.Glob("c0-dev-*/dev.json").scan({ cwd: runtime, absolute: true })) {
-      const entry = await Bun.file(file)
-        .json()
-        .catch(() => null);
+      const entry = parseDev(
+        await Bun.file(file)
+          .json()
+          .catch(() => null),
+      );
       if (entry) {
         print(entry);
         count++;
@@ -81,7 +105,7 @@ export async function dev(args: string[]) {
   if (!root || (await getBaseRepoPath(root)) !== (await getBaseRepoPath(repo))) throw new Error("Run from a claude0 worktree.");
   const unit = devUnit(root);
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
-  const current: Dev | null = (await info.exists()) ? await info.json() : null;
+  const current = (await info.exists()) ? parseDev(await info.json()) : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
   if (command === "down") {
     if (!current) return console.log("No running dev bridge here.");
@@ -135,5 +159,7 @@ export async function dev(args: string[]) {
     const result = await Bun.$`systemd-run ${options} ${process.execPath} --env-file=/dev/null ${entry}`.quiet().nothrow();
     if (result.exitCode) throw new Error(`Dev bridge failed to start. ${result.stderr.toString().trim()} See ${logs}`);
   }
-  print(await info.json());
+  const started = parseDev(await info.json());
+  if (!started) throw new Error(`Dev bridge wrote no readable ${info.name}. See ${logs}`);
+  print(started);
 }

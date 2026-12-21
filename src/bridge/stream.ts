@@ -30,7 +30,7 @@
 
 import type { SessionsPayload, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
 
-type Controller = ReadableStreamDefaultController;
+type Controller = Pick<ReadableStreamDefaultController, "enqueue">;
 
 type Conn = { deviceId?: string; seq: number };
 

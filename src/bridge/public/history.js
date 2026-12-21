@@ -65,7 +65,7 @@ function setHistoryQuery(q) {
 function setHistoryRepo(repo) {
   clearTimeout(historyDebounce);
   historyRepo.value = repo;
-  refreshHistory();
+  void refreshHistory();
 }
 
 export function openHistory() {
@@ -75,7 +75,7 @@ export function openHistory() {
   history.value = null;
   historyQuery.value = "";
   historyRepo.value = "";
-  refreshHistory();
+  void refreshHistory();
 }
 
 /** @param {HistoryRow} row @param {string} query @param {HTMLElement} root */
@@ -138,7 +138,7 @@ export function History() {
   };
   const onScroll = (/** @type {import("./markup.js").ElementEvent} */ e) => {
     const el = e.target;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) loadMore();
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) void loadMore();
   };
 
   /** @param {HistoryRow} row */

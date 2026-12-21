@@ -16,7 +16,7 @@ import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type In
 import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
 import { renderMode, type Mode, type RepoRow } from "./modes";
-import type { SearchHit } from "./search-worker";
+import type { SearchHit } from "./search-protocol";
 
 export interface VisibleRow {
   id: string;

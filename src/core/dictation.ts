@@ -8,6 +8,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkS
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import type { DictationOutcome, TranscriptTurn } from "../types";
+import { has, isRecord, parseJson, str } from "./parse";
 
 export const OPENAI_KEY_PATH = `${PATHS.dir}/openai-key`;
 const STT_MODEL = "gpt-transcribe";
@@ -122,9 +123,12 @@ export async function transcribe(
       body,
       signal: AbortSignal.timeout(STT_TIMEOUT_MS),
     });
-    const j = (await r.json().catch(() => ({}))) as { text?: string; error?: { message?: string } };
-    if (!r.ok) return { error: `openai ${r.status}: ${j.error?.message ?? ""}`.trim().slice(0, 200) };
-    return { text: (j.text ?? "").trim() };
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const message = isRecord(j) && isRecord(j.error) ? str(j.error.message) : undefined;
+      return { error: `openai ${r.status}: ${message ?? ""}`.trim().slice(0, 200) };
+    }
+    return { text: ((isRecord(j) ? str(j.text) : undefined) ?? "").trim() };
   } catch (e) {
     return { error: `openai: ${String(e).slice(0, 200)}` };
   }
@@ -373,8 +377,13 @@ interface LearnedFile {
 
 export function readLearned(): Correction[] {
   try {
-    const v: Partial<LearnedFile> = JSON.parse(readFileSync(LEARNED_PATH, "utf8"));
-    return Array.isArray(v.corrections) ? v.corrections : [];
+    const v = parseJson(readFileSync(LEARNED_PATH, "utf8"));
+    if (!isRecord(v) || !Array.isArray(v.corrections)) return [];
+    return v.corrections.flatMap((c) =>
+      isRecord(c) && has(c, "heard", "string") && has(c, "meant", "string") && has(c, "count", "number") && has(c, "at", "number")
+        ? [{ heard: c.heard, meant: c.meant, count: c.count, at: c.at }]
+        : [],
+    );
   } catch {
     return [];
   }
@@ -467,4 +476,26 @@ export function logDictationOutcome(entry: {
   sent: string;
 }): void {
   appendDictationLog({ kind: "sent", ...entry });
+}
+
+/** A tuning-log line as the backtest scripts read it; an early line without `kind` is a take when it has `raw`. */
+export type DictationLogLine =
+  | { kind: "take"; at: string; id: string; sessionId: string; raw: string; cleaned?: string }
+  | { kind: "sent"; at: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string };
+
+export function parseDictationLogLine(line: string): DictationLogLine | null {
+  const v = parseJson(line);
+  if (!isRecord(v) || !has(v, "at", "string")) return null;
+  const kind = v.kind ?? ("raw" in v ? "take" : "sent");
+  if (kind === "take")
+    return has(v, "id", "string") && has(v, "sessionId", "string") && has(v, "raw", "string")
+      ? { kind, at: v.at, id: v.id, sessionId: v.sessionId, raw: v.raw, cleaned: str(v.cleaned) }
+      : null;
+  if (kind !== "sent" || !has(v, "sent", "string") || !Array.isArray(v.dictations)) return null;
+  const dictations = v.dictations.flatMap((d) =>
+    isRecord(d) && (d.id === null || typeof d.id === "string") && has(d, "raw", "string") && has(d, "final", "string")
+      ? [{ id: d.id, raw: d.raw, final: d.final }]
+      : [],
+  );
+  return { kind, at: v.at, dictations, sent: v.sent };
 }

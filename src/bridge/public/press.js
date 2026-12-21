@@ -68,7 +68,7 @@ export function assistantTap(e, src) {
   const code = e.target.closest("pre") || e.target.closest("code");
   if (code) {
     e.preventDefault();
-    copyText(code.textContent);
+    void copyText(code.textContent);
     return;
   }
   const quote = e.target.closest("blockquote");
@@ -77,7 +77,7 @@ export function assistantTap(e, src) {
   const text = blockquoteSource(src, index);
   if (text == null) return;
   e.preventDefault();
-  copyText(text);
+  void copyText(text);
 }
 
 // Markdown source of the `index`-th blockquote in `src`. The rendered HTML carries no
@@ -89,7 +89,7 @@ export function assistantTap(e, src) {
 function blockquoteSource(src, index) {
   /** @type {string[]} */
   const quotes = [];
-  marked.walkTokens(marked.lexer(src), (token) => {
+  void marked.walkTokens(marked.lexer(src), (token) => {
     if (token.type === "blockquote") quotes.push(token.text);
   });
   return quotes[index] ?? null;

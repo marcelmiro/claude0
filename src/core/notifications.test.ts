@@ -46,10 +46,13 @@ beforeEach(() => {
   });
   pushStatus = 201;
   pushPosts = 0;
-  globalThis.fetch = (async () => {
-    pushPosts++;
-    return new Response(null, { status: pushStatus });
-  }) as unknown as typeof fetch;
+  globalThis.fetch = Object.assign(
+    async () => {
+      pushPosts++;
+      return new Response(null, { status: pushStatus });
+    },
+    { preconnect: realFetch.preconnect },
+  );
 });
 
 function mkSession(over: Partial<Session> = {}): Session {

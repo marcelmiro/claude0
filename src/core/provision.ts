@@ -7,7 +7,7 @@
  */
 
 import { existsSync, mkdirSync, appendFileSync, readFileSync } from "node:fs";
-import type { ClaudeAuthStatus } from "../types";
+import { isRecord, parseJson } from "./parse";
 import { probe, servesPortkey } from "./doctor";
 
 /** apt packages the host workload needs. lsof: background-script liveness probes.
@@ -177,10 +177,8 @@ export async function probeSystemState(ctx: ProvisionContext): Promise<SystemSta
   const claudePresent = Bun.which("claude") !== null;
   let claudeAuthed = false;
   if (claudePresent) {
-    try {
-      const auth: ClaudeAuthStatus = JSON.parse((await probe(["claude", "auth", "status"])).out);
-      claudeAuthed = auth?.loggedIn === true;
-    } catch {}
+    const auth = parseJson((await probe(["claude", "auth", "status"])).out);
+    claudeAuthed = isRecord(auth) && auth.loggedIn === true;
   }
   const ghAuthed = Bun.which("gh") !== null && (await probe(["gh", "auth", "status"])).code === 0;
 

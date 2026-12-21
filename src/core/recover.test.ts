@@ -2,6 +2,7 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile, utimes } from "fs/promises";
 import { tmpdir } from "os";
 import { recoverWorktreeTranscript } from "./recover";
+import { parseSessionIndex } from "./claude-formats";
 import type { SessionIndex } from "../types";
 
 const SID = "11111111-2222-3333-4444-555555555555";
@@ -62,14 +63,14 @@ test("relocates transcript + index entry to base repo when worktree is deleted",
   expect(await Bun.file(srcFile).exists()).toBe(false);
 
   // Index entry migrated to base index with rewritten projectPath/fullPath.
-  const destIndex = JSON.parse(await Bun.file(`${destDir}/sessions-index.json`).text()) as SessionIndex;
-  const moved = destIndex.entries.find((e) => e.sessionId === SID);
+  const destIndex = parseSessionIndex(await Bun.file(`${destDir}/sessions-index.json`).text());
+  const moved = destIndex?.entries.find((e) => e.sessionId === SID);
   expect(moved?.projectPath).toBe(BASE);
   expect(moved?.fullPath).toBe(destFile);
 
   // Source index no longer references the session.
-  const srcIndex = JSON.parse(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text()) as SessionIndex;
-  expect(srcIndex.entries.some((e) => e.sessionId === SID)).toBe(false);
+  const srcIndex = parseSessionIndex(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text());
+  expect(srcIndex?.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 
 test("is idempotent — second call still returns base and leaves file in place", async () => {
@@ -127,8 +128,8 @@ test("consolidates duplicates: keeps the newest (base) copy, deletes the stale w
   expect(await Bun.file(srcFile).exists()).toBe(false);
 
   // Worktree index no longer references the session.
-  const srcIndex = JSON.parse(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text()) as SessionIndex;
-  expect(srcIndex.entries.some((e) => e.sessionId === SID)).toBe(false);
+  const srcIndex = parseSessionIndex(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text());
+  expect(srcIndex?.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 
 test("never clobbers a newer base copy with an older worktree copy", async () => {

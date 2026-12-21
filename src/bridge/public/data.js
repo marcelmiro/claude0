@@ -215,7 +215,7 @@ async function restoreSaved(id) {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) flushSaved();
+  if (document.hidden) void flushSaved();
 });
 setTimeout(
   () =>
@@ -664,7 +664,7 @@ export function applyTranscriptPush(msg) {
   noteWait("open", push);
   noteWait("resume", push);
   applyTranscript(msg.sessionId, r.data);
-  if (openSubagent.value) refreshSubagent();
+  if (openSubagent.value) void refreshSubagent();
 }
 
 // Fetch the open subagent's conversation (same {turns} shape as /transcript, rendered
@@ -848,8 +848,8 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   // for the first paint. The tail's `then` is registered on `saved` before subscribeFresh
   // awaits it, so the tail takes its seq first and can never clobber the full copy.
   const saved = cached ? null : restoreSaved(id);
-  saved?.then((found) => {
-    if (!found && id === selectedId.value) fetchTailPaint(id);
+  void saved?.then((found) => {
+    if (!found && id === selectedId.value) void fetchTailPaint(id);
   });
   // A relaunch's restore is no fresh look. A device with notifications revoked keeps its
   // server-side subscription until a push fails, so it must not take the push.
@@ -895,7 +895,7 @@ function schedulePrefetch() {
   if (!s) return;
   const wait = Math.max(apiSettledAt, listConfirmedAt) + PREFETCH_QUIET_MS - now; // the boot/resume burst follows the list
   if (wait > 0) prefetchTimer = setTimeout(schedulePrefetch, wait);
-  else prefetchTranscript(s);
+  else void prefetchTranscript(s);
 }
 
 /** @param {SessionRow} s */
@@ -991,7 +991,7 @@ export function openAgent(agent, siblings) {
   };
   showAgents.value = false;
   subTranscript.value = null;
-  refreshSubagent();
+  void refreshSubagent();
 }
 
 // Clear the agent list sheet + any open drill-in (back to the session detail).

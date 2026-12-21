@@ -15,13 +15,13 @@ import { loadNameCache, getSessionName, nameOrder } from "./names";
 import { disambiguateByRepo, snippet } from "./session-label";
 import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
-import { detectScriptWaits } from "./script-wait";
+import { detectScriptWaits, type ScriptWait } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
 import { pendingToolCall, typedPromptAfter } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
-import { stripOverlay, type InboxSession } from "./inbox-model";
+import { parseInboxSession, stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses } from "./session-state";
@@ -45,7 +45,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // tunnel) did hand you the turn, so it files under Needs You with ⏳. Same
   // detector as the tmux ⏳ prefix (cached transcript parse + lsof liveness).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
-  const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map();
+  const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
   const now = Date.now();
   // ⚡ unread = the monitor's per-pane attention flag, read once per tick so
   // the sidebar, the window name and portkey clear together
@@ -55,10 +55,10 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   const prevRows: InboxSession[] = [];
   const lastSeen = new Map<string, number>();
   for (const r of store.loadSnapshot()) {
-    try {
-      prevRows.push(JSON.parse(r.data) as InboxSession);
-      lastSeen.set(r.sessionId, r.updatedAt);
-    } catch {}
+    const row = parseInboxSession(r.data);
+    if (!row) continue;
+    prevRows.push(row);
+    lastSeen.set(r.sessionId, r.updatedAt);
   }
   const prevById = new Map(prevRows.map((s) => [s.id, s]));
   const byId = new Map<string, InboxSession>();

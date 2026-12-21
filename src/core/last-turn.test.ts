@@ -179,13 +179,13 @@ test("re-reads once the file changes, serves the memo while it doesn't", async (
   const initial = await Bun.file(path).stat();
   writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-19T09:00:00.000Z")) + "\n");
   // APFS can preserve the same timestamp across two writes in one test tick.
-  utimesSync(path, initial!.atimeMs / 1000, (initial!.mtimeMs + 1000) / 1000);
+  utimesSync(path, initial.atimeMs / 1000, (initial.mtimeMs + 1000) / 1000);
   expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
 
   // Same mtime, different bytes: the memo answers, proving it isn't re-parsing.
   const stat = await Bun.file(path).stat();
   writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-20T09:00:00.000Z")) + "\n");
-  utimesSync(path, stat!.atimeMs / 1000, stat!.mtimeMs / 1000);
+  utimesSync(path, stat.atimeMs / 1000, stat.mtimeMs / 1000);
   expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
 });
 

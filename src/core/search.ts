@@ -1,11 +1,12 @@
 import { homedir } from "os";
-import type { MatchField, SessionIndexEntry, SessionIndex, Session, TranscriptRecord } from "../types";
+import type { MatchField, SessionIndexEntry, Session } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
 import { isConversationalRecord } from "./last-turn";
 import { searchIndex, type ContentIndex } from "./search-index";
 import { unwrapPastedContent } from "./pasted-content";
+import { parseRecord, parseSessionIndex } from "./claude-formats";
 
 const home = homedir();
 const projectsDir = `${home}/.claude/projects`;
@@ -74,8 +75,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
   const indexResults = await Promise.all(
     indexFiles.map(async (indexFile) => {
       try {
-        const raw = await Bun.file(indexFile).text();
-        return JSON.parse(raw) as SessionIndex;
+        return parseSessionIndex(await Bun.file(indexFile).text());
       } catch {
         return null;
       }
@@ -329,8 +329,8 @@ function parseConversationRecords(chunk: string): ConversationRecord[] {
   for (const line of chunk.split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed: TranscriptRecord = JSON.parse(line);
-      if (!isConversationalRecord(parsed)) continue;
+      const parsed = parseRecord(line);
+      if (!parsed || !isConversationalRecord(parsed)) continue;
       let text = "";
       const content = parsed.message?.content;
       if (typeof content === "string") text = content;
@@ -409,7 +409,8 @@ async function parseJsonlHeader(filePath: string): Promise<ExtendedIndexEntry | 
 
     for (const line of lines) {
       try {
-        const parsed: TranscriptRecord = JSON.parse(line);
+        const parsed = parseRecord(line);
+        if (!parsed) continue;
 
         if (!projectPath && parsed.cwd) {
           projectPath = parsed.cwd;

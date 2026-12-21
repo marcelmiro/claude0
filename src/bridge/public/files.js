@@ -118,7 +118,7 @@ export function ChangesCard() {
   useEffect(() => {
     if (!sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) return;
@@ -226,7 +226,7 @@ export function DiffView() {
     setData(null);
     setFull(false);
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const range = from ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : "";
         const q = `path=${encodeURIComponent(path)}${orig ? `&orig=${encodeURIComponent(orig)}` : ""}${range}`;
@@ -337,7 +337,7 @@ function useSessionPrs(sid) {
     setD((sid && prDataCache.get(sid)) || null);
     if (!sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/pr`, { signal: slowTimeout() });
         if (!r.ok) return;
@@ -460,7 +460,7 @@ export function FilesView() {
   useEffect(() => {
     if (!open || !sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) {

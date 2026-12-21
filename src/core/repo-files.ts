@@ -13,7 +13,8 @@ import { resolve, dirname, sep } from "node:path";
 import { resolveSessionPane } from "./session-api";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { listPanes } from "./tmux";
-import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, TierKey } from "../types";
+import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, GitFileStatus, TierKey } from "../types";
+import { isOneOf } from "./parse";
 
 // git's empty-tree object — diff target for an unborn HEAD (repo with no commits).
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -265,7 +266,7 @@ export async function rangeDiff(root: string, from: string, to: string, rel: str
   const label = `${shortRef(from)}…${shortRef(to)}`;
   const range = `${from}...${to}`;
   const isRename = !!orig && orig !== rel;
-  const specs = isRename ? [literal(orig!), literal(rel)] : [literal(rel)];
+  const specs = isRename ? [literal(orig), literal(rel)] : [literal(rel)];
   const patch = (await Bun.$`git -C ${root} diff -M ${range} -- ${specs}`.nothrow().quiet()).stdout.toString();
   if (!patch.trim()) return { branch, base: label, add: 0, del: 0, empty: true };
   const numstat = (await Bun.$`git -C ${root} diff -M --numstat ${range} -- ${specs}`.nothrow().quiet()).stdout.toString();
@@ -282,6 +283,13 @@ export async function rangeDiff(root: string, from: string, to: string, rel: str
   if (binary) return { ...head, binary: true };
   if (patch.length > SIZE_CAP) return { ...head, tooLarge: true };
   return { ...head, patch };
+}
+
+const GIT_FILE_STATUSES: Record<GitFileStatus, true> = { A: true, M: true, D: true, R: true, T: true, C: true, U: true, X: true, B: true };
+
+/** A name-status token's letter; "M" for none. */
+function gitFileStatus(letter: string | undefined): GitFileStatus {
+  return isOneOf(letter, GIT_FILE_STATUSES) ? letter : "M";
 }
 
 /**
@@ -312,7 +320,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
   const stTokens = statusR.stdout.toString().split("\0").filter(Boolean);
 
   const origByPath = new Map<string, string>(); // new path → old path (renames only)
-  const statusByPath = new Map<string, string>();
+  const statusByPath = new Map<string, GitFileStatus>();
   for (let i = 0; i < stTokens.length;) {
     const st = stTokens[i++]!;
     if (st[0] === "R" || st[0] === "C") {
@@ -322,7 +330,7 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
       origByPath.set(newP, oldP);
     } else {
       const path = stTokens[i++];
-      if (path) statusByPath.set(path, st[0] || "M");
+      if (path) statusByPath.set(path, gitFileStatus(st[0]));
     }
   }
   const map = new Map<string, ChangedFile>();
@@ -419,7 +427,7 @@ export async function syncTiers(
   const [uncommitted, unpushed, pushedFiles] = await Promise.all([
     changedFiles(root, "HEAD"), // includes untracked, as all-additions
     changedFiles(root, landed, "HEAD"),
-    pushed ? changedFiles(root, base, remote) : Promise.resolve([] as ChangedFile[]),
+    pushed ? changedFiles(root, base, remote) : Promise.resolve<ChangedFile[]>([]),
   ]);
 
   const tier = (key: TierKey, from: string, to: string, files: ChangedFile[]): ChangeTier => ({

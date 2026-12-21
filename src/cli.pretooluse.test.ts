@@ -206,7 +206,7 @@ test("the blocked hook stamps its OWN pid on the marker (readers probe it for li
 
   // `$$` in the template is the spawned bash's own pid — exact equality, not just a
   // typeof check, so a broken escaping (`"$"`, an empty field) can't slip through.
-  expect(raw.pid).toBe(proc.pid);
+  expect(raw).toMatchObject({ pid: proc.pid });
 });
 
 test("detached + Bash (default mode) STILL block-polls and honors an allow decision", async () => {

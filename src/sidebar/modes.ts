@@ -12,7 +12,7 @@ import { sectionOf, type InboxSession } from "../core/inbox-model";
 import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, plainLen, truncate } from "./ansi";
 import type { RenderedView, ViewState } from "./rows";
-import type { SearchHit } from "./search-worker";
+import type { SearchHit } from "./search-protocol";
 
 export type Mode = "inbox" | "search" | "new";
 

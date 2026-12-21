@@ -24,7 +24,9 @@ const render = (src: string, width = 340) => {
   m.use({ renderer: { html: (t: string | { text: string }) => (HINT.test(typeof t === "string" ? t : t.text) ? "" : "<!--kept-->") } });
   m.use(sizedTables(() => width, metrics));
   m.use(chartedTables(() => width, metrics));
-  return m.parse(src) as string;
+  const html = m.parse(src);
+  if (typeof html !== "string") throw new Error("marked parsed asynchronously");
+  return html;
 };
 
 test("a hinted table draws as a chart with the table behind a disclosure; an unhinted one stays a table", () => {

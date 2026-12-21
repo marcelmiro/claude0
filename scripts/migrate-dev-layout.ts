@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, unlink, writeFile, link } from "node:fs/promises";
+import { isRecord, parseJson, str } from "../src/core/parse";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -379,9 +380,49 @@ async function rewriteHomeSymlinks(manifest: MigrationManifest, backupRoot: stri
   return changed;
 }
 
+/** A manifest preflight wrote; throws on any field that isn't as written, since apply moves files by it. */
+export function parseManifest(text: string): MigrationManifest {
+  const v = parseJson(text);
+  if (!isRecord(v)) throw new Error("migration manifest is not a JSON object");
+  if (v.schemaVersion !== 1) throw new Error("unsupported migration manifest version");
+  const fail = (field: string): never => {
+    throw new Error(`migration manifest: bad ${field}`);
+  };
+  const required = (o: Record<string, unknown>, k: string): string => str(o[k]) ?? fail(k);
+  const list = <T>(x: unknown, field: string, item: (o: Record<string, unknown>) => T): T[] =>
+    Array.isArray(x) ? x.map((o) => (isRecord(o) ? item(o) : fail(field))) : fail(field);
+  const texts = (x: unknown, field: string): string[] =>
+    Array.isArray(x) ? x.map((s) => (typeof s === "string" ? s : fail(field))) : fail(field);
+  return {
+    schemaVersion: 1,
+    createdAt: required(v, "createdAt"),
+    host: required(v, "host"),
+    sourceHome: required(v, "sourceHome"),
+    targetHome: required(v, "targetHome"),
+    sourceRoot: required(v, "sourceRoot"),
+    targetRoot: required(v, "targetRoot"),
+    repos: list(v.repos, "repos", (r) => ({
+      name: required(r, "name"),
+      sourcePath: required(r, "sourcePath"),
+      targetPath: required(r, "targetPath"),
+      worktrees: list(r.worktrees, "worktrees", (w) => ({
+        sourcePath: required(w, "sourcePath"),
+        targetPath: required(w, "targetPath"),
+        branch: w.branch === null ? null : required(w, "branch"),
+        initializedSubmodules: typeof w.initializedSubmodules === "boolean" ? w.initializedSubmodules : fail("initializedSubmodules"),
+      })),
+    })),
+    projectDirs: list(v.projectDirs, "projectDirs", (d) => ({
+      sourceName: required(d, "sourceName"),
+      targetName: required(d, "targetName"),
+    })),
+    warnings: texts(v.warnings, "warnings"),
+    blockers: texts(v.blockers, "blockers"),
+  };
+}
+
 async function applyManifest(manifestPath: string): Promise<void> {
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as MigrationManifest;
-  if (manifest.schemaVersion !== 1) throw new Error("unsupported migration manifest version");
+  const manifest = parseManifest(await readFile(manifestPath, "utf8"));
   if (manifest.blockers.length) throw new Error(`manifest has blockers:\n- ${manifest.blockers.join("\n- ")}`);
   if (homedir() !== manifest.targetHome) {
     throw new Error(`account rename has not completed: current home is ${homedir()}, expected ${manifest.targetHome}`);

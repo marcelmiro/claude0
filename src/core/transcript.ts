@@ -22,6 +22,8 @@
 export type { TranscriptBlock, TranscriptTurn } from "../types";
 import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
+import { parseRecord } from "./claude-formats";
+import { isRecord } from "./parse";
 
 /**
  * Slash-command runner records (`/compact`, `/clear`, …). Claude Code emits these
@@ -104,8 +106,8 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
     let summary = attrs.match(/summary="([^"]*)"/)?.[1] ?? "";
     if (!summary) {
       try {
-        const payload: { summary?: unknown } = JSON.parse(body);
-        if (typeof payload?.summary === "string") summary = payload.summary;
+        const payload = JSON.parse(body);
+        if (isRecord(payload) && typeof payload.summary === "string") summary = payload.summary;
       } catch {} // non-JSON payload — no summary to lift
     }
     msgs.push({
@@ -213,7 +215,8 @@ function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
       : [];
     return { role: "user", content: [{ type: "text", text }, ...images], queued: true };
   }
-  if (record.type !== "user" && record.type !== "assistant") return null;
+  const role = record.type === "user" ? "user" : record.type === "assistant" ? "assistant" : null;
+  if (!role) return null;
   const content = record.message?.content;
   if (record.isMeta) {
     // The one meta shape we surface: a queue-consumed teams delivery lands as an
@@ -257,7 +260,7 @@ function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
     record.type === "user" && /^\s*<command-/.test(joined) ? joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim() : undefined;
   if (name) {
     const args = joined.match(/<command-args>([^<]+)<\/command-args>/)?.[1]?.trim();
-    return { role: record.type, content: [], command: args ? `${name} ${args}` : name };
+    return { role, content: [], command: args ? `${name} ${args}` : name };
   }
 
   // `!cmd` bash passthrough records (see BASH_INPUT above). Only `user` records carry them.
@@ -318,9 +321,9 @@ function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   // The post-compaction summary is a `user` record carrying the entire summary as its text.
   // Flag it so the UI labels it a "continued from compacted summary" divider rather than a
   // giant user bubble — the branch literally originated from a compact here.
-  if (record.isCompactSummary) return { role: record.type, content: visible, compactSummary: true };
+  if (record.isCompactSummary) return { role, content: visible, compactSummary: true };
 
-  return { role: record.type, content: visible };
+  return { role, content: visible };
 }
 
 /**
@@ -370,12 +373,8 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
   const turns: FoldableTurn[] = [];
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
-    let record: TranscriptRecord;
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue; // truncated/half-written line — drop it
-    }
+    const record = parseRecord(line);
+    if (!record) continue; // truncated/half-written line — drop it
     const turn = recordToTurn(record);
     if (turn) turns.push(turn);
   }
@@ -411,12 +410,8 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   let idx = 0;
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
-    let record: TranscriptRecord;
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue; // truncated/half-written line — drop it
-    }
+    const record = parseRecord(line);
+    if (!record) continue; // truncated/half-written line — drop it
     idx++;
     if (typeof record.uuid === "string") {
       byId.set(record.uuid, record);

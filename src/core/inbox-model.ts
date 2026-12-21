@@ -5,7 +5,8 @@
 // is DERIVED here at read time from timestamps, so concurrent renderers
 // never race to write transitions.
 
-import type { PullRequestInfo, Section, SessionGroup, WakePreset } from "../types";
+import type { PullRequestInfo, Section, SessionGroup, WakePreset, Written } from "../types";
+import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
 export type Disposition =
@@ -100,6 +101,77 @@ export interface InboxSession {
   empty?: boolean;
 }
 
+const REASONS: Record<InboxSession["reason"], true> = { question: true, approval: true, "turn-done": true };
+const PANE_STATUSES: Record<NonNullable<InboxSession["real"]>["status"], true> = { running: true, waiting: true, ready: true };
+const PR_STATES: Record<PullRequestInfo["state"], true> = {
+  none: true,
+  "local-only": true,
+  "no-pr": true,
+  open: true,
+  draft: true,
+  merged: true,
+  closed: true,
+};
+
+/** A snapshot row as discovery wrote it (`JSON.stringify` of an `InboxSession`), each optional field kept when it has its type; null without the required ones. */
+export function parseInboxSession(text: string): InboxSession | null {
+  const v = parseJson(text);
+  if (
+    !isRecord(v) ||
+    !has(v, "id", "string") ||
+    !has(v, "repo", "string") ||
+    !has(v, "name", "string") ||
+    !hasOneOf(v, "reason", REASONS) ||
+    !has(v, "since", "number")
+  )
+    return null;
+  const { group, running, disposition, real, pr, workScan } = v;
+  const row: Written<InboxSession> = {
+    group:
+      isRecord(group) && has(group, "id", "string") && has(group, "color", "string") && has(group, "label", "string")
+        ? { id: group.id, color: group.color, label: group.label }
+        : undefined,
+    id: v.id,
+    repo: v.repo,
+    name: v.name,
+    reason: v.reason,
+    approvalTool: str(v.approvalTool),
+    since: v.since,
+    running: isRecord(running) && has(running, "finishAt", "number") ? { finishAt: running.finishAt } : undefined,
+    disposition:
+      !isRecord(disposition) || !has(disposition, "at", "number")
+        ? undefined
+        : disposition.kind === "snoozed" && has(disposition, "until", "number")
+          ? { kind: "snoozed", until: disposition.until, at: disposition.at }
+          : disposition.kind === "blocked" && has(disposition, "note", "string")
+            ? { kind: "blocked", note: disposition.note, at: disposition.at }
+            : undefined,
+    archivedAt: num(v.archivedAt),
+    fromSnooze: bool(v.fromSnooze),
+    real:
+      isRecord(real) && has(real, "paneId", "string") && has(real, "target", "string") && hasOneOf(real, "status", PANE_STATUSES)
+        ? { paneId: real.paneId, target: real.target, status: real.status }
+        : undefined,
+    repoPath: str(v.repoPath),
+    branch: str(v.branch),
+    autoResumed: bool(v.autoResumed),
+    script: bool(v.script),
+    unread: bool(v.unread),
+    scriptSince: num(v.scriptSince),
+    runFrom: num(v.runFrom),
+    pr:
+      isRecord(pr) && hasOneOf(pr, "state", PR_STATES) && has(pr, "fetchedAt", "number")
+        ? { number: num(pr.number), state: pr.state, branch: str(pr.branch), fetchedAt: pr.fetchedAt }
+        : undefined,
+    workScan:
+      isRecord(workScan) && has(workScan, "path", "string") && has(workScan, "offset", "number")
+        ? { path: workScan.path, offset: workScan.offset, dir: str(workScan.dir), lastPr: num(workScan.lastPr) }
+        : undefined,
+    empty: bool(v.empty),
+  };
+  return row;
+}
+
 // LOCAL dates, not UTC — with ISO slicing a "snooze 1d" pressed at 00:30 local
 // wakes ~90 minutes later (UTC midnight = 02:00 CEST). Day granularity means
 // the user's day, so all day math uses local calendar components.
@@ -115,7 +187,7 @@ export function addDays(now: number, days: number): string {
 /** Local midnight of a YYYY-MM-DD (new Date("YYYY-MM-DD") would be UTC). */
 export function localMidnight(ymd: string): number {
   const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y!, m! - 1, d!).getTime();
+  return new Date(y!, m! - 1, d).getTime();
 }
 
 /**
@@ -130,7 +202,7 @@ export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
   if (unit === "h") return now + n * 3_600_000;
   if (unit === "d") return now + n * 86_400_000;
   const [y, m, d] = addDays(now, n).split("-").map(Number);
-  return new Date(y!, m! - 1, d!, 8).getTime();
+  return new Date(y!, m! - 1, d, 8).getTime();
 }
 
 export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
@@ -138,7 +210,7 @@ export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisf
 const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
 export function isWakePreset(x: string): x is WakePreset {
-  return (WAKE_PRESETS as readonly string[]).includes(x);
+  return WAKE_PRESETS.some((p) => p === x);
 }
 
 /**
@@ -284,9 +356,8 @@ export function overlayAttention(sessions: InboxSession[], flags: Record<string,
 export function composeSessions(store: InboxStore): InboxSession[] {
   const sessions: InboxSession[] = [];
   for (const r of store.loadSnapshot()) {
-    try {
-      sessions.push(JSON.parse(r.data) as InboxSession);
-    } catch {}
+    const row = parseInboxSession(r.data);
+    if (row) sessions.push(row);
   }
   const byId = new Map(sessions.map((s) => [s.id, s]));
   for (const [id, d] of store.dispositions()) {

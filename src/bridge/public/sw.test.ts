@@ -9,6 +9,7 @@
  * ServiceWorkerGlobalScope so the real handler is under test, not a paraphrase of it.
  */
 import { test, expect } from "bun:test";
+import { isRecord } from "../../core/parse";
 
 const SW_PATH = `${import.meta.dir}/sw.js`;
 
@@ -27,7 +28,7 @@ function makeScope() {
   const cacheStores = new Map<string, Map<string, string>>();
   const cacheFor = (name: string) => {
     let s = cacheStores.get(name);
-    if (!s) cacheStores.set(name, (s = new Map()));
+    if (!s) cacheStores.set(name, (s = new Map<string, string>()));
     return s;
   };
   const caches = {
@@ -149,6 +150,7 @@ async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } 
   // sw.js is a classic worker — no imports — so evaluating it with `self` bound is faithful.
   // An ESM `import` here would be a parse error on device and silently leave the OLD worker
   // active, so this doubles as a guard against that regression.
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call -- running sw.js's source as the classic worker script it is
   new Function("self", "caches", "navigator", "Response", "fetch", src)(
     h.scope,
     h.scope.caches,
@@ -234,7 +236,7 @@ test("cold launch stashes the tapped session for the booting page", async () => 
   h.setWindows(0);
   await h.dispatch("notificationclick", click("s1"));
 
-  expect(JSON.parse(h.store.get("pending")!).sessionId).toBe("s1");
+  expect(JSON.parse(h.store.get("pending")!)).toMatchObject({ sessionId: "s1" });
   expect(h.opened).toEqual(["/?s=s1"]);
 });
 
@@ -246,7 +248,7 @@ test("stashes even when a window already exists and the message may be dropped",
   h.setWindows(1);
   await h.dispatch("notificationclick", click("s2"));
 
-  expect(JSON.parse(h.store.get("pending")!).sessionId).toBe("s2");
+  expect(JSON.parse(h.store.get("pending")!)).toMatchObject({ sessionId: "s2" });
   expect(h.posted).toEqual([{ type: "open-session", sessionId: "s2" }]);
   expect(h.opened).toEqual([]);
 });
@@ -272,8 +274,10 @@ const SHELL_COUNT = async () =>
 const served =
   (build = BUILD, override: Record<string, () => Promise<Response>> = {}) =>
   async (req: unknown) => {
-    const path = typeof req === "string" ? req : new URL((req as { url: string }).url).pathname;
-    if (override[path]) return override[path]!();
+    const url = typeof req === "string" ? req : isRecord(req) ? req.url : undefined;
+    if (typeof url !== "string") throw new Error("fetch called without a URL");
+    const path = typeof req === "string" ? req : new URL(url).pathname;
+    if (override[path]) return override[path]();
     return new Response(`${path} @ ${build}`, { headers: { "x-claude0-build": build } });
   };
 

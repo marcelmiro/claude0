@@ -22,6 +22,7 @@ import { PATHS, writeAtomic } from "./config";
 import { readEvents } from "./hook-events";
 import { getSubscription } from "./web-push";
 import type { InputSource, Written } from "../types";
+import { isRecord, parseJson, str } from "./parse";
 
 export const SOURCE_DIR = `${PATHS.dir}/source`;
 
@@ -30,6 +31,11 @@ interface SourceMarker {
   text?: string;
   /** Which portkey device drove the action — the push target for this turn. */
   deviceId?: string;
+}
+
+function parseSourceMarker(text: string): Written<SourceMarker> | null {
+  const v = parseJson(text);
+  return isRecord(v) ? { turnPromptId: str(v.turnPromptId), text: str(v.text), deviceId: str(v.deviceId) } : null;
 }
 
 function markerPath(sessionId: string): string {
@@ -73,8 +79,8 @@ export function markPortkeySource(sessionId: string, opts: { deviceId?: string; 
 export function handOverSource(sessionId: string, deviceId: string): void {
   try {
     if (!getSubscription(deviceId)) return;
-    const marker = JSON.parse(readFileSync(markerPath(sessionId), "utf8")) as SourceMarker;
-    if (marker.deviceId === deviceId) return;
+    const marker = parseSourceMarker(readFileSync(markerPath(sessionId), "utf8"));
+    if (!marker || marker.deviceId === deviceId) return;
     writeAtomic(
       markerPath(sessionId),
       JSON.stringify({ deviceId, text: marker.text, turnPromptId: marker.turnPromptId } satisfies Written<SourceMarker>),
@@ -111,12 +117,11 @@ const INJECTED_PROMPT = /^\s*<(task-notification|agent-message|teammate-message|
  * an injected one when a message is queued into a task-notification's turn.
  */
 export function sourceForSession(sessionId: string): InputSource {
-  let marker: SourceMarker;
+  let marker: SourceMarker | null = null;
   try {
-    marker = JSON.parse(readFileSync(markerPath(sessionId), "utf8")) as SourceMarker;
-  } catch {
-    return { source: "tui" }; // no marker (fresh / TUI-only session)
-  }
+    marker = parseSourceMarker(readFileSync(markerPath(sessionId), "utf8"));
+  } catch {}
+  if (!marker) return { source: "tui" }; // no marker (fresh / TUI-only session), or a torn one
 
   const events = readEvents(sessionId);
   let lastUps: { prompt?: string; prompt_id?: string } | undefined; // any kind — the active turn

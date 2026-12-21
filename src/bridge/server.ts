@@ -133,7 +133,7 @@ import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchE
 import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
 import { runShell, SHELL_HISTORY } from "../core/shell-run";
 import { probe } from "../core/doctor";
-import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
+import { bindHostHeader, guardRequest, parseTailscaleStatus, tailnetIdentity, type GuardVerdict } from "./request-guard";
 import type {
   ActionReply,
   AnswerRefusalCode,
@@ -311,7 +311,8 @@ function refreshTailnet(): Promise<void> {
   tailnetTriedAt = now;
   tailnetRead = (async () => {
     try {
-      const status = JSON.parse((await probe([TAILSCALE, "status", "--json"], 3_000)).out) as TailscaleStatus;
+      const status = parseTailscaleStatus((await probe([TAILSCALE, "status", "--json"], 3_000)).out);
+      if (!status) throw new Error("not JSON");
       const read = tailnetIdentity(status, process.env.CLAUDE0_BRIDGE_OWNER);
       if (read.problem) noteTailnetProblem(read.problem);
       else {
@@ -321,7 +322,7 @@ function refreshTailnet(): Promise<void> {
         tailnetProblem = "";
       }
     } catch (e) {
-      noteTailnetProblem(`tailscale status --json failed: ${e}`); // down, missing, or not JSON
+      noteTailnetProblem(`tailscale status --json failed: ${String(e)}`); // down, missing, or not JSON
     } finally {
       tailnetRead = null;
     }
@@ -1376,7 +1377,7 @@ function kickSessionsPush(sessionId?: string): void {
     // A compute is mid-flight and won't see this change (turn-end bursts: the Stop
     // event lands while the last PostToolUse's compute runs) — run one more after
     // it. Concurrent chains dedupe: the first re-kick claims the slot, the rest join.
-    sessionsRefreshing.catch(() => {}).then(() => void startSessionsRefresh().catch(() => {}));
+    void sessionsRefreshing.catch(() => {}).then(() => void startSessionsRefresh().catch(() => {}));
   } else {
     void startSessionsRefresh().catch(() => {});
   }
@@ -1976,7 +1977,8 @@ async function route(req: Request): Promise<Response> {
       return json({ ok: false, reason: "transcribe-failed" } satisfies DictateRefusal, 502);
     }
     if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictateResponse);
-    const mic = String(form?.get("mic") ?? "").slice(0, 120);
+    const micField = form?.get("mic");
+    const mic = (typeof micField === "string" ? micField : "").slice(0, 120);
     const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
     void keepDictationAudio(takeId, audio);
     return json({ ok: true, id: takeId, text: r.text } satisfies DictateResponse);
@@ -2597,7 +2599,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (PRIMARY) {
     void computeSessionsPayload().catch(() => {});
     void pruneReports();
-    setInterval(() => pruneReports(), 86_400_000).unref();
+    setInterval(() => void pruneReports(), 86_400_000).unref();
   }
   return server;
 }

@@ -15,15 +15,23 @@
 
 import { test, expect } from "bun:test";
 import { deriveStatus, type HookEvent } from "./event-status";
-import { fixtureJson } from "../../test/helpers/fixture";
+import { parseHookEvent } from "./claude-formats";
+import { fixture } from "../../test/helpers/fixture";
 
-const sessionStart = fixtureJson("hooks/sessionstart.json") as HookEvent;
-const userPromptSubmit = fixtureJson("hooks/userpromptsubmit.json") as HookEvent;
-const preToolUse = fixtureJson("hooks/pretooluse.json") as HookEvent;
-const postToolUse = fixtureJson("hooks/posttooluse.json") as HookEvent;
-const notificationPermission = fixtureJson("hooks/notification-permission.json") as HookEvent;
-const notificationIdle = fixtureJson("hooks/notification-idle.json") as HookEvent;
-const stop = fixtureJson("hooks/stop.json") as HookEvent;
+/** A committed hook payload, read as every hook reader reads one. */
+function hookFixture(rel: string): HookEvent {
+  const e = parseHookEvent(fixture(rel));
+  if (!e) throw new Error(`${rel} is not a hook event`);
+  return e;
+}
+
+const sessionStart = hookFixture("hooks/sessionstart.json");
+const userPromptSubmit = hookFixture("hooks/userpromptsubmit.json");
+const preToolUse = hookFixture("hooks/pretooluse.json");
+const postToolUse = hookFixture("hooks/posttooluse.json");
+const notificationPermission = hookFixture("hooks/notification-permission.json");
+const notificationIdle = hookFixture("hooks/notification-idle.json");
+const stop = hookFixture("hooks/stop.json");
 
 test("SessionStart → idle", () => {
   expect(deriveStatus([sessionStart])).toBe("idle");
@@ -56,7 +64,7 @@ test("Stop → ready", () => {
 });
 
 test("pending AskUserQuestion → waiting (not running)", () => {
-  const ask = { ...preToolUse, tool_name: "AskUserQuestion" } as HookEvent;
+  const ask: HookEvent = { ...preToolUse, tool_name: "AskUserQuestion" };
   expect(deriveStatus([sessionStart, userPromptSubmit, ask])).toBe("waiting");
 });
 
@@ -67,12 +75,12 @@ test("a non-AskUserQuestion PreToolUse is still running", () => {
 test("trailing SubagentStop after Stop+idle does NOT revert a finished session to running", () => {
   // Auto-mode/agent sessions emit a late SubagentStop after the turn's Stop +
   // idle_prompt. It must not un-finish the session (the stuck-running bug).
-  const subagentStop = { ...stop, hook_event_name: "SubagentStop" } as HookEvent;
+  const subagentStop: HookEvent = { ...stop, hook_event_name: "SubagentStop" };
   expect(deriveStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop, notificationIdle, subagentStop])).toBe("ready");
 });
 
 test("SubagentStop mid-turn is transparent (status comes from the real edge behind it)", () => {
-  const subagentStop = { ...stop, hook_event_name: "SubagentStop" } as HookEvent;
+  const subagentStop: HookEvent = { ...stop, hook_event_name: "SubagentStop" };
   // open PreToolUse behind the SubagentStop → still running
   expect(deriveStatus([sessionStart, userPromptSubmit, preToolUse, subagentStop])).toBe("running");
 });

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   getSessionName,
   loadNameCache,
+  parseNameCache,
   normalizeName,
   slugify,
   looksLikeCliError,
@@ -323,8 +324,8 @@ test("nameOrder: ranks sessions by when they were first named; a rename keeps th
   cache.names["b-older"] = "One";
   cache.names["a-newer"] = "Two";
   cache.names["b-older"] = "Renamed";
-  const round = JSON.parse(JSON.stringify(cache)) as NameCache; // every surface reads it from disk
-  expect([...nameOrder(round)]).toEqual([
+  const round = parseNameCache(JSON.stringify(cache)); // every surface reads it from disk
+  expect([...nameOrder(round!)]).toEqual([
     ["b-older", 0],
     ["a-newer", 1],
   ]);

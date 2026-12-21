@@ -17,12 +17,21 @@
  * last-write-wins: it is a pure memo of the transcript, so the worst a lost entry can
  * do is force one re-read that reproduces exactly the same answer.
  */
-import { parseBackgroundTasksFile, pendingScripts, scanAgentScripts, taskKey, taskLive, type AgentScripts } from "./background-tasks";
+import {
+  parseAgentScript,
+  parseBackgroundTasksFile,
+  pendingScripts,
+  scanAgentScripts,
+  taskKey,
+  taskLive,
+  type AgentScripts,
+} from "./background-tasks";
 import type { BackgroundTask, Written } from "../types";
 import { resolveVerdicts, runnersAlive, type ProbeTarget, type RunnerProbe } from "./runner-verdicts";
 import { resolveTranscriptPath } from "./last-turn";
 import { parkedJobSessions } from "./session-state";
 import { PATHS, writeAtomic } from "./config";
+import { bool, has, isRecord, num, parseJson, str } from "./parse";
 
 const CACHE_PATH = `${PATHS.dir}/script-wait.json`;
 /** Drop entries untouched for this long, so the file tracks recent sessions only. */
@@ -62,12 +71,47 @@ function candidates(entry: ScriptWaitEntry): ScriptWaitEntry["pending"] {
 
 type ScriptWaitCache = Record<string, ScriptWaitEntry>;
 
+/** One cached entry, each optional field kept when it has its type; null without the required ones. */
+function parseEntry(v: unknown): ScriptWaitEntry | null {
+  if (!isRecord(v) || !has(v, "size", "number") || !has(v, "mtimeMs", "number") || !has(v, "seenAt", "number") || !Array.isArray(v.pending))
+    return null;
+  const pending = v.pending.flatMap((p) =>
+    isRecord(p) && has(p, "key", "string")
+      ? [{ key: p.key, outputPath: str(p.outputPath), service: bool(p.service), deadline: num(p.deadline), launchedAt: num(p.launchedAt) }]
+      : [],
+  );
+  const { agents } = v;
+  const entry: Written<ScriptWaitEntry> = {
+    size: v.size,
+    mtimeMs: v.mtimeMs,
+    pending,
+    agents:
+      isRecord(agents) && has(agents, "newest", "number") && Array.isArray(agents.pending)
+        ? { newest: agents.newest, pending: agents.pending.flatMap((a) => parseAgentScript(a) ?? []) }
+        : undefined,
+    seenAt: v.seenAt,
+  };
+  return entry;
+}
+
 async function loadCache(): Promise<ScriptWaitCache> {
   try {
-    return JSON.parse(await Bun.file(CACHE_PATH).text());
+    return parseScriptWaitCache(await Bun.file(CACHE_PATH).text());
   } catch {
     return {};
   }
+}
+
+/** `script-wait.json`: its whole entries; empty when it doesn't parse. */
+export function parseScriptWaitCache(text: string): ScriptWaitCache {
+  const v = parseJson(text);
+  const cache: ScriptWaitCache = {};
+  if (isRecord(v))
+    for (const [key, e] of Object.entries(v)) {
+      const entry = parseEntry(e);
+      if (entry) cache[key] = entry;
+    }
+  return cache;
 }
 
 /** Every probeable task across `entries`, deduped so one task is probed once. */

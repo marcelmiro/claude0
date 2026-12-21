@@ -101,15 +101,11 @@ test("imagePasteManifest resolves paths, chord and terminal app from config with
 });
 
 test("decidePaste: host, image, and size gate before a push", () => {
-  expect(decidePaste({ remoteHost: null, imageBytes: 10 })).toMatchObject({
-    action: "notify",
-    message: expect.stringContaining("terminal.remoteHost"),
-  });
+  const noHost = decidePaste({ remoteHost: null, imageBytes: 10 });
+  expect(noHost.action === "notify" ? noHost.message : null).toContain("terminal.remoteHost");
   expect(decidePaste({ remoteHost: "vm", imageBytes: null })).toEqual({ action: "notify", message: "No image on the clipboard" });
-  expect(decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES + 1 })).toMatchObject({
-    action: "notify",
-    message: expect.stringContaining("20 MB"),
-  });
+  const tooBig = decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES + 1 });
+  expect(tooBig.action === "notify" ? tooBig.message : null).toContain("20 MB");
   expect(decidePaste({ remoteHost: "vm", imageBytes: IMAGE_MAX_BYTES })).toEqual({ action: "push", host: "vm" });
 });
 

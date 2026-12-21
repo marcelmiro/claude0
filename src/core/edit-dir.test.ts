@@ -47,7 +47,7 @@ test("scanEditDir: follows the last in-repo edit, ignores reads and off-repo edi
   expect(second?.offset).toBeGreaterThan(first!.offset);
 
   // nothing new → same cursor, same pick
-  expect(await scanEditDir(SID, REPO, second!, dir)).toEqual(second!);
+  expect(await scanEditDir(SID, REPO, second!, dir)).toEqual(second);
 });
 
 test("scanEditDir: a partial trailing line is skipped, not counted, and re-read next pass", async () => {

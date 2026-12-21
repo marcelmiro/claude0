@@ -16,13 +16,35 @@
  */
 import { $ } from "bun";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { buildContext, cleanDictation, DICTATION_LOG_PATH, readLearned, type DictationContext } from "../src/core/dictation";
+import {
+  buildContext,
+  cleanDictation,
+  DICTATION_LOG_PATH,
+  parseDictationLogLine,
+  readLearned,
+  type DictationContext,
+  type DictationLogLine,
+} from "../src/core/dictation";
+import { has, isRecord, parseJson, str } from "../src/core/parse";
 import { readPersonalVocab } from "../src/core/dictation-vocab";
 import { getTranscript } from "../src/core/session-api";
 
 type Take = { id: string; at: string; sessionId: string; raw: string; cleaned?: string };
 type Sent = { at: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string };
 type Result = { id: string; run: number; ms: number; final: string; guarded: boolean; error?: string };
+
+/** A line this script appended to its results file, or null. */
+const parseResult = (line: string): Result | null => {
+  const r = parseJson(line);
+  return isRecord(r) &&
+    has(r, "id", "string") &&
+    has(r, "run", "number") &&
+    has(r, "ms", "number") &&
+    has(r, "final", "string") &&
+    has(r, "guarded", "boolean")
+    ? { id: r.id, run: r.run, ms: r.ms, final: r.final, guarded: r.guarded, error: str(r.error) }
+    : null;
+};
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -32,7 +54,10 @@ const flag = (name: string) => {
 const RUNS = Number(flag("runs") ?? 1);
 const ONLY = flag("only")?.split(",");
 const SINCE = flag("since") ?? "";
-const variants = args.map((a) => a.split("=") as [string, string]);
+const variants = args.map((a): [string, string] => {
+  const [name = "", ref = ""] = a.split("=");
+  return [name, ref];
+});
 if (!variants.length || variants.some((v) => !v[1])) {
   console.error("usage: bun scripts/dictation-backtest.ts name=<git ref|working> … [--runs N] [--only id8,…] [--since ISO]");
   process.exit(1);
@@ -55,10 +80,12 @@ const promptOf = async (ref: string) => {
 const log = readFileSync(DICTATION_LOG_PATH, "utf8")
   .trim()
   .split("\n")
-  .map((l) => JSON.parse(l));
-const kind = (r: Record<string, unknown>) => r.kind ?? ("raw" in r ? "take" : "sent");
-const takes: Take[] = log.filter((r) => kind(r) === "take" && r.raw && r.at >= SINCE && (!ONLY || ONLY.some((p) => r.id.startsWith(p))));
-const sents: Sent[] = log.filter((r) => kind(r) === "sent");
+  .flatMap((l) => parseDictationLogLine(l) ?? []);
+const takes: Take[] = log.filter(
+  (r): r is Extract<DictationLogLine, { kind: "take" }> =>
+    r.kind === "take" && !!r.raw && r.at >= SINCE && (!ONLY || ONLY.some((p) => r.id.startsWith(p))),
+);
+const sents: Sent[] = log.filter((r) => r.kind === "sent");
 
 // --- context, as the bridge builds it at the take's time ---
 const learned = readLearned();
@@ -80,9 +107,9 @@ for (const [name, ref] of variants) {
           .trim()
           .split("\n")
           .filter(Boolean)
-          .map((l) => {
-            const r = JSON.parse(l) as Result;
-            return `${r.id}:${r.run}`;
+          .flatMap((l) => {
+            const r = parseResult(l);
+            return r ? [`${r.id}:${r.run}`] : [];
           })
       : [],
   );
@@ -200,7 +227,7 @@ const results = new Map(
     readFileSync(`${OUT}/${name}.jsonl`, "utf8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l) as Result)
+      .flatMap((l) => parseResult(l) ?? [])
       .filter((r) => takes.some((t) => t.id === r.id)),
   ]),
 );

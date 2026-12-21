@@ -68,7 +68,7 @@ import type {
   SettingsHook,
   SettingsHookEntry,
 } from "./types";
-import type { RawQuestion } from "./core/jsonl-reader";
+import { rawQuestions } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import {
   pickSavedCwd,
@@ -85,9 +85,11 @@ import {
 import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
 import { nameArg, shellQuote } from "./core/launch-command";
-import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS, type HoldDecision } from "./core/approval";
+import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS, parseHoldDecision } from "./core/approval";
 import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
+import { parseClaudeSettings, parseHookEvent } from "./core/claude-formats";
+import { has, isRecord, parseJson } from "./core/parse";
 
 const home = homedir();
 
@@ -158,7 +160,7 @@ export async function next(): Promise<void> {
           );
           const hasAttention = othersInSourceWindow.some((s) => s.needsAttention);
           const hasRunning = activeSession.status === "running" || othersInSourceWindow.some((s) => s.status === "running");
-          await syncWindowPrefix(activeSession.tmuxSession!, activeSession.tmuxWindow!, hasAttention, hasRunning);
+          await syncWindowPrefix(activeSession.tmuxSession, activeSession.tmuxWindow, hasAttention, hasRunning);
         }
       }
     }
@@ -203,8 +205,8 @@ export async function next(): Promise<void> {
           (o) => o.tmuxPane !== s.tmuxPane && o.tmuxSession === s.tmuxSession && String(o.tmuxWindow) === String(s.tmuxWindow),
         );
         await syncWindowPrefix(
-          s.tmuxSession!,
-          s.tmuxWindow!,
+          s.tmuxSession,
+          s.tmuxWindow,
           others.some((o) => o.needsAttention),
           result.status === "running" || others.some((o) => o.status === "running"),
         );
@@ -273,7 +275,7 @@ export async function next(): Promise<void> {
 
   // Sync prefix on target window — may restore 🔄 if other panes are running
   const othersInWindow = Object.values(state.sessions).filter(
-    (s) => s.tmuxPane !== target!.paneId && s.tmuxSession === target!.tmuxSession && String(s.tmuxWindow) === String(target!.tmuxWindow),
+    (s) => s.tmuxPane !== target.paneId && s.tmuxSession === target.tmuxSession && String(s.tmuxWindow) === String(target.tmuxWindow),
   );
   await syncWindowPrefix(
     target.tmuxSession,
@@ -821,7 +823,7 @@ export const HOOK_SCRIPTS = [
   { name: "peer-pretooluse.sh", content: PEER_PRETOOLUSE_HOOK_SCRIPT },
 ] as const;
 
-const FILE_HOOK_SCRIPTS = [] as const;
+const FILE_HOOK_SCRIPTS: readonly string[] = [];
 
 /** Which hook script handles each Claude Code event. PreToolUse blocks for the phone approval hold. */
 export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
@@ -1043,10 +1045,9 @@ export async function resolveSetupRole(
   const config = await loadConfig();
   let role: DeploymentRole;
   if (flag !== undefined) {
-    if (!ROLES.includes(flag as DeploymentRole)) {
-      throw new Error(`--role must be local, host or client (received "${flag}")`);
-    }
-    role = flag as DeploymentRole;
+    const flagged = ROLES.find((r) => r === flag);
+    if (!flagged) throw new Error(`--role must be local, host or client (received "${flag}")`);
+    role = flagged;
   } else {
     role = resolveRole(config, platform);
     if (!dryRun && config.deployment?.role === undefined && role !== "local" && canPrompt()) {
@@ -1157,9 +1158,9 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   // Load existing settings (or start fresh)
   let settings: ClaudeSettings = {};
   try {
-    settings = JSON.parse(await Bun.file(settingsPath).text());
+    settings = parseClaudeSettings(await Bun.file(settingsPath).text()) ?? {};
   } catch {
-    // No settings file or malformed — start fresh
+    // No settings file — start fresh (a malformed one parses to null, and starts fresh too)
   }
   if (!settings.hooks) settings.hooks = {};
   let settingsChanged = false;
@@ -1612,6 +1613,17 @@ interface ResurrectSessionMap {
   sessions: Record<string, ResurrectSessionEntry>;
 }
 
+/** The saved map, keeping the entries whose fields have the written types. */
+function parseResurrectSessionMap(text: string): ResurrectSessionMap | null {
+  const v = parseJson(text);
+  if (!isRecord(v) || !has(v, "savedAt", "string") || !isRecord(v.sessions)) return null;
+  const sessions: Record<string, ResurrectSessionEntry> = {};
+  for (const [coord, e] of Object.entries(v.sessions)) {
+    if (isRecord(e) && has(e, "sessionId", "string") && has(e, "cwd", "string")) sessions[coord] = { sessionId: e.sessionId, cwd: e.cwd };
+  }
+  return { savedAt: v.savedAt, sessions };
+}
+
 /**
  * Resurrect save/restore must only ever run against the DEFAULT tmux server.
  * The resurrect/continuum hooks live in global tmux.conf, so they fire on ANY
@@ -1661,8 +1673,8 @@ export async function saveSessions(): Promise<void> {
   // overwrite a real repo path with it (see pickSavedCwd).
   const previousCwdBySession = new Map<string, string>();
   try {
-    const prior = JSON.parse(await Bun.file(RESURRECT_SESSIONS_PATH).text()) as ResurrectSessionMap;
-    for (const entry of Object.values(prior.sessions ?? {})) {
+    const prior = parseResurrectSessionMap(await Bun.file(RESURRECT_SESSIONS_PATH).text());
+    for (const entry of Object.values(prior?.sessions ?? {})) {
       previousCwdBySession.set(entry.sessionId, entry.cwd);
     }
   } catch {
@@ -1710,11 +1722,11 @@ export async function saveSessions(): Promise<void> {
 export async function restoreSessions(): Promise<void> {
   if (!(await onDefaultTmuxServer())) return; // scratch server — see onDefaultTmuxServer
   // Read saved mapping
-  let map: ResurrectSessionMap;
+  let map: ResurrectSessionMap | null = null;
   try {
-    const raw = await Bun.file(RESURRECT_SESSIONS_PATH).text();
-    map = JSON.parse(raw);
-  } catch {
+    map = parseResurrectSessionMap(await Bun.file(RESURRECT_SESSIONS_PATH).text());
+  } catch {}
+  if (!map) {
     console.log("No saved session map found. Run 'claude0 save-sessions' first or configure the tmux-resurrect hook.");
     return;
   }
@@ -1866,9 +1878,9 @@ export async function resurrect(action?: string): Promise<void> {
  * text needs real JSON escaping.
  */
 export async function questionHook(): Promise<void> {
-  let input: HookEvent<{ questions?: RawQuestion[] }> | undefined;
+  let input: HookEvent | null = null;
   try {
-    input = JSON.parse(await Bun.stdin.text());
+    input = parseHookEvent(await Bun.stdin.text());
   } catch {
     process.exit(0); // unreadable stdin → neutral (native widget)
   }
@@ -1919,14 +1931,14 @@ export async function questionHook(): Promise<void> {
       }
     }
     try {
-      const raw: HoldDecision = JSON.parse(readFileSync(decisionFile, "utf8"));
-      if (raw.kind === "question" && raw.tool_use_id === toolUseId) {
+      const raw = parseHoldDecision(readFileSync(decisionFile, "utf8"));
+      if (raw?.kind === "question" && raw.tool_use_id === toolUseId) {
         rmSync(decisionFile, { force: true });
         rmSync(pendingFile, { force: true });
         if (raw.clarify === true) {
           // "Chat about this": deny the tool so the agent yields the turn and waits for
           // the user's message, instead of picking an option (mirrors the native widget).
-          const asked = questions.map((q) => `- "${q.question}"`).join("\n");
+          const asked = (rawQuestions(questions) ?? []).map((q) => `- "${q.question}"`).join("\n");
           const reason =
             "The user wants to discuss these questions before answering, rather than pick one of the " +
             "offered options. Do NOT re-ask or restate the question yet. Wait for the user's next " +
@@ -2002,7 +2014,7 @@ export async function daemon(): Promise<void> {
         console.error(`[search-index] files=${r.files} mb=${(r.bytes / 1e6).toFixed(1)} dropped=${r.dropped} ms=${r.ms}`);
       }
     } catch (e) {
-      console.error(`[search-index] pass failed: ${e instanceof Error ? e.message : e}`);
+      console.error(`[search-index] pass failed: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 1;
     }
     return;
@@ -2063,11 +2075,11 @@ export async function daemon(): Promise<void> {
       debounce = setTimeout(() => wakeup.wake(), 100);
     });
     watcher.on("error", (e) => {
-      console.error(`[daemon] status watch failed, polling only: ${e instanceof Error ? e.message : e}`);
+      console.error(`[daemon] status watch failed, polling only: ${e instanceof Error ? e.message : String(e)}`);
       watcher.close();
     });
   } catch (e) {
-    console.error(`[daemon] can't watch ${NATIVE_STATUS_DIR}, polling only: ${e instanceof Error ? e.message : e}`);
+    console.error(`[daemon] can't watch ${NATIVE_STATUS_DIR}, polling only: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   let lastWakePass = 0;
@@ -2146,7 +2158,7 @@ async function periodicResurrectSave(): Promise<void> {
     // a wedged save.sh must not accumulate one orphaned bash per interval
     const killer = setTimeout(() => child.kill(), 60_000);
     killer.unref?.();
-    child.exited.finally(() => clearTimeout(killer));
+    void child.exited.finally(() => clearTimeout(killer));
   } catch {}
 }
 

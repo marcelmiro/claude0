@@ -2,7 +2,7 @@ import { homedir } from "os";
 import { dirname } from "path";
 import { mkdir, rename, rm, stat } from "fs/promises";
 import { Glob } from "bun";
-import type { SessionIndex } from "../types";
+import { isRecord, parseJson } from "./parse";
 
 const DEFAULT_PROJECTS_DIR = `${homedir()}/.claude/projects`;
 
@@ -102,6 +102,13 @@ export async function recoverWorktreeTranscript(
   return baseRepoPath;
 }
 
+/** A `sessions-index.json` as written (`raw`), with its `entries` array; throws when it isn't one, so nothing is rewritten. */
+function rawIndex(text: string): { raw: Record<string, unknown>; entries: unknown[] } {
+  const raw = parseJson(text);
+  if (!isRecord(raw) || !Array.isArray(raw.entries)) throw new Error("sessions-index.json has no entries array");
+  return { raw, entries: raw.entries };
+}
+
 /** Move one session's entry from the source index into the base repo's index. */
 async function migrateIndexEntry(
   sessionId: string,
@@ -116,24 +123,27 @@ async function migrateIndexEntry(
     .catch(() => null);
   if (!srcRaw) return;
 
-  const srcIndex = JSON.parse(srcRaw) as SessionIndex;
-  const idx = srcIndex.entries.findIndex((e) => e.sessionId === sessionId);
+  // Claude Code's files are rewritten from their raw JSON, so every entry and field it wrote survives.
+  const srcIndex = rawIndex(srcRaw);
+  const idx = srcIndex.entries.findIndex((e) => isRecord(e) && e.sessionId === sessionId);
   if (idx === -1) return;
 
-  const entry = srcIndex.entries.splice(idx, 1)[0]!;
+  const entry = srcIndex.entries.splice(idx, 1)[0];
+  if (!isRecord(entry)) return;
   entry.projectPath = baseRepoPath;
   entry.fullPath = destFile;
-  await Bun.write(srcIndexPath, JSON.stringify(srcIndex));
+  await Bun.write(srcIndexPath, JSON.stringify(srcIndex.raw));
 
   const destIndexPath = `${destDir}/sessions-index.json`;
   const destRaw = await Bun.file(destIndexPath)
     .text()
     .catch(() => null);
-  const destIndex: SessionIndex = destRaw ? (JSON.parse(destRaw) as SessionIndex) : { version: srcIndex.version, entries: [] };
-  if (!destIndex.entries.some((e) => e.sessionId === sessionId)) {
+  const fresh: unknown[] = [];
+  const destIndex = destRaw ? rawIndex(destRaw) : { raw: { version: srcIndex.raw.version, entries: fresh }, entries: fresh };
+  if (!destIndex.entries.some((e) => isRecord(e) && e.sessionId === sessionId)) {
     destIndex.entries.push(entry);
   }
-  await Bun.write(destIndexPath, JSON.stringify(destIndex));
+  await Bun.write(destIndexPath, JSON.stringify(destIndex.raw));
 }
 
 /** Drop a session's entry from one project folder's index (best-effort). */
@@ -144,10 +154,10 @@ async function removeIndexEntry(sessionId: string, dir: string): Promise<void> {
     .catch(() => null);
   if (!raw) return;
 
-  const index = JSON.parse(raw) as SessionIndex;
-  const kept = index.entries.filter((e) => e.sessionId !== sessionId);
+  const index = rawIndex(raw);
+  const kept = index.entries.filter((e) => !isRecord(e) || e.sessionId !== sessionId);
   if (kept.length !== index.entries.length) {
-    index.entries = kept;
-    await Bun.write(indexPath, JSON.stringify(index));
+    index.raw.entries = kept;
+    await Bun.write(indexPath, JSON.stringify(index.raw));
   }
 }

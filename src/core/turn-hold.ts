@@ -8,6 +8,7 @@ import { isInputRecord } from "./last-turn";
 import type { HeldAlert, TranscriptRecord } from "../types";
 import type { SessionStatus } from "./status";
 import type { ScriptWaitEntry } from "./script-wait";
+import { parseRecord } from "./claude-formats";
 
 /** A held alert is released once it has been held this long, whatever its wait is doing. */
 export const HOLD_CAP_MS = 60 * 60_000;
@@ -64,12 +65,8 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
       for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i]!.trim();
         if (!line) continue;
-        let rec: TranscriptRecord;
-        try {
-          rec = JSON.parse(line);
-        } catch {
-          continue;
-        }
+        const rec = parseRecord(line);
+        if (!rec) continue;
         if (text === null) {
           if ((rec.type === "user" && typeof rec.turnOrigin === "string") || isInputRecord(rec)) return null;
           text = assistantText(rec);

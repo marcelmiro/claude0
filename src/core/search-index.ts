@@ -11,7 +11,7 @@ import { existsSync, rmSync, statSync } from "fs";
 import { homedir } from "os";
 import { PATHS } from "./config";
 import { recordProse } from "./transcript";
-import type { TranscriptRecord } from "../types";
+import { parseRecord } from "./claude-formats";
 
 export const SEARCH_DB = `${PATHS.dir}/search.db`;
 /** Bump on any schema or extraction change: the writer deletes the file and rebuilds. */
@@ -98,12 +98,8 @@ export function lineProse(line: string, sessionId: string): string {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"queued_command"')) {
     return "";
   }
-  let record: TranscriptRecord;
-  try {
-    record = JSON.parse(line);
-  } catch {
-    return "";
-  }
+  const record = parseRecord(line);
+  if (!record) return "";
   if (typeof record.sessionId === "string" && record.sessionId !== sessionId) return "";
   if (record.isSidechain) return "";
   return recordProse(record).replace(/\s+/g, " ").trim();

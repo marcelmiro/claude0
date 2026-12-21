@@ -5,6 +5,7 @@
  */
 
 import type { RecordBlock, TranscriptRecord } from "../types";
+import { parseRecord } from "./claude-formats";
 
 const TAIL_START = 65536; // 64KB initial window
 const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; this is slack
@@ -31,11 +32,8 @@ async function tailRecords(path: string): Promise<TranscriptRecord[]> {
       const records: TranscriptRecord[] = [];
       for (const line of lines) {
         if (!line.trim()) continue;
-        try {
-          records.push(JSON.parse(line));
-        } catch {
-          // torn trailing fragment (file mid-write) — skip
-        }
+        const rec = parseRecord(line);
+        if (rec) records.push(rec); // else a torn trailing fragment (file mid-write)
       }
       if (records.length > 0 || start === 0 || window >= TAIL_CAP) return records;
     }

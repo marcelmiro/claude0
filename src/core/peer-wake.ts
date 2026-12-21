@@ -20,10 +20,11 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import type { HookEvent } from "../types";
 import { PATHS } from "./config";
 import type { InboxStore } from "./inbox-store";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
+import { parseHookEvent } from "./claude-formats";
+import { has, isRecord, parseJson } from "./parse";
 
 export const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
@@ -66,6 +67,20 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
   } catch {}
 }
 
+/** A `peers/<pid>.json` as `recordPeerAddresses` wrote it, or null. */
+function parseAddress(text: string): NativeAddress | null {
+  const v = parseJson(text);
+  return isRecord(v) &&
+    has(v, "pid", "number") &&
+    has(v, "sessionId", "string") &&
+    has(v, "cwd", "string") &&
+    (v.name === null || typeof v.name === "string") &&
+    has(v, "socket", "string") &&
+    has(v, "headless", "boolean")
+    ? { pid: v.pid, sessionId: v.sessionId, cwd: v.cwd, name: v.name, socket: v.socket, headless: v.headless }
+    : null;
+}
+
 /** Every recorded address; `seenAt` is when its session was last seen live. */
 export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
   try {
@@ -73,7 +88,8 @@ export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
       if (!f.endsWith(".json")) return [];
       try {
         const path = `${dir}/${f}`;
-        return [{ ...(JSON.parse(readFileSync(path, "utf8")) as NativeAddress), seenAt: statSync(path).mtimeMs }];
+        const address = parseAddress(readFileSync(path, "utf8"));
+        return address ? [{ ...address, seenAt: statSync(path).mtimeMs }] : [];
       } catch {
         return [];
       }
@@ -130,7 +146,7 @@ async function checkHandoff(child: string, to: string, live: NativeAddress[]): P
     store = new InboxStore();
     return handoffRefusal(store, child, to, live);
   } catch (e) {
-    log(`handoff: ${e instanceof Error ? e.message : e}`);
+    log(`handoff: ${e instanceof Error ? e.message : String(e)}`);
     return "Could not verify the recipient. Give the user the message here.";
   } finally {
     store?.close();
@@ -209,12 +225,12 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
           }
           break;
         } catch (e) {
-          log(`wake ${sessionId}: inbox update attempt ${attempt} failed: ${e instanceof Error ? e.message : e}`);
+          log(`wake ${sessionId}: inbox update attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
           await Bun.sleep(1000);
         }
       }
     } catch (e) {
-      log(`wake ${sessionId}: ${e instanceof Error ? e.message : e}`);
+      log(`wake ${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
     // Nothing launched (no repo, transcript or tmux session, or an error): fail the send now,
     // and let the next one retry.
@@ -244,24 +260,25 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
 export async function peerHook(): Promise<void> {
   try {
     const started = Date.now();
-    const input: HookEvent<{ to?: string }> = JSON.parse(await Bun.stdin.text());
+    const input = parseHookEvent(await Bun.stdin.text());
     const toolInput = input?.tool_input;
-    if (typeof toolInput?.to !== "string") return;
+    const to = toolInput?.to;
+    if (!input || typeof to !== "string") return;
     const live = await loadNativeAddresses();
-    if (toolInput.to.startsWith("uds:") && typeof input.session_id === "string") {
-      const reason = await checkHandoff(input.session_id, toolInput.to, live);
+    if (to.startsWith("uds:")) {
+      const reason = await checkHandoff(input.session_id, to, live);
       if (reason) return denyHandoff(reason);
     }
-    const target = resolvePeerTarget(toolInput.to, live, readPeerRecords());
+    const target = resolvePeerTarget(to, live, readPeerRecords());
     if (!target) return;
     const socket = target.socket ?? (await wake(target.sessionId, target.cwd, started + PEER_WAIT_MS));
     if (!socket) return;
-    log(`route ${JSON.stringify(toolInput.to)} -> ${target.sessionId} uds:${socket}`);
+    log(`route ${JSON.stringify(to)} -> ${target.sessionId} uds:${socket}`);
     console.log(
       JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...toolInput, to: `uds:${socket}` } } }),
     );
   } catch (e) {
-    log(`hook: ${e instanceof Error ? e.message : e}`);
+    log(`hook: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
