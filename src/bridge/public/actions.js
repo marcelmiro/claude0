@@ -126,10 +126,11 @@ export async function rewind(mode) {
   // Snapshot BEFORE the await: the target's truncation point + the transcript's current disk
   // revision. Rewind is offered only at the prompt (idle), so the tail is stable here.
   const sid = selectedId.value;
+  if (!sid) return;
   const t = transcript.value;
   const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
   const rev0 = t ? t.rev : undefined;
-  const ok = await action(`/sessions/${encodeURIComponent(String(sid))}/rewind`, {
+  const ok = await action(`/sessions/${encodeURIComponent(sid)}/rewind`, {
     upCount: m.upCount,
     text: m.text,
     mode,
