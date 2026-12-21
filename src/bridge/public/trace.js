@@ -37,7 +37,7 @@ export function describe(thrown) {
 }
 
 /** `fn@https://host/data.js:379:12` (WebKit) or `at fn (https://host/data.js:379:12)` (Chrome) → `data.js:379 fn`. @param {string} frame */
-export function frameSite(frame) {
+function frameSite(frame) {
   const loc = /([^/\s()@]+):(\d+):\d+\)?\s*$/.exec(frame);
   if (!loc) return frame.trim();
   const fn = frame.includes("@") ? frame.slice(0, frame.indexOf("@")).trim() : (/^\s*at\s+(?:async\s+)?(\S+)\s+\(/.exec(frame)?.[1] ?? "");
