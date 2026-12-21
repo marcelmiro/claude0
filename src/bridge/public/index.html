@@ -2276,7 +2276,7 @@
         };
         addEventListener("DOMContentLoaded", () => {
           document.body.append(probe);
-          unsent.push(`load ${navigator.userAgent} standalone=${matchMedia("(display-mode: standalone)").matches} cls=${document.documentElement.className}`);
+          unsent.push(`load build=${document.querySelector('meta[name="claude0-build"]')?.getAttribute("content")} ${navigator.userAgent} standalone=${matchMedia("(display-mode: standalone)").matches} cls=${document.documentElement.className}`);
           setInterval(flush, 3000);
           addEventListener("visibilitychange", () => document.hidden && (sample("hide"), flush()));
           visualViewport.addEventListener("resize", () => sample("vvR"));
