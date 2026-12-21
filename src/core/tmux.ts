@@ -76,8 +76,8 @@ export async function listPanes(): Promise<PaneInfo[]> {
   try {
     const output = await retryOnDeadline(() => Bun.$`tmux list-panes -a -F ${PANE_FORMAT}`.quiet().text(), 5000, "tmux list-panes");
 
+    // No trim: a pane with no tty leads its line with a space, and the first line's would go.
     return output
-      .trim()
       .split("\n")
       .map(parsePaneLine)
       .filter((p) => p !== null);
