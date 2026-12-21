@@ -836,6 +836,7 @@ function schedulePrefetch() {
   else prefetchTranscript(s);
 }
 
+/** @param {SessionRow} s */
 async function prefetchTranscript(s) {
   const ctrl = new AbortController();
   prefetching = { id: s.id, ctrl };

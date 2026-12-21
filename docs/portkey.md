@@ -57,14 +57,15 @@ Both sides read the same declarations:
   renamed field fails there too. A fixture that doesn't fit its type is fixed in the fixture,
   never by widening `src/types.ts`.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
-  at every `await r.json()`, plus everything that holds or renders a response past it: the
-  signals and caches (`state.js`'s `sessions`, `transcript` and `historySession`,
-  `history.js`'s `history`, `shell.js`'s scrollback, `files.js`'s caches), component state
-  (`files.js`'s `/changes` and `/diff` screens, typed as the body or the client's
-  `{ error: true }`/`{ offline: true }` placeholder and narrowed by the placeholder's key), and
-  the helpers and components that take a row as a parameter (`@param`). The browser check
-  isn't strict, so an unannotated parameter or `useState(null)` reads as `any` and a renamed
-  field passes there.
+  at every `await r.json()`, plus what holds or renders a response past it: the signals and
+  caches (`state.js`'s `sessions`, `transcript` and `historySession`, `history.js`'s
+  `history`, `shell.js`'s scrollback, `files.js`'s caches), component state (`files.js`'s
+  `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
+  `{ offline: true }` placeholder and narrowed by the placeholder's key), and the components
+  and helpers annotated with `@param` (`files.js`, `new-session.js`, `history.js`, `list.js`'s
+  inbox rows, `turn.js`'s `Turn`, `shell.js`'s run row, the composer's slash menu). The browser
+  check isn't strict, so any other unannotated parameter or `useState(null)` reads as `any`
+  and a renamed field passes there: annotate a reader when you work in it.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).

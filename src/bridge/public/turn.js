@@ -230,6 +230,7 @@ export function fmtGap(ms) {
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
 // turn's caption; thinking is omitted and tool results survive only as the summary
 // folded into each chip.
+/** @param {{ turn: import("../../types").TranscriptTurn, upCount: number, canCode: boolean }} props */
 export function Turn({ turn, upCount, canCode }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
   // one quiet divider row, not a giant user bubble. Tap reveals the summary verbatim.
