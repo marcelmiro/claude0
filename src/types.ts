@@ -274,12 +274,10 @@ export interface HookEvent {
 }
 
 /**
- * A tool call's arguments as Claude Code logs them (a transcript `tool_use`, a hook's
- * `tool_input`): the fields the phone and the preview read, each a string in Claude Code's
- * own tool schemas, plus whatever else the tool takes. An MCP tool can put another type
- * under one of these names, so the approval card, which shows any tool, checks with `typeof`.
+ * The fields of a tool call the phone and the preview read, each a string in Claude Code's own
+ * tool schemas; the server ships exactly these to the phone (`TOOL_ARG_FIELDS`, core/session-api.ts).
  */
-export interface ToolInput {
+export interface ToolArgs {
   command?: string;
   description?: string;
   file_path?: string;
@@ -292,8 +290,14 @@ export interface ToolInput {
   summary?: string;
   subagent_type?: string;
   to?: string;
-  [key: string]: unknown;
 }
+export type ToolArgField = keyof ToolArgs;
+/**
+ * A tool call's arguments as Claude Code logs them (a transcript `tool_use`, a hook's
+ * `tool_input`): the `ToolArgs` plus whatever else the tool takes. An MCP tool can put another
+ * type under one of those names, so the approval card, which shows any tool, checks with `typeof`.
+ */
+export type ToolInput = ToolArgs & { [key: string]: unknown };
 
 /**
  * A single block inside a transcript turn's `message.content[]`. Re-exported from

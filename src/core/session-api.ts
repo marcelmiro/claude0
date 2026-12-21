@@ -58,6 +58,7 @@ import type {
   RestoreState,
   SessionTranscript,
   SubagentSummary,
+  ToolArgField,
   ToolResultSummary,
   TranscriptBlock,
   TranscriptTurn,
@@ -700,7 +701,7 @@ const TOOL_ARG_FIELDS = [
   "args",
   "to",
   "summary",
-] as const;
+] as const satisfies readonly ToolArgField[];
 // The chip renders a path whole (dim dir, bright filename), and a capped one would cut the
 // filename off. Absolute worktree paths in a monorepo do reach the cap. Paths are tens of
 // bytes; the cap exists to stop Write contents and long Bash command lines.
