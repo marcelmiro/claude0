@@ -268,6 +268,25 @@ test("parsePaneLine: spaced names and a spaced path land in their own fields", (
   expect(parsePaneLine("")).toBeNull();
 });
 
+test("parsePaneLine keeps a pane with no tty (tmux prints an empty pane_tty for an empty pane)", () => {
+  const line = expandFormat(PANE_FORMAT, {
+    pane_tty: "",
+    pane_id: "%8",
+    window_index: "0",
+    session_name: "main",
+    pane_current_path: "/home/u",
+    window_name: "empty",
+  });
+  expect(parsePaneLine(line)).toEqual({
+    tty: "",
+    paneId: "%8",
+    sessionName: "main",
+    windowIndex: 0,
+    windowName: "empty",
+    currentPath: "/home/u",
+  });
+});
+
 test("parsePaneCoordLine: the resurrect coordinate keeps a spaced session name whole", () => {
   const line = expandFormat(PANE_COORD_FORMAT, {
     pane_id: "%7",

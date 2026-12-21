@@ -57,7 +57,7 @@ export function parsePaneLine(line: string): PaneInfo | null {
   const [tty, paneId, windowIndex, ...rest] = line.split(" ");
   const session = splitOnce(rest.join(" "), ":");
   const pathAndName = session && splitOnce(session[1], "<|>");
-  if (!tty || !paneId || !windowIndex || !session || !pathAndName) return null;
+  if (tty === undefined || !paneId || !windowIndex || !session || !pathAndName) return null;
   return {
     tty,
     paneId,
