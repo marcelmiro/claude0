@@ -9,7 +9,8 @@ import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
-/** @typedef {import("../../types").ActionReply} ActionReply */
+/** @typedef {import("../../types").AnswerReply} AnswerReply */
+/** @typedef {import("../../types").ClarifyReply} ClarifyReply */
 
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
@@ -55,7 +56,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: JSON.stringify({ selections, toolUseId }),
     })
       .then(async (r) => {
-        /** @type {Partial<ActionReply>} */
+        /** @type {Partial<AnswerReply>} */
         let d;
         try {
           d = await r.json();
@@ -116,7 +117,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: "{}",
     })
       .then(async (r) => {
-        /** @type {Partial<ActionReply>} */
+        /** @type {Partial<ClarifyReply>} */
         let d;
         try {
           d = await r.json();

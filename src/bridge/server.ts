@@ -134,6 +134,7 @@ import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
 import type {
   ActionReply,
+  AnswerRefusalCode,
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
@@ -143,6 +144,7 @@ import type {
   DictationOutcome,
   DictateRefusal,
   DictateResponse,
+  GuardRefusal,
   HistoryPayload,
   HistoryRow,
   PendingApproval,
@@ -159,6 +161,7 @@ import type {
   SessionPrs,
   SessionRow,
   SessionsPayload,
+  ShellRefusal,
   ShellRun,
   ShellRunReply,
   ShellScrollback,
@@ -1609,7 +1612,7 @@ async function route(req: Request): Promise<Response> {
 
   // --- Everything below is protected (request-guard.ts) ---
   const verdict = await guard(req);
-  if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies Refusal, 403);
+  if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies GuardRefusal, 403);
 
   if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
 
@@ -1700,8 +1703,9 @@ async function route(req: Request): Promise<Response> {
     return json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" });
   if (method === "POST" && path === "/shell") {
     const body = (await req.json().catch(() => ({}))) as { command?: unknown };
-    if (typeof body.command !== "string" || !body.command.trim()) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    if (shellBusy) return json({ ok: false, reason: "busy" } satisfies Refusal, 409);
+    if (typeof body.command !== "string" || !body.command.trim())
+      return json({ ok: false, reason: "bad-args" } satisfies ShellRefusal, 400);
+    if (shellBusy) return json({ ok: false, reason: "busy" } satisfies ShellRefusal, 409);
     shellBusy = true;
     try {
       const run = await runShell(body.command);
@@ -2042,7 +2046,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(handoff[1]!);
     const result = await decideHandoff(store, id, body.offerId, body.decision);
     kickSessionsPush(id);
-    return json(result, result.ok ? 200 : 409);
+    return json(result satisfies ActionReply, result.ok ? 200 : 409);
   }
 
   const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
@@ -2138,7 +2142,7 @@ async function route(req: Request): Promise<Response> {
       Array.isArray(sels) &&
       sels.length > 0 &&
       sels.every((s) => typeof s === "number" || (Array.isArray(s) && s.every((n) => typeof n === "number")));
-    if (!valid) return json({ ok: false, reason: "bad-selection" } satisfies Refusal, 400);
+    if (!valid) return json({ ok: false, reason: "bad-selection" } satisfies Refusal<AnswerRefusalCode>, 400);
     const id = decodeURIComponent(answer[1]!);
     // A parked job's open question lives in the JOB session's hook state; its pane
     // resolves back through the parent (resolveSessionPane's parked-job join).
