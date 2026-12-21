@@ -58,8 +58,8 @@ function CopiedToast() {
   return html`<div class="copied-toast">✓ copied</div>`;
 }
 
-// Before the first render, so an error painting the saved list is reported too.
-installCrashReport(onRequestSettled);
+// Before the first render; the boot try/catch below reports its own catch through this.
+const reportCaught = installCrashReport(onRequestSettled);
 
 // --- boot: probe the bridge; request-guard.ts admits this page or answers 403 ---
 // The static boot spinner in index.html owns the screen during this probe. We delay
@@ -84,8 +84,9 @@ try {
     restoreLastOpen();
     boot();
   }
-} catch {
-  /* the first render threw on the saved list: the probe below still runs and persists a fresh one */
+} catch (e) {
+  // The first render threw on the saved list: the probe below still runs and persists a fresh one.
+  reportCaught(e);
 }
 
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the

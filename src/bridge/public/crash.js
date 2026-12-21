@@ -194,8 +194,11 @@ async function flush() {
 
 /**
  * Report every uncaught error and unhandled rejection from here on, and send what an earlier
- * page life queued. `onRequestSettled` (net.js) retries a queue the network kept back.
+ * page life queued. `onRequestSettled` (net.js) retries a queue the network kept back. Returns
+ * the reporter for an error the caller caught itself (app.js's boot render), which no window
+ * event would surface.
  * @param {(fn: () => void) => void} onRequestSettled
+ * @returns {(thrown: unknown) => void}
  */
 export function installCrashReport(onRequestSettled) {
   const build = document.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
@@ -220,4 +223,5 @@ export function installCrashReport(onRequestSettled) {
     if (!flushing && Date.now() - lastFlushAt >= FLUSH_GAP_MS) void flush();
   });
   void flush();
+  return (thrown) => report({ kind: "error", thrown });
 }

@@ -185,3 +185,26 @@ test("an error reported while a post is in flight goes out when that post answer
     for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
   }
 });
+
+test("an error the caller caught itself is posted through the returned reporter", async () => {
+  Object.defineProperty(globalThis, "localStorage", { value: memoryStore(), configurable: true });
+  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
+  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
+  const realFetch = globalThis.fetch;
+  const bodies: string[] = [];
+  const fakeFetch = (_url: unknown, init?: RequestInit) => {
+    bodies.push(String(init?.body));
+    return Promise.resolve(new Response(null, { status: 200 }));
+  };
+  Object.defineProperty(globalThis, "fetch", { value: fakeFetch, configurable: true, writable: true });
+  try {
+    const reportCaught = installCrashReport(() => {});
+    await Bun.sleep(1);
+    reportCaught(new TypeError("boot render"));
+    for (let i = 0; i < 20 && !bodies.length; i++) await Bun.sleep(1);
+    expect(bodies.join()).toContain("TypeError: boot render");
+  } finally {
+    Object.defineProperty(globalThis, "fetch", { value: realFetch, configurable: true, writable: true });
+    for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
+  }
+});

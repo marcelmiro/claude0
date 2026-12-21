@@ -596,8 +596,9 @@ the user can kill. The cause is unknown.
 
 iOS gives the installed app no console, so an uncaught error or unhandled promise rejection
 on the phone would otherwise leave no trace. `crash.js` listens for both (window `error` and
-`unhandledrejection`, installed by `app.js` before the first render; a Preact render error
-surfaces through one of them; the browser's "ResizeObserver loop completed" notice, an
+`unhandledrejection`, installed by `app.js` before the first render; a Preact re-render runs
+from a promise callback, so its throw arrives as a rejection, and the first render's own
+try/catch in `app.js` reports what it catches; the browser's "ResizeObserver loop completed" notice, an
 `error` event with no error object, is skipped). Each becomes a `ClientError` (`src/types.ts`): `Name: message`,
 the stack (2,000 chars), `path:line:col` for an error event, the screen on top, the shell
 build and when it was thrown. The same error again within 10s is a repeat, not a report, and
