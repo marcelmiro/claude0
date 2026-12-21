@@ -631,6 +631,7 @@ export async function refreshSubagent() {
       if (!subTranscript.value && openSubagent.value?.agentId === o.agentId) subTranscript.value = { turns: [], unavailable: true };
       return;
     }
+    /** @type {import("../../types").SessionTranscript} */
     const data = await r.json();
     if (openSubagent.value?.agentId !== o.agentId || id !== selectedId.value) return;
     subTranscript.value = data;
