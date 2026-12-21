@@ -33,14 +33,16 @@ async function pickPort(fixtures: boolean) {
 
 interface ServeConfig {
   TCP?: Record<string, unknown>;
+  Web?: Record<string, unknown>;
   Foreground?: Record<string, ServeConfig>;
 }
 
 function serveConfig(v: unknown): ServeConfig {
   if (!isRecord(v)) return {};
-  const { TCP, Foreground } = v;
+  const { TCP, Web, Foreground } = v;
   return {
     TCP: isRecord(TCP) ? TCP : undefined,
+    Web: isRecord(Web) ? Web : undefined,
     Foreground: isRecord(Foreground) ? Object.fromEntries(Object.entries(Foreground).map(([k, fg]) => [k, serveConfig(fg)])) : undefined,
   };
 }

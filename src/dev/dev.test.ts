@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { devUnit, served } from "./cli";
+import { portkeyOrigin } from "../core/doctor";
+import { devUnit, served, serveStatus } from "./cli";
 
 test("ownership follows the full checkout path", () => {
   expect(devUnit("/one/topic")).not.toBe(devUnit("/two/topic"));
@@ -14,6 +15,21 @@ test("port allocation skips both permanent services and foreground tunnels", () 
   expect(served(status, 20012)).toBe(true);
   expect(served(status, 25012)).toBe(true);
   expect(served(status, 20013)).toBe(false);
+});
+
+test("a foreground tunnel's Web map survives the status read, so the phone URL is found", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "c0-tailscale-"));
+  const web = { "vm.example.ts.net:24001": { Handlers: { "/": { Proxy: "http://127.0.0.1:24001" } } } };
+  await Bun.write(join(bin, "tailscale"), `#!/bin/sh\necho '${JSON.stringify({ Foreground: { dev: { Web: web } } })}'\n`);
+  chmodSync(join(bin, "tailscale"), 0o755);
+  Bun.$.env({ ...process.env, PATH: `${bin}:${process.env.PATH}` }); // Bun's shell reads its own env, not a changed process.env
+  try {
+    const [fg] = Object.values((await serveStatus()).Foreground ?? {});
+    expect(portkeyOrigin(JSON.stringify(fg), "24001")).toBe("https://vm.example.ts.net:24001");
+  } finally {
+    Bun.$.env(process.env);
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 // Run in separate processes like systemd. Even the live-mode bridge sees
