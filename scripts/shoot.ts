@@ -113,9 +113,9 @@ async function navigate(cdp: CDP, url: string) {
 // The app renders after the load event (index.html imports app.js dynamically), so every
 // step waits for an element first. A missing one throws, so a broken navigation fails the
 // run instead of saving the list's pixels under another screen's name.
-async function waitForSelector(cdp: CDP, selector: string, timeoutMs = 5000) {
+async function waitForSelector(cdp: CDP, selector: string) {
   const expression = `!!document.querySelector(${JSON.stringify(selector)})`;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     const { result } = await cdp.send<{ result: { value?: unknown } }>("Runtime.evaluate", { expression, returnByValue: true });
     if (result.value === true) return;
