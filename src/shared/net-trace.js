@@ -48,6 +48,20 @@ export function streamGap({ downAt, now, foregroundAt }) {
 }
 
 /**
+ * The queue without the entries a flush sent, matched by content: an entry appended while the
+ * post was in flight may have pushed the oldest sent ones out of a capped queue, so dropping
+ * the first `sent.length` would drop unsent ones.
+ * @template T
+ * @param {T[]} queue
+ * @param {T[]} sent
+ * @returns {T[]}
+ */
+export function withoutSent(queue, sent) {
+  const sentKeys = new Set(sent.map((e) => JSON.stringify(e)));
+  return queue.filter((e) => !sentKeys.has(JSON.stringify(e)));
+}
+
+/**
  * @template T
  * @param {T[]} queue
  * @param {T} entry

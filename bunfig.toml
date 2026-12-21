@@ -3,7 +3,7 @@
 # registry across files, so the first file to import config.ts without the helper
 # would freeze PATHS.dir to the real ~/.config/claude0 for the whole run — and
 # config.test.ts rmSync()s PATHS.dir.
-preload = ["./test/helpers/home.ts"]
+preload = ["./test/helpers/home.ts", "./test/helpers/shared-paths.ts"]
 
 # bun lint and bun fmt don't read the global git ignore (.scratch/, .plans/), hence those patterns.
 [lint]

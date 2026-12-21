@@ -3,6 +3,7 @@
 // page) and is posted to the bridge, which logs it as a `client-error:` line.
 import { screenOnTop } from "./state.js";
 import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
+import { withoutSent } from "/net-trace.js";
 
 /**
  * @typedef {import("../../types").ClientError} ClientError
@@ -146,12 +147,7 @@ export async function flushQueue(store, post) {
   try {
     const status = await post({ errors: sent });
     if ((status >= 200 && status < 300) || status === 400) {
-      // By content, not position: an error queued meanwhile may have pushed the oldest sent ones out.
-      const sentKeys = new Set(sent.map((e) => JSON.stringify(e)));
-      writeQueue(
-        store,
-        readQueue(store).filter((e) => !sentKeys.has(JSON.stringify(e))),
-      );
+      writeQueue(store, withoutSent(readQueue(store), sent));
     }
   } catch {
     /* still down — the queue waits for the next try */
