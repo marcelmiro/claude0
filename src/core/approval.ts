@@ -197,6 +197,10 @@ export function snoozeSelfRequest(command: string, now: number): { until: number
  * pane and unbounded dead-session logs.
  */
 export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
+  // Empty is what a failed probe looks like — `listPanes` and `findClaudeProcesses` return []
+  // on a tmux error or a `ps` past its deadline — and reaping on it deletes every live
+  // session's hook log and held approvals. Real dead files wait for the next non-empty pass.
+  if (liveSessionIds.size === 0) return;
   for (const dir of [EVENTS_DIR, PENDING_DIR, DECISIONS_DIR, SOURCE_DIR]) {
     let files: string[];
     try {
