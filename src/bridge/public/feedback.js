@@ -61,7 +61,8 @@ export function notify(msg) {
   if (msg) noticeTimer = setTimeout(() => (notice.value = ""), 4500);
 }
 
-// Rejection reasons worth words over the raw code.
+// Rejection reasons worth words over the raw code. Every dictate refusal but bad-id has words.
+/** @satisfies {Record<Exclude<import("../../types").DictateRefusal["reason"], "bad-id">, string> & Record<string, string>} */
 const REASON_TEXT = {
   "no-input-box": "a dialog is open on the terminal",
   "stale-dialog": "the dialog changed — try again",
