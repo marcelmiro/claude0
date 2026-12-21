@@ -50,6 +50,7 @@ import {
   clearPaneInput,
   resolveSessionPane,
   readPaneStatusline,
+  contextWindow,
   decideSessionApproval,
   setSessionModelEffort,
   liveDialog,
@@ -1625,6 +1626,7 @@ async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> 
     macDraft: draft,
     ...(await compactingField(txId)),
     autoCompactWindow: await autoCompactWindow(),
+    contextWindow: contextWindow(txId, statusline.statusline),
   };
 }
 
@@ -1829,6 +1831,7 @@ async function route(req: Request): Promise<Response> {
           macDraft: pane ? await macDraft(txId, pane) : null,
           ...(await compactingField(txId)),
           autoCompactWindow: await autoCompactWindow(),
+          contextWindow: contextWindow(txId, statusline.statusline),
         } satisfies TranscriptUnchanged);
       }
     }

@@ -273,6 +273,7 @@ export interface HookEvent<Input = ToolInput> {
   tool_input?: Input; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
+  context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
   notification_type?: "permission_prompt" | "idle_prompt";
   message?: string; // Notification
   prompt?: string; // UserPromptSubmit — the submitted prompt text
@@ -729,11 +730,9 @@ export interface SubagentSummary {
   startedAt?: string;
 }
 
-/** Context-window usage for the mobile status-bar readout (mirrors the Mac statusline). */
+/** Tokens in context, for the dock readout and a compaction in flight (over `contextWindow`). */
 export interface ContextUsage {
-  tokens: number; // input + cache_creation + cache_read of the last assistant turn
-  size: number; // context-window size the tokens are measured against
-  percent: number; // rounded tokens/size
+  tokens: number; // input + cache_creation + cache_read of the last assistant turn; a newer compaction's postTokens
 }
 
 /** The Claude pane's rendered statusline + permission-mode line, scraped from capture. */
@@ -926,6 +925,8 @@ export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
   compactingSince?: string;
   /** Claude Code's `autoCompactWindow` setting (tokens), ticked on a compaction's context bar. */
   autoCompactWindow?: number;
+  /** The session's context window (tokens) — the dock's and the compaction card's denominator; omitted when unknown. */
+  contextWindow?: number;
   /** A `?tail=` cut: the newest turns only, and no `rev`. */
   partial?: true;
 }
@@ -943,6 +944,7 @@ export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: Sub
   | "compacting"
   | "compactingSince"
   | "autoCompactWindow"
+  | "contextWindow"
 > &
   PaneStatusline;
 

@@ -23,6 +23,8 @@ import {
   logQuestionClosed,
   compactionInFlight,
   typedPromptAfter,
+  contextWindowSize,
+  stopCarriesContextWindow,
 } from "./hook-events";
 import { fixtureJson } from "../../test/helpers/fixture";
 import type { HookEvent } from "../types";
@@ -40,6 +42,53 @@ function writeLog(sessionId: string, events: HookEvent[]): void {
 function ev(partial: Partial<HookEvent> & { hook_event_name: HookEvent["hook_event_name"] }, transcript: string): HookEvent {
   return { session_id: "s", cwd: "/tmp", transcript_path: transcript, ...partial } as HookEvent;
 }
+
+// --- contextWindowSize (the window Claude Code reports on tool/Stop events) ---------
+
+test("contextWindowSize: the newest main-thread event's size; a subagent's is skipped", () => {
+  // logged_at: event.sh stamps every line Claude Code's input produces.
+  const cw = (n: number) => ({ logged_at: 1, context_window: { context_window_size: n } });
+  writeLog("w", [
+    ev({ hook_event_name: "PreToolUse", ...cw(1_000_000) }, "/t"),
+    ev({ hook_event_name: "Stop", ...cw(200_000) }, "/t"),
+    ev({ hook_event_name: "SubagentStop", agent_id: "a1", ...cw(1_000_000) }, "/t"),
+    ev({ hook_event_name: "UserPromptSubmit", prompt: "next" }, "/t"),
+  ]);
+  expect(contextWindowSize("w")).toBe(200_000);
+});
+
+test("contextWindowSize: null once the newest tool or Stop event comes without it, so the statusline takes over", () => {
+  writeLog("dropped", [
+    ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t"),
+    ev({ hook_event_name: "Stop", logged_at: 2 }, "/t"),
+  ]);
+  expect(contextWindowSize("dropped")).toBeNull();
+});
+
+test("contextWindowSize: the PostToolUse claude0 appends itself (logQuestionClosed) doesn't count as Claude Code dropping it", () => {
+  writeLog("q", [ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t")]);
+  logQuestionClosed(ev({ hook_event_name: "PreToolUse", session_id: "q", tool_name: "AskUserQuestion", tool_use_id: "tu1" }, "/t"));
+  expect(contextWindowSize("q")).toBe(1_000_000);
+});
+
+test("contextWindowSize: found in the rotated half; null with no log or no event carrying it", () => {
+  writeFileSync(
+    `${eventLogPath("r")}.old`,
+    JSON.stringify(ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t")) + "\n",
+  );
+  writeLog("r", [ev({ hook_event_name: "UserPromptSubmit", prompt: "hi" }, "/t")]);
+  expect(contextWindowSize("r")).toBe(1_000_000);
+  writeLog("none", [ev({ hook_event_name: "Notification" }, "/t")]);
+  expect(contextWindowSize("none")).toBeNull();
+  expect(contextWindowSize("missing")).toBeNull();
+});
+
+test("stopCarriesContextWindow: reads a Stop logged with spaced JSON, as the logger keeps payload spacing", () => {
+  const spaced = (o: object) => JSON.stringify(o, null, 1).replace(/\n/g, " ");
+  expect(stopCarriesContextWindow(spaced({ session_id: "s", hook_event_name: "Stop" }))).toBe(false);
+  expect(stopCarriesContextWindow(spaced({ hook_event_name: "Stop", context_window: { context_window_size: 200_000 } }))).toBe(true);
+  expect(stopCarriesContextWindow(spaced({ hook_event_name: "UserPromptSubmit" }))).toBeNull();
+});
 
 // --- eventSourcedStatus (pure edges: status = newest determining edge) ---------
 

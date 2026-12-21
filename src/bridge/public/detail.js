@@ -33,7 +33,7 @@ import {
   transcriptFresh,
 } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
-import { attentionSessions, dotStyle, listTitle, parseTokenCount, shortMode, usageColor } from "./session-format.js";
+import { attentionSessions, dotStyle, listTitle, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { restoreSession } from "./actions.js";
@@ -605,15 +605,12 @@ export function Detail() {
 
   const usage = t && t.usage;
   const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
-  // Statusline (scraped from the pane) is `<tokens>/<size> (N%) • branch • model • thinking`;
-  // only the bare context percent shows, by the title — the token counts behind it drive the
-  // color. The pane's own numbers win over `usage`: they're what the session actually reports.
-  // The branch lives on the changes card. Mode shows only when it isn't auto: sessions run in
-  // auto, so any other mode is the anomaly worth seeing.
-  const slParts = t && t.statusline ? t.statusline.split(" • ").map((s) => s.trim()) : [];
-  const slPercent = slParts[0] && slParts[0].match(/\((\d+)%\)/);
-  const percent = slPercent ? Number(slPercent[1]) : usage ? usage.percent : null;
-  const tokens = slPercent ? parseTokenCount(slParts[0]) : usage ? usage.tokens : null;
+  // Only the bare context percent shows, by the title — the token count behind it drives the
+  // color. No percent when the session's window is unknown. Mode shows only when it isn't
+  // auto: sessions run in auto, so any other mode is the anomaly worth seeing.
+  const tokens = usage ? usage.tokens : null;
+  const size = t && t.contextWindow;
+  const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
   const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
   const beforeLive = decision && ownsLive;
   return html`

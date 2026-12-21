@@ -1,7 +1,7 @@
 # 6. Wrapping Claude Code: structured channels where they exist, guarded keystrokes where they don't
 
 Date: 2026-07-16 (survey) · re-verified against the code 2026-07-21
-Status: accepted; amended by ADR 8 (2026-07-22) and ADR 19 (2026-08-19)
+Status: accepted; amended by ADR 8 (2026-07-22) and ADR 19 (2026-08-19); the usage denominator amended 2026-12-21 (hook input's `context_window`, below)
 
 ## Context
 
@@ -57,8 +57,9 @@ gives up the interactive session, and that trade is refused.
 - **Detecting the 1M context window via `usage.cache_creation.ephemeral_1h_input_tokens`.**
   That field is a prompt-cache TTL flag, not a window marker: it appears on sub-200k
   sessions, on Sonnet and Haiku, and 1h/5m TTLs coexist within one session. No transcript-side
-  1M signal exists. `readContextUsage` (`core/session-api.ts`) keeps the `>200k ⇒ 1M`
-  heuristic; the token sum itself is exact. The `[1m]` suffix `parseStatusline` produces is
+  1M signal exists. The window comes from the hook input's `context_window` instead, with
+  the statusline's as the fallback ([portkey](../portkey.md), the context percent row); the
+  token sum itself is exact. The `[1m]` suffix `parseStatusline` produces is
   the _switcher's model argument_ and is not wired to the usage denominator.
 - **Dropping the statusline scrape for the current model/effort.** The native per-pid status
   file carries only `kind`, `sessionId`, `status`, `pid`, `updatedAt` — no model, no effort,

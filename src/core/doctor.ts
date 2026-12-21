@@ -4,7 +4,7 @@
  * probe is a failed check, never a crash.
  */
 
-import { existsSync, accessSync, constants } from "node:fs";
+import { existsSync, accessSync, constants, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { DEFAULT_CONFIG, tmuxKeys, parseTmuxKey } from "./config";
 import {
@@ -19,6 +19,7 @@ import {
   SSH_OPTIONS,
   SERVICE_NAME,
 } from "./image-paste";
+import { stopCarriesContextWindow } from "./hook-events";
 import { resolveResurrect, resurrectOptionSet, resurrectRenderDir } from "./resurrect";
 import type { ResurrectResolution } from "./resurrect";
 import type { ClaudeAuthStatus, Config, DeploymentRole, TmuxKeys } from "../types";
@@ -661,6 +662,61 @@ function searchIndexCheck(): DoctorCheck {
   };
 }
 
+/**
+ * Portkey's context percent takes the window from Claude Code's hook input
+ * (`contextWindowSize`), a field only the statusline docs document. Warns when a live
+ * session's newest finished turn came without it, so a Claude Code change that drops it
+ * shows here instead of as percents falling back to the statusline or vanishing.
+ */
+function contextWindowCheck(): DoctorCheck {
+  return {
+    name: "context-window",
+    async run(ctx) {
+      const dir = `${ctx.home}/.config/claude0/events`;
+      if (!existsSync(dir)) return [ok("no session hook logs yet to check the context window on")];
+      let files: string[];
+      try {
+        files = readdirSync(dir);
+      } catch {
+        return [warn(`can't list ${dir} — the context-window check sees no session`)];
+      }
+      let unreadable = 0;
+      const read = (f: string) => {
+        if (!existsSync(`${dir}/${f}`)) return ""; // no rotated half yet
+        try {
+          return readFileSync(`${dir}/${f}`, "utf8");
+        } catch {
+          unreadable++;
+          return "";
+        }
+      };
+      let checked = 0;
+      let missing = 0;
+      // A rotation renames the log to .jsonl.old and the next event starts a new one, so a log
+      // can exist only as its .old half.
+      const logs = new Set(files.filter((n) => /\.jsonl(\.old)?$/.test(n)).map((n) => n.replace(/\.old$/, "")));
+      for (const f of logs) {
+        const carries = stopCarriesContextWindow(read(`${f}.old`) + read(f));
+        if (carries === null) continue;
+        checked++;
+        if (!carries) missing++;
+      }
+      const skipped = unreadable
+        ? [warn(`${unreadable} hook log file(s) in ${dir} unreadable — the context-window check skipped them`)]
+        : [];
+      if (checked === 0) return [ok("no finished turns yet to check the context window on"), ...skipped];
+      return [
+        missing === 0
+          ? ok(`Claude Code reports the context window in hook input (${checked} session${checked === 1 ? "" : "s"})`)
+          : warn(
+              `${missing} of ${checked} sessions' last turn came without context_window in hook input — portkey's context percent falls back to the statusline or shows tokens only`,
+            ),
+        ...skipped,
+      ];
+    },
+  };
+}
+
 export function doctorChecks(ctx: DoctorContext): DoctorCheck[] {
   const checks: DoctorCheck[] = [
     toolsCheck("essential-tools", ctx.role === "client" ? CLIENT_TOOLS : ESSENTIAL_TOOLS),
@@ -671,7 +727,7 @@ export function doctorChecks(ctx: DoctorContext): DoctorCheck[] {
     hooksCheck(),
   ];
   // the daemon (and so the indexer) runs wherever sessions do
-  if (ctx.role !== "client") checks.push(searchIndexCheck());
+  if (ctx.role !== "client") checks.push(searchIndexCheck(), contextWindowCheck());
   if (ctx.role === "host") {
     checks.push(
       toolsCheck("host-tools", HOST_TOOLS),

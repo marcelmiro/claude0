@@ -392,7 +392,7 @@ test(
 const tailPayload = (count: number): TranscriptPayload => ({
   turns: Array.from({ length: count }, (_, i) => ({ role: "user", content: [], at: String(i) })),
   rev: "rev-abc",
-  usage: { tokens: 1, size: 2, percent: 50 },
+  usage: { tokens: 1 },
   approval: null,
   dialog: null,
   macDraft: null,
@@ -404,7 +404,7 @@ test("applyTail slices to the last n turns, sets partial, drops rev", () => {
   expect(out.turns[0]!.at).toBe("60"); // suffix, not prefix
   expect(out.partial).toBe(true);
   expect("rev" in out).toBe(false);
-  expect(out.usage).toEqual({ tokens: 1, size: 2, percent: 50 }); // non-turn fields ride along
+  expect(out.usage).toEqual({ tokens: 1 }); // non-turn fields ride along
 });
 
 test("applyTail passes a payload at or under n through untouched", () => {

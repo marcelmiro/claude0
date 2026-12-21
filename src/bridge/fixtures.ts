@@ -556,7 +556,8 @@ export const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   ],
   // Still sitting in the input queue (sent mid-turn, unconsumed) → dim "queued" bubble.
   queuedPending: ["and update the README auth section once that lands"],
-  usage: { tokens: 124_000, size: 200_000, percent: 62 },
+  usage: { tokens: 438_000 },
+  contextWindow: 1_000_000,
   // Mode + statusline exactly as the pane renders them (marker, percent, full four
   // segments) — the client does the shortening, so the fixture must carry the raw shape.
   mode: "⏵⏵ auto mode on",
