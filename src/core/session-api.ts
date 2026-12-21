@@ -57,6 +57,8 @@ import type {
   QuestionAnswer,
   RestoreState,
   SessionTranscript,
+  SlimToolInput,
+  SlimTurn,
   SubagentSummary,
   ToolArgField,
   ToolResultSummary,
@@ -714,9 +716,9 @@ function slimToolUse(
   b: Extract<TranscriptBlock, { type: "tool_use" }>,
   result: ToolResultSummary | undefined,
   qa: QuestionAnswer[] | undefined,
-): TranscriptBlock {
-  const raw = (b.input ?? {}) as Record<string, unknown>;
-  const input: Record<string, string> = {};
+): TranscriptBlock<SlimToolInput> {
+  const raw = b.input ?? {};
+  const input: SlimToolInput = {};
   for (const k of TOOL_ARG_FIELDS) {
     const v = raw[k];
     if (typeof v === "string" && v) {
@@ -735,7 +737,7 @@ function slimToolUse(
   // A SendMessage between agents is often a whole report (a team agent's findings), and
   // nowhere else on the phone shows it — ship the body uncapped for the chip to expand.
   if (b.name === "SendMessage" && typeof raw.message === "string" && raw.message) input.message = raw.message;
-  const slim: TranscriptBlock = { type: "tool_use", id: b.id, name: b.name, input };
+  const slim: TranscriptBlock<SlimToolInput> = { type: "tool_use", id: b.id, name: b.name, input };
   if (result) slim.result = result;
   if (qa && qa.length) slim.qa = qa;
   return slim;
@@ -789,7 +791,7 @@ export function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_re
  * string fields the chip shows. A turn left empty purely by stripping is dropped; a
  * genuinely empty turn is preserved (mirrors `parseTranscript`).
  */
-export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
+export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
   const results = new Map<string, Extract<TranscriptBlock, { type: "tool_result" }>>();
   const resultAt = new Map<string, string>();
   for (const t of turns) {
@@ -800,15 +802,15 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
       }
     }
   }
-  const out: TranscriptTurn[] = [];
+  const out: SlimTurn[] = [];
   for (const t of turns) {
-    const content: TranscriptBlock[] = [];
+    const content: TranscriptBlock<SlimToolInput>[] = [];
     for (const b of t.content) {
       if (b.type === "text" || b.type === "image") content.push(b);
       else if (b.type === "tool_use" && b.name === "SubagentHandback") {
         // The agent's final report travels as this call's `message` — show it as the
         // agent's closing words, not as a chip.
-        const message = (b.input as { message?: unknown } | undefined)?.message;
+        const message = b.input?.message;
         if (typeof message === "string" && message) content.push({ type: "text", text: message });
       } else if (b.type === "tool_use") {
         const res = results.get(b.id);
@@ -825,7 +827,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
     // Rebuild with only the fields the client uses — the per-turn flags must ride along
     // (the compact-summary divider, the queued/rewind-skip handling, and the command
     // and bash turns all key on them).
-    const slim: TranscriptTurn = { role: t.role, content };
+    const slim: SlimTurn = { role: t.role, content };
     if (t.at) slim.at = t.at;
     if (t.compactSummary) slim.compactSummary = true;
     if (t.compact) slim.compact = t.compact;
@@ -847,7 +849,7 @@ export function slimTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
  * redirect). `openQuestion` is the pending tool's question when it is an
  * `AskUserQuestion`; otherwise only `pendingTool` is set.
  */
-export function buildSessionTranscript(turns: TranscriptTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
+export function buildSessionTranscript(turns: SlimTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
   const result: SessionTranscript = { turns };
   const lastAssistant = lastAssistantMessage(turns);
   if (lastAssistant !== undefined) result.lastAssistant = lastAssistant;

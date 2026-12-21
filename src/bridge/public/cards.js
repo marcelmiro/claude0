@@ -322,7 +322,7 @@ export function ApprovalCard({ approval, onResize }) {
       if (deciding.value === id) deciding.value = null;
     }, 5000);
   }
-  const description = input.description || (command ? "Run this command?" : "");
+  const description = (typeof input.description === "string" && input.description) || (command ? "Run this command?" : "");
   const title = command && !/[.!?]$/.test(description) ? `${description}?` : description;
   return html`
     <section class="decision approval">

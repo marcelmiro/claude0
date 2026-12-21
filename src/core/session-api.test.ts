@@ -256,6 +256,18 @@ test("slimTurns: drops thinking + tool_result, keeps text + tool_use", () => {
   expect(t!.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
 });
 
+test("slimTurns: a tool input field ships only when it holds a string (an MCP tool may send any type)", () => {
+  const turns = [
+    {
+      role: "assistant" as const,
+      content: [{ type: "tool_use" as const, id: "1", name: "mcp__x__run", input: { command: 5, args: ["-v"], file_path: "/a/b.ts" } }],
+    },
+  ];
+  const [t] = slimTurns(turns);
+  const b = t!.content[0];
+  expect(b?.type === "tool_use" && b.input).toEqual({ file_path: "/a/b.ts" });
+});
+
 test("slimTurns: a question or plan approval carries when its result landed; other calls don't", () => {
   const turns = [
     {

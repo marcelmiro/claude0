@@ -93,8 +93,9 @@ the component's body is checked against, not its callers. The conventions:
   `addEventListener` narrows `e.target` itself (`instanceof Element`).
 - An element ref is typed at its `useRef(/** @type {HTMLDivElement | null} */ (null))` and
   read behind a check, even where the element is always mounted.
-- A tool call's arguments are `ToolInput` (`src/types.ts`), shared with the server's
-  transcript and hook types.
+- A tool call's raw arguments (a hook's `tool_input`, the approval card's `input`) are
+  `ToolInput` (`src/types.ts`): every field `unknown`, read behind `typeof`. The thread's
+  turns are `SlimTurn`s, whose tool inputs `slimTurns` cut to string `ToolArgs`.
 - `beginSend` returns `message is SendableMessage` (`failed-sends.js`): past it, every file
   of the message is in memory, which `deliver` needs to upload them.
 

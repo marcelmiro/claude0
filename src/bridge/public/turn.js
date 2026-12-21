@@ -12,12 +12,12 @@ import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./
 import { imageSrc, TranscriptImage } from "./images.js";
 
 /**
- * @typedef {import("../../types").TranscriptTurn} TranscriptTurn
+ * @typedef {import("../../types").SlimTurn} TranscriptTurn
  * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
- * @typedef {import("../../types").ToolInput} ToolInput
- * @typedef {Extract<import("../../types").TranscriptBlock, { type: "tool_use" }>} ToolUse
+ * @typedef {import("../../types").SlimToolInput} ToolInput
+ * @typedef {Extract<import("../../types").TranscriptBlock<ToolInput>, { type: "tool_use" }>} ToolUse
  * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
- * @typedef {Pick<ToolInput, "command" | "description" | "file_path" | "notebook_path" | "pattern" | "skill" | "args" | "url" | "query" | "summary"> & { filePath?: string }} LabelledCall
+ * @typedef {Pick<import("../../types").ToolArgs, "command" | "description" | "file_path" | "notebook_path" | "pattern" | "skill" | "args" | "url" | "query" | "summary"> & { filePath?: string }} LabelledCall
  *   what a tool call's label reads: a tool_use input, or the hook's pending call (`filePath`)
  */
 
@@ -253,7 +253,7 @@ export function fmtGap(ms) {
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
 // turn's caption; thinking is omitted and tool results survive only as the summary
 // folded into each chip.
-/** @param {{ turn: import("../../types").TranscriptTurn, upCount: number, canCode: boolean }} props */
+/** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean }} props */
 export function Turn({ turn, upCount, canCode }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
   // one card, not a giant user bubble. Tap reveals the summary.

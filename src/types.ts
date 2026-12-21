@@ -274,10 +274,10 @@ export interface HookEvent {
 }
 
 /**
- * The fields of a tool call the phone and the preview read, each a string in Claude Code's own
- * tool schemas; the server ships exactly these to the phone (`TOOL_ARG_FIELDS`, core/session-api.ts).
+ * The fields of a tool call the phone's chips read, as the bridge ships them: `slimToolUse`
+ * (core/session-api.ts) copies exactly these (`TOOL_ARG_FIELDS`), and only when they hold a string.
  */
-export interface ToolArgs {
+export type ToolArgs = {
   command?: string;
   description?: string;
   file_path?: string;
@@ -290,20 +290,22 @@ export interface ToolArgs {
   summary?: string;
   subagent_type?: string;
   to?: string;
-}
+};
 export type ToolArgField = keyof ToolArgs;
+/** A slimmed tool_use's input: its `ToolArgs`, plus a SendMessage's `message` shipped whole. */
+export type SlimToolInput = ToolArgs & { message?: string };
 /**
- * A tool call's arguments as Claude Code logs them (a transcript `tool_use`, a hook's
- * `tool_input`): the `ToolArgs` plus whatever else the tool takes. An MCP tool can put another
- * type under one of those names, so the approval card, which shows any tool, checks with `typeof`.
+ * A tool call's arguments as Claude Code logs them (a transcript `tool_use` before slimming, a
+ * hook's `tool_input`, the approval card's input): any tool's shape, an MCP tool's included, so
+ * every field is checked with `typeof` before use.
  */
-export type ToolInput = ToolArgs & { [key: string]: unknown };
+export type ToolInput = { [key: string]: unknown };
 
 /**
  * A single block inside a transcript turn's `message.content[]`. Re-exported from
  * `core/transcript.ts` (the test imports it from "./transcript").
  */
-export type TranscriptBlock =
+export type TranscriptBlock<Input = ToolInput> =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   // `result` is attached by the bridge's payload slimming (the tool_result block itself is
@@ -315,7 +317,7 @@ export type TranscriptBlock =
       type: "tool_use";
       id: string;
       name: string;
-      input: ToolInput | undefined;
+      input: Input | undefined;
       result?: ToolResultSummary;
       qa?: QuestionAnswer[];
       answeredAt?: string;
@@ -350,9 +352,9 @@ export interface CompactInfo {
   command?: string; // "/compact" or "/compact <instructions>"
 }
 
-export interface TranscriptTurn {
+export interface TranscriptTurn<Input = ToolInput> {
   role: "user" | "assistant";
-  content: TranscriptBlock[];
+  content: TranscriptBlock<Input>[];
   // The record's `timestamp` (ISO), when the JSONL carries one. Drives the thread's time
   // gap labels and the elapsed timer on the running tool.
   at?: string;
@@ -486,8 +488,11 @@ export interface PendingToolCall {
   waitingSince?: number;
 }
 
+/** A turn as the bridge ships it (`slimTurns`, core/session-api.ts): tool inputs slimmed to strings. */
+export type SlimTurn = TranscriptTurn<SlimToolInput>;
+
 export interface SessionTranscript {
-  turns: TranscriptTurn[];
+  turns: SlimTurn[];
   lastAssistant?: string;
   pendingTool?: PendingToolCall;
   /** First question of an open AskUserQuestion (single-question display path). */
@@ -771,7 +776,7 @@ export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: Sub
 export interface TranscriptAppendCut {
   baseRev: string;
   fromIndex: number;
-  newTurns: TranscriptTurn[];
+  newTurns: SlimTurn[];
 }
 
 /** A `?rev=…&delta=1` GET whose rev the bridge still remembers: the payload with its turns as an append. */
@@ -821,7 +826,7 @@ export type TranscriptEvent =
       kind: "append";
       baseRev: string | null;
       fromIndex: number;
-      newTurns: TranscriptTurn[];
+      newTurns: SlimTurn[];
       payload: Omit<TranscriptPayload, "turns">;
     };
 
