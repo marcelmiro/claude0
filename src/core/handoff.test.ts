@@ -1,7 +1,9 @@
 import "../../test/helpers/home";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { decideHandoff, linkManualKickoff, pendingHandoff, readDocument, spawnDocument } from "./handoff";
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { PATHS } from "./config";
+import { decideHandoff, linkManualKickoff, offerHandoff, pendingHandoff, readDocument, spawnDocument } from "./handoff";
+import * as launchAuth from "./launch-auth";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { composeSessions, deriveSections, sessionGroups, type InboxSession } from "./inbox-model";
 import * as sessionState from "./session-state";
@@ -219,5 +221,44 @@ test("a spawned session's document reads back like a handoff's", async () => {
     expect(await readDocument(path)).toMatchObject({ parent, address: null, handback: false });
   } finally {
     rmSync(path, { force: true });
+  }
+});
+
+test("a /handoff launch retires the origin's pending offer, so approving it can't open a second receiver", async () => {
+  const docFile = `/tmp/handoff-${crypto.randomUUID()}.md`;
+  const saved = { pane: process.env.TMUX_PANE, session: process.env.CLAUDE_CODE_SESSION_ID };
+  process.env.TMUX_PANE = "%1";
+  process.env.CLAUDE_CODE_SESSION_ID = parent;
+  mkdirSync(PATHS.dir, { recursive: true });
+  const seed = new InboxStore();
+  seed.offerHandoff(parent, offer({ file: `/tmp/handoff-${crypto.randomUUID()}.md` }));
+  seed.close();
+  let copy = "";
+  const panes = spyOn(state, "loadPaneSessions");
+  const spies = [
+    panes,
+    spyOn(sessionState, "hasInteractiveSession").mockResolvedValue(true),
+    spyOn(launchAuth, "authorizeLaunch").mockResolvedValue({ ok: true, key: `launch:handoff:${parent}:p1`, cap: 1, words: "/handoff" }),
+    spyOn(tmux, "getMainSession").mockResolvedValue("test"),
+    spyOn(tmux, "launchClaudeWindow").mockImplementation(async (_target, _repo, _name, id) => {
+      copy = `/tmp/handoff-${id}.md`;
+      panes.mockResolvedValue({ "%9": id });
+      return "%9";
+    }),
+    spyOn(console, "log").mockImplementation(() => {}),
+  ];
+  try {
+    await Bun.write(docFile, text);
+    await offerHandoff([docFile, "/tmp", "Check vocabulary"]);
+    const store = new InboxStore();
+    expect(store.pendingHandoffs().size).toBe(0);
+    expect(store.parentOf(copy.slice("/tmp/handoff-".length, -3))).toEqual({ parentId: parent, kind: "handoff" });
+    store.close();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    process.env.TMUX_PANE = saved.pane;
+    process.env.CLAUDE_CODE_SESSION_ID = saved.session;
+    rmSync(docFile, { force: true });
+    if (copy) rmSync(copy, { force: true });
   }
 });

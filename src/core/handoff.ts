@@ -86,6 +86,9 @@ export async function offerHandoff(args: string[]) {
         wakePrompts: [],
       });
       if (auth.ok && store.claimLaunch(auth.key, auth.cap)) {
+        // Like a newer offer, a launch replaces the origin's pending one: approving it would start a second receiver.
+        const stale = store.pendingHandoffs().get(parent);
+        if (stale) store.takeHandoff(parent, stale.id);
         const launch = await launchReceiver(store, parent, repo, doc);
         console.log(launchReport(task, repo, launch, handback));
         if (launch.status === "failed") process.exitCode = 1;
