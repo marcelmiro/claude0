@@ -32,8 +32,8 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 
 ## The loop
 
-1. From the feature worktree on the Linux VM, run `c0 lab up --fixtures`.
-   Use `c0 lab up` for a trusted branch that needs **live sessions**. Live actions
+1. From the feature worktree on the Linux VM, run `c0 lab up` (canned fixture sessions).
+   Use `c0 lab up --live` only for a trusted branch that needs **live sessions**. Live actions
    affect the real inbox and tmux. Even opening an unread thread can clear attention.
    Keep automated live interactions on a designated test session.
 2. Drive the printed **Local** URL with `inspect-ui` at 390×844. Use

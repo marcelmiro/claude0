@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
 
-const usage = `Usage: c0 lab up [--fixtures] | list | restart | down
+const usage = `Usage: c0 lab up [--live] | list | restart | down
 Run from a claude0 worktree on the Linux host. Each lab lasts 12 hours.
-Default: LIVE sessions (actions are real). Use --fixtures for scripted tests.
+Default: canned fixture sessions. --live runs real sessions: its actions are real.
 Refresh for frontend edits. Restart for backend edits, keeping both URLs.`;
 
 export function labUnit(root: string): string {
@@ -58,7 +58,7 @@ function print(lab: Lab) {
 export async function lab(args: string[]) {
   const [command, flag] = args;
   if (command === "--help" || command === "-h") return console.log(usage);
-  if (args.length > 2 || (flag !== undefined && !(command === "up" && flag === "--fixtures"))) throw new Error(usage);
+  if (args.length > 2 || (flag !== undefined && !(command === "up" && flag === "--live"))) throw new Error(usage);
   const runtime = process.env.XDG_RUNTIME_DIR;
   if (process.platform !== "linux" || !runtime) throw new Error("Labs require the Linux host with a systemd user manager.");
   if (command === "list") {
@@ -88,7 +88,7 @@ export async function lab(args: string[]) {
     await Bun.$`systemctl --user stop ${unit}`.quiet();
     return console.log(`Stopped ${current.phone}`);
   }
-  const fixtures = flag === "--fixtures";
+  const fixtures = flag !== "--live";
   if (current && command === "up") {
     if (current.fixtures !== fixtures) throw new Error("A different mode is running. Run c0 lab down before switching.");
     return print(current);

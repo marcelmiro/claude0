@@ -26,7 +26,7 @@ Entry: `bin/claude0.ts` (CLI router) → `src/cli.ts` (subcommands), `src/sideba
 
 ## Ops duties (do them directly)
 
-For Portkey experiments and PRs on the Linux host, work in a separate worktree. Run `c0 lab up --fixtures` for automated interactions or `c0 lab up` for **live reads and writes**. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 lab restart` after backend edits, `c0 lab list` to find links, `c0 lab down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
+For Portkey experiments and PRs on the Linux host, work in a separate worktree. Run `c0 lab up` (canned fixture sessions) for automated interactions; `c0 lab up --live` gives **live reads and writes** and is for the owner's review of a trusted branch. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 lab restart` after backend edits, `c0 lab list` to find links, `c0 lab down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
 
 For the installed checkout these are routine, durably-authorized actions — **do them yourself, don't just tell the user**:
 
