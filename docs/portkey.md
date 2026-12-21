@@ -116,13 +116,15 @@ differently:
 
 - Portkey builds each body as its type before `JSON.stringify`: `/** @satisfies {X} */ ({ … })`
   on the literal, or `/** @type {X} */` on the variable holding it, so a renamed or missing
-  field fails there. `actions.js`'s `action()` takes only a `VerbRequest` (the session verbs'
-  bodies) or a `FormData`. A builder that passes a wider object through (the dictation list,
-  the push keys, the net-trace queue) still sends an extra key unchecked, as with responses.
+  field fails there. `actions.js`'s `action()` and `actionJson()` take the body type of the
+  verb their path ends in (`VerbBodies`), so a body sent to the wrong verb fails too. A builder
+  that passes a wider object through (the dictation list, the push keys, the net-trace queue)
+  still sends an extra key unchecked, as with responses.
 - `server.ts` reads a body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of
   every member, for a union), each value `unknown`. A route narrows each field with its own
   `typeof`/`isValidSessionId`/`isRecord` check before use, so reading a field the type no
-  longer has, or passing one on unchecked, fails `bun check`. Never type a body as an
+  longer has, or passing one on unchecked, fails `bun check`. An array field is pinned to
+  `unknown[]` first (`Array.isArray` alone narrows to `any[]`). Never type a body as an
   already-valid `X`.
 
 ## Screens and back

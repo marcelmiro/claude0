@@ -951,6 +951,7 @@ export function Composer({ disabled, status, retry }) {
   /** @param {SendableMessage} message */
   async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
     const { sid, text, items, usedDraft, dictated } = message;
+    /** @type {`/sessions/${string}/message`} */
     const url = `/sessions/${encodeURIComponent(sid)}/message`;
     // Optimistic status: a delivered message means the turn is (about to be) running —
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.

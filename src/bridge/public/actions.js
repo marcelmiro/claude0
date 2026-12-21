@@ -21,7 +21,7 @@ import { streamLive } from "./stream.js";
  * @typedef {import("../../types").RewindRequest} RewindRequest
  * @typedef {import("../../types").SnoozeRequest} SnoozeRequest
  * @typedef {Record<string, never>} EmptyRequest the `{}` a verb with no arguments sends
- * @typedef {MessageRequest | DecisionRequest | HandoffRequest | DialogRequest | RewindRequest | SnoozeRequest | BlockRequest | EmptyRequest} VerbRequest a session verb's JSON body
+ * @typedef {{ message: MessageRequest | FormData, decision: DecisionRequest, handoff: HandoffRequest, dialog: DialogRequest, rewind: RewindRequest, snooze: SnoozeRequest, block: BlockRequest, archive: EmptyRequest, unpark: EmptyRequest, unarchive: EmptyRequest }} VerbBodies each session verb's body (a message with attachments goes as form data)
  * @typedef {{ reason: string | number, uncertain: boolean }} ActionFailure why a verb failed (an HTTP status when the bridge gave no reason), and whether it may have landed anyway
  * @typedef {{ id: string, title: string, reason: string | number, retry: (() => void) | null }} DisposalFailure
  */
@@ -32,8 +32,9 @@ import { streamLive } from "./stream.js";
 // optimistically).
 const flashFailure = (/** @type {ActionFailure} */ failure) => flashError(`✗ ${failure.reason}`);
 /**
- * @param {string} path
- * @param {VerbRequest | FormData} body
+ * @template {keyof VerbBodies} V
+ * @param {`/sessions/${string}/${V}`} path
+ * @param {VerbBodies[V]} body
  * @param {{ pushed?: boolean, onFailure?: (failure: ActionFailure) => void, signal?: AbortSignal }} [opts]
  */
 export async function action(path, body, { pushed = false, onFailure = flashFailure, signal = slowTimeout() } = {}) {
@@ -69,7 +70,11 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
 
 // Like action(), but always refreshes on success (no `pushed` gate) and returns null on
 // failure — for callers reading extra fields (the /config confirmation `line`).
-/** @param {string} path @param {ConfigRequest | EmptyRequest} body */
+/**
+ * @template {"config" | "fork"} V
+ * @param {`/sessions/${string}/${V}`} path
+ * @param {{ config: ConfigRequest, fork: EmptyRequest }[V]} body
+ */
 export async function actionJson(path, body) {
   try {
     const r = await fetch(path, {
@@ -161,8 +166,9 @@ export function dismissDisposal(failure) {
   disposalFailures.value = disposalFailures.value.filter((f) => f !== failure);
 }
 /**
- * @param {string} verb
- * @param {SnoozeRequest | BlockRequest | EmptyRequest} body
+ * @template {"archive" | "snooze" | "block"} V
+ * @param {V} verb
+ * @param {VerbBodies[V]} body
  */
 async function dispose(verb, body, s = sessionMenu.value) {
   sessionMenu.value = null;
