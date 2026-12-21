@@ -429,7 +429,7 @@ function turnParts(sg, { woke, newest = false, width, hitIn }) {
   const k = sg.body[0]?.i ?? -1;
   return [
     woke && html`<${Woke} key=${`w${k}`} sg=${sg} newest=${newest} />`,
-    sg.convo.length > 0 && html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} stamp=${newest} />`,
+    sg.convo.length > 0 && html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} stamp=${woke} />`,
     sg.reply &&
       withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
   ].filter(Boolean);
@@ -440,7 +440,8 @@ function turnParts(sg, { woke, newest = false, width, hitIn }) {
 /** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
 function Earlier({ segs, k, width, hitIn }) {
   const key = `${k}:earlier`;
-  const [open, setOpen] = useOpen(key, segs.map((sg) => hitIn(sg.body)).find(Boolean) || false);
+  // A hit in a turn's tool steps opens the Worked row, not this one.
+  const [open, setOpen] = useOpen(key, segs.map((sg) => hitIn([...sg.convo, ...sg.replyItems])).find(Boolean) || false);
   const first = segs[0];
   const last = segs[segs.length - 1];
   if (!first || !last) return null;
@@ -455,9 +456,9 @@ function Earlier({ segs, k, width, hitIn }) {
   };
   return html`<div class=${`earlier${open ? " open" : ""}`}>
     <div class="earlier-row" onClick=${toggle}>
-      <span class="earlier-what">${segs.length} earlier ${segs.length === 1 ? "reply" : "replies"}${
-        senders.length > 0 && html`<span class="woke-sep"> · </span>${senders.join(", ")}`
-      }</span><span class="woke-at">${span}</span><span class=${`chev${open ? " open" : ""}`}></span>
+      <span class="earlier-what">${[`${segs.length} earlier ${segs.length === 1 ? "reply" : "replies"}`, ...senders, span].join(" · ")}</span><span
+        class=${`chev${open ? " open" : ""}`}
+      ></span>
     </div>
     ${open && html`<div class="earlier-body">${segs.flatMap((sg, n) => turnParts(sg, { woke: n > 0, width, hitIn }))}</div>`}
   </div>`;

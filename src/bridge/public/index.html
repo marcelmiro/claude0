@@ -563,7 +563,7 @@
       .compact-wrap.open .compact-top { border-radius: 12px 12px 0 0; box-shadow: 0 1px 0 var(--hair); }
       /* Open, the card's top pins at the scroller's top edge like the Worked fold's header. Inside
          an open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow. */
-      .reports .compact-wrap.open:not(.wfold-body *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
+      .reports .compact-wrap.open:not(:is(.wfold-body, .earlier-body) *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }
@@ -789,8 +789,10 @@
       /* One exchange's replies, one Claude turn each, then its footer row. */
       /* An exchange woken several times: the turns before the newest reply fold into one row; the newest
          opens on what woke it, under a dim rule that outweighs the table hairlines in a reply. */
-      .reports .earlier-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; color: var(--muted); font: var(--meta); cursor: pointer; }
-      .reports .earlier-what, .reports .woke-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* The fold row is drawn like the Worked row, so the two read as the same kind of control. */
+      .reports .earlier-row { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--dim-text); font: var(--meta); cursor: pointer; }
+      .reports .earlier-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .reports .woke-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .reports .woke-sep { color: var(--dim); }
       .reports .woke-at { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .reports .woke { display: flex; align-items: baseline; gap: 12px; border-top: 1px solid var(--hair); margin: -8px 4px 10px; padding-top: 12px; color: var(--muted); font: var(--meta); font-size: 12px; }
@@ -2152,7 +2154,6 @@
         margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; box-shadow: 0 1px 0 var(--hair);
       }
       .reports .ex .wfold-wrap.open > .wfold { margin-top: -6px; margin-bottom: 0; }
-      .reports .ex .earlier.open > .earlier-row { padding-left: 16px; padding-right: 16px; }
       .reports .ex .wfold-body { padding: 0 0 0 12px; margin: 0 0 0 3px; }
       /* The thread's last footer sits right above the changes card: no gap meant for a next prompt. */
       .reports .ex:last-child > .wfold-wrap:last-child { margin-bottom: -4px; }
