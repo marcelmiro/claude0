@@ -96,6 +96,7 @@ import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
+import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -209,6 +210,7 @@ const STATIC: Record<string, string> = {
   "/transcript.js": "transcript.js",
   "/net.js": "net.js",
   "/crash.js": "crash.js",
+  "/client-errors.js": "client-errors.js",
   "/feedback.js": "feedback.js",
   "/session-format.js": "session-format.js",
   "/data.js": "data.js",
@@ -1335,24 +1337,13 @@ function clearDeviceConsumer(deviceId: string): void {
   clearMarker(`${CONSUMERS_DIR}/${deviceId}`);
 }
 
-// The phone queues at most 20 (crash.js QUEUE_CAP); the caps hold the journal line under ~3KB.
-const CLIENT_ERRORS_PER_POST = 20;
-const CLIENT_ERROR_CAPS: Record<Exclude<keyof ClientError, "kind">, number> = {
-  message: 500,
-  stack: 2_000,
-  source: 300,
-  at: 40,
-  screen: 40,
-  build: 40,
-};
-
 /** One `client-error:` journal line for a reported error, or null for an entry that isn't one. */
 function clientErrorLine(e: unknown, device: string | undefined): string | null {
   if (!isRecord(e)) return null;
   const entry: Untrusted<ClientError> = e;
   if ((entry.kind !== "error" && entry.kind !== "rejection") || typeof entry.message !== "string") return null;
   const capped = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
-  const C = CLIENT_ERROR_CAPS;
+  const C = CLIENT_ERROR_FIELD_CAPS;
   const fields = {
     device,
     kind: entry.kind,
@@ -1981,7 +1972,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && path === "/client/errors") {
     const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch(() => ({}));
     if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
-    const list: unknown[] = body.errors.slice(0, CLIENT_ERRORS_PER_POST);
+    const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
     const device = deviceOf(req);
     for (const e of list) {
       const line = clientErrorLine(e, device);

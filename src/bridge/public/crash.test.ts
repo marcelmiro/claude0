@@ -1,16 +1,6 @@
 import { expect, test } from "bun:test";
-import {
-  clientError,
-  enqueue,
-  flushQueue,
-  installCrashReport,
-  isBrowserNotice,
-  PAGE_CAP,
-  QUEUE_CAP,
-  readQueue,
-  REPEAT_WINDOW_MS,
-  reportGate,
-} from "./crash.js";
+import { clientError, enqueue, flushQueue, installCrashReport, isBrowserNotice, PAGE_CAP, readQueue, REPEAT_WINDOW_MS, reportGate } from "./crash.js";
+import { CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 import type { ClientError, ClientErrorRequest } from "../../types";
 
 const T0 = Date.parse("2026-12-21T10:00:00Z");
@@ -90,11 +80,11 @@ test("the gate stops at the page cap", () => {
 
 test("the queue keeps the newest entries and survives a round trip", () => {
   const store = memoryStore();
-  for (let i = 0; i < QUEUE_CAP + 3; i++) enqueue(store, entry(`e${i}`));
+  for (let i = 0; i < CLIENT_ERROR_QUEUE_CAP + 3; i++) enqueue(store, entry(`e${i}`));
   const queued = readQueue(store);
-  expect(queued.length).toBe(QUEUE_CAP);
+  expect(queued.length).toBe(CLIENT_ERROR_QUEUE_CAP);
   expect(queued[0]?.message).toBe("Error: e3");
-  expect(queued.at(-1)?.message).toBe(`Error: e${QUEUE_CAP + 2}`);
+  expect(queued.at(-1)?.message).toBe(`Error: e${CLIENT_ERROR_QUEUE_CAP + 2}`);
 });
 
 test("a queue saved in another shape reads as what it can, never throws", () => {
@@ -119,7 +109,7 @@ test("an answered post drops what it sent and keeps what was queued meanwhile", 
 
 test("an error queued meanwhile into a full queue survives the answer", async () => {
   const store = memoryStore();
-  for (let i = 0; i < QUEUE_CAP; i++) enqueue(store, entry(`old${i}`));
+  for (let i = 0; i < CLIENT_ERROR_QUEUE_CAP; i++) enqueue(store, entry(`old${i}`));
   await flushQueue(store, () => {
     enqueue(store, entry("meanwhile"));
     return Promise.resolve(200);

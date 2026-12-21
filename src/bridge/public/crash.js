@@ -2,6 +2,7 @@
 // installed app no console, so each one queues in localStorage (surviving iOS evicting the
 // page) and is posted to the bridge, which logs it as a `client-error:` line.
 import { selectedId, showHistory, showNewSession, showShell } from "./state.js";
+import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 
 /**
  * @typedef {import("../../types").ClientError} ClientError
@@ -11,11 +12,8 @@ import { selectedId, showHistory, showNewSession, showShell } from "./state.js";
  */
 
 const QUEUE_KEY = "claude0-client-errors";
-export const QUEUE_CAP = 20; // newest kept: a long outage keeps the latest errors
 export const PAGE_CAP = 20; // reports per page life, so a render loop can't flood the log
 export const REPEAT_WINDOW_MS = 10_000; // the same error again within this is a repeat, not a report
-const MESSAGE_MAX = 500;
-const STACK_MAX = 2_000;
 const FLUSH_GAP_MS = 10_000; // a retry rides the app's own requests, at most this often
 
 /** The thrown value as text: an Error as `Name: message`, anything else as JSON or String(). @param {unknown} thrown */
@@ -38,11 +36,11 @@ function describe(thrown) {
  */
 export function clientError({ kind, thrown, message, filename, lineno, colno, at, screen, build }) {
   const text = thrown === null || thrown === undefined ? message || "unknown error" : describe(thrown);
-  const stack = thrown instanceof Error && thrown.stack ? thrown.stack.slice(0, STACK_MAX) : undefined;
+  const stack = thrown instanceof Error && thrown.stack ? thrown.stack.slice(0, CLIENT_ERROR_FIELD_CAPS.stack) : undefined;
   return {
     kind,
     at: new Date(at).toISOString(),
-    message: text.slice(0, MESSAGE_MAX),
+    message: text.slice(0, CLIENT_ERROR_FIELD_CAPS.message),
     stack,
     source: filename ? `${new URL(filename, "http://x").pathname}:${lineno ?? 0}:${colno ?? 0}` : undefined,
     screen,
@@ -131,7 +129,7 @@ function writeQueue(store, queue) {
 
 /** @param {QueueStore} store @param {ClientError} entry */
 export function enqueue(store, entry) {
-  writeQueue(store, [...readQueue(store), entry].slice(-QUEUE_CAP));
+  writeQueue(store, [...readQueue(store), entry].slice(-CLIENT_ERROR_QUEUE_CAP));
 }
 
 /**
