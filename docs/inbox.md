@@ -101,9 +101,13 @@ separate sessions; sessions learn it from `src/session-context.md`. The kickoff 
 document format, with handback approved when the origin has a reply address. The
 session judges what the user meant; `authorizeLaunch` proves only who asked:
 
-- The call must be the main conversation's open foreground Bash call in the hook
-  log. Subagents log under the parent's session ID and share its environment,
-  pane and socket; only their `agent_id` tells them apart.
+- The call must be the main conversation's newest tool call in the hook log, a
+  Bash call still open in the current turn (`openLaunchCall`). Subagents log under
+  the parent's session ID and share its environment, pane and socket, but
+  `LOG_EVENT_SNIPPET` (`src/cli.ts`) logs none of their tool calls: while one runs,
+  the newest call is its Agent call, so nothing matches. Logging subagent tool
+  calls would break this rule. A failed call logs no `PostToolUse`; a later call
+  supersedes it.
 - The newest input of the call's turn (`prompt_id`) must be the user's own
   (`origin.kind: human`: typed, sent from Portkey or queued mid-turn) and contain
   the `--because` words. Compaction summaries and `!` output carry no origin.
