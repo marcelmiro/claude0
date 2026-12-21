@@ -728,6 +728,26 @@ export type TranscriptAppend = Omit<TranscriptPayload, "turns"> & { append: Tran
 /** Every body `GET /sessions/:id/transcript` can return. */
 export type TranscriptResponse = TranscriptPayload | TranscriptUnchanged | TranscriptAppend;
 
+/** A saved report image, as `c0 image` decoded it. */
+export interface ReportImage {
+  width: number;
+  height: number;
+  /** Its media type, served as the image's Content-Type. */
+  type: string;
+}
+
+/** `GET /reports/:id?images`: the saved images alone. */
+export interface ReportImages {
+  images: ReportImage[];
+}
+
+/** `GET /reports/:id`: the images, and the prompt and reply that carry the link while the transcript still holds them. */
+export interface ReportResponse extends ReportImages {
+  origin: string;
+  prompt?: string;
+  reply?: string;
+}
+
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
   | { sessionId: string; kind: "snapshot"; payload: TranscriptPayload }

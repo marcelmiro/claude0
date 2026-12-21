@@ -4,8 +4,8 @@
 // background tasks" or "Worked". Grouping and timing live in exchanges.js.
 import { effect } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { html, md } from "./markup.js";
-import { alignNumbers, chartTap } from "./charts.js";
+import { html } from "./markup.js";
+import { Doc } from "./report-document.js";
 import {
   buildSteps,
   countFailed,
@@ -30,20 +30,6 @@ import { fmtElapsed, fmtGap, StepRows, toolLabel, Turn, useTick } from "./turn.j
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
 
 const plural = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-
-// A reply as a document. Text selects natively (long-press, drag the handles, Copy); a tap
-// still copies a code span or block, and a tap on a bar reads it out.
-function Doc({ text, width }) {
-  const ref = useRef(null);
-  const out = md(text, width);
-  useLayoutEffect(() => alignNumbers(ref.current), [out]);
-  return html`<div
-    ref=${ref}
-    class="bubble md doc"
-    onClick=${(/** @type {MouseEvent} */ e) => (chartTap(e) ? e.preventDefault() : assistantTap(e, text))}
-    dangerouslySetInnerHTML=${{ __html: out }}
-  ></div>`;
-}
 
 // Mark a rendered text node, never the markdown source or HTML. Links, code and the
 // source used for copying stay intact. A non-visible match (e.g. link URL) keeps its cue.
@@ -265,7 +251,7 @@ function Step({ st, k, searchHit, running, start }) {
     <div class="step-head" ref=${head} onClick=${opens ? toggle : undefined}>
       ${
         open && st.note
-          ? html`<div class="step-doc">${right}${withMatch(html`<${Doc} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
+          ? html`<div class="step-doc">${right}${withMatch(html`<${Doc} onTap=${assistantTap} text=${st.note} width=${bubbleWidth.value} />`, noteHit, "note")}</div>`
           : html`<span class="step-note" ref=${note}>${label}</span>${right}`
       }
     </div>
@@ -401,7 +387,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
       ${noteLine}${!rowSeen && toolLine}
     </div>
     ${open && html`<div class="wfold-body"><${Steps} steps=${steps} k=${k} searchHit=${searchHit} live=${true} /></div>`}
-    ${!open && note && needsYou && html`<${Doc} text=${note} width=${width} />`}
+    ${!open && note && needsYou && html`<${Doc} onTap=${assistantTap} text=${note} width=${width} />`}
   </div>`;
 }
 
@@ -416,7 +402,10 @@ function Replies({ segs, width, hitIn }) {
     const k = sg.body.length ? sg.body[0].i : -1;
     if (shown) out.push(html`<div key=${`r${k}`} class="seg-rule"></div>`);
     if (sg.convo.length) out.push(html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} />`);
-    if (sg.reply) out.push(withMatch(html`<${Doc} key=${`d${k}`} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"));
+    if (sg.reply)
+      out.push(
+        withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
+      );
     shown = true;
   }
   return out;
@@ -428,23 +417,6 @@ const liveItems = (/** @type {Exchange} */ ex) => {
   const now = ex.segs[ex.segs.length - 1];
   return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...now.work, ...now.replyItems];
 };
-
-// A long prompt shows its first six lines; a tap shows the rest. The report, not the
-// question, is what the screen is for.
-/** @type {Set<string>} */
-const clampOpen = new Set();
-function Clamp({ k, children, reveal }) {
-  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const [over, setOver] = useState(false);
-  const [override, setOpen] = useState(null);
-  const open = override ?? (reveal || clampOpen.has(k));
-  useLayoutEffect(() => {
-    const b = ref.current && ref.current.querySelector(".bubble.user");
-    if (b) setOver(b.scrollHeight > b.clientHeight + 2);
-  });
-  const toggle = () => (open ? clampOpen.delete(k) : clampOpen.add(k), setOpen(!open));
-  return html`<div ref=${ref} class=${`pclamp${open ? " open" : ""}${over ? " over" : ""}`} onClick=${over || open ? toggle : undefined}>${children}</div>`;
-}
 
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
@@ -489,7 +461,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       const prompt =
         ex.prompt &&
         withMatch(
-          html`<${Clamp} k=${key} reveal=${promptHit}><${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} /></${Clamp}>`,
+          html`<${Turn} turn=${ex.prompt.turn} upCount=${partial ? 0 : upBy.get(pi) || 0} canCode=${!!editAfter[pi]} />`,
           promptHit && searchHit,
           "prompt",
         );

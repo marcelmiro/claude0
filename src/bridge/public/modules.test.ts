@@ -36,3 +36,19 @@ test("the page's modules import each other without cycles", async () => {
   expect([...graph.values()].flat().length).toBeGreaterThan(50); // the regex found the imports
   expect(cycles).toEqual([]);
 });
+
+// The read-only report page must not load the inbox, push or stream modules: their
+// load-time listeners (data.js's pagehide save, net.js's fetch wrapper) change session state.
+test("the report document's import graph stays clear of inbox, push and stream modules", async () => {
+  const graph = await localImports();
+  const reached = new Set<string>();
+  const visit = (file: string) => {
+    if (reached.has(file)) return;
+    reached.add(file);
+    for (const dep of graph.get(file) ?? []) visit(dep);
+  };
+  visit("report-document.js");
+
+  expect(reached.has("lightbox.js")).toBe(true); // the walk followed imports
+  expect([...reached].filter((file) => ["data.js", "net.js", "push.js", "stream.js"].includes(file))).toEqual([]);
+});

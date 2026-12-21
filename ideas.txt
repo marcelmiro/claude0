@@ -7,7 +7,6 @@ Claude0 Ideas Backlog
 ## Mobile bridge (portkey)
 
 ### Other ideas
-- Show agent screenshots and images inline in reports. Tap to enlarge. In Claude Code, link privately to the same image.
 - Let me step through Needs you in inbox order, including sessions I’ve already read. Reply, snooze or archive to advance. Skip leaves the session in Needs you. Keep one row per session on Home and reserve ⚡ for unread sessions.
 - Keep Stop reachable while drafting a correction. Preserve the draft and warn me if interrupting will submit a queued message.
 - Let me type a custom answer to one question in a multi-question prompt without losing my other selections.

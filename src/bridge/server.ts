@@ -36,6 +36,7 @@ import {
   transcriptRevAt,
   sendMessage,
   userEnqueueAfter,
+  rememberQueuedSend,
   transcriptMark,
   answerSessionQuestion,
   clarifySessionQuestion,
@@ -90,7 +91,10 @@ import { branchPullRequest, pullRequestInRepo, repoSlug, type PullRequestInfo } 
 import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
-import { withFileRefs } from "../shared/message-text.js";
+import { pruneReports, readReport, reportImage } from "../core/report-images";
+import { exchanges } from "./public/exchanges.js";
+import { reportReply } from "./public/report-parts.js";
+import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
 import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
@@ -134,6 +138,8 @@ import type {
   BackgroundTask,
   HistoryRow,
   PendingApproval,
+  ReportImages,
+  ReportResponse,
   RestoreState,
   Session,
   SessionRow,
@@ -175,6 +181,9 @@ const STATIC: Record<string, string> = {
   "/turn.js": "turn.js",
   "/exchanges.js": "exchanges.js",
   "/report.js": "report.js",
+  "/report-parts.js": "report-parts.js",
+  "/report-document.js": "report-document.js",
+  "/lightbox.js": "lightbox.js",
   "/reading-position.js": "reading-position.js",
   "/search-jump.js": "search-jump.js",
   "/failed-sends.js": "failed-sends.js",
@@ -423,17 +432,22 @@ function sendResult(r: SendResult): Response {
 // waiting for its send to return, and an Escape landing mid-typing splits the message.
 const typing = new Map<string, Promise<unknown>>();
 
-/** Send; when Claude was busy and `confirmQueued`, also answer whether it queued the message
- *  (an enqueue past the pre-send mark, `userEnqueueAfter`). Image sends skip it: the phone hands back only text sends on Stop. */
-async function sendTracked(id: string, send: () => Promise<SendResult>, confirmQueued = true): Promise<SendResult> {
+/** Send `text`; when Claude was busy, also answer whether it queued the message (an enqueue
+ *  past the pre-send mark, `userEnqueueAfter`) and remember its text for a text-less enqueue
+ *  (`rememberQueuedSend`). Image sends pass null and skip it: the phone hands back only text sends on Stop. */
+async function sendTracked(id: string, send: () => Promise<SendResult>, text: string | null): Promise<SendResult> {
   // Registered before the status read, so a Stop arriving at once still waits for the typing.
   const typed = (async () => {
-    const mark = confirmQueued && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
-    return { r: await send(), mark };
+    const from = Date.now();
+    const mark = text !== null && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
+    return { r: await send(), mark, from };
   })();
   typing.set(id, typed);
-  const { r, mark } = await typed.finally(() => typing.get(id) === typed && typing.delete(id));
-  return r.ok && mark ? { ...r, queued: await userEnqueueAfter(mark, 600) } : r;
+  const { r, mark, from } = await typed.finally(() => typing.get(id) === typed && typing.delete(id));
+  if (!r.ok || !mark) return r;
+  const queued = await userEnqueueAfter(mark, 600);
+  if (queued && text !== null) rememberQueuedSend(mark.path, from, Date.now(), text);
+  return { ...r, queued };
 }
 
 // ---------------------------------------------------------------------------
@@ -1744,6 +1758,33 @@ async function route(req: Request): Promise<Response> {
     return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
   }
 
+  const report = path.match(/^\/reports\/([^/]+)(?:\/([1-9]\d?))?$/); // readReport validates the id
+  if (method === "GET" && report) {
+    const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
+    const id = report[1]!;
+    if (report[2]) {
+      const image = await reportImage(id, Number(report[2]));
+      if (!image) return json({ ok: false }, 404, headers);
+      return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
+    }
+    const saved = await readReport(id);
+    if (!saved) return json({ ok: false }, 404, headers);
+    const { images } = saved;
+    if (url.searchParams.has("images")) return json({ images } satisfies ReportImages, 200, headers);
+    const { turns } = await getTranscript(saved.sessionId);
+    const origin = new URL(saved.url).origin;
+    const found = reportReply(
+      exchanges(
+        turns.map((turn, i) => ({ turn, i })),
+        isPromptTurn,
+      ),
+      saved.url,
+      origin,
+    );
+    const prompt = found?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+    return json({ images, prompt, reply: found?.reply, origin } satisfies ReportResponse, 200, headers);
+  }
+
   const image = path.match(IMAGE_PATH);
   if (method === "GET" && image) {
     const id = decodeURIComponent(image[1]!);
@@ -2055,7 +2096,7 @@ async function route(req: Request): Promise<Response> {
       pruneOldUploads();
       const message = withFileRefs(text, docPaths);
       const used = form.get("usedDraft");
-      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), false);
+      const r = await sendTracked(id, () => sendMessage(id, message, saved.paths, typeof used === "string" ? used : undefined), null);
       // Image-only (empty text) can't text-match; fall back to the turn's prompt_id anchor.
       if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: message.trim() ? message : undefined });
       return sendResult(r);
@@ -2064,7 +2105,7 @@ async function route(req: Request): Promise<Response> {
     const text = body.text;
     if (typeof text !== "string") return json({ ok: false, reason: "bad-text" }, 400);
     const used = typeof body.usedDraft === "string" ? body.usedDraft : undefined;
-    const r = await sendTracked(id, () => sendMessage(id, text, [], used));
+    const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
     return sendResult(r);
   }
@@ -2466,6 +2507,10 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
 
   // Pre-warm the /sessions projection so the phone's first request after a bridge
   // (re)start hits the served-from-cache path instead of paying the discovery sweep.
-  if (!FIXTURES) void computeSessionsPayload().catch(() => {});
+  if (!FIXTURES) {
+    void computeSessionsPayload().catch(() => {});
+    void pruneReports();
+    setInterval(() => pruneReports(), 86_400_000).unref();
+  }
   return server;
 }

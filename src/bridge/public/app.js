@@ -9,7 +9,7 @@ import { NO_RESPONSE, startWait } from "./net.js";
 import { paintSavedSessions, refreshSessions, restoreLastOpen } from "./data.js";
 import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
 import { connectStream } from "./stream.js";
-import { Lightbox } from "./images.js";
+import { Lightbox } from "./lightbox.js";
 import { DiffView, FilesView } from "./files.js";
 import { ActionSheet, ConfigSheet, SessionSheet } from "./sheets.js";
 import { AgentList, SubagentView } from "./agents.js";

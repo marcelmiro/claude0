@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attachedFileNames, safeUploadName, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
+import { attachedFileNames, compactSummaryBody, safeUploadName, stripAttachmentPrefix, withFileRefs, withSkill } from "./message-text.js";
 
 const A = "/home/u/.config/claude0/uploads/1b2c/report.pdf";
 const B = "/home/u/.config/claude0/uploads/9f8e/notes.txt";
@@ -41,4 +41,29 @@ test("safeUploadName keeps a readable name but nothing that can escape or break 
   expect(safeUploadName("")).toBe("file");
   expect(safeUploadName(`${"a".repeat(300)}.json`)).toHaveLength(100);
   expect(safeUploadName(`${"a".repeat(300)}.json`).endsWith(".json")).toBe(true);
+});
+
+test("compactSummaryBody drops the wrapper Claude Code addresses to the model", () => {
+  const raw = [
+    "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.",
+    "",
+    "<system-reminder>",
+    "<tools-used-before-summary>Bash, Edit</tools-used-before-summary>",
+    "</system-reminder>",
+    "Summary:",
+    "1. Primary Request and Intent:",
+    "   Ship the fix.",
+    "",
+    "If you need specific details from before compaction (like exact code snippets), read the full transcript at: /x.jsonl",
+    "Continue the conversation from where it left off without asking the user any further questions.",
+    "",
+    "The messages after this summary are the most recent messages from before compaction, kept verbatim.",
+  ].join("\n");
+  expect(compactSummaryBody(raw)).toBe("1. Primary Request and Intent:\n   Ship the fix.");
+});
+
+test("compactSummaryBody with no Summary: label strips the preamble and reminders, keeps the rest", () => {
+  const raw = "This session is being continued from a previous conversation.\n<system-reminder>x</system-reminder>\nThe user asked for Y.";
+  expect(compactSummaryBody(raw)).toBe("The user asked for Y.");
+  expect(compactSummaryBody("plain summary")).toBe("plain summary");
 });

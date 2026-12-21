@@ -1,30 +1,3 @@
-// Store offsets within the reply. Prompt expansion, older turns loading above it and
-// the changes card below it mustn't invalidate a bookmark.
-const key = "portkey-reading";
-const limit = 64;
-
-function positions() {
-  try {
-    const rows = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(rows) ? rows.filter((p) => p && Number.isFinite(p.offset)) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function savedOffset(id, report) {
-  return positions().find((p) => p.id === id && p.report === report)?.offset ?? 0;
-}
-
-export function saveOffset(id, report, offset) {
-  try {
-    const other = positions().filter((p) => p.id !== id);
-    localStorage.setItem(key, JSON.stringify([{ id, report, offset }, ...other].slice(0, limit)));
-  } catch {
-    // Storage can be unavailable in a private tab.
-  }
-}
-
 export function topIn(scroller, target) {
   return scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
@@ -38,16 +11,17 @@ export function topInset(scroller) {
 // The report is the newest reply: an exchange holds one per Claude turn, its Worked row below
 // them. An open step's note in that row is a document too, never the report.
 export function reportBounds(scroller) {
-  const docs = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] .doc")].filter((d) => !d.closest(".wfold-body"));
+  // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
+  const docs = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")].filter(
+    (d) => !d.closest(".wfold-body"),
+  );
   const doc = docs[docs.length - 1];
   if (!doc) return null;
-  const top = topIn(scroller, doc);
+  const block = doc.closest(".illustrated") || doc;
+  const top = topIn(scroller, block);
   const start = top - topInset(scroller);
-  const end = top + doc.offsetHeight;
-  if (end - start <= scroller.clientHeight) return null;
-  const last = doc.lastElementChild;
-  const question = last && !last.matches("pre, table") && /^(?:Needs you\b)|\?\s*$/i.test(last.textContent.trim());
-  return { report: doc.closest(".ex").dataset.report, start, end, question: question ? topIn(scroller, last) : null };
+  if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
+  return { report: doc.closest(".ex").dataset.report, start };
 }
 
 // Leave the prompt in view when the match is near it. Deep in a long passage,

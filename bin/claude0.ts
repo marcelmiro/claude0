@@ -14,6 +14,7 @@ function help() {
     \x1b[36mstatus\x1b[0m              Tmux status-right monitor (⚡3 🔄2)
     \x1b[36mlist\x1b[0m                Print sessions with status, repo, and context %
     \x1b[36mswitch <name>\x1b[0m       Fuzzy-match a session by name and switch to it
+    \x1b[36mimage FILE...\x1b[0m       Save screenshots for one private portkey report
     \x1b[36mnotify <message>\x1b[0m    Web-push a message to every subscribed device
     \x1b[36mhandoff <file> <dir> "<task>"\x1b[0m
                         Offer a linked handoff for approval
@@ -124,6 +125,14 @@ switch (cmd) {
     await import("../src/monitor");
     break;
   }
+  case "image":
+    try {
+      await import("../src/core/report-images").then((m) => m.publishImages(process.argv.slice(3)));
+    } catch (e) {
+      console.error("claude0 image:", e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    }
+    break;
   case "list":
     await import("../src/cli").then((m) => m.list());
     break;
