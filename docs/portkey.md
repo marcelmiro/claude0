@@ -444,7 +444,7 @@ branch, non-builtin skills and recently touched files, then the top 120 personal
 The personal terms come from every prompt you've sent Claude Code. Session context alone
 missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another topic.
 
-- **Where it runs.** `claude0 dictation-vocab` mines them. The bridge launches it in the
+- **Where it runs.** `claude0 dictation-vocab` mines them. The installed bridge (never a `c0 lab`) launches it in the
   background when `dictation-vocab.json` is missing or more than a day old
   (`refreshVocabIfStale`).
 - **Memory.** Mining reads every top-level transcript (~4.4GB), so it uses `shortJsonlLines`,
@@ -613,7 +613,8 @@ mapping and metadata. It expires 12 hours after start or restart and checks for 
 removed checkout every 30 seconds. The owner and same-origin checks still apply.
 
 - **Live** uses the real inbox, sessions and tmux. Only the installed bridge
-  maintains phone presence, subscriptions, background naming and report cleanup.
+  maintains phone presence, subscriptions, background naming, dictation vocabulary
+  and report cleanup.
   Live labs check the existing inbox schema without migrating it. Sends from a
   browser tab target that tab's device ID, so don't expect installed-app pushes
   for those turns. Use the installed app to check notification and update behavior.
