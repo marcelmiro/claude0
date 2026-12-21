@@ -390,6 +390,11 @@ export interface SubagentMeta {
   workflowPhase?: string;
 }
 
+/** `~/.claude/plugins/installed_plugins.json`: plugin id → its installs. */
+export interface InstalledPlugins {
+  plugins?: Record<string, { installPath?: string }[]>;
+}
+
 /** `claude auth status` output. */
 export interface ClaudeAuthStatus {
   loggedIn?: boolean;

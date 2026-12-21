@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { existsSync } from "fs";
 import { basename, join } from "path";
-import type { ClaudeSettings, SlashCommand } from "../types";
+import type { ClaudeSettings, InstalledPlugins, SlashCommand } from "../types";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -92,7 +92,8 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
 
 async function readJson<T>(path: string): Promise<T | undefined> {
   try {
-    return (await Bun.file(path).json()) as T;
+    const value: T = await Bun.file(path).json();
+    return value;
   } catch {
     return undefined;
   }
@@ -120,13 +121,11 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
   for (const file of settingsFiles) {
     Object.assign(enabled, (await readJson<ClaudeSettings>(file))?.enabledPlugins);
   }
-  const installed =
-    (await readJson<{ plugins?: Record<string, { installPath: string }[]> }>(join(claudeHome, "plugins", "installed_plugins.json")))
-      ?.plugins ?? {};
+  const installed = (await readJson<InstalledPlugins>(join(claudeHome, "plugins", "installed_plugins.json")))?.plugins ?? {};
 
   const out: SlashCommand[] = [];
   for (const [id, on] of Object.entries(enabled)) {
-    const root = on ? installed[id]?.find((e) => existsSync(e.installPath))?.installPath : undefined;
+    const root = on ? installed[id]?.find((e) => e.installPath !== undefined && existsSync(e.installPath))?.installPath : undefined;
     if (!root) continue;
     const manifest = await readJson<PluginManifest>(join(root, ".claude-plugin", "plugin.json"));
     const found = await readClaudeDir(root, "plugin");
