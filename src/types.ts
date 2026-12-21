@@ -1428,3 +1428,24 @@ export interface BlockRequest {
 
 /** `POST /sessions/:id/config`: exactly one of a model or an effort to switch to. */
 export type ConfigRequest = { model: string } | { effort: string };
+
+/**
+ * Each `POST /sessions/:id/<verb>` JSON body, by verb. Portkey's `action()` takes the one its
+ * path ends in and each route reads its own, so the two sides can't pair a verb with
+ * different types. A verb with no arguments sends `{}`.
+ */
+export interface SessionVerbBodies {
+  message: MessageRequest;
+  decision: DecisionRequest;
+  handoff: HandoffRequest;
+  dialog: DialogRequest;
+  rewind: RewindRequest;
+  answer: AnswerRequest;
+  snooze: SnoozeRequest;
+  block: BlockRequest;
+  config: ConfigRequest;
+  archive: Record<string, never>;
+  unpark: Record<string, never>;
+  unarchive: Record<string, never>;
+  fork: Record<string, never>;
+}

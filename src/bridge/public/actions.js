@@ -13,15 +13,10 @@ import { streamLive } from "./stream.js";
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
  * @typedef {import("../../types").BlockRequest} BlockRequest
- * @typedef {import("../../types").ConfigRequest} ConfigRequest
- * @typedef {import("../../types").DecisionRequest} DecisionRequest
- * @typedef {import("../../types").DialogRequest} DialogRequest
- * @typedef {import("../../types").HandoffRequest} HandoffRequest
- * @typedef {import("../../types").MessageRequest} MessageRequest
  * @typedef {import("../../types").RewindRequest} RewindRequest
+ * @typedef {import("../../types").SessionVerbBodies} SessionVerbBodies
  * @typedef {import("../../types").SnoozeRequest} SnoozeRequest
- * @typedef {Record<string, never>} EmptyRequest the `{}` a verb with no arguments sends
- * @typedef {{ message: MessageRequest | FormData, decision: DecisionRequest, handoff: HandoffRequest, dialog: DialogRequest, rewind: RewindRequest, snooze: SnoozeRequest, block: BlockRequest, archive: EmptyRequest, unpark: EmptyRequest, unarchive: EmptyRequest }} VerbBodies each session verb's body (a message with attachments goes as form data)
+ * @typedef {{ [V in keyof SessionVerbBodies]: SessionVerbBodies[V] | (V extends "message" ? FormData : never) }} VerbBodies each session verb's body (a message with attachments goes as form data)
  * @typedef {{ reason: string | number, uncertain: boolean }} ActionFailure why a verb failed (an HTTP status when the bridge gave no reason), and whether it may have landed anyway
  * @typedef {{ id: string, title: string, reason: string | number, retry: (() => void) | null }} DisposalFailure
  */
@@ -73,7 +68,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
 /**
  * @template {"config" | "fork"} V
  * @param {`/sessions/${string}/${V}`} path
- * @param {{ config: ConfigRequest, fork: EmptyRequest }[V]} body
+ * @param {SessionVerbBodies[V]} body
  */
 export async function actionJson(path, body) {
   try {
