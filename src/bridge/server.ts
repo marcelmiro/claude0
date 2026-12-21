@@ -879,8 +879,16 @@ const prSlug = swrCache(PR_TTL, (dir) => gh(repoSlug(dir)));
 // the uncached lookups' own failures, it reads as unknown: a line may be missing, never wrong.
 const unknownPr = (): PullRequestInfo => ({ state: "none", unknown: true });
 const prLookups = (sessionId: string): PrLookups => ({
-  byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`).catch(unknownPr),
-  byNumber: (slug, n) => prByNumber(`${slug}#${n}`).catch(unknownPr),
+  byBranch: (dir) =>
+    prByBranch(`${sessionId}\0${dir}`).catch((err: unknown) => {
+      traceCatch(err);
+      return unknownPr();
+    }),
+  byNumber: (slug, n) =>
+    prByNumber(`${slug}#${n}`).catch((err: unknown) => {
+      traceCatch(err);
+      return unknownPr();
+    }),
   slugOf: (dir) =>
     prSlug(dir).catch((err: unknown) => {
       traceCatch(err);

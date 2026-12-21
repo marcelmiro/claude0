@@ -102,8 +102,14 @@ function send(line: string): Promise<void> {
           }, 30);
         },
         data() {},
-        error: () => resolve(),
-        close: () => resolve(),
+        error: (_s, err) => {
+          traceCatch(err);
+          resolve();
+        },
+        close: (_s, err) => {
+          if (err) traceCatch(err);
+          resolve();
+        },
       },
     }).catch((err: unknown) => {
       traceCatch(err);
