@@ -1,12 +1,12 @@
 import { homedir } from "os";
-import type { MatchField, SessionIndexEntry, Session } from "../types";
+import type { MatchField, Session } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
 import { isConversationalRecord } from "./last-turn";
 import { searchIndex, type ContentIndex } from "./search-index";
 import { unwrapPastedContent } from "./pasted-content";
-import { parseRecord, parseSessionIndex } from "./claude-formats";
+import { parseRecord } from "./claude-formats";
 
 const home = homedir();
 const projectsDir = `${home}/.claude/projects`;
@@ -40,8 +40,23 @@ export interface SearchEntry {
   matchWord?: string;
 }
 
-/** Index entry plus what the transcript tail adds */
-interface ExtendedIndexEntry extends SessionIndexEntry {
+/** What a transcript's header says about its session (`parseJsonlHeader`). */
+interface TranscriptHeader {
+  sessionId: string;
+  fullPath: string;
+  fileMtime: number;
+  firstPrompt: string;
+  summary: string;
+  messageCount: number;
+  created: string;
+  modified: string;
+  gitBranch: string;
+  projectPath: string;
+  isSidechain: boolean;
+}
+
+/** A transcript header plus what the transcript tail adds */
+interface TranscriptEntry extends TranscriptHeader {
   /** Newest conversational-turn timestamp from the transcript tail (epoch ms) */
   lastTurnAtMs?: number;
   /** Last assistant message text from the transcript tail (truncated) */
@@ -49,8 +64,8 @@ interface ExtendedIndexEntry extends SessionIndexEntry {
 }
 
 /**
- * Load all sessions from all sessions-index.json files.
- * No time cutoff. Skips sidechains and AI-naming sessions.
+ * Load every session from its transcript under the projects dir.
+ * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
  * Cross-references with active sessions to mark them.
  */
 export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[]): Promise<SearchEntry[]> {
@@ -60,45 +75,9 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
     if (s.id) activeById.set(s.id, s);
   }
 
-  // Glob all index files
-  const glob = new Bun.Glob("*/sessions-index.json");
-  const indexFiles: string[] = [];
-  try {
-    for await (const path of glob.scan({ cwd: projectsDir, absolute: true })) {
-      indexFiles.push(path);
-    }
-  } catch {
-    return [];
-  }
-
-  // Read all index files in parallel
-  const indexResults = await Promise.all(
-    indexFiles.map(async (indexFile) => {
-      try {
-        return parseSessionIndex(await Bun.file(indexFile).text());
-      } catch {
-        return null;
-      }
-    }),
-  );
-
-  // Collect all entries from indexes, dedup by sessionId
   const seen = new Set<string>();
-  const rawEntries: ExtendedIndexEntry[] = [];
+  const rawEntries: TranscriptEntry[] = [];
 
-  for (const index of indexResults) {
-    if (!index?.entries) continue;
-    for (const entry of index.entries) {
-      if (seen.has(entry.sessionId)) continue;
-      if (entry.isSidechain) continue;
-      if (entry.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
-      seen.add(entry.sessionId);
-      rawEntries.push(entry);
-    }
-  }
-
-  // Fallback: scan for JSONL files not covered by any index.
-  // Some projects lack sessions-index.json — read minimal metadata from the JSONL header.
   try {
     const jsonlGlob = new Bun.Glob("*/*.jsonl");
     const looseJsonlPaths: string[] = [];
@@ -115,20 +94,20 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
       }
     }
 
-    // Parse loose JSONL headers in parallel (reads first 32KB each)
+    // Parse each transcript's header in parallel (reads first 32KB each)
     const looseEntries = await Promise.all(looseJsonlPaths.map((path) => parseJsonlHeader(path)));
     for (const entry of looseEntries) {
       if (entry) rawEntries.push(entry);
     }
   } catch {
-    // Non-fatal: index-only search still works
+    // Non-fatal: search lists what the scan found before it failed
   }
 
-  // Supplement every entry from its transcript tail: the true last-turn timestamp (index
-  // modified / file mtime move on bookkeeping writes with no conversation behind them)
+  // Supplement every entry from its transcript tail: the true last-turn timestamp (the file
+  // mtime moves on bookkeeping writes with no conversation behind them)
   // and the last assistant message for display. One ~40KB read per file, parallel.
   await Promise.all(
-    rawEntries.map(async (entry: ExtendedIndexEntry) => {
+    rawEntries.map(async (entry: TranscriptEntry) => {
       if (!entry.fullPath) return;
       try {
         const artifacts = await readSearchArtifacts(entry.fullPath);
@@ -140,7 +119,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
 
   // Resolve base repo paths and check worktree existence in parallel
   const entries = await Promise.all(
-    rawEntries.map(async (entry: ExtendedIndexEntry) => {
+    rawEntries.map(async (entry: TranscriptEntry) => {
       let baseRepoPath = entry.projectPath;
       let isDeletedWorktree = false;
 
@@ -186,7 +165,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         summary: (entry.summary || "").replace(/\s+/g, " ").trim(),
         firstPrompt: (entry.firstPrompt || "").replace(/\s+/g, " ").trim(),
         name: aiName,
-        // Real conversational recency when the transcript yields it; index/mtime otherwise.
+        // Real conversational recency when the transcript yields it; file mtime otherwise.
         modified: entry.lastTurnAtMs !== undefined ? new Date(entry.lastTurnAtMs) : new Date(entry.modified),
         messageCount: entry.messageCount,
         searchText,
@@ -384,15 +363,15 @@ export async function readSearchArtifacts(filePath: string): Promise<{
     }
     return { lastTurnAt, lastAssistant };
   } catch {
-    return {}; // missing/unreadable transcript — entry keeps its index metadata
+    return {}; // missing/unreadable transcript — entry keeps its header metadata
   }
 }
 
 /**
  * Parse the header of a JSONL session file to extract minimal metadata.
- * Reads first 32KB. Returns a synthetic ExtendedIndexEntry or null.
+ * Reads first 32KB. Returns its TranscriptEntry, or null.
  */
-async function parseJsonlHeader(filePath: string): Promise<ExtendedIndexEntry | null> {
+async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | null> {
   try {
     const file = Bun.file(filePath);
     const stat = await file.stat();

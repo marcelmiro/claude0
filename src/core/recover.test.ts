@@ -2,8 +2,6 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile, utimes } from "fs/promises";
 import { tmpdir } from "os";
 import { recoverWorktreeTranscript } from "./recover";
-import { parseSessionIndex } from "./claude-formats";
-import type { SessionIndex } from "../types";
 
 const SID = "11111111-2222-3333-4444-555555555555";
 const BASE = "/Users/dev/Documents/repo";
@@ -23,35 +21,16 @@ afterEach(async () => {
   await rm(projectsDir, { recursive: true, force: true });
 });
 
-/** Seed a worktree project folder with one session's jsonl + index entry. */
+/** Seed a worktree project folder with one session's jsonl. */
 async function seedWorktree(): Promise<{ srcDir: string; srcFile: string }> {
   const srcDir = `${projectsDir}/${enc(WORKTREE)}`;
   await mkdir(srcDir, { recursive: true });
   const srcFile = `${srcDir}/${SID}.jsonl`;
   await writeFile(srcFile, `{"cwd":"${WORKTREE}"}\n`);
-  const index: SessionIndex = {
-    version: 1,
-    entries: [
-      {
-        sessionId: SID,
-        fullPath: srcFile,
-        fileMtime: 0,
-        firstPrompt: "hi",
-        summary: "",
-        messageCount: 1,
-        created: "2026-07-10T00:00:00Z",
-        modified: "2026-07-10T00:00:00Z",
-        gitBranch: "feature",
-        projectPath: WORKTREE,
-        isSidechain: false,
-      },
-    ],
-  };
-  await writeFile(`${srcDir}/sessions-index.json`, JSON.stringify(index));
   return { srcDir, srcFile };
 }
 
-test("relocates transcript + index entry to base repo when worktree is deleted", async () => {
+test("relocates the transcript to the base repo when the worktree is deleted", async () => {
   const { srcFile } = await seedWorktree(); // no worktree dir on disk → deleted
 
   const result = await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
@@ -61,16 +40,6 @@ test("relocates transcript + index entry to base repo when worktree is deleted",
   const destFile = `${destDir}/${SID}.jsonl`;
   expect(await Bun.file(destFile).exists()).toBe(true);
   expect(await Bun.file(srcFile).exists()).toBe(false);
-
-  // Index entry migrated to base index with rewritten projectPath/fullPath.
-  const destIndex = parseSessionIndex(await Bun.file(`${destDir}/sessions-index.json`).text());
-  const moved = destIndex?.entries.find((e) => e.sessionId === SID);
-  expect(moved?.projectPath).toBe(BASE);
-  expect(moved?.fullPath).toBe(destFile);
-
-  // Source index no longer references the session.
-  const srcIndex = parseSessionIndex(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text());
-  expect(srcIndex?.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 
 test("is idempotent — second call still returns base and leaves file in place", async () => {
@@ -126,10 +95,6 @@ test("consolidates duplicates: keeps the newest (base) copy, deletes the stale w
   expect(await Bun.file(destFile).exists()).toBe(true);
   expect(await Bun.file(destFile).text()).toBe(live);
   expect(await Bun.file(srcFile).exists()).toBe(false);
-
-  // Worktree index no longer references the session.
-  const srcIndex = parseSessionIndex(await Bun.file(`${projectsDir}/${enc(WORKTREE)}/sessions-index.json`).text());
-  expect(srcIndex?.entries.some((e) => e.sessionId === SID)).toBe(false);
 });
 
 test("never clobbers a newer base copy with an older worktree copy", async () => {

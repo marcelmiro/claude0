@@ -12,8 +12,6 @@ import type {
   InstalledPlugins,
   NativeSessionFile,
   PluginManifest,
-  SessionIndex,
-  SessionIndexEntry,
   SubagentMeta,
   TranscriptRecord,
 } from "../types";
@@ -67,23 +65,6 @@ export function parseClaudeSettings(text: string): ClaudeSettings | null {
   return isRecord(v) ? v : null;
 }
 
-function indexEntry(e: unknown): SessionIndexEntry | null {
-  return isRecord(e) &&
-    has(e, "sessionId", "string") &&
-    has(e, "fullPath", "string") &&
-    has(e, "fileMtime", "number") &&
-    has(e, "firstPrompt", "string") &&
-    has(e, "summary", "string") &&
-    has(e, "messageCount", "number") &&
-    has(e, "created", "string") &&
-    has(e, "modified", "string") &&
-    has(e, "gitBranch", "string") &&
-    has(e, "projectPath", "string") &&
-    has(e, "isSidechain", "boolean")
-    ? e
-    : null;
-}
-
 /** `~/.claude/plugins/installed_plugins.json`. */
 export function parseInstalledPlugins(text: string): InstalledPlugins | null {
   const v = parseJson(text);
@@ -94,11 +75,4 @@ export function parseInstalledPlugins(text: string): InstalledPlugins | null {
 export function parsePluginManifest(text: string): PluginManifest | null {
   const v = parseJson(text);
   return isRecord(v) ? v : null;
-}
-
-/** A project's `sessions-index.json`, which older Claude Code versions wrote, keeping the entries that carry every field. */
-export function parseSessionIndex(text: string): SessionIndex | null {
-  const v = parseJson(text);
-  if (!isRecord(v) || !has(v, "version", "number") || !Array.isArray(v.entries)) return null;
-  return { version: v.version, entries: v.entries.flatMap((e) => indexEntry(e) ?? []) };
 }
