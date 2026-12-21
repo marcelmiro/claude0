@@ -130,10 +130,17 @@ export async function dev(args: string[]) {
     return;
   }
 
+  // A failed `restart` removes the bridge unit and dev.json but leaves a sandbox Claude running.
+  const running = async () => {
+    const units = [];
+    for (const u of [unit, claudeUnit]) if (!(await Bun.$`systemctl --user is-active --quiet ${u}`.nothrow()).exitCode) units.push(u);
+    return units;
+  };
   if (command === "down") {
-    if (!current) return console.log("No running dev bridge here.");
-    await Bun.$`systemctl --user stop ${unit} ${claudeUnit}`.quiet().nothrow();
-    return console.log(`Stopped ${current.phone}`);
+    const units = await running();
+    if (!units.length) return console.log("No running dev bridge here.");
+    if ((await Bun.$`systemctl --user stop ${units}`.quiet().nothrow()).exitCode) throw new Error(`Stop failed: ${units.join(" ")}`);
+    return console.log(`Stopped ${current?.phone ?? units.join(" ")}`);
   }
   if (current && up) {
     if (current.mode !== up.mode) throw new Error("A different mode is running. Run c0 dev down before switching.");
@@ -149,6 +156,8 @@ export async function dev(args: string[]) {
     return print(await info.json());
   }
   if (!up) throw new Error(usage);
+  const orphans = await running();
+  if (orphans.length) await Bun.$`systemctl --user stop ${orphans}`.quiet();
 
   const path = `${homedir()}/.bun/bin:${homedir()}/.local/bin:/usr/local/bin:/usr/bin:/bin`;
   const common = (u: string) => [
