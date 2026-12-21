@@ -684,8 +684,8 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
-    // Beyond the route's own refusals: the status of an unparseable reply, a timeout or no response.
-    /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: string }} */
+    // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
+    /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: typeof NO_RESPONSE | `${number}` }} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
