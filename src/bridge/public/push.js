@@ -177,7 +177,7 @@ export async function followNotificationTap() {
         pushed,
         // Tags are `${sessionId}|${ts}` (unique per push, see sw.js) — strip to
         // the session id, which is what the pushed ledger is keyed by.
-        shown.map((n) => (n.tag || "").split("|")[0]),
+        shown.map((n) => (n.tag || "").split("|")[0] ?? ""),
         Date.now(),
       );
     }

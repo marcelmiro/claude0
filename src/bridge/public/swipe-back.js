@@ -73,6 +73,7 @@ export function useSwipeBack(onBack, deps = []) {
     function onStart(e) {
       if (swipeScreens[swipeScreens.length - 1] !== token) return; // not the visible screen
       const p = e.changedTouches[0];
+      if (!p) return;
       // The composer button sits at the left edge, and its menu drag runs up and to the right.
       // A live selection in a reply document owns the touch: its handles can sit inside the
       // edge zone. Only there: a selection left in the composer must not block the swipe.
@@ -93,6 +94,7 @@ export function useSwipeBack(onBack, deps = []) {
       const el = rootRef.current;
       if (!el) return;
       const p = e.changedTouches[0];
+      if (!p) return;
       const dx = p.clientX - drag.current.x;
       const dy = p.clientY - drag.current.y;
       if (!drag.current.decided) {

@@ -170,10 +170,12 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   const [step, setStep] = useState(0);
   useDecisionResize(step, onResize);
   const [picks, setPicks] = useState(/** @returns {QuestionPick[]} */ () => questions.map((q) => (q.multiSelect ? new Set() : null)));
-  const q = questions[step];
+  const current = questions[step];
   const pick = picks[step];
   const wizard = questions.length > 1;
   const last = step === questions.length - 1;
+  if (!current) return null;
+  const q = current;
   /** @param {number} i */
   function choose(i) {
     if (!wizard && !q.multiSelect) return post([i]);
@@ -269,7 +271,7 @@ function Command({ command, onResize }) {
       : 0;
   const preview = long && !open ? lines.slice(start, start + 4).join("\n") : command;
   const shown = !open && preview.length > 160 ? preview.slice(0, 160) + "…" : preview;
-  const first = shown.split("\n", 1)[0];
+  const first = shown.split("\n", 1)[0] ?? "";
   const label = lines.length > 4 ? `Show all ${lines.length} lines` : "Show full command";
   const toggle = () =>
     long &&

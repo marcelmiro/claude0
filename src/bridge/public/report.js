@@ -154,9 +154,10 @@ function Steps({ steps, k, searchHit, live = false }) {
     const hit = searchHit && st.items.some((x) => x.i === searchHit.index) && searchHit;
     const last = n === steps.length - 1;
     // Nothing but notices (a background task finishing, a teammate's report): an event line.
+    const at = st.items[0]?.i ?? -1;
     if (!st.note && !toolUses(st.items).length)
-      return html`<div class="step event" key=${st.items[0].i}><${Plain} items=${st.items} searchHit=${hit} /></div>`;
-    return html`<${Step} key=${st.items[0].i} st=${st} k=${`${k}:${st.items[0].i}`} searchHit=${hit} running=${live && last} start=${steps.length <= 3 || (live && last)} />`;
+      return html`<div class="step event" key=${at}><${Plain} items=${st.items} searchHit=${hit} /></div>`;
+    return html`<${Step} key=${at} st=${st} k=${`${k}:${at}`} searchHit=${hit} running=${live && last} start=${steps.length <= 3 || (live && last)} />`;
   });
 }
 
@@ -206,7 +207,7 @@ function Step({ st, k, searchHit, running, start }) {
   openByKey.set(k, open);
   const calls = callsOnly(st.items);
   const failed = countFailed(calls);
-  const noteHit = searchHit && searchHit.index === st.items[0].i && searchHit;
+  const noteHit = searchHit && searchHit.index === st.items[0]?.i && searchHit;
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
   const pin = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [stuck, setStuck] = useState(false);
@@ -282,10 +283,11 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
   const t = transcript.value;
   const segs = ex.segs;
-  const now0 = segs[segs.length - 1];
+  const now0 = segs.at(-1);
   const fallback = t && t.lastPromptAt ? Date.parse(t.lastPromptAt) : NaN;
-  const start = Number.isNaN(now0.start) ? fallback : now0.start;
+  const start = !now0 || Number.isNaN(now0.start) ? fallback : now0.start;
   useTick(!Number.isNaN(start));
+  if (!now0) return null;
   const now = Date.now();
   // The question or plan approval open right now isn't in the transcript yet: its start is
   // when the hook logged the call (`waitingSince`).
@@ -413,7 +415,7 @@ function Replies({ segs, width, hitIn }) {
   let shown = false;
   for (const sg of segs) {
     if (!sg.convo.length && !sg.reply) continue;
-    const k = sg.body.length ? sg.body[0].i : -1;
+    const k = sg.body[0]?.i ?? -1;
     if (shown) out.push(html`<div key=${`r${k}`} class="seg-rule"></div>`);
     if (sg.convo.length) out.push(html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} />`);
     if (sg.reply)
@@ -428,8 +430,8 @@ function Replies({ segs, width, hitIn }) {
 // What the live row folds while a turn runs: every finished turn's work, then all of the
 // running turn's but what stays in view above it.
 const liveItems = (/** @type {Exchange} */ ex) => {
-  const now = ex.segs[ex.segs.length - 1];
-  return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...now.work, ...now.replyItems];
+  const now = ex.segs.at(-1);
+  return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...(now ? [...now.work, ...now.replyItems] : [])];
 };
 
 /**
@@ -470,7 +472,8 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
         .filter((it) => it !== null)
         .map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN))
         .filter((v) => !Number.isNaN(v));
-      if (stamps.length) prevAt = stamps[stamps.length - 1];
+      const lastStamp = stamps.at(-1);
+      if (lastStamp !== undefined) prevAt = lastStamp;
       const pi = ex.prompt ? ex.prompt.i : -1;
       const promptHit = searchHit?.index === pi;
       // While the copy is a tail slice, offer no rewind: the floor it would set is an
@@ -484,10 +487,10 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
         );
       if (live && isLast) {
         const done = ex.segs.slice(0, -1);
-        const now = ex.segs[ex.segs.length - 1];
+        const now = ex.segs.at(-1);
         return html`<div class="ex" key=${key}>
           ${gap}${prompt}<${Replies} segs=${done} width=${docWidth} hitIn=${hitIn} />
-          ${now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
+          ${now && now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
           ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} searchHit=${hitIn(liveItems(ex))} />
         </div>`;
       }

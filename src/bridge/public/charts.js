@@ -24,12 +24,14 @@ export function chartedTables(width, metrics = browserMetrics) {
   return {
     hooks: {
       processAllTokens(tokens) {
-        for (let i = 0; i < tokens.length; i++) {
-          const m = tokens[i].type === "html" && tokens[i].raw.match(HINT);
+        for (const [i, tok] of tokens.entries()) {
+          const m = tok.type === "html" && tok.raw.match(HINT);
           if (!m) continue;
           let j = i + 1;
-          while (tokens[j] && tokens[j].type === "space") j++;
-          if (tokens[j] && tokens[j].type === "table") hinted.set(tokens[j], { type: m[1].toLowerCase(), stacked: /stacked/i.test(m[2]) });
+          while (tokens[j]?.type === "space") j++;
+          const table = tokens[j];
+          if (table && table.type === "table")
+            hinted.set(table, { type: (m[1] ?? "").toLowerCase(), stacked: /stacked/i.test(m[2] ?? "") });
         }
         return tokens;
       },
@@ -112,8 +114,8 @@ export function fitText(t, w, px) {
 
 // A cell's plain text: code ticks, stars and wrapping _emphasis_ go; underscores inside
 // names (inbox_state.ts, MAX_AGE) stay.
-const cellText = (/** @type {{ text?: string }} */ c) =>
-  String(c.text || "")
+const cellText = (/** @type {{ text?: string } | undefined} */ c) =>
+  String(c?.text || "")
     .replace(/[`*]/g, "")
     .replace(/(^|[\s(])(_{1,2})(\S(?:.*?\S)?)\2(?=[\s.,:;!?%)]|$)/g, "$1$3")
     .trim();
@@ -122,12 +124,14 @@ const cellText = (/** @type {{ text?: string }} */ c) =>
 // Hashes (f4b1911), "ADR 34" and prose never parse; lowercase m and b are minutes and
 // bytes, not millions and billions.
 const NUM = /^([+-]?)[$€£]?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKMB])?\s*(%)?$/;
+/** @type {Record<string, number>} */
+const MULTIPLIER = { k: 1e3, m: 1e6, b: 1e9 };
 /** @param {string} t @returns {{ v: number, pct: boolean } | null} */
 export function num(t) {
   const m = t.match(NUM);
   if (!m) return null;
-  const mult = /** @type {Record<string, number>} */ ({ k: 1e3, m: 1e6, b: 1e9 })[(m[4] || "").toLowerCase()] || 1;
-  return { v: Number(`${m[1]}${m[2].replace(/,/g, "")}${m[3] || ""}`) * mult, pct: !!m[5] };
+  const mult = MULTIPLIER[(m[4] || "").toLowerCase()] || 1;
+  return { v: Number(`${m[1]}${(m[2] ?? "").replace(/,/g, "")}${m[3] || ""}`) * mult, pct: !!m[5] };
 }
 
 /**
@@ -170,13 +174,14 @@ export function chartSpecs(token, hint) {
   });
   // No numeric column, or a negative value the bars can't show honestly. A stack missing a
   // part (a column with a gap) would draw wrong totals.
-  if (!series.length || series.some((sr) => sr.values.some((v) => v < 0)) || (stacked && partial)) return null;
+  const first = series[0];
+  if (!first || series.some((sr) => sr.values.some((v) => v < 0)) || (stacked && partial)) return null;
   let x = rows.map((r) => cellText(r[labelCol]));
   if (hint.type === "hbar") {
     // A horizontal bar chart is a ranking: largest first.
-    const order = x.map((_, i) => i).sort((a, b) => series[0].values[b] - series[0].values[a]);
-    x = order.map((i) => x[i]);
-    for (const sr of series) sr.values = order.map((i) => sr.values[i]);
+    const order = x.map((_, i) => i).sort((a, b) => (first.values[b] ?? 0) - (first.values[a] ?? 0));
+    x = order.map((i) => x[i] ?? "");
+    for (const sr of series) sr.values = order.map((i) => sr.values[i] ?? 0);
   }
   // One axis per chart: measures on different scales (commits vs lines changed) get a
   // chart each rather than one squashed or dual axis. A stack is parts of one whole, so
@@ -188,7 +193,7 @@ export function chartSpecs(token, hint) {
   // Four series is the palette; dropping a fifth would make a stack's totals lie.
   if (oneScale && series.length > 4) return null;
   const groups = oneScale ? [series] : series.map((sr) => [sr]);
-  return groups.map((g) => ({ type: hint.type, stacked: stacked && oneScale && g.length > 1, x, series: g, unit: g[0].pct ? "%" : "" }));
+  return groups.map((g) => ({ type: hint.type, stacked: stacked && oneScale && g.length > 1, x, series: g, unit: g[0]?.pct ? "%" : "" }));
 }
 
 /**
@@ -210,13 +215,14 @@ function tableChart(token, hint, W, inline, metrics) {
 
 /** @param {Spec} s @param {number} w */
 function chartHtml(s, w) {
-  const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] }));
+  // chartSpecs caps a chart at the palette's four series.
+  const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] ?? "currentColor" }));
+  const only = series.length === 1 ? series[0] : undefined;
   // One series: its column header names the metric. More: a legend, which doubles as the
   // tap readout (`chartTap`).
-  const head =
-    series.length === 1
-      ? `<div class="ch-title">${esc(series[0].name)}</div>`
-      : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`;
+  const head = only
+    ? `<div class="ch-title">${esc(only.name)}</div>`
+    : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`;
   const body = s.type === "hbar" ? hbar(s, series, w) : s.type === "line" ? line(s, series, w) : bar(s, series, w);
   return head + body;
 }
@@ -350,17 +356,21 @@ function line(s, series, W) {
     const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
     g += `<polyline points="${pts}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     const li = sr.values.length - 1;
-    if (li >= 0) {
-      g += `<circle cx="${x(li)}" cy="${y(sr.values[li])}" r="3" fill="${sr.color}"/>`;
-      ends.push({ y: y(sr.values[li]) + 4, v: sr.values[li], li });
+    const v = sr.values[li];
+    if (v !== undefined) {
+      g += `<circle cx="${x(li)}" cy="${y(v)}" r="3" fill="${sr.color}"/>`;
+      ends.push({ y: y(v) + 4, v, li });
     }
   }
   // End labels: push apart so two series ending close together stay readable.
   ends.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+  ends.forEach((e, i) => {
+    const prev = ends[i - 1];
+    if (prev && e.y - prev.y < 12) e.y = prev.y + 12;
+  });
   for (const e of ends) g += T(x(e.li) + 6, e.y, fmt(e.v, unit), "start", "val");
   for (const i of [...new Set([0, Math.floor((n - 1) / 2), n - 1])])
-    g += T(x(i), H - 6, s.x[i], i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
+    g += T(x(i), H - 6, s.x[i] ?? "", i === 0 ? "start" : i === n - 1 ? "end" : "middle", "tick");
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>`;
 }
 
@@ -396,7 +406,7 @@ export function alignNumbers(root) {
     if (!rows.length) continue;
     const cols = Math.max(...rows.map((r) => r.children.length));
     for (let c = 0; c < cols; c++) {
-      const cells = rows.map((r) => r.children[c]).filter(Boolean);
+      const cells = rows.map((r) => r.children[c]).filter((td) => td !== undefined);
       if (!cells.length || !cells.every((td) => num((td.textContent || "").trim()))) continue;
       for (const td of cells) td.classList.add("num");
       const th = table.querySelector(`thead tr > :nth-child(${c + 1})`);

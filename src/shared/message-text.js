@@ -51,7 +51,7 @@ export function safeUploadName(name) {
 export function attachedFileNames(t) {
   const prefix = String(t || "").match(ATTACHMENT_PREFIX);
   if (!prefix) return [];
-  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => m[1].split("/").pop() ?? "");
+  return [...prefix[0].matchAll(/\[File: ([^\]\n]+)\]/g)].map((m) => (m[1] ?? "").split("/").pop() ?? "");
 }
 
 /**
@@ -77,7 +77,8 @@ const isSystemMarkerText = (/** @type {string | undefined} */ t) => {
 /** @param {import("../types").TranscriptTurn} turn @returns {string | null} */
 export const turnMarkerText = (turn) => {
   const c = turn.content || [];
-  return c.length === 1 && c[0].type === "text" && isSystemMarkerText(c[0].text) ? c[0].text : null;
+  const only = c.length === 1 ? c[0] : undefined;
+  return only && only.type === "text" && isSystemMarkerText(only.text) ? only.text : null;
 };
 
 // A real typed prompt — a `user` turn carrying text or an image (excluding the system marker

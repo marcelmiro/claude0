@@ -283,7 +283,9 @@ function saveDraft(sid, text) {
     const drafts = readDrafts();
     if (text.trim()) drafts[sid] = { text, at: Date.now() };
     else delete drafts[sid];
-    const ids = Object.keys(drafts).sort((a, b) => drafts[b].at - drafts[a].at);
+    const ids = Object.entries(drafts)
+      .sort(([, a], [, b]) => b.at - a.at)
+      .map(([id]) => id);
     for (const id of ids.slice(20)) delete drafts[id];
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
   } catch {}
@@ -558,7 +560,7 @@ export function Composer({ disabled, status, retry }) {
     const items = await loadSlashItems(sid);
     const m2 = el.value.match(/(?:^|\s)\/(\S*)$/); // re-validate: value may have changed during the await
     if (!m2) return closeSlash();
-    const token = m2[1].toLowerCase();
+    const token = (m2[1] ?? "").toLowerCase();
     const filtered = items.filter((c) => c.name.toLowerCase().includes(token));
     slash.current = { open: filtered.length > 0, filtered, active: 0, front: false };
     rerender();
@@ -714,9 +716,10 @@ export function Composer({ disabled, status, retry }) {
     const track = stream.getAudioTracks()[0];
     // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was
     // captured rather than show red over a mic that hears nothing.
-    track.onended = track.onmute = () => {
-      if (dict.current.phase === "recording") finishDictation();
-    };
+    if (track)
+      track.onended = track.onmute = () => {
+        if (dict.current.phase === "recording") finishDictation();
+      };
     d.recorder = startRecorder(stream);
     d.stopMeter = startMeter(stream);
     d.phase = "recording";
@@ -765,7 +768,7 @@ export function Composer({ disabled, status, retry }) {
     }
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
-    fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
+    fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
     // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
     /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: typeof NO_RESPONSE | `${number}` }} */
     let res;
@@ -1037,11 +1040,13 @@ export function Composer({ disabled, status, retry }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    for (const [name, off] of [
+    /** @type {[string, string][]} */
+    const attrs = [
       ["autocorrect", "off"],
       ["spellcheck", "false"],
       ["autocomplete", "off"],
-    ]) {
+    ];
+    for (const [name, off] of attrs) {
       if (bashMode) el.setAttribute(name, off);
       else el.removeAttribute(name);
     }

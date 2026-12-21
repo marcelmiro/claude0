@@ -1107,5 +1107,5 @@ export function gotoNextAttention() {
   if (others.length === 0) return back();
   const cur = queue.findIndex((s) => s.id === selectedId.value);
   const next = cur >= 0 ? queue[(cur + 1) % queue.length] : queue[0];
-  open(next.id);
+  if (next) open(next.id);
 }

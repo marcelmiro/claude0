@@ -16,6 +16,7 @@
     "noEmit": true,
     "strict": true,
     "noImplicitReturns": true,
+    "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,
     // `/sync.js` and the rest: the bridge serves src/shared/ files at the root.
     "paths": { "/*": ["./src/shared/*"] }
