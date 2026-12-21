@@ -8,7 +8,7 @@
 import "../../test/helpers/home";
 import { TEST_HOME, CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
 import {
   doctorChecks,
   summarize,
@@ -108,6 +108,22 @@ test("context-window: warns when a session's newest Stop came without context_wi
   const [r] = await check("context-window", ctx());
   expect(r!.status).toBe("warn");
   expect(r!.label).toStartWith("1 of 2 sessions'");
+});
+
+test("context-window: an unlistable events dir or an unreadable log warns, never reads as ok", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(`${TEST_HOME}/.config/claude0`, { recursive: true });
+  writeFileSync(dir, ""); // a file where the dir should be: exists, but readdir fails
+  expect((await check("context-window", ctx()))[0]!.status).toBe("warn");
+  rmSync(dir, { force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/u.jsonl`, JSON.stringify({ session_id: "u", hook_event_name: "Stop" }) + "\n");
+  chmodSync(`${dir}/u.jsonl`, 0o000);
+  const results = await check("context-window", ctx());
+  chmodSync(`${dir}/u.jsonl`, 0o644);
+  expect(results.map((r) => r.status)).toEqual(["ok", "warn"]);
+  expect(results[1]!.label).toStartWith("1 hook log file(s)");
 });
 
 // --- exit-code contract ---

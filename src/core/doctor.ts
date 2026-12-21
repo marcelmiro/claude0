@@ -673,16 +673,20 @@ function contextWindowCheck(): DoctorCheck {
     name: "context-window",
     async run(ctx) {
       const dir = `${ctx.home}/.config/claude0/events`;
+      if (!existsSync(dir)) return [ok("no session hook logs yet to check the context window on")];
       let files: string[];
       try {
         files = readdirSync(dir);
       } catch {
-        return [ok("no session hook logs yet to check the context window on")];
+        return [warn(`can't list ${dir} — the context-window check sees no session`)];
       }
+      let unreadable = 0;
       const read = (f: string) => {
+        if (!existsSync(`${dir}/${f}`)) return ""; // no rotated half yet
         try {
           return readFileSync(`${dir}/${f}`, "utf8");
         } catch {
+          unreadable++;
           return "";
         }
       };
@@ -694,13 +698,17 @@ function contextWindowCheck(): DoctorCheck {
         checked++;
         if (!carries) missing++;
       }
-      if (checked === 0) return [ok("no finished turns yet to check the context window on")];
+      const skipped = unreadable
+        ? [warn(`${unreadable} hook log file(s) in ${dir} unreadable — the context-window check skipped them`)]
+        : [];
+      if (checked === 0) return [ok("no finished turns yet to check the context window on"), ...skipped];
       return [
         missing === 0
           ? ok(`Claude Code reports the context window in hook input (${checked} session${checked === 1 ? "" : "s"})`)
           : warn(
               `${missing} of ${checked} sessions' last turn came without context_window in hook input — portkey's context percent falls back to the statusline or shows tokens only`,
             ),
+        ...skipped,
       ];
     },
   };
