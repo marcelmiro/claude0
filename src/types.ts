@@ -758,7 +758,7 @@ export interface DictateResponse {
 /** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
 export interface DictateRefusal {
   ok: false;
-  reason: string;
+  reason: "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
 }
 
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
