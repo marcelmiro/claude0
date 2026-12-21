@@ -261,9 +261,10 @@ export async function peerHook(): Promise<void> {
   try {
     const started = Date.now();
     const input = parseHookEvent(await Bun.stdin.text());
-    const toolInput = input?.tool_input;
+    if (!input) return log("hook: stdin is not a hook event");
+    const toolInput = input.tool_input;
     const to = toolInput?.to;
-    if (!input || typeof to !== "string") return;
+    if (typeof to !== "string") return;
     const live = await loadNativeAddresses();
     if (to.startsWith("uds:")) {
       const reason = await checkHandoff(input.session_id, to, live);
