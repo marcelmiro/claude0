@@ -988,7 +988,9 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
     rows: payload,
     // Cursor only while browsing, and only when the page filled (more may exist).
     before: !q && rows.length === HISTORY_PAGE ? rows[rows.length - 1]!.modified.getTime() : null,
-    repos: [...repoCounts.entries()].filter(([r]) => primary.has(r)).map(([r, count]) => ({ repo: r, count })),
+    repos: [...repoCounts.entries()]
+      .filter(([r]) => primary.has(r))
+      .map(([r, count]): HistoryPayload["repos"][number] => ({ repo: r, count })),
   };
 }
 
