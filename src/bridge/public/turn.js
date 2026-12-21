@@ -9,6 +9,7 @@ import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcrip
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
 import { imageSrc, TranscriptImage } from "./images.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").SlimTurn} TranscriptTurn
@@ -92,7 +93,9 @@ function TeammateRow({ msg, at }) {
   try {
     body = JSON.stringify(JSON.parse(msg.body), null, 2);
     isJson = true;
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return html`<div class="tm-bubble" style=${`border-left-color:${open ? tint : "var(--border)"}`}>
     <div class="tm-head" onClick=${() => setOpen(!open)}>
       <div class="tm-byline"><span style=${`color:${tint}`}>🤝 ${senderName(msg)}</span>${

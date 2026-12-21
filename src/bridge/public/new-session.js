@@ -8,6 +8,7 @@ import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
@@ -46,12 +47,14 @@ export async function launchSession(repo) {
     let data;
     try {
       data = await bridgeJson(r);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       data = {};
     }
     if (!r.ok || data.ok === false) return launchFailed(repo, `launch failed: ${data.reason || r.status}`);
     await refreshSessions();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // The response was lost, not necessarily the launch: the bridge may have opened the
     // pane before the network dropped.
     await refreshSessions();

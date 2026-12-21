@@ -120,3 +120,13 @@ test("past its size cap the log keeps its newer half, cut at a line boundary", a
   expect(text).toMatch(/^old line \d+ x+\n/);
   expect(text.trimEnd().endsWith("newest")).toBe(true);
 });
+
+test("a clock that steps back rechecks debug.log instead of keeping the last answer", () => {
+  tick();
+  traceCatch(new Error("off")); // cached: no file
+  mkdirSync(PATHS.dir, { recursive: true });
+  writeFileSync(LOG, "");
+  setSystemTime(new Date(clock - 3_600_000));
+  traceCatch(new Error("after the step"));
+  expect(readFileSync(LOG, "utf8")).toContain("Error: after the step");
+});

@@ -67,6 +67,7 @@ const SHELL_PATHS = [
   "/reconnect.js",
   "/net-trace.js",
   "/client-errors.js",
+  "/trace.js",
   "/wait-state.js",
   "/message-text.js",
   "/manifest.json",

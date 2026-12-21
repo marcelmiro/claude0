@@ -8,6 +8,7 @@ import { NO_RESPONSE } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ShellRefusal} ShellRefusal
@@ -29,7 +30,8 @@ export async function openShell() {
     /** @type {ShellScrollback | null} */
     const data = r.ok ? await bridgeJson(r) : null;
     shellRuns.value = data ? data.runs : [];
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     shellRuns.value = [];
   }
 }
@@ -97,12 +99,14 @@ export function Shell() {
       let data;
       try {
         data = await bridgeJson(r);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         data = {};
       }
       if (r.ok && data.ok === true) shellRuns.value = [...(shellRuns.value || []), data.run];
       else error.value = data.ok === false && data.reason === "busy" ? "a command is still running" : "command failed to run";
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       error.value = NO_RESPONSE;
     } finally {
       shellPending.value = "";

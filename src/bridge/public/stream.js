@@ -6,6 +6,7 @@ import { authed, connected, dictationAvailable, error, loadingAuth, openSubagent
 import { refreshRepos } from "./repos.js";
 import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
 import { bridgeBody, bridgeJson } from "./bridge-json.js";
+import { setTracing, traceCatch } from "./trace.js";
 import {
   applySessionsPush,
   applyTranscriptPush,
@@ -22,6 +23,7 @@ import { followNotificationTap, initPush } from "./push.js";
  * @typedef {import("../../types").ComposerConfig} ComposerConfig
  * @typedef {import("../../types").DictationAvailability} DictationAvailability
  * @typedef {import("../../types").StreamFrame} StreamFrame
+ * @typedef {import("../../types").StreamPing} StreamPing
  */
 
 /** @type {EventSource | null} */
@@ -59,11 +61,15 @@ function refreshComposerConfig() {
   fetch("/dictation")
     .then(/** @returns {Promise<DictationAvailability> | null} */ (r) => (r.ok ? bridgeJson(r) : null))
     .then((d) => (dictationAvailable.value = !!(d && d.available)))
-    .catch(() => {});
+    .catch((err) => {
+      traceCatch(err);
+    });
   fetch("/composer")
     .then(/** @returns {Promise<ComposerConfig> | null} */ (r) => (r.ok ? bridgeJson(r) : null))
     .then((d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
-    .catch(() => {});
+    .catch((err) => {
+      traceCatch(err);
+    });
 }
 
 export function connectStream() {
@@ -88,11 +94,18 @@ export function connectStream() {
     if (openSubagent.value) void refreshSubagent();
     refreshComposerConfig();
   };
-  // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
-  // so this listener exists only to stamp liveness for the watchdog.
-  es.addEventListener("ping", () => {
+  // The server heartbeats a named `ping` every 15s — named events bypass onmessage, so this
+  // listener stamps liveness for the watchdog, and takes whether the host traces caught errors.
+  es.addEventListener("ping", (/** @type {MessageEvent<string>} */ e) => {
     stampStream();
     linkDeadSince.value = 0; // a frame arrived — the link works
+    try {
+      /** @type {StreamPing} */
+      const ping = bridgeBody(e.data);
+      setTracing(ping.trace === true);
+    } catch (err) {
+      traceCatch(err);
+    }
   });
   // EventSource auto-reconnects; surface the gap so a dropped tailnet/socket isn't silent.
   es.onerror = () => {
@@ -109,7 +122,8 @@ export function connectStream() {
     let msg;
     try {
       msg = bridgeBody(ev.data);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return;
     }
     if (msg.type === "sessions") {
@@ -154,7 +168,8 @@ export async function connect() {
       connectStream();
       void initPush();
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     error.value = NO_RESPONSE;
   } finally {
     loadingAuth.value = false;
@@ -261,7 +276,8 @@ function sendGoodbye() {
   }
   try {
     navigator.sendBeacon("/push/goodbye", DEVICE_ID);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* staleness fallback covers it */
   }
 }

@@ -8,6 +8,7 @@ import { bridgeJson } from "./bridge-json.js";
 import { flashError } from "./feedback.js";
 import { markRead, open } from "./data.js";
 import { watchShellUpdates } from "./update.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").PushRecent} PushRecent
@@ -64,7 +65,9 @@ export async function initPush() {
     // Force an update check every launch. register() alone can leave a months-old
     // worker active on iOS, and a stale push handler is invisible until someone
     // digs into why notifications stopped behaving.
-    reg.update().catch(() => {});
+    reg.update().catch((err) => {
+      traceCatch(err);
+    });
     watchShellUpdates(reg);
     navigator.serviceWorker.addEventListener("message", (e) => {
       /** @type {unknown} */
@@ -83,7 +86,8 @@ export async function initPush() {
     } else if (Notification.permission === "default") {
       pushEligible.value = true;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* push is best-effort — the app works without it */
   }
 }
@@ -96,7 +100,8 @@ export async function enablePush() {
     if (perm !== "granted") return;
     const reg = await navigator.serviceWorker.ready;
     await subscribePush(reg);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     flashError("✗ push setup failed");
   }
 }
@@ -106,12 +111,16 @@ export async function enablePush() {
 // registration; getRegistration() (not .ready, which hangs forever without a worker)
 // so a non-PWA tab that never registered resolves undefined instead of blocking.
 async function dismissNotifications() {
-  if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  if (navigator.clearAppBadge)
+    navigator.clearAppBadge().catch((err) => {
+      traceCatch(err);
+    });
   try {
     const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
     if (!reg) return;
     for (const n of await reg.getNotifications()) n.close();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* best-effort — the badge is already cleared above */
   }
 }
@@ -144,7 +153,8 @@ async function takeStashedTap() {
     if (!stash || typeof stash !== "object" || !("sessionId" in stash) || !("at" in stash)) return null;
     const { sessionId, at } = stash;
     return typeof sessionId === "string" && sessionId && typeof at === "number" && Date.now() - at <= 120_000 ? sessionId : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // cache unavailable — the shade diff still covers the warm case
   }
 }
@@ -161,7 +171,8 @@ async function takePushedRecord() {
     /** @type {PushRecent} */
     const { pushes } = await bridgeJson(r);
     return pushes || {};
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return {}; // offline — nothing to attribute, so nothing moves
   }
 }
@@ -186,7 +197,8 @@ export async function followNotificationTap() {
         Date.now(),
       );
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* no registration (plain tab) — the stashed path may still have a target */
   }
   const id = stashed || tapped;

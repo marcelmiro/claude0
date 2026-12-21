@@ -4,6 +4,7 @@
 import { screenOnTop } from "./state.js";
 import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 import { withoutSent } from "/net-trace.js";
+import { describe, traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ClientError} ClientError
@@ -16,17 +17,6 @@ const QUEUE_KEY = "claude0-client-errors";
 export const PAGE_CAP = 20; // reports per page life, so a render loop can't flood the log
 export const REPEAT_WINDOW_MS = 10_000; // the same error again within this is a repeat, not a report
 const FLUSH_GAP_MS = 10_000; // a retry rides the app's own requests, at most this often
-
-/** The thrown value as text: an Error as `Name: message`, anything else as JSON or String(). @param {unknown} thrown */
-function describe(thrown) {
-  if (thrown instanceof Error) return `${thrown.name}: ${thrown.message}`;
-  if (typeof thrown === "string") return thrown;
-  try {
-    return JSON.stringify(thrown) ?? String(thrown);
-  } catch {
-    return String(thrown);
-  }
-}
 
 /**
  * One report. A window `error` event's `thrown` is its `error` (null for a cross-origin
@@ -115,7 +105,8 @@ export function readQueue(store) {
     /** @type {unknown[]} */
     const items = saved;
     return items.map(queuedEntry).filter((e) => e !== null);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -124,7 +115,8 @@ export function readQueue(store) {
 function writeQueue(store, queue) {
   try {
     store.setItem(QUEUE_KEY, JSON.stringify(queue));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* private mode / quota — reporting is best-effort */
   }
 }
@@ -150,7 +142,8 @@ export async function flushQueue(store, post) {
     if ((status >= 200 && status < 300) || status === 400) {
       writeQueue(store, withoutSent(readQueue(store), sent));
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* still down — the queue waits for the next try */
   }
 }
@@ -174,7 +167,8 @@ async function flush() {
       });
       return r.status;
     });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* a blocked localStorage throws on access; reporting must never throw into the page */
   } finally {
     flushing = false;
@@ -204,7 +198,8 @@ export function installCrashReport(onRequestSettled) {
       if (!gate(entry, Date.now())) return;
       enqueue(localStorage, entry);
       void flush();
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* reporting must never throw into the page */
     }
   };

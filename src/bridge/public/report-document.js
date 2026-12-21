@@ -8,6 +8,7 @@ import { Lightbox } from "./lightbox.js";
 import { lightbox } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
 import { bridgeJson } from "./bridge-json.js";
+import { noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
 /** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
 
@@ -43,6 +44,7 @@ function Figure({ src, number, image, caption }) {
 /** @param {string} path */
 async function fetchReport(path) {
   const response = await fetch(path, { signal: AbortSignal.timeout(15000) });
+  noteTraceHeader(response);
   if (!response.ok) throw new Error("Report unavailable");
   return response;
 }
@@ -61,7 +63,10 @@ function Illustrated({ id, parts, images, width, onTap }) {
     if (!images)
       loadReportImages(id)
         .then((r) => setLoaded(r.images))
-        .catch(() => setLoaded([]));
+        .catch((err) => {
+          traceCatch(err);
+          return setLoaded([]);
+        });
   }, [id]);
   const remaining = new Set(loaded ? loaded.map((_, i) => i + 1) : parts.map((p) => p.number).filter((n) => n !== undefined));
   /** @type {import("./markup.js").Markup[]} */
@@ -123,6 +128,8 @@ function ReportPage({ id, report }) {
 
 /** @param {string} id */
 export async function openReport(id) {
+  // The report page loads without net.js, so it sends its caught errors itself.
+  sendCaughtWith(fetch.bind(window));
   const app = document.getElementById("app");
   if (!app) return;
   app.classList.add("report-page");
@@ -131,7 +138,8 @@ export async function openReport(id) {
     if (!REPORT_ID.test(id)) throw new Error("Invalid report");
     const report = await loadReport(id);
     page = html`<${ReportPage} id=${id} report=${report}/>`;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     page = html`<div class="center">Report unavailable or expired.<button onClick=${() => location.reload()}>Retry</button></div>`;
   }
   app.replaceChildren();

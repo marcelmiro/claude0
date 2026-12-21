@@ -10,7 +10,8 @@
  * Not checked: a `close` callback's optional error, and `onerror =` assignments.
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
  * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
- * call site traceCatch records. core/debug.ts is exempt: it is what traceCatch writes through.
+ * call site traceCatch records. Exempt: core/debug.ts and portkey's trace.js, which traceCatch
+ * runs through, and portkey's service worker, which has no page to send its errors from.
  */
 
 const QUIET = [
@@ -19,7 +20,7 @@ const QUIET = [
   /\.catch\((?!\s*(?:async\s*)?(?:\(\s*[A-Za-z$][\w$]*\s*(?::[^)]*)?\)|[A-Za-z$][\w$]*)\s*=>)/,
   /\.catch\(\s*traceCatch\s*\)|=>\s*traceCatch\(|\breturn\s+traceCatch\(/,
 ];
-export const EXEMPT = new Set(["src/core/debug.ts"]);
+export const EXEMPT = new Set(["src/core/debug.ts", "src/bridge/public/trace.js", "src/bridge/public/sw.js"]);
 
 /**
  * The source with comment text and string, template and regex literal contents blanked to spaces,

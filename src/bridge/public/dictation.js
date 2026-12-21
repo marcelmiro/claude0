@@ -1,6 +1,7 @@
 // Dictation (ADR 37, docs/portkey.md § Dictation): the mic, the level meter, the recorder
 // and the take's trace.
 import { signal } from "@preact/signals";
+import { traceCatch } from "./trace.js";
 
 // One mic stream for the page's life: iOS asks permission once per app launch and a
 // stopped stream re-prompts sooner. The button spins (grey) only while that stream is being
@@ -29,7 +30,9 @@ export const markTakeStart = () => (dtraceT0 = performance.now());
 /** @param {string} step @param {Record<string, unknown>} [extra] */
 export function dtrace(step, extra = {}) {
   const body = JSON.stringify({ step, ms: Math.round(performance.now() - dtraceT0), ...extra });
-  fetch("/dictation/trace", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+  fetch("/dictation/trace", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch((err) => {
+    traceCatch(err);
+  });
 }
 // Any thrown object's `message`, not only an Error's: iOS's OverconstrainedError may not be one.
 /** @param {unknown} err */
@@ -47,11 +50,17 @@ export async function micState() {
   const track = mic.stream && mic.stream.getAudioTracks()[0];
   const permission = await navigator.permissions?.query({ name: "microphone" }).then(
     (p) => p.state,
-    () => "n/a",
+    (err) => {
+      traceCatch(err);
+      return "n/a";
+    },
   );
   const inputs = await navigator.mediaDevices.enumerateDevices().then(
     (ds) => ds.filter((x) => x.kind === "audioinput").map((x) => x.label),
-    () => [],
+    (err) => {
+      traceCatch(err);
+      return [];
+    },
   );
   return {
     permission,
@@ -73,7 +82,12 @@ export async function ensureMic() {
     if (!track) throw new Error("it gave no audio track");
     if (track.muted) throw new Error("another app is using it");
   }
-  const inputs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "audioinput");
+  const inputs = (
+    await navigator.mediaDevices.enumerateDevices().catch((err) => {
+      traceCatch(err);
+      return [];
+    })
+  ).filter((d) => d.kind === "audioinput");
   const builtIn = inputs.find((d) => BUILT_IN_MIC.test(d.label));
   // An earbud take with no built-in mic listed to switch to (2 Galaxy Buds takes so far).
   if (!builtIn && !BUILT_IN_MIC.test(track.label)) dtrace("no-built-in-mic", { using: track.label, inputs: inputs.map((d) => d.label) });
@@ -83,6 +97,7 @@ export async function ensureMic() {
     mic.stream?.getTracks().forEach((t) => t.stop());
     mic.stream = switched;
   } catch (err) {
+    traceCatch(err);
     dtrace("mic-switch-failed", { error: errorText(err) }); // keep the working stream
   }
 }
@@ -95,10 +110,16 @@ export const meter = { ctx: /** @type {AudioContext | null} */ (null), state: ""
 // its analyser got zeros, in streaks of takes until a reload: peak 0 on 42 of 82 takes.
 export function unlockMeter() {
   try {
-    if (meter.ctx) meter.ctx.close().catch(() => {});
+    if (meter.ctx)
+      meter.ctx.close().catch((err) => {
+        traceCatch(err);
+      });
     meter.ctx = new AudioContext();
-    meter.ctx.resume().catch(() => {});
-  } catch {
+    meter.ctx.resume().catch((err) => {
+      traceCatch(err);
+    });
+  } catch (err) {
+    traceCatch(err);
     meter.ctx = null;
   }
 }
@@ -134,11 +155,14 @@ export function startMeter(stream) {
       cancelAnimationFrame(raf);
       src.disconnect();
       meter.state = ctx.state; // what the context claimed while it heard nothing
-      ctx.close().catch(() => {});
+      ctx.close().catch((err) => {
+        traceCatch(err);
+      });
       micLevel.value = 0;
       return peak;
     };
   } catch (err) {
+    traceCatch(err);
     dtrace("meter-error", { error: errorText(err) });
     return () => null;
   }
@@ -148,11 +172,19 @@ export function startMeter(stream) {
 // iOS drops it on its own when the app is hidden, which finishes the take anyway.
 export function holdScreenAwake() {
   const lock = navigator.wakeLock
-    ? navigator.wakeLock
-        .request("screen")
-        .catch((/** @type {unknown} */ err) => (dtrace("wake-lock-failed", { error: errorText(err) }), null))
+    ? navigator.wakeLock.request("screen").catch((/** @type {unknown} */ err) => {
+        traceCatch(err);
+        return (dtrace("wake-lock-failed", { error: errorText(err) }), null);
+      })
     : (dtrace("wake-lock-failed", { error: "unsupported" }), Promise.resolve(null));
-  return () => void lock.then((l) => l && l.release().catch(() => {}));
+  return () =>
+    void lock.then(
+      (l) =>
+        l &&
+        l.release().catch((err) => {
+          traceCatch(err);
+        }),
+    );
 }
 /**
  * @param {MediaStream} stream
@@ -184,6 +216,7 @@ export function startRecorder(stream) {
         try {
           rec.stop();
         } catch (err) {
+          traceCatch(err);
           finish(`threw:${errorText(err)}`);
         }
       }),

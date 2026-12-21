@@ -1388,6 +1388,28 @@ export interface ClientErrorRequest {
   errors: ClientError[];
 }
 
+/** The stream's 15 s `ping` frame: whether the host's debug.log exists, so the phone sends its caught errors (§ Caught errors). */
+export interface StreamPing {
+  trace: boolean;
+}
+
+/** An error one of portkey's own catches swallowed on purpose (bridge/public/trace.js, docs/portkey.md § Caught errors). */
+export interface CaughtError {
+  /** When it was caught (ISO); the debug.log line's own time is when it reached the bridge. */
+  at: string;
+  /** The catch's `file:line fn`, then its caller's after ` ← `. */
+  site: string;
+  /** `Name: message` for an Error, else the caught value as text. */
+  message: string;
+  /** Catches at the same site with the same error name held back since the last entry. */
+  repeats?: number;
+}
+
+/** `POST /client/caught`: caught errors, each written to debug.log while it exists. */
+export interface CaughtErrorRequest {
+  errors: CaughtError[];
+}
+
 /** A dictation inserted into a draft: as heard, and as it ended up when the message was sent. */
 export interface DictatedText {
   id?: string | null;
