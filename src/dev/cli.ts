@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { findClaudeProcesses } from "../core/process";
 import { inputBoxRow } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
 import { sandboxDir, sandboxPaths } from "./sandbox";
@@ -158,8 +159,8 @@ export async function dev(args: string[]) {
     // A pane whose Claude exited is a shell, where typed text runs as a command (ADR 12), and
     // its screen still shows Claude's last input box: check for the process on the pane's tty.
     const tty = (await Bun.$`tmux -S ${p.socket} display-message -p -t ${target} ${"#{pane_tty}"}`.quiet().text()).trim();
-    const procs = (await Bun.$`ps -o comm= -t ${tty}`.quiet().nothrow().text()).split("\n");
-    if (!procs.includes("claude")) throw new Error(`No Claude runs in pane ${target}: it exited to a shell.`);
+    if (!(await findClaudeProcesses()).some((proc) => `/dev/${proc.tty}` === tty))
+      throw new Error(`No Claude runs in pane ${target}: it exited to a shell.`);
     // A dialog covering the box would take the text as answers (ADR 31).
     const screen = (await Bun.$`tmux -S ${p.socket} capture-pane -p -t ${target}`.quiet().text()).split("\n");
     const row = inputBoxRow(screen);
