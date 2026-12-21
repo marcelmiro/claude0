@@ -154,7 +154,7 @@ function initialCompactVariant() {
   try {
     const v = new URLSearchParams(location.search).get("compact");
     if (v) localStorage.setItem(COMPACT_KEY, v.toUpperCase());
-    const s = localStorage.getItem(COMPACT_KEY) || "A";
+    const s = localStorage.getItem(COMPACT_KEY) || "D";
     return ["A", "B", "C", "D"].includes(s) ? s : "A";
   } catch {
     return "A";

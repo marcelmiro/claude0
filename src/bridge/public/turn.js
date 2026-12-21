@@ -431,17 +431,23 @@ function CompactRow({ turn }) {
     </div>`;
   }
   if (v === "D") {
-    const pct = gauge(c, size);
-    return html`<div class="compact-row-wrap cv-wrap">
-      <div class="cv-card" role="button" onClick=${toggle}>
-        <div class="cv-head">
-          <span class="cv-icon">↻</span><span class="cv-title">${title}</span>
-          <span class="cv-change">${took}</span><span class=${`chev${open ? " open" : ""}`}></span>
+    const g = gauge(c.preTokens, c.postTokens, size);
+    const r = (/** @type {number} */ n) => `${Math.max(1, Math.round(n))}%`;
+    return html`<div class=${`compact-row-wrap cv-wrap${open ? " open" : ""}`}>
+      <div class="cvg">
+        <div class="cvg-top" role="button" aria-expanded=${open} onClick=${toggle}>
+          <div class="cvg-head">
+            <span class="cvg-icon">↻</span><span class="cvg-title">${title}</span>
+            ${g && g.post != null && html`<span class="cvg-nums">${r(g.pre)} → <b>${r(g.post)}</b></span>`}
+            <span class=${`chev${open ? " open" : ""}`}></span>
+          </div>
+          <div class="cvg-gauge">
+            ${g && html`<${Gauge} g=${g} />`}
+            ${args && html`<div class="cvg-args"><span class="cmdname">/compact</span> ${args}</div>`}
+          </div>
         </div>
-        ${pct && html`<div class="cv-bar"><span class="cv-bar-pre" style=${`width:${pct.pre}%`}></span><span class="cv-bar-post" style=${`width:${pct.post}%`}></span></div>
-        <div class="cv-legend"><span>context ${pct.pre}%</span><span class="cv-legend-post">now ${pct.post}%</span></div>`}
+        ${open && html`<div class="cvg-body md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>`}
       </div>
-      ${panel}
     </div>`;
   }
   return html`<div class=${`compact-row-wrap${open ? " open" : ""}`}>
@@ -466,12 +472,26 @@ function nextStep(text) {
     .join(" ");
 }
 
-// PROTOTYPE: context fill before and after, in percent of the window.
-/** @param {any} c @param {number | null} size */
-function gauge(c, size) {
-  if (c.preTokens == null || c.postTokens == null) return null;
-  const win = size || (c.preTokens > 200_000 ? 1_000_000 : 200_000);
-  return { pre: Math.min(100, Math.round((c.preTokens * 100) / win)), post: Math.max(1, Math.round((c.postTokens * 100) / win)) };
+// PROTOTYPE: context fill before and after as percent of the model's window (the statusline's
+// denominator, so the numbers match the dock's pill), plus where autocompaction fires: the
+// bridge would read Claude Code's `autoCompactWindow` setting; the fixture carries it.
+/** @param {number | undefined} pre @param {number | undefined} post @param {number | null} size */
+function gauge(pre, post, size) {
+  if (pre == null || !size) return null;
+  const at = transcript.value && /** @type {any} */ (transcript.value).compactAt;
+  const pct = (/** @type {number} */ n) => Math.min(100, (n * 100) / size);
+  return { pre: pct(pre), post: post != null ? pct(post) : null, at: at && at < size ? pct(at) : null };
+}
+
+// PROTOTYPE: the bar and its one-line legend, shared by the landed and live cards so a landing
+// swaps fills without moving anything.
+/** @param {{ g: { pre: number, post: number | null, at: number | null }, live?: boolean }} props */
+function Gauge({ g, live = false }) {
+  return html`<div class="cvg-bar">
+    <span class=${`cvg-pre${live ? " live" : ""}`} style=${`width:${g.pre}%`}></span>
+    ${g.post != null && html`<span class="cvg-post" style=${`width:max(4px, ${g.post}%)`}></span>`}
+    ${g.at != null && html`<span class="cvg-at" style=${`left:${g.at}%`}></span>`}
+  </div>`;
 }
 
 // A compaction in flight: the same divider in mint with a stopwatch. m:ss on tabular
@@ -484,7 +504,6 @@ export function CompactingRow({ since }) {
   const v = compactVariant.value;
   const clock = secs != null ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "";
   const sl = transcript.value && transcript.value.statusline;
-  const pctNow = sl ? Number((sl.match(/\((\d+)%\)/) || [])[1]) || null : null;
   if (v === "B")
     return html`<div class="cv-wrap"><div class="cv-card live">
       <div class="cv-head"><span class="ldot"></span><span class="cv-title">Compacting</span><span class="cv-change">${clock}</span></div>
@@ -495,12 +514,18 @@ export function CompactingRow({ since }) {
       <div class="cv-ch-head"><span class="cv-ch-title">↻ Compacting…</span><span class="cv-change">${clock}</span></div>
       <div class="cv-ch-next">Claude is writing the summary it will pick up from.</div>
     </div>`;
-  if (v === "D")
-    return html`<div class="cv-wrap"><div class="cv-card live">
-      <div class="cv-head"><span class="ldot"></span><span class="cv-title">Compacting</span><span class="cv-change">${clock}</span></div>
-      ${pctNow && html`<div class="cv-bar"><span class="cv-bar-pre live" style=${`width:${pctNow}%`}></span></div>
-      <div class="cv-legend"><span>context ${pctNow}%</span><span class="cv-legend-post">summarizing…</span></div>`}
-    </div></div>`;
+  if (v === "D") {
+    const size = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
+    const used = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[0] || "") : null;
+    const g = used != null ? gauge(used, undefined, size) : null;
+    return html`<div class="cv-wrap"><div class="cvg live"><div class="cvg-top">
+      <div class="cvg-head">
+        <span class="ldot"></span><span class="cvg-title">Compacting</span>
+        <span class="cvg-nums">${g ? `${Math.round(g.pre)}% · ` : ""}${clock}</span>
+      </div>
+      <div class="cvg-gauge">${g && html`<${Gauge} g=${g} live=${true} />`}</div>
+    </div></div></div>`;
+  }
   return html`<div class="compact-row live">
     <span class="compact-rule"></span>
     <span class="compact-label">↻ compacting${time}</span>

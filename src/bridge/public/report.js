@@ -421,9 +421,7 @@ const liveItems = (/** @type {Exchange} */ ex) => {
 // PROTOTYPE (branch prototype/compact-variants): cycles the compaction look.
 const COMPACT_VARIANTS = [
   ["A", "divider (today)"],
-  ["B", "card"],
-  ["C", "chapter + next step"],
-  ["D", "card + context gauge"],
+  ["D", "context gauge"],
 ];
 function CompactBar() {
   const i = Math.max(

@@ -226,7 +226,7 @@ export const FIXTURE_TRANSCRIPT = {
       role: "user",
       at: ago(95 * m),
       compactSummary: true,
-      compact: { trigger: "manual", preTokens: 164_000, postTokens: 18_000, durationMs: 66_000, command: "/compact" },
+      compact: { trigger: "manual", preTokens: 312_000, postTokens: 21_000, durationMs: 66_000, command: "/compact keep the auth decisions and the open TODOs" },
       content: [
         {
           type: "text",
@@ -328,7 +328,7 @@ export const FIXTURE_TRANSCRIPT = {
       at: ago(91.5 * m),
       turnIndex: 7,
       compactSummary: true,
-      compact: { trigger: "auto", preTokens: 187_000, postTokens: 23_000, durationMs: 48_000 },
+      compact: { trigger: "auto", preTokens: 467_000, postTokens: 23_000, durationMs: 72_000 },
       content: [
         {
           type: "text",
@@ -521,7 +521,8 @@ export const FIXTURE_TRANSCRIPT = {
   // Mode + statusline exactly as the pane renders them (marker, percent, full four
   // segments) — the client does the shortening, so the fixture must carry the raw shape.
   mode: "⏵⏵ auto mode on",
-  statusline: "124k/200k (62%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
+  compactAt: 500_000, // PROTOTYPE: Claude Code's autoCompactWindow
+  statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
   // Background work: one script wait + agents on both sides of lastPromptAt, so the
   // pill (🤖 1 ⏳ 1) and the sheet's waiting/running/fresh/earlier grouping all render.
   pendingScripts: [
