@@ -10,24 +10,25 @@ const STREAM_GAP_MIN_VISIBLE_MS = 3_000;
 
 /**
  * One failed request, or null when the app cancelled it itself (AbortError). `error` is the
- * rejection's name — TimeoutError: no response before the timeout; TypeError: the
+ * rejection as thrown; only its `name` is read — TimeoutError: no response before the timeout; TypeError: the
  * connection failed outright. `status` instead: something answered with a 5xx (a 502 from
  * Tailscale serve means the tunnel reached the VM and the bridge didn't answer).
  * `signal` is the one the request ran with: WebKit rejects a timed-out fetch with
  * AbortError, so only the signal's reason tells a timeout from the app's own cancel.
- * @param {{ url: string, method: string, startedAt: number, now: number, error?: { name: string }, signal?: { reason?: { name?: string } } | null, status?: number, hidden: boolean, foregroundAt: number, online: boolean }} args
+ * @param {{ url: string, method: string, startedAt: number, now: number, error?: unknown, signal?: { reason?: { name?: string } } | null, status?: number, hidden: boolean, foregroundAt: number, online: boolean }} args
  * @returns {Record<string, unknown> | null}
  */
 export function fetchFailure({ url, method, startedAt, now, error, signal, status, hidden, foregroundAt, online }) {
   const timedOut = signal?.reason?.name === "TimeoutError";
-  if (error?.name === "AbortError" && !timedOut) return null;
+  const name = typeof error === "object" && error !== null && "name" in error && typeof error.name === "string" ? error.name : undefined;
+  if (name === "AbortError" && !timedOut) return null;
   return {
     kind: "fetch",
     at: new Date(startedAt).toISOString(),
     method,
     path: new URL(url, "http://x").pathname,
     ms: now - startedAt,
-    ...(status ? { status } : { error: timedOut ? "TimeoutError" : (error?.name ?? "Error") }),
+    ...(status ? { status } : { error: timedOut ? "TimeoutError" : (name ?? "Error") }),
     hidden,
     sinceForegroundMs: startedAt - foregroundAt,
     online,

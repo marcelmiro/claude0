@@ -56,7 +56,7 @@ window.fetch = (input, init = {}) => {
   headers.set("x-claude0-device", DEVICE_ID);
   const startedAt = Date.now();
   const opts = withTimeout({ ...init, headers }, API_TIMEOUT_MS);
-  const traced = (/** @type {{ status?: number, error?: { name: string } }} */ extra) => {
+  const traced = (/** @type {{ status?: number, error?: unknown }} */ extra) => {
     const failure = fetchFailure({
       url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       method: init.method || "GET",
@@ -82,7 +82,7 @@ window.fetch = (input, init = {}) => {
         // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
         // A request from before the last foreground rejects just after resync cleared the
         // evidence; it says nothing about the link now.
-        if (traced({ error: error instanceof Error ? error : undefined }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )
