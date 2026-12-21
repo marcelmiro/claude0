@@ -24,9 +24,9 @@ const KICKOFF = /^(?:Continue from )?\/tmp\/handoff-/;
 
 /**
  * The main thread's still-open Bash call running this launch: its newest tool call in the
- * session's hook log. Subagents share the parent's session id, env, pane and socket, and
- * their tool calls aren't logged (`LOG_EVENT_SNIPPET`), so while one runs the main thread's
- * newest call is the Agent call that started it. A backgrounded call logs its PostToolUse
+ * session's hook log. Subagents share the parent's session id, env, pane and socket; the few
+ * subagent tool calls `LOG_EVENT_SNIPPET` logs carry `agent_id` and are skipped, so while one
+ * runs the main thread's newest call is the Agent call that started it. A backgrounded call logs its PostToolUse
  * at once and reads as finished. Failed calls never log one, so only the newest call counts.
  */
 export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): HookEvent | null {
