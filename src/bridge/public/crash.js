@@ -80,8 +80,10 @@ export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
   };
 }
 
-/** @type {readonly ClientScreen[]} */
-const SCREENS = ["session", "shell", "new-session", "history", "home"];
+/** @type {Record<ClientScreen, true>} */
+const SCREENS = { session: true, shell: true, "new-session": true, history: true, home: true };
+/** @param {unknown} s @returns {s is ClientScreen} */
+const isScreen = (s) => typeof s === "string" && Object.hasOwn(SCREENS, s);
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -92,15 +94,14 @@ function queuedEntry(v) {
   const { kind, at, message, stack, source, screen, build } = v;
   if (kind !== "error" && kind !== "rejection") return null;
   if (typeof at !== "string" || typeof message !== "string" || typeof build !== "string") return null;
-  const onScreen = SCREENS.find((s) => s === screen);
-  if (!onScreen) return null;
+  if (!isScreen(screen)) return null;
   return {
     kind,
     at,
     message,
     stack: typeof stack === "string" ? stack : undefined,
     source: typeof source === "string" ? source : undefined,
-    screen: onScreen,
+    screen: screen,
     build,
   };
 }
