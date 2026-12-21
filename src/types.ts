@@ -788,3 +788,218 @@ export type TranscriptEvent =
       newTurns: TranscriptTurn[];
       payload: Omit<TranscriptPayload, "turns">;
     };
+
+/** What a route answers when it refuses: the request guard's verdict, bad arguments, or nothing to serve. */
+export interface Refusal {
+  ok: false;
+  reason: string;
+}
+
+/**
+ * What a session verb answers (`POST /sessions/new` and `POST /sessions/:id/<verb>`): `ok`,
+ * a `reason` when it failed, and the fields only some verbs set. Flat rather than a union per
+ * verb: portkey's `action()` posts every verb through one reader.
+ */
+export interface ActionReply {
+  ok: boolean;
+  reason?: string;
+  /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
+  sessionId?: string;
+  /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
+   *  `/interrupt`: Claude's queue held messages at the Escape (`queuedAtEscape`). */
+  queued?: boolean;
+  /** A held stash popped back into the box after the submit and couldn't be stashed again. */
+  restashFailed?: boolean;
+  /** `/snooze`: the resolved wake, so the phone toasts it without re-deriving it. */
+  wakeAt?: number;
+  /** `/config`: Claude's verbatim confirmation line, and whether a dialog came up for the switch. */
+  line?: string;
+  dialog?: boolean;
+  /** A 500 before the inbox store was written: nothing changed. */
+  applied?: false;
+}
+
+/** One row of `GET /repos`: the new-session picker and History's repo chips. */
+export interface RepoEntry {
+  name: string;
+  path: string;
+  branch: string;
+  isWorktree: boolean;
+  /** Rank among recently used repos (0 = newest); absent for worktrees and unused repos. */
+  recent?: number;
+  head?: string;
+  committedAt?: number;
+}
+
+/** `GET /history`: one page of the archive, browsed or searched. */
+export interface HistoryPayload {
+  rows: HistoryRow[];
+  /** The next page's cursor (ms): only while browsing, and only when this page filled. */
+  before: number | null;
+  /** The repo chips: your repos the query still matches, with their counts. */
+  repos: { repo: string; count: number }[];
+}
+
+/**
+ * A slash-command the bridge composer can suggest (`GET /sessions/:id/skills`). `name` is
+ * stored WITHOUT the leading `/` (the UI prepends it). Sending `/${name} ` to a pane runs it;
+ * the trailing space the UI adds closes Claude's own native `/` autocomplete so the submit
+ * lands on the literal buffer.
+ */
+export interface SlashCommand {
+  name: string;
+  description: string;
+  source: "builtin" | "plugin" | "user" | "project";
+}
+
+/** `GET /composer`: the composer button's pinned skills (config `ui.composerSkills`). */
+export interface ComposerConfig {
+  skills: string[];
+}
+
+/** `GET /dictation`: whether the host can transcribe (an OpenAI key is set). */
+export interface DictationAvailability {
+  available: boolean;
+}
+
+/** `POST /dictation/:id/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
+export interface DictationCleanup {
+  ok: true;
+  text: string;
+  guarded: boolean;
+}
+
+/** `POST /dictation/outcome`: the mis-hearings it learned from the sent text, for the Undo. */
+export interface DictationOutcome {
+  ok: true;
+  learned: { heard: string; meant: string }[];
+}
+
+/** `GET /push/vapid-key`. */
+export interface PushVapidKey {
+  key: string;
+}
+
+/** `GET /push/subscribed`: whether the bridge still holds this device's subscription. */
+export interface PushSubscribed {
+  subscribed: boolean;
+}
+
+/** `GET /push/recent`: session id → when the bridge pushed it to this device (ms), delete-on-read. */
+export interface PushRecent {
+  pushes: Record<string, number>;
+}
+
+/** One run in the shell sheet's scrollback. */
+export interface ShellRun {
+  command: string;
+  exit: number | null; // null = killed (timeout or output cap)
+  stdout: string;
+  stderr: string;
+  ms: number;
+  truncated: boolean;
+  at: number; // ms timestamp the run finished
+}
+
+/** `GET /shell`: the scrollback, oldest first. */
+export interface ShellScrollback {
+  runs: ShellRun[];
+}
+
+/** `POST /shell`: the run it just finished. */
+export interface ShellRunReply {
+  ok: true;
+  run: ShellRun;
+}
+
+export interface FileDiff {
+  branch: string;
+  base: string; // default-branch name diffed against ("" when falling back to HEAD/empty)
+  status?: string; // single-letter status vs base: A(dded) / M(odified) / D(eleted). Absent when empty.
+  orig?: string; // for a rename (status R), the OLD path — the view says "renamed from …"
+  add: number;
+  del: number;
+  patch?: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+  empty?: boolean;
+}
+
+export interface ChangedFile {
+  path: string; // for a rename, the NEW path
+  status: string; // git status vs base: A(dded) / M(odified) / D(eleted) / R(enamed) / T(ype)
+  orig?: string; // for a rename (status R), the OLD path — lets the diff view render the true rename
+  add: number;
+  del: number;
+  binary: boolean;
+  untracked?: true; // not in git at all: on the default branch the phone card counts these apart
+}
+
+export interface ChangeTier {
+  key: TierKey;
+  /** Diff endpoints for this tier. `to: ""` means the working tree. */
+  from: string;
+  to: string;
+  files: ChangedFile[];
+  add: number;
+  del: number;
+}
+
+/** `GET /sessions/:id/changes`: what the branch changed vs its base, and the same work split by how far it travelled. */
+export interface BranchChanges {
+  root: string;
+  branch: string;
+  base: string;
+  files: ChangedFile[];
+  tiers?: ChangeTier[];
+  pushed?: boolean;
+  unpushedCount?: number;
+}
+
+export type PullRequestInfo =
+  /** Nothing to link, or nothing known: detached HEAD, default branch, no/unsupported remote, or
+   *  gh failed — `unknown` marks that last case, where a PR may exist. */
+  | { state: "none"; unknown?: true }
+  /** Branch exists only locally — there is no remote ref to open a PR against yet. */
+  | { state: "local-only"; branch: string }
+  /** Pushed, but no PR yet — `compareUrl` opens GitHub's "open a pull request" form. */
+  | { state: "no-pr"; branch: string; compareUrl: string }
+  | {
+      state: "open" | "draft" | "merged" | "closed";
+      branch: string;
+      number: number;
+      title: string;
+      url: string;
+      /** GitHub's review decision, when it has one: APPROVED / CHANGES_REQUESTED / … */
+      reviewDecision?: string;
+      /** A check on the head commit failed (a cancelled run doesn't count — superseded runs cancel). */
+      failing: boolean;
+      /** The PR's own LOC delta — the merge-base diff GitHub shows, not the local worktree's. */
+      add: number;
+      del: number;
+    };
+
+export interface SessionPr {
+  /** `owner/repo` */
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: "open" | "draft" | "merged" | "closed";
+  failing: boolean;
+  changesRequested: boolean;
+  /** The PR of the checkout the changes card measures. */
+  here: boolean;
+}
+
+/** `GET /sessions/:id/pr`. */
+export interface SessionPrs {
+  /** The session's own repo (`owner/repo`), "" when unknown — the client names other repos. */
+  repo: string;
+  /** The measured checkout's branch state: carries `no-pr` / `local-only` for the files list. */
+  branch: PullRequestInfo;
+  /** The measured checkout's PR first, then open/draft, then merged/closed, each newest first. */
+  prs: SessionPr[];
+  /** False when a lookup failed (gh offline, auth): an open PR may be missing, so "all merged" can't be said. */
+  complete: boolean;
+}

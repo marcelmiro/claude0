@@ -80,6 +80,7 @@ export function List() {
     const rows = all.filter((s) => homeSection(s) === key);
     return { key, title, rows };
   }).filter((g) => g.rows.length > 0);
+  /** @param {import("../../types").SessionRow} s */
   const renderInboxRow = (s) => {
     const ib = s.inbox;
     // Sub-line = repo + the parked detail (wake countdown / block note) only. The

@@ -5,9 +5,8 @@
 // is DERIVED here at read time from timestamps, so concurrent renderers
 // never race to write transitions.
 
-import type { Section, SessionGroup } from "../types";
+import type { PullRequestInfo, Section, SessionGroup } from "../types";
 import type { EditScan } from "./edit-dir";
-import type { PullRequestInfo } from "./pull-request";
 
 export type Disposition =
   | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local

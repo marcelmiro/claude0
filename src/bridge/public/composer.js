@@ -55,6 +55,15 @@ import {
   wordChanges,
 } from "./dictation.js";
 
+/**
+ * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").DictationCleanup} DictationCleanup
+ * @typedef {import("../../types").DictationOutcome} DictationOutcome
+ * @typedef {import("../../types").HistoryPayload} HistoryPayload
+ * @typedef {import("../../types").Refusal} Refusal
+ * @typedef {import("../../types").SlashCommand} SlashCommand
+ */
+
 // Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
 // back to its own input box — the turn drops off the active branch, so the phone's thread
 // loses the message and the composer is empty, with the text stranded in the Mac pane.
@@ -136,7 +145,9 @@ export function SendNotice() {
     try {
       const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
       if (!r.ok) throw new Error(String(r.status));
-      const row = (await r.json()).rows.find((s) => s.id === other.sid);
+      /** @type {HistoryPayload} */
+      const page = await r.json();
+      const row = page.rows.find((s) => s.id === other.sid);
       if (reviewFrom.value !== review) return;
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
       if (row?.isActive) refreshSessions();
@@ -284,8 +295,15 @@ export function Composer({ disabled, status, retry }) {
   // "/" slash-command menu. Kept in a ref (not state) so the once-attached native
   // beforeinput/keydown listeners below never read stale values; `rerender` repaints.
   // front: opened from the composer button's "All skills" — a pick goes to the draft's front.
-  const slash = useRef({ open: false, filtered: [], active: 0, front: false });
-  const slashCache = useRef(new Map()); // sid → fetched command list (one fetch per session)
+  const slash = useRef(
+    /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */ ({
+      open: false,
+      filtered: [],
+      active: 0,
+      front: false,
+    }),
+  );
+  const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // sid → fetched command list (one fetch per session)
   const [, forceRender] = useState(0);
   const rerender = () => forceRender((n) => (n + 1) & 0xffff);
   const sid = selectedId.value; // read in render so the component re-subscribes on session switch
@@ -432,7 +450,16 @@ export function Composer({ disabled, status, retry }) {
       headers: { "content-type": "application/json" },
       body: "{}",
     })
-      .then((r) => r.json().catch(() => ({})))
+      .then(async (r) => {
+        /** @type {Partial<ActionReply>} */
+        let d;
+        try {
+          d = await r.json();
+        } catch {
+          d = {};
+        }
+        return d;
+      })
       .then((d) => {
         if (d && d.ok === false) return restore(d.reason || "interrupt failed");
         if (typeof d?.queued !== "boolean") return; // no read of Claude's queue — keep the guess
@@ -451,11 +478,13 @@ export function Composer({ disabled, status, retry }) {
     slash.current.open = false;
     rerender();
   }
+  /** @param {string} id @returns {Promise<SlashCommand[]>} */
   async function loadSlashItems(id) {
     const cache = slashCache.current;
     if (cache.has(id)) return cache.get(id);
     try {
       const r = await fetch(`/sessions/${encodeURIComponent(id)}/skills`);
+      /** @type {SlashCommand[]} */
       const data = r.ok ? await r.json() : [];
       const list = Array.isArray(data) ? data : [];
       cache.set(id, list);
@@ -500,6 +529,7 @@ export function Composer({ disabled, status, retry }) {
     slash.current = { open: filtered.length > 0, filtered, active: 0, front: false };
     rerender();
   }
+  /** @param {SlashCommand | undefined} cmd */
   function selectSlash(cmd) {
     const el = ref.current;
     if (!el || !cmd) return;
@@ -757,6 +787,7 @@ export function Composer({ disabled, status, retry }) {
   // as inserted, so an edit made during the cleanup always wins. Every outcome flashes, so
   // "finished, nothing to fix" never looks like "still running".
   async function cleanDictation(forSid, id, entry) {
+    /** @type {DictationCleanup | Refusal | null} */
     let res;
     setCleaning((n) => n + 1);
     try {
@@ -803,7 +834,8 @@ export function Composer({ disabled, status, retry }) {
       signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
     })
       .then((r) => r.json())
-      .then(({ learned }) => {
+      .then((/** @type {DictationOutcome | Refusal} */ reply) => {
+        const learned = "reason" in reply ? undefined : reply.learned;
         if (!learned?.length) return;
         const forget = () =>
           fetch("/dictation/forget", {

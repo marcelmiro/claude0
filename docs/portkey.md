@@ -33,28 +33,58 @@ What the bridge sends the phone is typed once, in `src/types.ts` (§ What the br
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
 `?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
-`HistoryRow` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id` and
-`DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`. Both sides read the same declarations:
+`HistoryPayload` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id`,
+`DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`, and one type for every other route the phone reads (`/repos`,
+`/shell`, `/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
+cards). Two cover many routes:
+
+- `Refusal` (`{ ok: false, reason }`) is what any route answers when it refuses.
+- `ActionReply` is what every session verb answers (`/sessions/new`, `/sessions/:id/<verb>`).
+  It is one flat shape, not a union per verb, because `actions.js`'s `action()` reads every
+  verb through one reader; `core/`'s `SendResult` is a `Pick` of it.
+
+Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
-  `historyPayload`, the dictate route's `satisfies DictateResponse` and `DictateRefusal`), and `stream.ts` builds the delta GET body and the pushed frames from them
-  (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
-  type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
-  drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property
-  check, so a renamed key would pass.
+  `historyPayload`, `reposPayload`, and `satisfies` on each
+  literal body the phone reads, refusals included), and `stream.ts` builds the delta GET
+  body and the pushed frames from them (`transcriptGetBody`, `pushTranscript`,
+  `pushSessions`), so a field that drifts from the type fails `bun check`. Write an optional
+  key as `key: cond ? value : undefined` (JSON drops the undefined), never
+  `...(cond ? { key } : {})`: a spread skips the excess-property check, so a renamed key
+  would pass.
+- `fixtures.ts` builds the fixtures bridge's canned bodies as the same types
+  (`fixtureSessions`, `fixtureTranscript`, and `fixtureData`'s union of route bodies), so a
+  renamed field fails there too. A fixture that doesn't fit its type is fixed in the fixture,
+  never by widening `src/types.ts`.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
-  in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
-  fetch and push lands typed), `composer.js` (the dictate response), `dictation.js`
-  (`liveComposer.land`), `session-format.js` and `shared/sync.js`.
+  at every `await r.json()`, plus what holds or renders a response past it: the signals and
+  caches (`state.js`'s `sessions`, `transcript` and `historySession`, `history.js`'s
+  `history`, `shell.js`'s scrollback, `files.js`'s caches), component state (`files.js`'s
+  `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
+  `{ offline: true }` placeholder and narrowed by the placeholder's key), and the components
+  and helpers annotated with `@param` (`files.js`, `new-session.js`, `history.js`, `list.js`'s
+  inbox rows, `turn.js`'s `Turn`, `shell.js`'s run row, the composer's slash menu and dictate response,
+  `dictation.js`'s `liveComposer.land`). The browser
+  check isn't strict, so any other unannotated parameter or `useState(null)` reads as `any`
+  and a renamed field passes there: annotate a reader when you work in it.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).
 
 The JSON a response parses into is typed at the `await r.json()` that receives it, never
-cast deeper in. A response type that the client builds a stand-in for (a just-launched
-thread, a History row opened as a session) fills the fields it lacks with their empty values
-instead of loosening the type.
+cast deeper in. A body the server may refuse is typed as the union it sends (`X | Refusal`)
+and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), never by the
+success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
+instead of failing, so a renamed field would pass. Outside strict mode `!body.ok` never
+narrows to the refusal (without `strictNullChecks` any `ok` might be undefined); only
+`body.ok` narrows to the success. The client's own fallback for a body that isn't JSON goes
+through `try { x = await r.json() } catch { x = {} }` with `x` typed `Partial<…>`, never
+`r.json().catch(() => fallback)`: that expression is `any`, so neither the body nor the
+fallback is checked. A response type that the client builds a
+stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
+lacks with their empty values instead of loosening the type.
 
 **Strict mode grows from the leaves.** `tsconfig.web.strict.json` lists the files held to
 `strict`, and `bun run typecheck` checks them. Strict checks a file's imports too, so a module

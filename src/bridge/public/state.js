@@ -51,7 +51,7 @@ export const pickerLaunch = signal(/** @type {{ path: string, label: string, err
 // A picker launch that finished after the picker was left: { label, repo, sessionId?, error? } —
 // Home offers "open" (never yanks you off another screen) or "retry".
 export const launchNotice = signal(
-  /** @type {{ label: string, repo: import("../../types").WizardRepo, sessionId?: string, error?: string } | null} */ (null),
+  /** @type {{ label: string, repo: import("../../types").RepoEntry, sessionId?: string, error?: string } | null} */ (null),
 );
 export const restoring = signal(false); // true while a /restore request is in flight (blocks the button)
 // Long-pressed user message → action sheet (null = closed).

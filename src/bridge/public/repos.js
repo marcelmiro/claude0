@@ -1,11 +1,14 @@
 // The repo list: the new-session picker shows it and History's repo chips rank by it.
 import { signal } from "@preact/signals";
 
+/** @typedef {import("../../types").RepoEntry} RepoEntry */
+
 export const repos = signal(loadSavedRepos()); // null = loading, [] = loaded; hydrated from the last fetch
 
 // The phone→VM link can stall a request for seconds while the bridge answers in ~1ms, so
 // the picker paints the last-fetched list immediately and revalidates behind it; a failed
 // refresh keeps the held list rather than blanking it.
+/** @returns {RepoEntry[] | null} */
 function loadSavedRepos() {
   try {
     const saved = JSON.parse(localStorage.getItem("claude0-repos") || "null");
@@ -19,6 +22,7 @@ export async function refreshRepos() {
   try {
     const r = await fetch("/repos");
     if (!r.ok) throw new Error(String(r.status));
+    /** @type {RepoEntry[]} */
     const list = await r.json();
     repos.value = list;
     try {

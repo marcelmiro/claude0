@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
-import type { PendingHandoff } from "../types";
+import type { ActionReply, PendingHandoff, Refusal } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { trustCursor } from "./session-api";
@@ -88,7 +88,7 @@ Manual kickoff: ${kickoff(file, doc)}`);
 }
 
 type Decision = "approve" | "decline";
-type Result = { ok: true; sessionId?: string } | { ok: false; reason: string };
+type Result = ({ ok: true } & Pick<ActionReply, "sessionId">) | Refusal;
 
 export async function decideHandoff(store: InboxStore, parent: string, id: string, decision: Decision): Promise<Result> {
   const offer = store.takeHandoff(parent, id);
