@@ -635,7 +635,8 @@ lint` fails a page module's catch that drops its error (`scripts/quiet-catches.t
   every JSON answer and in each 15 s stream `ping` (`{ trace }`). Until the first answer the
   phone holds up to 50 entries; tracing off drops them and holds nothing more; on sends them.
 - **Apart from crash reports.** Entries live in memory, with their own limit: one per site
-  and error name a minute (the next carries how many it held back), 200 a page life. They
+  and error name a minute (the next carries how many it held back), and at most 200 sites a
+  page life, so a catch that fails every render still gets its line a minute. They
   never touch § Client errors' queue or its cap, so routine misses can't hide a crash.
 - **Skipped:** an `AbortError` (a deliberate cancel) and a fetch failure `net.js` already
   traced (§ Network trace marks it).

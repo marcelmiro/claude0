@@ -126,3 +126,22 @@ test("tracing never touches localStorage, so it can't evict or block a crash rep
     Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
+
+test("a site that keeps failing posts once a minute for good, and only new sites past the cap are dropped", async () => {
+  const { posts, fetchFn } = fakeBridge();
+  sendCaughtWith(fetchFn);
+  setTracing(true);
+  const t0 = Date.now();
+  function parsesTeammateReport() {
+    traceCatch(new SyntaxError("not JSON"));
+  }
+  for (let minute = 0; minute < 250; minute++) {
+    setSystemTime(new Date(t0 + minute * 61_000));
+    parsesTeammateReport(); // one site, every minute
+    await settle();
+  }
+  expect(posts.flat()).toHaveLength(250);
+  traceCatch(new TypeError("a new site still gets through"));
+  await settle();
+  expect(posts.flat().at(-1)?.message).toBe("TypeError: a new site still gets through");
+});

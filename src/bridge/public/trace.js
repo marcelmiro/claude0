@@ -10,13 +10,12 @@ import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS } from "./client-errors.js";
  */
 
 const REPEAT_MS = 60_000; // one entry per site and error name a minute, like the host's traceCatch
-const PAGE_CAP = 200; // entries per page life
+const SITE_CAP = 200; // distinct sites and error names a page life: a site already seen keeps its one a minute
 const SEND_TIMEOUT_MS = 12_000;
 /** @type {CaughtError[]} */
 let held = [];
 /** @type {Map<string, { at: number, skipped: number }>} */
 const lastAt = new Map();
-let taken = 0;
 /** What the bridge last said about debug.log; null until it has answered. @type {boolean | null} */
 let tracing = null;
 /** @type {{ fetch: PostFetch, device: string | undefined } | null} */
@@ -67,19 +66,19 @@ export function markRecorded(err) {
  */
 export function traceCatch(err) {
   try {
-    if (tracing === false || taken >= PAGE_CAP) return;
+    if (tracing === false) return;
     if (err !== null && typeof err === "object" && recorded.has(err)) return;
     if (err instanceof DOMException && err.name === "AbortError") return;
     const site = callerSite(new Error().stack).slice(0, CAUGHT_FIELD_CAPS.site);
     const key = `${site}|${err instanceof Error ? err.name : typeof err}`;
     const now = Date.now();
     const last = lastAt.get(key);
+    if (!last && lastAt.size >= SITE_CAP) return;
     if (last && now - last.at < REPEAT_MS) {
       last.skipped++;
       return;
     }
     lastAt.set(key, { at: now, skipped: 0 });
-    taken++;
     held.push({
       at: new Date(now).toISOString(),
       site,
@@ -144,7 +143,6 @@ export function noteTraceHeader(r) {
 export function resetTrace() {
   held = [];
   lastAt.clear();
-  taken = 0;
   tracing = null;
   sender = null;
   sending = false;
