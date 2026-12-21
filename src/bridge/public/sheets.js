@@ -24,7 +24,7 @@ export function ActionSheet() {
   const m = menuText.value;
   // Rewind discards the thread's tail (and, for "both", file changes) — like the session
   // sheet's Archive, it takes a second tap that swaps the sheet to an explicit confirm.
-  const [confirm, setConfirm] = useState(null); // null | "conversation" | "both"
+  const [confirm, setConfirm] = useState(/** @type {null | "conversation" | "both"} */ (null));
   useEffect(() => setConfirm(null), [m]);
   if (m == null) return null;
   const close = () => (menuText.value = null);
@@ -32,7 +32,7 @@ export function ActionSheet() {
   const busy = session && (session.status === "running" || session.status === "waiting");
   return html`
     <div class="scrim" onClick=${close}>
-      <div class="sheet" onClick=${(e) => e.stopPropagation()}>
+      <div class="sheet" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>
         <div class="sheetgroup">
           <div class="sheetpreview">${m.text}</div>
           ${
@@ -56,7 +56,7 @@ export function ActionSheet() {
                 ${
                   !m.assistant &&
                   !busy &&
-                  m.upCount > 0 &&
+                  (m.upCount ?? 0) > 0 &&
                   html`<button class="vrow danger" onClick=${() => setConfirm("conversation")}>
                   <span class="vg">${vicon(VICONS.undo)}</span>Rewind conversation to here
                 </button>`
@@ -64,7 +64,7 @@ export function ActionSheet() {
                 ${
                   !m.assistant &&
                   !busy &&
-                  m.upCount > 0 &&
+                  (m.upCount ?? 0) > 0 &&
                   m.canCode &&
                   html`<button class="vrow danger" onClick=${() => setConfirm("both")}>
                   <span class="vg">${vicon(VICONS.code)}</span>Rewind code + conversation
@@ -85,7 +85,7 @@ export function ActionSheet() {
 // sheet to an explicit confirm — no accidental kills from a fat-fingered long-press.
 // Stroke icons for the sheets' glyph columns (session, message) — same feather family
 // as the bell/history buttons, tinted via currentColor (the reason these aren't emoji).
-const vicon = (paths) =>
+const vicon = (/** @type {string} */ paths) =>
   html`<svg
     width="16"
     height="16"
@@ -122,9 +122,9 @@ const SNOOZE_PRESETS = [
 
 export function SessionSheet() {
   const s = sessionMenu.value;
-  const [confirm, setConfirm] = useState(null); // null | "archive" | "fork" | "snooze" | "block" — the open sub-state
+  const [confirm, setConfirm] = useState(/** @type {null | "archive" | "fork" | "snooze" | "block"} */ (null)); // the open sub-state
   const [note, setNote] = useState(""); // block-note draft (block sub-state only)
-  const [pendingPreset, setPendingPreset] = useState(null); // snooze sub-state: the preset awaiting confirm
+  const [pendingPreset, setPendingPreset] = useState(/** @type {string | null} */ (null)); // snooze sub-state: the preset awaiting confirm
   // The sheet returns null when closed instead of unmounting, so `confirm` would
   // otherwise persist — reset it each time the target changes (open/close/switch).
   useEffect(() => {
@@ -142,7 +142,7 @@ export function SessionSheet() {
   const parked = section === "parked";
   return html`
     <div class="scrim" onClick=${close}>
-      <div class="sheet" onClick=${(e) => e.stopPropagation()}>
+      <div class="sheet" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>
         <div class="sheetgroup">
           <div class="sheethead">
             <span class="dot" style=${dotStyle(s)}></span>
@@ -177,7 +177,7 @@ export function SessionSheet() {
                       Claude is mid-turn — snoozing ends the run and parks the session until it
                       wakes.
                     </div>
-                    <button class="accent-fill" onClick=${() => snoozeSession(pendingPreset)}>
+                    <button class="accent-fill" onClick=${() => pendingPreset && snoozeSession(pendingPreset)}>
                       Snooze
                       ${(SNOOZE_PRESETS.find(([p]) => p === pendingPreset) || [])[1] || pendingPreset}
                     </button>
@@ -193,8 +193,8 @@ export function SessionSheet() {
                       class="blockinput"
                       placeholder="blocked on…"
                       value=${note}
-                      onInput=${(e) => setNote(e.target.value)}
-                      onKeyDown=${(e) => e.key === "Enter" && blockSession(note)}
+                      onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setNote(e.target.value)}
+                      onKeyDown=${(/** @type {KeyboardEvent} */ e) => e.key === "Enter" && blockSession(note)}
                     />
                     <button class="accent-fill" onClick=${() => blockSession(note)}>Block</button>
                     <button class="sheetcancel" onClick=${() => setConfirm(null)}>Cancel</button>`
@@ -233,7 +233,7 @@ export function SessionSheet() {
                     ${
                       parked &&
                       html`<button class="vrow" onClick=${unparkSession}>
-                      <span class="vg">${vicon(VICONS.undo)}</span>${s.inbox.note != null ? "Unblock" : "Unsnooze"}
+                      <span class="vg">${vicon(VICONS.undo)}</span>${s.inbox?.note != null ? "Unblock" : "Unsnooze"}
                     </button>`
                     }
                     ${
@@ -300,6 +300,7 @@ const EFFORT_OPTS = [
 // "Opus · High" for the session sheet row. A session left on an older Opus — whose arg key is
 // its full id, not an option — reads as its version. An unparsed value (statusline not
 // rendering it) shows as "—".
+/** @param {import("../../types").TranscriptPayload | null} t */
 function configLabel(t) {
   const m = t && t.model;
   const mo = MODEL_OPTS.find((o) => o.key === m);
@@ -315,15 +316,16 @@ export function ConfigSheet() {
   const t = transcript.value;
   const curModel = t && t.model;
   const curEffort = t && t.effort;
-  const apply = async (body) => {
+  const apply = async (/** @type {Record<string, unknown>} */ body) => {
     const sid = selectedId.value;
     close();
+    if (!sid) return;
     const data = await actionJson(`/sessions/${encodeURIComponent(sid)}/config`, body);
     if (data && data.line) notify(data.line); // Claude's verbatim confirmation (states the scope)
   };
   return html`
     <div class="scrim" onClick=${close}>
-      <div class="sheet" onClick=${(e) => e.stopPropagation()}>
+      <div class="sheet" onClick=${(/** @type {Event} */ e) => e.stopPropagation()}>
         <div class="sheetgroup">
           <div class="sheethead"><span class="name">Model · Effort</span></div>
           ${MODEL_OPTS.map(

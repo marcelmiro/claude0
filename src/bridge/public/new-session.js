@@ -89,9 +89,9 @@ export function NewSession() {
   const close = () => (showNewSession.value = false);
   const { rootRef } = useSwipeBack(close);
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(() => new Set());
+  const [open, setOpen] = useState(/** @returns {Set<string>} */ () => new Set());
   const [announce, setAnnounce] = useState("");
-  const headRef = useRef(null);
+  const headRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   const launch = pickerLaunch.value;
   const busy = !!launch && !launch.error;
 
@@ -112,12 +112,12 @@ export function NewSession() {
     else if (groups.length) groups[groups.length - 1].wts.push(r);
   }
   for (const g of groups) g.wts.sort((a, b) => (b.committedAt || 0) - (a.committedAt || 0));
-  const sortKey = (n) => n.replace(/^[^a-z0-9]+/i, ""); // ".dotfiles" sorts under d
+  const sortKey = (/** @type {string} */ n) => n.replace(/^[^a-z0-9]+/i, ""); // ".dotfiles" sorts under d
   const all = [...groups].sort((a, b) => sortKey(a.base.name).localeCompare(sortKey(b.base.name)));
-  const recent = groups.filter((g) => g.base.recent != null).sort((a, b) => a.base.recent - b.base.recent);
+  const recent = groups.filter((g) => g.base.recent != null).sort((a, b) => (a.base.recent ?? 0) - (b.base.recent ?? 0));
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (text) => words.every((w) => text.toLowerCase().includes(w));
+  const hit = (/** @type {string} */ text) => words.every((w) => text.toLowerCase().includes(w));
   /** @type {(RepoGroup & { hits: RepoEntry[], baseHit: boolean })[]} */
   const results = [];
   /** @type {RepoEntry[]} */
@@ -166,7 +166,7 @@ export function NewSession() {
       setTimeout(() => {
         const wl = document.getElementById(wtListId(g.base));
         const sc = wl?.closest(".scroll");
-        if (!wl || !sc || !wl.previousElementSibling) return;
+        if (!wl || !sc || !wl.previousElementSibling || !wl.lastElementChild) return;
         const view = sc.getBoundingClientRect();
         const below = wl.lastElementChild.getBoundingClientRect().bottom - view.bottom;
         const headroom = wl.previousElementSibling.getBoundingClientRect().top - view.top;
@@ -176,7 +176,7 @@ export function NewSession() {
   };
 
   // The first match of each query word in bold.
-  const hl = (text) => {
+  const hl = (/** @type {string} */ text) => {
     if (!words.length) return text;
     const on = new Array(text.length).fill(false);
     const lower = text.toLowerCase();
@@ -195,7 +195,8 @@ export function NewSession() {
   };
   /** @param {RepoEntry} r */
   const rowState = (r) => (launch && launch.path === r.path ? launch : null);
-  const errLine = (st) => html`<span class="nssub nserr"><span class="vh">, </span>${st.error} — tap to retry</span>`;
+  const errLine = (/** @type {{ error?: string }} */ st) =>
+    html`<span class="nssub nserr"><span class="vh">, </span>${st.error} — tap to retry</span>`;
   const spinner = html`<span class="nsspin" role="img" aria-label="launching"></span>`;
 
   /** @param {RepoEntry} w @param {string} pre */
@@ -281,8 +282,8 @@ export function NewSession() {
           autocorrect="off"
           spellcheck=${false}
           value=${query}
-          onInput=${(e) => setQuery(e.target.value)}
-          onKeyDown=${(e) => {
+          onInput=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => setQuery(e.target.value)}
+          onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
             if (e.key === "Enter" && enterTarget) {
               e.preventDefault();
               launchSession(enterTarget);
@@ -328,7 +329,7 @@ function sharedPrefix(wts) {
   const first = named[0]?.branch.match(/^[^/]+\//)?.[0];
   return named.length > 1 && first && named.every((w) => w.branch.startsWith(first)) ? first : "";
 }
-const dirName = (p) => p.split("/").filter(Boolean).pop() || p;
+const dirName = (/** @type {string} */ p) => p.split("/").filter(Boolean).pop() || p;
 /** @param {RepoEntry} r */
 const shortSha = (r) => (r.head || "").slice(0, 7);
 /** @param {RepoEntry} base */

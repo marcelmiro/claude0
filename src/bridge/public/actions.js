@@ -10,13 +10,22 @@ import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
 
-/** @typedef {import("../../types").ActionReply} ActionReply */
+/**
+ * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {{ reason: string | number, uncertain: boolean }} ActionFailure why a verb failed (an HTTP status when the bridge gave no reason), and whether it may have landed anyway
+ * @typedef {{ id: string, title: string, reason: string | number, retry: (() => void) | null }} DisposalFailure
+ */
 
 // Send an action and report ok/failure to the caller — the bridge gates
 // answer/decision/message server-side and returns {ok,reason}. Failures flash and return
 // false; success is silent and returns the response body (the caller updates the UI
 // optimistically).
-const flashFailure = (failure) => flashError(`✗ ${failure.reason}`);
+const flashFailure = (/** @type {ActionFailure} */ failure) => flashError(`✗ ${failure.reason}`);
+/**
+ * @param {string} path
+ * @param {Record<string, unknown> | FormData} body
+ * @param {{ pushed?: boolean, onFailure?: (failure: ActionFailure) => void, signal?: AbortSignal }} [opts]
+ */
 export async function action(path, body, { pushed = false, onFailure = flashFailure, signal = slowTimeout() } = {}) {
   try {
     // The browser supplies the multipart boundary for attachments.
@@ -50,6 +59,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
 
 // Like action(), but always refreshes on success (no `pushed` gate) and returns null on
 // failure — for callers reading extra fields (the /config confirmation `line`).
+/** @param {string} path @param {Record<string, unknown>} body */
 export async function actionJson(path, body) {
   try {
     const r = await fetch(path, {
@@ -108,6 +118,7 @@ export async function restoreSession() {
   }
 }
 
+/** @param {string} mode */
 export async function rewind(mode) {
   const m = menuText.value;
   menuText.value = null;
@@ -118,7 +129,7 @@ export async function rewind(mode) {
   const t = transcript.value;
   const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
   const rev0 = t ? t.rev : undefined;
-  const ok = await action(`/sessions/${encodeURIComponent(sid)}/rewind`, {
+  const ok = await action(`/sessions/${encodeURIComponent(String(sid))}/rewind`, {
     upCount: m.upCount,
     text: m.text,
     mode,
@@ -130,10 +141,15 @@ export async function rewind(mode) {
 
 // These disposals close the thread before their request resolves. Keep failures on
 // Home, where a detail-only flash would never be seen. A retry keeps the same target.
-export const disposalFailures = signal([]);
+export const disposalFailures = signal(/** @type {DisposalFailure[]} */ ([]));
+/** @param {DisposalFailure} failure */
 export function dismissDisposal(failure) {
   disposalFailures.value = disposalFailures.value.filter((f) => f !== failure);
 }
+/**
+ * @param {string} verb
+ * @param {Record<string, unknown>} body
+ */
 async function dispose(verb, body, s = sessionMenu.value) {
   sessionMenu.value = null;
   if (!s) return;
@@ -144,6 +160,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
     onFailure({ reason, uncertain }) {
       // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
       if (uncertain) refreshSessions();
+      /** @type {DisposalFailure} */
       const failure = {
         id: s.id,
         title: uncertain ? `Unconfirmed ${verb} · ${listTitle(s)}` : `Couldn’t ${verb} ${listTitle(s)}`,
@@ -163,8 +180,8 @@ async function dispose(verb, body, s = sessionMenu.value) {
 }
 
 export const archiveSession = () => dispose("archive", {});
-export const snoozeSession = (preset) => dispose("snooze", { preset });
-export const blockSession = (note) => dispose("block", { note });
+export const snoozeSession = (/** @type {string} */ preset) => dispose("snooze", { preset });
+export const blockSession = (/** @type {string} */ note) => dispose("block", { note });
 
 export async function unparkSession() {
   const s = sessionMenu.value;

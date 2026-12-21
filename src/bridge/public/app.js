@@ -67,7 +67,8 @@ function boot() {
   if (booted) return;
   booted = true;
   loadingAuth.value = false;
-  render(html`<${App} />`, document.getElementById("app"));
+  const root = document.getElementById("app");
+  if (root) render(html`<${App} />`, root);
 }
 
 // Stale-while-revalidate boot: iOS evicts the backgrounded page constantly, so the most
@@ -91,6 +92,7 @@ startWait(
   { snapshot: authed.value, ...(document.visibilityState !== "visible" && { loadedHidden: true }) },
   Math.round(performance.timeOrigin),
 );
+/** @type {number | undefined} */
 let bootTimeout;
 refreshRepos();
 refreshSessions()

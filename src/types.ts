@@ -263,7 +263,7 @@ export interface HookEvent {
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: unknown; // PreToolUse (AskUserQuestion → { questions: [...] })
+  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] })
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   notification_type?: "permission_prompt" | "idle_prompt";
@@ -271,6 +271,28 @@ export interface HookEvent {
   prompt?: string; // UserPromptSubmit — the submitted prompt text
   prompt_id?: string; // UserPromptSubmit — unique per-turn identity
   logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
+}
+
+/**
+ * A tool call's arguments as Claude Code logs them (a transcript `tool_use`, a hook's
+ * `tool_input`): the fields the phone and the preview read, each a string in Claude Code's
+ * own tool schemas, plus whatever else the tool takes. An MCP tool can put another type
+ * under one of these names, so the approval card, which shows any tool, checks with `typeof`.
+ */
+export interface ToolInput {
+  command?: string;
+  description?: string;
+  file_path?: string;
+  notebook_path?: string;
+  pattern?: string;
+  skill?: string;
+  args?: string;
+  url?: string;
+  query?: string;
+  summary?: string;
+  subagent_type?: string;
+  to?: string;
+  [key: string]: unknown;
 }
 
 /**
@@ -285,7 +307,15 @@ export type TranscriptBlock =
   // what came back without shipping the (often huge) full output. `qa` is the slimming's
   // parse of an answered AskUserQuestion's result — question/answer pairs the thread
   // renders as a conversation exchange instead of an opaque chip.
-  | { type: "tool_use"; id: string; name: string; input: unknown; result?: ToolResultSummary; qa?: QuestionAnswer[]; answeredAt?: string }
+  | {
+      type: "tool_use";
+      id: string;
+      name: string;
+      input: ToolInput | undefined;
+      result?: ToolResultSummary;
+      qa?: QuestionAnswer[];
+      answeredAt?: string;
+    }
   | { type: "tool_result"; tool_use_id: string; content: unknown; is_error?: boolean }
   // Byte-free marker: the source's base64 image data is dropped at parse time so it never
   // bloats the transcript payload. `ref` ("<record uuid>/<block index>") is where the bytes
@@ -401,7 +431,7 @@ export interface PendingHold {
   kind?: "approval" | "question";
   tool?: string;
   tool_use_id?: string;
-  input?: unknown;
+  input?: ToolInput;
 }
 
 /** A tool awaiting approval, surfaced from the blocking PreToolUse hook. */
@@ -410,7 +440,7 @@ export interface PendingApproval {
   ts: number;
   tool: string;
   tool_use_id: string;
-  input: unknown;
+  input: ToolInput | undefined;
   /** Absent ⇒ approval (back-compat with in-flight files). "question" records are a
    * held AskUserQuestion intercept and are filtered out of the approvals list. */
   kind?: "approval" | "question";

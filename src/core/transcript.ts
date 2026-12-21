@@ -20,7 +20,7 @@
 
 // Re-export so the contract test can import these from "./transcript".
 export type { TranscriptBlock, TranscriptTurn } from "../types";
-import type { CompactInfo, TranscriptBlock, TranscriptTurn } from "../types";
+import type { CompactInfo, ToolInput, TranscriptBlock, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
 
 interface RawBlock {
@@ -29,7 +29,7 @@ interface RawBlock {
   thinking?: string;
   id?: string;
   name?: string;
-  input?: unknown;
+  input?: ToolInput;
   tool_use_id?: string;
   content?: unknown;
   is_error?: boolean;

@@ -9,10 +9,16 @@ import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
 
-/** @typedef {import("../../types").ActionReply} ActionReply */
+/**
+ * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").PendingQuestion} PendingQuestion
+ * @typedef {Set<number> | number | null} QuestionPick a question's answer so far: a multi-select
+ *   question's chosen option indices, else the one chosen index, or null before a choice
+ */
 
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
+/** @param {unknown} value @param {() => void} onResize */
 function useDecisionResize(value, onResize) {
   const previous = useRef(value);
   useLayoutEffect(() => {
@@ -21,6 +27,7 @@ function useDecisionResize(value, onResize) {
   }, [value]);
 }
 
+/** @param {{ label: string, hint: string, title: string }} props */
 function DecisionHeading({ label, hint, title }) {
   return html`
     <div class="decision-cue">
@@ -31,6 +38,7 @@ function DecisionHeading({ label, hint, title }) {
   `;
 }
 
+/** @param {{ questions: PendingQuestion[], toolUseId: string, onResize: () => void }} props */
 export function QuestionCard({ questions, toolUseId, onResize }) {
   // Optimistic: unlock the composer on answer, before the POST and refetch. Reverts with
   // a bespoke message on failure. Raw fetch (not action(), which auto-flashes the raw
@@ -40,8 +48,9 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   // land — re-show the card so the user can retry, instead of hiding it forever.
   // (The old blind 5s timer re-showed the card during ordinarily-slow successful
   // resolutions, inviting the double-tap this replaced.)
-  const post = (selections) => {
+  const post = (/** @type {(number | number[] | null)[]} */ selections) => {
     const id = selectedId.value;
+    if (!id) return;
     decidingQuestion.value = { id, toolUseId };
     // An answered question resumes the turn — optimistic running, like a send.
     setUnblockOverlay(id);
@@ -71,7 +80,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           refreshSessionsSoon();
           setTimeout(() => {
             if (!active()) return;
-            if (selectedId.value !== id) return (decidingQuestion.value = null); // left the session
+            if (selectedId.value !== id) return void (decidingQuestion.value = null); // left the session
             refreshTranscript().then(() => {
               if (!active()) return; // the refetch reconciled it — answer landed
               decidingQuestion.value = null;
@@ -104,9 +113,10 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   // the deny resolves) drives the server, reverting only on failure.
   const chat = () => {
     const id = selectedId.value;
+    if (!id) return;
     clarifying.value = id;
     composerPrefill.value = { text: "", sessionId: id }; // focus composer → raise keyboard
-    const revert = (reason) => {
+    const revert = (/** @type {string} */ reason) => {
       flashError(`✗ ${reason}`);
       if (clarifying.value === id) clarifying.value = null;
     };
@@ -140,7 +150,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         refreshTranscriptSoon();
         setTimeout(() => {
           if (clarifying.value !== id) return; // reconciled — the question resolved
-          if (selectedId.value !== id) return (clarifying.value = null); // left the session
+          if (selectedId.value !== id) return void (clarifying.value = null); // left the session
           refreshTranscript().then(() => {
             if (clarifying.value !== id) return; // the refetch reconciled it — deny landed
             clarifying.value = null;
@@ -153,31 +163,33 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
 
   const [step, setStep] = useState(0);
   useDecisionResize(step, onResize);
-  const [picks, setPicks] = useState(() => questions.map((q) => (q.multiSelect ? new Set() : null)));
+  const [picks, setPicks] = useState(/** @returns {QuestionPick[]} */ () => questions.map((q) => (q.multiSelect ? new Set() : null)));
   const q = questions[step];
   const pick = picks[step];
   const wizard = questions.length > 1;
   const last = step === questions.length - 1;
+  /** @param {number} i */
   function choose(i) {
     if (!wizard && !q.multiSelect) return post([i]);
     const next = picks.slice();
-    if (q.multiSelect) {
-      next[step] = new Set(pick);
-      pick.has(i) ? next[step].delete(i) : next[step].add(i);
+    if (pick instanceof Set) {
+      const chosen = new Set(pick);
+      pick.has(i) ? chosen.delete(i) : chosen.add(i);
+      next[step] = chosen;
     } else next[step] = i;
     setPicks(next);
   }
 
   // /answer takes one index or sorted set of indices per question. In a wizard
   // only the single-select questions are required.
-  const ready = wizard ? picks.every((p) => p != null) : !!pick?.size;
+  const ready = wizard ? picks.every((p) => p != null) : !!(pick instanceof Set && pick.size);
   const submit = () => post(picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p)));
   const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
   return html`
     <section class="decision question">
       <${DecisionHeading} label="Answer needed" hint=${wizard ? `${step + 1} of ${questions.length} · ${hint}` : hint} title=${q.question} />
       ${q.options.map((o, i) => {
-        const selected = q.multiSelect ? pick.has(i) : pick === i;
+        const selected = pick instanceof Set ? pick.has(i) : pick === i;
         return html`
           <button class="opt" key=${i} aria-pressed=${wizard || q.multiSelect ? selected : undefined} onClick=${() => choose(i)}>
             <span class="opt-key" aria-hidden="true">${q.multiSelect ? (selected ? "✓" : "") : i + 1}</span>
@@ -195,7 +207,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           ${wizard && html`<button disabled=${step === 0} onClick=${() => setStep(step - 1)}>Back</button>`}
           ${
             last
-              ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit${!wizard && pick.size ? ` (${pick.size})` : ""}</button>`
+              ? html`<button class="opt-submit" disabled=${!ready} onClick=${submit}>Submit${!wizard && pick instanceof Set && pick.size ? ` (${pick.size})` : ""}</button>`
               : html`<button class="opt-submit" disabled=${pick == null} onClick=${() => setStep(step + 1)}>Next</button>`
           }
         </div>`
@@ -220,6 +232,7 @@ const DESTRUCTIVE =
 
 // Colour just the shell preview. Heredocs may contain any language. Keep every
 // token as text so selecting the expanded code copies the exact original command.
+/** @param {string} line */
 function shellLine(line) {
   let start = true;
   return line.split(/(\s+|[;&|<>]+)/).map((token) => {
@@ -231,6 +244,7 @@ function shellLine(line) {
   });
 }
 
+/** @param {{ command: string, onResize: () => void }} props */
 function Command({ command, onResize }) {
   const [open, setOpen] = useState(false);
   useDecisionResize(open, onResize);
@@ -265,6 +279,7 @@ function Command({ command, onResize }) {
   `;
 }
 
+/** @param {{ approval: import("../../types").ApprovalCard, onResize: () => void }} props */
 export function ApprovalCard({ approval, onResize }) {
   const input = approval.input || {};
   // A snooze-self call reads as its wake time and prompt (the bridge parses the command).
@@ -286,8 +301,10 @@ export function ApprovalCard({ approval, onResize }) {
           .join("\n");
   const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
   // Unlock the editor on tap. Revert on failure or if the prompt stays up.
+  /** @param {"allow" | "deny"} decision */
   function decide(decision) {
     const id = selectedId.value;
+    if (!id) return;
     deciding.value = id;
     // Allow unblocks the tool — the turn resumes running; the overlay says so now
     // rather than after the server's recompute. (Deny also resumes: Claude continues
@@ -332,18 +349,21 @@ export function ApprovalCard({ approval, onResize }) {
 }
 
 // A handoff is optional. Leave the composer and any native decision in place.
+/** @param {{ current: import("../../types").PendingHandoff | undefined, sessionId: string }} props */
 export function HandoffCard({ current, sessionId }) {
   // The server claims the offer before starting Claude. A push can clear
   // current while we're still waiting for the new pane to register.
-  const [pending, setPending] = useState(null);
-  const [handled, setHandled] = useState(null);
+  const [pending, setPending] = useState(
+    /** @type {{ offer: import("../../types").PendingHandoff, decision: "approve" | "decline" } | null} */ (null),
+  );
+  const [handled, setHandled] = useState(/** @type {string | null} */ (null));
   const offer = pending?.offer || (current?.id !== handled && current);
   if (!offer) return null;
   const busy = pending?.decision;
-  async function decide(decision) {
+  const decide = async (/** @type {"approve" | "decline"} */ decision) => {
     if (busy) return;
     setPending({ offer, decision });
-    const report = (message) => notify(sessionId === selectedId.value ? message : `${message} · ${offer.task}`);
+    const report = (/** @type {string} */ message) => notify(sessionId === selectedId.value ? message : `${message} · ${offer.task}`);
     const result = await action(
       `/sessions/${encodeURIComponent(sessionId)}/handoff`,
       { offerId: offer.id, decision },
@@ -356,7 +376,7 @@ export function HandoffCard({ current, sessionId }) {
       setHandled(offer.id);
       report(result.sessionId ? "Handoff started in a linked session" : "Handoff declined");
     }
-  }
+  };
   return html`<section class="card alert handoff">
     <div class="who">Linked handoff</div>
     <strong>${offer.task}</strong>
@@ -373,9 +393,13 @@ export function HandoffCard({ current, sessionId }) {
 // from the pane. Tapping an option walks the pane's cursor there and confirms; the label
 // rides along so the bridge refuses if the dialog changed underneath. Optimistic like
 // ApprovalCard: the card clears on tap, reverts on failure.
+/** @param {{ dialog: import("../../types").PaneDialog }} props */
 export function DialogCard({ dialog }) {
+  /** @param {Record<string, unknown>} body */
   function post(body) {
-    const pin = { id: selectedId.value, sig: dialogSig(dialog) };
+    const id = selectedId.value;
+    if (!id) return;
+    const pin = { id, sig: dialogSig(dialog) };
     decidingDialog.value = pin;
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
