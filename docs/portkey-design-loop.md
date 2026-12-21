@@ -101,14 +101,15 @@ hook events, bridge sends) without touching live sessions, the inbox, or the pho
 `-- --model haiku`. One per worktree. It prints the dev bridge's URLs and the sandbox
 Claude's session id; drive the URL with `bun run shoot` as in the loop above.
 
-- **Keys and screen:** `c0 dev say <text>` types the text into the Claude's window and
-  presses Enter.
-  `c0 dev tmux <args>` runs tmux on the sandbox's server, whose session is
-  `sandbox` (an idle `keep` window holds it open when the Claude's pane is archived):
-  `c0 dev tmux send-keys -t sandbox Escape`,
-  `c0 dev tmux capture-pane -p -t sandbox`. After an archive and restore the Claude is in
-  a new window that isn't selected: find it with `c0 dev tmux list-windows` and target
-  `sandbox:<index>`.
+- **Keys and screen:** address a Claude by session, never by window: an archive and
+  restore moves it to a new, unselected window. `c0 dev say [--session <id>] <text>` types
+  the text into that session's pane and presses Enter; `c0 dev pane [<id>]` prints the pane
+  id, found through the `panes/` files the SessionStart hook writes. Both default to the
+  sandbox's own session. `c0 dev tmux <args>` runs tmux on the sandbox's server:
+  `c0 dev tmux send-keys -t "$(c0 dev pane)" Escape`,
+  `c0 dev tmux capture-pane -p -t "$(c0 dev pane)"`. An idle `keep` window holds the
+  tmux session open while the Claude is archived. With a fork open, the fork's pane file
+  names its parent (ADR 25), so `say` and `pane` refuse and list both panes.
 - **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
 - **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
   its trust entry, transcripts, `/model` and `/effort` writes and settings live there;

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { dev, devUnit, parseUp, served } from "./cli";
+import { dev, devUnit, paneFor, parseUp, served } from "./cli";
 import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
@@ -213,4 +213,13 @@ test.skipIf(process.platform !== "linux")("a dev.json from a checkout older than
     process.env.XDG_RUNTIME_DIR = old;
     rmSync(runtime, { recursive: true, force: true });
   }
+});
+
+test("say and pane address a session's live pane, never a guessed window", () => {
+  const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
+  // Restored: %0's file is stale (its pane is gone), %2 runs the session now.
+  expect(paneFor({ "%0": id, "%2": id }, ["%1", "%2"], id)).toBe("%2");
+  expect(() => paneFor({ "%0": id }, ["%1"], id)).toThrow("No live pane");
+  // A fork's pane file names its parent: two live matches refuse instead of guessing.
+  expect(() => paneFor({ "%2": id, "%3": id }, ["%2", "%3"], id)).toThrow("has panes %2 %3");
 });

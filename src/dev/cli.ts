@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
@@ -7,15 +8,27 @@ import { getBaseRepoPath } from "../core/git";
 import { sandboxDir, sandboxPaths } from "./sandbox";
 
 const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
-       c0 dev say TEXT | tmux ARGS… | env        (sandbox only)
+       c0 dev say [--session ID] TEXT | pane [ID] | tmux ARGS… | env        (sandbox only)
 Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours.
 Default: canned fixture sessions.
 --sandbox: a real Claude in its own tmux server, its hooks, transcripts and settings all
-  throwaway; --with copies your sessions' transcripts in. Drive it with say/tmux.
+  throwaway; --with copies your sessions' transcripts in. Drive it with say/tmux; say and
+  pane default to the sandbox's own session.
 --live: real sessions, real actions. Only for the owner's review of a trusted branch.
 Refresh for frontend edits. Restart for backend edits, keeping both URLs and the sandbox Claude.`;
 
 export type Mode = "fixtures" | "sandbox" | "live";
+
+/**
+ * The live sandbox pane running a session: the one whose panes/ file (the SessionStart hook
+ * writes it) names the id. A fork's file names its parent (ADR 25), so two matches refuse.
+ */
+export function paneFor(files: Record<string, string>, live: string[], sessionId: string): string {
+  const panes = Object.keys(files).filter((pane) => files[pane] === sessionId && live.includes(pane));
+  if (panes.length === 1) return panes[0]!;
+  if (!panes.length) throw new Error(`No live pane runs session ${sessionId}. Restore it first.`);
+  throw new Error(`Session ${sessionId} has panes ${panes.join(" ")} (a fork records its parent's id). Use c0 dev tmux -t <pane>.`);
+}
 
 export function devUnit(root: string): string {
   return "c0-dev-" + Bun.SHA256.hash(root, "hex").slice(0, 16);
@@ -68,7 +81,7 @@ function print(dev: DevFile) {
   console.log(
     `${dev.branch} · ${dev.mode ? LABEL[dev.mode] : "older checkout, mode unknown"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`,
   );
-  if (dev.mode === "sandbox") console.log("  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t sandbox");
+  if (dev.mode === "sandbox") console.log('  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t "$(c0 dev pane)"');
 }
 
 /** `up` flags: `--live`, or `--sandbox [--with ID…] [-- CLAUDE ARGS…]`, or nothing (fixtures). */
@@ -106,7 +119,7 @@ export async function dev(args: string[]) {
     if (!count) console.log("No running dev bridges.");
     return;
   }
-  if (!command || !["up", "restart", "down", "say", "tmux", "env"].includes(command)) throw new Error(usage);
+  if (!command || !["up", "restart", "down", "say", "pane", "tmux", "env"].includes(command)) throw new Error(usage);
   const up = command === "up" ? parseUp(rest) : null;
   if (!up && ["restart", "down", "env"].includes(command) && rest.length) throw new Error(usage);
   const root = (await Bun.$`git rev-parse --show-toplevel`.quiet().nothrow().text()).trim();
@@ -120,7 +133,7 @@ export async function dev(args: string[]) {
   if (current && !current.mode && command === "up")
     throw new Error("This dev bridge predates c0 dev modes. Run c0 dev down, then update the branch.");
 
-  if (command === "say" || command === "tmux" || command === "env") {
+  if (command === "say" || command === "pane" || command === "tmux" || command === "env") {
     if (current?.mode !== "sandbox") throw new Error("No sandbox here. Run c0 dev up --sandbox first.");
     const p = sandboxPaths(sandboxDir(runtime, unit));
     if (command === "env") return console.log(`TMUX=${p.socket},0,0 CLAUDE0_HOME=${p.home} HOME=${p.home}`);
@@ -129,17 +142,22 @@ export async function dev(args: string[]) {
       process.exitCode = r.exitCode;
       return;
     }
-    if (!rest.length) throw new Error(usage);
-    // A restore opens the Claude in a new, unselected window: the newest window but `keep`.
-    const windows = (await Bun.$`tmux -S ${p.socket} list-windows -t sandbox -F ${"#{window_index} #{window_name}"}`.quiet().text())
-      .trim()
-      .split("\n")
-      .filter((w) => !w.endsWith(" keep"));
-    const last = windows.at(-1);
-    if (!last) throw new Error("No Claude window in the sandbox. Restore its session first.");
-    const target = `sandbox:${last.split(" ")[0]}`;
+    const session = command === "pane" ? rest : rest[0] === "--session" ? rest.slice(1, 2) : [];
+    const text = command === "say" ? rest.slice(session.length ? 2 : 0) : [];
+    if ((command === "pane" && rest.length > 1) || (command === "say" && !text.length)) throw new Error(usage);
+    const sessionId = session[0] ?? (await Bun.file(`${p.dir}/sandbox.json`).json()).sessionId;
+    if (!isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
+    const panes = `${p.c0}/panes`;
+    const files = Object.fromEntries(
+      readdirSync(panes)
+        .filter((f) => !f.endsWith(".tmp"))
+        .map((f) => [f, readFileSync(`${panes}/${f}`, "utf8").trim()]),
+    );
+    const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id}"}`.quiet().text()).trim().split("\n");
+    const target = paneFor(files, live, sessionId);
+    if (command === "pane") return console.log(target);
     // -l types the text literally; Enter goes separately so a paste burst can't swallow it.
-    await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${rest.join(" ")}`.quiet();
+    await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${text.join(" ")}`.quiet();
     await Bun.sleep(300);
     await Bun.$`tmux -S ${p.socket} send-keys -t ${target} Enter`.quiet();
     return;
