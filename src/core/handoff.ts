@@ -139,7 +139,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
 type Launch =
   | { status: "registered"; sessionId: string; pane: string }
   | { status: "unconfirmed"; pane: string; why: "trust" | "unregistered" }
-  | { status: "failed"; reason: string };
+  | { status: "failed"; reason: HandoffRefusalText };
 
 /**
  * Open the receiver in a new detached window with a private copy of the document as its
