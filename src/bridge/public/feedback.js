@@ -62,9 +62,10 @@ export function notify(msg) {
 }
 
 /**
- * The refusal codes `reasonText` shows as the raw code. A code new to `RefusalCode` fails
- * `REASON_TEXT` until it gets words there or joins this list.
- * @typedef {import("../../types").AnyRouteRefusalCode
+ * The refusal codes `reasonText` shows as the raw code; `Refusal`'s constraint fails one that
+ * isn't a `RefusalCode`. A code new to `RefusalCode` fails `REASON_TEXT` until it gets words
+ * there or joins this list.
+ * @typedef {import("../../types").Refusal<import("../../types").AnyRouteRefusalCode
  *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-id" | "bad-image"
  *   | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
  *   | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable" | "no-confirm"
@@ -72,7 +73,7 @@ export function notify(msg) {
  *   | "no-store" | "no-transcript" | "not-archived" | "not-found" | "not-parked" | "not-presented"
  *   | "notification-clear-failed" | "resume-failed" | "rewind-mismatch" | "rewind-mode"
  *   | "rewind-unavailable" | "shell-clear-failed" | "stale-question" | "vapid-unavailable" | "write-failed"
- * } RawReason
+ * >["reason"]} RawReason
  */
 // Rejection reasons worth words over the raw code.
 /** @type {Record<Exclude<import("../../types").RefusalCode, RawReason>, string> & Partial<Record<RawReason, never>>} */
