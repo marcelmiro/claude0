@@ -35,7 +35,7 @@ export async function getMainSession(): Promise<string | null> {
 
 /**
  * Split `line` at the first `sep`: the head is a fixed field, the rest keeps any further
- * `sep` hits. Every `-F` parser peels its fixed fields off the front with this, so the
+ * `sep` hits. A `-F` parser peels its fixed fields off the front with this, so the
  * free-text field a format ends on (a session or window name, a path) can't shift them.
  * Null when `sep` is absent.
  */

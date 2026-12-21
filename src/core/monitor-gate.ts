@@ -13,7 +13,7 @@ import { PATHS } from "./config";
 import { ATTENTION_PREFIX } from "./notifications";
 import { classifyActivity } from "./presence";
 import { NATIVE_STATUS_DIR } from "./session-state";
-import { splitOnce } from "./tmux";
+import { parseWindowLine, splitOnce, WINDOW_FORMAT } from "./tmux";
 
 export const MIN_TICK_GAP_MS = 2_500;
 const LAST_TICK = `${PATHS.dir}/last-tick.json`;
@@ -68,8 +68,8 @@ export function focusedClient(): Focus | null {
   }
 }
 
-/** tmux rewrites `:` in a session name to `_`, so the first `:` ends it; window_name is the free-text tail. */
-export const FOCUS_FORMAT = "#{client_activity} #{window_index} #{session_name}:#{window_name}";
+/** One client per line: its last keystroke, then `WINDOW_FORMAT`. */
+export const FOCUS_FORMAT = `#{client_activity} ${WINDOW_FORMAT}`;
 
 /** `FOCUS_FORMAT` lines → the most recently active client. */
 export function parseFocus(out: string): Focus | null {
@@ -78,8 +78,7 @@ export function parseFocus(out: string): Focus | null {
     .filter(Boolean)
     .sort((a, b) => Number(b.split(" ")[0]) - Number(a.split(" ")[0]))[0];
   const activity = top ? splitOnce(top, " ") : null;
-  const index = activity && splitOnce(activity[1], " ");
-  const session = index && splitOnce(index[1], ":");
-  if (!activity || !index || !session) return null;
-  return { activity: Number(activity[0]), window: `${session[0]}:${index[0]}`, windowName: session[1] };
+  const win = activity && parseWindowLine(activity[1]);
+  if (!activity || !win) return null;
+  return { activity: Number(activity[0]), window: `${win.sessionName}:${win.windowIndex}`, windowName: win.windowName };
 }
