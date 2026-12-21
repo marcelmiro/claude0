@@ -55,6 +55,10 @@ import { bgParts, workflowStalled } from "./agents.js";
 // Detail's per-open record of whether the session was unread (`opened`).
 const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
 
+// PROTOTYPE: ?compacting=1 shows the live compaction row.
+const PROTO_COMPACTING = /[?&]compacting\b/.test(location.search);
+const PROTO_SINCE = Date.now() - 41_000;
+
 export function Detail() {
   const t = transcript.value;
   const threadFresh = transcriptFresh.value; // read in render, so a return (it going false) re-renders Detail
@@ -100,8 +104,8 @@ export function Detail() {
   const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
   const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at)));
-  const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
-  const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
+  const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact || PROTO_COMPACTING;
+  const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || (PROTO_COMPACTING ? PROTO_SINCE : null);
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
   // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
   // card so the dock flips immediately, before the server resolves and the poll catches up.

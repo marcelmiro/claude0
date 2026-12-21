@@ -145,3 +145,26 @@ export function anchorFold(el, top) {
   };
   for (const ev of ["touchstart", "wheel", "keydown"]) root.addEventListener(ev, release, { passive: true, once: true });
 }
+
+// PROTOTYPE (branch prototype/compact-variants): how a compaction is drawn, picked by
+// ?compact= or the floating bar. A: today's divider. B: card. C: chapter break with the
+// summary's next step. D: card with a context gauge.
+const COMPACT_KEY = "proto-compact-variant";
+function initialCompactVariant() {
+  try {
+    const v = new URLSearchParams(location.search).get("compact");
+    if (v) localStorage.setItem(COMPACT_KEY, v.toUpperCase());
+    const s = localStorage.getItem(COMPACT_KEY) || "A";
+    return ["A", "B", "C", "D"].includes(s) ? s : "A";
+  } catch {
+    return "A";
+  }
+}
+export const compactVariant = signal(initialCompactVariant());
+/** @param {string} v */
+export function setCompactVariant(v) {
+  try {
+    localStorage.setItem(COMPACT_KEY, v);
+  } catch {}
+  compactVariant.value = v;
+}

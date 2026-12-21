@@ -4,7 +4,7 @@ import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
 import { html, md } from "./markup.js";
-import { anchorFold, bubbleWidth, transcript } from "./state.js";
+import { anchorFold, bubbleWidth, compactVariant, transcript } from "./state.js";
 import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
 import { parseTokenCount } from "./session-format.js";
 import { openAgent } from "./data.js";
@@ -399,20 +399,79 @@ function CompactRow({ turn }) {
     anchorFold(el, open ? openTop.current : undefined);
     setOpen(!open);
   };
+  const v = compactVariant.value;
+  const title = c.trigger === "auto" ? "Auto-compacted" : "Compacted";
+  const took = c.durationMs != null ? `took ${fmtElapsed(Math.round(c.durationMs / 1000))}` : "";
+  const panel =
+    open &&
+    html`<div class="compact-panel">
+      ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
+      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
+    </div>`;
+  if (v === "B")
+    return html`<div class="compact-row-wrap cv-wrap">
+      <div class="cv-card" role="button" onClick=${toggle}>
+        <div class="cv-head">
+          <span class="cv-icon">↻</span><span class="cv-title">${title}</span>
+          <span class="cv-change">${change}</span><span class=${`chev${open ? " open" : ""}`}></span>
+        </div>
+        <div class="cv-sub">Claude continues from a summary</div>
+      </div>
+      ${panel}
+    </div>`;
+  if (v === "C") {
+    const next = nextStep(text);
+    return html`<div class="compact-row-wrap cv-wrap cv-chapter">
+      <div class="cv-ch-head" role="button" onClick=${toggle}>
+        <span class="cv-ch-title">↻ ${title}</span><span class="cv-change">${change}</span>
+      </div>
+      ${next && html`<div class="cv-ch-k">Picks up with</div><div class="cv-ch-next">${next}</div>`}
+      <div class="cv-ch-more" role="button" onClick=${toggle}>${open ? "Hide the summary" : "Read the summary"}</div>
+      ${panel}
+    </div>`;
+  }
+  if (v === "D") {
+    const pct = gauge(c, size);
+    return html`<div class="compact-row-wrap cv-wrap">
+      <div class="cv-card" role="button" onClick=${toggle}>
+        <div class="cv-head">
+          <span class="cv-icon">↻</span><span class="cv-title">${title}</span>
+          <span class="cv-change">${took}</span><span class=${`chev${open ? " open" : ""}`}></span>
+        </div>
+        ${pct && html`<div class="cv-bar"><span class="cv-bar-pre" style=${`width:${pct.pre}%`}></span><span class="cv-bar-post" style=${`width:${pct.post}%`}></span></div>
+        <div class="cv-legend"><span>context ${pct.pre}%</span><span class="cv-legend-post">now ${pct.post}%</span></div>`}
+      </div>
+      ${panel}
+    </div>`;
+  }
   return html`<div class=${`compact-row-wrap${open ? " open" : ""}`}>
     <button class="compact-row" aria-expanded=${open} onClick=${toggle}>
       <span class="compact-rule"></span>
       <span class="compact-label">↻ ${c.trigger === "auto" ? "auto-compacted" : "compacted"}${change && ` · ${change}`}</span>
       <span class="compact-rule"></span>
     </button>
-    ${
-      open &&
-      html`<div class="compact-panel">
-      ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
-      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
-    </div>`
-    }
+    ${panel}
   </div>`;
+}
+
+// PROTOTYPE: the summary's "Next Step" section (every real summary has one), as plain text.
+/** @param {string} text */
+function nextStep(text) {
+  const m = text.match(/(?:^|\n)[ \t]*(?:\d+\.\s*)?\**\s*(?:Optional )?Next Steps?\s*\**:?\**[ \t]*\n([\s\S]*?)(?=\n[ \t]*\d+\.\s+\**[A-Z]|$)/i);
+  const body = m ? m[1] : text;
+  return body
+    .split("\n")
+    .map((l) => l.replace(/^[\s>*-]+/, "").replace(/[*`_]/g, "").trim())
+    .filter((l) => l && !/:$/.test(l))
+    .join(" ");
+}
+
+// PROTOTYPE: context fill before and after, in percent of the window.
+/** @param {any} c @param {number | null} size */
+function gauge(c, size) {
+  if (c.preTokens == null || c.postTokens == null) return null;
+  const win = size || (c.preTokens > 200_000 ? 1_000_000 : 200_000);
+  return { pre: Math.min(100, Math.round((c.preTokens * 100) / win)), post: Math.max(1, Math.round((c.postTokens * 100) / win)) };
 }
 
 // A compaction in flight: the same divider in mint with a stopwatch. m:ss on tabular
@@ -422,6 +481,26 @@ export function CompactingRow({ since }) {
   useTick(since != null);
   const secs = since != null ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : null;
   const time = secs != null ? ` · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "";
+  const v = compactVariant.value;
+  const clock = secs != null ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "";
+  const sl = transcript.value && transcript.value.statusline;
+  const pctNow = sl ? Number((sl.match(/\((\d+)%\)/) || [])[1]) || null : null;
+  if (v === "B")
+    return html`<div class="cv-wrap"><div class="cv-card live">
+      <div class="cv-head"><span class="ldot"></span><span class="cv-title">Compacting</span><span class="cv-change">${clock}</span></div>
+      <div class="cv-sub">Claude is summarizing the conversation to continue from</div>
+    </div></div>`;
+  if (v === "C")
+    return html`<div class="cv-wrap cv-chapter live">
+      <div class="cv-ch-head"><span class="cv-ch-title">↻ Compacting…</span><span class="cv-change">${clock}</span></div>
+      <div class="cv-ch-next">Claude is writing the summary it will pick up from.</div>
+    </div>`;
+  if (v === "D")
+    return html`<div class="cv-wrap"><div class="cv-card live">
+      <div class="cv-head"><span class="ldot"></span><span class="cv-title">Compacting</span><span class="cv-change">${clock}</span></div>
+      ${pctNow && html`<div class="cv-bar"><span class="cv-bar-pre live" style=${`width:${pctNow}%`}></span></div>
+      <div class="cv-legend"><span>context ${pctNow}%</span><span class="cv-legend-post">summarizing…</span></div>`}
+    </div></div>`;
   return html`<div class="compact-row live">
     <span class="compact-rule"></span>
     <span class="compact-label">↻ compacting${time}</span>

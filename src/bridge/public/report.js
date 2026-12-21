@@ -23,7 +23,7 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
-import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
+import { anchorFold, bubbleWidth, selectedId, transcript, compactVariant, setCompactVariant } from "./state.js";
 import { fmtElapsed, fmtGap, StepRows, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
@@ -418,6 +418,24 @@ const liveItems = (/** @type {Exchange} */ ex) => {
   return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...now.work, ...now.replyItems];
 };
 
+// PROTOTYPE (branch prototype/compact-variants): cycles the compaction look.
+const COMPACT_VARIANTS = [
+  ["A", "divider (today)"],
+  ["B", "card"],
+  ["C", "chapter + next step"],
+  ["D", "card + context gauge"],
+];
+function CompactBar() {
+  const i = Math.max(
+    0,
+    COMPACT_VARIANTS.findIndex(([v]) => v === compactVariant.value),
+  );
+  const go = (/** @type {number} */ d) => setCompactVariant(COMPACT_VARIANTS[(i + d + COMPACT_VARIANTS.length) % COMPACT_VARIANTS.length][0]);
+  return html`<div class="proto-bar">
+    <button onClick=${() => go(-1)}>‹</button><span>${COMPACT_VARIANTS[i][0]} · ${COMPACT_VARIANTS[i][1]}</span><button onClick=${() => go(1)}>›</button>
+  </div>`;
+}
+
 /**
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
  * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
@@ -442,6 +460,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   const sid = selectedId.value;
   let prevAt = null;
   return html`<div ref=${ref} class="reports">
+    <${CompactBar} />
     ${exs.map((ex, n) => {
       const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
       const isLast = n === exs.length - 1;
