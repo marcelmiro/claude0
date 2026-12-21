@@ -256,8 +256,10 @@ test("a /handoff launch retires the origin's pending offer, so approving it can'
     store.close();
   } finally {
     for (const spy of spies) spy.mockRestore();
-    process.env.TMUX_PANE = saved.pane;
-    process.env.CLAUDE_CODE_SESSION_ID = saved.session;
+    if (saved.pane === undefined) delete process.env.TMUX_PANE;
+    else process.env.TMUX_PANE = saved.pane;
+    if (saved.session === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = saved.session;
     rmSync(docFile, { force: true });
     if (copy) rmSync(copy, { force: true });
   }
