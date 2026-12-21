@@ -89,10 +89,18 @@ export function pushRaw(frame: string): void {
   }
 }
 
+type FrameType = StreamFrame["type"];
+type FrameFields<T> = T extends unknown ? Omit<T, "type" | "seq" | "computedAt"> : never; // per variant of a union body
+type EncodedBody<K extends FrameType> = { type: K; json: string };
+/** A frame's body serialized once (no braces) for every connection, tied to the frame type it was built for. */
+function encodeBody<K extends FrameType>(type: K, body: FrameFields<Extract<StreamFrame, { type: K }>>): EncodedBody<K> {
+  return { type, json: JSON.stringify(body).slice(1, -1) };
+}
+
 /** One event to one connection, stamped with that connection's next seq. */
-function sendEnvelope(c: Controller, conn: Conn, type: StreamFrame["type"], computedAt: number, bodyJson: string): void {
-  const head = JSON.stringify({ type, seq: ++conn.seq, computedAt } satisfies Pick<StreamFrame, "type" | "seq" | "computedAt">);
-  const frame = `data: ${head.slice(0, -1)},${bodyJson}}\n\n`;
+function sendEnvelope(c: Controller, conn: Conn, computedAt: number, body: EncodedBody<FrameType>): void {
+  const head = JSON.stringify({ type: body.type, seq: ++conn.seq, computedAt } satisfies Pick<StreamFrame, "type" | "seq" | "computedAt">);
+  const frame = `data: ${head.slice(0, -1)},${body.json}}\n\n`;
   try {
     c.enqueue(encoder.encode(frame));
   } catch {
@@ -111,16 +119,16 @@ let lastSessionsJson: string | null = null;
  * refetches.
  */
 export function pushSessions(payload: SessionsPayload, computedAt: number, only?: Controller): void {
-  const body = { payload } satisfies Omit<Extract<StreamFrame, { type: "sessions" }>, "type" | "seq" | "computedAt">;
-  const json = JSON.stringify(body).slice(1, -1); // sendEnvelope supplies the braces
+  const body = encodeBody("sessions", { payload });
+  const { json } = body;
   if (only) {
     const conn = conns.get(only);
-    if (conn) sendEnvelope(only, conn, "sessions", computedAt, json);
+    if (conn) sendEnvelope(only, conn, computedAt, body);
     return;
   }
   if (json === lastSessionsJson) return;
   lastSessionsJson = json;
-  for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, json);
+  for (const [c, conn] of conns) sendEnvelope(c, conn, computedAt, body);
 }
 
 // Turn keys of the last few revs handed out per session (GET or push), so a subscribe or a
@@ -248,10 +256,10 @@ export function pushTranscript(
     } else {
       ev = { sessionId, kind: "snapshot", payload };
     }
-    const bodyJson = JSON.stringify(ev).slice(1, -1); // sendEnvelope supplies the braces
-    sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(bodyJson) });
+    const body = encodeBody("transcript", ev);
+    sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(body.json) });
     for (const [c, conn] of conns) {
-      if (conn.deviceId === deviceId) sendEnvelope(c, conn, "transcript", computedAt, bodyJson);
+      if (conn.deviceId === deviceId) sendEnvelope(c, conn, computedAt, body);
     }
   }
   return sent;
