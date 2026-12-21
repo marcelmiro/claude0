@@ -560,7 +560,7 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
     branch,
     status: resolved.status,
     statusSource: resolved.source,
-    messageCount: activeInfo?.messageCount ?? 0,
+    messageCount: 0,
     summary: activeInfo?.summary ?? "",
     modified: activeInfo?.modified ? new Date(activeInfo.modified) : new Date(),
     firstPrompt: activeInfo?.firstPrompt ?? "",
@@ -577,8 +577,8 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
 }
 
 /**
- * Find session info from the index. If knownSessionId is provided (from lsof),
- * look it up directly. Otherwise fall back to the most recently modified JSONL.
+ * Find an active session's info from its JSONL, looked up by the session id lsof found
+ * (null without one).
  */
 export async function findActiveSessionInfo(
   projectsDir: string,
@@ -586,7 +586,6 @@ export async function findActiveSessionInfo(
   knownSessionId?: string,
 ): Promise<{
   sessionId: string;
-  messageCount: number;
   summary: string;
   modified?: string;
   firstPrompt: string;
@@ -879,8 +878,7 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
 async function readSessionInfo(
   projectDir: string,
   sessionId: string,
-): Promise<{ sessionId: string; messageCount: number; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
-  const messageCount = 0;
+): Promise<{ sessionId: string; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
   let modified: string | undefined;
 
   // The JSONL file mtime is the last-activity time
@@ -897,7 +895,7 @@ async function readSessionInfo(
 
   const lastPrompt = await getLatestUserPrompt(jsonlPath);
 
-  return { sessionId, messageCount, summary, modified, firstPrompt, lastPrompt };
+  return { sessionId, summary, modified, firstPrompt, lastPrompt };
 }
 
 /**
