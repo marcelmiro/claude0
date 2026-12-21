@@ -2,10 +2,10 @@
 // installs a newer one in the background; this tells the page when the active worker's
 // build is not the one it is running, so the banner can offer the reload.
 import { signal } from "@preact/signals";
+import { pageBuild } from "./bridge-json.js";
 
-// Stamped into index.html by the bridge (`shellBuild`, server.ts); a cached page keeps the
-// build it was installed with.
-const RUNNING = document.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
+// A cached page keeps the build it was installed with.
+const RUNNING = pageBuild();
 
 export const updateReady = signal(false);
 export const updating = signal(false);
@@ -28,7 +28,11 @@ function workerBuild(worker) {
       resolve(build);
     };
     const timer = setTimeout(() => finish(null), 2000);
-    channel.port1.onmessage = (e) => finish(e.data?.build || null);
+    channel.port1.onmessage = (e) => {
+      /** @type {unknown} */
+      const data = e.data; // lib.dom types it any
+      finish(typeof data === "object" && data !== null && "build" in data && typeof data.build === "string" ? data.build || null : null);
+    };
     try {
       worker.postMessage({ type: "claude0-build" }, [channel.port2]);
     } catch {
@@ -65,13 +69,11 @@ async function installNewest() {
   await registration?.update();
   const worker = registration?.installing || registration?.waiting;
   if (!worker) return;
-  await /** @type {Promise<void>} */ (
-    new Promise((resolve) => {
-      const settled = () => (worker.state === "activated" || worker.state === "redundant") && resolve();
-      worker.addEventListener("statechange", settled);
-      settled();
-    })
-  );
+  await new Promise((/** @type {(value: void) => void} */ resolve) => {
+    const settled = () => (worker.state === "activated" || worker.state === "redundant") && resolve();
+    worker.addEventListener("statechange", settled);
+    settled();
+  });
 }
 
 // The banner names the build that was active when the page last checked, and shell edits

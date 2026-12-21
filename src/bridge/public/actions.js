@@ -4,6 +4,7 @@ import { formatWakeAbs } from "/wake-abs.js";
 import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, selectedId, sessionMenu, transcript } from "./state.js";
 import { keepTurnsForUpCount } from "./transcript.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { flashError, notify, reasonText } from "./feedback.js";
 import { uncertainFailure } from "./failed-sends.js";
 import { listTitle } from "./session-format.js";
@@ -45,7 +46,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
     /** @type {Partial<ActionReply>} */
     let data = {};
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {}
     if (r.ok && data.ok === true) {
       // `pushed`: the change lands as a transcript append the live stream pushes.
@@ -81,7 +82,7 @@ export async function actionJson(path, body) {
     /** @type {Partial<ActionReply>} */
     let data = {};
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {}
     if (r.ok && data.ok !== false) {
       refreshTranscriptSoon();
@@ -111,7 +112,7 @@ export async function restoreSession() {
     /** @type {Partial<ActionReply>} */
     let data;
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {
       data = {};
     }

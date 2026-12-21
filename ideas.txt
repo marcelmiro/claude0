@@ -13,9 +13,6 @@ Claude0 Ideas Backlog
 - Ask from anywhere. Dictate a request from the iPhone Action button or Portkey and start a new session with it as the first message. Use the repo the request names, or the chat repo when it names none. Show which repo it chose, with one tap to relaunch in another.
 - Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
 
-### Dev bridges (`c0 dev`)
-- Before/after screenshot board for each portkey PR: run base and branch dev bridges, take the same screens, put the pair in the PR description.
-
 ### Experiments
 - Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
 

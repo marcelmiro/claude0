@@ -5,6 +5,7 @@ import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
 import { error, showShell, tick } from "./state.js";
 import { NO_RESPONSE } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 
@@ -26,7 +27,7 @@ export async function openShell() {
   try {
     const r = await fetch("/shell");
     /** @type {ShellScrollback | null} */
-    const data = r.ok ? await r.json() : null;
+    const data = r.ok ? await bridgeJson(r) : null;
     shellRuns.value = data ? data.runs : [];
   } catch {
     shellRuns.value = [];
@@ -95,7 +96,7 @@ export function Shell() {
       /** @type {ShellRunReply | Partial<ShellRefusal>} */
       let data;
       try {
-        data = await r.json();
+        data = await bridgeJson(r);
       } catch {
         data = {};
       }

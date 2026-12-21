@@ -50,15 +50,9 @@ function inSwipeEdgeZone(x) {
  */
 export function useSwipeBack(onBack, deps = []) {
   const rootRef = useRef(/** @type {HTMLElement | null} */ (null));
-  const drag = useRef(
-    /** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */ ({
-      x: 0,
-      y: 0,
-      active: false,
-      dx: 0,
-      decided: true,
-    }),
-  );
+  /** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */
+  const dragStart = { x: 0, y: 0, active: false, dx: 0, decided: true };
+  const drag = useRef(dragStart);
 
   useEffect(() => {
     // Only a rendered screen joins the stack. DiffView, FilesView and SubagentView stay
@@ -73,6 +67,7 @@ export function useSwipeBack(onBack, deps = []) {
     function onStart(e) {
       if (swipeScreens[swipeScreens.length - 1] !== token) return; // not the visible screen
       const p = e.changedTouches[0];
+      if (!p) return;
       // The composer button sits at the left edge, and its menu drag runs up and to the right.
       // A live selection in a reply document owns the touch: its handles can sit inside the
       // edge zone. Only there: a selection left in the composer must not block the swipe.
@@ -93,6 +88,7 @@ export function useSwipeBack(onBack, deps = []) {
       const el = rootRef.current;
       if (!el) return;
       const p = e.changedTouches[0];
+      if (!p) return;
       const dx = p.clientX - drag.current.x;
       const dy = p.clientY - drag.current.y;
       if (!drag.current.decided) {

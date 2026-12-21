@@ -59,8 +59,9 @@ function Preview({ src }) {
   }, []);
   /** @param {Touches} e */
   function sample(e) {
-    const [a, b = a] = e.touches;
+    const [a, second] = e.touches;
     if (!a || e.touches.length > 2) return null;
+    const b = second ?? a;
     const img = image.current;
     if (!img) return null;
     const box = e.currentTarget.getBoundingClientRect();

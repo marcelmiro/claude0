@@ -4,6 +4,7 @@ import { signal } from "@preact/signals";
 import { tapTarget } from "/tap-target.js";
 import { selectedId, sessions } from "./state.js";
 import { DEVICE_ID } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { flashError } from "./feedback.js";
 import { markRead, open } from "./data.js";
 import { watchShellUpdates } from "./update.js";
@@ -21,7 +22,7 @@ import { watchShellUpdates } from "./update.js";
 export const pushEligible = signal(false);
 const IS_STANDALONE =
   (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
-  /** @type {Navigator & { standalone?: boolean }} */ (window.navigator).standalone === true;
+  ("standalone" in window.navigator && window.navigator.standalone === true);
 
 /** @param {string} s */
 function b64urlToBytes(s) {
@@ -33,7 +34,7 @@ function b64urlToBytes(s) {
 /** @param {ServiceWorkerRegistration} reg */
 async function subscribePush(reg) {
   /** @type {PushVapidKey | Refusal} */
-  const vapid = await (await fetch("/push/vapid-key")).json();
+  const vapid = await bridgeJson(await fetch("/push/vapid-key"));
   if ("reason" in vapid) throw new Error(vapid.reason);
   const sub = await reg.pushManager.subscribe({
     userVisibleOnly: true,
@@ -66,14 +67,16 @@ export async function initPush() {
     reg.update().catch(() => {});
     watchShellUpdates(reg);
     navigator.serviceWorker.addEventListener("message", (e) => {
-      const msg = e.data || {};
-      if (msg.type === "open-session" && msg.sessionId) open(msg.sessionId, { tap: true });
+      /** @type {unknown} */
+      const msg = e.data; // lib.dom types it any
+      if (typeof msg !== "object" || msg === null || !("type" in msg) || msg.type !== "open-session") return;
+      if ("sessionId" in msg && typeof msg.sessionId === "string" && msg.sessionId) open(msg.sessionId, { tap: true });
     });
     if (!reg.pushManager) return;
     if (Notification.permission === "granted") {
       const r = await fetch(`/push/subscribed?device=${encodeURIComponent(DEVICE_ID)}`);
       /** @type {PushSubscribed | Refusal} */
-      const reply = await r.json();
+      const reply = await bridgeJson(r);
       const subscribed = "reason" in reply ? false : reply.subscribed;
       const local = await reg.pushManager.getSubscription();
       if (!subscribed || !local) await subscribePush(reg);
@@ -136,9 +139,11 @@ async function takeStashedTap() {
     const res = await cache.match("pending");
     if (!res) return null;
     await cache.delete("pending");
-    /** @type {{ sessionId: string, at: number }} */
-    const { sessionId, at } = await res.json();
-    return sessionId && Date.now() - at <= 120_000 ? sessionId : null;
+    // `stashTarget`'s record (sw.js).
+    const stash = await res.json();
+    if (!stash || typeof stash !== "object" || !("sessionId" in stash) || !("at" in stash)) return null;
+    const { sessionId, at } = stash;
+    return typeof sessionId === "string" && sessionId && typeof at === "number" && Date.now() - at <= 120_000 ? sessionId : null;
   } catch {
     return null; // cache unavailable — the shade diff still covers the warm case
   }
@@ -154,7 +159,7 @@ async function takePushedRecord() {
     const r = await fetch(`/push/recent?device=${encodeURIComponent(DEVICE_ID)}`);
     if (!r.ok) return {};
     /** @type {PushRecent} */
-    const { pushes } = await r.json();
+    const { pushes } = await bridgeJson(r);
     return pushes || {};
   } catch {
     return {}; // offline — nothing to attribute, so nothing moves
@@ -177,7 +182,7 @@ export async function followNotificationTap() {
         pushed,
         // Tags are `${sessionId}|${ts}` (unique per push, see sw.js) — strip to
         // the session id, which is what the pushed ledger is keyed by.
-        shown.map((n) => (n.tag || "").split("|")[0]),
+        shown.map((n) => (n.tag || "").split("|")[0] ?? ""),
         Date.now(),
       );
     }

@@ -38,5 +38,5 @@ export function tapTarget(pushed, shownTags, now, ttlMs = 120_000) {
   const vanished = Object.entries(pushed || {})
     .filter(([id, at]) => !stillShown.has(id) && now - at <= ttlMs)
     .map(([id]) => id);
-  return vanished.length === 1 ? vanished[0] : null;
+  return vanished.length === 1 ? (vanished[0] ?? null) : null;
 }

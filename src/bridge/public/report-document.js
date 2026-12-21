@@ -7,6 +7,7 @@ import { alignNumbers, chartTap } from "./charts.js";
 import { Lightbox } from "./lightbox.js";
 import { lightbox } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
+import { bridgeJson } from "./bridge-json.js";
 
 /** @typedef {(e: import("./markup.js").ElementEvent<MouseEvent>, text: string) => unknown} OnTap a tap in rendered markdown */
 
@@ -50,11 +51,14 @@ function Figure({ src, number, image, caption }) {
  * @param {true} imagesOnly
  * @returns {Promise<import("../../types").ReportImages>}
  */
-/** @param {string} id @param {boolean} [imagesOnly] */
+/**
+ * @param {string} id @param {boolean} [imagesOnly]
+ * @returns {Promise<import("../../types").ReportResponse | import("../../types").ReportImages>}
+ */
 async function loadReport(id, imagesOnly = false) {
   const response = await fetch(`/reports/${id}${imagesOnly ? "?images" : ""}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("Report unavailable");
-  return response.json();
+  return bridgeJson(response);
 }
 
 /**

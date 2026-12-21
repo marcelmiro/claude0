@@ -25,18 +25,20 @@ export const editedPath = ({ file_path, notebook_path }) =>
 /** @param {TranscriptTurn[]} turns */
 function promptCheckpointIndices(turns) {
   const out = [];
-  for (let i = 0; i < turns.length; i++) {
-    if (!isPromptTurn(turns[i])) continue;
+  for (const [i, turn] of turns.entries()) {
+    if (!isPromptTurn(turn)) continue;
     let started = false;
     for (let j = i + 1; j < turns.length; j++) {
+      const later = turns[j];
+      if (!later) break;
       // A prompt directly followed by another was sent with it (several queued messages
       // auto-submitted together, a `!cmd` before a prompt) and is listed; one with only
       // an interrupt marker before the next prompt is not.
-      if (isPromptTurn(turns[j])) {
+      if (isPromptTurn(later)) {
         started = j === i + 1;
         break;
       }
-      if (turns[j].role === "assistant") {
+      if (later.role === "assistant") {
         started = true;
         break;
       }

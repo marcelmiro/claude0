@@ -12,8 +12,9 @@ export function snippetHit(snippet, query, field) {
     if (field === "content") {
       // Mirror cutSnippet: "eng-2687" can match "ENG 2687", "auth" can't match "oauth".
       const tokens = term.match(/[\p{L}\p{N}]+/gu);
-      if (!tokens || (tokens.length === 1 && tokens[0].length < 2)) continue;
-      const stop = tokens[tokens.length - 1].length < 2 ? "(?![\\p{L}\\p{N}])" : "";
+      const lastToken = tokens?.at(-1);
+      if (!tokens || !lastToken || (tokens.length === 1 && lastToken.length < 2)) continue;
+      const stop = lastToken.length < 2 ? "(?![\\p{L}\\p{N}])" : "";
       const match = new RegExp(`(?<![\\p{L}\\p{N}])${tokens.join("[^\\p{L}\\p{N}]+")}${stop}`, "iu").exec(snippet);
       if (match) return { start: match.index, word: match[0] };
     } else {
@@ -36,7 +37,7 @@ const compact = (/** @type {string} */ s) => s.replace(/\s+/g, " ").trim();
 export function passage(text, { word, before, after, prompt }) {
   let best = null;
   for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + word.length)) {
-    if (!prompt && i && /[\p{L}\p{N}]/u.test(text[i - 1])) continue;
+    if (!prompt && i && /[\p{L}\p{N}]/u.test(text[i - 1] ?? "")) continue;
     const end = i + word.length;
     const left = Math.min(before.length, i);
     const right = Math.min(after.length, text.length - end);

@@ -5,6 +5,7 @@ import { html } from "./markup.js";
 import { error, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { refreshRepos, repos } from "./repos.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
@@ -44,7 +45,7 @@ export async function launchSession(repo) {
     /** @type {Partial<ActionReply>} */
     let data;
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {
       data = {};
     }
@@ -100,17 +101,17 @@ export function NewSession() {
   useEffect(() => {
     headRef.current?.focus({ preventScroll: true });
     return () =>
-      setTimeout(
-        () => /** @type {HTMLElement | null} */ (document.querySelector('[aria-label="New session"]'))?.focus({ preventScroll: true }),
-        0,
-      );
+      setTimeout(() => {
+        const button = document.querySelector('[aria-label="New session"]');
+        if (button instanceof HTMLElement) button.focus({ preventScroll: true });
+      }, 0);
   }, []);
 
   /** @type {RepoGroup[]} */
   const groups = [];
   for (const r of list || []) {
     if (!r.isWorktree) groups.push({ base: r, wts: [] });
-    else if (groups.length) groups[groups.length - 1].wts.push(r);
+    else groups.at(-1)?.wts.push(r);
   }
   for (const g of groups) g.wts.sort((a, b) => (b.committedAt || 0) - (a.committedAt || 0));
   const sortKey = (/** @type {string} */ n) => n.replace(/^[^a-z0-9]+/i, ""); // ".dotfiles" sorts under d
@@ -130,7 +131,7 @@ export function NewSession() {
       if (!baseHit && !wtHits.length) continue;
       results.push({ ...g, hits: wtHits, baseHit });
     }
-    const q0 = words[0];
+    const q0 = words[0] ?? "";
     /** @param {RepoGroup} g */
     const tier = (g) => (g.base.name.toLowerCase().startsWith(q0) ? 0 : g.base.recent != null ? 1 : 2);
     /** @param {RepoGroup} g */
@@ -140,7 +141,7 @@ export function NewSession() {
   }
   const enterTarget =
     targets.length === 1 ||
-    (targets[0] && !targets[0].isWorktree && words.length === 1 && targets[0].name.toLowerCase().startsWith(words[0]))
+    (targets[0] && !targets[0].isWorktree && words.length === 1 && targets[0].name.toLowerCase().startsWith(words[0] ?? ""))
       ? targets[0]
       : null;
 
