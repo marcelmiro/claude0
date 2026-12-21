@@ -297,8 +297,8 @@ export type SlimToolInput = ToolArgs & { message?: string };
 /**
  * A tool call's arguments as Claude Code logs them (a transcript `tool_use` before slimming, a
  * hook's `tool_input`, the approval card's input): any tool's shape, an MCP tool's included, so
- * every field is checked with `typeof` before use. Naming the `ToolArgs` keys as `unknown` is
- * what keeps a raw turn from passing as a `SlimTurn` (an index signature alone would).
+ * every field is checked with `typeof` before use. Naming the `ToolArgs` keys keeps a raw turn
+ * from passing as a `SlimTurn` (`_RAW_TURN_IS_NOT_SLIM`, core/session-api.ts).
  */
 export type ToolInput = { [K in ToolArgField]?: unknown } & { [key: string]: unknown };
 

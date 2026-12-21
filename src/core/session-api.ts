@@ -707,6 +707,8 @@ const TOOL_ARG_FIELDS = [
 // Compile-time completeness assertion, not dead code: a ToolArgs field left out above fails
 // here (the phone would never get it).
 const _TOOL_ARG_FIELDS_COMPLETE: Exclude<ToolArgField, (typeof TOOL_ARG_FIELDS)[number]> extends never ? true : false = true;
+// Same kind: a raw turn must not pass as a SlimTurn, or unslimmed input could ship to the phone.
+const _RAW_TURN_IS_NOT_SLIM: TranscriptTurn extends SlimTurn ? false : true = true;
 // The chip renders a path whole (dim dir, bright filename), and a capped one would cut the
 // filename off. Absolute worktree paths in a monorepo do reach the cap. Paths are tens of
 // bytes; the cap exists to stop Write contents and long Bash command lines.
