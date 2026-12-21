@@ -152,6 +152,12 @@ describe("authorizeLaunch: claude0 spawn", () => {
     expect(auth.ok).toBeTrue();
   });
 
+  test("a peer's message queued into the turn does not authorize", async () => {
+    const peer = queued("split A and B into two sessions");
+    peer.attachment.origin = { kind: "peer" };
+    expect((await spawn([notified(), peer])).ok).toBeFalse();
+  });
+
   test("a later message in the same turn supersedes the one quoted", async () => {
     const auth = await spawn([typed("split A and B into two sessions"), queued("wait, don't")]);
     expect(auth.ok).toBeFalse();

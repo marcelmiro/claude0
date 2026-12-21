@@ -7,6 +7,7 @@
  */
 import type { HookEvent } from "../types";
 import { jsonlLines } from "./jsonl-reader";
+import { isQueuedPromptAttachment } from "./transcript";
 
 export type LaunchKind = "spawn" | "handoff";
 
@@ -75,7 +76,7 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
           origin?: { kind?: unknown };
           promptId?: string;
           message?: { content?: unknown };
-          attachment?: { type?: string; prompt?: unknown; origin?: { kind?: unknown } };
+          attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: unknown } };
         };
         try {
           r = JSON.parse(line);
@@ -87,7 +88,8 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
         if (r.type === "user" && typeof r.turnOrigin === "string") {
           const human = r.origin?.kind === "human";
           entries.push({ at, promptId: r.promptId ?? null, human, turnStart: true, text: promptText(r.message?.content) });
-        } else if (r.type === "attachment" && r.attachment?.type === "queued_command" && r.attachment.origin?.kind === "human") {
+        } else if (isQueuedPromptAttachment(r) && r.attachment?.origin?.kind === "human") {
+          // A peer's message queues the same way; only the user's own counts.
           const text = typeof r.attachment.prompt === "string" ? r.attachment.prompt : "";
           entries.push({ at, promptId: null, human: true, turnStart: false, text });
         }
