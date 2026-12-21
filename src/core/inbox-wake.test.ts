@@ -276,5 +276,10 @@ describe("liveSessions", () => {
 test("parseWakeWindow: a session name holding spaces and the separator stays whole", () => {
   const out = expandFormat(WAKE_WINDOW_FORMAT, { pane_id: "%9", window_index: "5", session_name: "my <|> sess" });
   expect(parseWakeWindow(out)).toEqual({ paneId: "%9", sessionName: "my <|> sess", windowIndex: 5 });
+  expect(parseWakeWindow(`${expandFormat(WAKE_WINDOW_FORMAT, { pane_id: "%9", window_index: "5", session_name: "my work " })}\n`)).toEqual({
+    paneId: "%9",
+    sessionName: "my work ",
+    windowIndex: 5,
+  });
   expect(parseWakeWindow("%9")).toBeNull();
 });

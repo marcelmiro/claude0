@@ -68,9 +68,9 @@ export type WakeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex"
 /** `new-window -P` output in `WAKE_WINDOW_FORMAT`: session_name is the free-text tail. */
 export const WAKE_WINDOW_FORMAT = "#{pane_id}<|>#{window_index}<|>#{session_name}";
 
-/** One `WAKE_WINDOW_FORMAT` line, or null when it isn't one. */
+/** `new-window -P` output (one `WAKE_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
 export function parseWakeWindow(out: string): WakeWindow | null {
-  const pane = splitOnce(out, "<|>");
+  const pane = splitOnce(out.replace(/\n$/, ""), "<|>");
   const index = pane && splitOnce(pane[1], "<|>");
   if (!pane || !pane[0] || !index || !index[0] || !index[1]) return null;
   return { paneId: pane[0], sessionName: index[1], windowIndex: Number(index[0]) };
@@ -157,10 +157,9 @@ async function spawnWakeWindow(
   // Trailing login shell (not `exec claude`) so the window survives claude exiting.
   // A wake prompt rides as claude's positional prompt: the resumed session runs it as its next turn.
   const resume = `claude -r ${sessionId}${nameArg(sessionId)}${wakePrompt ? ` ${shellQuote(wakePrompt)}` : ""}`;
-  const out = (
-    await Bun.$`tmux new-window -d -P -F ${WAKE_WINDOW_FORMAT} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text()
-  ).trim();
-  return parseWakeWindow(out);
+  return parseWakeWindow(
+    await Bun.$`tmux new-window -d -P -F ${WAKE_WINDOW_FORMAT} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text(),
+  );
 }
 
 /**
