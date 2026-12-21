@@ -66,7 +66,6 @@ import {
  * @typedef {import("./failed-sends.js").SendableMessage} SendableMessage
  * @typedef {FailedMessage["dictated"][number]} Dictated a dictation inserted into the draft: as heard, and as it ended up
  * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
- * @typedef {import("./markup.js").ElementEvent} ElementEvent
  */
 
 // Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
