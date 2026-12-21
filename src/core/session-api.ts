@@ -52,7 +52,9 @@ import type {
   BackgroundTask,
   ClarifyRefusalCode,
   ContextUsage,
+  EffortArg,
   MacDraft,
+  ModelArg,
   PaneDialog,
   PaneStatusline,
   PendingToolCall,
@@ -78,10 +80,13 @@ import type {
 // an alias, never a versioned model id: Claude saves the arg verbatim as the new-session
 // default, so an id would pin every future session to that version, while `opus[1m]` keeps
 // tracking the current Opus.
-export const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const;
-export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const;
-export const isModelArg = (v: string): boolean => (MODEL_ARGS as readonly string[]).includes(v);
-export const isEffortArg = (v: string): boolean => (EFFORT_ARGS as readonly string[]).includes(v);
+export const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
+export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
+// Compile-time completeness assertions, not dead code: an arg type member left out above fails here.
+const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
+const _EFFORT_ARGS_COMPLETE: Exclude<EffortArg, (typeof EFFORT_ARGS)[number]> extends never ? true : false = true;
+export const isModelArg = (v: string): v is ModelArg => (MODEL_ARGS as readonly string[]).includes(v);
+export const isEffortArg = (v: string): v is EffortArg => (EFFORT_ARGS as readonly string[]).includes(v);
 
 // Non-Opus families map display → arg key directly. Opus is special (1M vs base variant) and
 // is handled inline in parseStatusline.
@@ -2050,13 +2055,23 @@ export function extractConfirmation(capture: string): string | null {
  * mirroring `rewindByPane`) and returns it verbatim for the caller to surface. Scope is
  * Claude's to decide — global default for model + normal effort, session-only for
  * `ultracode` — so we report its exact wording rather than asserting a scope ourselves.
- * Claude runs both at once even mid-turn, and they apply from its next API call.
- * Callers validate `value` against MODEL_ARGS/EFFORT_ARGS before calling.
+ * Claude runs both at once even mid-turn, and they apply from its next API call. `value`
+ * is typed by its allowlist: narrow untrusted input with `isModelArg`/`isEffortArg` first.
  */
 export async function setSessionModelEffort(
   sessionId: string,
+  kind: "model",
+  value: ModelArg,
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">>;
+export async function setSessionModelEffort(
+  sessionId: string,
+  kind: "effort",
+  value: EffortArg,
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">>;
+export async function setSessionModelEffort(
+  sessionId: string,
   kind: "model" | "effort",
-  value: string,
+  value: ModelArg | EffortArg,
 ): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };

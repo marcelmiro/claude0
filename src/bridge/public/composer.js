@@ -58,13 +58,16 @@ import {
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
  * @typedef {import("../../types").DictationCleanup} DictationCleanup
+ * @typedef {import("../../types").DictationForgetRequest} DictationForgetRequest
  * @typedef {import("../../types").DictationOutcome} DictationOutcome
+ * @typedef {import("../../types").DictationOutcomeRequest} DictationOutcomeRequest
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
+ * @typedef {import("../../types").MessageRequest} MessageRequest
  * @typedef {import("../../types").Refusal} Refusal
  * @typedef {import("../../types").SlashCommand} SlashCommand
  * @typedef {import("./failed-sends.js").FailedSend} FailedMessage
  * @typedef {import("./failed-sends.js").SendableMessage} SendableMessage
- * @typedef {FailedMessage["dictated"][number]} Dictated a dictation inserted into the draft: as heard, and as it ended up
+ * @typedef {import("../../types").DictatedText} Dictated
  * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
  */
 
@@ -882,7 +885,7 @@ export function Composer({ disabled, status, retry }) {
     fetch("/dictation/outcome", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: forSid, dictations: list, sent }),
+      body: JSON.stringify(/** @satisfies {DictationOutcomeRequest} */ ({ sessionId: forSid, dictations: list, sent })),
       signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
     })
       .then((r) => r.json())
@@ -893,7 +896,7 @@ export function Composer({ disabled, status, retry }) {
           fetch("/dictation/forget", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ pairs: learned }),
+            body: JSON.stringify(/** @satisfies {DictationForgetRequest} */ ({ pairs: learned })),
           })
             .then((r) => (r.ok ? flashNotice("Forgotten") : flashError("✗ Couldn't forget it")))
             .catch(() => flashError("✗ Couldn't forget it"));
@@ -948,6 +951,7 @@ export function Composer({ disabled, status, retry }) {
   /** @param {SendableMessage} message */
   async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
     const { sid, text, items, usedDraft, dictated } = message;
+    /** @type {`/sessions/${string}/message`} */
     const url = `/sessions/${encodeURIComponent(sid)}/message`;
     // Optimistic status: a delivered message means the turn is (about to be) running —
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
@@ -973,7 +977,7 @@ export function Composer({ disabled, status, retry }) {
       pendingSends.value = [...pendingSends.value, entry];
       const candidate = { text, after, queued: false };
       lastSentText.set(sid, candidate);
-      const ok = await action(url, { text, usedDraft }, { pushed: true, onFailure });
+      const ok = await action(url, /** @satisfies {MessageRequest} */ ({ text, usedDraft }), { pushed: true, onFailure });
       if (!ok) {
         pendingSends.value = pendingSends.value.filter((p) => p !== entry);
         if (lastSentText.get(sid) === candidate) lastSentText.delete(sid);

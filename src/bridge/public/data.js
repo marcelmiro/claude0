@@ -65,6 +65,7 @@ import { activityAt, attentionSessions, homeRows } from "./session-format.js";
  * @typedef {import("../../types").TranscriptEvent} TranscriptEvent
  * @typedef {import("../../types").GuardRefusal} GuardRefusal
  * @typedef {import("../../types").SessionTranscript} SessionTranscript
+ * @typedef {import("../../types").StreamOpenRequest} StreamOpenRequest
  */
 
 // Last-fetched payloads per session, so re-opening a session paints instantly
@@ -732,7 +733,7 @@ const postSubscription = (/** @type {string | null} */ sessionId, /** @type {str
   fetch("/stream/open", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId, rev, ...(handover && { handover }) }),
+    body: JSON.stringify(/** @satisfies {StreamOpenRequest} */ ({ sessionId, rev, handover: handover ? true : undefined })),
   }).catch(() => {
     /* the fallback GET path still keeps the thread alive */
   });

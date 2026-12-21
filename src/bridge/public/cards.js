@@ -15,7 +15,12 @@ import { action } from "./actions.js";
  *   question's chosen option indices, else the one chosen index, or null before a choice
  */
 /** @typedef {import("../../types").AnswerReply} AnswerReply */
+/** @typedef {import("../../types").AnswerRequest} AnswerRequest */
 /** @typedef {import("../../types").ClarifyReply} ClarifyReply */
+/** @typedef {import("../../types").DecisionRequest} DecisionRequest */
+/** @typedef {import("../../types").DialogChoice} DialogChoice */
+/** @typedef {import("../../types").DialogRequest} DialogRequest */
+/** @typedef {import("../../types").HandoffRequest} HandoffRequest */
 
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
@@ -49,7 +54,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   // land — re-show the card so the user can retry, instead of hiding it forever.
   // (The old blind 5s timer re-showed the card during ordinarily-slow successful
   // resolutions, inviting the double-tap this replaced.)
-  const post = (/** @type {(number | number[] | null)[]} */ selections) => {
+  const post = (/** @type {AnswerRequest["selections"]} */ selections) => {
     const id = selectedId.value;
     if (!id) return;
     decidingQuestion.value = { id, toolUseId };
@@ -62,7 +67,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     fetch(`/sessions/${encodeURIComponent(id)}/answer`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ selections, toolUseId }),
+      body: JSON.stringify(/** @satisfies {AnswerRequest} */ ({ selections, toolUseId })),
     })
       .then(async (r) => {
         /** @type {Partial<AnswerReply>} */
@@ -184,7 +189,10 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   // /answer takes one index or sorted set of indices per question. In a wizard
   // only the single-select questions are required.
   const ready = wizard ? picks.every((p) => p != null) : !!(pick instanceof Set && pick.size);
-  const submit = () => post(picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p)));
+  const submit = () => {
+    const selections = picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p));
+    if (selections.every((s) => s != null)) post(selections); // holds whenever Submit is enabled (`ready`); narrows out the nulls
+  };
   const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
   return html`
     <section class="decision question">
@@ -312,7 +320,10 @@ export function ApprovalCard({ approval, onResize }) {
     // the turn with the refusal.)
     setUnblockOverlay(id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
-    action(`/sessions/${encodeURIComponent(id)}/decision`, { decision, toolUseId: approval.tool_use_id }).then((ok) => {
+    action(
+      `/sessions/${encodeURIComponent(id)}/decision`,
+      /** @satisfies {DecisionRequest} */ ({ decision, toolUseId: approval.tool_use_id }),
+    ).then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
         if (deciding.value === id) deciding.value = null;
@@ -367,7 +378,7 @@ export function HandoffCard({ current, sessionId }) {
     const report = (/** @type {string} */ message) => notify(sessionId === selectedId.value ? message : `${message} · ${offer.task}`);
     const result = await action(
       `/sessions/${encodeURIComponent(sessionId)}/handoff`,
-      { offerId: offer.id, decision },
+      /** @satisfies {HandoffRequest} */ ({ offerId: offer.id, decision }),
       { onFailure: ({ reason }) => report(`Handoff: ${reason}`) },
     );
     setPending(null);
@@ -396,7 +407,7 @@ export function HandoffCard({ current, sessionId }) {
 // ApprovalCard: the card clears on tap, reverts on failure.
 /** @param {{ dialog: import("../../types").PaneDialog }} props */
 export function DialogCard({ dialog }) {
-  /** @param {Record<string, unknown>} body */
+  /** @param {DialogChoice} body */
   function post(body) {
     const id = selectedId.value;
     if (!id) return;
@@ -405,11 +416,13 @@ export function DialogCard({ dialog }) {
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
     };
-    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, { ...body, text: dialog.text }).then((ok) => {
-      if (ok) return;
-      clear();
-      refreshTranscript(); // a refused card is stale or gone: show the dialog up now
-    });
+    action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, /** @satisfies {DialogRequest} */ ({ ...body, text: dialog.text })).then(
+      (ok) => {
+        if (ok) return;
+        clear();
+        refreshTranscript(); // a refused card is stale or gone: show the dialog up now
+      },
+    );
     setTimeout(clear, 5000);
   }
   // A prompt taller than the pane has its header (the title) off screen.

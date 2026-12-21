@@ -5,7 +5,7 @@
 // is DERIVED here at read time from timestamps, so concurrent renderers
 // never race to write transitions.
 
-import type { PullRequestInfo, Section, SessionGroup } from "../types";
+import type { PullRequestInfo, Section, SessionGroup, WakePreset } from "../types";
 import type { EditScan } from "./edit-dir";
 
 export type Disposition =
@@ -133,8 +133,9 @@ export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
   return new Date(y!, m! - 1, d!, 8).getTime();
 }
 
-export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const;
-export type WakePreset = (typeof WAKE_PRESETS)[number];
+export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
+// Compile-time completeness assertion, not dead code: a WakePreset left out above fails here.
+const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
 export function isWakePreset(x: string): x is WakePreset {
   return (WAKE_PRESETS as readonly string[]).includes(x);

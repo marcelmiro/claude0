@@ -17,7 +17,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSyn
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import { toPendingQuestion, WAITS_ON_USER, type RawQuestion } from "./jsonl-reader";
-import type { HookEvent, PendingToolCall } from "../types";
+import type { HookEvent, PendingToolCall, ToolInput } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
 
@@ -74,13 +74,13 @@ export function readEvents(sessionId: string): HookEvent[] {
  * within the last few lines, while a full read JSON-parses every logged
  * `tool_response` (MBs per session) on every tick.
  */
-export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
+export function* eventsNewestFirst<Input = ToolInput>(sessionId: string): Generator<HookEvent<Input>> {
   // Current half first — it holds the newer events. An early stop never opens `.old`.
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
       if (!line.trim()) continue;
       try {
-        yield JSON.parse(line) as HookEvent;
+        yield JSON.parse(line) as HookEvent<Input>;
       } catch {
         // corrupt/half-written line — skip
       }
@@ -248,6 +248,9 @@ export function logQuestionClosed(pre: HookEvent): void {
   }
 }
 
+/** A PreToolUse's input as `pendingToolCall` reads it: any tool's fields, each checked before use, and AskUserQuestion's questions as Claude Code logs them. */
+type PendingInput = ToolInput & { questions?: RawQuestion[] };
+
 /**
  * The tool/question awaiting approval, sourced from the last open PreToolUse
  * event (A3: pending interactions are NOT in the transcript before they resolve).
@@ -272,10 +275,10 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // PostToolUse either and the turn goes on: a main-thread ExitPlanMode with a newer
   // main-thread call after it is over. (Not AskUserQuestion: it can run beside a Read.)
   const closed = new Set<string>();
-  let pre: HookEvent | undefined;
+  let pre: HookEvent<PendingInput> | undefined;
   let newerMain = false;
   let mainOver = false;
-  for (const e of eventsNewestFirst(sessionId)) {
+  for (const e of eventsNewestFirst<PendingInput>(sessionId)) {
     if (e.hook_event_name === "Stop" || (e.hook_event_name === "UserPromptSubmit" && !e.agent_id)) break;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
@@ -292,7 +295,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   }
   if (!pre?.tool_name) return null;
 
-  const input = (pre.tool_input ?? {}) as Record<string, unknown> & { questions?: RawQuestion[] };
+  const input = pre.tool_input ?? {};
   const toolUseId = pre.tool_use_id ?? "";
   const call: PendingToolCall = { name: pre.tool_name, toolUseId };
   if (WAITS_ON_USER.has(pre.tool_name) && typeof pre.logged_at === "number") call.waitingSince = pre.logged_at * 1000;

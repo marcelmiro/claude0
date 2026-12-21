@@ -10,6 +10,7 @@ import { watchShellUpdates } from "./update.js";
 
 /**
  * @typedef {import("../../types").PushRecent} PushRecent
+ * @typedef {import("../../types").PushSubscribeRequest} PushSubscribeRequest
  * @typedef {import("../../types").PushSubscribed} PushSubscribed
  * @typedef {import("../../types").PushVapidKey} PushVapidKey
  * @typedef {import("../../types").Refusal} Refusal
@@ -42,10 +43,12 @@ async function subscribePush(reg) {
   await fetch("/push/subscribe", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      deviceId: DEVICE_ID,
-      subscription: { endpoint: sub.endpoint, keys },
-    }),
+    body: JSON.stringify(
+      /** @satisfies {PushSubscribeRequest} */ ({
+        deviceId: DEVICE_ID,
+        subscription: { endpoint: sub.endpoint, keys },
+      }),
+    ),
   });
 }
 
