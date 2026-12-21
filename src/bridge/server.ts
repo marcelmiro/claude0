@@ -371,11 +371,18 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
 
 /**
  * A route's JSON body (docs/portkey.md § Typed bridge requests): `T`'s keys, every value
- * unchecked until the route narrows it. A body that isn't JSON reads as `{}`; a JSON `null`
- * still throws at the first field read (the unhandled-error 500).
+ * unchecked until the route narrows it. A body that isn't JSON, or is an array or a
+ * primitive (no field to read), reads as `{}`. A JSON `null` throws (the unhandled-error
+ * 500), as a field read on it always did: `/block` would otherwise block with an empty note.
  */
 function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
-  return req.json().catch(() => ({}));
+  return req.json().then(
+    (v: unknown) => {
+      if (v === null) throw new TypeError("request body is JSON null");
+      return isRecord(v) ? v : {};
+    },
+    () => ({}),
+  );
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -2097,8 +2104,9 @@ async function route(req: Request): Promise<Response> {
 
   const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
   if (method === "POST" && handoff) {
-    const body = await jsonBody<HandoffRequest>(req);
-    if (typeof body?.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
+    // A JSON null refuses as bad-decision here (400), where other routes answer it with the 500.
+    const body: Untrusted<HandoffRequest> = await jsonBody<HandoffRequest>(req).catch(() => ({}));
+    if (typeof body.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const store = getInboxStore();
