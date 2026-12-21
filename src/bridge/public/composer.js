@@ -292,8 +292,15 @@ export function Composer({ disabled, status, retry }) {
   // "/" slash-command menu. Kept in a ref (not state) so the once-attached native
   // beforeinput/keydown listeners below never read stale values; `rerender` repaints.
   // front: opened from the composer button's "All skills" — a pick goes to the draft's front.
-  const slash = useRef({ open: false, filtered: [], active: 0, front: false });
-  const slashCache = useRef(new Map()); // sid → fetched command list (one fetch per session)
+  const slash = useRef(
+    /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */ ({
+      open: false,
+      filtered: [],
+      active: 0,
+      front: false,
+    }),
+  );
+  const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // sid → fetched command list (one fetch per session)
   const [, forceRender] = useState(0);
   const rerender = () => forceRender((n) => (n + 1) & 0xffff);
   const sid = selectedId.value; // read in render so the component re-subscribes on session switch
@@ -459,6 +466,7 @@ export function Composer({ disabled, status, retry }) {
     slash.current.open = false;
     rerender();
   }
+  /** @param {string} id @returns {Promise<SlashCommand[]>} */
   async function loadSlashItems(id) {
     const cache = slashCache.current;
     if (cache.has(id)) return cache.get(id);
@@ -509,6 +517,7 @@ export function Composer({ disabled, status, retry }) {
     slash.current = { open: filtered.length > 0, filtered, active: 0, front: false };
     rerender();
   }
+  /** @param {SlashCommand | undefined} cmd */
   function selectSlash(cmd) {
     const el = ref.current;
     if (!el || !cmd) return;

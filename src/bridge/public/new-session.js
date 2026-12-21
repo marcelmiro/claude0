@@ -8,7 +8,11 @@ import { NO_RESPONSE, slowTimeout } from "./net.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
-/** @typedef {import("../../types").ActionReply} ActionReply */
+/**
+ * @typedef {import("../../types").ActionReply} ActionReply
+ * @typedef {import("../../types").RepoEntry} RepoEntry
+ * @typedef {{ base: RepoEntry, wts: RepoEntry[] }} RepoGroup a base checkout and its worktrees
+ */
 
 export function openNewSession() {
   if (pickerLaunch.value?.error) pickerLaunch.value = null; // a pending launch survives a reopen
@@ -16,6 +20,7 @@ export function openNewSession() {
   refreshRepos();
 }
 
+/** @param {RepoEntry} repo */
 export async function launchSession(repo) {
   // The /sessions/new request blocks until claude boots and its SessionStart hook
   // registers the new session id (~1-4s). The picker stays up meanwhile with the tapped
@@ -56,10 +61,12 @@ export async function launchSession(repo) {
   }
 }
 // The picker shows a failure on its row; if the picker was left meanwhile, Home shows it.
+/** @param {RepoEntry} repo @param {string} reason */
 function launchFailed(repo, reason) {
   pickerLaunch.value = { path: repo.path, label: launchLabel(repo), error: reason };
   if (!showNewSession.value) launchNotice.value = { label: launchLabel(repo), repo, error: reason };
 }
+/** @param {RepoEntry} repo */
 function launchLabel(repo) {
   return repo.isWorktree ? `${repo.name} ${repo.branch === "detached" ? repo.path.split("/").pop() : repo.branch}` : repo.name;
 }
@@ -93,6 +100,7 @@ export function NewSession() {
       );
   }, []);
 
+  /** @type {RepoGroup[]} */
   const groups = [];
   for (const r of list || []) {
     if (!r.isWorktree) groups.push({ base: r, wts: [] });
@@ -105,7 +113,9 @@ export function NewSession() {
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (text) => words.every((w) => text.toLowerCase().includes(w));
+  /** @type {(RepoGroup & { hits: RepoEntry[], baseHit: boolean })[]} */
   const results = [];
+  /** @type {RepoEntry[]} */
   const targets = [];
   if (words.length) {
     for (const g of groups) {
@@ -115,7 +125,9 @@ export function NewSession() {
       results.push({ ...g, hits: wtHits, baseHit });
     }
     const q0 = words[0];
+    /** @param {RepoGroup} g */
     const tier = (g) => (g.base.name.toLowerCase().startsWith(q0) ? 0 : g.base.recent != null ? 1 : 2);
+    /** @param {RepoGroup} g */
     const rec = (g) => (g.base.recent != null ? g.base.recent : Infinity);
     results.sort((a, b) => tier(a) - tier(b) || rec(a) - rec(b) || a.base.name.localeCompare(b.base.name));
     for (const g of results) targets.push(...(g.baseHit ? [g.base] : g.hits));
@@ -136,6 +148,7 @@ export function NewSession() {
     return () => clearTimeout(t);
   }, [summary]);
 
+  /** @param {RepoGroup} g */
   const toggle = (g) => {
     const opening = !open.has(g.base.path);
     setOpen((prev) => {
@@ -175,10 +188,12 @@ export function NewSession() {
     }
     return parts;
   };
+  /** @param {RepoEntry} r */
   const rowState = (r) => (launch && launch.path === r.path ? launch : null);
   const errLine = (st) => html`<span class="nssub nserr"><span class="vh">, </span>${st.error} — tap to retry</span>`;
   const spinner = html`<span class="nsspin" role="img" aria-label="launching"></span>`;
 
+  /** @param {RepoEntry} w @param {string} pre */
   const wtRow = (w, pre) => {
     const st = rowState(w);
     const label =
@@ -197,6 +212,7 @@ export function NewSession() {
       </button>
     `;
   };
+  /** @param {RepoEntry} b @param {RepoEntry[]} wts */
   const wtList = (b, wts) => {
     const pre = sharedPrefix(wts);
     return html`<div class="nswts" role="group" id=${wtListId(b)} aria-label=${`${b.name} worktrees`}>
@@ -204,6 +220,7 @@ export function NewSession() {
     </div>`;
   };
   // `disclose`: the All list's rows carry the worktree count; Recent and results don't.
+  /** @param {RepoGroup} g @param {boolean} disclose */
   const baseRow = (g, disclose) => {
     const b = g.base;
     const st = rowState(b);
@@ -300,11 +317,14 @@ export function NewSession() {
 }
 // The leading path segment ("marcelmiro/") every named branch in a group shares, shown once
 // above the group instead of on each row; "" when fewer than two rows share one.
+/** @param {RepoEntry[]} wts */
 function sharedPrefix(wts) {
   const named = wts.filter((w) => w.branch !== "detached");
   const first = named[0]?.branch.match(/^[^/]+\//)?.[0];
   return named.length > 1 && first && named.every((w) => w.branch.startsWith(first)) ? first : "";
 }
 const dirName = (p) => p.split("/").filter(Boolean).pop() || p;
+/** @param {RepoEntry} r */
 const shortSha = (r) => (r.head || "").slice(0, 7);
+/** @param {RepoEntry} base */
 const wtListId = (base) => `wts-${base.path.replace(/[^a-zA-Z0-9]/g, "-")}`;

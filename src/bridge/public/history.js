@@ -10,7 +10,10 @@ import { useSwipeBack } from "./swipe-back.js";
 import { snippetHit } from "./search-jump.js";
 import { SessionFailures } from "./composer.js";
 
-/** @typedef {import("../../types").HistoryPayload} HistoryPayload */
+/**
+ * @typedef {import("../../types").HistoryPayload} HistoryPayload
+ * @typedef {import("../../types").HistoryRow} HistoryRow
+ */
 
 /** @type {import("@preact/signals").Signal<(HistoryPayload & { q: string, repo: string }) | null>} */
 const history = signal(null); // /history payload {rows, before, repos} | null = loading
@@ -70,6 +73,7 @@ export function openHistory() {
   refreshHistory();
 }
 
+/** @param {HistoryRow} row @param {string} query @param {HTMLElement} root */
 function openHistoryRow(row, query, root) {
   position = { top: root.querySelector(".scroll").scrollTop, left: root.querySelector(".chips")?.scrollLeft };
   historySession.value = archivedSession(row);
@@ -128,6 +132,7 @@ export function History() {
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) loadMore();
   };
 
+  /** @param {HistoryRow} row */
   const renderRow = (row) => {
     const title = listTitle(row);
     // Search shows WHY it matched; browse shows how the session ended (or its summary).
@@ -152,6 +157,7 @@ export function History() {
 
   // Browse mode groups by day (counts are of loaded rows; they fill in as you scroll).
   // Search results stay flat: relevance order isn't chronological.
+  /** @type {{ label: string, rows: HistoryRow[] }[]} */
   const groups = [];
   if (!q) {
     for (const row of rows) {
