@@ -862,7 +862,9 @@ export type RouteRefusalCode =
   | "archived"
   | "not-parked"
   | "not-archived"
-  | "no-store";
+  | "no-store"
+  | "no-fixture"
+  | "push-disabled";
 
 /** Every code a bridge refusal carries, so a misspelled code fails where it is sent. */
 export type RefusalCode = AnyRouteRefusalCode | SendRefusalCode | DictateRefusalCode | RouteRefusalCode;

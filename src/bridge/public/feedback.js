@@ -69,11 +69,11 @@ export function notify(msg) {
  *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host" | "bad-id"
  *   | "bad-image" | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
  *   | "cross-origin" | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable"
- *   | "internal-error" | "no-confirm" | "no-device" | "no-pane" | "no-path" | "no-prompt" | "no-question"
- *   | "no-repo" | "no-session" | "no-store" | "no-transcript" | "not-archived" | "not-found" | "not-owner"
- *   | "not-parked" | "not-presented" | "notification-clear-failed" | "resume-failed" | "rewind-mismatch"
- *   | "rewind-mode" | "rewind-unavailable" | "shell-clear-failed" | "stale-question" | "vapid-unavailable"
- *   | "write-failed"
+ *   | "internal-error" | "no-confirm" | "no-device" | "no-fixture" | "no-pane" | "no-path" | "no-prompt"
+ *   | "no-question" | "no-repo" | "no-session" | "no-store" | "no-transcript" | "not-archived"
+ *   | "not-found" | "not-owner" | "not-parked" | "not-presented" | "notification-clear-failed"
+ *   | "push-disabled" | "resume-failed" | "rewind-mismatch" | "rewind-mode" | "rewind-unavailable"
+ *   | "shell-clear-failed" | "stale-question" | "vapid-unavailable" | "write-failed"
  * >["reason"]} RawReason
  */
 // Rejection reasons worth words over the raw code.
