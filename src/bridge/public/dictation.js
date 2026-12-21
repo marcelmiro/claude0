@@ -148,7 +148,11 @@ export function startMeter(stream) {
 // iOS drops it on its own when the app is hidden, which finishes the take anyway.
 export function holdScreenAwake() {
   const lock = navigator.wakeLock
-    ? navigator.wakeLock.request("screen").catch((err) => (dtrace("wake-lock-failed", { error: String(err && err.message) }), null))
+    ? navigator.wakeLock
+        .request("screen")
+        .catch(
+          (/** @type {unknown} */ err) => (dtrace("wake-lock-failed", { error: err instanceof Error ? err.message : String(err) }), null),
+        )
     : (dtrace("wake-lock-failed", { error: "unsupported" }), Promise.resolve(null));
   return () => void lock.then((l) => l && l.release().catch(() => {}));
 }

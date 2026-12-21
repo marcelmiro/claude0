@@ -79,7 +79,7 @@ function saveFailures(entries) {
     if (entries.length)
       localStorage.setItem(
         KEY,
-        JSON.stringify(entries, (key, value) => (key === "blob" || key === "retrying" ? undefined : value)),
+        JSON.stringify(entries, (key, /** @type {unknown} */ value) => (key === "blob" || key === "retrying" ? undefined : value)),
       );
     else localStorage.removeItem(KEY);
   } catch {

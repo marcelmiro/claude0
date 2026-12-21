@@ -185,7 +185,9 @@ function loadSaved(id) {
       const store = await savedStore();
       const r = store && (await store.match(savedKey(id)));
       if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
-      return savedBody(await r.text());
+      /** @type {TranscriptPayload | null} */
+      const saved = savedBody(await r.text());
+      return saved;
     } catch (e) {
       traceSavedFailure("load", e); // falls back to the tail paint
       return null;

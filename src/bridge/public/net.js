@@ -78,11 +78,11 @@ window.fetch = (input, init = {}) => {
         linkDeadSince.value = 0;
         return r;
       },
-      (error) => {
+      (/** @type {unknown} */ error) => {
         // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
         // A request from before the last foreground rejects just after resync cleared the
         // evidence; it says nothing about the link now.
-        if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        if (traced({ error: error instanceof Error ? error : undefined }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         throw error;
       },
     )

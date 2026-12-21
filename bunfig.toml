@@ -34,18 +34,6 @@ ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**
 "typescript/require-await" = "off"
 "require-await" = "off"
 
-# Portkey's browser JS reads its JSON untyped until its own strict pass lands; there the unsafe-*
-# rules would flag every read, so only the promise rules run on it.
-[[lint.overrides]]
-files = ["src/bridge/public/**/*.js", "src/shared/**/*.js"]
-rules = { "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-call" = "off" }
-
-# bun lint fails to parse this file's JSDoc `@overload` ("Identifier 'loadReport' has already been
-# declared") whenever a type-aware rule is on, so none run on it.
-[[lint.overrides]]
-files = ["src/bridge/public/report-document.js"]
-rules = { "typescript/no-floating-promises" = "off", "typescript/no-misused-promises" = "off", "typescript/await-thenable" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/no-unnecessary-type-assertion" = "off", "typescript/switch-exhaustiveness-check" = "off", "typescript/only-throw-error" = "off" }
-
 [fmt]
 printWidth = 140
 # Leaves html``/css`` template contents alone: they are runtime strings portkey renders.

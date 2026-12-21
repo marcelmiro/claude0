@@ -666,6 +666,7 @@ export function Detail() {
           // entries recorded at interrupt time, index+text+timestamp guarded — inert once
           // the branch moves past that record. Marker-shaped interrupts are NOT hidden: the
           // Mac TUI keeps those in the conversation, so portkey mirrors it.
+          /** @type {Set<number>} */
           const hiddenIdx = new Set();
           for (const h of hiddenInterrupts.value) {
             if (h.sessionId !== selectedId.value) continue;

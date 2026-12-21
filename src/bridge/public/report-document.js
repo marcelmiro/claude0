@@ -40,26 +40,16 @@ function Figure({ src, number, image, caption }) {
   </figure>`;
 }
 
-/**
- * @overload
- * @param {string} id
- * @returns {Promise<import("../../types").ReportResponse>}
- */
-/**
- * @overload
- * @param {string} id
- * @param {true} imagesOnly
- * @returns {Promise<import("../../types").ReportImages>}
- */
-/**
- * @param {string} id @param {boolean} [imagesOnly]
- * @returns {Promise<import("../../types").ReportResponse | import("../../types").ReportImages>}
- */
-async function loadReport(id, imagesOnly = false) {
-  const response = await fetch(`/reports/${id}${imagesOnly ? "?images" : ""}`, { signal: AbortSignal.timeout(15000) });
+/** @param {string} path */
+async function fetchReport(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("Report unavailable");
-  return bridgeJson(response);
+  return response;
 }
+/** @param {string} id @returns {Promise<import("../../types").ReportResponse>} */
+const loadReport = async (id) => bridgeJson(await fetchReport(`/reports/${id}`));
+/** @param {string} id @returns {Promise<import("../../types").ReportImages>} */
+const loadReportImages = async (id) => bridgeJson(await fetchReport(`/reports/${id}?images`));
 
 /**
  * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
@@ -69,7 +59,7 @@ function Illustrated({ id, parts, images, width, onTap }) {
   const [loaded, setLoaded] = useState(images);
   useEffect(() => {
     if (!images)
-      loadReport(id, true)
+      loadReportImages(id)
         .then((r) => setLoaded(r.images))
         .catch(() => setLoaded([]));
   }, [id]);
