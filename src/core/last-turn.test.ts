@@ -238,7 +238,7 @@ test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async 
 });
 
 test("isInputRecord: a prompt or a skill command counts; a local command, a reminder, a task notification don't", () => {
-  const user = (content: RecordContent, extra: object = {}): TranscriptRecord => ({
+  const user = (content: RecordContent, extra: Partial<Extract<TranscriptRecord, { type: "user" }>> = {}): TranscriptRecord => ({
     type: "user",
     message: { role: "user", content },
     ...extra,
