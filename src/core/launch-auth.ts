@@ -76,7 +76,7 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
           origin?: { kind?: unknown };
           promptId?: string;
           message?: { content?: unknown };
-          attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: unknown } };
+          attachment?: { type?: string; prompt?: unknown; commandMode?: string; timestamp?: string; origin?: { kind?: unknown } };
         };
         try {
           r = JSON.parse(line);
@@ -84,7 +84,8 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
           continue;
         }
         if (r.isSidechain || r.isCompactSummary) continue;
-        const at = r.timestamp ?? "";
+        // Some queued attachments carry their time only inside `attachment`; with none, keep file order.
+        const at = r.timestamp ?? r.attachment?.timestamp ?? entries.at(-1)?.at ?? "";
         if (r.type === "user" && typeof r.turnOrigin === "string") {
           const human = r.origin?.kind === "human";
           entries.push({ at, promptId: r.promptId ?? null, human, turnStart: true, text: promptText(r.message?.content) });

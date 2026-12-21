@@ -158,6 +158,17 @@ describe("authorizeLaunch: claude0 spawn", () => {
     expect((await spawn([notified(), peer])).ok).toBeFalse();
   });
 
+  test("a queued message whose time sits only inside its attachment still counts as the newest", async () => {
+    const inner = (text: string) => {
+      const { timestamp, ...rest } = queued(text);
+      return { ...rest, attachment: { ...rest.attachment, timestamp } };
+    };
+    const start = typed("split A and B into two sessions");
+    expect((await spawn([start, inner("wait, don't")])).ok).toBeFalse();
+    const notice = notified();
+    expect((await spawn([notice, inner("now split A and B into two sessions")])).ok).toBeTrue();
+  });
+
   test("a later message in the same turn supersedes the one quoted", async () => {
     const auth = await spawn([typed("split A and B into two sessions"), queued("wait, don't")]);
     expect(auth.ok).toBeFalse();
