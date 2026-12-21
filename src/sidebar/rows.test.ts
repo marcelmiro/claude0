@@ -175,6 +175,33 @@ describe("renderView", () => {
     expect(p1Lines).toBe(1); // parked is one-line
   });
 
+  test("RECENT lists its 5 newest, counts the rest on a non-row line pointing at search", () => {
+    const done = Array.from({ length: 8 }, (_, i) => sess({ id: `d${i}`, name: `done-${i}`, archivedAt: NOW - (i + 1) * M }));
+    const view = renderView(done, vs(), { width: 30, height: 20 }, NOW);
+    const plain = view.rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
+    expect(plain).toContain(" RECENT 8");
+    expect(view.visible.map((v) => v.id)).toEqual(["d0", "d1", "d2", "d3", "d4"]);
+    const more = plain.findIndex((r) => r === " +3 more · / to search");
+    expect(more).toBeGreaterThan(-1);
+    expect(view.rowAtLine[more]).toBeUndefined();
+  });
+
+  test("a focused selection past the RECENT cap keeps its row: an archive elsewhere can't hide it", () => {
+    const done = Array.from({ length: 7 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * M }));
+    const view = renderView(done, vs({ focused: true, selectedId: "d5" }), { width: 30, height: 20 }, NOW);
+    expect(view.visible.map((v) => v.id)).toEqual(["d0", "d1", "d2", "d3", "d4", "d5"]);
+    expect(view.rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""))).toContain(" +1 more · / to search");
+    const unfocused = renderView(done, vs({ selectedId: "d5" }), { width: 30, height: 20 }, NOW);
+    expect(unfocused.visible.length).toBe(5);
+  });
+
+  test("RECENT shows a sixth row outright instead of a +1 more line", () => {
+    const done = Array.from({ length: 6 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * M }));
+    const view = renderView(done, vs(), { width: 30, height: 20 }, NOW);
+    expect(view.visible.length).toBe(6);
+    expect(view.rows.join("")).not.toContain("more");
+  });
+
   test("unfocused = glance surface: no selection bg, empty hint row", () => {
     const view = renderView(SAMPLE, vs({ selectedId: "n1" }), DIMS, NOW);
     expect(view.rows.join("")).not.toContain("\x1b[48;2;64;64;64m");
