@@ -30,7 +30,7 @@ import type {
   SlashCommand,
   ShellScrollback,
   TranscriptPayload,
-  TranscriptTurn,
+  SlimTurn,
 } from "../types";
 
 // Relative timestamps so the list shows natural ages (2m, 40s, 3h…) whenever it runs.
@@ -251,7 +251,7 @@ export const FIXTURE_TRANSCRIPT: TranscriptPayload = {
     // Filler history padding the thread past the `?tail=` cutoff (40), so the design
     // loop exercises the partial first paint (loader row, then the full fill-in). The
     // crafted showcase turns below stay inside the tail slice.
-    ...Array.from({ length: 30 }, (_, i): TranscriptTurn[] => [
+    ...Array.from({ length: 30 }, (_, i): SlimTurn[] => [
       { role: "user", content: [{ type: "text", text: `earlier question #${i + 1} about the auth flow` }] },
       {
         role: "assistant",

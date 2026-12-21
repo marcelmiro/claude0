@@ -253,7 +253,7 @@ export interface Config {
  * Re-exported from `core/event-status.ts` to satisfy the test import path.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
-export interface HookEvent<ToolInput = unknown> {
+export interface HookEvent<Input = ToolInput> {
   session_id: string;
   hook_event_name:
     | "SessionStart"
@@ -270,7 +270,7 @@ export interface HookEvent<ToolInput = unknown> {
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
+  tool_input?: Input; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
@@ -304,7 +304,7 @@ export interface RecordBlock {
   /** tool_use blocks. */
   name?: string;
   /** tool_use blocks. */
-  input?: Record<string, unknown>;
+  input?: ToolInput;
   /** tool_result blocks. */
   tool_use_id?: string;
   /** tool_result blocks. */
@@ -448,10 +448,39 @@ export interface ClaudeSettings {
 }
 
 /**
+ * The fields of a tool call the phone's chips read, as the bridge ships them: `slimToolUse`
+ * (core/session-api.ts) copies exactly these (`TOOL_ARG_FIELDS`), and only when they hold a string.
+ */
+export type ToolArgs = {
+  command?: string;
+  description?: string;
+  file_path?: string;
+  notebook_path?: string;
+  pattern?: string;
+  skill?: string;
+  args?: string;
+  url?: string;
+  query?: string;
+  summary?: string;
+  subagent_type?: string;
+  to?: string;
+};
+export type ToolArgField = keyof ToolArgs;
+/** A slimmed tool_use's input: its `ToolArgs`, plus a SendMessage's `message` shipped whole. */
+export type SlimToolInput = ToolArgs & { message?: string };
+/**
+ * A tool call's arguments as Claude Code logs them (a transcript `tool_use` before slimming, a
+ * hook's `tool_input`, the approval card's input): any tool's shape, an MCP tool's included, so
+ * every field is checked with `typeof` before use. Naming the `ToolArgs` keys keeps a raw turn
+ * from passing as a `SlimTurn` (`_RAW_TURN_IS_NOT_SLIM`, core/session-api.ts).
+ */
+export type ToolInput = { [K in ToolArgField]?: unknown } & { [key: string]: unknown };
+
+/**
  * A single block inside a transcript turn's `message.content[]`. Re-exported from
  * `core/transcript.ts` (the test imports it from "./transcript").
  */
-export type TranscriptBlock =
+export type TranscriptBlock<Input = ToolInput> =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   // `result` is attached by the bridge's payload slimming (the tool_result block itself is
@@ -459,7 +488,15 @@ export type TranscriptBlock =
   // what came back without shipping the (often huge) full output. `qa` is the slimming's
   // parse of an answered AskUserQuestion's result — question/answer pairs the thread
   // renders as a conversation exchange instead of an opaque chip.
-  | { type: "tool_use"; id: string; name: string; input: unknown; result?: ToolResultSummary; qa?: QuestionAnswer[]; answeredAt?: string }
+  | {
+      type: "tool_use";
+      id: string;
+      name: string;
+      input: Input | undefined;
+      result?: ToolResultSummary;
+      qa?: QuestionAnswer[];
+      answeredAt?: string;
+    }
   | { type: "tool_result"; tool_use_id: string; content: RecordContent | undefined; is_error?: boolean }
   // Byte-free marker: the source's base64 image data is dropped at parse time so it never
   // bloats the transcript payload. `ref` ("<record uuid>/<block index>") is where the bytes
@@ -490,9 +527,9 @@ export interface CompactInfo {
   command?: string; // "/compact" or "/compact <instructions>"
 }
 
-export interface TranscriptTurn {
+export interface TranscriptTurn<Input = ToolInput> {
   role: "user" | "assistant";
-  content: TranscriptBlock[];
+  content: TranscriptBlock<Input>[];
   // The record's `timestamp` (ISO), when the JSONL carries one. Drives the thread's time
   // gap labels and the elapsed timer on the running tool.
   at?: string;
@@ -575,7 +612,7 @@ export interface PendingHold {
   kind?: "approval" | "question";
   tool?: string;
   tool_use_id?: string;
-  input?: unknown;
+  input?: ToolInput;
 }
 
 /** A tool awaiting approval, surfaced from the blocking PreToolUse hook. */
@@ -584,7 +621,7 @@ export interface PendingApproval {
   ts: number;
   tool: string;
   tool_use_id: string;
-  input: unknown;
+  input: ToolInput | undefined;
   /** Absent ⇒ approval (back-compat with in-flight files). "question" records are a
    * held AskUserQuestion intercept and are filtered out of the approvals list. */
   kind?: "approval" | "question";
@@ -626,8 +663,11 @@ export interface PendingToolCall {
   waitingSince?: number;
 }
 
+/** A turn as the bridge ships it (`slimTurns`, core/session-api.ts): tool inputs slimmed to strings. */
+export type SlimTurn = TranscriptTurn<SlimToolInput>;
+
 export interface SessionTranscript {
-  turns: TranscriptTurn[];
+  turns: SlimTurn[];
   lastAssistant?: string;
   pendingTool?: PendingToolCall;
   /** First question of an open AskUserQuestion (single-question display path). */
@@ -912,7 +952,7 @@ export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: Sub
 export interface TranscriptAppendCut {
   baseRev: string;
   fromIndex: number;
-  newTurns: TranscriptTurn[];
+  newTurns: SlimTurn[];
 }
 
 /** A `?rev=…&delta=1` GET whose rev the bridge still remembers: the payload with its turns as an append. */
@@ -959,7 +999,7 @@ export type TranscriptEvent =
       kind: "append";
       baseRev: string | null;
       fromIndex: number;
-      newTurns: TranscriptTurn[];
+      newTurns: SlimTurn[];
       payload: Omit<TranscriptPayload, "turns">;
     };
 

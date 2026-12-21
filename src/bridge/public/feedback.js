@@ -8,6 +8,7 @@ export const warningIcon = html`<svg width="17" height="17" viewBox="0 0 24 24" 
   <path d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3Z M12 9v4 M12 17h.01"/>
 </svg>`;
 
+/** @param {{ title: string, detail: string | number, label?: string, onClick?: () => void, onDismiss?: () => void }} props */
 export function FailureNotice({ title, detail, label, onClick, onDismiss }) {
   return html`<div class="failure-notice" role="alert">
     ${warningIcon}
@@ -19,7 +20,9 @@ export function FailureNotice({ title, detail, label, onClick, onDismiss }) {
 
 // Transient FAILURE feedback that auto-hides after 5s. Successes are silent (a "✓ sent"
 // toast was just noise); only errors surface, so a silently-failed action isn't invisible.
-let flashTimer = null;
+/** @type {number | undefined} */
+let flashTimer;
+/** @param {string} msg */
 export function flashError(msg) {
   flashKind.value = "";
   flashUndo.value = null;
@@ -45,7 +48,8 @@ export function flashNotice(msg, undo = null) {
 
 // Copy success IS worth a toast (unlike sends): the clipboard is invisible, so silent
 // success leaves you unsure it worked. A brief centered "✓ copied" pill, auto-hidden.
-let copiedTimer = null;
+/** @type {number | undefined} */
+let copiedTimer;
 export function flashCopied() {
   copied.value = true;
   clearTimeout(copiedTimer);
@@ -54,7 +58,9 @@ export function flashCopied() {
 
 // A longer-lived success notice (vs the 1.1s copied pill) — used to surface Claude's own
 // model/effort confirmation line verbatim, including the scope it reports (global vs session).
-let noticeTimer = null;
+/** @type {number | undefined} */
+let noticeTimer;
+/** @param {string} msg */
 export function notify(msg) {
   notice.value = msg;
   clearTimeout(noticeTimer);
@@ -90,4 +96,7 @@ const REASON_TEXT = {
   "transcribe-failed": "transcription failed — try again",
   "no-audio": "the recording came out empty",
 };
-export const reasonText = (data, status) => REASON_TEXT[data.reason] || data.reason || status;
+/** Any reason a reply carries, free text included, looked up in `REASON_TEXT`. @type {Partial<Record<string, string>>} */
+const REASON_WORDS = REASON_TEXT;
+/** @param {{ reason?: string }} data @param {number | string} status */
+export const reasonText = (data, status) => (data.reason && REASON_WORDS[data.reason]) || data.reason || status;

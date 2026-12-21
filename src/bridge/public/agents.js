@@ -15,13 +15,27 @@ import { Turn } from "./turn.js";
 // WORKFLOW_STALL_MS (core/background-tasks.ts), which picks Home's lead by it.
 const WORKFLOW_QUIET_MS = 15 * 60_000;
 
+/**
+ * @typedef {import("../../types").SubagentSummary} SubagentSummary
+ * @typedef {import("../../types").BackgroundTask} BackgroundTask
+ * @typedef {import("../../types").WorkflowProgress} WorkflowProgress
+ * @typedef {{ at: string | undefined, agent: SubagentSummary, workflow?: undefined }
+ *   | { at: string | undefined, workflow: BackgroundTask, agent?: undefined }} Finished a finished agent or an ended workflow
+ */
+
 // Modal keyboard rules for a sheet or push: Escape closes, and Tab wraps between the
 // container's first and last buttons (Shift+Tab from the focused title too), so focus
 // can't walk into the session behind it.
+/**
+ * @param {boolean} active
+ * @param {import("preact").RefObject<HTMLElement | null>} titleRef
+ * @param {string} container
+ * @param {() => void} onClose
+ */
 function useDialogKeys(active, titleRef, container, onClose) {
   useEffect(() => {
     if (!active) return;
-    const onKey = (e) => {
+    const onKey = (/** @type {KeyboardEvent} */ e) => {
       if (e.key === "Escape") return onClose();
       if (e.key !== "Tab") return;
       const buttons = [.../** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll(`${container} button`))];
@@ -43,8 +57,9 @@ function useDialogKeys(active, titleRef, container, onClose) {
 }
 
 // "91/165" when the total was read off Claude Code's screen this time, else "91 done".
-export const workflowCount = (p) => (p.total ? `${p.done}/${p.total}` : `${p.done} done`);
+export const workflowCount = (/** @type {WorkflowProgress} */ p) => (p.total ? `${p.done}/${p.total}` : `${p.done} done`);
 
+/** @param {WorkflowProgress | undefined} p @param {number} now */
 export function workflowStalled(p, now) {
   return !!p && now - p.lastAt > WORKFLOW_QUIET_MS;
 }
@@ -53,6 +68,10 @@ export function workflowStalled(p, now) {
 // History session) a "running" agent was killed with it and a pending workflow will never
 // report, whatever their own files say. Scripts and monitors are dropped; the rest are
 // shown stopped.
+/**
+ * @param {import("../../types").TranscriptPayload | null} t
+ * @returns {{ agents: SubagentSummary[], workflows: BackgroundTask[], scripts: BackgroundTask[], ended: BackgroundTask[] }}
+ */
 export function bgParts(t) {
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
@@ -76,13 +95,16 @@ export function bgParts(t) {
     agents: agents.map((a) => (a.status === "running" ? { ...a, status: "stopped" } : a)),
     workflows: [],
     scripts: [],
-    ended: [...pending.filter((sc) => sc.kind === "workflow").map((wf) => ({ ...wf, status: "killed" })), ...ended],
+    ended: [
+      ...pending.filter((sc) => sc.kind === "workflow").map(/** @returns {BackgroundTask} */ (wf) => ({ ...wf, status: "killed" })),
+      ...ended,
+    ],
   };
 }
 
 export function AgentList() {
   const [showOlder, setShowOlder] = useState(false);
-  const titleRef = useRef(null);
+  const titleRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   const open = showAgents.value;
   const close = () => {
     showAgents.value = false;
@@ -102,9 +124,10 @@ export function AgentList() {
   // Boundary unknown (no prompt yet / no finish time) → err toward fresh: hiding a report
   // is worse than one extra row.
   const lastPrompt = t && t.lastPromptAt ? new Date(t.lastPromptAt).getTime() : null;
-  const isFreshAt = (at) => !lastPrompt || !at || new Date(at).getTime() >= lastPrompt;
+  const isFreshAt = (/** @type {string | undefined} */ at) => !lastPrompt || !at || new Date(at).getTime() >= lastPrompt;
   const running = list.filter((a) => a.status === "running");
   // Finished agents and ended workflows interleave, newest first.
+  /** @type {Finished[]} */
   const finished = [
     ...list.filter((a) => a.status !== "running").map((a) => ({ at: a.finishedAt || a.startedAt, agent: a })),
     ...ended.map((wf) => ({ at: wf.endedAt || wf.launchedAt, workflow: wf })),
@@ -116,13 +139,13 @@ export function AgentList() {
   const recent = quiet ? notFresh.slice(0, 3) : [];
   const older = notFresh.slice(recent.length);
   // Drill-in prev/next walks the DISPLAY order, older included, so nothing is unreachable.
-  const ordered = [...running, ...finished.filter((f) => f.agent).map((f) => f.agent)];
-  const ago = (at) => (at ? formatTimeAgo(at, { now }) : "");
-  const elapsed = (at) => formatTimeAgo(at, { now, verbose: true }) || "now";
-  const dot = (color) => html`<span class="dot" aria-hidden="true" style=${`background:${color}`}></span>`;
-  const warn = (text) => html`<span class="warn">${text}</span>`;
-  const bad = (text) => html`<span class="bad">${text}</span>`;
-  const join = (parts) => parts.filter(Boolean).map((part, i) => html`${i > 0 ? " · " : ""}${part}`);
+  const ordered = [...running, ...finished.filter((f) => f.agent !== undefined).map((f) => f.agent)];
+  const ago = (/** @type {string | number | undefined} */ at) => (at ? formatTimeAgo(at, { now }) : "");
+  const elapsed = (/** @type {string | undefined} */ at) => formatTimeAgo(at, { now, verbose: true }) || "now";
+  const dot = (/** @type {string} */ color) => html`<span class="dot" aria-hidden="true" style=${`background:${color}`}></span>`;
+  const warn = (/** @type {string} */ text) => html`<span class="warn">${text}</span>`;
+  const bad = (/** @type {string} */ text) => html`<span class="bad">${text}</span>`;
+  const join = (/** @type {unknown[]} */ parts) => parts.filter(Boolean).map((part, i) => html`${i > 0 ? " · " : ""}${part}`);
   // Every row has Home's shape: dot, name, one short sub-line, a time on the right (elapsed
   // under Running, time since under Finished — the section says which), › when tappable.
   // Dots: mint running, white new since your last prompt, dim older; peach only warns.
@@ -130,6 +153,10 @@ export function AgentList() {
   // and carry their sentence as visually-hidden text with the visible parts aria-hidden:
   // one screen-reader stop. Real text, not an aria-label on a group — iOS VoiceOver can
   // skip a group whose children are all hidden.
+  /**
+   * @param {string} key @param {(string | false | null | undefined)[]} spoken @param {string} color
+   * @param {string} name @param {import("./markup.js").Markup | string} sub @param {string} time
+   */
   const inert = (key, spoken, color, name, sub, time) => html`
     <div class="agent-row script" key=${key}>
       <span class="vh">${spoken.filter(Boolean).join(", ")}</span>
@@ -141,6 +168,7 @@ export function AgentList() {
       </span>
     </div>
   `;
+  /** @param {SubagentSummary} a @param {boolean} isFresh */
   const agentRow = (a, isFresh) => {
     const live = a.status === "running";
     const stopped = a.status === "stopped";
@@ -151,7 +179,7 @@ export function AgentList() {
         class="agent-row"
         key=${a.agentId}
         onClick=${() => openAgent(a, ordered)}
-        style=${a.spawnDepth > 1 ? `padding-left:${12 + Math.min(a.spawnDepth - 1, 4) * 14}px` : ""}
+        style=${a.spawnDepth && a.spawnDepth > 1 ? `padding-left:${12 + Math.min(a.spawnDepth - 1, 4) * 14}px` : ""}
       >
         ${dot(live ? "var(--mint)" : isFresh ? "var(--fg)" : "var(--dim)")}
         <span class="grow">
@@ -164,6 +192,7 @@ export function AgentList() {
     `;
   };
   // A monitor's latest event is its progress; a plain script has only its label.
+  /** @param {BackgroundTask} sc */
   const scriptRow = (sc) => {
     const monitor = sc.deadline != null;
     const kind = sc.service ? "service" : monitor ? "monitor" : "script";
@@ -183,6 +212,7 @@ export function AgentList() {
   };
   // A live workflow's sub-line: a stall first, then agents done, then the phase, so
   // truncation only ever cuts the phase. No planned total is recorded while a run lives.
+  /** @param {BackgroundTask} wf */
   const workflowRow = (wf) => {
     const p = wf.progress;
     const stalled = workflowStalled(p, now);
@@ -193,7 +223,7 @@ export function AgentList() {
       wf.toolUseId,
       [
         wf.label,
-        stalled ? `workflow stalled, no agent finished in ${ago(p.lastAt)}` : "workflow running",
+        p && stalled ? `workflow stalled, no agent finished in ${ago(p.lastAt)}` : "workflow running",
         p && (p.total ? `${p.done} of ${p.total} agents done` : `${p.done} agents done`),
         p && p.phase && `${p.phase} phase`,
         `${elapsed(wf.launchedAt)} elapsed`,
@@ -204,6 +234,7 @@ export function AgentList() {
       elapsed(wf.launchedAt),
     );
   };
+  /** @param {BackgroundTask} wf @param {boolean} isFresh */
   const endedRow = (wf, isFresh) => {
     const o = wf.outcome;
     const stopped = wf.status === "killed";
@@ -225,7 +256,8 @@ export function AgentList() {
       ago(wf.endedAt),
     );
   };
-  const finishedRow = (f, isFresh) => (f.agent ? agentRow(f.agent, isFresh) : endedRow(f.workflow, isFresh));
+  const finishedRow = (/** @type {Finished} */ f, /** @type {boolean} */ isFresh) =>
+    f.agent ? agentRow(f.agent, isFresh) : endedRow(f.workflow, isFresh);
   const stalledCount = workflows.filter((wf) => workflowStalled(wf.progress, now)).length;
   const liveCount = workflows.length + scripts.length + running.length;
   const finishedCount = finished.length;
@@ -237,7 +269,7 @@ export function AgentList() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="bgwork-title"
-        onClick=${(e) => e.stopPropagation()}
+        onClick=${(/** @type {Event} */ e) => e.stopPropagation()}
       >
         <div class="sheetgroup">
           <h2 class="vh" id="bgwork-title" tabindex="-1" ref=${titleRef}>Background work</h2>
@@ -286,8 +318,8 @@ export function SubagentView() {
   const data = subTranscript.value;
   // Land on the last turn once per open: a finished agent's report sits there, below every
   // tool call it took to get it. Later refreshes leave the scroll alone.
-  const scrollRef = useRef(null);
-  const landed = useRef(null);
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const landed = useRef(/** @type {string | null} */ (null));
   useEffect(() => {
     if (!data) return void (landed.current = null);
     if (!o || landed.current === o.agentId) return;
@@ -296,7 +328,7 @@ export function SubagentView() {
     if (last) last.scrollIntoView({ block: "start" });
   }, [data, o ? o.agentId : null]);
   // Focus follows the push: the drill-in's title, once per agent opened.
-  const titleRef = useRef(null);
+  const titleRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   useEffect(() => {
     if (o && titleRef.current) titleRef.current.focus();
   }, [o ? o.agentId : null]);

@@ -53,6 +53,14 @@ import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
 // Detail's per-open record of whether the session was unread (`opened`).
+/**
+ * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined }} Opened
+ *   `shown`: the report the open position last went to
+ * @typedef {NonNullable<typeof searchJump.value>} SearchJump
+ * @typedef {{ partial: boolean, scrollHeight: number, start: number, card: Element | null, sending: boolean, report: string | undefined,
+ *   matched: SearchJump | null, moved: boolean | undefined, figuresSized: number, top: number }} Paint what the last paint positioned the thread by
+ */
+/** @type {Opened} */
 const OPENED = { unread: false, settled: false, fresh: false, returned: false, moved: false, shown: null };
 
 export function Detail() {
@@ -85,11 +93,12 @@ export function Detail() {
   // Queue entries count as landed too: the outlined queued bubble renders them, so the
   // optimistic copy of the same text must stand down.
   const queuedTexts = new Set(queued.map(sendKey));
-  const hasLanded = (key, after) => queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
+  const hasLanded = (/** @type {string} */ key, /** @type {number} */ after) =>
+    queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
   // Claude queues an attachment send with its `[Image #N]`/`[File: …]` markers; the
   // optimistic bubble holds only the caption (and the images). While queued, that bubble
   // takes the queued look and the marker-prefixed queue entry stands down.
-  const captionKey = (text) => sendKey(stripAttachmentPrefix(text).trim());
+  const captionKey = (/** @type {string} */ text) => sendKey(stripAttachmentPrefix(text).trim());
   const imageSends = pendingImageSends.value.filter((e) => !sendLanded(landed, stripAttachmentPrefix(e.text).trim(), e.after));
   const imageCaptions = new Set(imageSends.map((e) => captionKey(e.text)));
   const queuedCaptions = new Set(queued.filter((q) => stripAttachmentPrefix(q) !== q).map(captionKey));
@@ -99,7 +108,7 @@ export function Detail() {
   // `compacting`. A summary newer than the PreCompact means it already landed.
   const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
-  const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at)));
+  const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at ?? "")));
   const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
@@ -138,7 +147,7 @@ export function Detail() {
   // until then a stand-in chip (RunningTool) holds its place at the bottom.
   const liveInThread =
     !!(t && t.pendingTool) &&
-    displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool.toolUseId));
+    displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool?.toolUseId));
   // An archived session has no live pane: sends/answers would fail with `no-pane`. When it's
   // not actually blocked (discovery can mislabel a live blocked session as archived — those
   // stay answerable), lock the composer and show a standing notice instead of a dead end.
@@ -146,13 +155,13 @@ export function Detail() {
 
   // Swipe-right-to-go-back translates the whole Detail screen (rootRef) back to the list.
   const { rootRef } = useSwipeBack(back);
-  const scrollRef = useRef(null); // the thread is the ONLY scroll region (app-shell layout)
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null)); // the thread is the ONLY scroll region (app-shell layout)
   const follow = useRef(true); // auto-scroll only while the user is near the bottom
   const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
-  const hideJump = useRef(null); // pending timer that hides it after reaching the bottom
-  const lastId = useRef(null);
+  const hideJump = useRef(/** @type {number | undefined} */ (undefined)); // pending timer that hides it after reaching the bottom
+  const lastId = useRef(/** @type {string | null} */ (null));
   const search = searchJump.value?.id === selectedId.value ? searchJump.value : null;
-  const retry = useRef(null);
+  const retry = useRef(/** @type {((message: import("./failed-sends.js").FailedSend) => void) | null} */ (null));
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
@@ -164,8 +173,10 @@ export function Detail() {
   // from above someone reading history. It is set when a full copy shows, set again on the
   // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
   // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
-  const win = useRef({ id: null, from: 0, fresh: false, grown: false });
-  const gap = useRef(null);
+  const win = useRef(
+    /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */ ({ id: null, from: 0, fresh: false, grown: false }),
+  );
+  const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
   if (!searchHit || gap.current?.search !== search) gap.current = null;
@@ -195,12 +206,12 @@ export function Detail() {
     skip.to = Math.min(skip.to, keepTurns - THREAD_WINDOW);
     while (skip.from < skip.to && !startsExchange(turns[skip.from], isPromptTurn)) skip.from++;
     while (skip.to > skip.from && !startsExchange(turns[skip.to], isPromptTurn)) skip.to--;
-    if (skip.to <= skip.from || searchHit.index >= skip.from) gap.current = null;
+    if (skip.to <= skip.from || !searchHit || searchHit.index >= skip.from) gap.current = null;
   }
   function fillGap() {
     const el = scrollRef.current;
     const marker = el?.querySelector(".thread-gap");
-    if (!marker || gap.current !== skip) return;
+    if (!el || !marker || !skip || gap.current !== skip) return;
     filledAbove.current = topIn(el, marker) < el.scrollTop + el.clientHeight / 2;
     if (filledAbove.current) skip.to -= THREAD_WINDOW_STEP;
     else skip.from += THREAD_WINDOW_STEP;
@@ -312,11 +323,12 @@ export function Detail() {
   // Allow slack while following live output. A reading or decision target needs
   // an exact position, even if it happens to be close to the end.
   const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
-  const reading = useRef(null);
+  const reading = useRef(/** @type {ReturnType<typeof reportBounds>} */ (null));
   const showOnScroll = useRef(false);
   // Only a session opened unread starts at its newest reply. Per open, or per return to it.
   const opened = useRef({ ...OPENED });
   const [jumpLabel, setJumpLabel] = useState("");
+  /** @param {HTMLElement} el */
   function updateJump(el) {
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
     if (!mark) return setJumpLabel("");
@@ -328,18 +340,19 @@ export function Detail() {
     showOnScroll.current = false;
     setShowJump(false);
     const el = scrollRef.current;
-    const mark = el.querySelector(".search-mark") || el.querySelector(".search-target");
-    if (mark) el.scrollTop = matchTop(el, mark);
+    const mark = el && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
+    if (el && mark) el.scrollTop = matchTop(el, mark);
   }
   function showDecision() {
     const el = scrollRef.current;
     const card = el?.querySelector(".decision");
-    if (!card) return;
+    if (!el || !card) return;
     showOnScroll.current = false;
     setShowJump(false);
     el.scrollTop = topIn(el, card) - topInset(el);
     follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   }
+  /** @param {boolean | null} [scrolled] */
   function syncFloat(scrolled = false) {
     const el = scrollRef.current;
     if (!el) return;
@@ -358,12 +371,12 @@ export function Detail() {
       setShowJump(true);
       clearTimeout(hideJump.current);
       hideJump.current = setTimeout(() => {
-        hideJump.current = null;
+        hideJump.current = undefined;
         setShowJump(false);
       }, 1800);
     } else if (showJump && !hideJump.current) {
       hideJump.current = setTimeout(() => {
-        hideJump.current = null;
+        hideJump.current = undefined;
         setShowJump(false);
       }, 3000);
     }
@@ -384,6 +397,7 @@ export function Detail() {
   // Prev/next-prompt navigation: scroll to the user message just above (dir -1) or below
   // (dir +1) the current viewport top. Offsets are measured live from the DOM so they stay
   // correct as bubbles grow/shrink. At the ends it clamps — first prompt / thread bottom.
+  /** @param {number} dir */
   function jumpPrompt(dir) {
     const el = scrollRef.current;
     if (!el) return;
@@ -444,7 +458,7 @@ export function Detail() {
 
   // Resolve the opening target before paint. A tail slice, a cached copy and a
   // confirmed thread can all arrive in succession during the same open.
-  const prevPaint = useRef(null);
+  const prevPaint = useRef(/** @type {Paint | null} */ (null));
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -455,7 +469,7 @@ export function Detail() {
       showOnScroll.current = false;
       follow.current = true;
       clearTimeout(hideJump.current);
-      hideJump.current = null;
+      hideJump.current = undefined;
       setShowJump(false); // a new session opens at the bottom: no lingering controls
     }
     const prev = prevPaint.current;
@@ -500,7 +514,7 @@ export function Detail() {
     } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
-    } else if ((prev?.partial && t && !t.partial) || start < prev?.start || filledAbove.current) {
+    } else if (prev && ((prev.partial && t && !t.partial) || start < prev.start || filledAbove.current)) {
       // The full branch just replaced a tail slice, or the window grew upward, prepending
       // history above the viewport — offset by the height delta so the turn being read doesn't move.
       el.scrollTop += el.scrollHeight - prev.scrollHeight;
@@ -612,11 +626,12 @@ export function Detail() {
         onScroll=${() => {
           lastScrollAt.current = Date.now();
           const prev = prevPaint.current;
-          const moved = prev && Math.abs(scrollRef.current.scrollTop - prev.top) > 1;
+          const el = scrollRef.current;
+          const moved = prev && el && Math.abs(el.scrollTop - prev.top) > 1;
           if (moved) {
             prev.moved = true;
             opened.current.moved = true;
-            prev.top = scrollRef.current.scrollTop;
+            prev.top = el.scrollTop;
           }
           syncFloat(moved);
         }}
@@ -662,6 +677,7 @@ export function Detail() {
           // compaction starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
+          /** @param {number} from @param {number} to */
           function thread(from, to) {
             const items = [];
             for (let i = from; i < Math.min(turns.length, to); i++) if (!hiddenIdx.has(i)) items.push({ turn: turns[i], i });
@@ -677,7 +693,7 @@ export function Detail() {
                 partial=${!!(t && t.partial)}
               />`;
           }
-          if (!gap.current) return thread(start, keepTurns);
+          if (!gap.current || !skip) return thread(start, keepTurns);
           return html`${thread(start, skip.from)}
             <${EarlierTurns} root=${scrollRef} onNear=${fillGap} key=${`${skip.from}:${skip.to}`} gap />
             ${thread(skip.to, keepTurns)}`;
@@ -779,16 +795,16 @@ export function Detail() {
         )}
         ${
           review?.from &&
-          html`<button class="failure-back" onClick=${() => open(review.from)}>
+          html`<button class="failure-back" onClick=${() => review.from && open(review.from)}>
           ‹ Back to ${review.title}
         </button>`
         }
         ${
           questions
             ? html`<${QuestionCard}
-                key=${`${selectedId.value}:${t.pendingTool?.toolUseId || questions[0].question}`}
+                key=${`${selectedId.value}:${t?.pendingTool?.toolUseId || questions[0].question}`}
                 questions=${questions}
-                toolUseId=${t.pendingTool?.toolUseId}
+                toolUseId=${t?.pendingTool?.toolUseId}
                 onResize=${showDecision}
               />`
             : approval && html`<${ApprovalCard} key=${approval.tool_use_id} approval=${approval} onResize=${showDecision} />`
@@ -865,7 +881,7 @@ export function Detail() {
                     const undo = flashUndo.value;
                     flash.value = "";
                     flashUndo.value = null;
-                    undo();
+                    undo?.();
                   }}
                 >Undo</button>`
                 }
@@ -891,7 +907,7 @@ export function Detail() {
               <span class="navname">${session ? listTitle(session) : "session"}</span>
               ${
                 percent != null &&
-                html`<span class="navctx" style=${`color:${usageColor(tokens)}`} title=${`${percent}% of the context window`}
+                html`<span class="navctx" style=${`color:${usageColor(tokens ?? 0)}`} title=${`${percent}% of the context window`}
                 >${percent}%</span
               >`
               }
@@ -961,7 +977,7 @@ export function Detail() {
 // reachable — the drill-in is the only place a phone user can read them (tool_results are
 // stripped from the thread). Running rows show elapsed time on the right, finished ones
 // time since.
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (/** @type {number} */ n, /** @type {string} */ word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const THREAD_WINDOW = 100; // turns drawn on open
 const THREAD_WINDOW_STEP = 200; // turns added each time the reader nears the top
@@ -970,8 +986,9 @@ const SCROLL_SETTLE_MS = 150;
 // An empty trigger above a windowed thread: grows the window once it comes within ~600px
 // of view, so scrolling up rarely reaches the top of what's drawn. Keyed by the window start — a fresh observer per
 // growth step keeps growing while the reader is still near the top.
+/** @param {{ root: import("preact").RefObject<HTMLElement | null>, onNear: () => void, gap?: boolean }} props */
 function EarlierTurns({ root, onNear, gap = false }) {
-  const ref = useRef(null);
+  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   useEffect(() => {
     if (!ref.current || !root.current) return;
     const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && onNear(), {

@@ -9,9 +9,9 @@ import {
   withBangPrefix,
   isCompactCommand,
 } from "./sync.js";
-import type { PendingQuestion, TranscriptPayload, TranscriptTurn } from "../types";
+import type { PendingQuestion, TranscriptPayload, SlimTurn } from "../types";
 
-const turn = (text: string): TranscriptTurn => ({ role: "user", content: [{ type: "text", text }] });
+const turn = (text: string): SlimTurn => ({ role: "user", content: [{ type: "text", text }] });
 // A transcript payload's non-turn fields, with the ones it always carries cleared.
 const rest = (fields: Partial<TranscriptPayload> = {}): Omit<TranscriptPayload, "turns"> => ({
   approval: null,
@@ -19,7 +19,7 @@ const rest = (fields: Partial<TranscriptPayload> = {}): Omit<TranscriptPayload, 
   macDraft: null,
   ...fields,
 });
-const tx = (turns: TranscriptTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({ ...rest(fields), turns });
+const tx = (turns: SlimTurn[], fields: Partial<TranscriptPayload> = {}): TranscriptPayload => ({ ...rest(fields), turns });
 const question: PendingQuestion = { question: "x", header: "", options: [], multiSelect: false, toolUseId: "t1" };
 
 test("snapshot replaces wholesale", () => {

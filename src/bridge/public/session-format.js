@@ -57,7 +57,7 @@ export function dotStyle(s) {
 /** @param {string} repo */
 export function repoRank(repo) {
   const r = (repos.value || []).find((x) => !x.isWorktree && x.name === repo && x.recent != null);
-  return r ? r.recent : Number.MAX_SAFE_INTEGER;
+  return r?.recent ?? Number.MAX_SAFE_INTEGER;
 }
 
 // A raw filesystem path or a generic branch is noise as a subtitle — drop it so the

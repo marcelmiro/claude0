@@ -9,7 +9,7 @@ import { appendFileSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { PATHS } from "../core/config";
 import { forgetTranscripts, getTranscript } from "../core/session-api";
 import { resolveTranscriptPaths } from "../core/last-turn";
-import type { TranscriptTurn } from "../types";
+import type { SlimTurn } from "../types";
 import { parseInput } from "../sidebar/input";
 import { C, fg } from "../sidebar/ansi";
 import { paintLine, plain, renderTranscript, type Doc, type Highlight } from "./render";
@@ -52,7 +52,7 @@ export function popupGeometry(o: { sidebar: number; width: number; height: numbe
 const PREFETCH_MAX_BYTES = 30 * 1024 * 1024;
 
 interface Loaded {
-  turns: TranscriptTurn[];
+  turns: SlimTurn[];
   cwd?: string;
   lastPromptAt?: number;
   doc?: { width: number; doc: Doc };

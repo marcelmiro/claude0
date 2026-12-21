@@ -89,6 +89,7 @@ function fileLine(f) {
 
 // A 5-cell diffstat bar (GitHub-style): cells filled green for the additions proportion, red
 // for deletions, dim for the remainder. Guarantees ≥1 colored cell when a side is non-zero.
+/** @param {number} add @param {number} del */
 function diffBar(add, del) {
   const total = add + del;
   let g = total ? Math.round((add / total) * 5) : 0;
@@ -154,7 +155,7 @@ export function ChangesCard() {
   // The strip has ONE action (open the list); the session's PRs are their own card under it
   // (PrCard), so a near-miss on a PR line never lands here.
   const chip = syncChip(
-    untracked && data.tiers
+    untracked && data && data.tiers
       ? {
           ...data,
           unpushedCount: new Set(
@@ -203,7 +204,7 @@ const HUNK_RANGE = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ ?/;
 // gutter marks, row tints and hunk header are constants — three channels spent restating the
 // `A`/`D` badge already in the header, at the cost of contrast and 14px of width. Such a file
 // renders as a plain listing instead.
-const isUniform = (lines) => {
+const isUniform = (/** @type {{ t: string }[]} */ lines) => {
   const kinds = new Set(lines.map((l) => l.t));
   return !kinds.has("ctx") && !(kinds.has("add") && kinds.has("del"));
 };
@@ -221,7 +222,7 @@ export function DiffView() {
   const from = v && v.from ? v.from : null;
   const to = v && v.to ? v.to : "";
   useEffect(() => {
-    if (!path) return;
+    if (!path || !sid) return;
     setData(null);
     setFull(false);
     let stale = false;
@@ -263,9 +264,9 @@ export function DiffView() {
   // The basename alone is ambiguous in any repo with repeated leaf names (`app/[slug]/page.tsx`
   // vs `app/s/page.tsx`), so the header carries the directory too — dimmed and truncating, the
   // same treatment the file list uses.
-  const slash = path.lastIndexOf("/");
-  const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
-  const base = slash >= 0 ? path.slice(slash + 1) : path;
+  const slash = v.path.lastIndexOf("/");
+  const dir = slash >= 0 ? v.path.slice(0, slash + 1) : "";
+  const base = slash >= 0 ? v.path.slice(slash + 1) : v.path;
   return html`
     <div class="screen files-view diff-view" ref=${rootRef}>
       <div class="subagent-head">
@@ -334,6 +335,7 @@ function useSessionPrs(sid) {
   const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);
   useEffect(() => {
     setD((sid && prDataCache.get(sid)) || null);
+    if (!sid) return;
     let stale = false;
     (async () => {
       try {
@@ -456,7 +458,7 @@ export function FilesView() {
   // runs first when `sid` changes.
   useEffect(() => setData((sid && changesDataCache.get(sid)) || null), [sid]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !sid) return;
     let stale = false;
     (async () => {
       try {

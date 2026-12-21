@@ -13,6 +13,7 @@ import { fmtElapsed, useTick } from "./turn.js";
 // "syncing" pill once the shown data has been unconfirmed for 1.5s, a red "offline" one on
 // evidence the link is down (`connectionState`). `list`: Home's, which adds how old the
 // list is; the session title row has no room for it.
+/** @param {{ list?: boolean }} props */
 export function ConnPill({ list }) {
   useTick(true);
   const now = Date.now();
@@ -58,6 +59,7 @@ export function ThreadSkeleton() {
 // appears only after the send has lingered (`sendingLabel`) — on the happy path the bridge
 // confirms within a second and the tag never shows. `since`: when it was sent (mount time
 // when the caller has none).
+/** @param {{ since?: number }} props */
 export function SendingTag({ since }) {
   const [mounted] = useState(() => Date.now());
   const t0 = since || mounted;
@@ -70,6 +72,7 @@ export function SendingTag({ since }) {
   return label ? html`<div class="queuedtag">${label}</div>` : null;
 }
 
+/** @param {{ since: number }} props */
 export function RunningTag({ since }) {
   useTick(true);
   return html`<div class="queuedtag"><span class="livedot">⦿</span> running · ${fmtElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000)))}</div>`;

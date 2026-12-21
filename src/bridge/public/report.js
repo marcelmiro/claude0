@@ -28,17 +28,24 @@ import { fmtElapsed, fmtGap, StepRows, toolLabel, Turn, useTick } from "./turn.j
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
+/** @typedef {import("./exchanges.js").Seg} Seg */
+/** @typedef {ReturnType<typeof buildSteps>[number]} StepData */
+/** @typedef {import("./markup.js").Markup} Markup */
+/** @typedef {NonNullable<ReturnType<typeof import("./search-jump.js").resolveSearchHit>>} SearchHit the turn a search opened on, and the passage in it */
+/** @typedef {SearchHit | null | false | undefined} Hit a search hit, when it falls inside what a component draws */
 
 const plural = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // Mark a rendered text node, never the markdown source or HTML. Links, code and the
 // source used for copying stay intact. A non-visible match (e.g. link URL) keeps its cue.
+/** @param {Element | null} root @param {SearchHit} hit */
 function markPassage(root, hit) {
   if (!root || root.querySelector(".search-mark")) return;
+  /** @type {{ start: number, score: number, node: Text } | null} */
   let best = null;
   for (const bubble of root.querySelectorAll(".bubble")) {
     const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
-    for (let node; (node = walker.nextNode());) {
+    for (let node; (node = /** @type {Text | null} */ (walker.nextNode()));) {
       const start = node.data.indexOf(hit.word);
       if (start < 0) continue;
       const m = passage(node.data, hit) || { start, score: -1 };
@@ -54,11 +61,12 @@ function markPassage(root, hit) {
   range.surroundContents(mark);
 }
 
+/** @param {Markup} body @param {Hit} hit @param {string} kind */
 function withMatch(body, hit, kind) {
   if (!hit) return body;
   // Turn replaces the note's HTML when a table reflows. Re-run the marking ref with it.
   if (kind === "note") void bubbleWidth.value;
-  return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(el) => markPassage(el, hit)}>
+  return html`<div class=${`search-target ${kind}`} key=${hit.index} ref=${(/** @type {Element | null} */ el) => markPassage(el, hit)}>
     <div class="search-label">
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
@@ -70,11 +78,12 @@ function withMatch(body, hit, kind) {
 }
 
 // A run of turns as the turn list draws them.
+/** @param {{ items: Item[], searchHit: Hit }} props */
 function Plain({ items, searchHit }) {
   return items.map(({ turn, i: index }) =>
     withMatch(
       html`<${Turn} key=${index} turn=${turn} upCount=${0} canCode=${false} />`,
-      searchHit?.index === index && searchHit,
+      searchHit && searchHit.index === index && searchHit,
       turn.role === "user" ? "prompt" : "note",
     ),
   );
@@ -85,14 +94,15 @@ function Plain({ items, searchHit }) {
 // opens with everything folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
-function useOpen(/** @type {string} */ key, reveal) {
-  const [override, set] = useState(null);
+function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
+  const [override, set] = useState(/** @type {boolean | null} */ (null));
   const open = override ?? (!!reveal || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
 
 // `waiting`: background tasks this exchange started that are still running. The time is
 // active time only, so it holds still while they run.
+/** @param {{ ex: Exchange, k: string, ms: number, spans: [number, number][], waiting: number, searchHit: Hit }} props */
 function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
   const steps = buildSteps(
@@ -138,6 +148,7 @@ function anchorToggle(
 }
 
 // A fold of three steps or fewer opens with its steps open: nothing to skim past.
+/** @param {{ steps: StepData[], k: string, searchHit: Hit, live?: boolean }} props */
 function Steps({ steps, k, searchHit, live = false }) {
   return steps.map((st, n) => {
     const hit = searchHit && st.items.some((x) => x.i === searchHit.index) && searchHit;
@@ -185,6 +196,7 @@ function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
 
 // An open step shows its note once, in full, as its head. A one-line bar standing for it pins
 // under the fold header only once that head has scrolled away under the pinned rows.
+/** @param {{ st: StepData, k: string, searchHit: Hit, running: boolean, start: boolean }} props */
 function Step({ st, k, searchHit, running, start }) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
   // Whether it starts open is settled when the step first draws: a later step arriving
@@ -265,6 +277,7 @@ function Step({ st, k, searchHit, running, start }) {
 // The running exchange: active time across its turns (waits on you and idle gaps left
 // out), the tool count, and the running turn's newest call and latest note. Waiting on you,
 // that note shows whole — it's what you decide on.
+/** @param {{ ex: Exchange, k: string, needsYou: boolean, width: number, searchHit: Hit }} props */
 function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
   const t = transcript.value;
@@ -297,6 +310,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   );
   // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
   // last finished one, dimmed — so the line never empties between calls.
+  /** @type {{ name: string, detail: string, desc: string, at: number, live: boolean, failed: boolean | undefined } | null} */
   let cur = null;
   // A Bash call reads by its description, and the call in flight shows its own time.
   const desc = (/** @type {{ description?: string }} */ inp, /** @type {string} */ name) => (name === "Bash" && inp.description) || "";
@@ -393,6 +407,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
 // Each finished turn in order: what stayed in view (an answered question, a teammate's
 // report, a compaction, a failed notice), then its reply. A hairline between replies.
 // `hitIn(items)`: the search hit when it falls among those items.
+/** @param {{ segs: Seg[], width: number, hitIn: (group: Item[]) => Hit }} props */
 function Replies({ segs, width, hitIn }) {
   const out = [];
   let shown = false;
@@ -421,6 +436,8 @@ const liveItems = (/** @type {Exchange} */ ex) => {
  * The turn list. `items` are the visible turns with their branch indices; `live` says the
  * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
  * the live tasks Claude waits on, `{ id: launching call, at: start ms }` (`waitingOn`).
+ * @param {{ items: Item[], live: boolean, beforeLive: Markup | false | null, needsYou: boolean, upBy: Map<number, number>,
+ *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null }} props
  */
 export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, partial, searchHit, background }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -436,9 +453,10 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
   }, []);
   const exs = exchanges(items, isPromptTurn);
   const spans = waitSpans(items.map((x) => x.turn));
-  const hitIn = (group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
+  const hitIn = (/** @type {Item[]} */ group) => searchHit && group.some(({ i }) => i === searchHit.index) && searchHit;
   const docWidth = Math.max(0, width - 8); // .doc's side padding
   const sid = selectedId.value;
+  /** @type {number | null} */
   let prevAt = null;
   return html`<div ref=${ref} class="reports">
     ${exs.map((ex, n) => {
@@ -449,7 +467,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       const gap =
         !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;
       const stamps = [ex.prompt, ...ex.body]
-        .filter(Boolean)
+        .filter((it) => it !== null)
         .map((it) => (it.turn.at ? Date.parse(it.turn.at) : NaN))
         .filter((v) => !Number.isNaN(v));
       if (stamps.length) prevAt = stamps[stamps.length - 1];

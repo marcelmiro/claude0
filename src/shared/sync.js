@@ -16,7 +16,7 @@ import { stripAttachmentPrefix } from "./message-text.js";
 
 /**
  * @typedef {import("../types").TranscriptPayload} TranscriptPayload
- * @typedef {import("../types").TranscriptTurn} TranscriptTurn
+ * @typedef {import("../types").SlimTurn} TranscriptTurn
  */
 
 /**

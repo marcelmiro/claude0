@@ -3,10 +3,12 @@ import { signal } from "@preact/signals";
 
 /** @typedef {{ kind: "image" | "file", name: string, blob?: Blob, url?: string }} Attachment */
 /** @typedef {Attachment & { blob: Blob }} HeldAttachment An attachment whose file is in memory. */
+/** @typedef {HeldAttachment & { url: string }} TrayAttachment An attachment staged in the composer: its file, and the object URL its thumbnail shows. */
 /**
  * A message as the composer sends it; `keepFailed` adds `reason`, `uncertain` and
  * `retrying`. Items read back from storage have no `blob`.
- * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], usedDraft?: string, dictated: { id?: string | null, raw: string, final: string }[], after: number, reason?: string, uncertain?: boolean, retrying?: boolean }} FailedSend
+ * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], usedDraft?: string, dictated: { id?: string | null, raw: string, final: string }[], after: number, reason?: string | number, uncertain?: boolean, retrying?: boolean }} FailedSend
+ * @typedef {Omit<FailedSend, "items"> & { items: HeldAttachment[] }} SendableMessage a message whose files are all in memory, so it can go out
  */
 
 const KEY = "claude0-failed-sends";
@@ -68,13 +70,14 @@ export function forgetFailed(message) {
 
 // The bridge types one keystroke sequence at a time into a pane. A second POST
 // must wait for the first response, not for the entire Claude turn to finish.
-export const sendInFlight = (/** @type {string} */ sid) => failedSends.value.some((m) => m.sid === sid && m.retrying);
+export const sendInFlight = (/** @type {string | null} */ sid) => failedSends.value.some((m) => m.sid === sid && m.retrying);
 
 // Persist before clearing the draft. Only this page knows there's a live request.
 // An eviction mid-POST leaves an unconfirmed message requiring explicit review.
 /**
  * @param {FailedSend} message
  * @param {string | null} sid
+ * @returns {message is SendableMessage}
  */
 export function beginSend(message, sid) {
   if (message.sid !== sid || sendInFlight(sid) || message.items.some((a) => !a.blob)) return false;
@@ -90,6 +93,7 @@ export const withUrls = (/** @type {HeldAttachment[]} */ items) => items.map((a)
 /**
  * @template {Attachment} T
  * @param {T[]} items
+ * @returns {Pick<T, "kind" | "name" | "blob">[]}
  */
 export const withoutUrls = (items) => items.map(({ kind, name, blob }) => ({ kind, name, blob }));
 /** @type {Map<string, HeldAttachment[]>} */

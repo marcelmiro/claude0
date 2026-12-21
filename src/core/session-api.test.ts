@@ -179,16 +179,16 @@ test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () =
 // --- buildSessionTranscript (the assembly logic) -------------------------------
 
 test("buildSessionTranscript: ordered turns + last assistant, no pending", () => {
-  const turns = parseTranscript(fixture("transcripts/approved-tool.jsonl"));
+  const turns = slimTurns(parseTranscript(fixture("transcripts/approved-tool.jsonl")));
   const t = buildSessionTranscript(turns, null);
-  expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "user", "assistant"]);
+  expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "assistant"]); // the tool_result-only user turn is slimmed away
   expect(t.lastAssistant).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
   expect(t.pendingTool).toBeUndefined();
   expect(t.openQuestion).toBeUndefined();
 });
 
 test("buildSessionTranscript: AskUserQuestion pending → openQuestion derived from it (A3)", () => {
-  const turns = parseTranscript(fixture("transcripts/askuserquestion.jsonl"));
+  const turns = slimTurns(parseTranscript(fixture("transcripts/askuserquestion.jsonl")));
   const ask: PendingToolCall = {
     name: "AskUserQuestion",
     toolUseId: "t",
@@ -255,6 +255,18 @@ test("slimTurns: drops thinking + tool_result, keeps text + tool_use", () => {
   ];
   const [t] = slimTurns(turns);
   expect(t!.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
+});
+
+test("slimTurns: a tool input field ships only when it holds a string (an MCP tool may send any type)", () => {
+  const turns = [
+    {
+      role: "assistant" as const,
+      content: [{ type: "tool_use" as const, id: "1", name: "mcp__x__run", input: { command: 5, args: ["-v"], file_path: "/a/b.ts" } }],
+    },
+  ];
+  const [t] = slimTurns(turns);
+  const b = t!.content[0];
+  expect(b?.type === "tool_use" && b.input).toEqual({ file_path: "/a/b.ts" });
 });
 
 test("slimTurns: a question or plan approval carries when its result landed; other calls don't", () => {

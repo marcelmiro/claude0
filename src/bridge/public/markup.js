@@ -6,6 +6,14 @@ import { sizedTables } from "./table-layout.js";
 import { HINT, chartedTables } from "./charts.js";
 
 export const html = htm.bind(h);
+/**
+ * An event a handler bound in an `html` template receives: it comes from an element and fires
+ * on the one it is bound to (`T`, for a handler on an input that reads its own value).
+ * @template {Event} [E=Event]
+ * @template {Element} [T=Element]
+ * @typedef {E & { target: Element, currentTarget: T }} ElementEvent
+ */
+/** What an `html` template renders. @typedef {ReturnType<typeof html>} Markup */
 
 // Render assistant markdown the way the native terminal does: real paragraphs, list
 // spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
@@ -13,7 +21,7 @@ export const html = htm.bind(h);
 // blocks are escaped correctly by marked itself), then defang javascript: links.
 // Safe enough for this trusted, tailnet-only single-user bridge. A chart hint comment
 // renders as nothing: its table draws as the chart (charts.js).
-const escapeHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeHtml = (/** @type {string} */ t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: {
@@ -34,7 +42,12 @@ marked.use(chartedTables(() => ((tableSeen = true), tableWidth)));
 // full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only genuinely
 // new turns run through marked. Text with a table is cached per width as well; text
 // without one keeps a single entry, so a rotation or resize re-parses only tables.
+/** @type {Map<string, string>} */
 const mdCache = new Map();
+/**
+ * @param {string} text
+ * @param {number} [width]
+ */
 export function md(text, width = 0) {
   const sizedKey = `${width}\u0000${text}`;
   let out = mdCache.get(text) ?? mdCache.get(sizedKey);
