@@ -353,8 +353,6 @@ export interface TranscriptRecord {
     role?: string;
     content?: RecordContent;
     usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
-    /** assistant: `<synthetic>` on Claude Code's own replies (API errors, "No response requested."), whose usage is all zeros. */
-    model?: string;
   };
   /** user: the summary record Claude writes after a compaction. */
   isCompactSummary?: boolean;

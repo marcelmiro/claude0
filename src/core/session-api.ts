@@ -1298,10 +1298,11 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
       const post = rec.compactMetadata?.postTokens;
       return typeof post === "number" ? { tokens: post } : null;
     }
-    if (rec?.message?.model === "<synthetic>") continue; // all-zero usage, measures nothing
     const u = rec?.message?.usage;
     if (u && typeof u.input_tokens === "number") {
-      return { tokens: u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) };
+      const tokens = u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+      // All zeros measures nothing: Claude Code's <synthetic> replies, and replies it re-writes after a compaction.
+      if (tokens > 0) return { tokens };
     }
   }
   return null;

@@ -960,7 +960,7 @@ test("readContextUsage: sums input + cache_creation + cache_read of the LAST ass
   expect(u).toEqual({ tokens: 178779 });
 });
 
-test("readContextUsage: skips Claude Code's <synthetic> replies, whose usage is all zeros", async () => {
+test("readContextUsage: skips a reply whose usage is all zeros (Claude Code's <synthetic> errors and no-response replies)", async () => {
   const path = join(PATHS.dir, "usage-synthetic.jsonl");
   const synthetic = JSON.stringify({
     type: "assistant",
@@ -972,6 +972,25 @@ test("readContextUsage: skips Claude Code's <synthetic> replies, whose usage is 
   });
   writeFileSync(path, [txLine({ input_tokens: 88_370 }), synthetic].join("\n") + "\n");
   expect(await readContextUsage(path)).toEqual({ tokens: 88_370 });
+});
+
+test("readContextUsage: a zero-usage reply Claude Code re-writes after a compaction doesn't hide its postTokens", async () => {
+  const path = join(PATHS.dir, "usage-preserved.jsonl");
+  const boundary = JSON.stringify({
+    type: "system",
+    subtype: "compact_boundary",
+    compactMetadata: { preTokens: 467_000, postTokens: 15_428 },
+  });
+  const preserved = JSON.stringify({
+    type: "assistant",
+    message: {
+      role: "assistant",
+      model: "claude-opus-5-5",
+      usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    },
+  });
+  writeFileSync(path, [txLine({ input_tokens: 467_000 }), boundary, preserved].join("\n") + "\n");
+  expect(await readContextUsage(path)).toEqual({ tokens: 15_428 });
 });
 
 test("readContextUsage: a compaction newer than the last reply reads its postTokens", async () => {
