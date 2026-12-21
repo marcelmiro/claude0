@@ -24,6 +24,7 @@ import {
   compactionInFlight,
   typedPromptAfter,
   contextWindowSize,
+  stopCarriesContextWindow,
 } from "./hook-events";
 import { fixtureJson } from "../../test/helpers/fixture";
 import type { HookEvent } from "../types";
@@ -65,6 +66,13 @@ test("contextWindowSize: found in the rotated half; null with no log or no event
   writeLog("none", [ev({ hook_event_name: "Notification" }, "/t")]);
   expect(contextWindowSize("none")).toBeNull();
   expect(contextWindowSize("missing")).toBeNull();
+});
+
+test("stopCarriesContextWindow: reads a Stop logged with spaced JSON, as the logger keeps payload spacing", () => {
+  const spaced = (o: object) => JSON.stringify(o, null, 1).replace(/\n/g, " ");
+  expect(stopCarriesContextWindow(spaced({ session_id: "s", hook_event_name: "Stop" }))).toBe(false);
+  expect(stopCarriesContextWindow(spaced({ hook_event_name: "Stop", context_window: { context_window_size: 200_000 } }))).toBe(true);
+  expect(stopCarriesContextWindow(spaced({ hook_event_name: "UserPromptSubmit" }))).toBeNull();
 });
 
 // --- eventSourcedStatus (pure edges: status = newest determining edge) ---------

@@ -119,7 +119,7 @@ export function contextWindowSize(sessionId: string): number | null {
 export function stopCarriesContextWindow(log: string): boolean | null {
   const lines = log.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i]!.includes('"hook_event_name":"Stop"')) continue;
+    if (!/"hook_event_name"\s*:\s*"Stop"/.test(lines[i]!)) continue; // the logger keeps payload spacing
     try {
       const e = JSON.parse(lines[i]!) as HookEvent;
       if (e.hook_event_name === "Stop") return typeof e.context_window?.context_window_size === "number";
