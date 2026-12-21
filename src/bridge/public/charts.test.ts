@@ -62,34 +62,34 @@ test("the label column is the first non-numeric one; a rank column and a total r
 
 test("the first column holds the labels, even when it is numbers and a later cell isn't", () => {
   const s = specs("| Year | Calls | Meetings |\n|---|---|---|\n| 2023 | 1,200 | 40 |\n| 2024 | 1,800 | n/a |\n| 2025 | 2,100 | 65 |");
-  expect(s![0].x).toEqual(["2023", "2024", "2025"]);
+  expect(s![0]!.x).toEqual(["2023", "2024", "2025"]);
   expect(s!.flatMap((c) => c.series.map((sr) => sr.name))).toEqual(["Calls"]); // the column with n/a can't chart
 });
 
 test("a numbered first column next to a number column is the labels, not a rank", () => {
   const s = specs("| Day | Signups | Calls |\n|---|---|---|\n| 1 | 12 | 30 |\n| 2 | 8 | 25 |\n| 3 | 15 | 40 |");
-  expect(s![0].x).toEqual(["1", "2", "3"]);
-  expect(s![0].series.map((sr) => sr.name)).toEqual(["Signups", "Calls"]);
+  expect(s![0]!.x).toEqual(["1", "2", "3"]);
+  expect(s![0]!.series.map((sr) => sr.name)).toEqual(["Signups", "Calls"]);
 });
 
 test("labels keep underscores inside names; emphasis and code marks go", () => {
   const s = specs("| File | Lines |\n|---|---|\n| `src/inbox_state.ts` | 120 |\n| **MAX_AGE** | 90 |\n| _total_ cost | 30 |", "hbar");
-  expect(s![0].x).toEqual(["src/inbox_state.ts", "MAX_AGE", "total cost"]);
+  expect(s![0]!.x).toEqual(["src/inbox_state.ts", "MAX_AGE", "total cost"]);
   // Emphasis before punctuation and footnote stars still go: a bold "Total:" stays a total row.
   const t = specs("| Team | People |\n|---|---|\n| a | 40 |\n| b | 25* |\n| **Total**: | 65 |", "hbar");
-  expect(t![0].x).toEqual(["a", "b"]);
-  expect(t![0].series[0].values).toEqual([40, 25]);
+  expect(t![0]!.x).toEqual(["a", "b"]);
+  expect(t![0]!.series[0]!.values).toEqual([40, 25]);
 });
 
 test("a numbered first column beside a number column with a gap is still the labels", () => {
   const src = "| Day | Sales | Renewals |\n|---|---|---|\n| 1 | 10 | 20 |\n| 2 | n/a | 21 |\n| 3 | 12 | 22 |";
-  expect(specs(src)![0].x).toEqual(["1", "2", "3"]);
+  expect(specs(src)![0]!.x).toEqual(["1", "2", "3"]);
   expect(specs(src, "bar", true)).toBeNull(); // the stack's gap check sees Sales
 });
 
 test("only a cell that is just the word makes a total row", () => {
   const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
-  expect(s![0].x).toEqual(["Engineering", "All-hands", "Sales"]);
+  expect(s![0]!.x).toEqual(["Engineering", "All-hands", "Sales"]);
 });
 
 test("unchartable tables stay tables: a negative value, no numeric column, under two rows", () => {
@@ -100,8 +100,8 @@ test("unchartable tables stay tables: a negative value, no numeric column, under
 
 test("hbar ranks largest first, every series reordered with it", () => {
   const s = specs("| Area | Commits | Files |\n|---|---|---|\n| a | 2 | 3 |\n| b | 9 | 8 |\n| c | 5 | 6 |", "hbar");
-  expect(s![0].x).toEqual(["b", "c", "a"]);
-  expect(s![0].series.map((x) => x.values)).toEqual([
+  expect(s![0]!.x).toEqual(["b", "c", "a"]);
+  expect(s![0]!.series.map((x) => x.values)).toEqual([
     [9, 5, 2],
     [8, 6, 3],
   ]);
@@ -112,8 +112,8 @@ test("measures on scales over 5× apart get a chart each; a stack never splits",
   expect(specs(src)!.map((s) => s.series.map((x) => x.name))).toEqual([["Commits"], ["Lines"]]);
   const stack = specs("| Week | feat | perf |\n|---|---|---|\n| W1 | 20 | 1 |\n| W2 | 30 | 2 |", "bar", true);
   expect(stack).toHaveLength(1);
-  expect(stack![0].series.map((x) => x.name)).toEqual(["feat", "perf"]); // perf's 1, 2 is data, not a rank
-  expect(stack![0].stacked).toBe(true);
+  expect(stack![0]!.series.map((x) => x.name)).toEqual(["feat", "perf"]); // perf's 1, 2 is data, not a rank
+  expect(stack![0]!.stacked).toBe(true);
 });
 
 test("more than four series on one scale stay a table rather than dropping a column", () => {

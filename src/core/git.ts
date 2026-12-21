@@ -14,7 +14,7 @@ export const TICKET_ID_SOURCE = "[a-zA-Z]{2,6}-\\d{2,}";
 /** Extract a Linear/Jira-style ticket ID from a branch name (e.g. ENG-2687). */
 export function extractTicketId(branch: string): string | null {
   const match = branch.match(new RegExp(`(?:^|\\/)(${TICKET_ID_SOURCE})(?=-|\\/|$)`, "i"));
-  return match ? match[1].toUpperCase() : null;
+  return match ? match[1]!.toUpperCase() : null;
 }
 
 // Persistent cache: worktree path → base repo path (survives across refresh cycles).

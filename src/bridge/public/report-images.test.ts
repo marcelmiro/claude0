@@ -65,7 +65,7 @@ test("the report link is found in an earlier reply of a prompt, not only its new
     isPromptTurn,
   );
   expect(exs[0]!.reply).toBe("The background job finished.");
-  expect(reportReply(exs, url, origin)).toEqual({ prompt: { turn: turns[0], i: 0 }, reply: `Figure 1. Checkout\n\n${url}` });
+  expect(reportReply(exs, url, origin)).toEqual({ prompt: { turn: turns[0]!, i: 0 }, reply: `Figure 1. Checkout\n\n${url}` });
   expect(reportReply(exs, url.replace(id, "x".repeat(22)), origin)).toBeNull();
 });
 

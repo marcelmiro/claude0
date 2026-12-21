@@ -387,9 +387,9 @@ async function enrichUnmatchedSessions(
         // Score each (session, candidate) pair by counting matching snippets
         const scores: Array<{ session: Session; candidateIdx: number; score: number }> = [];
         for (const [session, paneText] of paneTexts) {
-          for (let ci = 0; ci < candidateMessages.length; ci++) {
+          for (const [ci, candidate] of candidateMessages.entries()) {
             let score = 0;
-            for (const snippet of candidateMessages[ci].snippets) {
+            for (const snippet of candidate.snippets) {
               if (paneText.includes(snippet)) score++;
             }
             if (score > 0) {
@@ -405,7 +405,7 @@ async function enrichUnmatchedSessions(
 
         for (const { session, candidateIdx } of scores) {
           if (assignedSessions.has(session) || assignedCandidates.has(candidateIdx)) continue;
-          const { sessionId, mtime } = candidateMessages[candidateIdx];
+          const { sessionId, mtime } = candidateMessages[candidateIdx]!;
           await enrichSession(session, sessionId, mtime, index, projectDir);
           claimedIds.add(sessionId);
           assignedSessions.add(session);
@@ -430,12 +430,14 @@ async function enrichUnmatchedSessions(
       // the hook with an unrelated most-recent JSONL mislabels a live, unresolvable pane
       // with a DEAD session's identity — which then can't be archived from the phone and
       // reappears every cycle. Leave it untracked (hidden) until its real id resolves.
-      const soleUnmatchedPane = stillUnmatched.length === 1 ? stillUnmatched[0].tmuxPane?.paneId : undefined;
+      const soleUnmatched = stillUnmatched.length === 1 ? stillUnmatched[0] : undefined;
+      const soleUnmatchedPane = soleUnmatched?.tmuxPane?.paneId;
       const hookClaimedPane = !!(soleUnmatchedPane && persistedPaneMap[soleUnmatchedPane]);
+      const newestUnclaimed = unclaimed[0];
 
-      if (stillUnmatched.length === 1 && unclaimed.length >= 1 && !hookClaimedPane) {
-        const { sessionId, mtime } = unclaimed[0];
-        const session = stillUnmatched[0];
+      if (soleUnmatched && newestUnclaimed && !hookClaimedPane) {
+        const { sessionId, mtime } = newestUnclaimed;
+        const session = soleUnmatched;
 
         await enrichSession(session, sessionId, mtime, index, projectDir);
         claimedIds.add(sessionId);
@@ -733,7 +735,7 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     if (prompts.length <= 2) return { middlePrompts: [], dominantBranch }; // only first/last exist — already covered
     const middle = prompts.slice(1, -1);
     if (middle.length <= 3) return { middlePrompts: middle, dominantBranch };
-    const picks = [0.25, 0.5, 0.75].map((f) => middle[Math.floor(f * (middle.length - 1))]);
+    const picks = [0.25, 0.5, 0.75].map((f) => middle[Math.floor(f * (middle.length - 1))]!);
     return { middlePrompts: [...new Set(picks)], dominantBranch };
   } catch {
     return { middlePrompts: [], dominantBranch: "" };
@@ -805,7 +807,7 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
       }
       const m = text.match(/Primary Request and Intent:?\**\s*([\s\S]*?)(?=\n\s*(?:#{1,4}\s*)?\**\s*2\.|\n#{1,4}\s|$)/);
       if (!m) return undefined;
-      const clean = m[1].replace(/\s+/g, " ").trim();
+      const clean = m[1]!.replace(/\s+/g, " ").trim();
       if (!clean) return undefined;
       return clean.length > 500 ? clean.slice(0, 500) + "..." : clean;
     } catch {
@@ -853,8 +855,9 @@ async function scanTailForLine(path: string, matcher: (line: string) => string |
       const chunk = new TextDecoder().decode(start > 0 ? bytes.subarray(firstNl + 1) : bytes);
       const lines = chunk.split("\n");
       for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i]) continue;
-        const hit = matcher(lines[i]);
+        const line = lines[i];
+        if (!line) continue;
+        const hit = matcher(line);
         if (hit) return hit;
       }
       if (start === 0) return "";
@@ -1236,7 +1239,7 @@ const META_COMMANDS = new Set(["clear", "compact", "rewind", "resume", "init", "
 export function slashCommandIntent(text: string): string | null {
   const nameMatch = text.match(/<command-name>\s*\/?([\w-]+)\s*<\/command-name>/);
   if (!nameMatch) return null;
-  const name = nameMatch[1].toLowerCase();
+  const name = nameMatch[1]!.toLowerCase();
   if (META_COMMANDS.has(name)) return null;
   const argsMatch = text.match(/<command-args>([\s\S]*?)<\/command-args>/);
   const args = (argsMatch?.[1] ?? "").replace(/\s+/g, " ").trim();
@@ -1407,7 +1410,7 @@ export async function readSessionTail(sessionPath: string, maxMessageLength = 20
     // Walk backwards to find last assistant message and most recent non-HEAD branch
     for (let i = lines.length - 1; i >= startIdx; i--) {
       try {
-        const parsed = JSON.parse(lines[i]);
+        const parsed = JSON.parse(lines[i]!);
 
         // Capture most recent non-HEAD gitBranch (HEAD = detached, not useful)
         if (!gitBranch && parsed.gitBranch && parsed.gitBranch !== "HEAD") {
@@ -1479,7 +1482,7 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
 
     for (let i = lines.length - 1; i >= startIdx && snippets.length < count; i--) {
       try {
-        const parsed = JSON.parse(lines[i]);
+        const parsed = JSON.parse(lines[i]!);
         if (parsed.type !== "user") continue;
 
         let text = "";
