@@ -40,12 +40,6 @@ ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**
 files = ["src/bridge/public/**/*.js", "src/shared/**/*.js"]
 rules = { "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-call" = "off" }
 
-# Two portkey tests hand a JS function a value its JSDoc doesn't admit (a fake element, a null
-# map); the fix is in that JSDoc, which portkey's own strict pass owns.
-[[lint.overrides]]
-files = ["src/bridge/public/reading-position.test.ts", "src/shared/tap-target.test.ts"]
-rules = { "typescript/no-unsafe-type-assertion" = "off" }
-
 # bun lint fails to parse this file's JSDoc `@overload` ("Identifier 'loadReport' has already been
 # declared") whenever a type-aware rule is on, so none run on it.
 [[lint.overrides]]

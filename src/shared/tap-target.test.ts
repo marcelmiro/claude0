@@ -38,5 +38,6 @@ test("expired entries are ignored, not counted toward ambiguity", () => {
 
 test("no recorded pushes → nothing to attribute", () => {
   expect(tapTarget({}, [], NOW)).toBe(null);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a missing map, which the JSDoc does not admit
   expect(tapTarget(null as never, [], NOW)).toBe(null);
 });

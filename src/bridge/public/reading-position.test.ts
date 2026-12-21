@@ -3,6 +3,7 @@ import { matchTop, reportBounds } from "./reading-position.js";
 
 const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
 // A fake carrying only the members reading-position.js reads.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a fake element with only the fields the reader touches
 const el = (fake: object) => fake as unknown as HTMLElement;
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };
 
