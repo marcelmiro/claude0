@@ -61,9 +61,12 @@ export interface Dev {
 
 const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Claude", live: "LIVE sessions" };
 
-function print(dev: Dev) {
+// Each checkout's serve.ts writes dev.json; one from a branch older than `mode` lacks it.
+type DevFile = Omit<Dev, "mode"> & { mode?: Mode };
+
+function print(dev: DevFile) {
   console.log(
-    `${dev.branch} · ${LABEL[dev.mode] ?? "older checkout, mode unknown"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`,
+    `${dev.branch} · ${dev.mode ? LABEL[dev.mode] : "older checkout, mode unknown"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`,
   );
   if (dev.mode === "sandbox") console.log("  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t sandbox");
 }
@@ -92,7 +95,7 @@ export async function dev(args: string[]) {
   if (command === "list") {
     let count = 0;
     for await (const file of new Bun.Glob("c0-dev-*/dev.json").scan({ cwd: runtime, absolute: true })) {
-      const entry = await Bun.file(file)
+      const entry: DevFile | null = await Bun.file(file)
         .json()
         .catch(() => null);
       if (entry) {
@@ -112,10 +115,9 @@ export async function dev(args: string[]) {
   const unit = devUnit(root);
   const claudeUnit = `${unit}-claude`;
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
-  const current: Dev | null = (await info.exists()) ? await info.json() : null;
+  const current: DevFile | null = (await info.exists()) ? await info.json() : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
-  // Each checkout's serve.ts writes dev.json; one from a branch older than `mode` lacks it.
-  if (current && !current.mode && command !== "down")
+  if (current && !current.mode && command === "up")
     throw new Error("This dev bridge predates c0 dev modes. Run c0 dev down, then update the branch.");
 
   if (command === "say" || command === "tmux" || command === "env") {

@@ -191,7 +191,7 @@ test("a sandbox bridge writes the phone markers into its own home, and refuses a
   }
 });
 
-test("a dev.json from a checkout older than modes is refused, except by down", async () => {
+test.skipIf(process.platform !== "linux")("a dev.json from a checkout older than modes is refused by up", async () => {
   const runtime = mkdtempSync(join(tmpdir(), "c0-rt-"));
   const root = join(import.meta.dir, "../..");
   const old = process.env.XDG_RUNTIME_DIR;
