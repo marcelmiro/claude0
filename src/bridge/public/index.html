@@ -718,14 +718,16 @@
       .report-page .bubble.user { margin-bottom: 24px; }
       .reports .illustrated { min-width: 0; margin-bottom: 24px; }
       .reports .illustrated .bubble.md.doc { margin-bottom: 12px; }
-      .report-figures { display: grid; gap: 18px; margin: 12px 4px 18px; }
+      .report-figures { display: grid; gap: 28px; margin: 20px 4px 24px; }
       .report-page .report-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
       .report-figures figure { margin: 0; min-width: 0; }
-      .report-figures figcaption { margin-bottom: 7px; color: var(--doc-fg); font: 500 15px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
+      /* Italic sets a caption apart from both the upright prose and the screenshot it describes (often portkey in mono). */
+      .report-figures figcaption { margin-top: 8px; color: var(--muted); font: italic 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
+      .report-figures figcaption b { font-style: normal; font-weight: 600; color: var(--doc-fg); }
       /* Every figure gets about the area of a square 42vh on a side, its shape deciding width vs height (--sar = sqrt(width /
          height)), and is never taller than 60vh (--ar = width / height), wider than the column, or wider than half its pixel
          width (--w: a 2x screenshot's own size). A tap opens it full size. */
-      .report-figures button { display: block; width: min(100%, calc(60vh * var(--ar, 1)), calc(42vh * var(--sar, 1)), var(--w, 100%)); overflow: hidden; padding: 0; border: 0; border-radius: 10px; cursor: zoom-in; }
+      .report-figures button { display: block; width: min(100%, calc(60vh * var(--ar, 1)), calc(42vh * var(--sar, 1)), var(--w, 100%)); overflow: hidden; padding: 0; border: 1px solid var(--dim); border-radius: 10px; cursor: zoom-in; }
       .report-figures button:disabled { background: var(--surface); animation: himg-pulse 1.4s ease-in-out infinite; cursor: wait; }
       .report-figures img { display: block; width: 100%; height: auto; }
 
