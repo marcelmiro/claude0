@@ -23,7 +23,7 @@ import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
-import type { PullRequestInfo, SessionPrs } from "../types";
+import type { PullRequestInfo, SessionPr, SessionPrs } from "../types";
 
 export interface PrScan {
   /** Bytes read so far of each of the session's transcript files. */
@@ -238,7 +238,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const rank = (key: string, p: Found) => (key === hereKey ? 0 : p.state === "open" || p.state === "draft" ? 1 : 2);
   const prs = [...found.entries()]
     .sort(([a, pa], [b, pb]) => rank(a, pa) - rank(b, pb) || (order[b] ?? 0) - (order[a] ?? 0))
-    .map(([key, p]) => ({
+    .map(([key, p]): SessionPr => ({
       repo: slugOfUrl(p.url) || repo,
       number: p.number,
       title: p.title,
