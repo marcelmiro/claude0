@@ -116,6 +116,16 @@ test("an answered post drops what it sent and keeps what was queued meanwhile", 
   expect(readQueue(store).map((e) => e.message)).toEqual(["Error: meanwhile"]);
 });
 
+test("an error queued meanwhile into a full queue survives the answer", async () => {
+  const store = memoryStore();
+  for (let i = 0; i < QUEUE_CAP; i++) enqueue(store, entry(`old${i}`));
+  await flushQueue(store, () => {
+    enqueue(store, entry("meanwhile"));
+    return Promise.resolve(200);
+  });
+  expect(readQueue(store).map((e) => e.message)).toEqual(["Error: meanwhile"]);
+});
+
 test("a refusal drops too; a 5xx or no response keeps the queue", async () => {
   const refused = memoryStore();
   enqueue(refused, entry("bad"));

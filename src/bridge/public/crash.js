@@ -145,7 +145,14 @@ export async function flushQueue(store, post) {
   const sent = readQueue(store);
   if (!sent.length) return;
   try {
-    if ((await post({ errors: sent })) < 500) writeQueue(store, readQueue(store).slice(sent.length));
+    if ((await post({ errors: sent })) < 500) {
+      // By content, not position: an error queued meanwhile may have pushed the oldest sent ones out.
+      const sentKeys = new Set(sent.map((e) => JSON.stringify(e)));
+      writeQueue(
+        store,
+        readQueue(store).filter((e) => !sentKeys.has(JSON.stringify(e))),
+      );
+    }
   } catch {
     /* still down — the queue waits for the next try */
   }
