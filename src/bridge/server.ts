@@ -1900,7 +1900,7 @@ async function route(req: Request): Promise<Response> {
     const form = await req.formData().catch(() => null);
     const audio = form?.get("audio");
     if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" }, 400);
-    refreshVocabIfStale();
+    if (PRIMARY) refreshVocabIfStale(); // mining re-runs process.argv[1], which in a lab is src/lab/serve.ts
     const t0 = performance.now();
     const ctx = await dictationContextFor(id);
     const tCtx = performance.now();
