@@ -45,15 +45,6 @@ export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): H
 
 type Entry = { at: string; promptId: string | null; human: boolean; turnStart: boolean; text: string };
 
-function promptText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    const block = content.find((b) => (b as { type?: unknown })?.type === "text") as { text?: unknown } | undefined;
-    if (typeof block?.text === "string") return block.text;
-  }
-  return "";
-}
-
 /**
  * The session's turn starts and the messages the user queued mid-turn, oldest first.
  * The user's own input carries `origin.kind: "human"`: typed prompts, Portkey sends,
@@ -88,7 +79,7 @@ async function turnEntries(paths: string[], promptId: string | null): Promise<En
         const at = r.timestamp ?? r.attachment?.timestamp ?? entries.at(-1)?.at ?? "";
         if (r.type === "user" && typeof r.turnOrigin === "string") {
           const human = r.origin?.kind === "human";
-          entries.push({ at, promptId: r.promptId ?? null, human, turnStart: true, text: promptText(r.message?.content) });
+          entries.push({ at, promptId: r.promptId ?? null, human, turnStart: true, text: queuedPromptText(r.message?.content) });
         } else if (isQueuedPromptAttachment(r) && r.attachment?.origin?.kind === "human") {
           // A peer's message queues the same way; only the user's own counts.
           entries.push({ at, promptId: null, human: true, turnStart: false, text: queuedPromptText(r.attachment.prompt) });

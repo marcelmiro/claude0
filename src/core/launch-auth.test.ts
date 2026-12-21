@@ -137,6 +137,16 @@ describe("authorizeLaunch: claude0 spawn", () => {
     expect(auth).toEqual({ ok: true, key: `launch:spawn:${sid}:${turn}`, cap: 6, words: "split A and B into two sessions" });
   });
 
+  test("a typed message with an image authorizes through any of its text blocks", async () => {
+    const start = typed("");
+    const content = [
+      { type: "text", text: "see this screenshot" },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "" } },
+      { type: "text", text: "then split A and B into two sessions" },
+    ];
+    expect((await spawn([{ ...start, message: { ...start.message, content } }])).ok).toBeTrue();
+  });
+
   test("a quote the user's message doesn't contain, or no quote, launches nothing", async () => {
     expect((await spawn([typed("look into A and B")])).ok).toBeFalse();
     expect((await spawn([typed("split A and B into two sessions")], " ")).ok).toBeFalse();
