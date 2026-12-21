@@ -1646,9 +1646,10 @@ async function route(req: Request): Promise<Response> {
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" && ["/stream/open", "/push/goodbye", "/net/trace", "/dictation/trace", "/viewport/trace"].includes(path));
-    if (!shared) return json({ ok: false, reason: "no-fixture" }, 404);
+    if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
-  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye") return json({ ok: false, reason: "push-disabled" }, 403);
+  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
+    return json({ ok: false, reason: "push-disabled" } satisfies Refusal, 403);
 
   if (method === "GET" && path === "/sessions") return json(await sessionsPayload());
   if (method === "GET" && path === "/pending") return json(listPendingApprovals());
