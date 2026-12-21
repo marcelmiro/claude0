@@ -100,15 +100,15 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   // This excludes subagent list items ("❯ ◯ .plan-reviewer") that appear below the prompt.
   let promptIdx = -1;
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes("❯")) continue;
+    if (!lines[i]!.includes("❯")) continue;
     let prev = -1;
     for (let j = i - 1; j >= 0 && j >= i - 3; j--) {
-      if (lines[j].trim()) {
+      if (lines[j]!.trim()) {
         prev = j;
         break;
       }
     }
-    if (prev !== -1 && SEPARATOR_RE.test(lines[prev].trim())) {
+    if (prev !== -1 && SEPARATOR_RE.test(lines[prev]!.trim())) {
       promptIdx = i;
       break;
     }
@@ -116,7 +116,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   // Fallback: last ❯ (handles edge cases where the separator is missing or off-screen)
   if (promptIdx === -1) {
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].includes("❯")) {
+      if (lines[i]!.includes("❯")) {
         promptIdx = i;
         break;
       }
@@ -130,7 +130,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   const above: string[] = [];
   let spinnerLine = "";
   for (let i = promptIdx - 1; i >= Math.max(0, promptIdx - 25); i--) {
-    const line = lines[i];
+    const line = lines[i]!;
     const trimmed = line.trim();
     if (!trimmed || SEPARATOR_RE.test(trimmed) || TASK_RE.test(trimmed) || TASK_SUMMARY_RE.test(trimmed)) continue;
     // Skip right-aligned decorative content (e.g. Mottlex companion art)
@@ -199,7 +199,7 @@ export function detectStatus(capturedOutput: string, hasProcess: boolean): Statu
 function parseContextPercent(capturedOutput: string): number | undefined {
   const ctxMatch = capturedOutput.match(/(\d+(?:\.\d+)?k?)\/(\d+(?:\.\d+)?k?)\s*\((\d+)%\)/);
   if (ctxMatch) {
-    return parseInt(ctxMatch[3], 10);
+    return parseInt(ctxMatch[3]!, 10);
   }
   return undefined;
 }

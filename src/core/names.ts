@@ -367,7 +367,7 @@ export function extractPlanTitle(prompt: string): string {
   const match = prompt.match(/(?:^|\n)# +(.+)/);
   if (!match) return "";
 
-  let title = match[1].trim();
+  let title = match[1]!.trim();
 
   // Skip meta headings
   const metaHeadings = ["phase executor prompt", "implementation plan generator"];
@@ -494,13 +494,13 @@ export function pickConsensusName(candidates: string[]): string {
   const sets = names.map(nameWords);
   let bestIdx = 0;
   let bestScore = -1;
-  for (let i = 0; i < names.length; i++) {
+  for (const [i, a] of sets.entries()) {
     let score = 0;
-    for (let j = 0; j < names.length; j++) {
+    for (const [j, b] of sets.entries()) {
       if (i === j) continue;
       let shared = 0;
-      for (const w of sets[i]) if (sets[j].has(w)) shared++;
-      const union = sets[i].size + sets[j].size - shared;
+      for (const w of a) if (b.has(w)) shared++;
+      const union = a.size + b.size - shared;
       score += union > 0 ? shared / union : 0;
     }
     if (score > bestScore) {
@@ -508,7 +508,7 @@ export function pickConsensusName(candidates: string[]): string {
       bestIdx = i;
     }
   }
-  return names[bestIdx];
+  return names[bestIdx]!;
 }
 
 /**

@@ -68,12 +68,12 @@ test("AskUserQuestion tool_use.input surfaces as { questions: [...] } (plural, A
     questions: { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[];
   };
   expect(Array.isArray(input.questions)).toBe(true);
-  const q = input.questions[0];
+  const q = input.questions[0]!;
   expect(typeof q.question).toBe("string");
   expect(typeof q.header).toBe("string");
   expect(typeof q.multiSelect).toBe("boolean");
-  expect(typeof q.options[0].label).toBe("string");
-  expect(typeof q.options[0].description).toBe("string");
+  expect(typeof q.options[0]!.label).toBe("string");
+  expect(typeof q.options[0]!.description).toBe("string");
 });
 
 test("propagates is_error from a tool_result block (denial/error styling hook)", () => {
@@ -212,7 +212,7 @@ test("bash input + output records fold into one bash turn", () => {
 
 test("bash output tags extract independently (stderr-only, missing tags tolerated)", () => {
   const raw = [bashInput, '{"type":"user","message":{"role":"user","content":"<bash-stderr>boom</bash-stderr>"}}'].join("\n");
-  expect(parseTranscript(raw)[0].bash).toEqual({ command: "git status", stdout: "", stderr: "boom" });
+  expect(parseTranscript(raw)[0]!.bash).toEqual({ command: "git status", stdout: "", stderr: "boom" });
 });
 
 test("orphan bash output is dropped; input-only keeps empty output", () => {
@@ -234,7 +234,7 @@ test("parseActiveBranch folds a bash pair on the active branch", () => {
   ].join("\n");
   const turns = parseActiveBranch(raw);
   expect(turns.map((t) => t.bash?.command ?? null)).toEqual([null, null, "ls", null]);
-  expect(turns[2].bash).toEqual({ command: "ls", stdout: "file.txt", stderr: "" });
+  expect(turns[2]!.bash).toEqual({ command: "ls", stdout: "file.txt", stderr: "" });
 });
 
 // --- Claude-teams mailbox deliveries → teammate turns ---
@@ -338,9 +338,9 @@ test("a teams delivery consumed as a queued_command attachment is a teammate tur
     attachment: { type: "queued_command", commandMode: "prompt", prompt: content },
   });
   const turns = parseTranscript(rec);
-  expect(turns[0].content).toEqual([]);
-  expect(turns[0].queued).toBe(true); // an attachment is never a /rewind checkpoint
-  expect(turns[0].teammate).toEqual([{ id: "std", color: "green", summary: "done", body: "report" }]);
+  expect(turns[0]!.content).toEqual([]);
+  expect(turns[0]!.queued).toBe(true); // an attachment is never a /rewind checkpoint
+  expect(turns[0]!.teammate).toEqual([{ id: "std", color: "green", summary: "done", body: "report" }]);
 });
 
 // --- Peer-session messages (`<cross-session-message>`) → teammate turns ---
@@ -389,8 +389,8 @@ test("a peer block quoted inside the user's own prompt stays a user bubble", () 
 test("a pasted teammate-message quote WITHOUT the injected prefix stays a user bubble", () => {
   const content = 'look at this: <teammate-message teammate_id="x">{"type":"idle_notification"}</teammate-message>';
   const turns = parseTranscript(teammateRec(content));
-  expect(turns[0].teammate).toBeUndefined();
-  expect(turns[0].content).toEqual([{ type: "text", text: content }]);
+  expect(turns[0]!.teammate).toBeUndefined();
+  expect(turns[0]!.content).toEqual([{ type: "text", text: content }]);
 });
 
 test("a turn-end <task-notification> user record is a marker turn: its summary, never its text", () => {
@@ -456,13 +456,13 @@ test("flags the post-compaction summary record (isCompactSummary) keeping its te
   ].join("\n");
   const turns = parseTranscript(raw);
   expect(turns.map((t) => t.role)).toEqual(["user", "user", "assistant"]);
-  expect(turns[1].compactSummary).toBe(true);
-  expect(turns[1].content).toEqual([
+  expect(turns[1]!.compactSummary).toBe(true);
+  expect(turns[1]!.content).toEqual([
     { type: "text", text: "This session is being continued from a previous conversation...\n\nSummary: did X." },
   ]);
   // Ordinary turns carry no flag.
-  expect(turns[0].compactSummary).toBeUndefined();
-  expect(turns[2].compactSummary).toBeUndefined();
+  expect(turns[0]!.compactSummary).toBeUndefined();
+  expect(turns[2]!.compactSummary).toBeUndefined();
 });
 
 test("returns the last assistant message", () => {
@@ -828,9 +828,9 @@ test("parseActiveBranch crosses a compact_boundary via logicalParentUuid, keepin
   ].join("\n");
   const turns = parseActiveBranch(raw);
   expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
-  expect(turns[0].content).toEqual([{ type: "text", text: "first prompt" }]);
-  expect(turns[2].compactSummary).toBe(true);
-  expect(turns[2].compact).toEqual({ command: "/compact" });
+  expect(turns[0]!.content).toEqual([{ type: "text", text: "first prompt" }]);
+  expect(turns[2]!.compactSummary).toBe(true);
+  expect(turns[2]!.compact).toEqual({ command: "/compact" });
 });
 
 // A manual compaction as Claude Code writes it: the boundary (carrying compactMetadata),
