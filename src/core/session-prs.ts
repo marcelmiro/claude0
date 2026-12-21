@@ -22,7 +22,7 @@ import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
-import { recordContent } from "./transcript";
+import { recordContent, toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
 import type { PullRequestInfo, SessionPr, SessionPrs, TranscriptRecord } from "../types";
 
@@ -92,9 +92,7 @@ function scanLine(line: string, scan: PrScan): void {
   } catch {
     return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
   }
-  const result =
-    rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;
-  const pr = result?.gitOperation?.pr;
+  const pr = toolUseResultObject(rec)?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
   if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
   const content = recordContent(rec);

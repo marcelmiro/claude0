@@ -22,7 +22,7 @@ import { stat } from "node:fs/promises";
 import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
-import { recordContent } from "./transcript";
+import { recordContent, toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestByNumber } from "./pull-request";
 import type { PullRequestInfo, TranscriptRecord } from "../types";
 
@@ -74,9 +74,7 @@ export async function scanEditDir(
       } catch {
         continue; // partial trailing line mid-write — the next pass rescans from `size`
       }
-      const result =
-        rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;
-      const pr = result?.gitOperation?.pr;
+      const pr = toolUseResultObject(rec)?.gitOperation?.pr;
       if (prOp && typeof pr?.number === "number" && pr.url === prUrl + pr.number && PR_ACTIONS.has(String(pr.action))) {
         scan.lastPr = pr.number;
       }

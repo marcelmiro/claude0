@@ -60,7 +60,7 @@ import type {
   WorkflowProgress,
 } from "../types";
 import { subagentStatus } from "./agent-status";
-import { recordContent } from "./transcript";
+import { recordContent, toolUseResultObject } from "./transcript";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -188,8 +188,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
     if (rec.type === "api-request-blob") return;
     const content = recordContent(rec);
     const ts = typeof rec.timestamp === "string" ? rec.timestamp : undefined;
-    const toolUseResult =
-      rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;
+    const toolUseResult = toolUseResultObject(rec);
 
     if (Array.isArray(content)) {
       for (const block of content) {

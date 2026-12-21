@@ -20,7 +20,7 @@
 
 // Re-export so the contract test can import these from "./transcript".
 export type { TranscriptBlock, TranscriptTurn } from "../types";
-import type { CompactInfo, RecordBlock, RecordContent, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
+import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
 
 /**
@@ -126,6 +126,12 @@ interface FoldableTurn extends TranscriptTurn {
 /** A record's message content, on the record types that carry a `message` (user, assistant, api-request-blob). */
 export function recordContent(record: TranscriptRecord): RecordContent | undefined {
   return record.type === "user" || record.type === "assistant" || record.type === "api-request-blob" ? record.message?.content : undefined;
+}
+
+/** A user record's `toolUseResult` in its object form, the one carrying named fields. */
+export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseResult, string | unknown[]> | undefined {
+  const result = record.type === "user" ? record.toolUseResult : undefined;
+  return typeof result === "object" && !Array.isArray(result) ? result : undefined;
 }
 
 /**
