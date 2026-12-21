@@ -594,7 +594,8 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
       let meta = metaCache.get(`${dir}/${name}`);
       if (!meta) {
         try {
-          meta = JSON.parse(await Bun.file(`${dir}/${name}`).text()) as SubagentMeta;
+          const parsed: SubagentMeta = JSON.parse(await Bun.file(`${dir}/${name}`).text());
+          meta = parsed;
         } catch {
           continue; // corrupt/unreadable (or half-written) meta — skip this row
         }

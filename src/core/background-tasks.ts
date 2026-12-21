@@ -565,7 +565,11 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
         if (startedAt > newest.at) newest = { at: startedAt, id };
       }),
     );
-    const phase = newest.id ? ((await Bun.file(`${runDir}/${newest.id}.meta.json`).json()) as SubagentMeta).workflowPhase : undefined;
+    let phase: string | undefined;
+    if (newest.id) {
+      const meta: SubagentMeta = await Bun.file(`${runDir}/${newest.id}.meta.json`).json();
+      phase = meta.workflowPhase;
+    }
     return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
   } catch {
     return null;
