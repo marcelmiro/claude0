@@ -313,7 +313,6 @@ export interface CompactInfo {
   trigger?: "manual" | "auto";
   preTokens?: number;
   postTokens?: number;
-  durationMs?: number;
   command?: string; // "/compact" or "/compact <instructions>"
 }
 

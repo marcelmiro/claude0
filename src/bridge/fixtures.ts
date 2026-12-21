@@ -230,7 +230,6 @@ export const FIXTURE_TRANSCRIPT = {
         trigger: "manual",
         preTokens: 312_000,
         postTokens: 21_000,
-        durationMs: 66_000,
         command: "/compact keep the auth decisions and the open TODOs",
       },
       content: [
@@ -332,7 +331,7 @@ export const FIXTURE_TRANSCRIPT = {
       at: ago(91.5 * m),
       turnIndex: 7,
       compactSummary: true,
-      compact: { trigger: "auto", preTokens: 467_000, postTokens: 23_000, durationMs: 72_000 },
+      compact: { trigger: "auto", preTokens: 467_000, postTokens: 23_000 },
       content: [
         {
           type: "text",
