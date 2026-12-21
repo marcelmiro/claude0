@@ -22,25 +22,24 @@ const HANDOFF_COMMAND = "<command-name>/handoff</command-name>";
 const KICKOFF = /^(?:Continue from )?\/tmp\/handoff-/;
 
 /**
- * The main thread's still-open Bash call running this launch, newest first from the
- * session's hook log. Subagents log under the parent's session id with an `agent_id`,
- * and share its env, pane and socket, so the log is the only way to tell them apart.
- * A backgrounded call logs its PostToolUse at once and reads as finished. null when no
- * main-thread call matches, or when another open call (a subagent's) also does.
+ * The main thread's still-open Bash call running this launch: its newest tool call in the
+ * session's hook log. Subagents share the parent's session id, env, pane and socket, and
+ * their tool calls aren't logged (`LOG_EVENT_SNIPPET`), so while one runs the main thread's
+ * newest call is the Agent call that started it. A backgrounded call logs its PostToolUse
+ * at once and reads as finished. Failed calls never log one, so only the newest call counts.
  */
 export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): HookEvent | null {
   const closed = new Set<string>();
-  let found: HookEvent | null = null;
   for (const e of events) {
-    if (!e.agent_id && (e.hook_event_name === "Stop" || e.hook_event_name === "UserPromptSubmit")) break;
+    if (e.agent_id) continue;
+    if (e.hook_event_name === "Stop" || e.hook_event_name === "UserPromptSubmit") return null;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
-    if (e.hook_event_name !== "PreToolUse" || e.tool_name !== "Bash" || !e.tool_use_id || closed.has(e.tool_use_id)) continue;
+    if (e.hook_event_name !== "PreToolUse") continue;
     const command = (e.tool_input as { command?: unknown } | undefined)?.command;
-    if (typeof command !== "string" || !LAUNCH_CALL[kind].test(command)) continue;
-    if (e.agent_id || found) return null;
-    found = e;
+    const open = e.tool_name === "Bash" && !!e.tool_use_id && !closed.has(e.tool_use_id);
+    return open && typeof command === "string" && LAUNCH_CALL[kind].test(command) ? e : null;
   }
-  return found;
+  return null;
 }
 
 type Entry = { at: string; promptId: string | null; human: boolean; turnStart: boolean; text: string };

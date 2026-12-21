@@ -102,15 +102,23 @@ async function spawn(records: object[], quote = "split A and B into two sessions
 }
 
 describe("openLaunchCall", () => {
-  test("the main thread's open call matches; a subagent's, a finished or backgrounded one does not", () => {
+  test("the main thread's open call matches; a finished or backgrounded one does not", () => {
     expect(openLaunchCall([pre(spawnCall)], "spawn")?.tool_use_id).toBe("call-1");
-    expect(openLaunchCall([pre(spawnCall, { agent: "a1" })], "spawn")).toBeNull();
     expect(openLaunchCall([post("call-1"), pre(spawnCall)], "spawn")).toBeNull();
     expect(openLaunchCall([pre("ls")], "spawn")).toBeNull();
   });
 
-  test("ambiguous when a subagent also has an open launch call", () => {
-    expect(openLaunchCall([pre(spawnCall, { id: "c2", agent: "a1" }), pre(spawnCall)], "spawn")).toBeNull();
+  test("while a subagent runs, the main thread's newest call is the Agent call, so nothing matches", () => {
+    const agent: HookEvent = { ...pre("", { id: "agent-1" }), tool_name: "Agent", tool_input: { prompt: "…" } };
+    expect(openLaunchCall([agent, post("call-0"), pre(spawnCall, { id: "call-0" })], "spawn")).toBeNull();
+  });
+
+  test("a retry after a failed launch call matches; the failed call, which logs no PostToolUse, does not block it", () => {
+    expect(openLaunchCall([pre(spawnCall, { id: "call-2" }), pre(spawnCall, { id: "call-1" })], "spawn")?.tool_use_id).toBe("call-2");
+  });
+
+  test("a failed launch call left open doesn't authorize a later call that isn't this one", () => {
+    expect(openLaunchCall([pre("ls", { id: "call-2" }), pre(spawnCall, { id: "call-1" })], "spawn")).toBeNull();
   });
 
   test("an open call from before the last main-thread Stop is not this one", () => {
@@ -170,7 +178,8 @@ describe("authorizeLaunch: claude0 spawn", () => {
   });
 
   test("a subagent's call launches nothing, whatever the user said", async () => {
-    const auth = await spawn([typed("split A and B into two sessions")], undefined, { events: [pre(spawnCall, { agent: "a1" })] });
+    const agent: HookEvent = { ...pre("", { id: "agent-1" }), tool_name: "Agent", tool_input: { prompt: "…" } };
+    const auth = await spawn([typed("split A and B into two sessions")], undefined, { events: [agent] });
     expect(auth.ok).toBeFalse();
   });
 });
