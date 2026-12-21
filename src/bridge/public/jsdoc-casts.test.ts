@@ -14,7 +14,7 @@ const START_VALUE = /^(null|undefined|\[\]|new (Map|Set|WeakMap|WeakSet)\(\))$/;
 // quoted start value passes only when its type names that literal or is plain string.
 const STRING_START = /^("[^"]*"|'[^']*')$/;
 const literalFits = (type: string, expr: string) =>
-  /(^|[^\w"'])string([^\w"']|$)/.test(type) || type.includes(`"${expr.slice(1, -1)}"`) || type.includes(`'${expr.slice(1, -1)}'`);
+  /(^|[^\w"'{])string([^\w"'}]|$)/.test(type) || type.includes(`"${expr.slice(1, -1)}"`) || type.includes(`'${expr.slice(1, -1)}'`);
 const TRUSTED = new Set(["bridge/public/bridge-json.js: {T} (JSON.parse(text))"]);
 
 /** Every `/** @type {T} *\/ (expr)` in `src`, as its type and its expression on one line. */
@@ -98,4 +98,5 @@ test("a quoted start value passes only for a type that admits it", () => {
   expect(literalFits("string | null", '"zzz"')).toBe(true);
   expect(literalFits('"a" | "b"', '"zzz"')).toBe(false);
   expect(literalFits("Substring", '"zzz"')).toBe(false);
+  expect(literalFits("`p-${string}`", '"zzz"')).toBe(false);
 });
