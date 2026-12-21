@@ -91,14 +91,17 @@ export function pushRaw(frame: string): void {
 
 type FrameType = StreamFrame["type"];
 type FrameFields<T> = T extends unknown ? Omit<T, "type" | "seq" | "computedAt"> : never; // per variant of a union body
-type EncodedBody<K extends FrameType> = { type: K; json: string };
-/** A frame's body serialized once (no braces) for every connection, tied to the frame type it was built for. */
-function encodeBody<K extends FrameType>(type: K, body: FrameFields<Extract<StreamFrame, { type: K }>>): EncodedBody<K> {
+type Body<K extends FrameType> = FrameFields<Extract<StreamFrame, { type: K }>>;
+type EncodedBody = { type: FrameType; json: string };
+/** A frame's body serialized once (no braces) for every connection; one overload per frame type, so a union-typed `type` matches none. */
+function encodeBody(type: "sessions", body: Body<"sessions">): EncodedBody;
+function encodeBody(type: "transcript", body: Body<"transcript">): EncodedBody;
+function encodeBody(type: FrameType, body: Body<FrameType>): EncodedBody {
   return { type, json: JSON.stringify(body).slice(1, -1) };
 }
 
 /** One event to one connection, stamped with that connection's next seq. */
-function sendEnvelope(c: Controller, conn: Conn, computedAt: number, body: EncodedBody<FrameType>): void {
+function sendEnvelope(c: Controller, conn: Conn, computedAt: number, body: EncodedBody): void {
   const head = JSON.stringify({ type: body.type, seq: ++conn.seq, computedAt } satisfies Pick<StreamFrame, "type" | "seq" | "computedAt">);
   const frame = `data: ${head.slice(0, -1)},${body.json}}\n\n`;
   try {
