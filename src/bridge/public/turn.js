@@ -515,15 +515,17 @@ export function CompactingRow({ since }) {
       <div class="cv-ch-next">Claude is writing the summary it will pick up from.</div>
     </div>`;
   if (v === "D") {
-    const size = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
+    // No bar while it runs: one fill beside a ticking clock reads as progress, and nothing
+    // here changes until the summary lands. The line holds the bar row's height, so landing
+    // swaps the line for the bar without moving the card.
     const used = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[0] || "") : null;
-    const g = used != null ? gauge(used, undefined, size) : null;
     return html`<div class="cv-wrap"><div class="cvg live"><div class="cvg-top">
       <div class="cvg-head">
-        <span class="ldot"></span><span class="cvg-title">Compacting</span>
-        <span class="cvg-nums">${g ? `${Math.round(g.pre)}% · ` : ""}${clock}</span>
+        <span class="ldot"></span><span class="cvg-title">Compacting</span><span class="cvg-nums">${clock}</span>
       </div>
-      <div class="cvg-gauge">${g && html`<${Gauge} g=${g} />`}</div>
+      <div class="cvg-gauge"><div class="cvg-live-line">
+        ${used != null ? `Summarizing ${Math.round(used / 1000)}k tokens` : "Summarizing the conversation"}
+      </div></div>
     </div></div></div>`;
   }
   return html`<div class="compact-row live">
