@@ -10,8 +10,12 @@ test("a catch that drops its error is flagged, by line", () => {
     "p.catch(_ => null);", // 5
     "p.catch(traceCatch);", // 6
     "p.catch((err: unknown) => traceCatch(err));", // 7
+    "try { a(); } catch (_err: unknown) {}", // 8
+    "p.catch((_e: Error | null) => 0);", // 9
+    "p.catch(function () { return 0; });", // 10
+    "p.catch(unknownPr);", // 11
   ].join("\n");
-  expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
 test("a catch that binds and uses its error, or a comment mentioning one, is not flagged", () => {
@@ -20,6 +24,9 @@ test("a catch that binds and uses its error, or a comment mentioning one, is not
     "p.catch((err: unknown) => {",
     "  traceCatch(err);",
     "});",
+    "p.catch(async (err: unknown) => {",
+    "p.catch(e => log(e));",
+    "p.catch(",
     "// a bare catch {} used to sit here",
     "/* p.catch(() => null) */",
     "/*",

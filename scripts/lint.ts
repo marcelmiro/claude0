@@ -31,11 +31,14 @@ let failed = false;
 for (const cmd of passes) if (Bun.spawnSync(cmd, { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0) failed = true;
 
 const isChecked = (f: string) => /^(src|bin)\/.*\.ts$/.test(f) && !f.endsWith(".test.ts") && !EXEMPT.has(f);
-const files = process.argv.includes("--staged")
+const staged = process.argv.includes("--staged");
+const files = staged
   ? Bun.spawnSync(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]).stdout.toString().split("\n")
   : [...new Bun.Glob("{src,bin}/**/*.ts").scanSync(".")];
 for (const f of files.filter(isChecked)) {
-  for (const line of quietCatches(await Bun.file(f).text())) {
+  // Under --staged, the staged blob: the working copy may hold unstaged edits the commit won't carry.
+  const source = staged ? Bun.spawnSync(["git", "show", `:${f}`]).stdout.toString() : await Bun.file(f).text();
+  for (const line of quietCatches(source)) {
     console.error(`${f}:${line}: a catch that drops its error, or traces it from a tail position (scripts/quiet-catches.ts)`);
     failed = true;
   }

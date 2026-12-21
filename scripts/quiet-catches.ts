@@ -1,7 +1,10 @@
 /**
- * Catches that drop their error unseen: `catch {`, `catch (_e)`, and a promise `.catch(() => …)`
- * or `.catch((_e) => …)`. Anything else binds the error, and `no-unused-vars` (caughtErrors: all)
- * fails a binding nothing uses — so every caught error is traced, logged, inspected or rethrown.
+ * Catches that drop their error unseen: `catch {`, `catch (_e)` or `catch (_e: unknown)`, and a
+ * promise `.catch(…)` whose argument isn't an arrow with a named parameter (`() =>`, `(_e) =>`,
+ * a function reference, a `function` expression). What passes binds the error, and
+ * `no-unused-vars` (caughtErrors: all) fails a binding nothing uses — so every caught error is
+ * traced, logged, inspected or rethrown. Not checked: a `.then(ok, onError)` rejection handler,
+ * a form no code here uses.
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
  * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
  * call site traceCatch records. core/debug.ts is exempt: it is what traceCatch writes through.
@@ -9,8 +12,8 @@
 
 const QUIET = [
   /\bcatch\s*\{/,
-  /\bcatch\s*\(\s*_\w*\s*\)/,
-  /\.catch\(\s*(?:\(\s*(?:_\w*(?:\s*:\s*\w+)?)?\s*\)|_\w*)\s*=>/,
+  /\bcatch\s*\(\s*_\w*\s*(?::[^)]*)?\)/,
+  /\.catch\((?!\s*(?:async\s*)?(?:\(\s*[A-Za-z$][\w$]*\s*(?::[^)]*)?\)|[A-Za-z$][\w$]*)\s*=>|\s*$)/,
   /\.catch\(\s*traceCatch\s*\)|=>\s*traceCatch\(|\breturn\s+traceCatch\(/,
 ];
 export const EXEMPT = new Set(["src/core/debug.ts"]);
