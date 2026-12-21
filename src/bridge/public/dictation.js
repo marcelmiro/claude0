@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 // One mic stream for the page's life: iOS asks permission once per app launch and a
 // stopped stream re-prompts sooner. The button spins (grey) only while that stream is being
 // (re)acquired — nothing records then — and red from the moment the recorder starts.
-export const mic = { stream: null, hidden: false };
+export const mic = { stream: /** @type {MediaStream | null} */ (null), hidden: false };
 // After the app was hidden, iOS can leave the kept stream live and unmuted yet delivering
 // nothing: every empty take so far (12-05, 12-20 twice) began within ~1s of a return. iOS
 // already mutes or ends it on most returns (109 times by 11-21), so re-acquiring after every
@@ -21,15 +21,19 @@ export const DICTATION_OFFLINE_MS = 5 * 60_000;
 // left mid-take; its transcript must land in the composer showing that session NOW, since
 // the one that recorded it is gone and writing only the stored draft lets the open box's
 // next keystroke overwrite it.
-export const liveComposer = { land: null };
+export const liveComposer = { land: /** @type {((sid: string, res: import("../../types").DictateResponse) => boolean) | null} */ (null) };
 // Rare on-device failures the host can't see land in the bridge log (`dictation-trace:`);
 // `ms` counts from the take's tap.
 let dtraceT0 = 0;
 export const markTakeStart = () => (dtraceT0 = performance.now());
+/** @param {string} step @param {Record<string, unknown>} [extra] */
 export function dtrace(step, extra = {}) {
   const body = JSON.stringify({ step, ms: Math.round(performance.now() - dtraceT0), ...extra });
   fetch("/dictation/trace", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
 }
+// Any thrown object's `message`, not only an Error's: iOS's OverconstrainedError may not be one.
+/** @param {unknown} err */
+const errorText = (err) => (err instanceof Object && "message" in err ? String(err.message) : String(err));
 // Don't gate recording on an AnalyserNode "is audio flowing" check: in the iOS PWA it read
 // pure silence for 8s while MediaRecorder captured every word (counted aloud: 1–18 all
 // transcribed, detector fired on its timeout at "fifteen").
@@ -75,16 +79,16 @@ export async function ensureMic() {
   if (!builtIn || track.getSettings().deviceId === builtIn.deviceId) return;
   try {
     const switched = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_AUDIO, deviceId: { exact: builtIn.deviceId } } });
-    mic.stream.getTracks().forEach((t) => t.stop());
+    mic.stream?.getTracks().forEach((t) => t.stop());
     mic.stream = switched;
   } catch (err) {
-    dtrace("mic-switch-failed", { error: String(err && err.message) }); // keep the working stream
+    dtrace("mic-switch-failed", { error: errorText(err) }); // keep the working stream
   }
 }
 // The take's voice level (0–1), drawn as the composer button's ring. Display only, never a
 // gate (the analyser above read silence while the recorder heard every word).
 export const micLevel = signal(0);
-export const meter = { ctx: null, state: "" };
+export const meter = { ctx: /** @type {AudioContext | null} */ (null), state: "" };
 // A fresh AudioContext per take, made and resumed in the tap before it awaits the mic (iOS
 // runs one only from a gesture). One kept for the page's life went on reading "running" while
 // its analyser got zeros, in streaks of takes until a reload: peak 0 on 42 of 82 takes.
@@ -97,11 +101,16 @@ export function unlockMeter() {
     meter.ctx = null;
   }
 }
-/** Starts driving `micLevel` from `stream`; the returned stop() gives the take's peak level. */
+/**
+ * Starts driving `micLevel` from `stream`; the returned stop() gives the take's peak level.
+ * @param {MediaStream} stream
+ */
 export function startMeter(stream) {
   try {
-    const src = meter.ctx.createMediaStreamSource(stream);
-    const an = meter.ctx.createAnalyser();
+    const ctx = meter.ctx;
+    if (!ctx) throw new Error("no AudioContext"); // unlockMeter failed; the catch traces it
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
     an.fftSize = 1024;
     src.connect(an);
     const buf = new Float32Array(an.fftSize);
@@ -120,7 +129,6 @@ export function startMeter(stream) {
       raf = requestAnimationFrame(tick);
     };
     tick();
-    const ctx = meter.ctx;
     return () => {
       cancelAnimationFrame(raf);
       src.disconnect();
@@ -130,7 +138,7 @@ export function startMeter(stream) {
       return peak;
     };
   } catch (err) {
-    dtrace("meter-error", { error: String(err && err.message) });
+    dtrace("meter-error", { error: errorText(err) });
     return () => null;
   }
 }
@@ -143,9 +151,14 @@ export function holdScreenAwake() {
     : (dtrace("wake-lock-failed", { error: "unsupported" }), Promise.resolve(null));
   return () => lock.then((l) => l && l.release().catch(() => {}));
 }
-export function startRecorder() {
+/**
+ * @param {MediaStream} stream
+ * @returns {{ mimeType: string, stop: () => Promise<{ blob: Blob, why: string, chunks: number, state: RecordingState }> }}
+ */
+export function startRecorder(stream) {
   const mimeType = ["audio/mp4", "audio/webm;codecs=opus"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
-  const rec = new MediaRecorder(mic.stream, mimeType ? { mimeType } : undefined);
+  const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  /** @type {Blob[]} */
   const chunks = [];
   rec.ondataavailable = (e) => {
     if (e.data.size) chunks.push(e.data);
@@ -158,7 +171,7 @@ export function startRecorder() {
     stop: () =>
       new Promise((resolve) => {
         let done = false;
-        const finish = (why) => {
+        const finish = (/** @type {string} */ why) => {
           if (done) return;
           done = true;
           resolve({ blob: new Blob(chunks, { type: rec.mimeType || mimeType }), why, chunks: chunks.length, state: rec.state });
@@ -168,7 +181,7 @@ export function startRecorder() {
         try {
           rec.stop();
         } catch (err) {
-          finish(`threw:${err && err.message}`);
+          finish(`threw:${errorText(err)}`);
         }
       }),
   };
@@ -176,15 +189,19 @@ export function startRecorder() {
 // The word swaps cleanup made ("myatron → Maestro"), ignoring punctuation/case-only edits
 // and restructuring — dropped fillers and spoken list markers ("Number one is → 1.") would
 // otherwise flash after nearly every dictation.
+/** @param {string} a @param {string} b */
 export function wordChanges(a, b) {
   const x = a.split(/\s+/).filter(Boolean);
   const y = b.split(/\s+/).filter(Boolean);
   const L = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--)
     for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  /** @type {string[]} */
   const out = [];
+  /** @type {string[]} */
   let del = [];
+  /** @type {string[]} */
   let ins = [];
   const flush = () => {
     if (del.length && del.length <= 4 && /\p{L}/u.test(ins.join(" ")) && norm(del.join(" ")) !== norm(ins.join(" ")))

@@ -373,6 +373,19 @@ export interface TranscriptTurn {
   turnIndex?: number;
 }
 
+type OptionalKeys<T> = {
+  [K in keyof T]-?: string extends K ? never : number extends K ? never : Record<never, never> extends Pick<T, K> ? K : never;
+}[keyof T];
+
+/**
+ * A shared file's value as its writer builds it: every optional key must still be written,
+ * as `undefined` when absent (`JSON.stringify` drops it), so a writer that stops writing a key
+ * fails the typecheck. Readers keep `T`. Not `Required<T>`: its `-?` strips the `undefined`.
+ */
+export type Written<T> = T extends object
+  ? { [K in Exclude<keyof T, OptionalKeys<T>>]: T[K] } & { [K in OptionalKeys<T>]: T[K] | undefined }
+  : T;
+
 /**
  * The on-disk `pending/<sessionId>.json` marker, as written by a blocking PreToolUse hook
  * (`pretooluse.sh` for an approval, `claude0 question-hook` for a held AskUserQuestion) and
@@ -656,6 +669,9 @@ export interface SessionRow {
   inbox?: InboxRowMeta;
 }
 
+/** A changed-files tier: the work not yet committed, committed but not pushed, or pushed on the branch. */
+export type TierKey = "uncommitted" | "unpushed" | "pushed";
+
 /** Which field a query matched, for the "why did this row show up" line in both UIs. */
 export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
 
@@ -748,6 +764,19 @@ export interface ReportResponse extends ReportImages {
   reply?: string;
 }
 
+/** `POST /sessions/:id/dictate` when it succeeds: the transcript, and the take's id (null when it heard nothing). */
+export interface DictateResponse {
+  ok: true;
+  id: string | null;
+  text: string;
+}
+
+/** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
+export interface DictateRefusal {
+  ok: false;
+  reason: "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
+}
+
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
   | { sessionId: string; kind: "snapshot"; payload: TranscriptPayload }
@@ -833,13 +862,6 @@ export interface DictationAvailability {
   available: boolean;
 }
 
-/** `POST /sessions/:id/dictate`: the raw transcript, and the take id its cleanup asks for (null when nothing was heard). */
-export interface DictationTake {
-  ok: true;
-  id: string | null;
-  text: string;
-}
-
 /** `POST /dictation/:id/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
 export interface DictationCleanup {
   ok: true;
@@ -912,8 +934,6 @@ export interface ChangedFile {
   binary: boolean;
   untracked?: true; // not in git at all: on the default branch the phone card counts these apart
 }
-
-export type TierKey = "uncommitted" | "unpushed" | "pushed";
 
 export interface ChangeTier {
   key: TierKey;

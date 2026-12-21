@@ -41,7 +41,7 @@ function parseFrontmatter(text: string): { name?: string; description?: string }
   for (const line of block.split("\n")) {
     const m = line.match(/^(name|description):\s*(.*)$/);
     if (m && out[m[1] as "name" | "description"] === undefined) {
-      out[m[1] as "name" | "description"] = m[2].trim();
+      out[m[1] as "name" | "description"] = m[2]!.trim();
     }
   }
   return out;

@@ -7,6 +7,7 @@
 import { isInputRecord } from "./last-turn";
 import type { HeldAlert } from "../types";
 import type { SessionStatus } from "./status";
+import type { ScriptWaitEntry } from "./script-wait";
 
 /** A held alert is released once it has been held this long, whatever its wait is doing. */
 export const HOLD_CAP_MS = 60 * 60_000;
@@ -164,7 +165,10 @@ export function stepHold(
  * starts with its parent's records, and a resumed process gets no notification for the
  * previous one's tasks.
  */
-export function hasOwnWait(live: Array<{ service?: boolean; launchedAt?: number }>, processStartedAt: number | null): boolean {
+export function hasOwnWait(
+  live: Array<Pick<ScriptWaitEntry["pending"][number], "service" | "launchedAt">>,
+  processStartedAt: number | null,
+): boolean {
   if (processStartedAt === null) return false;
   return live.some((t) => !t.service && t.launchedAt !== undefined && t.launchedAt >= processStartedAt);
 }

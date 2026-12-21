@@ -14,7 +14,7 @@ import type {
   DictationAvailability,
   DictationCleanup,
   DictationOutcome,
-  DictationTake,
+  DictateResponse,
   FileDiff,
   HistoryPayload,
   RepoEntry,
@@ -921,6 +921,16 @@ const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
  * Canned payload for a request, or `undefined` if this isn't a fixture route (so the
  * caller falls through to the real handler — e.g. `/stream` keeps its live SSE).
  */
+// The failing run: also what a fixture `POST /shell` answers.
+const FIXTURE_FAILED_RUN: ShellRun = {
+  command: "git -C ~/dev/claude0 stauts",
+  exit: 1,
+  stdout: "",
+  stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
+  ms: 12,
+  truncated: false,
+  at: Date.now() - 30_000,
+};
 // Shell-sheet scrollback: a successful account switch and a failing command.
 const FIXTURE_SHELL_RUNS: ShellRun[] = [
   {
@@ -933,15 +943,7 @@ const FIXTURE_SHELL_RUNS: ShellRun[] = [
     truncated: false,
     at: Date.now() - 90_000,
   },
-  {
-    command: "git -C ~/dev/claude0 stauts",
-    exit: 1,
-    stdout: "",
-    stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
-    ms: 12,
-    truncated: false,
-    at: Date.now() - 30_000,
-  },
+  FIXTURE_FAILED_RUN,
 ];
 
 /** The canned `GET /sessions` body, also the stream's sessions snapshot in fixtures mode. */
@@ -1004,7 +1006,7 @@ type FixtureBody =
   | ShellRunReply
   | ActionReply
   | DictationAvailability
-  | DictationTake
+  | DictateResponse
   | DictationCleanup
   | DictationOutcome;
 
@@ -1022,7 +1024,7 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
   // Stub the mutating actions so the UI's optimistic flows resolve cleanly in a demo.
   if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS } satisfies ShellScrollback;
-  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_SHELL_RUNS[1]! } satisfies ShellRunReply;
+  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_FAILED_RUN } satisfies ShellRunReply;
   if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
   // Dictation: a raw transcript with a mis-heard term, then the cleanup that fixes it.
   if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;
@@ -1031,7 +1033,7 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
       ok: true,
       id: "fx-dictation",
       text: "Run the PR triage skill on this branch, then do a clean up of the work tree.",
-    } satisfies DictationTake;
+    } satisfies DictateResponse;
   if (method === "POST" && path === "/dictation/fx-dictation/clean")
     return {
       ok: true,

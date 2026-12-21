@@ -33,7 +33,8 @@ What the bridge sends the phone is typed once, in `src/types.ts` (§ What the br
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
 `?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
-`HistoryPayload` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id`, and one type for every other route the phone reads (`/repos`,
+`HistoryPayload` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id`,
+`DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`, and one type for every other route the phone reads (`/repos`,
 `/shell`, `/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
 cards). Two cover many routes:
 
@@ -45,7 +46,8 @@ cards). Two cover many routes:
 Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
-  `composeTranscriptPayload`, `historyPayload`, `reposPayload`, and `satisfies` on each
+  `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
+  `historyPayload`, `reposPayload`, and `satisfies` on each
   literal body the phone reads, refusals included), and `stream.ts` builds the delta GET
   body and the pushed frames from them (`transcriptGetBody`, `pushTranscript`,
   `pushSessions`), so a field that drifts from the type fails `bun check`. Write an optional
@@ -63,7 +65,8 @@ Both sides read the same declarations:
   `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
   `{ offline: true }` placeholder and narrowed by the placeholder's key), and the components
   and helpers annotated with `@param` (`files.js`, `new-session.js`, `history.js`, `list.js`'s
-  inbox rows, `turn.js`'s `Turn`, `shell.js`'s run row, the composer's slash menu). The browser
+  inbox rows, `turn.js`'s `Turn`, `shell.js`'s run row, the composer's slash menu and dictate response,
+  `dictation.js`'s `liveComposer.land`). The browser
   check isn't strict, so any other unannotated parameter or `useState(null)` reads as `any`
   and a renamed field passes there: annotate a reader when you work in it.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
@@ -147,7 +150,7 @@ and fade 1.8s after you stop (`syncFloat`).
 
 ## Report images
 
-The SessionStart instruction in `src/session-context.md` tells Claude to run `c0 image FILE [FILE ...]` once per illustrated reply. The CLI uses `CLAUDE_CODE_SESSION_ID` and the host’s Tailscale Serve mapping. It prints one private portkey URL after the bridge can read the saved report. Use a separate paragraph for each caption, e.g. `Figure 1. Before checkout`, and the bare URL on its own line. `reportParts` recognizes that URL only at the same origin, outside code, quotes and lists. `Illustrated` puts the numbered images under their captions and appends any uncaptioned images in file order.
+The SessionStart instruction in `src/session-context.md` tells Claude to run `c0 image FILE [FILE ...]` once per illustrated reply. The CLI uses `CLAUDE_CODE_SESSION_ID` and the host’s Tailscale Serve mapping. It prints one private portkey URL after the bridge can read the saved report. Each caption is a one-line paragraph `Figure N. label` right after the sentence it illustrates, and the bare URL sits on its own line. The label is short (under 50 characters) and only names what the image shows and what sets it apart; the prose carries the explanation. A caption is required for placement, must stay on one line (`reportParts` reads a wrapped one as prose) and is shown as plain text. `reportParts` recognizes that URL only at the same origin, outside code, quotes and lists. `Illustrated` puts each numbered image where its caption paragraph was and appends any uncaptioned images in file order. Every image has a 1px frame, since a dark screenshot on the dark thread has no edge of its own, and a line under it, "**Figure N** · caption" in muted italic (the number alone when uncaptioned), 28px from the next figure, so stacked images read as separate figures and captions read apart from the prose.
 
 - **Storage.** `saveReport` in `core/report-images.ts` decodes up to 12 PNG, JPEG or WebP files (16 MiB and 32 megapixels each) and copies their original bytes into a private directory under `~/.config/claude0/reports/`. The manifest records the session, URL, dimensions and media types. The source files can disappear. Access expires after 90 days. `pruneReports` removes old directories at bridge startup and daily.
 - **Reading.** In the thread, `GET /reports/:id?images` supplies dimensions for lazy images. The terminal link `/?r=<id>` opens a read-only page with the same document renderer and room for adjacent images side by side. `GET /reports/:id` searches every reply under each prompt (one per Claude turn, the thread's exchange boundaries) in the saved session’s active transcript for the first that carries that report link. It returns that prompt’s text and that reply with the image metadata. In the thread, `reportBounds` measures an illustrated reply as one block, and Detail re-runs its opening position when the figures' sizes arrive (`aria-busy` clears). If the reply is missing or has been rewound, the page shows the saved images alone. `GET /reports/:id/:number` serves individual images. All three requests use the [bridge guard](adr/0033-bridge-access-is-identity-not-a-token.md) and bypass the shell cache.

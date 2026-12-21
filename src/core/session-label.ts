@@ -36,12 +36,12 @@ export function disambiguateNames(items: Array<{ id: string; name: string }>, or
     if (ids.length < 2) continue;
     const rank = (id: string) => order?.get(id) ?? Infinity;
     const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
-    for (let i = 1; i < ordered.length; i++) {
+    for (const id of ordered.slice(1)) {
       let n = 2;
       while (used.has(`${name} ${n}`)) n++;
       const candidate = `${name} ${n}`;
       used.add(candidate);
-      out.set(ordered[i], candidate);
+      out.set(id, candidate);
     }
   }
   return out;

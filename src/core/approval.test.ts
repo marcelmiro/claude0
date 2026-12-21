@@ -230,10 +230,10 @@ test("listPendingApprovals enriches `input` from the logged PreToolUse event", (
 
   const pending = listPendingApprovals();
   expect(pending).toHaveLength(1);
-  expect(pending[0].sessionId).toBe(id);
-  expect(pending[0].tool).toBe("Bash");
-  expect(pending[0].tool_use_id).toBe("tu_9");
-  expect(pending[0].input).toEqual({ command: "rm -rf /tmp/x" });
+  expect(pending[0]!.sessionId).toBe(id);
+  expect(pending[0]!.tool).toBe("Bash");
+  expect(pending[0]!.tool_use_id).toBe("tu_9");
+  expect(pending[0]!.input).toEqual({ command: "rm -rf /tmp/x" });
 });
 
 test("listPendingApprovals returns [] when the dir is absent", () => {

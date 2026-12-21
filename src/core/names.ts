@@ -27,11 +27,17 @@ export const BACKGROUND_NAMING_TIMEOUT_MS = 60_000;
 // A live holder's lock must not read as stale while its draws can still be running.
 const NAMING_LOCK_STALE_MS = 2 * BACKGROUND_NAMING_TIMEOUT_MS;
 
+/** `naming.lock`: the holder's pid and when it took the lock. */
+interface NamingLock {
+  pid: number;
+  ts: number;
+}
+
 export async function acquireNamingLock(): Promise<boolean> {
   try {
     const file = Bun.file(NAMING_LOCK);
     if (await file.exists()) {
-      const { pid, ts } = JSON.parse(await file.text());
+      const { pid, ts }: NamingLock = JSON.parse(await file.text());
       if (Date.now() - ts < NAMING_LOCK_STALE_MS) {
         try {
           process.kill(pid, 0);
@@ -39,7 +45,7 @@ export async function acquireNamingLock(): Promise<boolean> {
         } catch {} // dead → stale
       }
     }
-    await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() }));
+    await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies NamingLock));
     return true;
   } catch {
     return false;
@@ -367,7 +373,7 @@ export function extractPlanTitle(prompt: string): string {
   const match = prompt.match(/(?:^|\n)# +(.+)/);
   if (!match) return "";
 
-  let title = match[1].trim();
+  let title = match[1]!.trim();
 
   // Skip meta headings
   const metaHeadings = ["phase executor prompt", "implementation plan generator"];
@@ -494,13 +500,13 @@ export function pickConsensusName(candidates: string[]): string {
   const sets = names.map(nameWords);
   let bestIdx = 0;
   let bestScore = -1;
-  for (let i = 0; i < names.length; i++) {
+  for (const [i, a] of sets.entries()) {
     let score = 0;
-    for (let j = 0; j < names.length; j++) {
+    for (const [j, b] of sets.entries()) {
       if (i === j) continue;
       let shared = 0;
-      for (const w of sets[i]) if (sets[j].has(w)) shared++;
-      const union = sets[i].size + sets[j].size - shared;
+      for (const w of a) if (b.has(w)) shared++;
+      const union = a.size + b.size - shared;
       score += union > 0 ? shared / union : 0;
     }
     if (score > bestScore) {
@@ -508,7 +514,7 @@ export function pickConsensusName(candidates: string[]): string {
       bestIdx = i;
     }
   }
-  return names[bestIdx];
+  return names[bestIdx]!;
 }
 
 /**

@@ -59,7 +59,6 @@ import {
  * @typedef {import("../../types").ActionReply} ActionReply
  * @typedef {import("../../types").DictationCleanup} DictationCleanup
  * @typedef {import("../../types").DictationOutcome} DictationOutcome
- * @typedef {import("../../types").DictationTake} DictationTake
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
  * @typedef {import("../../types").Refusal} Refusal
  * @typedef {import("../../types").SlashCommand} SlashCommand
@@ -97,6 +96,10 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
 
 // An undecodable image (e.g. an SVG) goes up as a file. The bridge accepts only
 // the image types it knows.
+/**
+ * @param {File} file
+ * @returns {Promise<import("./failed-sends.js").HeldAttachment | null>}
+ */
 async function prepareAttachment(file) {
   const blob = file.type.startsWith("image/") ? await downscale(file) : file;
   if (blob === file && file.size > MAX_FILE_BYTES) {
@@ -668,7 +671,7 @@ export function Composer({ disabled, status, retry }) {
     track.onended = track.onmute = () => {
       if (dict.current.phase === "recording") finishDictation();
     };
-    d.recorder = startRecorder();
+    d.recorder = startRecorder(mic.stream);
     d.stopMeter = startMeter(mic.stream);
     d.phase = "recording";
     d.liveAt = performance.now();
@@ -715,7 +718,8 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
-    /** @type {DictationTake | Refusal} */
+    // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
+    /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: typeof NO_RESPONSE | `${number}` }} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
@@ -730,14 +734,19 @@ export function Composer({ disabled, status, retry }) {
           signal: AbortSignal.timeout(60_000),
         });
         status = r.status;
-        res = await r.json().catch(() => ({ ok: false, reason: String(r.status) }));
+        try {
+          res = await r.json();
+        } catch {
+          res = { ok: false, reason: `${r.status}` };
+        }
       } catch (err) {
         res = { ok: false, reason: err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE };
       }
-      const offline = res.ok === false && res.reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
+      const reason = "reason" in res ? res.reason : undefined;
+      const offline = reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
       if (res.ok || (status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
       if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
-      dtrace("retry", { attempt, status, reason: res.ok === false ? res.reason : undefined });
+      dtrace("retry", { attempt, status, reason });
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
@@ -750,6 +759,10 @@ export function Composer({ disabled, status, retry }) {
   }
   // Lands a transcript in this composer, which shows `forSid` — possibly not the composer
   // that recorded it (see liveComposer). False when there's no box to land in.
+  /**
+   * @param {string} forSid
+   * @param {import("../../types").DictateResponse} res
+   */
   function landDictation(forSid, res) {
     if (!ref.current) return false;
     // Typing "!" mid-take turned the box into a bash command; prose there would run as one.

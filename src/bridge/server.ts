@@ -141,7 +141,8 @@ import type {
   DictationAvailability,
   DictationCleanup,
   DictationOutcome,
-  DictationTake,
+  DictateRefusal,
+  DictateResponse,
   HistoryPayload,
   HistoryRow,
   PendingApproval,
@@ -358,7 +359,7 @@ export async function compressJson(req: Request, res: Response): Promise<Respons
   for (const token of (req.headers.get("accept-encoding") ?? "").toLowerCase().split(",")) {
     const [name, weight = "1"] = token.trim().split(/\s*;\s*q\s*=\s*/);
     const q = Number(weight);
-    weights.set(name, q > 0 && q <= 1 ? q : 0);
+    weights.set(name!, q > 0 && q <= 1 ? q : 0);
   }
   const wildcard = weights.get("*");
   const gzip = weights.get("gzip") ?? wildcard ?? 0;
@@ -1888,12 +1889,12 @@ async function route(req: Request): Promise<Response> {
   const dictate = path.match(/^\/sessions\/([^/]+)\/dictate$/);
   if (method === "POST" && dictate) {
     const id = decodeURIComponent(dictate[1]!);
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies Refusal, 400);
+    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
-    if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies Refusal, 409);
+    if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
     const form = await req.formData().catch(() => null);
     const audio = form?.get("audio");
-    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" } satisfies Refusal, 400);
+    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400);
     refreshVocabIfStale();
     const t0 = performance.now();
     const ctx = await dictationContextFor(id);
@@ -1904,14 +1905,14 @@ async function route(req: Request): Promise<Response> {
     );
     if ("error" in r) {
       console.error(`dictation: transcribe failed: ${r.error}`);
-      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" } satisfies Refusal, 400); // final: the client retries only 5xx
-      return json({ ok: false, reason: "transcribe-failed" } satisfies Refusal, 502);
+      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400); // final: the client retries only 5xx
+      return json({ ok: false, reason: "transcribe-failed" } satisfies DictateRefusal, 502);
     }
-    if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictationTake);
+    if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictateResponse);
     const mic = String(form?.get("mic") ?? "").slice(0, 120);
     const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
     void keepDictationAudio(takeId, audio);
-    return json({ ok: true, id: takeId, text: r.text } satisfies DictationTake);
+    return json({ ok: true, id: takeId, text: r.text } satisfies DictateResponse);
   }
 
   const dictClean = path.match(/^\/dictation\/([^/]+)\/clean$/);
