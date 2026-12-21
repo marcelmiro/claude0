@@ -177,7 +177,6 @@
         --peach-tint: rgba(255, 199, 153, 0.1); /* selected option / approve pill bg */
         --decision-bg: #181818;
         --decision-muted: #adadb0;
-        --decision-chat: #212122;
         --command-bg: #0e0e0f;
         --command-control: #141415;
         --command-program: #99e5d2;
@@ -426,7 +425,6 @@
       .who { font-weight: 500; font-size: 13px; margin-bottom: 6px; color: var(--muted); font-family: var(--mono); }
       pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--mint); }
       .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-      .opts { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
       .opt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; width: 100%; }
       .opt-label { font-weight: 600; }
       .opt-desc { color: var(--muted); font-size: 12px; line-height: 1.35; white-space: normal; }
@@ -919,19 +917,16 @@
          which would leave an empty band between the composer and the keyboard */
       .kb .dock { padding-bottom: 8px; }
       .dock-inner { max-width: 680px; margin: 0 auto; }
-      /* Tall dialogs must fit the space left below the top clearance, including
-         when the keyboard or landscape orientation reduces the viewport. Only the
-         card-holding dock scrolls: an overflow on the composer's dock would clip the
-         slash menu, which floats above the composer inside this box. */
+      /* No overflow on the dock: it would clip the slash menu, which floats above the
+         composer inside this box. */
       .iphone-pwa .dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
       /* width stays on every dock-inner: in this flex column its auto side margins turn
          off stretch, so without it the composer row shrinks to its content */
       .iphone-pwa .dock-inner { width: 100%; }
-      .iphone-pwa .dock-inner.card { min-height: 0; overflow-y: auto; }
       /* Floating button stack — hugs the top edge of the dock, right side. Sits in the dock's
-         positioning context so it tracks the dock's top regardless of dock height (composer
-         vs. tall dialog card). Holds the always-on prev/next-prompt pill plus the jump-to-
-         latest button that fades in only when scrolled up. */
+         positioning context so it tracks the dock's top regardless of dock height. Holds
+         the always-on prev/next-prompt pill plus the jump-to-latest button
+         that fades in only when scrolled up. */
       .dockbtns {
         position: absolute;
         right: 14px;
@@ -1699,25 +1694,14 @@
       .sheethead { display: flex; align-items: center; gap: 10px; padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--sheet-line); }
       .sheethead .name { font-size: 15px; }
 
-      /* Terminal dialog and running tool labels. */
+      /* Handoff card label. */
       .who { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
-      .who.danger { color: var(--red); }
 
-      /* Terminal dialogs stay in the dock. */
-      .qcard { display: flex; flex-direction: column; max-height: 68dvh; }
-      .qtext { margin-bottom: 8px; }
-      .qcard .opts { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; margin-top: 0; padding-top: 2px; }
-      /* dialog card: a prompt as tall as the pane (a long command, a file's content) scrolls
-         in its own box, so the options stay on screen */
-      .dialog-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-      .qcard .dialog-opts { flex: none; }
-      .qcard .chat-about { flex: none; margin-top: 8px; padding: 12px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 600; }
       .handoff { width: 100%; flex: none; overflow-wrap: anywhere; }
       .handoff strong { display: block; margin: 4px 0; }
       .approve-desc { color: var(--muted); font-size: 13px; margin-bottom: 2px; }
-      .risk-tag { color: var(--red); font-size: 12px; font-weight: 700; margin-top: 6px; }
 
-      /* Questions and approvals run edge to edge at the end of the same scroll as the report. */
+      /* Questions, approvals and terminal dialogs run edge to edge at the end of the same scroll as the report. */
       .scroll.thread:has(> .decision) { padding-bottom: 0; }
       .decision {
         flex: none; align-self: stretch; min-width: 0; margin: 16px -12px 0; padding: 18px 18px 16px;
@@ -1725,14 +1709,7 @@
         font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
       }
       .decision-cue { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--decision-muted); font-size: 12px; text-align: right; }
-      .decision-cue strong {
-        display: flex; align-items: center; flex: none; gap: 9px; min-height: 22px; color: var(--peach);
-        font: 620 12px/1 var(--mono); letter-spacing: 0.045em; text-transform: uppercase;
-      }
-      .decision-cue strong span {
-        display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px;
-        font-size: 14px; background: var(--peach); color: var(--bg);
-      }
+      .decision-cue strong { flex: none; color: var(--peach); font-size: 13px; font-weight: 600; }
       .decision h2 { margin: 13px 0 16px; font-size: 19px; font-weight: 650; line-height: 1.3; text-wrap: pretty; }
       .decision .opt {
         flex-direction: row; align-items: center; gap: 12px; min-height: 65px; padding: 13px 0;
@@ -1747,14 +1724,12 @@
       .opt-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
       .opt-copy .opt-desc { color: var(--decision-muted); }
       .opt-preview { margin-top: 3px; font: 440 11px/1.55 var(--mono); white-space: pre-wrap; color: var(--muted); }
-      .question .chat-about {
-        display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 10px; padding: 11px 12px;
-        text-align: left; background: var(--decision-chat); border: 1px solid var(--doc-rule); border-radius: 9px;
+      .decision .chat-about {
+        width: 100%; min-height: 44px; margin-top: 10px; color: var(--decision-muted); font-size: 14px; font-weight: 500;
+        background: none; border: 1px solid var(--doc-rule); border-radius: 9px;
       }
-      .question .chat-about:active { background: var(--hover); }
-      .question .chat-about svg { flex: none; }
-      .question .chat-about strong { display: block; font-size: 14px; font-weight: 580; line-height: 1.32; }
-      .question .chat-about small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--decision-muted); }
+      .decision .chat-about:active { background: var(--hover); }
+      .dialog-text { margin: -6px 0 14px; color: var(--decision-muted); font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
       .qnav, .approve-btns { display: flex; gap: 10px; margin-top: 12px; }
       .qnav button, .approve-btns button { flex: 1; min-height: 44px; }
       .opt-submit, .btn-allow { background: var(--peach); color: var(--bg); border: none; font-weight: 700; }
@@ -1788,8 +1763,7 @@
         transform: rotate(45deg);
       }
       .snippet .disclose[aria-expanded="true"]::after { transform: rotate(225deg); }
-      .approval .warning { display: flex; gap: 7px; margin: 11px 0 13px; color: var(--red); font-size: 13px; font-weight: 450; line-height: 1.4; text-wrap: pretty; }
-      .approval .warning svg { flex: none; margin-top: 1px; }
+      .decision .warning { margin: 11px 0 13px; color: var(--red); font-size: 13px; font-weight: 450; line-height: 1.4; text-wrap: pretty; }
       .approve-snooze { color: var(--peach); font-size: 14px; margin-bottom: 6px; }
       .approve-msg { margin-top: 12px; white-space: pre-wrap; }
 

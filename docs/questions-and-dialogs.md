@@ -7,10 +7,11 @@ dialogs. See [pane-input.md](pane-input.md) for the framed-row and digit hazards
 
 ## Where the prompt appears
 
-`Detail` puts the active question or approval after the report in the same scroll region.
+`Detail` puts the active question, approval or terminal dialog after the report in the same scroll region.
 The changes and PR cards sit above the live row during a decision so the agent’s explanation
 stays immediately above the choices.
-`QuestionCard` and `ApprovalCard` in `bridge/public/cards.js` keep selections and command
+`QuestionCard`, `ApprovalCard` and `DialogCard` in `bridge/public/cards.js` share one heading, and
+`QuestionCard` and `ApprovalCard` keep selections and command
 expansion local to that tool call. Changing question steps or expanding a command asks
 `showDecision` to bring the heading back into view. Commands show up to four lines and
 160 characters, skipping leading blank lines when clipped. The warning checks the whole command and expanding
@@ -20,7 +21,8 @@ The dock keeps its navigation and shows `PendingComposer` in place of the editor
 the session's saved draft and has no input handlers. “Chat about this” declines the whole
 question, including any unsubmitted choices. It opens the editor with the caret after
 the restored draft. Answering or deciding also restores the editor, without focusing it.
-Only a terminal dialog keeps its own card in the dock.
+A dialog's card lists the pane's lines under its title and Dismiss (Esc) in the place of
+“Chat about this”; the dock says “Dialog pending”.
 
 ## Which prompt a session gets
 

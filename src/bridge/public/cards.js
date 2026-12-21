@@ -1,4 +1,4 @@
-// Questions and approvals end the report. Terminal dialogs stay in the dock.
+// Questions, approvals and terminal dialogs end the report.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { html } from "./markup.js";
@@ -34,12 +34,12 @@ function useDecisionResize(value, onResize) {
   }, [value]);
 }
 
-/** @param {{ label: string, hint: string, title: string }} props */
+/** @param {{ label: string, hint?: string, title: string }} props */
 function DecisionHeading({ label, hint, title }) {
   return html`
     <div class="decision-cue">
-      <strong><span aria-hidden="true">❯</span>${label}</strong>
-      <span>${hint}</span>
+      <strong>${label}</strong>
+      ${hint && html`<span>${hint}</span>`}
     </div>
     <h2>${title}</h2>
   `;
@@ -224,15 +224,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           }
         </div>`
       }
-      <button class="chat-about" onClick=${chat}>
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M11 16.1H7l-4.6 3L3.8 14A6.4 6.4 0 0 1 2 9.7 6.8 6.8 0 0 1 8.8 3h2.7A6.5 6.5 0 0 1 18 9.65 6.48 6.48 0 0 1 11 16.1ZM7.3 9.6h.1m2.75 0h.1m2.75 0h.1m7.38-.08A6.08 6.08 0 0 1 20 17l1.2 4.1-4.5-2.3h-3.2a5.4 5.4 0 0 1-3.15-1" />
-        </svg>
-        <span>
-          <strong>Chat about this</strong>
-          <small>${wizard || q.multiSelect ? "Dismiss without submitting your choices." : "Dismiss the question and type a reply."}</small>
-        </span>
-      </button>
+      <button class="chat-about" onClick=${chat}>Chat about this</button>
     </section>
   `;
 }
@@ -346,15 +338,7 @@ export function ApprovalCard({ approval, onResize }) {
       ${snooze && html`<div class="approve-snooze">Snooze until ${formatWakeAbs(snooze.until, Date.now())}</div><pre>${snooze.reason}</pre>`}
       ${args && html`<pre><code>${args}</code></pre>`}
       ${message && html`<div class="approve-msg">${message}</div>`}
-      ${
-        risky &&
-        html`<div class="warning">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path d="M10.3 4a2 2 0 0 1 3.4 0l8.5 14.5a2 2 0 0 1-1.7 3H3.5a2 2 0 0 1-1.7-3L10.3 4ZM12 9v5m0 3v.1" />
-          </svg>
-          <span>Potentially destructive. Review the command.</span>
-        </div>`
-      }
+      ${risky && html`<div class="warning">Potentially destructive. Review the command.</div>`}
       <div class="approve-btns">
         <button class="btn-deny" onClick=${() => decide("deny")}>Deny</button>
         <button class="btn-allow" onClick=${() => decide("allow")}>Allow</button>
@@ -433,21 +417,19 @@ export function DialogCard({ dialog }) {
   // A permission prompt raised by a subagent lands here with its command among the lines.
   const risky = rest.some((line) => DESTRUCTIVE.test(line));
   return html`
-    <div class="card alert qcard">
-      <div class="who ${risky ? "danger" : ""}">dialog on the terminal</div>
-      ${title && html`<div class="qtext">${title}</div>`}
-      <div class="dialog-body">${rest.map((line) => html`<div class="opt-desc">${line}</div>`)}</div>
-      ${risky && html`<div class="risk-tag">⚠ destructive — review carefully</div>`}
-      <div class="opts dialog-opts">
-        ${dialog.options.map(
-          (label, i) => html`
-            <button class="opt" key=${i} onClick=${() => post({ option: i, label })}>
-              <span class="opt-label">${label}</span>
-            </button>
-          `,
-        )}
-      </div>
+    <section class="decision dialog">
+      <${DecisionHeading} label="Dialog on the terminal" title=${title ?? ""} />
+      ${rest.length > 0 && html`<div class="dialog-text">${rest.map((line) => html`<div>${line}</div>`)}</div>`}
+      ${risky && html`<div class="warning">Potentially destructive. Review the command.</div>`}
+      ${dialog.options.map(
+        (label, i) => html`
+          <button class="opt" key=${i} onClick=${() => post({ option: i, label })}>
+            <span class="opt-key" aria-hidden="true">${i + 1}</span>
+            <span class="opt-copy"><span class="opt-label">${label}</span></span>
+          </button>
+        `,
+      )}
       <button class="chat-about" onClick=${() => post({ dismiss: true })}>Dismiss (Esc)</button>
-    </div>
+    </section>
   `;
 }

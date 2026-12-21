@@ -1345,13 +1345,18 @@ const CB_ICONS = {
 };
 
 // Leave the live editor unmounted while Claude waits. No keyboard, paste, send or
-// dictation handlers can bypass the question or approval.
-/** @param {{ question: boolean }} props */
-export function PendingComposer({ question }) {
+// dictation handlers can bypass the question, approval or dialog.
+const PENDING = {
+  question: ["Question pending", "Answer the question or choose Chat about this."],
+  approval: ["Approval pending", "Choose Allow or Deny to continue."],
+  dialog: ["Dialog pending", "Choose an option or Dismiss to continue."],
+};
+/** @param {{ kind: keyof typeof PENDING }} props */
+export function PendingComposer({ kind }) {
   const sid = selectedId.value;
   const draft = sid ? readDrafts()[sid]?.text : undefined;
   const mic = dictationAvailable.value;
-  const reason = question ? "Answer the question or choose Chat about this." : "Choose Allow or Deny to continue.";
+  const [hint, reason] = PENDING[kind];
   return html`
     <div class="composer paused">
       <div class="cbwrap">
@@ -1362,7 +1367,7 @@ export function PendingComposer({ question }) {
           <rect x="5" y="10.3" width="14" height="10.6" rx="2.6" />
           <path d="M8 10V7a4 4 0 1 1 8 0v3" />
         </svg>
-        <span class=${draft ? "saved" : "hint"}>${draft || (question ? "Question pending" : "Approval pending")}</span>
+        <span class=${draft ? "saved" : "hint"}>${draft || hint}</span>
       </div>
       <button class="send" aria-label="Send" disabled>↑</button>
     </div>

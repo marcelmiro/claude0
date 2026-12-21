@@ -123,9 +123,9 @@ export function Detail() {
   const dd = decidingDialog.value;
   const dialog =
     optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
-  // Only terminal dialogs occupy the dock. A question or approval ends the report.
-  const decision = questions || approval;
-  const blocked = decision || dialog;
+  // A question, approval or terminal dialog ends the report; the dock keeps the paused composer.
+  const asked = questions || approval;
+  const blocked = asked || dialog;
   // The thread's live row stands in for the running-tool and working rows while the
   // current turn sits in its last exchange.
   const sending =
@@ -135,7 +135,7 @@ export function Detail() {
     displayTurns,
     {
       status,
-      asked: !!decision,
+      asked: !!asked,
       dialog: !!dialog,
       compacting: compactingLive,
       sending,
@@ -361,7 +361,7 @@ export function Detail() {
     const el = scrollRef.current;
     if (!el) return;
     updateJump(el);
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || decision || searchHit ? 2 : 80);
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || blocked || searchHit ? 2 : 80);
     // Only scrolling UP stops following. Content that grows between a pin and its scroll
     // event (an image decoding, a card landing) also reads as "off the bottom", and unpinning
     // on that stranded a session opened from its stale cached copy at the old last message.
@@ -616,7 +616,7 @@ export function Detail() {
   const size = t && t.contextWindow;
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
   const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
-  const beforeLive = decision && ownsLive;
+  const beforeLive = blocked && ownsLive;
   return html`
     <div
       class="screen detail"
@@ -812,7 +812,9 @@ export function Detail() {
                 toolUseId=${t?.pendingTool?.toolUseId}
                 onResize=${showDecision}
               />`
-            : approval && html`<${ApprovalCard} key=${approval.tool_use_id} approval=${approval} onResize=${showDecision} />`
+            : approval
+              ? html`<${ApprovalCard} key=${approval.tool_use_id} approval=${approval} onResize=${showDecision} />`
+              : dialog && html`<${DialogCard} key=${dialogSig(dialog)} dialog=${dialog} />`
         }
       </div>
       <div class="dock">
@@ -845,7 +847,7 @@ export function Detail() {
             </svg>
           </button>
         </div>
-        <div class=${"dock-inner" + (dialog && !decision ? " card" : "")}>
+        <div class="dock-inner">
           ${missing && html`<div class="flash archived">${review.notice || "Session unavailable for retry."}</div>`}
           ${
             archived
@@ -960,11 +962,9 @@ export function Detail() {
             }
           </div>
           ${
-            decision
-              ? html`<${PendingComposer} question=${!!questions} />`
-              : dialog
-                ? html`<${DialogCard} dialog=${dialog} />`
-                : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} />`
+            blocked
+              ? html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
+              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} />`
           }
         </div>
       </div>
