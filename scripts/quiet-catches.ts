@@ -13,20 +13,19 @@
 const QUIET = [
   /\bcatch\s*\{/,
   /\bcatch\s*\(\s*_\w*\s*(?::[^)]*)?\)/,
-  /\.catch\((?!\s*(?:async\s*)?(?:\(\s*[A-Za-z$][\w$]*\s*(?::[^)]*)?\)|[A-Za-z$][\w$]*)\s*=>|\s*$)/,
+  /\.catch\((?!\s*(?:async\s*)?(?:\(\s*[A-Za-z$][\w$]*\s*(?::[^)]*)?\)|[A-Za-z$][\w$]*)\s*=>)/,
   /\.catch\(\s*traceCatch\s*\)|=>\s*traceCatch\(|\breturn\s+traceCatch\(/,
 ];
 export const EXEMPT = new Set(["src/core/debug.ts"]);
 
-/** 1-based line numbers of the quiet catches in a file's source; comments are skipped. */
+/** 1-based line numbers of the quiet catches in a file's source; comments are skipped. Matched across lines: a handler may start on the line after `.catch(`. */
 export function quietCatches(source: string): number[] {
-  const lines: number[] = [];
   let inBlock = false;
-  source.split("\n").forEach((raw, i) => {
+  const code = source.split("\n").map((raw) => {
     let line = raw;
     if (inBlock) {
       const end = line.indexOf("*/");
-      if (end < 0) return;
+      if (end < 0) return "";
       line = line.slice(end + 2);
       inBlock = false;
     }
@@ -36,8 +35,10 @@ export function quietCatches(source: string): number[] {
       line = line.slice(0, open);
       inBlock = true;
     }
-    line = line.replace(/(^|[^:"'`])\/\/.*$/, "$1");
-    if (QUIET.some((re) => re.test(line))) lines.push(i + 1);
+    return line.replace(/(^|[^:"'`])\/\/.*$/, "$1");
   });
-  return lines;
+  const text = code.join("\n");
+  const lines = new Set<number>();
+  for (const re of QUIET) for (const m of text.matchAll(new RegExp(re.source, "g"))) lines.add(text.slice(0, m.index).split("\n").length);
+  return [...lines].sort((a, b) => a - b);
 }
