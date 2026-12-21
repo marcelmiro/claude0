@@ -373,7 +373,9 @@ export interface TranscriptTurn {
   turnIndex?: number;
 }
 
-type OptionalKeys<T> = { [K in keyof T]-?: Record<never, never> extends Pick<T, K> ? K : never }[keyof T];
+type OptionalKeys<T> = {
+  [K in keyof T]-?: string extends K ? never : number extends K ? never : Record<never, never> extends Pick<T, K> ? K : never;
+}[keyof T];
 
 /**
  * A shared file's value as its writer builds it: every optional key must still be written,
