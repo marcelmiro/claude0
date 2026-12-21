@@ -485,10 +485,10 @@ function gauge(pre, post, size) {
 
 // PROTOTYPE: the bar and its one-line legend, shared by the landed and live cards so a landing
 // swaps fills without moving anything.
-/** @param {{ g: { pre: number, post: number | null, at: number | null }, live?: boolean }} props */
-function Gauge({ g, live = false }) {
+/** @param {{ g: { pre: number, post: number | null, at: number | null } }} props */
+function Gauge({ g }) {
   return html`<div class="cvg-bar">
-    <span class=${`cvg-pre${live ? " live" : ""}`} style=${`width:${g.pre}%`}></span>
+    <span class="cvg-pre" style=${`width:${g.pre}%`}></span>
     ${g.post != null && html`<span class="cvg-post" style=${`width:max(4px, ${g.post}%)`}></span>`}
     ${g.at != null && html`<span class="cvg-at" style=${`left:${g.at}%`}></span>`}
   </div>`;
@@ -523,7 +523,7 @@ export function CompactingRow({ since }) {
         <span class="ldot"></span><span class="cvg-title">Compacting</span>
         <span class="cvg-nums">${g ? `${Math.round(g.pre)}% · ` : ""}${clock}</span>
       </div>
-      <div class="cvg-gauge">${g && html`<${Gauge} g=${g} live=${true} />`}</div>
+      <div class="cvg-gauge">${g && html`<${Gauge} g=${g} />`}</div>
     </div></div></div>`;
   }
   return html`<div class="compact-row live">
