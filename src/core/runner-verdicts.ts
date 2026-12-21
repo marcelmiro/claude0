@@ -157,8 +157,8 @@ async function heldViaLsof(wanted: Set<string>): Promise<Set<string>> {
 
 async function readVerdict(key: string): Promise<Verdict | null> {
   try {
-    const v = JSON.parse(await Bun.file(fileFor(key)).text());
-    return typeof v?.ts === "number" && typeof v?.alive === "boolean" ? v : null;
+    const v: Partial<Verdict> | null = JSON.parse(await Bun.file(fileFor(key)).text());
+    return typeof v?.ts === "number" && typeof v?.alive === "boolean" ? { ...v, ts: v.ts, alive: v.alive } : null;
   } catch {
     return null; // absent, in-flight, or corrupt — probe again
   }

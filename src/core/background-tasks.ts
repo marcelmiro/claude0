@@ -50,8 +50,17 @@
 
 import { resolveVerdicts, runnersAlive, type RunnerProbe } from "./runner-verdicts";
 import { jsonlLines } from "./jsonl-reader";
-import type { BackgroundLead, BackgroundTask, BackgroundTaskKind, WorkflowProgress } from "../types";
+import type {
+  BackgroundLead,
+  BackgroundTask,
+  BackgroundTaskKind,
+  RecordContent,
+  SubagentMeta,
+  TranscriptRecord,
+  WorkflowProgress,
+} from "../types";
 import { subagentStatus } from "./agent-status";
+import { toolUseResultObject } from "./transcript";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -79,10 +88,10 @@ const USAGE_DONE_RE = USAGE_FIELD("agents_done");
 const USAGE_ERRORS_RE = USAGE_FIELD("agents_error");
 const USAGE_DURATION_RE = USAGE_FIELD("duration_ms");
 
-function blockText(content: unknown): string {
+function blockText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((b) => (b && typeof b === "object" && "text" in b ? String((b as { text: unknown }).text ?? "") : "")).join("\n");
+  return content.map((b) => (b && typeof b === "object" ? String(b.text ?? "") : "")).join("\n");
 }
 
 /** Parse one transcript's background tasks, launch-order preserved. Never throws. */
@@ -169,31 +178,32 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       }
       if (!carries) return;
     }
-    let rec: Record<string, unknown>;
+    let rec: TranscriptRecord;
     try {
-      rec = JSON.parse(line) as Record<string, unknown>;
+      rec = JSON.parse(line);
     } catch {
       return; // torn/partial line
     }
     // Claude Code's copy of an API request: it replays already-logged messages, untimestamped.
-    if (rec["type"] === "api-request-blob") return;
-    const content = (rec["message"] as { content?: unknown } | undefined)?.content;
-    const ts = typeof rec["timestamp"] === "string" ? (rec["timestamp"] as string) : undefined;
+    if (rec.type === "api-request-blob") return;
+    const content = rec.message?.content;
+    const ts = typeof rec.timestamp === "string" ? rec.timestamp : undefined;
+    const toolUseResult = toolUseResultObject(rec);
 
     if (Array.isArray(content)) {
-      for (const block of content as Record<string, unknown>[]) {
-        if (block["type"] === "tool_use") {
-          const name = String(block["name"] ?? "");
-          const input = (block["input"] ?? {}) as Record<string, unknown>;
+      for (const block of content) {
+        if (block.type === "tool_use") {
+          const name = String(block.name ?? "");
+          const input = block.input ?? {};
           const isCandidate =
             input["run_in_background"] === true ||
             name === "Workflow" ||
             name === "Monitor" ||
             (name === "Agent" && input["run_in_background"] !== false);
           if (!isCandidate) {
-            if (name === "TaskStop") stops.add(String(block["id"]));
+            if (name === "TaskStop") stops.add(String(block.id));
             if (name === "Bash") {
-              foregroundBash.set(String(block["id"]), {
+              foregroundBash.set(String(block.id), {
                 label: String(input["description"] ?? input["command"] ?? name).slice(0, LABEL_CAP),
                 command: String(input["command"] ?? ""),
               });
@@ -202,14 +212,14 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
           }
           // Description first: it's the model's own human label ("Background wait for
           // Codex review"), far more readable on a phone than the shell loop it runs.
-          candidates.set(String(block["id"]), {
+          candidates.set(String(block.id), {
             name,
             label: String(input["description"] ?? input["command"] ?? name).slice(0, LABEL_CAP),
             command: String(input["command"] ?? ""),
           });
-        } else if (block["type"] === "tool_result") {
-          const toolUseId = String(block["tool_use_id"] ?? "");
-          const text = blockText(block["content"]);
+        } else if (block.type === "tool_result") {
+          const toolUseId = String(block.tool_use_id ?? "");
+          const text = blockText(block.content);
           const use = candidates.get(toolUseId);
           if (!use) {
             const fg = foregroundBash.get(toolUseId);
@@ -227,7 +237,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
           if (use.name === "Monitor") {
             const started = text.match(MONITOR_LAUNCH_RE);
             if (!started) continue; // denied / failed to start
-            const timeoutMs = (rec["toolUseResult"] as { timeoutMs?: unknown } | undefined)?.timeoutMs;
+            const timeoutMs = toolUseResult?.timeoutMs;
             const task = launch(toolUseId, "script", use.label, use.command, started[1], text, ts);
             task.deadline = (ts ? Date.parse(ts) : 0) + (typeof timeoutMs === "number" ? timeoutMs : MONITOR_MAX_MS);
             continue;
@@ -235,7 +245,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
           if (use.name === "Workflow") {
             const started = text.match(WORKFLOW_LAUNCH_RE);
             if (!started) continue; // denied / failed to start
-            const name = (rec["toolUseResult"] as { workflowName?: unknown } | undefined)?.workflowName;
+            const name = toolUseResult?.workflowName;
             const label = typeof name === "string" && name ? name : (text.match(WORKFLOW_SUMMARY_RE)?.[1] ?? use.label);
             const task = launch(toolUseId, "workflow", label.slice(0, LABEL_CAP), "", started[1], text, ts);
             const runDir = text.match(WORKFLOW_DIR_RE)?.[1];
@@ -258,10 +268,10 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       if (taskId) launch(taskId, "script", lastBashInput.slice(0, LABEL_CAP), lastBashInput, taskId, content, ts);
     }
 
-    const attachment = rec["attachment"] as { prompt?: unknown } | undefined;
+    const attachment = rec.attachment;
     const notifText =
       blockText(content) +
-      (typeof rec["content"] === "string" ? (rec["content"] as string) : "") +
+      (typeof rec.content === "string" ? rec.content : "") +
       (typeof attachment?.prompt === "string" ? attachment.prompt : "");
     if (notifText.includes("<task-notification>")) {
       // One notice can name several tasks: after a restart the harness reports every task
@@ -554,9 +564,11 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
         if (startedAt > newest.at) newest = { at: startedAt, id };
       }),
     );
-    const phase = newest.id
-      ? ((await Bun.file(`${runDir}/${newest.id}.meta.json`).json()) as { workflowPhase?: unknown }).workflowPhase
-      : undefined;
+    let phase: string | undefined;
+    if (newest.id) {
+      const meta: SubagentMeta = await Bun.file(`${runDir}/${newest.id}.meta.json`).json();
+      phase = meta.workflowPhase;
+    }
     return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };
   } catch {
     return null;

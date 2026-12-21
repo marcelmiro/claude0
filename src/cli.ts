@@ -57,7 +57,17 @@ import {
   REQUIRED_TOOLS,
   CLIENT_TOOLS,
 } from "./core/doctor";
-import type { Config, DeploymentRole, HookEvent, PaneCoord, PendingHold, SessionNotificationState } from "./types";
+import type {
+  ClaudeSettings,
+  Config,
+  DeploymentRole,
+  HookEvent,
+  PaneCoord,
+  PendingHold,
+  SessionNotificationState,
+  SettingsHook,
+  SettingsHookEntry,
+} from "./types";
 import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import {
@@ -1086,19 +1096,6 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
-/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`; read from disk, so unvalidated. */
-interface SettingsHook {
-  type?: string;
-  command?: string;
-  timeout?: number;
-}
-
-/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
-interface SettingsHookEntry {
-  matcher?: string;
-  hooks?: SettingsHook[];
-}
-
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1158,7 +1155,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
   // Load existing settings (or start fresh)
-  let settings: { hooks?: Record<string, SettingsHookEntry[]> } & Record<string, unknown> = {};
+  let settings: ClaudeSettings = {};
   try {
     settings = JSON.parse(await Bun.file(settingsPath).text());
   } catch {
@@ -1181,13 +1178,13 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   // Matching reuses the registration loop's home-independent path suffix so the
   // two sites can't drift apart on the command format.
   const registeredCommands: string[] = [];
-  for (const entries of Object.values(settings.hooks as Record<string, unknown>)) {
+  for (const entries of Object.values(settings.hooks)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
-      const hooks = (entry as { hooks?: unknown }).hooks;
+      const hooks = entry.hooks;
       if (!Array.isArray(hooks)) continue;
       for (const hook of hooks) {
-        const command = (hook as { command?: unknown }).command;
+        const command = hook.command;
         if (typeof command === "string") registeredCommands.push(command);
       }
     }
@@ -1869,7 +1866,7 @@ export async function resurrect(action?: string): Promise<void> {
  * text needs real JSON escaping.
  */
 export async function questionHook(): Promise<void> {
-  let input: (HookEvent & { tool_input?: { questions?: RawQuestion[] } }) | undefined;
+  let input: HookEvent<{ questions?: RawQuestion[] }> | undefined;
   try {
     input = JSON.parse(await Bun.stdin.text());
   } catch {

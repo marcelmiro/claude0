@@ -3,21 +3,11 @@
  * a byte-free marker with a `ref` ("<record uuid>/<block index>", `toBlock` in
  * core/transcript.ts); Claude Code keeps the image itself base64-inlined in that record.
  */
+import type { TranscriptRecord } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
-/** The JSONL fields this reader touches — everything else on the record is ignored. */
-interface RawImageRecord {
-  uuid?: unknown;
-  message?: { content?: unknown };
-  attachment?: { prompt?: unknown }; // a queued_command absorbed mid-turn carries its images here
-}
-interface RawImageBlock {
-  type?: unknown;
-  source?: { type?: unknown; data?: unknown; media_type?: unknown };
-}
 
 export interface TranscriptImage {
   bytes: Uint8Array<ArrayBuffer>;
@@ -35,15 +25,16 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
     for (const path of [...(await resolveTranscriptPaths(sessionId, projectsDir))].reverse()) {
       for await (const line of jsonlLines(path)) {
         if (!line.includes(uuid)) continue; // skip the parse for every other record
-        let record: RawImageRecord;
+        let record: TranscriptRecord;
         try {
           record = JSON.parse(line);
         } catch {
           continue;
         }
         if (record.uuid !== uuid) continue; // a child naming it as parentUuid
+        // A queued_command absorbed mid-turn carries its images in its attachment's prompt.
         const content = record.message?.content ?? record.attachment?.prompt;
-        const block: RawImageBlock | undefined = Array.isArray(content) ? content[index] : undefined;
+        const block = Array.isArray(content) ? content[index] : undefined;
         const src = block?.type === "image" ? block.source : undefined;
         if (src?.type !== "base64" || typeof src.data !== "string" || typeof src.media_type !== "string") return null;
         if (!MEDIA_TYPES.has(src.media_type)) return null;

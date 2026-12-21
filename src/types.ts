@@ -253,7 +253,7 @@ export interface Config {
  * Re-exported from `core/event-status.ts` to satisfy the test import path.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
-export interface HookEvent {
+export interface HookEvent<ToolInput = unknown> {
   session_id: string;
   hook_event_name:
     | "SessionStart"
@@ -270,7 +270,7 @@ export interface HookEvent {
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: unknown; // PreToolUse (AskUserQuestion → { questions: [...] })
+  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   notification_type?: "permission_prompt" | "idle_prompt";
@@ -278,6 +278,172 @@ export interface HookEvent {
   prompt?: string; // UserPromptSubmit — the submitted prompt text
   prompt_id?: string; // UserPromptSubmit — unique per-turn identity
   logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
+}
+
+// --- What Claude Code writes -----------------------------------------------------------
+// Files Claude Code writes and claude0 only reads. Each format is read through one of these
+// types (`const r: TranscriptRecord = JSON.parse(line)`) and nothing validates it at runtime,
+// so every field is optional and only the fields claude0 reads are listed. Value types come
+// from real transcripts (Claude Code 2.1.3xx).
+
+/**
+ * A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is
+ * `TranscriptBlock`). Other block types exist and are skipped. Each field is declared on every
+ * block and its comment says which block type carries it today: readers read a field without
+ * checking the block's type first, so a field Claude Code moves to another block type is still read.
+ */
+export interface RecordBlock {
+  type: "text" | "thinking" | "tool_use" | "tool_result" | "image";
+  /** text blocks. */
+  text?: string;
+  /** thinking blocks. */
+  thinking?: string;
+  /** tool_use blocks. */
+  id?: string;
+  /** tool_use blocks. */
+  name?: string;
+  /** tool_use blocks. */
+  input?: Record<string, unknown>;
+  /** tool_result blocks. */
+  tool_use_id?: string;
+  /** tool_result blocks. */
+  content?: string | RecordBlock[];
+  /** tool_result blocks. */
+  is_error?: boolean;
+  /** image blocks. */
+  source?: { type?: string; media_type?: string; data?: string };
+}
+
+/** A message's `content`: plain text, or blocks. */
+export type RecordContent = string | RecordBlock[];
+
+/** What a tool call returned, beside its `tool_result` block: a string or list for some tools, an object for most. */
+export type ToolUseResult =
+  | string
+  | unknown[]
+  | {
+      gitOperation?: { pr?: { number?: number; url?: string; action?: string } };
+      timeoutMs?: number; // Monitor
+      workflowName?: string; // Workflow
+    };
+
+/**
+ * One line of a session transcript (`~/.claude/projects/<dir>/<id>.jsonl`). Other types
+ * (mode, ai-title, pr-link, …) exist. Each field is declared on every record and its comment
+ * says which record types carry it today: readers keep reading a field without checking the
+ * record's type first, so a field Claude Code moves to another record type is still read.
+ */
+export interface TranscriptRecord {
+  type: "user" | "assistant" | "system" | "attachment" | "queue-operation" | "last-prompt" | "api-request-blob";
+  // Envelope: user, assistant, system and attachment records carry all of these but `isMeta`.
+  uuid?: string;
+  /** Null on a tree root (the first record, a compact boundary). */
+  parentUuid?: string | null;
+  sessionId?: string;
+  timestamp?: string;
+  cwd?: string;
+  gitBranch?: string;
+  isSidechain?: boolean;
+  /** Claude's own injections (skill bodies, reminders), not a turn. */
+  isMeta?: boolean;
+  userType?: string;
+  /** user, assistant and api-request-blob records (Claude Code's copy of an API request: replays messages already logged, untimestamped); `usage` only on assistant. */
+  message?: {
+    role?: string;
+    content?: RecordContent;
+    usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+  };
+  /** user: the summary record Claude writes after a compaction. */
+  isCompactSummary?: boolean;
+  /** user. */
+  turnPosition?: { turnIndex?: number; promptIndex?: number };
+  /** user: what started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
+  turnOrigin?: string;
+  /** user. */
+  origin?: { kind?: string };
+  /** user: the prompt a turn's records share (a hook event's `prompt_id`). */
+  promptId?: string;
+  /** user: when the sender sent it, on a message delivered from the input queue. */
+  sentAtMs?: number;
+  /** user. */
+  toolUseResult?: ToolUseResult;
+  /** assistant. */
+  isApiErrorMessage?: boolean;
+  /** assistant, on a record a fork copied from its parent: the session whose request produced it. */
+  requestSessionId?: string;
+  /** system. */
+  subtype?: string;
+  /** system and queue-operation. */
+  content?: string;
+  /** system, on a `compact_boundary` (whose `parentUuid` is null): the pre-compaction tip. */
+  logicalParentUuid?: string;
+  /** system, on a `compact_boundary`. */
+  compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
+  /** attachment; a queued prompt's may carry its own time and origin. */
+  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string; timestamp?: string; origin?: { kind?: string } };
+  /** queue-operation. */
+  operation?: "enqueue" | "dequeue" | "remove" | "popAll";
+  /** last-prompt. */
+  lastPrompt?: string;
+}
+
+/** `~/.claude/sessions/<pid>.json`: a running Claude process's session, status and messaging address. */
+export interface NativeSessionFile {
+  pid?: number;
+  sessionId?: string;
+  cwd?: string;
+  /** "bg" is a parked job (`parkedJobSessions`). */
+  kind?: "interactive" | "bg";
+  /** "busy" | "idle" | "waiting" | "shell" (`mapStatus`). */
+  status?: string;
+  startedAt?: number;
+  updatedAt?: number;
+  name?: string;
+  /** "sdk-cli" for a `claude -p` run. */
+  entrypoint?: string;
+  messagingSocketPath?: string;
+  /** On a parked job: the id its parent's `parkedJobId` names. */
+  jobId?: string;
+  parkedJobId?: string;
+}
+
+/** `subagents/agent-<id>.meta.json` beside a session's transcript (and a workflow run's agents), written once at spawn. */
+export interface SubagentMeta {
+  agentType?: string;
+  description?: string;
+  spawnDepth?: number;
+  workflowPhase?: string;
+}
+
+/** `~/.claude/plugins/installed_plugins.json`: plugin id → its installs. */
+export interface InstalledPlugins {
+  plugins?: Record<string, { installPath?: string }[]>;
+}
+
+/** `claude auth status` output. */
+export interface ClaudeAuthStatus {
+  loggedIn?: boolean;
+}
+
+/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`. */
+export interface SettingsHook {
+  type?: string;
+  command?: string;
+  timeout?: number;
+}
+
+/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
+export interface SettingsHookEntry {
+  matcher?: string;
+  hooks?: SettingsHook[];
+}
+
+/** `~/.claude/settings.json` (and a project's `.claude/settings*.json`): `claude0 setup` rewrites it whole, keeping every other key. */
+export interface ClaudeSettings {
+  hooks?: Record<string, SettingsHookEntry[]>;
+  enabledPlugins?: Record<string, boolean>;
+  /** The context size autocompaction works within. */
+  autoCompactWindow?: number;
 }
 
 /**
@@ -293,7 +459,7 @@ export type TranscriptBlock =
   // parse of an answered AskUserQuestion's result — question/answer pairs the thread
   // renders as a conversation exchange instead of an opaque chip.
   | { type: "tool_use"; id: string; name: string; input: unknown; result?: ToolResultSummary; qa?: QuestionAnswer[]; answeredAt?: string }
-  | { type: "tool_result"; tool_use_id: string; content: unknown; is_error?: boolean }
+  | { type: "tool_result"; tool_use_id: string; content: RecordContent | undefined; is_error?: boolean }
   // Byte-free marker: the source's base64 image data is dropped at parse time so it never
   // bloats the transcript payload. `ref` ("<record uuid>/<block index>") is where the bytes
   // sit in the JSONL — the bridge's image route reads them back on demand.

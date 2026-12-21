@@ -4,6 +4,7 @@
  * docs/naming.md § Claude Code title.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { NativeSessionFile } from "../types";
 import { PATHS } from "./config";
 import { CLAUDE_TITLES_DIR } from "./launch-command";
 import { loadNativeTitles, type NativeTitle } from "./session-state";
@@ -45,7 +46,7 @@ export async function syncClaudeTitles(rows: TitleRow[]): Promise<void> {
  */
 function writeNativeName(file: string, sessionId: string, name: string): string {
   try {
-    const record = JSON.parse(readFileSync(file, "utf8"));
+    const record: NativeSessionFile = JSON.parse(readFileSync(file, "utf8"));
     if (record.sessionId !== sessionId) return "moved";
     writeFileSync(`${file}.c0tmp`, JSON.stringify({ ...record, name, nameSource: "user", nameSince: Date.now() }));
     renameSync(`${file}.c0tmp`, file);
