@@ -696,6 +696,8 @@ export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
   /** Shipped only while a compaction runs; omitted means cleared. */
   compacting?: true;
   compactingSince?: string;
+  /** Claude Code's `autoCompactWindow` setting (tokens), ticked on a compaction's context bar. */
+  autoCompactWindow?: number;
   /** A `?tail=` cut: the newest turns only, and no `rev`. */
   partial?: true;
 }
@@ -712,6 +714,7 @@ export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: Sub
   | "macDraft"
   | "compacting"
   | "compactingSince"
+  | "autoCompactWindow"
 > &
   PaneStatusline;
 

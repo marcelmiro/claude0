@@ -525,32 +525,42 @@
       /* Slash command, with or without args: a normal user bubble, the /name as inline
          mono text (no box-in-a-box) so it reads as something the user said. */
       .cmdname { font-family: var(--mono); font-size: 13px; color: var(--peach); }
-      /* Post-compaction summary: a full-width system divider, collapsed by default. The
-         peach summary line makes it unmistakable that the conversation continued from a
-         compact; expanding reveals the verbatim summary text. */
-      /* Compaction divider: one quiet row (mint + stopwatch while live), 16px either side —
-         twice the thread's 8px rhythm; tap a landed one for the summary. */
-      .compact-row-wrap { width: 100%; }
-      .compact-row {
-        width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; margin: 0 0 8px;
-        background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
-        -webkit-tap-highlight-color: transparent;
-      }
-      .compact-row.live { cursor: default; }
-      .compact-rule { flex: 1; height: 1px; background: var(--dim); }
-      .compact-label { color: var(--dim-text); font: 12px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .compact-row.live .compact-label { color: var(--mint); }
-      /* Open, the divider pins at the scroller's top edge like the Worked fold's header. Inside an
-         open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow there. */
-      .reports .compact-row-wrap.open:not(.wfold-body *) > .compact-row {
-        position: sticky; top: -6px; z-index: 3; background: var(--bg);
-        margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; width: calc(100% + 24px); box-shadow: 0 1px 0 var(--hair);
-      }
-      .compact-panel { margin: -4px 0 8px; background: var(--surface); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
-      .compact-panel > .md > *:first-child { margin-top: 0; }
-      .compact-panel > .md > *:last-child { margin-bottom: 0; }
-      .compact-panel > .md :is(ul, ol) { margin: 4px 0 8px; padding-left: 18px; }
-      .compact-meta { font: 11px var(--mono); color: var(--dim-text); margin-bottom: 8px; }
+      /* A compaction: a card shaped like .changes-card. Title row, then the context bar (or,
+         live, one line held to the bar's height so landing doesn't move the card). */
+      .compact-wrap { width: 100%; margin: 4px 0 12px; }
+      .compact-card { box-sizing: border-box; width: 100%; border: 1px solid var(--border); border-radius: 12px; }
+      .compact-card.live { border-color: rgba(153, 255, 228, 0.35); } /* steady, like .tool.live */
+      .compact-top { border-radius: 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .compact-top:active { background: var(--hover); }
+      .compact-card.live .compact-top { cursor: default; }
+      .compact-card.live .compact-top:active { background: none; }
+      .compact-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 9px; }
+      .compact-icon { flex: none; width: 14px; text-align: center; font-size: 14px; color: var(--muted); }
+      .compact-card.live .ldot { margin: 0 3.5px; }
+      .compact-title { color: var(--fg); font-size: 14px; font-weight: 600; }
+      .compact-nums { margin-left: auto; color: var(--muted); font: 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .compact-nums b { color: var(--mint); font-weight: 400; }
+      .compact-head .chev { flex: none; margin: 0 4px 0 auto; color: var(--dim-text); }
+      .compact-nums + .chev { margin-left: 6px; }
+      .compact-foot { padding: 0 12px 12px 34px; } /* 34px: under the title, past the icon */
+      .compact-bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface); }
+      .compact-pre, .compact-post { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px 0 0 3px; }
+      .compact-pre { background: #303030; }
+      .compact-post { background: var(--mint); }
+      .compact-at { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
+      .compact-live-line { height: 6px; display: flex; align-items: center; color: var(--muted); font-size: 13px; white-space: nowrap; }
+      .compact-args { color: var(--muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .compact-bar + .compact-args { margin-top: 9px; }
+      .compact-wrap.open .compact-args { white-space: normal; }
+      .compact-args .cmdname { font-size: 12px; }
+      .compact-body { padding: 10px 12px 12px; font-size: 13px; color: var(--muted); }
+      .compact-body > :first-child { margin-top: 0; }
+      .compact-body :last-child { margin-bottom: 0; }
+      .compact-body :is(ul, ol) { margin: 4px 0 8px; padding-left: 18px; }
+      .compact-wrap.open .compact-top { border-radius: 12px 12px 0 0; box-shadow: 0 1px 0 var(--hair); }
+      /* Open, the card's top pins at the scroller's top edge like the Worked fold's header. Inside
+         an open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow. */
+      .reports .compact-wrap.open:not(.wfold-body *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }

@@ -203,8 +203,8 @@ export const FIXTURE_SESSIONS = [
 ];
 
 // Transcript shape — mirrors getTranscript() plus the approval/statusline spread the
-// /transcript route adds. One of every thread block: compact divider, user + markdown
-// assistant bubbles, every chip variant (edit / command / Agent / WebFetch, one of them
+// /transcript route adds. One of every thread block: compaction card, user + markdown
+// assistant bubbles, an autocompaction mid-turn, every chip variant (edit / command / Agent / WebFetch, one of them
 // failed), a run of tool-only records under one note (its step's calls), slash command,
 // `!` bash turn, ⊘ interrupt line, teammate report + idle ping, image marker, a queued
 // turn, and an open AskUserQuestion (question card + tags). Timestamps step back from
@@ -226,7 +226,13 @@ export const FIXTURE_TRANSCRIPT = {
       role: "user",
       at: ago(95 * m),
       compactSummary: true,
-      compact: { trigger: "manual", preTokens: 164_000, postTokens: 18_000, durationMs: 66_000, command: "/compact" },
+      compact: {
+        trigger: "manual",
+        preTokens: 312_000,
+        postTokens: 21_000,
+        durationMs: 66_000,
+        command: "/compact keep the auth decisions and the open TODOs",
+      },
       content: [
         {
           type: "text",
@@ -316,6 +322,35 @@ export const FIXTURE_TRANSCRIPT = {
           name: "Bash",
           input: { command: "bun test src/bridge 2>&1 | tail -4", description: "Run the bridge tests" },
           result: { ok: true, head: "12 pass", lines: 4 },
+        },
+      ],
+    },
+    // An autocompaction mid-turn, between two of Claude's calls: its turn number keeps it
+    // inside the exchange.
+    {
+      role: "user",
+      at: ago(91.5 * m),
+      turnIndex: 7,
+      compactSummary: true,
+      compact: { trigger: "auto", preTokens: 467_000, postTokens: 23_000, durationMs: 72_000 },
+      content: [
+        {
+          type: "text",
+          text: [
+            "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.",
+            "",
+            "Summary:",
+            "1. Primary Request and Intent:",
+            "   Switch the bridge token to an HttpOnly cookie.",
+            "",
+            "2. Current Work:",
+            "   Edited src/bridge/server.ts to set the cookie; the bridge tests pass.",
+            "",
+            "3. Optional Next Step:",
+            "   Grep for the remaining `cookieToken` readers and move each route off the bearer header, starting with `/stream`.",
+            "",
+            "Continue the conversation from where it left off without asking the user any further questions.",
+          ].join("\n"),
         },
       ],
     },
@@ -490,7 +525,8 @@ export const FIXTURE_TRANSCRIPT = {
   // Mode + statusline exactly as the pane renders them (marker, percent, full four
   // segments) — the client does the shortening, so the fixture must carry the raw shape.
   mode: "⏵⏵ auto mode on",
-  statusline: "124k/200k (62%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
+  autoCompactWindow: 500_000,
+  statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
   // Background work: one script wait + agents on both sides of lastPromptAt, so the
   // pill (🤖 1 ⏳ 1) and the sheet's waiting/running/fresh/earlier grouping all render.
   pendingScripts: [

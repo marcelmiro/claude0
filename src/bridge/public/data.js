@@ -391,6 +391,7 @@ const VOLATILE = {
   effort: true,
   compacting: true,
   compactingSince: true,
+  autoCompactWindow: true,
 };
 const VOLATILE_FIELDS = Object.keys(VOLATILE);
 
