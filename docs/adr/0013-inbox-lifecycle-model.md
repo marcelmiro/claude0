@@ -1,7 +1,7 @@
 # 13. Inbox: sessions carry a lifecycle, panes exist only for active work
 
 Date: 2026-08-06
-Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05), linked sessions amended 2026-12-20
+Status: accepted; amended 2026-09-08 (lived-with revisions, see Rejected); unit ownership amended by ADR 22 (2026-08-23); re-entering a pane-less row amended by ADR 35 (2026-11-05), linked sessions amended 2026-12-20 and 2026-12-21
 
 How the inbox works — store, daemon, sidebar grammar, glyphs, the snooze form, freshness,
 process shape (formerly this ADR's addenda) — is in [docs/inbox.md](../inbox.md).
@@ -53,6 +53,12 @@ handoff documents can disappear, so matching transcripts later is unreliable.
 A fork claude0 didn't launch (Claude's in-app branch, a typed `--fork-session`) is
 linked from the marker Claude writes on the records it copied, which names the
 session they came from: a recorded fact, not a match.
+
+The user's own input approves a launch (amended 2026-12-21). Typing `/handoff`
+approves its receiver; a message asking for separate sessions approves up to six
+`claude0 spawn` launches, each reporting back to the origin by default. Anything a
+session decides on its own still waits as an offer. claude0 proves the input is the
+user's; the session judges what it means, as with any other instruction.
 
 A shared color identifies the family across inbox sections. Portkey also shows the
 origin's name. Keep each row in its usual status and age order. Nesting would hide

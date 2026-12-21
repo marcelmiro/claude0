@@ -489,6 +489,34 @@ export class InboxStore {
     })();
   }
 
+  /** Claim one of `cap` launches under `key` in one statement, so concurrent launches can't overrun it. */
+  claimLaunch(key: string, cap: number): boolean {
+    return (
+      this.db
+        .query(
+          `INSERT INTO kv(key, value) VALUES (?, '1')
+           ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1 WHERE CAST(value AS INTEGER) < ?
+           RETURNING value`,
+        )
+        .get(key, cap) !== null
+    );
+  }
+
+  /** Every wake prompt this session's snoozes carried: claude0 types them in on resume, so they read as the user's. */
+  wakePrompts(sessionId: string): string[] {
+    const rows = this.db
+      .query<{ meta: string }, [string]>("SELECT meta FROM events WHERE session_id = ? AND type = 'snooze' AND meta IS NOT NULL")
+      .all(sessionId);
+    return rows.flatMap((r) => {
+      try {
+        const prompt = (JSON.parse(r.meta) as { wakePrompt?: unknown }).wakePrompt;
+        return typeof prompt === "string" ? [prompt] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
   rememberHandoffAddress(child: string, address: string): void {
     this.setKV(`handoff-address:${child}:${address}`, "1");
   }
