@@ -154,8 +154,8 @@ const PUBLIC_DIR = `${import.meta.dir}/public`;
 // renders deterministically with no live sessions. Auth + static serving stay real.
 const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 // Only the installed bridge represents a phone for the hooks and runs maintenance.
-const PRIMARY = !FIXTURES && !process.env.CLAUDE0_LAB;
-// Every bridge discovery goes through here, so a lab's discovery never writes panes/.
+const PRIMARY = !FIXTURES && !process.env.CLAUDE0_DEV;
+// Every bridge discovery goes through here, so a dev bridge's discovery never writes panes/.
 const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>
   discoverSessions({ ...opts, persistPanes: PRIMARY });
 
@@ -1244,7 +1244,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
 // so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
 const BRIDGE_CONSUMER = `${PATHS.dir}/bridge-consumer`;
-// A lab bridge is not the phone: it never writes these markers.
+// A dev bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
   if (!PRIMARY) return;
   try {
@@ -1900,7 +1900,7 @@ async function route(req: Request): Promise<Response> {
     const form = await req.formData().catch(() => null);
     const audio = form?.get("audio");
     if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" }, 400);
-    if (PRIMARY) refreshVocabIfStale(); // mining re-runs process.argv[1], which in a lab is src/lab/serve.ts
+    if (PRIMARY) refreshVocabIfStale(); // mining re-runs process.argv[1], which in a dev bridge is src/dev/serve.ts
     const t0 = performance.now();
     const ctx = await dictationContextFor(id);
     const tCtx = performance.now();

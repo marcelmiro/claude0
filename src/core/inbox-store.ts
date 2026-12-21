@@ -137,7 +137,7 @@ export class InboxStore {
   readonly db: Database;
 
   constructor(path: string = `${PATHS.dir}/inbox.db`, { existingOnly = false } = {}) {
-    // Labs can execute verbs, but only the installed services may initialize or
+    // Dev bridges can execute verbs, but only the installed services may initialize or
     // migrate the shared DB. Compare columns rather than historical CREATE text.
     if (existingOnly) {
       using expected = new Database(":memory:");
@@ -150,7 +150,7 @@ export class InboxStore {
       this.db.exec("PRAGMA busy_timeout = 2000");
       if (JSON.stringify(columns(this.db)) !== JSON.stringify(columns(expected))) {
         this.db.close();
-        throw new Error("Live inbox schema differs from this checkout. Use a fixture lab.");
+        throw new Error("Live inbox schema differs from this checkout. Use c0 dev up without --live.");
       }
       return;
     }

@@ -100,11 +100,11 @@ describe("device_id (wake push routing)", () => {
     expect(a.dispositions().get("pre")!.deviceId).toBeNull();
     a.snooze("pre", 9, 2, "dev-x");
     a.close();
-    const lab = new InboxStore(path, { existingOnly: true });
-    expect(lab.block("lab", "trial", 10)).toBe(true);
-    lab.close();
+    const dev = new InboxStore(path, { existingOnly: true });
+    expect(dev.block("dev", "trial", 10)).toBe(true);
+    dev.close();
     const b = new InboxStore(path); // reopen — ALTER must not re-fire
-    expect(b.dispositions().get("lab")!.note).toBe("trial");
+    expect(b.dispositions().get("dev")!.note).toBe("trial");
     expect(b.dispositions().get("pre")!.deviceId).toBe("dev-x");
     b.close();
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();

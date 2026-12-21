@@ -444,7 +444,7 @@ branch, non-builtin skills and recently touched files, then the top 120 personal
 The personal terms come from every prompt you've sent Claude Code. Session context alone
 missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another topic.
 
-- **Where it runs.** `claude0 dictation-vocab` mines them. The installed bridge (never a `c0 lab`) launches it in the
+- **Where it runs.** `claude0 dictation-vocab` mines them. The installed bridge (never a `c0 dev` bridge) launches it in the
   background when `dictation-vocab.json` is missing or more than a day old
   (`refreshVocabIfStale`).
 - **Memory.** Mining reads every top-level transcript (~4.4GB), so it uses `shortJsonlLines`,
@@ -604,23 +604,23 @@ The installed bridge runs the base checkout. Use [the design loop](portkey-desig
 to run a worktree's bridge and frontend alongside it. `GET /checkout` reports the
 loaded root and HEAD at process start. Static assets come from disk on each request.
 
-On the Linux host `c0 lab up` starts one transient user service per checkout.
-`src/lab/cli.ts` resolves the caller's git root even when the installed CLI lives
-elsewhere. The checkout must contain the lab entry point. The service owns its
-runtime directory, bridge and foreground Tailscale Serve process. `src/lab/serve.ts`
+On the Linux host `c0 dev up` starts one transient user service per checkout.
+`src/dev/cli.ts` resolves the caller's git root even when the installed CLI lives
+elsewhere. The checkout must contain the dev entry point. The service owns its
+runtime directory, bridge and foreground Tailscale Serve process. `src/dev/serve.ts`
 reports ready after verifying the HTTPS mapping. Stopping the service removes the
 mapping and metadata. It expires 12 hours after start or restart and checks for a
 removed checkout every 30 seconds. The owner and same-origin checks still apply.
 
-- **Live** uses the real inbox, sessions and tmux. Only the installed bridge
+- **Live** (`--live`) uses the real inbox, sessions and tmux. Only the installed bridge
   maintains phone presence, subscriptions, background naming, dictation vocabulary
   and report cleanup.
-  Live labs check the existing inbox schema without migrating it. Sends from a
+  Live dev bridges check the existing inbox schema without migrating it. Sends from a
   browser tab target that tab's device ID, so don't expect installed-app pushes
   for those turns. Use the installed app to check notification and update behavior.
-- **Fixture mode** uses a temporary home. Unimplemented fixture routes return 404.
+- **Fixture mode** (the default) uses a temporary home. Unimplemented fixture routes return 404.
   Stream subscriptions and diagnostics still work. Live and fixture ports come
-  from separate ranges so an old fixture tab cannot reconnect to a live lab.
+  from separate ranges so an old fixture tab cannot reconnect to a live dev bridge.
 
 The installed daemon, monitor and hooks keep running their installed versions.
-A lab tests the bridge side of those interactions. Use only trusted worktrees.
+A dev bridge tests the bridge side of those interactions. Use only trusted worktrees.

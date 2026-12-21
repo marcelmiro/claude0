@@ -42,8 +42,8 @@ It refuses to start bound to a non-loopback / non-tailnet address.
 
 ## Local development & testing
 
-From a claude0 worktree on the Linux host, run `c0 lab up` for deterministic fixture data
-or `c0 lab up --live` for **real sessions**. Use the printed local URL for
+From a claude0 worktree on the Linux host, run `c0 dev up` for deterministic fixture data
+or `c0 dev up --live` for **real sessions**. Use the printed local URL for
 API checks and the HTTPS URL on your phone. See [the design loop](../../docs/portkey-design-loop.md#the-loop).
 
 For a local fixture bridge without systemd or Tailscale, use

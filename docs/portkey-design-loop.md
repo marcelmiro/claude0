@@ -32,20 +32,21 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 
 ## The loop
 
-1. From the feature worktree on the Linux VM, run `c0 lab up` (canned fixture sessions).
-   Use `c0 lab up --live` only for a trusted branch that needs **live sessions**. Live actions
-   affect the real inbox and tmux. Even opening an unread thread can clear attention.
-   Keep automated live interactions on a designated test session.
+1. From the feature worktree on the Linux VM, run `c0 dev up` (canned fixture sessions).
+   `c0 dev up --live` is for the owner reviewing a trusted branch on **live sessions**:
+   live actions affect the real inbox and tmux, and even opening an unread thread clears
+   attention. Agents don't drive live mode; for real Claude Code states use the
+   [TUI lab](#real-claude-tui-lab).
 2. Drive the printed **Local** URL with `inspect-ui` at 390×844. Use
    `act`/`shot`/`measure`/`a11y` and review with `portkey-ux-reviewer`.
    Share the **Phone** URL for review in a browser tab. State the branch and mode.
-3. Edit the worktree, refresh for frontend changes, or run `c0 lab restart` for
+3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
    backend changes. Both URLs stay the same across a restart. For PR verification,
    check the clean worktree matches the pushed commit, restart, then check
-   `/checkout`. A lab follows local edits even after you share its URL.
-4. `c0 lab list` shows the links. `c0 lab down` stops this worktree's lab.
+   `/checkout`. A dev bridge follows local edits even after you share its URL.
+4. `c0 dev list` shows the links. `c0 dev down` stops this worktree's dev bridge.
    Stop it before switching between live and fixtures or removing the worktree.
-   See [lab lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
+   See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
 
 ## Comparison board
 

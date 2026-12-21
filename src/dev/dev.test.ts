@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { labUnit, served } from "./cli";
+import { devUnit, served } from "./cli";
 
 test("ownership follows the full checkout path", () => {
-  expect(labUnit("/one/topic")).not.toBe(labUnit("/two/topic"));
+  expect(devUnit("/one/topic")).not.toBe(devUnit("/two/topic"));
 });
 
 test("port allocation skips both permanent services and foreground tunnels", () => {
@@ -29,7 +29,7 @@ function bridge(home: string, fixtures: boolean) {
         TMUX: home + "/absent,0,0",
         PATH: "/usr/bin:/bin",
         CLAUDE0_BRIDGE_PORT: "0",
-        CLAUDE0_LAB: "1",
+        CLAUDE0_DEV: "1",
         CLAUDE0_BRIDGE_FIXTURES: fixtures ? "1" : "",
       },
       stdout: "pipe",
@@ -45,11 +45,11 @@ async function address(child: ReturnType<typeof bridge>) {
   return "http://127.0.0.1:" + port;
 }
 
-test("parallel labs serve independent data, share no phone presence and stop independently", async () => {
-  const home = mkdtempSync(join(tmpdir(), "c0-labs-"));
+test("parallel dev bridges serve independent data, share no phone presence and stop independently", async () => {
+  const home = mkdtempSync(join(tmpdir(), "c0-devs-"));
   const dir = home + "/.config/claude0";
   mkdirSync(dir + "/events", { recursive: true });
-  const device = "lab-test-device";
+  const device = "dev-test-device";
   const markers = [dir + "/bridge-consumer", dir + "/consumers/" + device];
   for (const file of markers) await Bun.write(file, "installed phone");
   const store = new InboxStore(dir + "/inbox.db");
