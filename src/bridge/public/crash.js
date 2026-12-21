@@ -165,9 +165,13 @@ const screenOnTop = () =>
   selectedId.value ? "session" : showShell.value ? "shell" : showNewSession.value ? "new-session" : showHistory.value ? "history" : "home";
 
 let flushing = false;
+let flushAgain = false; // an error queued while a post was in flight goes out when it answers
 let lastFlushAt = 0;
 async function flush() {
-  if (flushing) return;
+  if (flushing) {
+    flushAgain = true;
+    return;
+  }
   flushing = true;
   lastFlushAt = Date.now();
   try {
@@ -181,6 +185,10 @@ async function flush() {
     });
   } finally {
     flushing = false;
+    if (flushAgain) {
+      flushAgain = false;
+      void flush();
+    }
   }
 }
 

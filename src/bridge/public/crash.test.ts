@@ -3,6 +3,7 @@ import {
   clientError,
   enqueue,
   flushQueue,
+  installCrashReport,
   isBrowserNotice,
   PAGE_CAP,
   QUEUE_CAP,
@@ -151,4 +152,36 @@ test("the ResizeObserver loop notice is not reported; a thrown error mentioning 
   expect(isBrowserNotice({ thrown: null, message: "ResizeObserver loop completed with undelivered notifications." })).toBe(true);
   expect(isBrowserNotice({ thrown: new Error("ResizeObserver loop"), message: "ResizeObserver loop" })).toBe(false);
   expect(isBrowserNotice({ thrown: null, message: "Script error." })).toBe(false);
+});
+
+test("an error reported while a post is in flight goes out when that post answers", async () => {
+  const store = memoryStore();
+  const page = new EventTarget();
+  Object.defineProperty(globalThis, "localStorage", { value: store, configurable: true });
+  Object.defineProperty(globalThis, "window", { value: page, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
+  const posts: string[][] = [];
+  let answerFirst = () => {};
+  const realFetch = globalThis.fetch;
+  const fakeFetch = (_url: unknown, init?: RequestInit) => {
+    const body: unknown = JSON.parse(String(init?.body));
+    const messages = body && typeof body === "object" && "errors" in body && Array.isArray(body.errors) ? body.errors : [];
+    posts.push(messages.map((e: unknown) => (e && typeof e === "object" && "message" in e ? String(e.message) : "")));
+    const answer = Promise.resolve(new Response(null, { status: 200 }));
+    return posts.length > 1 ? answer : new Promise((resolve) => (answerFirst = () => resolve(new Response(null, { status: 200 }))));
+  };
+  Object.defineProperty(globalThis, "fetch", { value: fakeFetch, configurable: true, writable: true });
+  try {
+    installCrashReport(() => {});
+    await Bun.sleep(1); // the boot flush finds an empty queue
+    page.dispatchEvent(Object.assign(new Event("error"), { error: new Error("first"), message: "first" }));
+    page.dispatchEvent(Object.assign(new Event("error"), { error: new Error("second"), message: "second" }));
+    expect(posts).toEqual([["Error: first"]]);
+    answerFirst();
+    for (let i = 0; i < 20 && posts.length < 2; i++) await Bun.sleep(1);
+    expect(posts).toEqual([["Error: first"], ["Error: second"]]);
+  } finally {
+    Object.defineProperty(globalThis, "fetch", { value: realFetch, configurable: true, writable: true });
+    for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
+  }
 });
