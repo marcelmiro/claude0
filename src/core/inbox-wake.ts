@@ -20,7 +20,8 @@ import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
-import { capturePane, listPanes } from "./tmux";
+import { capturePane, listPanes, splitOnce } from "./tmux";
+import type { PaneInfo } from "../types";
 
 export interface DueWake {
   sessionId: string;
@@ -62,10 +63,17 @@ export async function liveSessionIds(): Promise<Set<string>> {
   );
 }
 
-export interface WakeWindow {
-  paneId: string;
-  sessionName: string;
-  windowIndex: number;
+export type WakeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex">;
+
+/** `new-window -P` output in `WAKE_WINDOW_FORMAT`: session_name is the free-text tail. */
+export const WAKE_WINDOW_FORMAT = "#{pane_id}<|>#{window_index}<|>#{session_name}";
+
+/** `new-window -P` output (one `WAKE_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
+export function parseWakeWindow(out: string): WakeWindow | null {
+  const pane = splitOnce(out.replace(/\n$/, ""), "<|>");
+  const index = pane && splitOnce(pane[1], "<|>");
+  if (!pane || !pane[0] || !index || !index[0] || !index[1]) return null;
+  return { paneId: pane[0], sessionName: index[1], windowIndex: Number(index[0]) };
 }
 
 /**
@@ -149,12 +157,9 @@ async function spawnWakeWindow(
   // Trailing login shell (not `exec claude`) so the window survives claude exiting.
   // A wake prompt rides as claude's positional prompt: the resumed session runs it as its next turn.
   const resume = `claude -r ${sessionId}${nameArg(sessionId)}${wakePrompt ? ` ${shellQuote(wakePrompt)}` : ""}`;
-  const out = (
-    await Bun.$`tmux new-window -d -P -F ${"#{pane_id}<|>#{session_name}<|>#{window_index}"} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text()
-  ).trim();
-  const [paneId, sessionName, windowIndex] = out.split("<|>");
-  if (!paneId || !sessionName || windowIndex === undefined) return null;
-  return { paneId, sessionName, windowIndex: Number(windowIndex) };
+  return parseWakeWindow(
+    await Bun.$`tmux new-window -d -P -F ${WAKE_WINDOW_FORMAT} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text(),
+  );
 }
 
 /**

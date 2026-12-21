@@ -71,6 +71,13 @@ export interface PaneInfo {
   currentPath: string;
 }
 
+/** A pane and its tmux-resurrect coordinate, `session:window.pane` — the key `save-sessions` writes and `restore-sessions` matches. */
+export interface PaneCoord {
+  paneId: string;
+  coord: string;
+  cwd: string;
+}
+
 export interface ClaudeProcess {
   pid: number;
   tty: string;
