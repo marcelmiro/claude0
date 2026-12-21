@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 /**
  * A message as the composer sends it; `keepFailed` adds `reason`, `uncertain` and
  * `retrying`. Items read back from storage have no `blob`.
- * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], usedDraft?: string, dictated: { id?: string | null, raw: string, final: string }[], after: number, reason?: string | number, uncertain?: boolean, retrying?: boolean }} FailedSend
+ * @typedef {{ id: string, sid: string, title: string, text: string, items: Attachment[], usedDraft?: string, dictated: import("../../types").DictatedText[], after: number, reason?: string | number, uncertain?: boolean, retrying?: boolean }} FailedSend
  * @typedef {Omit<FailedSend, "items"> & { items: HeldAttachment[] }} SendableMessage a message whose files are all in memory, so it can go out
  */
 

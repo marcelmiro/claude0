@@ -10,6 +10,7 @@ import { BASH_CLAMP_LINES } from "./turn.js";
 
 /**
  * @typedef {import("../../types").ShellRefusal} ShellRefusal
+ * @typedef {import("../../types").ShellRequest} ShellRequest
  * @typedef {import("../../types").ShellRun} ShellRun
  * @typedef {import("../../types").ShellRunReply} ShellRunReply
  * @typedef {import("../../types").ShellScrollback} ShellScrollback
@@ -89,7 +90,7 @@ export function Shell() {
       const r = await fetch("/shell", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ command }),
+        body: JSON.stringify(/** @satisfies {ShellRequest} */ ({ command })),
       });
       /** @type {ShellRunReply | Partial<ShellRefusal>} */
       let data;

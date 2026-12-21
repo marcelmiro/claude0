@@ -7,6 +7,8 @@ import { fetchFailure, appendCapped, waitEntry } from "/net-trace.js";
 import { transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
+/** @typedef {import("../../types").NetTraceRequest} NetTraceRequest */
+
 // --- Device identity (per-device Web Push routing) ---------------------------
 // A stable per-device id: the bridge records which device drove each action and
 // pushes only to that device (and only while it isn't watching live via SSE).
@@ -101,7 +103,7 @@ document.addEventListener("visibilitychange", () => {
 });
 export const noteForeground = () => (foregroundAt = Date.now());
 const pageContext = () => ({ hidden: document.hidden, foregroundAt, online: navigator.onLine });
-/** @returns {Record<string, unknown>[]} */
+/** @returns {NetTraceRequest} */
 function readNetTrace() {
   try {
     return JSON.parse(localStorage.getItem(NET_TRACE_KEY) || "[]");
