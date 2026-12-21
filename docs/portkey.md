@@ -128,6 +128,10 @@ differently:
   longer has, or passing one on unchecked, fails `bun check`. An array field is pinned to
   `unknown[]` first (`Array.isArray` alone narrows to `any[]`). Never type a body as an
   already-valid `X`.
+- A field drawn from an allowlist is a literal union in `src/types.ts` (`WakePreset`,
+  `ModelArg`, `EffortArg`). Core's runtime list (`WAKE_PRESETS`, `MODEL_ARGS`, `EFFORT_ARGS`)
+  `satisfies` it, with a completeness assertion beside it, and the route still narrows through
+  the list's guard, so the type, the list and the phone's options (`sheets.js`) can't drift.
 
 ## Screens and back
 

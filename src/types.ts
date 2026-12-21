@@ -1414,9 +1414,12 @@ export interface AnswerRequest {
   toolUseId?: string;
 }
 
+/** A snooze preset the phone offers; core/inbox-model.ts's `WAKE_PRESETS` lists every one at runtime. */
+export type WakePreset = "1h" | "4h" | "tomorrow" | "3d" | "7d";
+
 /** `POST /sessions/:id/snooze`: the phone sends a `preset`; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
 export interface SnoozeRequest {
-  preset?: string;
+  preset?: WakePreset;
   until?: number | string;
   prompt?: string;
 }
@@ -1426,8 +1429,13 @@ export interface BlockRequest {
   note: string;
 }
 
+/** A `/model` arg the switcher offers; core/session-api.ts's `MODEL_ARGS` lists every one at runtime. */
+export type ModelArg = "default" | "opus[1m]" | "fable" | "sonnet" | "haiku";
+/** An `/effort` arg the switcher offers; core/session-api.ts's `EFFORT_ARGS` lists every one at runtime. */
+export type EffortArg = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode";
+
 /** `POST /sessions/:id/config`: exactly one of a model or an effort to switch to. */
-export type ConfigRequest = { model: string } | { effort: string };
+export type ConfigRequest = { model: ModelArg } | { effort: EffortArg };
 
 /**
  * Each `POST /sessions/:id/<verb>` JSON body, by verb. Portkey's `action()` takes the one its

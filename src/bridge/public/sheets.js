@@ -112,6 +112,7 @@ const VICONS = {
 
 // Phone snooze presets — one-tap chips in the session sheet; the server validates the
 // same list and computes the wake (hours exact, day presets at 8AM local).
+/** @type {[import("../../types").WakePreset, string][]} */
 const SNOOZE_PRESETS = [
   ["1h", "1h"],
   ["4h", "4h"],
@@ -124,7 +125,7 @@ export function SessionSheet() {
   const s = sessionMenu.value;
   const [confirm, setConfirm] = useState(/** @type {null | "archive" | "fork" | "snooze" | "block"} */ (null)); // the open sub-state
   const [note, setNote] = useState(""); // block-note draft (block sub-state only)
-  const [pendingPreset, setPendingPreset] = useState(/** @type {string | null} */ (null)); // snooze sub-state: the preset awaiting confirm
+  const [pendingPreset, setPendingPreset] = useState(/** @type {import("../../types").WakePreset | null} */ (null)); // snooze sub-state: the preset awaiting confirm
   // The sheet returns null when closed instead of unmounting, so `confirm` would
   // otherwise persist — reset it each time the target changes (open/close/switch).
   useEffect(() => {
@@ -281,6 +282,7 @@ export function SessionSheet() {
 // new-session default, so a row like `claude-opus-5[1m]` pinned EVERY future session to the
 // previous Opus from one tap; the aliases keep tracking the current version. Reaching an
 // older version stays Claude's own picker, at the desk.
+/** @type {{ key: import("../../types").ModelArg, label: string, sub: string }[]} */
 const MODEL_OPTS = [
   { key: "default", label: "Default", sub: "recommended · Opus 5.5 1M" },
   { key: "opus[1m]", label: "Opus", sub: "Opus 5.5 · 1M context" },
@@ -288,6 +290,7 @@ const MODEL_OPTS = [
   { key: "sonnet", label: "Sonnet", sub: "Sonnet 5.5" },
   { key: "haiku", label: "Haiku", sub: "Haiku 5.5" },
 ];
+/** @type {{ key: import("../../types").EffortArg, label: string }[]} */
 const EFFORT_OPTS = [
   { key: "low", label: "Low" },
   { key: "medium", label: "Med" },

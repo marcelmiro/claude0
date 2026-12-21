@@ -195,7 +195,8 @@ async function dispose(verb, body, s = sessionMenu.value) {
 }
 
 export const archiveSession = () => dispose("archive", {});
-export const snoozeSession = (/** @type {string} */ preset) => dispose("snooze", /** @satisfies {SnoozeRequest} */ ({ preset }));
+export const snoozeSession = (/** @type {import("../../types").WakePreset} */ preset) =>
+  dispose("snooze", /** @satisfies {SnoozeRequest} */ ({ preset }));
 export const blockSession = (/** @type {string} */ note) => dispose("block", /** @satisfies {BlockRequest} */ ({ note }));
 
 export async function unparkSession() {
