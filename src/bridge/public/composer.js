@@ -684,7 +684,7 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
-    /** @type {import("../../types").DictateResponse | { ok: false, reason: string }} */
+    /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no

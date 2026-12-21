@@ -755,6 +755,12 @@ export interface DictateResponse {
   text: string;
 }
 
+/** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
+export interface DictateRefusal {
+  ok: false;
+  reason: string;
+}
+
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
   | { sessionId: string; kind: "snapshot"; payload: TranscriptPayload }

@@ -34,11 +34,11 @@ portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` f
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
 `?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
 `HistoryRow` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id` and
-`DictateResponse` for a successful `POST /sessions/:id/dictate`. Both sides read the same declarations:
+`DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`. Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
-  `historyPayload`, the dictate route's `satisfies DictateResponse`), and `stream.ts` builds the delta GET body and the pushed frames from them
+  `historyPayload`, the dictate route's `satisfies DictateResponse` and `DictateRefusal`), and `stream.ts` builds the delta GET body and the pushed frames from them
   (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
   type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
   drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property

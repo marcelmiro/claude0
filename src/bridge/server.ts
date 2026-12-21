@@ -136,6 +136,7 @@ import type {
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  DictateRefusal,
   DictateResponse,
   HistoryRow,
   PendingApproval,
@@ -1877,12 +1878,12 @@ async function route(req: Request): Promise<Response> {
   const dictate = path.match(/^\/sessions\/([^/]+)\/dictate$/);
   if (method === "POST" && dictate) {
     const id = decodeURIComponent(dictate[1]!);
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" }, 400);
+    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
-    if (!key) return json({ ok: false, reason: "dictation-unavailable" }, 409);
+    if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
     const form = await req.formData().catch(() => null);
     const audio = form?.get("audio");
-    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" }, 400);
+    if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400);
     refreshVocabIfStale();
     const t0 = performance.now();
     const ctx = await dictationContextFor(id);
@@ -1893,8 +1894,8 @@ async function route(req: Request): Promise<Response> {
     );
     if ("error" in r) {
       console.error(`dictation: transcribe failed: ${r.error}`);
-      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" }, 400); // final: the client retries only 5xx
-      return json({ ok: false, reason: "transcribe-failed" }, 502);
+      if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400); // final: the client retries only 5xx
+      return json({ ok: false, reason: "transcribe-failed" } satisfies DictateRefusal, 502);
     }
     if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictateResponse);
     const mic = String(form?.get("mic") ?? "").slice(0, 120);
