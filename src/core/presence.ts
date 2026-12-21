@@ -1,3 +1,4 @@
+import { traceCatch } from "./debug";
 /**
  * "Is the user at the terminal?" — the answer on every platform, shared by every
  * process that asks (monitor, TUI, bridge, and — inlined as bash — the hook scripts).
@@ -56,7 +57,8 @@ export async function clientActivityPresence(tmuxSession?: string): Promise<Pres
       .filter(Boolean)
       .map(Number);
     return classifyActivity(epochs, Date.now());
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "unknown";
   }
 }

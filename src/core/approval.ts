@@ -17,6 +17,7 @@ import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written } from "../types";
 import { has, isRecord, num, parseJson, recordOf, str } from "./parse";
+import { traceCatch } from "./debug";
 
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
@@ -115,7 +116,8 @@ function holdIsLive(raw: PendingHold): boolean {
   try {
     process.kill(raw.pid, 0); // signal 0 = liveness probe, delivers nothing
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -131,7 +133,8 @@ function readOrReapHold(sessionId: string): PendingHold | null {
   let raw: PendingHold | null;
   try {
     raw = parsePendingHold(readFileSync(file, "utf8"));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // absent
   }
   if (!raw) return null; // half-written
@@ -150,7 +153,8 @@ export function listPendingApprovals(): PendingApproval[] {
   let files: string[];
   try {
     files = readdirSync(PENDING_DIR);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return []; // dir not created yet
   }
 
@@ -177,7 +181,8 @@ export function listPendingApprovals(): PendingApproval[] {
         tool_use_id: raw.tool_use_id ?? "",
         input,
       });
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       continue; // corrupt/half-written — skip
     }
   }
@@ -239,7 +244,8 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
     let files: string[];
     try {
       files = readdirSync(dir);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       continue; // dir not created yet
     }
     for (const f of files) {
@@ -252,7 +258,8 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
       if (!liveSessionIds.has(sessionId)) {
         try {
           rmSync(`${dir}/${f}`);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           // already gone / racing another reaper — fine
         }
       }
@@ -278,7 +285,8 @@ export function decideApproval(sessionId: string, decision: "allow" | "deny", op
       reason: opts?.reason ? opts.reason : undefined,
     };
     writeFileSync(`${DECISIONS_DIR}/${sessionId}.json`, JSON.stringify(payload));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — the hook's 600s timeout falls through to the desk TUI prompt.
   }
 }
@@ -299,7 +307,8 @@ function writeQuestionDecision(sessionId: string, toolUseId: string, outcome: Qu
       JSON.stringify({ sessionId, kind: "question", tool_use_id: toolUseId, ...outcome, ts: Date.now() } satisfies HoldDecision),
     );
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // No matching pending question (no hook holding) → caller sends keys instead.
     return false;
   }

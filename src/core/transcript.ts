@@ -24,6 +24,7 @@ import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, Transcript
 import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";
 import { isRecord } from "./parse";
+import { traceCatch } from "./debug";
 
 /**
  * Slash-command runner records (`/compact`, `/clear`, …). Claude Code emits these
@@ -108,7 +109,9 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
       try {
         const payload = JSON.parse(body);
         if (isRecord(payload) && typeof payload.summary === "string") summary = payload.summary;
-      } catch {} // non-JSON payload — no summary to lift
+      } catch (err) {
+        traceCatch(err);
+      } // non-JSON payload — no summary to lift
     }
     msgs.push({
       id: attrs.match(/(?:teammate_id|from-name)="([^"]*)"/)?.[1] ?? attrs.match(/from="([^"]*)"/)?.[1] ?? "teammate",

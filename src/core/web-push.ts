@@ -21,6 +21,7 @@ import { readFileSync, mkdirSync, rmSync } from "node:fs";
 import { configCache, PATHS, writeAtomic } from "./config";
 import type { StoredSubscription, PushPayload, EncryptSeams } from "../types";
 import { has, isRecord, recordOf } from "./parse";
+import { traceCatch } from "./debug";
 
 /** Bytes backed by a plain ArrayBuffer: what WebCrypto and fetch accept as a BufferSource. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -63,7 +64,8 @@ export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
 function readJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -94,7 +96,8 @@ export function saveSubscription(deviceId: string, sub: StoredSubscription): voi
     const subs = readSubscriptions();
     subs[deviceId] = sub;
     writeJson(SUBS_PATH, subs);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — the device just won't receive pushes until it resubscribes.
   }
 }
@@ -114,7 +117,8 @@ export function removeSubscription(deviceId: string): void {
     if (!(deviceId in subs)) return;
     delete subs[deviceId];
     writeJson(SUBS_PATH, subs);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal
   }
 }
@@ -152,7 +156,8 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
     }
     kept[sessionId] = now;
     writeAtomic(pushedPath(deviceId), JSON.stringify(kept));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — the tap just won't be attributable to a session.
   }
 }
@@ -168,7 +173,8 @@ export function takeRecentPushes(deviceId: string, now = Date.now()): Record<str
   if (!prev) return {};
   try {
     rmSync(path, { force: true });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — a re-read would just re-offer the same (TTL-bounded) entries.
   }
   const fresh: Record<string, number> = {};
@@ -297,7 +303,8 @@ async function resolveVapidContact(): Promise<string | null> {
   try {
     const email = (await Bun.$`git config user.email`.quiet().text()).trim();
     return (vapidContact = email ? `mailto:${email}` : null);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return (vapidContact = null);
   }
 }
@@ -345,7 +352,8 @@ export async function sendWebPush(deviceId: string, payload: PushPayload): Promi
     } finally {
       clearTimeout(timer);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — reported as undelivered so a deduping caller retries next tick.
     return false;
   }

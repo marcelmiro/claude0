@@ -37,6 +37,7 @@ import { C, fmtWakeAbs } from "./ansi";
 import { popupGeometry, previewPath, type PreviewFile } from "../preview/viewer";
 import { wakeLatch } from "../core/wake-latch";
 import { isRecord, parseJson, str } from "../core/parse";
+import { traceCatch } from "../core/debug";
 
 const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 
@@ -168,7 +169,9 @@ export function runSidebarRenderer(): void {
       sessions = composeSessions(store);
       const groups = sessionGroups(store.links(), sessions);
       for (const s of sessions) s.group = groups.get(s.id);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   function findSession(id: string | null | undefined): InboxSession | undefined {
@@ -210,16 +213,21 @@ export function runSidebarRenderer(): void {
                   waiting.delete(seq);
                   resolve(seq === res.seq ? res : null);
                 }
-              } catch {}
+              } catch (err) {
+                traceCatch(err);
+              }
             }
           }
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
         if (worker === proc) worker = null;
         for (const resolve of waiting.values()) resolve(null);
         waiting.clear();
       })();
       return proc;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return null;
     }
   }
@@ -235,7 +243,8 @@ export function runSidebarRenderer(): void {
       try {
         void proc.stdin.write(`${JSON.stringify(req)}\n`);
         void proc.stdin.flush();
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         waiting.delete(seq);
         resolve(null);
       }
@@ -269,7 +278,9 @@ export function runSidebarRenderer(): void {
         branch: r.currentBranch,
         worktree: !!r.isWorktree,
       }));
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (win.mode !== "new") return;
     win.repos = repos;
     win.modeLoading = false;
@@ -340,7 +351,8 @@ export function runSidebarRenderer(): void {
       closeSync(fd);
       win.lastRows = view.rows;
       win.modesWritten = true;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // tty vanished (pane respawned/killed) — re-resolve next topology tick
       win.stubTty = null;
       win.modesWritten = false;
@@ -362,7 +374,9 @@ export function runSidebarRenderer(): void {
     let ok = false;
     try {
       ok = fn();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     reloadSessions();
     return ok;
   }
@@ -427,7 +441,8 @@ export function runSidebarRenderer(): void {
         .split("\n")[0];
       const [windowId, session] = splitOnce(line ?? "", SEP) ?? [];
       return windowId ? { windowId, session: session ?? "" } : null;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return null;
     }
   }
@@ -489,7 +504,9 @@ export function runSidebarRenderer(): void {
     if (!win || win === from.windowId) return; // already looking at it
     try {
       await showWindowKeepSidebar(from, win, nextId);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // The disposition walk follows the view to the next session's window ONLY
@@ -525,7 +542,9 @@ export function runSidebarRenderer(): void {
       else seedSelection(target);
       await Bun.$`tmux select-pane -t ${target.stubPane}`.quiet();
       paint(target);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // snooze/block/done close the pane (a live pane exists only for active
@@ -550,7 +569,9 @@ export function runSidebarRenderer(): void {
         console.error(`[sidebar] kill-pane ${s.real.paneId} reason=disposition session=${s.id}`);
         await Bun.$`tmux kill-pane -t ${s.real.paneId}`.quiet();
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // Any client looking at a different tmux session gets switched — selecting
@@ -569,7 +590,9 @@ export function runSidebarRenderer(): void {
           await Bun.$`tmux switch-client -c ${tty} -t ${session}`.quiet();
         }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // `set-buffer -w` reaches the outer terminal's clipboard via OSC 52
@@ -587,7 +610,8 @@ export function runSidebarRenderer(): void {
       if (tty) await Bun.$`tmux set-buffer -w -t ${tty} -- ${text}`.quiet();
       else await Bun.$`tmux set-buffer -w -- ${text}`.quiet();
       return true;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return false;
     }
   }
@@ -611,7 +635,9 @@ export function runSidebarRenderer(): void {
           await Bun.$`tmux select-pane -t ${s.real.paneId}`.quiet();
           await showToClients(loc.session);
           return;
-        } catch {} // pane died under us — fall through to resume
+        } catch (err) {
+          traceCatch(err);
+        } // pane died under us — fall through to resume
       } else {
         // a mid-flight failure here must NOT fall through: the pane is alive,
         // resuming would spawn a duplicate window for a live session
@@ -632,7 +658,9 @@ export function runSidebarRenderer(): void {
           } else {
             await showWindowKeepSidebar(win, loc.windowId, s.id, loc.session);
           }
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
         return;
       }
     }
@@ -649,7 +677,9 @@ export function runSidebarRenderer(): void {
         const [pane] = l.split(SEP);
         if (pane && !l.includes(STUB_MARK)) return pane;
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     return null;
   }
 
@@ -674,7 +704,9 @@ export function runSidebarRenderer(): void {
           if (toSidebar && target?.stubPane) await landInSidebar(win, target, id);
           else await Bun.$`tmux select-pane -t ${work}`.quiet();
           return;
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }
       resumedWindows.delete(id);
     }
@@ -711,7 +743,9 @@ export function runSidebarRenderer(): void {
           paint(target);
         }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   async function resumeSession(win: WinState, id: string, repoPath: string | undefined): Promise<string | null> {
@@ -737,7 +771,8 @@ export function runSidebarRenderer(): void {
       ).trim();
       if (spawned) await Bun.$`tmux select-window -t ${spawned}`.quiet();
       return spawned || null;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       showFlash(win, "resume failed");
       return null;
     }
@@ -774,7 +809,9 @@ export function runSidebarRenderer(): void {
       let archived = false;
       try {
         archived = store.isArchived(id);
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       if (archived && applyVerb(() => store.unarchive(id, Date.now()))) return "restored";
       return null;
     });
@@ -856,7 +893,9 @@ export function runSidebarRenderer(): void {
     let isDir = false;
     try {
       isDir = !!dir && statSync(dir).isDirectory();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (!dir || !isDir) {
       showFlash(win, dir ? "directory gone" : "no directory here");
       paint(win);
@@ -872,7 +911,8 @@ export function runSidebarRenderer(): void {
       // focus is in the new claude pane; drop this sidebar's chrome now
       win.focused = false;
       win.clickArmed = false;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       showFlash(win, "new session failed");
     }
     paint(win);
@@ -937,7 +977,9 @@ export function runSidebarRenderer(): void {
     paint(win);
     try {
       if (win.stubPane) await Bun.$`tmux select-pane -l -t ${win.stubPane}`.quiet();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // Focus that arrives WITHOUT an explanation (focus-in escape) may be a
@@ -1175,7 +1217,8 @@ export function runSidebarRenderer(): void {
             });
             await Bun.$`tmux select-window -t ${spawned}`.quiet();
             showFlash(win, linked ? "forked → new window" : "forked · link failed");
-          } catch {
+          } catch (err) {
+            traceCatch(err);
             showFlash(win, "fork failed");
           }
         }
@@ -1382,7 +1425,9 @@ export function runSidebarRenderer(): void {
     // in between and blur it right back
     try {
       await Bun.$`tmux select-pane -t ${win.stubPane}`.quiet();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     cancelPendingFocus(win);
     win.focused = true;
     win.clickArmed = true;
@@ -1399,7 +1444,9 @@ export function runSidebarRenderer(): void {
       // show: current window's sidebar first, focused; ensure() fills the rest
       try {
         await Bun.$`rm -f ${HIDDEN}`.quiet();
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       const winId = await windowOf(invokerPane);
       await ensure(winId || undefined);
       // the just-created stub hasn't been seen by a topology tick: the fresh
@@ -1420,7 +1467,9 @@ export function runSidebarRenderer(): void {
         if (win.stubPane) {
           try {
             await Bun.$`tmux kill-pane -t ${win.stubPane}`.quiet();
-          } catch {}
+          } catch (err) {
+            traceCatch(err);
+          }
         }
       }
       wins.clear();
@@ -1518,10 +1567,14 @@ export function runSidebarRenderer(): void {
           try {
             console.error(`[sidebar] kill-pane ${p.paneId} reason=corpse-stub`);
             await Bun.$`tmux kill-pane -t ${p.paneId}`.quiet();
-          } catch {}
+          } catch (err) {
+            traceCatch(err);
+          }
         }
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   async function ensure(onlyWindow?: string): Promise<void> {
@@ -1609,7 +1662,8 @@ export function runSidebarRenderer(): void {
         .split("\n")
         .filter(Boolean)
         .map((l) => l.split(SEP));
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return;
     }
     const shownSize = new Map<string, string>();
@@ -1623,7 +1677,9 @@ export function runSidebarRenderer(): void {
       try {
         const [x, y] = target.split("x");
         await Bun.$`tmux resize-window -x ${x} -y ${y} -t ${winId} ${";"} set -wu -t ${winId} window-size ${";"} resize-pane -t ${stub} -x ${COLS}`.quiet();
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
   }
 
@@ -1638,7 +1694,9 @@ export function runSidebarRenderer(): void {
         if (!p.startCmd.includes(STUB_MARK)) continue;
         await Bun.$`tmux respawn-pane -k -t ${p.paneId} ${STUB_CMD}`.quiet();
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   function syncTopology(panes: PaneRow[]): void {
@@ -1704,7 +1762,9 @@ export function runSidebarRenderer(): void {
 
   try {
     rmSync(SIDEBAR_SOCK, { force: true });
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   // Protocol: one greeting line, then raw bytes. A stub sends `hello <pane>`
   // and every subsequent byte is that pane's stdin verbatim (nc can't frame);
   // `claude0 sidebar-ctl` connections send a single `focus <pane>` / `toggle
@@ -1798,7 +1858,9 @@ export function runSidebarRenderer(): void {
       try {
         const v = parseJson(await Bun.file(marker).text());
         if (isRecord(v)) previous = { focus: str(v.focus), toggle: str(v.toggle) };
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       for (const [prev, current] of [
         [previous.focus, keys.sidebarFocus],
         [previous.toggle, keys.sidebarToggle],
@@ -1827,7 +1889,9 @@ export function runSidebarRenderer(): void {
       // format-expands only its condition, and the hook context already
       // targets the pane the copy-mode command ran in.
       await Bun.$`tmux set-hook -g after-copy-mode ${`if -F "#{&&:#{m:*${STUB_MARK}*,#{pane_start_command}},#{pane_in_mode}}" "send-keys -X cancel"`}`.quiet();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // ── main loop ────────────────────────────────────────────────────────────
@@ -1870,7 +1934,9 @@ export function runSidebarRenderer(): void {
       const epoch = (await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().text()).trim();
       if (tmuxEpoch !== null && epoch !== tmuxEpoch) resumedWindows.clear();
       tmuxEpoch = epoch;
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     phase = "prewarm";
     await prewarmHidden();
     phase = "ensure";
@@ -1883,13 +1949,17 @@ export function runSidebarRenderer(): void {
     try {
       const dv = store.dataVersion();
       if (dv !== lastDataVersion) reloadSessions();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     // ⚡ tracks the monitor's flag directly so the row and the window name
     // clear on the same tick, not one discovery pass apart
     phase = "attention";
     try {
       overlayAttention(sessions, (await loadState()).sessions);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     const minute = Math.floor(Date.now() / 60_000);
     if (minute !== lastMinute) lastMinute = minute;
     // an unfocused wheel hold has no next key to end it: release it so the
@@ -1941,14 +2011,18 @@ export function runSidebarRenderer(): void {
           wokeFor = dv;
           tickWake.wake();
         }
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       try {
         const m = statSync(PATHS.state).mtimeMs;
         if (m !== stateMtime) {
           if (standing && stateMtime) tickWake.wake();
           stateMtime = m;
         }
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
   })();
 }

@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, appendFileSync, readFileSync } from "node:fs";
 import { claudeLoggedIn } from "./claude-formats";
 import { probe, servesPortkey } from "./doctor";
+import { traceCatch } from "./debug";
 
 /** apt packages the host workload needs. lsof: background-script liveness probes.
  * bubblewrap+socat: Claude Code's Linux sandbox — WITHOUT them it silently runs
@@ -125,7 +126,8 @@ export interface SystemState {
 async function readText(path: string): Promise<string | null> {
   try {
     return await Bun.file(path).text();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }

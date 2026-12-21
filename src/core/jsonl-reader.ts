@@ -4,6 +4,7 @@
  */
 import type { PendingQuestion } from "../types";
 import { bool, isRecord, str } from "./parse";
+import { traceCatch } from "./debug";
 
 /**
  * Stream a JSONL file line by line in bounded chunks, so multi-MB transcripts never
@@ -42,7 +43,9 @@ export async function* jsonlLines(path: string, start = 0, end?: number): AsyncG
     const last = pieces.join("");
     if (last) yield last;
   } finally {
-    reader.cancel().catch(() => {});
+    reader.cancel().catch((err: unknown) => {
+      traceCatch(err);
+    });
   }
 }
 

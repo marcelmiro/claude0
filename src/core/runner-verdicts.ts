@@ -28,6 +28,7 @@ import { existsSync } from "node:fs";
 import { PATHS } from "./config";
 import { withDeadline } from "./deadline";
 import { has, isRecord, parseJson } from "./parse";
+import { traceCatch } from "./debug";
 
 /**
  * lsof lives at /usr/sbin/lsof on macOS and /usr/bin/lsof on Linux, and the monitor
@@ -90,7 +91,9 @@ export const runnersAlive: RunnerProbe = async (outputPaths) => {
         const same = byResolved.get(resolved);
         if (same) same.push(p);
         else byResolved.set(resolved, [p]);
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }),
   );
   if (byResolved.size === 0) return verdicts;
@@ -115,18 +118,23 @@ async function heldViaProc(wanted: Set<string>): Promise<Set<string>> {
         let fds: string[];
         try {
           fds = await readdir(`/proc/${pid}/fd`);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           return; // another user's process, or it exited
         }
         for (const fd of fds) {
           try {
             const target = await readlink(`/proc/${pid}/fd/${fd}`);
             if (wanted.has(target)) held.add(target);
-          } catch {}
+          } catch (err) {
+            traceCatch(err);
+          }
         }
       }),
     );
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return held;
 }
 
@@ -146,11 +154,14 @@ async function heldViaLsof(wanted: Set<string>): Promise<Set<string>> {
     // EOF above means lsof closed stdout and is done — `exited` is only reaping. Bun can
     // lose a child's exit under concurrent spawn churn, leaving this await pending forever,
     // so bound it and keep the (already complete) output either way.
-    await withDeadline(proc.exited, 2000, "lsof exit").catch(() => {});
+    await withDeadline(proc.exited, 2000, "lsof exit").catch((err: unknown) => {
+      traceCatch(err);
+    });
     for (const line of out.split("\n")) {
       if (line.startsWith("n") && wanted.has(line.slice(1))) held.add(line.slice(1));
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // lsof unavailable/failed — treat as dead rather than badge forever.
   }
   return held;
@@ -160,7 +171,8 @@ async function readVerdict(key: string): Promise<Verdict | null> {
   try {
     const v = parseJson(await Bun.file(fileFor(key)).text());
     return isRecord(v) && has(v, "ts", "number") && has(v, "alive", "boolean") ? { ts: v.ts, alive: v.alive } : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // absent, in-flight, or corrupt — probe again
   }
 }
@@ -171,7 +183,9 @@ async function writeVerdict(key: string, verdict: Verdict): Promise<void> {
   try {
     await writeFile(tmp, JSON.stringify(verdict));
     await rename(tmp, dest);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** Bound directory growth. Only runs when something was probed, so it is off the hot path. */
@@ -182,10 +196,15 @@ async function prune(now: number): Promise<void> {
       files.map(async (f) => {
         if (f.endsWith(".tmp")) return; // in-flight atomic write
         const v = await readVerdict(decodeURIComponent(f));
-        if (v && now - v.ts > PRUNE_MS) await unlink(`${VERDICTS_DIR}/${f}`).catch(() => {});
+        if (v && now - v.ts > PRUNE_MS)
+          await unlink(`${VERDICTS_DIR}/${f}`).catch((err: unknown) => {
+            traceCatch(err);
+          });
       }),
     );
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**
@@ -215,7 +234,9 @@ export async function resolveVerdicts(
   if (stale.length === 0) return out;
 
   const probed = await probe(stale.map((t) => t.outputPath));
-  await mkdir(VERDICTS_DIR, { recursive: true }).catch(() => {});
+  await mkdir(VERDICTS_DIR, { recursive: true }).catch((err: unknown) => {
+    traceCatch(err);
+  });
   await Promise.all(
     stale.map(async (t) => {
       const alive = probed.get(t.outputPath) ?? false;

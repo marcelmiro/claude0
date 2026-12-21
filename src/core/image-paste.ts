@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_CONFIG, pbsKeyEquivalent } from "./config";
 import type { Config } from "../types";
+import { traceCatch } from "./debug";
 
 export const SERVICE_NAME = "claude0 paste-image";
 /** Pasteboard images above this are refused on the Mac before any ssh is made. */
@@ -32,7 +33,8 @@ export function lockOwnerAlive(lockDir: string): boolean {
     if (!Number.isInteger(pid) || pid <= 0) return false;
     process.kill(pid, 0);
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }

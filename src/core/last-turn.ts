@@ -19,6 +19,7 @@ import { homedir } from "os";
 import type { TranscriptRecord } from "../types";
 import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /** Bytes of the file tail scanned for the newest conversational record. */
 const TAIL_SIZE = 64 * 1024;
@@ -80,7 +81,8 @@ export async function resolveTranscriptPaths(sessionId: string, projectsDir?: st
     const paths = found.map((f) => f.path);
     if (paths.length > 0 && !projectsDir) resolveCache.set(sessionId, { ts: Date.now(), paths });
     return paths;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // missing projects dir or scan failure — no transcript
   }
   return [];
@@ -133,7 +135,8 @@ export async function readLastTurnAt(transcriptPath: string): Promise<number | n
     }
     cache.set(transcriptPath, { mtimeMs: stat.mtimeMs, at });
     return at;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // unreadable transcript — caller falls back to mtime
   }
 }
@@ -260,7 +263,8 @@ async function readLastMatchAt(
     }
     memo.set(transcriptPath, { mtimeMs: stat.mtimeMs, at });
     return at;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null; // unreadable transcript
   }
 }
@@ -285,7 +289,8 @@ export async function latestTranscriptCwd(transcriptPath: string): Promise<strin
       const cwd = parseRecord(line)?.cwd; // null on the partial line at the chunk's leading edge
       if (typeof cwd === "string" && cwd) return cwd;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // missing/unreadable transcript — no cwd
   }
   return null;

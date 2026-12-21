@@ -7,6 +7,7 @@ import type { InboxStore } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
 import { resolveTranscriptPaths } from "./last-turn";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /**
  * The session a transcript was forked from, read from its first records. Claude's own
@@ -26,7 +27,9 @@ export async function forkParent(sessionId: string, path: string): Promise<strin
       if (!r) continue;
       if (r.type === "assistant") return r.requestSessionId && r.requestSessionId !== sessionId ? r.requestSessionId : null;
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return undefined;
 }
 

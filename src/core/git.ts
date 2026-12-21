@@ -1,5 +1,6 @@
 import { homedir } from "os";
 import type { WizardRepo } from "../types";
+import { traceCatch } from "./debug";
 
 /** Repo-local directory managed worktrees live in, relative to the base repo root. */
 export const WORKTREES_DIR = ".claude/worktrees";
@@ -39,7 +40,8 @@ async function resolveBaseRepoPath(repoPath: string): Promise<string> {
   try {
     const gitCommonDir = (await Bun.$`git -C ${repoPath} rev-parse --path-format=absolute --git-common-dir`.quiet().text()).trim();
     return gitCommonDir.replace(/\/\.git\/?$/, "");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // git failed — directory may be deleted (orphaned worktree). Managed worktrees
     // encode their base structurally (`<base>/.claude/worktrees/<name>`).
     return (await inferManagedBaseRepo(repoPath)) ?? repoPath;
@@ -60,7 +62,8 @@ export function shortHead(dir: string): string | null {
   try {
     const r = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--short", "HEAD"]);
     return r.exitCode === 0 ? r.stdout.toString().trim() : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -91,7 +94,8 @@ async function listWorktrees(basePath: string): Promise<Array<{ path: string; br
     }
     if (cur.path) entries.push({ path: cur.path, branch: cur.branch || "detached", head: cur.head || "" });
     return entries.length ? entries : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -113,7 +117,8 @@ async function commitTimes(repoPath: string, shas: string[]): Promise<Map<string
       const [sha, ct] = line.split(" ");
       if (sha && ct) times.set(sha, Number(ct) * 1000);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // unreadable repo — rows just go without an age
   }
   return times;
@@ -160,7 +165,8 @@ export async function discoverRepos(sessionRepos: Array<{ name: string; path: st
           bases.set(fullPath, { name: entry, path: fullPath, hasSession: false });
         }
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // path doesn't exist or not scannable
     }
   }

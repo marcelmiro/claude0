@@ -12,6 +12,7 @@
 
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { EVENTS_DIR } from "./hook-events";
+import { traceCatch } from "./debug";
 
 export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): () => void {
   if (!existsSync(EVENTS_DIR)) return () => {};
@@ -34,7 +35,8 @@ export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): 
         }, debounceMs),
       );
     });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return () => {};
   }
 
@@ -43,7 +45,8 @@ export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): 
     timers.clear();
     try {
       watcher.close();
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // already closed
     }
   };

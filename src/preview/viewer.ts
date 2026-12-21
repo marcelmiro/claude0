@@ -14,6 +14,7 @@ import { parseInput } from "../sidebar/input";
 import { C, fg } from "../sidebar/ansi";
 import { paintLine, plain, renderTranscript, type Doc, type Highlight } from "./render";
 import { isRecord, num, str, strings } from "../core/parse";
+import { traceCatch } from "../core/debug";
 
 /** What the daemon hands the viewer: the rows J/K flip through and where to start. */
 export interface PreviewFile {
@@ -76,10 +77,14 @@ export interface Match {
 function log(msg: string): void {
   try {
     if (statSync(LOG).size > 1024 * 1024) truncateSync(LOG, 0);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   try {
     appendFileSync(LOG, `${new Date().toISOString()} ${msg}\n`);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** One command per connection — the renderer reads only a connection's first line. */
@@ -100,7 +105,10 @@ function send(line: string): Promise<void> {
         error: () => resolve(),
         close: () => resolve(),
       },
-    }).catch(() => resolve());
+    }).catch((err: unknown) => {
+      traceCatch(err);
+      resolve();
+    });
   });
 }
 
@@ -109,7 +117,9 @@ async function transcriptBytes(id: string): Promise<number> {
   for (const p of await resolveTranscriptPaths(id)) {
     try {
       total += statSync(p).size;
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   return total;
 }
@@ -183,7 +193,10 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
     if (inflight) return inflight;
     const p = (async () => {
       const t0 = performance.now();
-      const tr = await getTranscript(id).catch(() => null);
+      const tr = await getTranscript(id).catch((err: unknown) => {
+        traceCatch(err);
+        return null;
+      });
       forgetTranscripts();
       const loaded: Loaded = {
         turns: tr?.turns ?? [],

@@ -5,9 +5,11 @@
  * its service worker another (tsconfig.sw.json: the WebWorker lib; against the DOM its worker APIs
  * read as `any` and an unawaited `clients.claim()` passes), everything else is the Bun program
  * (tsconfig.json). Extra arguments go to every pass, so the pre-commit hook's `--staged` lints only
- * staged files. Every pass runs; any failing fails it.
+ * staged files. Every pass runs; any failing fails it. Then the quiet-catch check (quiet-catches.ts)
+ * over the Bun program's TypeScript, or only the staged files under `--staged`.
  */
 import "./require-bun";
+import { EXEMPT, quietCatches } from "./quiet-catches";
 
 const SW = "src/bridge/public/sw.js";
 const PORTKEY_JS = ["src/bridge/public/**/*.js", "src/shared/**/*.js"];
@@ -27,4 +29,15 @@ const passes = [
 ];
 let failed = false;
 for (const cmd of passes) if (Bun.spawnSync(cmd, { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0) failed = true;
+
+const isChecked = (f: string) => /^(src|bin)\/.*\.ts$/.test(f) && !f.endsWith(".test.ts") && !EXEMPT.has(f);
+const files = process.argv.includes("--staged")
+  ? Bun.spawnSync(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]).stdout.toString().split("\n")
+  : [...new Bun.Glob("{src,bin}/**/*.ts").scanSync(".")];
+for (const f of files.filter(isChecked)) {
+  for (const line of quietCatches(await Bun.file(f).text())) {
+    console.error(`${f}:${line}: a catch that drops its error, or traces it from a tail position (scripts/quiet-catches.ts)`);
+    failed = true;
+  }
+}
 process.exit(failed ? 1 : 0);

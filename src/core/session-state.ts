@@ -29,6 +29,7 @@ import type { NativeSessionFile } from "../types";
 import type { SessionStatus } from "./status";
 import { questionHeld } from "./approval";
 import { parseNativeSessionFile } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /** Where Claude writes `<pid>.json` status records — the daemon also watches it to wake discovery. */
 export const NATIVE_STATUS_DIR = `${homedir()}/.claude/sessions`;
@@ -56,7 +57,8 @@ function pidAlive(pid: unknown): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -69,11 +71,13 @@ async function scanRecords(dir: string): Promise<NativeSessionFile[]> {
       try {
         const record = parseNativeSessionFile(await Bun.file(file).text());
         if (record) records.push(record);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // Malformed/unreadable file — skip without poisoning other entries.
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Missing dir or scan failure — return whatever we have (empty).
   }
   return records;
@@ -157,7 +161,8 @@ export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STA
     if (parsed?.kind !== "interactive") return null;
     const sessionId = parsed?.sessionId;
     return typeof sessionId === "string" && sessionId ? sessionId : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -192,7 +197,8 @@ export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS
   if (await Bun.file(`${dir}/${pid}.json`).exists()) return false;
   try {
     return (await stat(dir)).isDirectory();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -306,8 +312,12 @@ export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise
         const updatedAt = typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0;
         if ((result.get(sessionId)?.updatedAt ?? -1) >= updatedAt) continue;
         result.set(sessionId, { name, updatedAt, file });
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   return result;
 }

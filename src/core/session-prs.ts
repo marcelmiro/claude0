@@ -26,6 +26,7 @@ import { toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
 import type { PullRequestInfo, SessionPr, SessionPrs } from "../types";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export interface PrScan {
   /** Bytes read so far of each of the session's transcript files. */
@@ -138,7 +139,8 @@ export async function scanSessionPrs(sessionId: string, prev?: PrScan, projectsD
       scan.files[path] = pos;
     }
     return scan;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return prev ?? null;
   }
 }
@@ -160,7 +162,8 @@ const LOOKUPS: PrLookups = { byBranch: branchPullRequest, byNumber: pullRequestI
 const isDir = async (p: string) => {
   try {
     return (await stat(p)).isDirectory();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 };

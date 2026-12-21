@@ -5,6 +5,7 @@ import { HOOK_REGISTRATIONS, HOOK_SCRIPTS } from "../cli";
 import { parseClaudeSettings } from "../core/claude-formats";
 import { resolveTranscriptPaths } from "../core/last-turn";
 import { parseJson, strings } from "../core/parse";
+import { traceCatch } from "../core/debug";
 
 // A sandbox is a real Claude in its own tmux server whose claude0 hooks, transcripts, trust
 // entry and /model writes all land in one throwaway directory (docs/portkey-design-loop.md
@@ -68,7 +69,9 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
   let statusLine: unknown;
   try {
     statusLine = parseClaudeSettings(await Bun.file(join(opts.realHome, ".claude/settings.json")).text())?.statusLine;
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   await Bun.write(join(p.config, "settings.json"), JSON.stringify({ hooks, ...(statusLine ? { statusLine } : {}) }, null, 2));
   // Onboarding done and the project trusted, so Claude opens straight at its input box.
   await Bun.write(
@@ -175,7 +178,9 @@ async function main() {
       const killer = setTimeout(() => child.kill(), 15_000);
       await child.exited;
       clearTimeout(killer);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     await Bun.sleep(3_000);
   }
 }

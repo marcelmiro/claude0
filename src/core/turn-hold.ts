@@ -9,6 +9,7 @@ import type { HeldAlert, TranscriptRecord } from "../types";
 import type { SessionStatus } from "./status";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 /** A held alert is released once it has been held this long, whatever its wait is doing. */
 export const HOLD_CAP_MS = 60 * 60_000;
@@ -82,7 +83,8 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
       if (start === 0) return null;
       scannedTo = start + cut;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }

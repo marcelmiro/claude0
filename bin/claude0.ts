@@ -104,7 +104,10 @@ switch (cmd) {
     // An unloadable config degrades to the local monitor, same as the monitor's
     // own fallback. Elsewhere (host/local), stay lean: this is tmux's 3s tick.
     const { loadConfig, resolveRole } = await import("../src/core/config");
-    const config = await loadConfig().catch(() => null);
+    const config = await loadConfig().catch(async (err: unknown) => {
+      (await import("../src/core/debug")).traceCatch(err);
+      return null;
+    });
     if (resolveRole(config) === "client") {
       const host = config?.terminal.remoteHost;
       if (!host) {

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { PATHS } from "./config";
+import { traceCatch } from "./debug";
 
 /**
  * Shell for launched windows: `$SHELL`'s basename when set, else zsh. Launch sites
@@ -27,7 +28,8 @@ export function nameArg(sessionId: string): string {
   try {
     const name = readFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, "utf8");
     return name ? ` -n ${shellQuote(name)}` : "";
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "";
   }
 }

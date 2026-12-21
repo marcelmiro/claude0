@@ -15,6 +15,7 @@ import { classifyActivity } from "./presence";
 import { NATIVE_STATUS_DIR } from "./session-state";
 import { parseWindowLine, splitOnce, WINDOW_FORMAT } from "./tmux";
 import { has, isRecord, parseJson } from "./parse";
+import { traceCatch } from "./debug";
 
 export const MIN_TICK_GAP_MS = 2_500;
 const LAST_TICK = `${PATHS.dir}/last-tick.json`;
@@ -38,7 +39,9 @@ export function recordTick(window: string, text: string, startedAt: number): voi
     const tmp = `${LAST_TICK}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({ ts: startedAt, window, text } satisfies LastTick));
     renameSync(tmp, LAST_TICK);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** The last full tick's output when nothing it must react to changed since, else null (run a full tick). */
@@ -53,7 +56,8 @@ export function recentTickOutput(focus: Focus | null, now: number = Date.now(), 
       if (f.endsWith(".json") && statSync(`${nativeDir}/${f}`).mtimeMs >= t.ts) return null;
     }
     return t.text;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -65,7 +69,8 @@ export function focusedClient(): Focus | null {
       stderr: "ignore",
     }).stdout.toString();
     return parseFocus(out);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }

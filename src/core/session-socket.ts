@@ -7,6 +7,7 @@
  * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
  */
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
@@ -48,7 +49,8 @@ export async function sendToSession(socket: string, transcript: string, text: st
   let from: number;
   try {
     from = (await file.stat()).size;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return { sent: false, reason: "no transcript" };
   }
   const line = `${JSON.stringify({ msgV: 1, msg_id: crypto.randomUUID(), type: "user", message: { role: "user", content: text }, priority: "next" })}\n`;
@@ -62,7 +64,9 @@ export async function sendToSession(socket: string, transcript: string, text: st
     try {
       const size = (await file.stat()).size;
       if (size > from && enqueued(await file.slice(from, size).text(), text)) return { sent: true, confirmed: true };
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   return { sent: true, confirmed: false };
 }

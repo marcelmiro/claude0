@@ -6,6 +6,7 @@
 
 import type { RecordBlock, TranscriptRecord } from "../types";
 import { parseRecord } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 const TAIL_START = 65536; // 64KB initial window
 const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; this is slack
@@ -37,7 +38,8 @@ async function tailRecords(path: string): Promise<TranscriptRecord[]> {
       }
       if (records.length > 0 || start === 0 || window >= TAIL_CAP) return records;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return []; // missing/unreadable
   }
 }
@@ -62,7 +64,8 @@ export async function subagentStatus(jsonlPath: string): Promise<"done" | "runni
   let stat: { size: number; mtimeMs: number } | null;
   try {
     stat = await Bun.file(jsonlPath).stat();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return "running"; // missing/unreadable → not yet terminal
   }
   if (!stat) return "running";

@@ -1,6 +1,7 @@
 import { homedir } from "os";
 import { mkdir, rename, rm, stat } from "fs/promises";
 import { Glob } from "bun";
+import { traceCatch } from "./debug";
 
 const DEFAULT_PROJECTS_DIR = `${homedir()}/.claude/projects`;
 
@@ -13,7 +14,8 @@ function encodeProjectDir(absPath: string): string {
 export async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -29,11 +31,13 @@ async function findTranscriptCopies(sessionId: string, projectsDir: string): Pro
       try {
         const st = await stat(path);
         copies.push({ path, mtime: st.mtimeMs, size: st.size });
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // vanished between scan and stat — skip
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // missing projects dir or scan failure — no copies
   }
   return copies;
@@ -91,7 +95,9 @@ export async function recoverWorktreeTranscript(
   for (const c of copies) {
     if (c.path === newest.path || c.path === baseFile) continue;
     if (c.size > keptSize) continue;
-    await rm(c.path, { force: true }).catch(() => {});
+    await rm(c.path, { force: true }).catch((err: unknown) => {
+      traceCatch(err);
+    });
   }
 
   return baseRepoPath;

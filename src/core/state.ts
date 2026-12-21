@@ -2,6 +2,7 @@ import { readdir, unlink, rename, writeFile, mkdir, link, stat } from "node:fs/p
 import { PATHS } from "./config";
 import type { AggregateStatus, HeldAlert, State, Session, SessionNotificationState, Written } from "../types";
 import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
+import { traceCatch } from "./debug";
 
 // The pane→session map is hook-owned: the SessionStart hook writes one file per pane
 // (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
@@ -16,7 +17,8 @@ export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, 
   let files: string[];
   try {
     files = await readdir(dir);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return {};
   }
   const map: Record<string, string> = {};
@@ -26,7 +28,9 @@ export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, 
       try {
         const sid = (await Bun.file(`${dir}/${f}`).text()).trim();
         if (sid) map[f] = sid;
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }),
   );
   return map;
@@ -51,11 +55,15 @@ export async function savePaneSessions(map: Record<string, string>, { onlyNew = 
         if (!onlyNew) return rename(tmp, dest);
         try {
           await link(tmp, dest);
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
         await unlink(tmp);
       }),
     );
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** Drop per-pane files for panes that have truly left tmux, bounding dir growth. Liveness-gated
@@ -75,10 +83,14 @@ export async function reconcilePaneFiles(livePaneIds: Set<string>, listedAt: num
         try {
           if ((await stat(`${PANES_DIR}/${f}`)).mtimeMs >= listedAt) return;
           await unlink(`${PANES_DIR}/${f}`);
-        } catch {}
+        } catch (err) {
+          traceCatch(err);
+        }
       }),
     );
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 const EMPTY_STATE: State = {
@@ -129,7 +141,8 @@ export async function loadState(): Promise<State> {
       }
       return { sessions, lastUpdatedBy: parsed.lastUpdatedBy, lastUpdatedAt: num(parsed.lastUpdatedAt) ?? 0 };
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // No state
   }
   return { ...EMPTY_STATE, sessions: {} };
@@ -145,7 +158,8 @@ export async function saveState(state: State): Promise<void> {
     const tmp = `${PATHS.state}.${process.pid}.${++saveSeq}.tmp`;
     await writeFile(tmp, JSON.stringify(state));
     await rename(tmp, PATHS.state);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal
   }
 }

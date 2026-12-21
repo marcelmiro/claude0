@@ -1,29 +1,77 @@
 /**
- * Opt-in debug logging — active only when `~/.config/claude0/debug.log` exists (create
- * the file to enable, delete to disable). Shared by the monitor and the headless
- * status core. Auto-truncating so it never grows unbounded; all IO in try/catch so
- * a logging failure can never crash a caller.
+ * Opt-in debug logging — active only while `~/.config/claude0/debug.log` exists (create
+ * the file to enable, delete to disable; a running process notices within DEBUG_RECHECK_MS).
+ * Every process appends to the one file — monitor, daemon, bridge, CLI — so each line names
+ * its writer, and lines are appended, never rewritten: a read-modify-write would drop the
+ * other processes' lines. Trimmed by size; all IO in try/catch so logging never throws.
  */
 
-import { existsSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { basename } from "node:path";
 import { PATHS } from "./config";
 
-const DEBUG_LOG_PATH = `${PATHS.dir}/debug.log`;
-let debugEnabled: boolean | null = null;
+// Read lazily: config.ts traces its own catches, so this module loads while config.ts is still loading.
+const logPath = () => `${PATHS.dir}/debug.log`;
+const DEBUG_RECHECK_MS = 5_000;
+const DEBUG_MAX_BYTES = 512 * 1024;
+// Append without O_CREAT: a write racing the owner's delete must not switch logging back on.
+const APPEND_EXISTING = constants.O_WRONLY | constants.O_APPEND;
+const WRITER = `${process.argv[2] ?? basename(process.argv[1] ?? "bun")} ${process.pid}`;
+let enabledAt = 0;
+let enabled = false;
+
+function debugEnabled(): boolean {
+  const now = Date.now();
+  if (now - enabledAt > DEBUG_RECHECK_MS) {
+    enabledAt = now;
+    try {
+      enabled = existsSync(logPath());
+    } catch {
+      enabled = false;
+    }
+  }
+  return enabled;
+}
+
+function append(msg: string): void {
+  const path = logPath();
+  try {
+    if (statSync(path).size > DEBUG_MAX_BYTES) {
+      const text = readFileSync(path, "utf8");
+      const keep = text.slice(text.indexOf("\n", text.length / 2) + 1);
+      writeFileSync(path, keep);
+    }
+    const ts = new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
+    const fd = openSync(path, APPEND_EXISTING);
+    try {
+      writeSync(fd, `${ts} [${WRITER}] ${msg}\n`);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    enabled = false; // the file went away or can't be written: off until the next recheck
+  }
+}
 
 export async function debugLog(msg: string): Promise<void> {
-  if (debugEnabled === null) debugEnabled = existsSync(DEBUG_LOG_PATH);
-  if (!debugEnabled) return;
-  try {
-    const ts = new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
-    const line = `${ts} ${msg}\n`;
-    const file = Bun.file(DEBUG_LOG_PATH);
-    const existing = (await file.exists()) ? await file.text() : "";
-    // Auto-truncate: keep last 900 lines when over 1000.
-    const lines = existing.split("\n");
-    const trimmed = lines.length > 1000 ? lines.slice(-900).join("\n") + "\n" : existing;
-    await Bun.write(DEBUG_LOG_PATH, trimmed + line);
-  } catch {
-    debugEnabled = false; // non-fatal — disable for the rest of this run
-  }
+  if (debugEnabled()) append(msg);
+}
+
+/** `at fn (/abs/file.ts:12:5)` → `file.ts:12 fn`: the frame that called traceCatch. */
+function callerSite(stack: string | undefined): string {
+  const frame = stack?.split("\n")[2]?.trim() ?? "";
+  const m = /^at (?:(\S+) \()?(.+?):(\d+):\d+\)?$/.exec(frame);
+  if (!m) return frame || "unknown";
+  return `${m[2] ? basename(m[2]) : "?"}:${m[3]}${m[1] ? ` ${m[1]}` : ""}`;
+}
+
+/**
+ * Records an error a catch swallows on purpose — its call site and message — in the opt-in
+ * debug log. Synchronous and never throws, so it fits any catch; costs one cached check when
+ * debug logging is off. `bun run lint` fails a catch that drops its error (scripts/quiet-catches.ts).
+ */
+export function traceCatch(err: unknown): void {
+  if (!debugEnabled()) return;
+  const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  append(`caught ${callerSite(new Error().stack)}: ${text.split("\n")[0]}`);
 }

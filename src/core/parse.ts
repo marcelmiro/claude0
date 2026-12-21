@@ -1,3 +1,4 @@
+import { traceCatch } from "./debug";
 /**
  * Shape checks for parsed JSON, which is `unknown` (src/strict-json.d.ts). claude0's own files
  * are read through small parsers built from these: each keeps a field only when it has the
@@ -9,7 +10,8 @@
 export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return undefined;
   }
 }

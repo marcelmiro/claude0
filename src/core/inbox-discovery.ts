@@ -26,6 +26,7 @@ import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses } from "./session-state";
 import { linkForks } from "./fork-origin";
+import { traceCatch } from "./debug";
 
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
 // hung wait — either way the session should surface. 99.86% of background scripts that
@@ -103,7 +104,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
         const path = await resolveTranscriptPath(s.id);
         const promptAt = path ? await readLastPromptAt(path) : null;
         if (promptAt && promptStartedRun(p?.real?.status, p?.since, promptAt)) since = promptAt;
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
     // A prompt typed within what reads as one running stretch still restarts its age: an
     // idle stretch the status sources missed once aged a fresh run from 3.7 days back.
@@ -153,7 +156,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       try {
         const path = await resolveTranscriptPath(s.id);
         inputAt = path ? await readLastInputAt(path) : null;
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
     if (replyEdge(p?.real?.status, p?.since, eff, inputAt)) {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
@@ -235,7 +240,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
 
   try {
     await linkForks(store, [...byId.keys()]);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 
   // PR numbers: `gh` per repo is slow (~0.5s), so refresh at most 5 stale rows
   // per tick (oldest first, 60s TTL) — the store is the cache, since each
@@ -273,7 +280,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
           branch: elsewhere && "branch" in pr ? pr.branch : undefined,
           fetchedAt: now,
         };
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }),
   );
   if (prStale.length) save();

@@ -8,6 +8,7 @@ import { searchIndex, type ContentIndex } from "./search-index";
 import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";
 import { jsonlLines } from "./jsonl-reader";
+import { traceCatch } from "./debug";
 
 const home = homedir();
 const projectsDir = `${home}/.claude/projects`;
@@ -97,7 +98,8 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
     for (const entry of looseEntries) {
       if (entry) rawEntries.push(entry);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal: search lists what the scan found before it failed
   }
 
@@ -111,7 +113,9 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         const artifacts = await readSearchArtifacts(entry.fullPath);
         if (artifacts.lastTurnAt !== undefined) entry.lastTurnAtMs = artifacts.lastTurnAt;
         if (artifacts.lastAssistant) entry.lastAssistant = artifacts.lastAssistant;
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }),
   );
 
@@ -123,14 +127,17 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
 
       try {
         baseRepoPath = await getBaseRepoPath(entry.projectPath);
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
 
       // Check if projectPath still exists (for worktree detection)
       if (entry.projectPath !== baseRepoPath) {
         try {
           const exists = await Bun.file(`${entry.projectPath}/.git`).exists();
           if (!exists) isDeletedWorktree = true;
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           isDeletedWorktree = true;
         }
       }
@@ -322,7 +329,8 @@ function parseConversationRecords(chunk: string): ConversationRecord[] {
         text: text.replace(/\s+/g, " ").trim(),
         at: Number.isFinite(ts) ? ts : null,
       });
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       continue;
     }
   }
@@ -360,7 +368,8 @@ export async function readSearchArtifacts(filePath: string): Promise<{
       if (lastTurnAt !== undefined && lastAssistant !== undefined) break;
     }
     return { lastTurnAt, lastAssistant };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return {}; // missing/unreadable transcript — entry keeps its header metadata
   }
 }
@@ -449,7 +458,8 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
       gitBranch,
       projectPath,
     };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }

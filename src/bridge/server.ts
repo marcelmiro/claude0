@@ -185,6 +185,7 @@ import type {
   ClientError,
   ClientErrorRequest,
 } from "../types";
+import { traceCatch } from "../core/debug";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
 
@@ -298,7 +299,16 @@ const TAILSCALE = Bun.which("tailscale") ?? "tailscale";
 
 /** The session's terms, skills, recent prose and the personal vocabulary, for one dictation. */
 async function dictationContextFor(sessionId: string): Promise<DictationContext> {
-  const [skills, tx] = await Promise.all([sessionSkills(sessionId).catch(() => []), getTranscript(sessionId).catch(() => null)]);
+  const [skills, tx] = await Promise.all([
+    sessionSkills(sessionId).catch((err: unknown) => {
+      traceCatch(err);
+      return [];
+    }),
+    getTranscript(sessionId).catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    }),
+  ]);
   // The last discovery, not sessionsPayload(): a cache over 10s old makes that wait on a
   // full recompute, in front of the transcription the user is waiting for.
   const row = (lastDiscovered ?? []).find((s) => s.id === sessionId);
@@ -453,7 +463,8 @@ function shellBuild(): string {
       for (const rel of SHELL_FILES) hash.update(rel).update(readFileSync(`${PUBLIC_DIR}/${rel}`));
       buildMemo = { key, id: hash.digest("hex").slice(0, 16), checkedAt: now };
     } else buildMemo.checkedAt = now;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* a shell file vanished mid-edit: keep the last id; its own request 404s */
   }
   return buildMemo.id;
@@ -545,11 +556,13 @@ function pruneOldUploads(): void {
       try {
         // recursive: a non-image attachment lives in its own <uuid>/ dir
         if (now - statSync(p).mtimeMs > UPLOAD_MAX_AGE_MS) rmSync(p, { force: true, recursive: true });
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // file vanished mid-scan — ignore
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // uploads dir not created yet — nothing to prune
   }
 }
@@ -720,7 +733,8 @@ function getInboxStore(): InboxStore | null {
   if (!inboxStore) {
     try {
       inboxStore = new InboxStore(undefined, { existingOnly: !OWNS_HOME });
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return null;
     }
   }
@@ -756,7 +770,8 @@ function seedInboxRow(store: InboxStore, id: string, now: number): void {
       branch: s.branch,
     };
     store.seedSnapshotRow(id, JSON.stringify(row));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // seed is visibility-only; the verb's own write already succeeded
   }
 }
@@ -821,7 +836,9 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>, servable
     if (!hit) return start(key); // cold miss — block, deduped
     if (Date.now() - hit.ts >= ttl) {
       if (!servable(hit.value)) return start(key);
-      start(key).catch(() => {}); // expired — revalidate behind the response
+      start(key).catch((err: unknown) => {
+        traceCatch(err);
+      }); // expired — revalidate behind the response
     }
     return hit.value;
   };
@@ -864,7 +881,11 @@ const unknownPr = (): PullRequestInfo => ({ state: "none", unknown: true });
 const prLookups = (sessionId: string): PrLookups => ({
   byBranch: (dir) => prByBranch(`${sessionId}\0${dir}`).catch(unknownPr),
   byNumber: (slug, n) => prByNumber(`${slug}#${n}`).catch(unknownPr),
-  slugOf: (dir) => prSlug(dir).catch(() => ""),
+  slugOf: (dir) =>
+    prSlug(dir).catch((err: unknown) => {
+      traceCatch(err);
+      return "";
+    }),
 });
 // The transcript scan is incremental and pins worktree PRs, so it lives across requests. One
 // compute runs per session and at most one waits: a request joins the waiting one, which starts
@@ -905,7 +926,9 @@ async function sessionSkills(sessionId: string): Promise<SlashCommand[]> {
       const pane = (await listPanes()).find((p) => p.paneId === paneId);
       if (pane?.currentPath) repoDir = await getBaseRepoPath(pane.currentPath);
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   const hit = skillsCache.get(repoDir);
   if (hit && Date.now() - hit.ts < 30_000) return hit.list;
   const list = await listSlashCommands(repoDir || undefined);
@@ -953,7 +976,10 @@ async function sessionsPayload(): Promise<SessionsPayload> {
   if (!sessionsCache) return startSessionsRefresh();
   const age = Date.now() - sessionsCache.ts;
   if (age >= SESSIONS_MAX_STALE_MS) return startSessionsRefresh();
-  if (age >= SESSIONS_FRESH_MS) startSessionsRefresh().catch(() => {}); // revalidate behind the response
+  if (age >= SESSIONS_FRESH_MS)
+    startSessionsRefresh().catch((err: unknown) => {
+      traceCatch(err);
+    }); // revalidate behind the response
   return sessionsCache.value;
 }
 
@@ -1203,7 +1229,8 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       }
       for (const r of value) if (!seen.has(r.id)) ordered.push(r);
       rows = ordered;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // store unreadable this pass — serve the untagged discovery rows, flagged stale
     }
   }
@@ -1287,7 +1314,8 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
         await saveNameCache(fresh);
         kickSessionsPush(); // re-project + push with the new names
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // naming is best-effort — never let it crash the server
     } finally {
       if (locked) await releaseNamingLock();
@@ -1313,7 +1341,8 @@ function touchMarker(path: string): void {
   if (!OWNS_HOME) return;
   try {
     closeSync(openSync(path, "w")); // create/truncate → bumps mtime to now
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* marker is best-effort */
   }
 }
@@ -1321,7 +1350,8 @@ function clearMarker(path: string): void {
   if (!OWNS_HOME) return;
   try {
     unlinkSync(path);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* already gone */
   }
 }
@@ -1333,7 +1363,8 @@ function touchDeviceConsumer(deviceId: string): void {
   if (!OWNS_HOME) return;
   try {
     mkdirSync(CONSUMERS_DIR, { recursive: true });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* marker is best-effort */
   }
   touchMarker(`${CONSUMERS_DIR}/${deviceId}`);
@@ -1397,7 +1428,9 @@ function kickSessionsPush(sessionId?: string): void {
     }
     idleRecompute ??= setTimeout(() => {
       idleRecompute = null;
-      void startSessionsRefresh().catch(() => {});
+      void startSessionsRefresh().catch((err: unknown) => {
+        traceCatch(err);
+      });
     }, IDLE_RECOMPUTE_MS);
     if (sessionId) scheduleTranscriptPush(sessionId);
     return;
@@ -1407,9 +1440,20 @@ function kickSessionsPush(sessionId?: string): void {
     // A compute is mid-flight and won't see this change (turn-end bursts: the Stop
     // event lands while the last PostToolUse's compute runs) — run one more after
     // it. Concurrent chains dedupe: the first re-kick claims the slot, the rest join.
-    void sessionsRefreshing.catch(() => {}).then(() => void startSessionsRefresh().catch(() => {}));
+    void sessionsRefreshing
+      .catch((err: unknown) => {
+        traceCatch(err);
+      })
+      .then(
+        () =>
+          void startSessionsRefresh().catch((err: unknown) => {
+            traceCatch(err);
+          }),
+      );
   } else {
-    void startSessionsRefresh().catch(() => {});
+    void startSessionsRefresh().catch((err: unknown) => {
+      traceCatch(err);
+    });
   }
   if (sessionId) scheduleTranscriptPush(sessionId);
 }
@@ -1455,7 +1499,8 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
         if (f.bytes >= PUSH_TRACE_BYTES) console.error(`push-trace: ${JSON.stringify({ ...f, turns })}`);
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // compose failed this pass — the next change (or the client's fallback GET) covers it
   } finally {
     const again = txComposing.get(sessionId);
@@ -1482,7 +1527,9 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
     subWatchers.delete(deviceId);
     try {
       old.close();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   if (!sessionId || FIXTURES) return;
   try {
@@ -1498,7 +1545,8 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
     // A newer call superseded this one while the path resolved — never leak a watcher.
     if (subWatcherGen.get(deviceId) === gen) subWatchers.set(deviceId, w);
     else w.close();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // watcher is an enhancement — hook events + safety polls still drive pushes
   }
 }
@@ -1546,7 +1594,9 @@ function streamResponse(deviceId?: string): Response {
           .then((value) => {
             if (oldSnapshot) stream.pushSessions(value, sessionsCache?.ts ?? Date.now(), controller);
           })
-          .catch(() => {});
+          .catch((err: unknown) => {
+            traceCatch(err);
+          });
     },
     cancel() {
       if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
@@ -1729,7 +1779,8 @@ async function route(req: Request): Promise<Response> {
   if (method === "GET" && path === "/push/vapid-key") {
     try {
       return json({ key: await getVapidPublicKey() } satisfies PushVapidKey);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // Keypair generation/persist failed — refuse rather than hand out a key
       // that won't survive the process (the client retries on next launch).
       return json({ ok: false, reason: "vapid-unavailable" } satisfies Refusal, 500);
@@ -1771,7 +1822,12 @@ async function route(req: Request): Promise<Response> {
   // EventSource FIRST (so no heartbeat re-touches the marker on a lingering
   // socket), then beacons. Body is text/plain (sendBeacon can't set headers).
   if (method === "POST" && path === "/push/goodbye") {
-    const d = (await req.text().catch(() => "")).trim();
+    const d = (
+      await req.text().catch((err: unknown) => {
+        traceCatch(err);
+        return "";
+      })
+    ).trim();
     if (isValidDeviceId(d)) {
       clearDeviceConsumer(d);
       // Backgrounded = not watching: drop the transcript subscription (and its JSONL
@@ -1961,7 +2017,10 @@ async function route(req: Request): Promise<Response> {
   // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
   if (method === "POST" && path === "/net/trace") {
     // NetTraceRequest, logged as it is.
-    const entries: unknown = await req.json().catch(() => []);
+    const entries: unknown = await req.json().catch((err: unknown) => {
+      traceCatch(err);
+      return [];
+    });
     if (Array.isArray(entries)) {
       const list: unknown[] = entries.slice(0, 50);
       for (const e of list) {
@@ -1975,7 +2034,10 @@ async function route(req: Request): Promise<Response> {
   // Portkey's uncaught errors and unhandled rejections (docs/portkey.md § Client errors):
   // one `client-error:` line each.
   if (method === "POST" && path === "/client/errors") {
-    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch(() => ({}));
+    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
     if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
     const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
     const device = deviceOf(req);
@@ -1988,13 +2050,25 @@ async function route(req: Request): Promise<Response> {
 
   // Rare on-device failures from dictation and the composer button (`dtrace` in dictation.js).
   if (method === "POST" && path === "/dictation/trace") {
-    console.error(`dictation-trace: ${(await req.text().catch(() => "")).slice(0, 1000)}`);
+    console.error(
+      `dictation-trace: ${(
+        await req.text().catch((err: unknown) => {
+          traceCatch(err);
+          return "";
+        })
+      ).slice(0, 1000)}`,
+    );
     return json({ ok: true });
   }
 
   // Temporary viewport diagnostics for the layout-clipping bug (the trail script in index.html).
   if (method === "POST" && path === "/viewport/trace") {
-    const text = (await req.text().catch(() => "")).slice(0, 8000);
+    const text = (
+      await req.text().catch((err: unknown) => {
+        traceCatch(err);
+        return "";
+      })
+    ).slice(0, 8000);
     console.error(`viewport-trace: ${JSON.stringify({ device: deviceOf(req), text })}`);
     return json({ ok: true });
   }
@@ -2005,7 +2079,10 @@ async function route(req: Request): Promise<Response> {
     if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
     if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
-    const form = await req.formData().catch(() => null);
+    const form = await req.formData().catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    });
     const audio = form?.get("audio");
     if (!(audio instanceof File) || audio.size < 1024) return json({ ok: false, reason: "no-audio" } satisfies DictateRefusal, 400);
     if (PRIMARY) refreshVocabIfStale(); // mining re-runs process.argv[1], which in a dev bridge is src/dev/serve.ts
@@ -2147,7 +2224,10 @@ async function route(req: Request): Promise<Response> {
   const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
   if (method === "POST" && handoff) {
     // A JSON null refuses as bad-decision here (400), where other routes answer it with the 500.
-    const body: Untrusted<SessionVerbBodies["handoff"]> = await jsonBody<SessionVerbBodies["handoff"]>(req).catch(() => ({}));
+    const body: Untrusted<SessionVerbBodies["handoff"]> = await jsonBody<SessionVerbBodies["handoff"]>(req).catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
     if (typeof body.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
@@ -2207,7 +2287,10 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(message[1]!);
     // Multipart = a message with attachments; JSON = the original text-only path.
     if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
-      const form = await req.formData().catch(() => null);
+      const form = await req.formData().catch((err: unknown) => {
+        traceCatch(err);
+        return null;
+      });
       if (!form) return json({ ok: false, reason: "bad-form" } satisfies Refusal, 400);
       // multipart/form-data encoding rewrites every LF in a text field to CRLF (per spec,
       // unlike the JSON path), so a multi-line caption would reach the pane — and Claude's
@@ -2304,7 +2387,8 @@ async function route(req: Request): Promise<Response> {
         const now = Date.now();
         seedInboxRow(store, id, now);
         stored = store.archive(id, now);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // store write failed — the pane-kill result still answers the client
       }
     }
@@ -2343,7 +2427,9 @@ async function route(req: Request): Promise<Response> {
       return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
     }
     seedInboxRow(store, id, now);
-    await archiveSession(id).catch(() => {}); // kill the pane; no-pane is fine
+    await archiveSession(id).catch((err: unknown) => {
+      traceCatch(err);
+    }); // kill the pane; no-pane is fine
     kickSessionsPush(id);
     // wakeAt lets the client toast the resolved moment without re-deriving it
     return json({ ok: true, wakeAt } satisfies ActionReply);
@@ -2358,7 +2444,9 @@ async function route(req: Request): Promise<Response> {
     if (!store) return inboxUnavailable();
     if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
     seedInboxRow(store, id, Date.now());
-    await archiveSession(id).catch(() => {});
+    await archiveSession(id).catch((err: unknown) => {
+      traceCatch(err);
+    });
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
   }
@@ -2422,7 +2510,9 @@ async function route(req: Request): Promise<Response> {
         const now = Date.now();
         store.clearDisposition(id, now, "manual");
         store.unarchive(id, now);
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
     historyCache = null; // the row's isActive/restorable just changed
     kickSessionsPush(id); // re-derive + push the now-live status
@@ -2467,7 +2557,9 @@ async function route(req: Request): Promise<Response> {
   const interrupt = path.match(/^\/sessions\/([^/]+)\/interrupt$/);
   if (method === "POST" && interrupt) {
     const id = decodeURIComponent(interrupt[1]!);
-    await typing.get(id)?.catch(() => {});
+    await typing.get(id)?.catch((err: unknown) => {
+      traceCatch(err);
+    });
     const result = await interruptSession(id);
     if (result.ok) reconcileAfterInterrupt(id);
     return sendResult(result);
@@ -2547,7 +2639,8 @@ function watchLiveState(): void {
         lastUnreadKey = key;
         kickSessionsPush(); // re-project + push with the new unread flags
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // state.json missing/locked mid-write — the next change/tick retries
     }
   };
@@ -2559,7 +2652,8 @@ function watchLiveState(): void {
       if (unreadTimer) clearTimeout(unreadTimer);
       unreadTimer = setTimeout(() => void checkUnread(), 300);
     });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     setInterval(() => void checkUnread(), 3000);
   }
 
@@ -2584,7 +2678,8 @@ function watchLiveState(): void {
       const v = store.dataVersion();
       if (lastInboxVersion !== null && v !== lastInboxVersion) kickSessionsPush();
       lastInboxVersion = v;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // db mid-replace or briefly locked — the next tick retries
     }
   }, 1000);
@@ -2606,7 +2701,9 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
 
   // Warm the config cache so sync paths (abbreviateRepo in fork window naming)
   // see user config before the first route-level loadConfig() refreshes it.
-  void loadConfig().catch(() => {});
+  void loadConfig().catch((err: unknown) => {
+    traceCatch(err);
+  });
 
   if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
@@ -2646,7 +2743,9 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // Pre-warm the /sessions projection so the phone's first request after a bridge
   // (re)start hits the served-from-cache path instead of paying the discovery sweep.
   if (PRIMARY) {
-    void computeSessionsPayload().catch(() => {});
+    void computeSessionsPayload().catch((err: unknown) => {
+      traceCatch(err);
+    });
     void pruneReports();
     setInterval(() => void pruneReports(), 86_400_000).unref();
   }

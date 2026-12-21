@@ -8,6 +8,7 @@ import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
 import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
 import { C } from "../sidebar/ansi";
 import { stripAttachmentPrefix } from "../shared/message-text.js";
+import { traceCatch } from "../core/debug";
 
 export interface Span {
   t: string;
@@ -281,7 +282,8 @@ function blocks(tokens: Token[], max: number): Line[] {
 export function markdown(text: string, max: number): Line[] {
   try {
     return blocks(lexer(text), max);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return body(wrap([{ t: text }], max));
   }
 }

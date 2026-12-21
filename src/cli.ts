@@ -90,6 +90,7 @@ import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 import { parseClaudeSettings, parseHookEvent } from "./core/claude-formats";
 import { has, isRecord, parseJson } from "./core/parse";
+import { traceCatch } from "./core/debug";
 
 const home = homedir();
 
@@ -164,7 +165,8 @@ export async function next(): Promise<void> {
         }
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Not in tmux context
   }
 
@@ -304,7 +306,10 @@ const KEEP_NAMES = new Set([...SHELL_NAMES, "dev"]);
 export async function reset(): Promise<void> {
   try {
     // Populate the config cache so abbreviateRepo sees ui.repoAbbreviations.
-    await loadConfig().catch(() => null);
+    await loadConfig().catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    });
     // Get all panes to map windows to repo paths
     const panes = await listPanes();
     const windowRepos = new Map<string, string>();
@@ -362,7 +367,8 @@ export async function reset(): Promise<void> {
     }
 
     console.log(`Reset ${count} window${count !== 1 ? "s" : ""}`);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     console.error("Failed to list tmux windows");
     process.exit(1);
   }
@@ -875,7 +881,8 @@ async function ensureResurrect(home: string, role: DeploymentRole): Promise<stri
     }
     console.log(`tmux-resurrect installed: ${dir} (pinned ${RESURRECT_COMMIT.slice(0, 12)})`);
     return dir;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Offline or git absent — a run-shell line pointing at nothing would error on
     // every tmux start, so degrade to no line; the next setup run retries.
     rmSync(dir, { recursive: true, force: true });
@@ -905,7 +912,10 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   // the launcher's (both shared with doctor's freshness check so the two can't
   // diverge). A config change lands on the next setup run (the tmux fragment is
   // re-sourced below when it differs).
-  const config = await loadConfig().catch(() => null);
+  const config = await loadConfig().catch((err: unknown) => {
+    traceCatch(err);
+    return null;
+  });
   const keys = tmuxKeys(config);
   const staleBinds: string[][] = [];
 
@@ -920,7 +930,9 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     let existing = "";
     try {
       existing = await Bun.file(file.target).text();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (file.source.endsWith("tmux.conf") && existing && existing !== wanted) {
       // A re-source binds the new keys but never unbinds the old — collect the
       // previously installed binds so the live server can drop any that changed.
@@ -946,7 +958,9 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     let installedCommand = "";
     try {
       installedCommand = readlinkSync(commandTarget);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (installedCommand !== commandSource) {
       await Bun.$`mkdir -p ${home}/.local/bin`.quiet();
       rmSync(commandTarget, { force: true });
@@ -979,7 +993,9 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     let existing = "";
     try {
       existing = await Bun.file(entry.path).text();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (!(await importAccepted(entry.path, entry.aux, entry.fragment))) {
       const prefix = existing.length === 0 ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
       await Bun.write(entry.path, `${existing}${prefix}# Claude0 integration (managed by claude0 setup)\n${entry.line}\n`);
@@ -1159,7 +1175,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   let settings: ClaudeSettings = {};
   try {
     settings = parseClaudeSettings(await Bun.file(settingsPath).text()) ?? {};
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // No settings file — start fresh (a malformed one parses to null, and starts fresh too)
   }
   if (!settings.hooks) settings.hooks = {};
@@ -1275,7 +1292,9 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
         await Bun.$`mkdir -p ${PATHS.dir}`.quiet();
         await Bun.write(autostart, "");
       }
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
   }
 
   // Host provisioning runs last on both exit paths so the guided auth
@@ -1322,7 +1341,10 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     console.log(`Inbox daemon ${daemonResult} (launchd: com.claude0.daemon — snooze wakes fire without a terminal open).`);
   }
   if (imagePasteResult !== "unchanged") {
-    const config = await loadConfig().catch(() => null); // same file the installer rendered from
+    const config = await loadConfig().catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    }); // same file the installer rendered from
     console.log(
       `Image paste service ${imagePasteResult}: ${describeKey(imagePasteKey(config))} in ${terminalBundleId(config)} pastes the clipboard image into the focused Claude session.`,
     );
@@ -1404,7 +1426,9 @@ async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"
   let existing = "";
   try {
     existing = await Bun.file(plistPath).text();
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   const changed = existing !== plist;
   if (changed) {
     await Bun.$`mkdir -p ${agentDir}`.quiet();
@@ -1445,7 +1469,10 @@ async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"
 async function installImagePasteService(home: string, role: DeploymentRole): Promise<"installed" | "updated" | "unchanged"> {
   if (process.platform !== "darwin") return "unchanged";
   // Read after the client prompt above may have saved terminal.remoteHost.
-  const config = await loadConfig().catch(() => null);
+  const config = await loadConfig().catch((err: unknown) => {
+    traceCatch(err);
+    return null;
+  });
   const install = imagePasteManifest(home, config, await readServiceTemplates(`${import.meta.dir}/../config`));
   const wanted = role === "client" && Boolean(config?.terminal.remoteHost);
   if (!wanted) {
@@ -1469,7 +1496,9 @@ async function installImagePasteService(home: string, role: DeploymentRole): Pro
     try {
       existing = await Bun.file(file.path).text();
       existed = true;
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (existing === file.content) continue;
     await Bun.write(file.path, file.content); // creates Contents/
     changed = true;
@@ -1526,7 +1555,8 @@ export async function receiveImage(): Promise<void> {
       if (total > IMAGE_MAX_BYTES) return refuse(`image exceeds ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
       chunks.push(chunk);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return refuse("could not read the image");
   }
   const bytes = Buffer.concat(chunks);
@@ -1552,7 +1582,8 @@ export async function receiveImage(): Promise<void> {
         pane = { id, claude, shellMode: shellModeInput(flattenStyled(capture, false)) !== null };
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // no tmux server — reads as no client attached
   }
 
@@ -1561,7 +1592,9 @@ export async function receiveImage(): Promise<void> {
   let path: string | null = null;
   try {
     path = await saveUploadedBytes(bytes, "image/png");
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   if (!path) return refuse("could not store the image");
   await sendBracketedPaste(pane!.id, path);
 }
@@ -1636,7 +1669,8 @@ async function onDefaultTmuxServer(): Promise<boolean> {
   try {
     const path = (await Bun.$`tmux display-message -p '#{socket_path}'`.quiet().text()).trim();
     return path.split("/").pop() === "default";
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false; // no server reachable — nothing to save/restore anyway
   }
 }
@@ -1665,7 +1699,8 @@ export async function saveSessions(): Promise<void> {
       .split("\n")
       .map(parsePaneCoordLine)
       .filter((p) => p !== null);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return;
   }
 
@@ -1677,7 +1712,8 @@ export async function saveSessions(): Promise<void> {
     for (const entry of Object.values(prior?.sessions ?? {})) {
       previousCwdBySession.set(entry.sessionId, entry.cwd);
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // no prior map (first save) or unreadable — every pane cwd is taken as-is
   }
 
@@ -1700,7 +1736,8 @@ export async function saveSessions(): Promise<void> {
   try {
     await Bun.$`mkdir -p ${PATHS.dir}`.quiet();
     await Bun.write(RESURRECT_SESSIONS_PATH, JSON.stringify(map, null, 2));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — running in hook context
   }
 }
@@ -1725,7 +1762,9 @@ export async function restoreSessions(): Promise<void> {
   let map: ResurrectSessionMap | null = null;
   try {
     map = parseResurrectSessionMap(await Bun.file(RESURRECT_SESSIONS_PATH).text());
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   if (!map) {
     console.log("No saved session map found. Run 'claude0 save-sessions' first or configure the tmux-resurrect hook.");
     return;
@@ -1745,7 +1784,8 @@ export async function restoreSessions(): Promise<void> {
       .split("\n")
       .map(parsePaneCoordLine)
       .filter((p) => p !== null);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     console.error("Failed to list tmux panes.");
     return;
   }
@@ -1785,7 +1825,8 @@ export async function restoreSessions(): Promise<void> {
         skipped++;
         continue;
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       skipped++;
       continue;
     }
@@ -1797,7 +1838,10 @@ export async function restoreSessions(): Promise<void> {
     // Resolving the directory touches the filesystem (and may consolidate a moved transcript).
     // A throw here must cost this one pane its cwd, not abort the loop and leave every later
     // pane unrestored — so it degrades to the bare resume this command has always done.
-    const dir = await resolveRestoreTarget(entry.sessionId, entry.cwd).catch(() => null);
+    const dir = await resolveRestoreTarget(entry.sessionId, entry.cwd).catch((err: unknown) => {
+      traceCatch(err);
+      return null;
+    });
     const cmd = dir
       ? `cd ${shellQuote(dir)}; claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`
       : `claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`;
@@ -1805,7 +1849,8 @@ export async function restoreSessions(): Promise<void> {
       await Bun.$`tmux send-keys -t ${paneId} ${cmd} Enter`.quiet();
       launched.add(entry.sessionId);
       restored++;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       skipped++;
     }
   }
@@ -1881,7 +1926,8 @@ export async function questionHook(): Promise<void> {
   let input: HookEvent | null = null;
   try {
     input = parseHookEvent(await Bun.stdin.text());
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     process.exit(0); // unreadable stdin → neutral (native widget)
   }
   const sessionId: string = input?.session_id ?? "";
@@ -1907,7 +1953,8 @@ export async function questionHook(): Promise<void> {
         tool: "AskUserQuestion",
       } satisfies Required<Omit<PendingHold, "input">>),
     );
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     process.exit(0); // can't register the hold → neutral
   }
 
@@ -1967,7 +2014,8 @@ export async function questionHook(): Promise<void> {
         );
         process.exit(0);
       }
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       // no decision yet (or a torn/mismatched file) — keep waiting
     }
     await Bun.sleep(500);
@@ -2024,7 +2072,10 @@ export async function daemon(): Promise<void> {
 
   // Populate the config cache once for the daemon's lifetime: the sidebar
   // renderer's rows read ui.repoAbbreviations and its tmux wiring reads tmux.keys.
-  await loadConfig().catch(() => null);
+  await loadConfig().catch((err: unknown) => {
+    traceCatch(err);
+    return null;
+  });
 
   // `--once`: a single wake pass (debugging / manual catch-up).
   if (process.argv.includes("--once")) {
@@ -2099,7 +2150,9 @@ export async function daemon(): Promise<void> {
       const killer = setTimeout(() => child.kill(), 15_000);
       await child.exited;
       clearTimeout(killer);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     // Not awaited: the first build takes ~25s and must not hold discovery behind it.
     // A killed pass loses only its open batch — the next one resumes from the offsets.
     if (Date.now() - lastIndex >= 30_000 && !indexing) {
@@ -2116,7 +2169,9 @@ export async function daemon(): Promise<void> {
           clearTimeout(killer);
           indexing = false;
         });
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
     }
     if (Date.now() - lastWakePass >= 15_000) {
       lastWakePass = Date.now();
@@ -2128,7 +2183,8 @@ export async function daemon(): Promise<void> {
         } finally {
           store.close();
         }
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // tmux down (server not started yet) or db busy — next pass retries
       }
     }
@@ -2159,7 +2215,9 @@ async function periodicResurrectSave(): Promise<void> {
     const killer = setTimeout(() => child.kill(), 60_000);
     killer.unref?.();
     void child.exited.finally(() => clearTimeout(killer));
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2191,9 +2249,14 @@ export async function sidebarCtl(cmd: string | undefined, paneId: string | undef
             resolve();
           },
         },
-      }).catch(() => resolve());
+      }).catch((err: unknown) => {
+        traceCatch(err);
+        resolve();
+      });
     });
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2212,7 +2275,10 @@ export async function notify(message: string): Promise<void> {
     process.exit(2);
   }
   // Populate the config cache so resolveVapidContact sees notifications.pushContact.
-  await loadConfig().catch(() => null);
+  await loadConfig().catch((err: unknown) => {
+    traceCatch(err);
+    return null;
+  });
   const { listDeviceIds, sendWebPush } = await import("./core/web-push");
   const ids = listDeviceIds();
   if (ids.length === 0) {

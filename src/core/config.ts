@@ -4,6 +4,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
 import { isOneOf, isRecord as isObject } from "./parse";
+import { traceCatch } from "./debug";
 
 // CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
@@ -345,7 +346,8 @@ export async function loadConfig(): Promise<Config> {
   let text: string;
   try {
     text = await Bun.file(PATHS.config).text();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return (cachedConfig = cloneDefault());
   }
 

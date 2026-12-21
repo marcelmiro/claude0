@@ -25,6 +25,7 @@ import type { InboxStore } from "./inbox-store";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
 import { parseHookEvent } from "./claude-formats";
 import { has, isRecord, parseJson } from "./parse";
+import { traceCatch } from "./debug";
 
 export const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
@@ -56,7 +57,9 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
           utimesSync(file, new Date(now), new Date(now));
           continue;
         }
-      } catch {}
+      } catch (err) {
+        traceCatch(err);
+      }
       writeFileSync(`${file}.tmp`, body);
       renameSync(`${file}.tmp`, file);
     }
@@ -64,7 +67,9 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
       if (!f.endsWith(".json") || livePids.has(Number(f.slice(0, -5)))) continue;
       if (now - statSync(`${dir}/${f}`).mtimeMs > KEEP_MS) rmSync(`${dir}/${f}`, { force: true });
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** A `peers/<pid>.json` as `recordPeerAddresses` wrote it, or null. */
@@ -90,11 +95,13 @@ export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
         const path = `${dir}/${f}`;
         const address = parseAddress(readFileSync(path, "utf8"));
         return address ? [{ ...address, seenAt: statSync(path).mtimeMs }] : [];
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return [];
       }
     });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -157,11 +164,14 @@ async function checkHandoff(child: string, to: string, live: NativeAddress[]): P
 function claim(file: string): boolean {
   try {
     if (Date.now() - statSync(file).mtimeMs > STALE_CLAIM_MS) rmSync(file, { force: true });
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   try {
     closeSync(openSync(file, "wx"));
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -170,7 +180,9 @@ function claim(file: string): boolean {
 export function log(line: string): void {
   try {
     appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**

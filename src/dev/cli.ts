@@ -9,6 +9,7 @@ import { findClaudeProcesses } from "../core/process";
 import { inputBoxRow } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
 import { sandboxDir, sandboxPaths } from "./sandbox";
+import { traceCatch } from "../core/debug";
 
 const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
        c0 dev say [--session ID] TEXT | pane [ID] | tmux ARGS… | env        (sandbox only)
@@ -135,7 +136,10 @@ export async function dev(args: string[]) {
       const entry = parseDev(
         await Bun.file(file)
           .json()
-          .catch(() => null),
+          .catch((err: unknown) => {
+            traceCatch(err);
+            return null;
+          }),
       );
       if (entry) {
         print(entry);
@@ -302,7 +306,10 @@ export async function dev(args: string[]) {
   if (up.mode === "sandbox") {
     const s: unknown = await Bun.file(`${sandbox.dir}/sandbox.json`)
       .json()
-      .catch(() => null);
+      .catch((err: unknown) => {
+        traceCatch(err);
+        return null;
+      });
     const sessionId = isRecord(s) ? str(s.sessionId) : undefined;
     if (sessionId) console.log(`  Claude session ${sessionId}`);
   }

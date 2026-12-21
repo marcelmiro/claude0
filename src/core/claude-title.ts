@@ -8,6 +8,7 @@ import { PATHS } from "./config";
 import { CLAUDE_TITLES_DIR } from "./launch-command";
 import { loadNativeTitles, type NativeTitle } from "./session-state";
 import { parseNativeSessionFile } from "./claude-formats";
+import { traceCatch } from "./debug";
 
 export type TitleRow = { id: string; name: string };
 
@@ -36,7 +37,9 @@ export async function syncClaudeTitles(rows: TitleRow[]): Promise<void> {
     for (const t of titlesToWrite(rows, await loadNativeTitles(), Date.now())) {
       await log(`${t.id} ${JSON.stringify(t.was)} -> ${JSON.stringify(t.name)} ${writeNativeName(t.file, t.id, t.name)}`);
     }
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /**
@@ -61,11 +64,15 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
 function remember(sessionId: string, name: string): void {
   try {
     if (readFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, "utf8") === name) return;
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   try {
     mkdirSync(CLAUDE_TITLES_DIR, { recursive: true });
     writeFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, name);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 /** A file, not stderr: the daemon discards discovery's stderr. Rotates to `.1` past LOG_MAX. */
@@ -78,5 +85,7 @@ async function log(line: string): Promise<void> {
     );
     if (size > LOG_MAX) await rename(LOG, `${LOG}.1`);
     await appendFile(LOG, `${new Date().toISOString()} ${line}\n`);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }

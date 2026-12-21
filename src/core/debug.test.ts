@@ -1,0 +1,74 @@
+import { test, expect, afterEach, setSystemTime } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { PATHS } from "./config";
+import { debugLog, traceCatch } from "./debug";
+
+const LOG = `${PATHS.dir}/debug.log`;
+// Past any enabled-check the module cached at import, then past its recheck interval each tick.
+let clock = Date.now() + 3_600_000;
+const tick = () => setSystemTime(new Date((clock += 10_000)));
+const enable = (text = "") => {
+  mkdirSync(PATHS.dir, { recursive: true });
+  writeFileSync(LOG, text);
+  tick();
+};
+
+afterEach(() => {
+  setSystemTime();
+  rmSync(LOG, { force: true });
+});
+
+test("with no debug.log, a traced catch writes nothing and creates no file", () => {
+  tick();
+  traceCatch(new Error("boom"));
+  expect(existsSync(LOG)).toBe(false);
+});
+
+test("a traced catch records its call site and the error", () => {
+  enable();
+  function readsConfig() {
+    try {
+      JSON.parse("{");
+    } catch (err) {
+      traceCatch(err);
+    }
+  }
+  readsConfig();
+  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ readsConfig: SyntaxError: /);
+});
+
+test("a promise catch with a block body keeps its call site", async () => {
+  enable();
+  await Promise.reject(new Error("gone")).catch((err: unknown) => {
+    traceCatch(err);
+  });
+  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+.*: Error: gone$/m);
+});
+
+test("deleting debug.log turns logging off at once, without the next write recreating it", () => {
+  enable();
+  traceCatch(new Error("before"));
+  rmSync(LOG);
+  traceCatch(new Error("inside the recheck window"));
+  expect(existsSync(LOG)).toBe(false);
+});
+
+test("lines are appended after what is there, each naming its process", async () => {
+  enable("another process's line\n");
+  await debugLog("one");
+  await debugLog("two");
+  const lines = readFileSync(LOG, "utf8").trimEnd().split("\n");
+  expect(lines[0]).toBe("another process's line");
+  expect(lines).toHaveLength(3);
+  expect(lines[1]).toMatch(/ \[\S+ \d+\] one$/);
+  expect(lines[2]).toMatch(/ \[\S+ \d+\] two$/);
+});
+
+test("past its size cap the log keeps its newer half, cut at a line boundary", async () => {
+  enable(Array.from({ length: 12_000 }, (_, i) => `old line ${i} ${"x".repeat(40)}`).join("\n") + "\n");
+  await debugLog("newest");
+  const text = readFileSync(LOG, "utf8");
+  expect(text.length).toBeLessThan(400 * 1024);
+  expect(text).toMatch(/^old line \d+ x+\n/);
+  expect(text.trimEnd().endsWith("newest")).toBe(true);
+});

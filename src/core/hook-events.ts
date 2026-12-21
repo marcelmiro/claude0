@@ -21,6 +21,7 @@ import { parseHookEvent } from "./claude-formats";
 import type { HookEvent, PendingToolCall } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
+import { traceCatch } from "./debug";
 
 export const EVENTS_DIR = `${PATHS.dir}/events`;
 
@@ -34,7 +35,8 @@ export function hasEventLog(sessionId: string): boolean {
   try {
     readFileSync(eventLogPath(sessionId));
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -50,7 +52,8 @@ export function readEvents(sessionId: string): HookEvent[] {
   const read = (path: string): string => {
     try {
       return readFileSync(path, "utf8");
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return ""; // absent — no log yet (opt-in fallback handles it) or not rotated yet
     }
   };
@@ -147,7 +150,8 @@ function* linesNewestFirst(path: string): Generator<string> {
   let fd: number;
   try {
     fd = openSync(path, "r");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return;
   }
   try {
@@ -226,7 +230,8 @@ export function logQuestionClosed(pre: HookEvent): void {
   if (agent_id) event.agent_id = agent_id;
   try {
     appendFileSync(path, JSON.stringify(event) + "\n");
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // unwritable log — the question then reads as held until the turn's Stop
   }
 }

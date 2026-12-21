@@ -23,6 +23,7 @@ import { readEvents } from "./hook-events";
 import { getSubscription } from "./web-push";
 import type { InputSource, Written } from "../types";
 import { isRecord, parseJson, str } from "./parse";
+import { traceCatch } from "./debug";
 
 export const SOURCE_DIR = `${PATHS.dir}/source`;
 
@@ -65,7 +66,8 @@ export function markPortkeySource(sessionId: string, opts: { deviceId?: string; 
     }
     const marker: Written<SourceMarker> = { deviceId: opts.deviceId ?? undefined, text: opts.text ?? undefined, turnPromptId };
     writeAtomic(markerPath(sessionId), JSON.stringify(marker));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Non-fatal — a missed marker just means no push for this action.
   }
 }
@@ -85,7 +87,8 @@ export function handOverSource(sessionId: string, deviceId: string): void {
       markerPath(sessionId),
       JSON.stringify({ deviceId, text: marker.text, turnPromptId: marker.turnPromptId } satisfies Written<SourceMarker>),
     );
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // No marker (TUI-driven) or unreadable — nothing to hand over.
   }
 }
@@ -120,7 +123,9 @@ export function sourceForSession(sessionId: string): InputSource {
   let marker: SourceMarker | null = null;
   try {
     marker = parseSourceMarker(readFileSync(markerPath(sessionId), "utf8"));
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
   if (!marker) return { source: "tui" }; // no marker (fresh / TUI-only session), or a torn one
 
   const events = readEvents(sessionId);
@@ -149,7 +154,8 @@ export function sourceForSession(sessionId: string): InputSource {
 export function clearSource(sessionId: string): void {
   try {
     unlinkSync(markerPath(sessionId));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Already gone / never marked — fine.
   }
 }

@@ -14,7 +14,7 @@ import { recordTick } from "./core/monitor-gate";
 import { nativeStatus, resolveStatus, hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
 import { loadConfig, configCache, PATHS } from "./core/config";
-import { debugLog } from "./core/debug";
+import { debugLog, traceCatch } from "./core/debug";
 import {
   loadState,
   saveState,
@@ -181,7 +181,8 @@ function acquireMonitorLock(): boolean {
     try {
       writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies MonitorLock), { flag: "wx" });
       return true;
-    } catch {
+    } catch (caught) {
+      traceCatch(caught);
       // Held. Stale if the holder is dead or older than the monitor's own 20s
       // force-exit — then reclaim once.
       try {
@@ -192,13 +193,15 @@ function acquireMonitorLock(): boolean {
           let alive = true;
           try {
             process.kill(lock.pid, 0);
-          } catch {
+          } catch (err) {
+            traceCatch(err);
             alive = false;
           }
           if (alive && Date.now() - lock.ts < 20_000) return false;
         }
         unlinkSync(MONITOR_LOCK);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         return false;
       }
     }
@@ -209,7 +212,9 @@ function acquireMonitorLock(): boolean {
 function releaseMonitorLock(): void {
   try {
     unlinkSync(MONITOR_LOCK);
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 function formatStatus(aggregate: AggregateStatus): string {
@@ -324,7 +329,8 @@ async function main(): Promise<void> {
         await syncWindowPrefix(activeSession, parseInt(activeWindow, 10), otherPanesHaveAttention, anyRunning);
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     // Not in tmux context
   }
 
@@ -621,7 +627,9 @@ async function main(): Promise<void> {
     recordTick(focused, formatStatus(aggregate), tickStart);
     releaseMonitorLock();
     // Still run Phase 2 (lsof + naming) — it writes to separate files
-    phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch(() => {});
+    phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch((err: unknown) => {
+      traceCatch(err);
+    });
     return;
   }
 
@@ -637,7 +645,9 @@ async function main(): Promise<void> {
   releaseMonitorLock();
 
   // Phase 2: hook events + AI naming (runs after stdout, doesn't block tmux)
-  phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch(() => {});
+  phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch((err: unknown) => {
+    traceCatch(err);
+  });
 }
 
 /**
@@ -718,7 +728,9 @@ async function phase2(
           let branch = "";
           try {
             branch = (await Bun.$`git -C ${unnamed.repoPath} branch --show-current`.quiet().text()).trim();
-          } catch {}
+          } catch (err) {
+            traceCatch(err);
+          }
           const { transcriptBytes, ...extras } = await readNamingExtras(unnamed.repoPath, sessionId);
           // Anchor on the existing name so a delivery-phase tail can't rename a
           // good session — unless the transcript has outgrown it, in which case
@@ -803,6 +815,6 @@ async function phase2(
 // invocations and the status bar goes stale.
 setTimeout(() => process.exit(0), 20_000).unref();
 
-main().catch(() => {
-  // Never crash — just output nothing
+main().catch((err: unknown) => {
+  traceCatch(err); // never crash — just output nothing
 });
