@@ -55,6 +55,12 @@ export function parseSubagentMeta(text: string): SubagentMeta | null {
   return isRecord(v) ? v : null;
 }
 
+/** Whether `claude auth status` output says the CLI is logged in. */
+export function claudeLoggedIn(text: string): boolean {
+  const v = parseJson(text);
+  return isRecord(v) && v.loggedIn === true;
+}
+
 /** `settings.json`; the object keeps every key, so a rewrite of it preserves the ones claude0 doesn't type. */
 export function parseClaudeSettings(text: string): ClaudeSettings | null {
   const v = parseJson(text);

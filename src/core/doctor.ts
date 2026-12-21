@@ -23,6 +23,7 @@ import { stopCarriesContextWindow } from "./hook-events";
 import { resolveResurrect, resurrectOptionSet, resurrectRenderDir } from "./resurrect";
 import type { ResurrectResolution } from "./resurrect";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
+import { claudeLoggedIn } from "./claude-formats";
 import { isRecord, parseJson } from "./parse";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
@@ -285,8 +286,7 @@ function authCheck(): DoctorCheck {
     async run() {
       const gh = await probe(["gh", "auth", "status"]);
       const claude = await probe(["claude", "auth", "status"]);
-      const auth = parseJson(claude.out);
-      const loggedIn = isRecord(auth) && auth.loggedIn === true;
+      const loggedIn = claudeLoggedIn(claude.out);
       return [
         gh.code === 0 ? ok("GitHub CLI is authenticated") : fail("GitHub CLI is not authenticated (gh auth login)"),
         loggedIn ? ok("Claude Code is authenticated") : fail("Claude Code is not authenticated (claude login)"),
