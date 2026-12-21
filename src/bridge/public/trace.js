@@ -61,14 +61,14 @@ export function markRecorded(err) {
 
 /**
  * Records an error a catch swallows on purpose. Synchronous and never throws, so it fits any
- * catch; skips a deliberate cancel (AbortError) and a failure net.js already traced.
+ * catch; skips a failure net.js already traced, which covers the app's own cancels. A timed-out
+ * body read never reached that trace (WebKit names it AbortError too), so it is recorded here.
  * @param {unknown} err
  */
 export function traceCatch(err) {
   try {
     if (tracing === false) return;
     if (err !== null && typeof err === "object" && recorded.has(err)) return;
-    if (err instanceof DOMException && err.name === "AbortError") return;
     const site = callerSite(new Error().stack).slice(0, CAUGHT_FIELD_CAPS.site);
     const key = `${site}|${err instanceof Error ? err.name : typeof err}`;
     const now = Date.now();

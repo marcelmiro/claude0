@@ -79,16 +79,16 @@ test("the same site and error name within a minute is counted, and the next entr
   expect(posts.flat().map((e) => e.repeats)).toEqual([undefined, 2]);
 });
 
-test("a deliberate cancel and a failure the net trace already recorded are skipped", async () => {
+test("a failure the net trace already recorded is skipped; an abort it never saw, like a body read timing out, is not", async () => {
   const { posts, fetchFn } = fakeBridge();
   sendCaughtWith(fetchFn);
   setTracing(true);
-  traceCatch(new DOMException("aborted", "AbortError"));
-  const fetchFailure = new TypeError("Load failed");
-  markRecorded(fetchFailure);
-  traceCatch(fetchFailure);
+  const cancelled = new DOMException("aborted", "AbortError"); // net.js marks every rejection it passes on
+  markRecorded(cancelled);
+  traceCatch(cancelled);
+  traceCatch(new DOMException("body read timed out", "AbortError"));
   await settle();
-  expect(posts).toEqual([]);
+  expect(posts.flat().map((e) => e.message)).toEqual(["AbortError: body read timed out"]);
 });
 
 test("a batch with no answer is kept for the next try; one the bridge answered is done, whatever its status", async () => {

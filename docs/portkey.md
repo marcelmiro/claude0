@@ -638,8 +638,9 @@ lint` fails a page module's catch that drops its error (`scripts/quiet-catches.t
   and error name a minute (the next carries how many it held back), and at most 200 sites a
   page life, so a catch that fails every render still gets its line a minute. They
   never touch § Client errors' queue or its cap, so routine misses can't hide a crash.
-- **Skipped:** an `AbortError` (a deliberate cancel) and a fetch failure `net.js` already
-  traced (§ Network trace marks it).
+- **Skipped:** a fetch failure `net.js` already traced (§ Network trace marks every rejection
+  it passes on, the app's own cancels included). A body read that times out never reached it,
+  so it is traced here.
 - **Sending.** `POST /client/caught` through the unwrapped fetch, so a trace post is never
   timed or traced itself. A batch the bridge answered is done whatever the status; one with
   no answer waits for the next `on`. The report page, which loads without `net.js`, sets up
