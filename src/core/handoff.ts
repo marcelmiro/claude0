@@ -3,7 +3,7 @@ import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { eventsNewestFirst } from "./hook-events";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
-import type { ActionReply, PendingHandoff, Refusal } from "../types";
+import type { ActionReply, HandoffRefusalText, PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { authorizeLaunch } from "./launch-auth";
@@ -108,7 +108,7 @@ Manual kickoff: ${kickoff(file, doc)}`);
 }
 
 type Decision = "approve" | "decline";
-type Result = ({ ok: true } & Pick<ActionReply, "sessionId">) | Refusal;
+type Result = ({ ok: true } & Pick<ActionReply, "sessionId">) | { ok: false; reason: HandoffRefusalText };
 
 export async function decideHandoff(store: InboxStore, parent: string, id: string, decision: Decision): Promise<Result> {
   const offer = store.takeHandoff(parent, id);
@@ -139,7 +139,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
 type Launch =
   | { status: "registered"; sessionId: string; pane: string }
   | { status: "unconfirmed"; pane: string; why: "trust" | "unregistered" }
-  | { status: "failed"; reason: string };
+  | { status: "failed"; reason: HandoffRefusalText };
 
 /**
  * Open the receiver in a new detached window with a private copy of the document as its

@@ -38,10 +38,18 @@ portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` f
 `/shell`, `/push/*`, dictation, the composer's skills and pins, the changes, diff and PR
 cards). Two cover many routes:
 
-- `Refusal` (`{ ok: false, reason }`) is what any route answers when it refuses.
+- `Refusal` (`{ ok: false, reason }`) is what any route answers when it refuses. `reason` is a
+  `RefusalCode`, the one vocabulary of codes the bridge sends (core's `SendRefusalCode` among
+  them), so a misspelled code fails where it is sent. `Refusal<R>` narrows it to one route's
+  codes, and a reader that compares `reason` takes its route's type (`GuardRefusal`,
+  `ShellRefusal`, `DictateRefusal`, `AnswerReply`, `ClarifyReply`): comparing against a code
+  that route never sends fails. `feedback.js`'s `REASON_TEXT` words every code not in its
+  `RawReason` list, so a new code fails there until it gets words or joins the list. The
+  handoff refuses with sentences portkey shows as they are (`HandoffRefusalText`), not codes.
 - `ActionReply` is what every session verb answers (`/sessions/new`, `/sessions/:id/<verb>`).
   It is one flat shape, not a union per verb, because `actions.js`'s `action()` reads every
-  verb through one reader; `core/`'s `SendResult` is a `Pick` of it.
+  verb through one reader; `core/`'s `SendResult` is a `Pick` of it, and a verb whose reader
+  compares its codes declares them (`answerSessionQuestion` returns `SendResult<AnswerRefusalCode>`).
 
 Both sides read the same declarations:
 

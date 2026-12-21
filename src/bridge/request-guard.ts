@@ -14,6 +14,8 @@
  *   A request with neither header is not from a browser and passes.
  */
 
+import type { GuardRefusalCode } from "../types";
+
 export interface GuardRequest {
   host: string | null;
   origin: string | null;
@@ -32,7 +34,7 @@ export interface GuardContext {
   owner: string | null;
 }
 
-export type GuardVerdict = "ok" | "bad-host" | "not-owner" | "cross-origin";
+export type GuardVerdict = "ok" | GuardRefusalCode;
 
 /** The Host header's hostname: `[::1]:8473` → `[::1]`, `vm.ts.net:8473` → `vm.ts.net`. */
 function hostnameOf(host: string): string {

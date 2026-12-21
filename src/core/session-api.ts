@@ -48,7 +48,9 @@ import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session
 import { jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
+  AnswerRefusalCode,
   BackgroundTask,
+  ClarifyRefusalCode,
   ContextUsage,
   MacDraft,
   PaneDialog,
@@ -56,6 +58,7 @@ import type {
   PendingToolCall,
   QuestionAnswer,
   RestoreState,
+  SendRefusalCode,
   SessionTranscript,
   SubagentSummary,
   ToolResultSummary,
@@ -149,40 +152,11 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
   return res;
 }
 
-/** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
-export type SendResult = Pick<ActionReply, "ok" | "reason" | "sessionId" | "queued" | "restashFailed"> & {
-  reason?:
-    | "no-pane"
-    | "no-question"
-    | "stale-question"
-    | "stale-approval"
-    | "not-presented"
-    | "not-held"
-    | "no-prompt"
-    | "no-session"
-    | "rewind-unavailable"
-    | "rewind-mismatch"
-    | "rewind-mode"
-    | "bad-image"
-    | "bad-selection"
-    | "no-confirm"
-    | "no-repo"
-    | "no-transcript"
-    | "resume-failed"
-    | "not-found"
-    | "shell-clear-failed"
-    | "draft-stash-failed"
-    | "clear-failed"
-    | "notification-clear-failed"
-    | "agent-list-focused"
-    | "draft-present"
-    | "draft-clear-failed"
-    | "stash-cut-failed"
-    | "no-input-box"
-    | "no-dialog"
-    | "stale-dialog"
-    | "stash-occupied";
-};
+/** Outcome of a send; `reason` is set only on rejection (nothing was sent). `R` narrows it to one verb's codes. */
+export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
+  ActionReply<R>,
+  "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
+>;
 
 /**
  * Launch a new Claude session in `repoPath` as a new tmux window (TUI parity with the
@@ -2684,7 +2658,11 @@ export function shellModeInput(capture: string): { text: string } | null {
  * elsewhere and a NEW one is pending), and without the pin the selections would
  * silently answer a question the user never saw.
  */
-export async function answerSessionQuestion(sessionId: string, selections: (number | number[])[], toolUseId?: string): Promise<SendResult> {
+export async function answerSessionQuestion(
+  sessionId: string,
+  selections: (number | number[])[],
+  toolUseId?: string,
+): Promise<SendResult<AnswerRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (toolUseId && toolUseId !== pending!.toolUseId) return { ok: false, reason: "stale-question" };
@@ -2717,7 +2695,7 @@ export async function answerSessionQuestion(sessionId: string, selections: (numb
  * refuses (`not-presented`) rather than fire a key at a permission prompt, a focused
  * free-text row, or a pane that isn't showing the picker.
  */
-export async function clarifySessionQuestion(sessionId: string): Promise<SendResult> {
+export async function clarifySessionQuestion(sessionId: string): Promise<SendResult<ClarifyRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (declineQuestion(sessionId, pending!.toolUseId)) return { ok: true };
