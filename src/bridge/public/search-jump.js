@@ -13,7 +13,7 @@ export function snippetHit(snippet, query, field) {
       // Mirror cutSnippet: "eng-2687" can match "ENG 2687", "auth" can't match "oauth".
       const tokens = term.match(/[\p{L}\p{N}]+/gu);
       if (!tokens || (tokens.length === 1 && tokens[0].length < 2)) continue;
-      const stop = /** @type {string} */ (tokens.at(-1)).length < 2 ? "(?![\\p{L}\\p{N}])" : "";
+      const stop = tokens[tokens.length - 1].length < 2 ? "(?![\\p{L}\\p{N}])" : "";
       const match = new RegExp(`(?<![\\p{L}\\p{N}])${tokens.join("[^\\p{L}\\p{N}]+")}${stop}`, "iu").exec(snippet);
       if (match) return { start: match.index, word: match[0] };
     } else {
