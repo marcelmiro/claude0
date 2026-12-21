@@ -45,6 +45,11 @@ test("a promise catch with a block body keeps its call site", async () => {
   expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+.*: Error: gone$/m);
 });
 
+test("a thrown value String() can't convert is traced without throwing out of the catch", () => {
+  enable();
+  expect(() => traceCatch(Object.create(null))).not.toThrow();
+});
+
 test("deleting debug.log turns logging off at once, without the next write recreating it", () => {
   enable();
   traceCatch(new Error("before"));

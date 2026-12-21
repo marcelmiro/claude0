@@ -72,6 +72,10 @@ function callerSite(stack: string | undefined): string {
  */
 export function traceCatch(err: unknown): void {
   if (!debugEnabled()) return;
-  const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-  append(`caught ${callerSite(new Error().stack)}: ${text.split("\n")[0]}`);
+  try {
+    const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    append(`caught ${callerSite(new Error().stack)}: ${text.split("\n")[0]}`);
+  } catch {
+    // String() throws on a null-prototype value: a trace must never skip the catch's own fallback.
+  }
 }
