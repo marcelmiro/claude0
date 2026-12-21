@@ -135,6 +135,12 @@ function freshWin(windowId: string): WinState {
   };
 }
 
+/** `sidebar-keys.json`: the sidebar keys last bound, so a changed key's old binding is unbound. */
+interface SidebarKeysMarker {
+  focus: string;
+  toggle: string;
+}
+
 /** Rows a search shows: the pane fits ~20, and past that typing narrows faster than scrolling. */
 const SEARCH_LIMIT = 50;
 
@@ -1786,7 +1792,7 @@ export function runSidebarRenderer(): void {
     };
     const marker = `${PATHS.dir}/sidebar-keys.json`;
     try {
-      let previous: { focus?: string; toggle?: string } = {};
+      let previous: Partial<SidebarKeysMarker> = {};
       try {
         previous = JSON.parse(await Bun.file(marker).text());
       } catch {}
@@ -1799,7 +1805,7 @@ export function runSidebarRenderer(): void {
       await Bun.$`tmux bind-key ${bindArgs(keys.sidebarFocus)} run-shell ${ctl("focus")}`.quiet();
       await Bun.$`tmux bind-key ${bindArgs(keys.sidebarToggle)} run-shell ${ctl("toggle")}`.quiet();
       if (previous.focus !== keys.sidebarFocus || previous.toggle !== keys.sidebarToggle) {
-        await Bun.write(marker, JSON.stringify({ focus: keys.sidebarFocus, toggle: keys.sidebarToggle }));
+        await Bun.write(marker, JSON.stringify({ focus: keys.sidebarFocus, toggle: keys.sidebarToggle } satisfies SidebarKeysMarker));
       }
       // cycling windows never lands you inside a sidebar — bounce to the pane
       // right of it (pure tmux, alt+[ / ] untouched)

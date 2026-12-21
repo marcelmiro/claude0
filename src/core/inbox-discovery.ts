@@ -20,7 +20,7 @@ import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last
 import { pendingToolCall, typedPromptAfter } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
-import type { DispositionRow, InboxStore } from "./inbox-store";
+import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
 import { stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
@@ -217,7 +217,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       continue;
     }
     const ev = store.latestEvent(p.id);
-    if (ev?.type === "unarchive" || (ev?.type === "unpark" && (ev.meta as { reason?: string } | null)?.reason === "manual")) {
+    if (ev?.type === "unarchive" || (ev?.type === "unpark" && ev.meta?.reason === "manual")) {
       rows.push(kept);
     }
   }
@@ -323,8 +323,8 @@ export function isWakePromptRun(d: DispositionRow | undefined): boolean {
   return d?.kind === "snoozed" && d.autoResumed && d.note !== null;
 }
 
-function isPaneClosedArchive(ev: { type: string; meta: unknown } | null): boolean {
-  return ev?.type === "archive" && (ev.meta as { reason?: string } | null)?.reason === PANE_CLOSED.reason;
+function isPaneClosedArchive(ev: LatestEvent | null): boolean {
+  return ev?.type === "archive" && ev.meta?.reason === PANE_CLOSED.reason;
 }
 
 /**

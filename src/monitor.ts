@@ -169,16 +169,22 @@ async function quickDiscoverActive(
 // saved aggregate. Held for phase 1 only: phase 2 has its own naming lock.
 const MONITOR_LOCK = `${PATHS.dir}/monitor.lock`;
 
+/** `monitor.lock`: the holder's pid and when it took the lock. */
+interface MonitorLock {
+  pid: number;
+  ts: number;
+}
+
 function acquireMonitorLock(): boolean {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() }), { flag: "wx" });
+      writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies MonitorLock), { flag: "wx" });
       return true;
     } catch {
       // Held. Stale if the holder is dead or older than the monitor's own 20s
       // force-exit — then reclaim once.
       try {
-        const { pid, ts } = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
+        const { pid, ts }: MonitorLock = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
         let alive = true;
         try {
           process.kill(pid, 0);
