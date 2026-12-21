@@ -54,6 +54,7 @@ import type {
   PaneDialog,
   PaneStatusline,
   PendingToolCall,
+  RecordContent,
   QuestionAnswer,
   RestoreState,
   SessionTranscript,
@@ -751,11 +752,11 @@ export function parseQuestionAnswers(text: string): QuestionAnswer[] {
 }
 
 /** The text of a tool_result's content: a string, or the text parts of a block array. */
-function toolResultText(content: unknown): string {
+function toolResultText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((p) => (p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+    .map((p) => (p && typeof p === "object" && p.type === "text" && typeof p.text === "string" ? p.text : ""))
     .filter(Boolean)
     .join("\n");
 }
