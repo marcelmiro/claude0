@@ -18,6 +18,7 @@ import type {
   FileDiff,
   HistoryPayload,
   RepoEntry,
+  SessionPr,
   SessionPrs,
   ShellRun,
   ShellRunReply,
@@ -739,7 +740,7 @@ const fxPr = (
   state: "open" | "merged",
   title: string,
   extra: { failing?: boolean; here?: boolean } = {},
-) => ({
+): SessionPr => ({
   repo,
   number,
   title,
