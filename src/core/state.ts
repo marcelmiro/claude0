@@ -106,7 +106,7 @@ function parseNotificationState(v: unknown): SessionNotificationState | null {
     phonePushed: bool(v.phonePushed),
     held:
       isRecord(held) && has(held, "since", "number") && has(held, "sessionId", "string")
-        ? { since: held.since, sessionId: held.sessionId, waitGoneSince: num(held.waitGoneSince) }
+        ? ({ since: held.since, sessionId: held.sessionId, waitGoneSince: num(held.waitGoneSince) } satisfies Written<HeldAlert>)
         : undefined,
     tmuxSession: str(v.tmuxSession),
     tmuxWindow: num(v.tmuxWindow),
