@@ -448,6 +448,7 @@ function Earlier({ segs, k, width, hitIn }) {
   const senders = [
     ...new Set(segs.flatMap((sg) => sg.convo.flatMap((it) => (it.turn.teammate || []).filter((m) => !isIdlePing(m)).map(senderName)))),
   ];
+  const replies = segs.filter((sg) => sg.reply).length;
   const span = first === last ? fmtGap(first.end) : `${fmtGap(first.end)}–${fmtGap(last.end)}`;
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
     const at = e.currentTarget;
@@ -456,7 +457,7 @@ function Earlier({ segs, k, width, hitIn }) {
   };
   return html`<div class=${`earlier${open ? " open" : ""}`}>
     <div class="earlier-row" onClick=${toggle}>
-      <span class="earlier-what">${[`${segs.length} earlier ${segs.length === 1 ? "reply" : "replies"}`, ...senders, span].join(" · ")}</span><span
+      <span class="earlier-what">${[`${replies} earlier ${replies === 1 ? "reply" : "replies"}`, ...senders, span].join(" · ")}</span><span
         class=${`chev${open ? " open" : ""}`}
       ></span>
     </div>

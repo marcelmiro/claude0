@@ -286,6 +286,22 @@ test("nothing folds with one reply, or when the only reply is the first turn's",
   ]);
 });
 
+test("a turn without a reply folds with the replies but never folds on its own", () => {
+  const exs = exchanges(
+    items({ ...user("go", 0), turnIndex: 1 }, say("First.", 10), peer(100, 2), tool("Read", 101), peer(200, 3), say("Second.", 210)),
+    isPrompt,
+  );
+  const { earlier } = foldEarlier(exs[0]!.segs);
+  expect(earlier.map((sg) => sg.reply)).toEqual(["First.", ""]);
+  // A first turn holding only a peer message, then the one reply: nothing to fold.
+  const lone = exchanges(
+    items({ ...user("go", 0), turnIndex: 1 }, peer(5, 1), tool("Read", 6), peer(100, 2), say("Only.", 110)),
+    isPrompt,
+  )[0]!;
+  expect(lone.segs.filter((sg) => sg.convo.length || sg.reply)).toHaveLength(2);
+  expect(foldEarlier(lone.segs).earlier).toEqual([]);
+});
+
 test("the report is the newest reply, even when a later turn ended without one", () => {
   const exs = exchanges(
     items({ ...user("go", 0), turnIndex: 1 }, say("First.", 10), notice(11), peer(900, 2), tool("Read", 901)),
