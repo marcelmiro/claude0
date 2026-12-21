@@ -138,6 +138,7 @@ export function sendKey(text) {
  * @returns {Map<string, number>}
  */
 export function landedSends(turns) {
+  /** @type {Map<string, number>} */
   const out = new Map();
   /**
    * @param {string | undefined} raw
@@ -145,7 +146,8 @@ export function landedSends(turns) {
    */
   const add = (raw, at) => {
     const key = sendKey(raw);
-    if (!(out.get(key) >= at)) out.set(key, at);
+    const seen = out.get(key);
+    if (seen === undefined || seen < at) out.set(key, at);
   };
   for (const turn of turns || []) {
     if (turn.role !== "user") continue;

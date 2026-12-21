@@ -90,7 +90,7 @@ function blockquoteSource(src, index) {
   /** @type {string[]} */
   const quotes = [];
   void marked.walkTokens(marked.lexer(src), (token) => {
-    if (token.type === "blockquote") quotes.push(token.text);
+    if (token.type === "blockquote" && typeof token.text === "string") quotes.push(token.text);
   });
   return quotes[index] ?? null;
 }

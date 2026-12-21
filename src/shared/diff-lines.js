@@ -81,6 +81,7 @@ export function parseDiffLines(patch) {
  * @returns {{unit: number, tabs: boolean}}
  */
 export function indentUnit(lines) {
+  /** @type {Map<number, number>} */
   const steps = new Map();
   let tabs = false;
   let prev = null;

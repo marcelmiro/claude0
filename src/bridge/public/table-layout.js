@@ -25,10 +25,10 @@ const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble
  */
 export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
   for (const t of tokens || []) {
-    if (t.type === "codespan") out.push({ text: unescapeHtml(t.text), code: true });
+    if (t.type === "codespan" && typeof t.text === "string") out.push({ text: unescapeHtml(t.text), code: true });
     else if (t.type === "br") out.push({ text: " " });
     else if ("tokens" in t && t.tokens && t.tokens.length) runsOf(t.tokens, out);
-    else out.push({ text: unescapeHtml(("text" in t ? t.text : undefined) ?? t.raw ?? "") });
+    else out.push({ text: unescapeHtml("text" in t && typeof t.text === "string" ? t.text : (t.raw ?? "")) });
   }
   return out;
 }
@@ -306,7 +306,7 @@ export function browserMetrics() {
   const charW = new Map();
   const raw = (/** @type {string} */ font, /** @type {string} */ text) => {
     let m = charW.get(font);
-    if (!m) charW.set(font, (m = new Map()));
+    if (!m) charW.set(font, (m = /** @type {Map<string, number>} */ (new Map())));
     let w = 0;
     for (const ch of text) {
       let v = m.get(ch);

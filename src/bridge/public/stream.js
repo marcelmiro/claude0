@@ -102,7 +102,7 @@ export function connectStream() {
       streamDownAt ||= Date.now();
     }
   };
-  es.onmessage = (ev) => {
+  es.onmessage = (/** @type {MessageEvent<string>} */ ev) => {
     stampStream();
     linkDeadSince.value = 0;
     /** @type {StreamFrame} */

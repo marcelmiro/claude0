@@ -39,9 +39,9 @@ export const copied = signal(false); // transient "✓ copied" pill (clipboard s
 export const pendingSends = signal(/** @type {PendingSend[]} */ ([]));
 // `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
 // queue without its "!", so this is how its queue entry is told apart from a prompt.
-export const sentBangs = new Set();
+export const sentBangs = /** @type {Set<string>} */ (new Set());
 // When each text (`bangKey`) was sent from here — orders queued and optimistic bubbles.
-export const sendOrder = new Map();
+export const sendOrder = /** @type {Map<string, number>} */ (new Map());
 export const showNewSession = signal(false); // repo picker for launching a new session
 export const showShell = signal(false); // shell sheet: run one command on the host, read its output
 

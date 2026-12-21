@@ -39,6 +39,9 @@ test("a fetch the app aborted on purpose is not a failure", () => {
   const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
   expect(fetchFailure({ ...base, error: abort })).toBeNull();
   expect(fetchFailure({ ...base, error: abort, signal: { reason: { name: "AbortError" } } })).toBeNull();
+  // Read by shape, not class: a rejection that is not an Error instance still names its kind.
+  expect(fetchFailure({ ...base, error: { name: "AbortError" } })).toBeNull();
+  expect(fetchFailure({ ...base, error: "offline" })).toMatchObject({ error: "Error" });
 });
 
 test("an iOS timeout, which WebKit rejects as AbortError, is recorded as a timeout", () => {
