@@ -108,7 +108,11 @@
     <link rel="modulepreload" href="/swipe-back.js" />
     <link rel="modulepreload" href="/turn.js" />
     <link rel="modulepreload" href="/exchanges.js" />
+    <link rel="modulepreload" href="/app.js" />
     <link rel="modulepreload" href="/report.js" />
+    <link rel="modulepreload" href="/report-document.js" />
+    <link rel="modulepreload" href="/report-parts.js" />
+    <link rel="modulepreload" href="/lightbox.js" />
     <link rel="modulepreload" href="/reading-position.js" />
     <link rel="modulepreload" href="/search-jump.js" />
     <link rel="modulepreload" href="/failed-sends.js" />
@@ -709,6 +713,19 @@
       .trec .rf.above { display: block; }
       .trec .rf.above .rk { display: block; padding-top: 0; }
 
+      #app.report-page { max-width: 1120px; }
+      .report-page article { margin: 24px auto; }
+      .report-page .bubble.user { margin-bottom: 24px; }
+      .reports .illustrated { min-width: 0; margin-bottom: 24px; }
+      .reports .illustrated .bubble.md.doc { margin-bottom: 12px; }
+      .report-figures { display: grid; gap: 18px; margin: 12px 4px 18px; }
+      .report-page .report-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+      .report-figures figure { margin: 0; min-width: 0; }
+      .report-figures figcaption { margin-bottom: 7px; color: var(--doc-fg); font: 500 15px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
+      .report-figures button { display: block; width: 100%; overflow: hidden; padding: 0; border: 0; border-radius: 10px; cursor: zoom-in; }
+      .report-figures button:disabled { background: var(--surface); animation: himg-pulse 1.4s ease-in-out infinite; cursor: wait; }
+      .report-figures img { display: block; width: 100%; height: auto; }
+
       /* The thread as reports (report.js, docs/portkey.md § The thread as reports). */
       /* Type: sans for everything that is UI (meta rows, labels, disclosures); mono only for
          what is literally code — commands, paths, inline code. Spacing on a 4/8 scale. */
@@ -1255,6 +1272,7 @@
       .himg.skel img { opacity: 0; }
       @keyframes himg-pulse { 50% { opacity: 0.5; } }
       .lightbox {
+        overflow: hidden; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
         position: fixed; inset: 0; z-index: 60;
         display: flex; align-items: center; justify-content: center;
         padding: calc(env(safe-area-inset-top) + 60px) calc(env(safe-area-inset-right) + 16px)
@@ -2212,7 +2230,11 @@
         document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
       }
     </script>
-    <script type="module" src="/app.js"></script>
+    <script type="module">
+      const id = new URLSearchParams(location.search).get("r");
+      if (id === null) await import("/app.js");
+      else (await import("/report-document.js")).openReport(id);
+    </script>
     <!-- Temporary viewport diagnostics for an unreproduced bug: after a layout shift
          (keyboard), mostly on iPad, the app stays offset with an edge clipped. Silent: every new
          trail line goes to the bridge log (`viewport-trace:` in journalctl), marked BAD when
@@ -2221,7 +2243,7 @@
          both are background transients, not the bug. Delete this block once a trail explains it. -->
     <script>
       (() => {
-        if (!(navigator.maxTouchPoints > 0) || !window.visualViewport) return;
+        if (new URLSearchParams(location.search).has("r") || !(navigator.maxTouchPoints > 0) || !window.visualViewport) return;
         const probe = document.createElement("div");
         probe.style.cssText = "position:fixed;left:-10px;top:0;width:1px;height:100dvh;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-sizing:content-box";
         let last = "", unsent = [];

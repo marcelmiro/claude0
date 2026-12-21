@@ -489,7 +489,12 @@ export function Detail() {
       el.scrollTop = matchTop(el, mark);
     } else if (opening && card && card !== prev?.card && !mark) {
       showDecision();
-    } else if ((opening || o.returned) && report && report.report !== prev?.report && report.report !== o.shown) {
+    } else if (
+      (opening || o.returned) &&
+      report &&
+      ((report.report !== prev?.report && report.report !== o.shown) ||
+        (report.report === prev?.report && figuresSized !== prev?.figuresSized && !prev?.moved))
+    ) {
       follow.current = false;
       el.scrollTop = report.start;
     } else if (follow.current || (opening && !o.returned && !mark && !card && !report) || (sending && !prev?.sending)) {
@@ -511,12 +516,26 @@ export function Detail() {
       report: report?.report,
       matched: mark ? search : null,
       moved: prev?.moved,
+      figuresSized,
       top: el.scrollTop,
     };
     // Recompute button visibility after the DOM settles (new content can push us off the
     // bottom without firing a scroll event), so the controls don't lag behind streaming.
     syncFloat();
   });
+
+  // An illustrated reply's figures take their height once its image sizes arrive (aria-busy
+  // clears). Re-render then, so the opening position above measures the full report and
+  // re-applies its start while the reader hasn't moved; the render lands before the size
+  // observer below would pin the thread to the bottom.
+  const [figuresSized, setFiguresSized] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const sized = new MutationObserver(() => setFiguresSized((n) => n + 1));
+    sized.observe(el, { subtree: true, attributeFilter: ["aria-busy"] });
+    return () => sized.disconnect();
+  }, []);
 
   // The thread also changes size without a Detail render: the changes card's fetch landing
   // (its first element is a new child, so no observed box resizes), an image decoding, a

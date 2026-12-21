@@ -1,4 +1,4 @@
-// Transcript images, loaded once the app's own requests go quiet, and the lightbox.
+// Transcript images, loaded once the app's own requests go quiet.
 import { useRef, useEffect, useState } from "preact/hooks";
 import { effect } from "@preact/signals";
 import { html } from "./markup.js";
@@ -86,24 +86,5 @@ export function TranscriptImage({ src }) {
       onClick=${() => (lightbox.value = src)}
     />`
     }
-  </div>`;
-}
-
-// Inset, framed and over a blurred app, so a screenshot of this same screen still reads as a
-// preview; it eases in and out instead of flashing. Any tap closes it.
-export function Lightbox() {
-  const [closing, setClosing] = useState(false);
-  if (!lightbox.value) return null;
-  return html`<div
-    class=${"lightbox" + (closing ? " closing" : "")}
-    onClick=${() => setClosing(true)}
-    onAnimationEnd=${(e) => {
-      if (!closing || e.target !== e.currentTarget) return;
-      setClosing(false);
-      lightbox.value = null;
-    }}
-  >
-    <img src=${lightbox.value} alt="image" />
-    <button class="lightbox-x" aria-label="Close">×</button>
   </div>`;
 }

@@ -412,7 +412,7 @@ export function envValue(env: string, key: string): string | undefined {
 }
 
 /** The bridge port: EnvironmentFile value wins, then the process env, then the 8473 default. */
-async function bridgePort(home: string): Promise<string> {
+export async function bridgePort(home: string): Promise<string> {
   const env = await readText(`${home}/.config/claude0/bridge.env`);
   return (env !== null ? envValue(env, "CLAUDE0_BRIDGE_PORT") : undefined) ?? process.env.CLAUDE0_BRIDGE_PORT ?? "8473";
 }
@@ -441,13 +441,17 @@ function bridgeCheck(): DoctorCheck {
  * explicit port; the bare https://<host>/ is left to other host services.
  */
 export function servesPortkey(statusJson: string, port: string): boolean {
+  return portkeyOrigin(statusJson, port) !== null;
+}
+
+export function portkeyOrigin(statusJson: string, port: string): string | null {
   try {
     type Web = Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
     const web = ((JSON.parse(statusJson) as { Web?: Web }).Web ?? {}) as Web;
     const key = Object.keys(web).find((k) => k.endsWith(`:${port}`));
-    return !!key && web[key]?.Handlers?.["/"]?.Proxy === `http://127.0.0.1:${port}`;
+    return key && web[key]?.Handlers?.["/"]?.Proxy === `http://127.0.0.1:${port}` ? `https://${key}` : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
