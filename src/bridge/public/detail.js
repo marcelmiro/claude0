@@ -173,9 +173,9 @@ export function Detail() {
   // from above someone reading history. It is set when a full copy shows, set again on the
   // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
   // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
-  const win = useRef(
-    /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */ ({ id: null, from: 0, fresh: false, grown: false }),
-  );
+  /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */
+  const winStart = { id: null, from: 0, fresh: false, grown: false };
+  const win = useRef(winStart);
   const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
@@ -200,12 +200,16 @@ export function Detail() {
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
   // Never split an exchange: the window starts at a prompt (its work folds to one row, so
   // a long one costs nothing until opened).
-  while (start > 0 && !startsExchange(turns[start], isPromptTurn)) start--;
+  const startsAt = (/** @type {number} */ i) => {
+    const turn = turns[i];
+    return !!turn && startsExchange(turn, isPromptTurn);
+  };
+  while (start > 0 && !startsAt(start)) start--;
   const skip = gap.current;
   if (skip) {
     skip.to = Math.min(skip.to, keepTurns - THREAD_WINDOW);
-    while (skip.from < skip.to && !startsExchange(turns[skip.from], isPromptTurn)) skip.from++;
-    while (skip.to > skip.from && !startsExchange(turns[skip.to], isPromptTurn)) skip.to--;
+    while (skip.from < skip.to && !startsAt(skip.from)) skip.from++;
+    while (skip.to > skip.from && !startsAt(skip.to)) skip.to--;
     if (skip.to <= skip.from || !searchHit || searchHit.index >= skip.from) gap.current = null;
   }
   function fillGap() {
@@ -278,8 +282,8 @@ export function Detail() {
   useEffect(() => {
     if (activeWork === 0) return;
     const iv = setInterval(() => {
-      refreshTranscript();
-      if (openSubagent.value) refreshSubagent();
+      void refreshTranscript();
+      if (openSubagent.value) void refreshSubagent();
     }, 15000);
     return () => clearInterval(iv);
   }, [activeWork]);
@@ -315,7 +319,7 @@ export function Detail() {
     if (sendsInFlight === 0 && queuedCount === 0 && !restorePending) return;
     const iv = setInterval(() => {
       if (streamLive() && Date.now() - lastTranscriptPushAt < 10_000) return;
-      refreshTranscript();
+      void refreshTranscript();
     }, 2500);
     return () => clearInterval(iv);
   }, [sendsInFlight > 0, queuedCount > 0, restorePending]);
@@ -418,7 +422,7 @@ export function Detail() {
     if (dir < 0) {
       const prev = tops.filter((y) => y < ref - 4);
       // No earlier prompt drawn but the window holds more: go to its top, which grows it.
-      target = prev.length ? prev[prev.length - 1] : start > 0 ? pad + GAP : tops[0];
+      target = prev.at(-1) ?? (start > 0 ? pad + GAP : (tops[0] ?? 0));
     } else {
       const next = tops.find((y) => y > ref + 4);
       target = next != null ? next : el.scrollHeight;
@@ -439,9 +443,9 @@ export function Detail() {
       probe.style.cssText = "height:0;overflow:hidden";
       probe.innerHTML = `<div class="bubble assistant md">${"x ".repeat(400)}</div>`;
       el.appendChild(probe);
-      const b = /** @type {HTMLElement} */ (probe.firstElementChild);
-      const cs = getComputedStyle(b);
-      const w = Math.floor(b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      const b = probe.firstElementChild;
+      const cs = b && getComputedStyle(b);
+      const w = b && cs ? Math.floor(b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) : 0;
       probe.remove();
       if (w > 0) bubbleWidth.value = w;
     };
@@ -653,7 +657,7 @@ export function Detail() {
           let sawEdit = false;
           for (let i = n - 1; i >= 0; i--) {
             editAfter[i] = sawEdit;
-            if ((turns[i].content || []).some((b) => b.type === "tool_use" && EDIT_TOOLS.has(b.name))) {
+            if ((turns[i]?.content || []).some((b) => b.type === "tool_use" && EDIT_TOOLS.has(b.name))) {
               sawEdit = true;
             }
           }
@@ -802,7 +806,7 @@ export function Detail() {
         ${
           questions
             ? html`<${QuestionCard}
-                key=${`${selectedId.value}:${t?.pendingTool?.toolUseId || questions[0].question}`}
+                key=${`${selectedId.value}:${t?.pendingTool?.toolUseId || questions[0]?.question}`}
                 questions=${questions}
                 toolUseId=${t?.pendingTool?.toolUseId}
                 onResize=${showDecision}

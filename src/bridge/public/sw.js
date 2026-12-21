@@ -3,6 +3,8 @@
 // uncached. Each shell build is its own cache, installed whole; the page offers the
 // reload once a newer build is active (update.js).
 
+/** @typedef {import("../../types").PushPayload} PushPayload */
+
 const NAV_CACHE = "claude0-nav";
 // Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change is
 // also a byte change to this script — that is what makes the browser install a new worker.
@@ -19,6 +21,7 @@ const SHELL_PATHS = [
   "/table-layout.js",
   "/charts.js",
   "/state.js",
+  "/bridge-json.js",
   "/repos.js",
   "/transcript.js",
   "/net.js",
@@ -85,12 +88,12 @@ self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
       const paths = ["/", ...SHELL_PATHS];
-      const responses = await Promise.all(paths.map((p) => fetch(p, { cache: "no-store" })));
-      if (responses.some((r) => r.status !== 200 || r.headers.get("x-claude0-build") !== BUILD)) {
+      const fetched = await Promise.all(paths.map(async (path) => ({ path, response: await fetch(path, { cache: "no-store" }) })));
+      if (fetched.some(({ response: r }) => r.status !== 200 || r.headers.get("x-claude0-build") !== BUILD)) {
         throw new Error("incomplete shell download");
       }
       const cache = await caches.open(SHELL_CACHE);
-      await Promise.all(paths.map((p, i) => cache.put(p, responses[i])));
+      await Promise.all(fetched.map(({ path, response }) => cache.put(path, response)));
       await self.skipWaiting();
     })(),
   ),
@@ -98,7 +101,9 @@ self.addEventListener("install", (event) =>
 
 // The page asks which build is active to tell whether it is running an older one.
 self.addEventListener("message", (event) => {
-  if (event.data?.type !== "claude0-build") return;
+  /** @type {unknown} */
+  const data = event.data; // lib.webworker types it any
+  if (typeof data !== "object" || data === null || !("type" in data) || data.type !== "claude0-build") return;
   event.ports[0]?.postMessage({ build: BUILD });
 });
 
@@ -143,16 +148,33 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+/**
+ * A push's payload as `sendWebPush` (core/web-push.ts) sends it; a field that is missing or
+ * not a string reads as "".
+ * @param {unknown} v
+ * @returns {PushPayload}
+ */
+function pushPayload(v) {
+  if (!v || typeof v !== "object") return { title: "", body: "", sessionId: "" };
+  return {
+    title: "title" in v && typeof v.title === "string" ? v.title : "",
+    body: "body" in v && typeof v.body === "string" ? v.body : "",
+    sessionId: "sessionId" in v && typeof v.sessionId === "string" ? v.sessionId : "",
+  };
+}
+
 self.addEventListener("push", (event) => {
   // iOS drops the subscription if a push shows nothing — always show, even on a
   // malformed payload.
-  let p = {};
+  /** @type {unknown} */
+  let raw = null;
   try {
-    p = event.data ? event.data.json() : {};
+    raw = event.data ? event.data.json() : null;
   } catch {
     /* fall through to the generic notification */
   }
-  const sessionId = p.sessionId || "";
+  const p = pushPayload(raw);
+  const sessionId = p.sessionId;
   event.waitUntil(
     (async () => {
       // Show FIRST, and with a UNIQUE tag. Reusing the session's tag makes iOS
@@ -191,6 +213,7 @@ self.addEventListener("push", (event) => {
 // and the page. iOS cold-launches an installed PWA at its start_url and routinely
 // drops the `?s=` on openWindow(), so the URL alone loses the deep link on the most
 // common (evicted) path; the app reads this on boot and on foreground instead.
+/** @param {string} sessionId */
 async function stashTarget(sessionId) {
   if (!sessionId) return;
   try {
@@ -208,7 +231,8 @@ async function stashTarget(sessionId) {
 // other two are belt-and-braces for platforms that behave.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const sessionId = (event.notification.data || {}).sessionId || "";
+  // The data the push handler attached: `{ sessionId }`.
+  const sessionId = pushPayload(event.notification.data).sessionId;
   event.waitUntil(
     (async () => {
       await stashTarget(sessionId);

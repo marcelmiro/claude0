@@ -25,6 +25,8 @@ import {
   type TranscriptTurn,
 } from "./transcript";
 import { fixture } from "../../test/helpers/fixture";
+import { parseRecord } from "./claude-formats";
+import { rawQuestions } from "./jsonl-reader";
 import type { RecordContent, TranscriptRecord } from "../types";
 
 const approved = fixture("transcripts/approved-tool.jsonl");
@@ -65,16 +67,14 @@ test("a resolved tool surfaces as a tool_use/tool_result pair matched by tool_us
 test("AskUserQuestion tool_use.input surfaces as { questions: [...] } (plural, A4)", () => {
   const all = blocks(parseTranscript(askUserQuestion));
   const ask = all.find((b): b is Extract<TranscriptBlock, { type: "tool_use" }> => b.type === "tool_use" && b.name === "AskUserQuestion");
-  const input = ask?.input as {
-    questions: { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[];
-  };
-  expect(Array.isArray(input.questions)).toBe(true);
-  const q = input.questions[0]!;
+  const questions = rawQuestions(ask?.input?.questions);
+  expect(Array.isArray(questions)).toBe(true);
+  const q = questions![0]!;
   expect(typeof q.question).toBe("string");
   expect(typeof q.header).toBe("string");
   expect(typeof q.multiSelect).toBe("boolean");
-  expect(typeof q.options[0]!.label).toBe("string");
-  expect(typeof q.options[0]!.description).toBe("string");
+  expect(typeof q.options?.[0]?.label).toBe("string");
+  expect(typeof q.options?.[0]?.description).toBe("string");
 });
 
 test("propagates is_error from a tool_result block (denial/error styling hook)", () => {
@@ -377,7 +377,7 @@ test("a peer message absorbed mid-turn (bare block in a queued_command attachmen
     queued: true,
     teammate: [{ id: "pulse-3b", color: undefined, summary: "", body: "Nothing collides." }],
   });
-  expect(recordProse(JSON.parse(rec))).toBe("");
+  expect(recordProse(parseRecord(rec))).toBe("");
 });
 
 test("a peer block quoted inside the user's own prompt stays a user bubble", () => {

@@ -16,8 +16,9 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
-import { toPendingQuestion, WAITS_ON_USER, type RawQuestion } from "./jsonl-reader";
-import type { HookEvent, PendingToolCall, ToolInput } from "../types";
+import { rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
+import { parseHookEvent } from "./claude-formats";
+import type { HookEvent, PendingToolCall } from "../types";
 import type { SessionStatus } from "./status";
 import { isTypedPromptText } from "./last-turn";
 
@@ -59,11 +60,8 @@ export function readEvents(sessionId: string): HookEvent[] {
   const events: HookEvent[] = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
-    try {
-      events.push(JSON.parse(line) as HookEvent);
-    } catch {
-      continue; // corrupt/half-written line — skip
-    }
+    const e = parseHookEvent(line);
+    if (e) events.push(e); // else a corrupt/half-written line
   }
   return events;
 }
@@ -74,16 +72,13 @@ export function readEvents(sessionId: string): HookEvent[] {
  * within the last few lines, while a full read JSON-parses every logged
  * `tool_response` (MBs per session) on every tick.
  */
-export function* eventsNewestFirst<Input = ToolInput>(sessionId: string): Generator<HookEvent<Input>> {
+export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
   // Current half first — it holds the newer events. An early stop never opens `.old`.
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
       if (!line.trim()) continue;
-      try {
-        yield JSON.parse(line) as HookEvent<Input>;
-      } catch {
-        // corrupt/half-written line — skip
-      }
+      const e = parseHookEvent(line);
+      if (e) yield e; // else a corrupt/half-written line
     }
   }
 }
@@ -100,15 +95,11 @@ export function contextWindowSize(sessionId: string): number | null {
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
       if (!/"hook_event_name"\s*:\s*"(?:PreToolUse|PostToolUse|Stop)"/.test(line)) continue;
-      try {
-        const e = JSON.parse(line) as HookEvent;
-        // No logged_at: a line claude0 wrote itself (logQuestionClosed), not Claude Code's input.
-        if (e.agent_id || e.logged_at === undefined) continue;
-        const size = e.context_window?.context_window_size;
-        return typeof size === "number" && size > 0 ? size : null;
-      } catch {
-        // corrupt/half-written line — skip
-      }
+      const e = parseHookEvent(line);
+      // No logged_at: a line claude0 wrote itself (logQuestionClosed), not Claude Code's input.
+      if (!e || e.agent_id || e.logged_at === undefined) continue; // or a corrupt/half-written line
+      const size = e.context_window?.context_window_size;
+      return typeof size === "number" && size > 0 ? size : null;
     }
   }
   return null;
@@ -123,12 +114,8 @@ export function stopCarriesContextWindow(log: string): boolean | null {
   const lines = log.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!/"hook_event_name"\s*:\s*"Stop"/.test(lines[i]!)) continue; // the logger keeps payload spacing
-    try {
-      const e = JSON.parse(lines[i]!) as HookEvent;
-      if (e.hook_event_name === "Stop") return typeof e.context_window?.context_window_size === "number";
-    } catch {
-      // corrupt/half-written line — skip
-    }
+    const e = parseHookEvent(lines[i]!);
+    if (e?.hook_event_name === "Stop") return typeof e.context_window?.context_window_size === "number";
   }
   return null;
 }
@@ -145,12 +132,8 @@ export function typedPromptAfter(sessionId: string, after: number): number | nul
       const at = Number(/^\{"logged_at":(\d+)/.exec(line)?.[1]);
       if (at && (at + 1) * 1000 <= after) return null;
       if (!line.includes('"hook_event_name":"UserPromptSubmit"')) continue;
-      try {
-        const e = JSON.parse(line) as HookEvent;
-        if (e.logged_at && isTypedPromptText(e.prompt ?? "")) return e.logged_at * 1000;
-      } catch {
-        // corrupt/half-written line — skip
-      }
+      const e = parseHookEvent(line);
+      if (e?.logged_at && isTypedPromptText(e.prompt ?? "")) return e.logged_at * 1000;
     }
   }
   return null;
@@ -248,9 +231,6 @@ export function logQuestionClosed(pre: HookEvent): void {
   }
 }
 
-/** A PreToolUse's input as `pendingToolCall` reads it: any tool's fields, each checked before use, and AskUserQuestion's questions as Claude Code logs them. */
-type PendingInput = ToolInput & { questions?: RawQuestion[] };
-
 /**
  * The tool/question awaiting approval, sourced from the last open PreToolUse
  * event (A3: pending interactions are NOT in the transcript before they resolve).
@@ -275,10 +255,10 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // PostToolUse either and the turn goes on: a main-thread ExitPlanMode with a newer
   // main-thread call after it is over. (Not AskUserQuestion: it can run beside a Read.)
   const closed = new Set<string>();
-  let pre: HookEvent<PendingInput> | undefined;
+  let pre: HookEvent | undefined;
   let newerMain = false;
   let mainOver = false;
-  for (const e of eventsNewestFirst<PendingInput>(sessionId)) {
+  for (const e of eventsNewestFirst(sessionId)) {
     if (e.hook_event_name === "Stop" || (e.hook_event_name === "UserPromptSubmit" && !e.agent_id)) break;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
@@ -308,8 +288,8 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
     if (typeof input.new_string === "string") call.newString = input.new_string;
   } else if (pre.tool_name === "Write") {
     if (typeof input.content === "string") call.content = input.content.slice(0, 500);
-  } else if (pre.tool_name === "AskUserQuestion" && input.questions?.[0]) {
-    const questions = input.questions.map((q) => toPendingQuestion(q, toolUseId));
+  } else if (pre.tool_name === "AskUserQuestion" && Array.isArray(input.questions) && input.questions[0]) {
+    const questions = (rawQuestions(input.questions) ?? []).map((q) => toPendingQuestion(q, toolUseId));
     call.questions = questions;
     call.question = questions[0];
   }

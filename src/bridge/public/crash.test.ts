@@ -164,7 +164,7 @@ test("an error reported while a post is in flight goes out when that post answer
   let answerFirst = () => {};
   const realFetch = globalThis.fetch;
   const fakeFetch = (_url: unknown, init?: RequestInit) => {
-    const body: unknown = JSON.parse(String(init?.body));
+    const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "");
     const messages = body && typeof body === "object" && "errors" in body && Array.isArray(body.errors) ? body.errors : [];
     posts.push(messages.map((e: unknown) => (e && typeof e === "object" && "message" in e ? String(e.message) : "")));
     const answer = Promise.resolve(new Response(null, { status: 200 }));
@@ -193,7 +193,7 @@ test("an error the caller caught itself is posted through the returned reporter"
   const realFetch = globalThis.fetch;
   const bodies: string[] = [];
   const fakeFetch = (_url: unknown, init?: RequestInit) => {
-    bodies.push(String(init?.body));
+    bodies.push(typeof init?.body === "string" ? init.body : "");
     return Promise.resolve(new Response(null, { status: 200 }));
   };
   Object.defineProperty(globalThis, "fetch", { value: fakeFetch, configurable: true, writable: true });

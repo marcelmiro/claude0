@@ -22,6 +22,7 @@ import {
 } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
 import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
@@ -159,11 +160,11 @@ export function SendNotice() {
       const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
       if (!r.ok) throw new Error(String(r.status));
       /** @type {HistoryPayload} */
-      const page = await r.json();
+      const page = await bridgeJson(r);
       const row = page.rows.find((s) => s.id === other.sid);
       if (reviewFrom.value !== review) return;
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
-      if (row?.isActive) refreshSessions();
+      if (row?.isActive) void refreshSessions();
     } catch {
       if (reviewFrom.value === review) reviewFrom.value = { ...review, notice: "Couldn’t check History. Reopen to try again." };
     }
@@ -210,7 +211,7 @@ export function FailedSend({ message, retry, disabled, landed }) {
         ) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = "";
-          reattach(file, a);
+          void reattach(file, a);
         }}/></label>`
       }
     </div>`,
@@ -237,11 +238,26 @@ export function FailedSend({ message, retry, disabled, landed }) {
 const DRAFTS_KEY = "claude0-drafts";
 /** @returns {Record<string, { text: string, at: number }>} */
 function readDrafts() {
+  /** @type {Record<string, { text: string, at: number }>} */
+  const drafts = {};
   try {
-    return JSON.parse(localStorage.getItem(DRAFTS_KEY) || "null") || {};
+    for (const [sid, d] of storedEntries(DRAFTS_KEY))
+      if (d && typeof d === "object" && "text" in d && typeof d.text === "string" && "at" in d && typeof d.at === "number")
+        drafts[sid] = { text: d.text, at: d.at };
   } catch {
-    return {};
+    /* unreadable — no drafts */
   }
+  return drafts;
+}
+/**
+ * The entries of the object stored under `key`, each value unchecked; none when the key
+ * is unset or holds something else.
+ * @param {string} key
+ * @returns {[string, unknown][]}
+ */
+function storedEntries(key) {
+  const v = JSON.parse(localStorage.getItem(key) || "null");
+  return v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
 }
 // The Mac draft text "use" copied into each session's composer. The Mac-draft row stays
 // hidden for that text until the user empties the composer or the Mac draft changes, and a
@@ -253,11 +269,14 @@ const MAC_USED_KEY = "claude0-mac-used";
 const sentMacUsed = new Map();
 /** @returns {Record<string, string>} */
 function readMacUsed() {
+  /** @type {Record<string, string>} */
+  const used = {};
   try {
-    return JSON.parse(localStorage.getItem(MAC_USED_KEY) || "null") || {};
+    for (const [sid, text] of storedEntries(MAC_USED_KEY)) if (typeof text === "string") used[sid] = text;
   } catch {
-    return {};
+    /* unreadable — nothing marked used */
   }
+  return used;
 }
 // The bridge's line breaks in a draft are inferred from the pane's width (draftText), so a
 // resized pane re-reads the same draft differently: compare it whitespace-free, as the
@@ -283,7 +302,9 @@ function saveDraft(sid, text) {
     const drafts = readDrafts();
     if (text.trim()) drafts[sid] = { text, at: Date.now() };
     else delete drafts[sid];
-    const ids = Object.keys(drafts).sort((a, b) => drafts[b].at - drafts[a].at);
+    const ids = Object.entries(drafts)
+      .sort(([, a], [, b]) => b.at - a.at)
+      .map(([id]) => id);
     for (const id of ids.slice(20)) delete drafts[id];
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
   } catch {}
@@ -319,14 +340,9 @@ export function Composer({ disabled, status, retry }) {
   // "/" slash-command menu. Kept in a ref (not state) so the once-attached native
   // beforeinput/keydown listeners below never read stale values; `rerender` repaints.
   // front: opened from the composer button's "All skills" — a pick goes to the draft's front.
-  const slash = useRef(
-    /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */ ({
-      open: false,
-      filtered: [],
-      active: 0,
-      front: false,
-    }),
-  );
+  /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */
+  const slashStart = { open: false, filtered: [], active: 0, front: false };
+  const slash = useRef(slashStart);
   const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // sid → fetched command list (one fetch per session)
   const [, forceRender] = useState(0);
   const rerender = () => forceRender((n) => (n + 1) & 0xffff);
@@ -336,16 +352,9 @@ export function Composer({ disabled, status, retry }) {
   // phase "idle" → "arming" (acquiring the mic) → "recording" → "busy" (transcribing).
   const [dictFace, setDictFace] = useState("idle");
   const [cleaning, setCleaning] = useState(0); // cleanups in flight — the mic shows a peach ring
-  const dict = useRef(
-    /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */ ({
-      phase: "idle",
-      sid: null,
-      recorder: null,
-      liveAt: 0,
-      timer: undefined,
-      stopMeter: null,
-    }),
-  );
+  /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */
+  const dictStart = { phase: "idle", sid: null, recorder: null, liveAt: 0, timer: undefined, stopMeter: null };
+  const dict = useRef(dictStart);
   const dictations = useRef(/** @type {Dictated[]} */ ([])); // { raw, final } inserted into this draft — logged on send
   function grow() {
     const el = ref.current;
@@ -486,7 +495,7 @@ export function Composer({ disabled, status, retry }) {
         /** @type {Partial<ActionReply>} */
         let d;
         try {
-          d = await r.json();
+          d = await bridgeJson(r);
         } catch {
           d = {};
         }
@@ -518,7 +527,7 @@ export function Composer({ disabled, status, retry }) {
     try {
       const r = await fetch(`/sessions/${encodeURIComponent(id)}/skills`);
       /** @type {SlashCommand[]} */
-      const data = r.ok ? await r.json() : [];
+      const data = r.ok ? await bridgeJson(r) : [];
       const list = Array.isArray(data) ? data : [];
       cache.set(id, list);
       return list;
@@ -558,7 +567,7 @@ export function Composer({ disabled, status, retry }) {
     const items = await loadSlashItems(sid);
     const m2 = el.value.match(/(?:^|\s)\/(\S*)$/); // re-validate: value may have changed during the await
     if (!m2) return closeSlash();
-    const token = m2[1].toLowerCase();
+    const token = (m2[1] ?? "").toLowerCase();
     const filtered = items.filter((c) => c.name.toLowerCase().includes(token));
     slash.current = { open: filtered.length > 0, filtered, active: 0, front: false };
     rerender();
@@ -593,7 +602,7 @@ export function Composer({ disabled, status, retry }) {
   /** @param {File[]} files */
   function onFiles(files) {
     if (bashRef.current) leaveBashKeepingText();
-    addFiles(files);
+    void addFiles(files);
   }
   // A copied image arrives as a clipboard file. Text paste keeps the browser default, and so
   // does a mixed clipboard (e.g. an image copied off a web page also carries text).
@@ -602,7 +611,7 @@ export function Composer({ disabled, status, retry }) {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
-    addFiles(files);
+    void addFiles(files);
   }
   // Images are downscaled and sent as images (Claude sees them); anything else — or an image
   // the browser can't decode — goes up as a file whose path rides in the message.
@@ -671,7 +680,7 @@ export function Composer({ disabled, status, retry }) {
   // otherwise run as a shell command.
   function dictateTap() {
     if (bashRef.current && dict.current.phase === "idle") leaveBashKeepingText();
-    micTap();
+    void micTap();
   }
   /** @param {string} url */
   function removeAttachment(url) {
@@ -699,7 +708,7 @@ export function Composer({ disabled, status, retry }) {
       const message = err instanceof Object && "message" in err ? err.message : undefined;
       d.phase = "idle";
       setDictFace("idle");
-      micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
+      void micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
       // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
       if (name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${message || err}`);
@@ -714,9 +723,10 @@ export function Composer({ disabled, status, retry }) {
     const track = stream.getAudioTracks()[0];
     // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was
     // captured rather than show red over a mic that hears nothing.
-    track.onended = track.onmute = () => {
-      if (dict.current.phase === "recording") finishDictation();
-    };
+    if (track)
+      track.onended = track.onmute = () => {
+        if (dict.current.phase === "recording") void finishDictation();
+      };
     d.recorder = startRecorder(stream);
     d.stopMeter = startMeter(stream);
     d.phase = "recording";
@@ -765,7 +775,7 @@ export function Composer({ disabled, status, retry }) {
     }
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
-    fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
+    fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
     // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
     /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: typeof NO_RESPONSE | `${number}` }} */
     let res;
@@ -783,7 +793,7 @@ export function Composer({ disabled, status, retry }) {
         });
         status = r.status;
         try {
-          res = await r.json();
+          res = await bridgeJson(r);
         } catch {
           res = { ok: false, reason: `${r.status}` };
         }
@@ -821,7 +831,7 @@ export function Composer({ disabled, status, retry }) {
     const entry = { id: res.id, raw: res.text, final: res.text };
     insertDictation(res.text);
     dictations.current.push(entry);
-    if (res.id) cleanDictation(forSid, res.id, entry);
+    if (res.id) void cleanDictation(forSid, res.id, entry);
     return true;
   }
   // Append to the end of the box, spaced from what's there — never at the caret, which a
@@ -846,7 +856,7 @@ export function Composer({ disabled, status, retry }) {
     setCleaning((n) => n + 1);
     try {
       const r = await fetch(`/dictation/${encodeURIComponent(id)}/clean`, { method: "POST", signal: AbortSignal.timeout(45_000) });
-      res = await r.json();
+      res = await bridgeJson(r);
     } catch {
       res = null; // the raw transcript stays — cleanup is an improvement, not a requirement
     } finally {
@@ -888,12 +898,12 @@ export function Composer({ disabled, status, retry }) {
       body: JSON.stringify(/** @satisfies {DictationOutcomeRequest} */ ({ sessionId: forSid, dictations: list, sent })),
       signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
     })
-      .then((r) => r.json())
-      .then((/** @type {DictationOutcome | Refusal} */ reply) => {
+      .then(/** @returns {Promise<DictationOutcome | Refusal>} */ (r) => bridgeJson(r))
+      .then((reply) => {
         const learned = "reason" in reply ? undefined : reply.learned;
         if (!learned?.length) return;
         const forget = () =>
-          fetch("/dictation/forget", {
+          void fetch("/dictation/forget", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(/** @satisfies {DictationForgetRequest} */ ({ pairs: learned })),
@@ -936,13 +946,13 @@ export function Composer({ disabled, status, retry }) {
     el.blur(); // drop focus so the soft keyboard dismisses on submit
     // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
     if (bashRef.current) exitBash({ focus: false });
-    deliver(message, after);
+    void deliver(message, after);
   }
   // Retry uses the same delivery and interrupt path, without reading or clearing
   // the live draft. A decision or a session switch may have unmounted this box.
   useLayoutEffect(() => {
     retry.current = (message) => {
-      if (!disabled && sid === selectedId.value && beginSend(message, sid)) deliver(message);
+      if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message);
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
@@ -1037,11 +1047,13 @@ export function Composer({ disabled, status, retry }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    for (const [name, off] of [
+    /** @type {[string, string][]} */
+    const attrs = [
       ["autocorrect", "off"],
       ["spellcheck", "false"],
       ["autocomplete", "off"],
-    ]) {
+    ];
+    for (const [name, off] of attrs) {
       if (bashMode) el.setAttribute(name, off);
       else el.removeAttribute(name);
     }
@@ -1182,12 +1194,12 @@ export function Composer({ disabled, status, retry }) {
   // lands in the session's composer if it's open again by then, else in its saved draft.
   // A mic still starting is abandoned (micTap checks the phase after acquiring).
   useEffect(() => {
-    const onHide = () => document.hidden && dict.current.phase === "recording" && finishDictation();
+    const onHide = () => void (document.hidden && dict.current.phase === "recording" && finishDictation());
     document.addEventListener("visibilitychange", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       const d = dict.current;
-      if (d.phase === "recording") finishDictation();
+      if (d.phase === "recording") void finishDictation();
       else if (d.phase === "arming") d.phase = "idle";
     };
   }, []);
@@ -1481,7 +1493,8 @@ function ComposerButton({
     const box = menuBox();
     if (!box) return null;
     const { m, left, top } = box;
-    for (const r of /** @type {NodeListOf<HTMLElement>} */ (m.querySelectorAll("[data-act]:not(.off)"))) {
+    for (const r of m.querySelectorAll("[data-act]:not(.off)")) {
+      if (!(r instanceof HTMLElement)) continue;
       const rl = left + m.clientLeft + r.offsetLeft;
       const rt = top + m.clientTop + r.offsetTop;
       if (x >= rl && x < rl + r.offsetWidth && y >= rt && y < rt + r.offsetHeight) return r;

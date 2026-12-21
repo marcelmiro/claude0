@@ -3,7 +3,7 @@ import { renderView, type ViewState } from "./rows";
 import { filterRepos, hitSection, jumpRepo, type RepoRow } from "./modes";
 import { plainLen } from "./ansi";
 import type { InboxSession } from "../core/inbox-model";
-import type { SearchHit } from "./search-worker";
+import type { SearchHit } from "./search-protocol";
 
 const NOW = Date.UTC(2026, 10, 5, 12);
 const H = 3_600_000;
@@ -54,8 +54,8 @@ const SESSIONS: InboxSession[] = [
     name: "live one",
     reason: "turn-done",
     since: NOW - H,
-    real: { paneId: "%1", status: "ready" },
-  } as InboxSession,
+    real: { paneId: "%1", target: "main:1", status: "ready" },
+  },
   {
     id: "snz",
     repo: "claude0",
@@ -63,7 +63,7 @@ const SESSIONS: InboxSession[] = [
     reason: "turn-done",
     since: NOW - H,
     disposition: { kind: "snoozed", until: NOW + 30 * H, at: NOW - H },
-  } as InboxSession,
+  },
 ];
 
 describe("search mode", () => {

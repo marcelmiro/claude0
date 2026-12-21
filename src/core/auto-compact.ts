@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ClaudeSettings } from "../types";
+import { parseClaudeSettings } from "./claude-formats";
 
 /**
  * Claude Code's `autoCompactWindow` user setting: the context size autocompaction works
@@ -9,8 +9,7 @@ import type { ClaudeSettings } from "../types";
  */
 export async function autoCompactWindow(claudeHome = join(homedir(), ".claude")): Promise<number | undefined> {
   try {
-    const settings: ClaudeSettings = await Bun.file(join(claudeHome, "settings.json")).json();
-    const v = settings.autoCompactWindow;
+    const v = parseClaudeSettings(await Bun.file(join(claudeHome, "settings.json")).text())?.autoCompactWindow;
     return typeof v === "number" && v > 0 ? v : undefined;
   } catch {
     return undefined;

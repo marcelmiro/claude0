@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   getSessionName,
   loadNameCache,
+  parseNameCache,
   normalizeName,
   slugify,
   looksLikeCliError,
@@ -313,6 +314,11 @@ test("acquireNamingLock: a live holder still inside its draw budget keeps the lo
   // A dead holder's lock is taken over at any age.
   writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, ts: Date.now() }));
   expect(await acquireNamingLock()).toBe(true);
+  // A lock object without its fields holds nothing; only unparseable text reads as mid-write.
+  writeFileSync(lock, "{}");
+  expect(await acquireNamingLock()).toBe(true);
+  writeFileSync(lock, '{"pid":');
+  expect(await acquireNamingLock()).toBe(false);
   await releaseNamingLock();
 });
 
@@ -323,8 +329,8 @@ test("nameOrder: ranks sessions by when they were first named; a rename keeps th
   cache.names["b-older"] = "One";
   cache.names["a-newer"] = "Two";
   cache.names["b-older"] = "Renamed";
-  const round = JSON.parse(JSON.stringify(cache)) as NameCache; // every surface reads it from disk
-  expect([...nameOrder(round)]).toEqual([
+  const round = parseNameCache(JSON.stringify(cache)); // every surface reads it from disk
+  expect([...nameOrder(round!)]).toEqual([
     ["b-older", 0],
     ["a-newer", 1],
   ]);

@@ -28,9 +28,9 @@
  * All IO (composing payloads, fs watchers, consumer markers) stays in server.ts.
  */
 
-import type { SessionsPayload, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
+import type { SessionsPayload, StreamFrame, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
 
-type Controller = ReadableStreamDefaultController;
+type Controller = Pick<ReadableStreamDefaultController, "enqueue">;
 
 type Conn = { deviceId?: string; seq: number };
 
@@ -89,10 +89,21 @@ export function pushRaw(frame: string): void {
   }
 }
 
+type FrameType = StreamFrame["type"];
+type FrameFields<T> = T extends unknown ? Omit<T, "type" | "seq" | "computedAt"> : never; // per variant of a union body
+type Body<K extends FrameType> = FrameFields<Extract<StreamFrame, { type: K }>>;
+type EncodedBody = { type: FrameType; json: string };
+/** A frame's body serialized once (no braces) for every connection; one overload per frame type, so a union-typed `type` matches none. */
+function encodeBody(type: "sessions", body: Body<"sessions">): EncodedBody;
+function encodeBody(type: "transcript", body: Body<"transcript">): EncodedBody;
+function encodeBody(type: FrameType, body: Body<FrameType>): EncodedBody {
+  return { type, json: JSON.stringify(body).slice(1, -1) };
+}
+
 /** One event to one connection, stamped with that connection's next seq. */
-function sendEnvelope(c: Controller, conn: Conn, type: string, computedAt: number, bodyJson: string): void {
-  const seq = ++conn.seq;
-  const frame = `data: {"type":"${type}","seq":${seq},"computedAt":${computedAt},${bodyJson}}\n\n`;
+function sendEnvelope(c: Controller, conn: Conn, computedAt: number, body: EncodedBody): void {
+  const head = JSON.stringify({ type: body.type, seq: ++conn.seq, computedAt } satisfies Pick<StreamFrame, "type" | "seq" | "computedAt">);
+  const frame = `data: ${head.slice(0, -1)},${body.json}}\n\n`;
   try {
     c.enqueue(encoder.encode(frame));
   } catch {
@@ -111,15 +122,16 @@ let lastSessionsJson: string | null = null;
  * refetches.
  */
 export function pushSessions(payload: SessionsPayload, computedAt: number, only?: Controller): void {
-  const json = JSON.stringify(payload);
+  const body = encodeBody("sessions", { payload });
+  const { json } = body;
   if (only) {
     const conn = conns.get(only);
-    if (conn) sendEnvelope(only, conn, "sessions", computedAt, `"payload":${json}`);
+    if (conn) sendEnvelope(only, conn, computedAt, body);
     return;
   }
   if (json === lastSessionsJson) return;
   lastSessionsJson = json;
-  for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, `"payload":${json}`);
+  for (const [c, conn] of conns) sendEnvelope(c, conn, computedAt, body);
 }
 
 // Turn keys of the last few revs handed out per session (GET or push), so a subscribe or a
@@ -247,10 +259,10 @@ export function pushTranscript(
     } else {
       ev = { sessionId, kind: "snapshot", payload };
     }
-    const bodyJson = JSON.stringify(ev).slice(1, -1); // sendEnvelope supplies the braces
-    sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(bodyJson) });
+    const body = encodeBody("transcript", ev);
+    sent.push({ kind: delta.kind, fromIndex: delta.kind === "append" ? delta.fromIndex : 0, bytes: Buffer.byteLength(body.json) });
     for (const [c, conn] of conns) {
-      if (conn.deviceId === deviceId) sendEnvelope(c, conn, "transcript", computedAt, bodyJson);
+      if (conn.deviceId === deviceId) sendEnvelope(c, conn, computedAt, body);
     }
   }
   return sent;

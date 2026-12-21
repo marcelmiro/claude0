@@ -93,16 +93,16 @@ startWait(
 );
 /** @type {number | undefined} */
 let bootTimeout;
-refreshRepos();
-refreshSessions()
+void refreshRepos();
+void refreshSessions()
   .then(() => {
     clearTimeout(bootTimeout);
     if (authed.value) {
       restoreLastOpen(); // no saved list painted it above; a deep link or tap below wins
       applyDeepLink();
-      followNotificationTap(); // also clears the shade + badge
+      void followNotificationTap(); // also clears the shade + badge
       connectStream(); // its open fetches the composer button's config (refreshComposerConfig)
-      initPush();
+      void initPush();
     }
   })
   .finally(boot);

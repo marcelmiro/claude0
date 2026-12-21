@@ -11,6 +11,7 @@ import { eventSourcedStatus } from "./hook-events";
 import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, hasParkedJob } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
+import { parseRecord, parseSessionIndex } from "./claude-formats";
 import { unwrapPastedContent } from "./pasted-content";
 import { queuedPromptText } from "./transcript";
 
@@ -189,7 +190,7 @@ export async function discoverSessions(opts?: {
     .sort()
     .join(",");
   let archivedSessions: Session[];
-  if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts!.archivedTtlMs! && archivedCache.activeKey === activeKey) {
+  if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts.archivedTtlMs! && archivedCache.activeKey === activeKey) {
     archivedSessions = archivedCache.sessions;
   } else {
     archivedSessions = await discoverArchivedSessions(projectsDir, activeSessions, opts?.skipArchivedSummaries);
@@ -291,7 +292,7 @@ async function enrichUnmatchedSessions(
       let index: SessionIndex | null = null;
       try {
         const raw = await Bun.file(`${projectDir}/sessions-index.json`).text();
-        index = JSON.parse(raw);
+        index = parseSessionIndex(raw);
       } catch {
         // No index — will fall back to JSONL first prompt
       }
@@ -658,7 +659,7 @@ export async function readNamingExtras(
       dominantBranch,
       compactIntent: await getCompactIntent(jsonlPath),
       // Growth since the last naming decides whether that name still fits.
-      transcriptBytes: await Bun.file(jsonlPath).size,
+      transcriptBytes: Bun.file(jsonlPath).size,
     };
   } catch {
     return none;
@@ -704,7 +705,8 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     for await (const line of jsonlLines(jsonlPath)) {
       if (!line.includes('"type":"user"')) continue;
       try {
-        const parsed: TranscriptRecord = JSON.parse(line);
+        const parsed = parseRecord(line);
+        if (!parsed) continue;
         if (parsed.type !== "user") continue;
         const b = parsed.gitBranch;
         if (typeof b === "string" && b && b !== "main" && b !== "master") {
@@ -769,7 +771,9 @@ async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
     for await (const line of jsonlLines(jsonlPath)) {
       if (!line.includes('"type":"assistant"')) continue;
       try {
-        const text = assistantText(JSON.parse(line));
+        const rec = parseRecord(line);
+        if (!rec) continue;
+        const text = assistantText(rec);
         if (!text) continue;
         const clean = text.replace(/\s+/g, " ").trim();
         if (!clean) continue;
@@ -797,7 +801,8 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
   return scanTailForLine(jsonlPath, (line) => {
     if (!line.includes("Primary Request and Intent")) return undefined;
     try {
-      const parsed: TranscriptRecord = JSON.parse(line);
+      const parsed = parseRecord(line);
+      if (!parsed) return undefined;
       if (parsed.type !== "user") return undefined;
       const content = parsed.message?.content;
       let text = "";
@@ -822,7 +827,9 @@ async function getLatestAssistantReply(jsonlPath: string): Promise<string> {
   return scanTailForLine(jsonlPath, (line) => {
     if (!line.includes('"type":"assistant"')) return undefined;
     try {
-      const text = assistantText(JSON.parse(line));
+      const rec = parseRecord(line);
+      if (!rec) return undefined;
+      const text = assistantText(rec);
       if (!text) return undefined;
       const clean = text.replace(/\s+/g, " ").trim();
       return clean.length > 300 ? clean.slice(0, 300) + "..." : clean;
@@ -902,8 +909,7 @@ async function readSessionInfo(
   try {
     const indexPath = `${projectDir}/sessions-index.json`;
     const raw = await Bun.file(indexPath).text();
-    const index: SessionIndex = JSON.parse(raw);
-    const entry = index.entries.find((e) => e.sessionId === sessionId);
+    const entry = parseSessionIndex(raw)?.entries.find((e) => e.sessionId === sessionId);
     if (entry) {
       messageCount = entry.messageCount;
       summary = (entry.summary || entry.firstPrompt || "").replace(/\s+/g, " ").trim();
@@ -961,7 +967,8 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
   for (const indexFile of indexFiles) {
     try {
       const raw = await Bun.file(indexFile).text();
-      const index: SessionIndex = JSON.parse(raw);
+      const index = parseSessionIndex(raw);
+      if (!index) continue;
 
       for (const entry of index.entries) {
         indexSessionIds.add(entry.sessionId);
@@ -1156,7 +1163,8 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
     for await (const line of jsonlLines(filePath)) {
       if (!line.trim()) continue;
       try {
-        const parsed: TranscriptRecord = JSON.parse(line);
+        const parsed = parseRecord(line);
+        if (!parsed) continue;
 
         // Extract project metadata from the first line that has cwd
         // (metadata fields like cwd, gitBranch, isSidechain appear on user/assistant/system lines)
@@ -1258,7 +1266,8 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
     for await (const line of jsonlLines(sessionPath)) {
       if (!line.trim()) continue;
       try {
-        const parsed: TranscriptRecord = JSON.parse(line);
+        const parsed = parseRecord(line);
+        if (!parsed) continue;
         if (parsed.type !== "user") continue;
 
         let text = "";
@@ -1326,7 +1335,8 @@ export async function getLatestUserPrompt(sessionPath: string): Promise<string> 
   return scanTailForLine(sessionPath, (line) => {
     if (!line.includes('"type":"last-prompt"')) return undefined;
     try {
-      const parsed: TranscriptRecord = JSON.parse(line);
+      const parsed = parseRecord(line);
+      if (!parsed) return undefined;
       if (parsed.type !== "last-prompt") return undefined;
       return clipPrompt(parsed.lastPrompt || "") || undefined;
     } catch {
@@ -1352,7 +1362,9 @@ async function newestPromptInTail(sessionPath: string): Promise<string> {
       const line = lines[i]!;
       if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue;
       try {
-        const text = clipPrompt(promptTextOf(JSON.parse(line)));
+        const rec = parseRecord(line);
+        if (!rec) continue;
+        const text = clipPrompt(promptTextOf(rec));
         if (text) return text;
       } catch {}
     }
@@ -1410,7 +1422,8 @@ export async function readSessionTail(sessionPath: string, maxMessageLength = 20
     // Walk backwards to find last assistant message and most recent non-HEAD branch
     for (let i = lines.length - 1; i >= startIdx; i--) {
       try {
-        const parsed: TranscriptRecord = JSON.parse(lines[i]!);
+        const parsed = parseRecord(lines[i]!);
+        if (!parsed) continue;
 
         // Capture most recent non-HEAD gitBranch (HEAD = detached, not useful)
         if (!gitBranch && parsed.gitBranch && parsed.gitBranch !== "HEAD") {
@@ -1482,7 +1495,8 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
 
     for (let i = lines.length - 1; i >= startIdx && snippets.length < count; i--) {
       try {
-        const parsed: TranscriptRecord = JSON.parse(lines[i]!);
+        const parsed = parseRecord(lines[i]!);
+        if (!parsed) continue;
         if (parsed.type !== "user") continue;
 
         let text = "";

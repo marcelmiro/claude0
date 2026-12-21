@@ -50,17 +50,11 @@
 
 import { resolveVerdicts, runnersAlive, type RunnerProbe } from "./runner-verdicts";
 import { jsonlLines } from "./jsonl-reader";
-import type {
-  BackgroundLead,
-  BackgroundTask,
-  BackgroundTaskKind,
-  RecordContent,
-  SubagentMeta,
-  TranscriptRecord,
-  WorkflowProgress,
-} from "../types";
+import type { BackgroundLead, BackgroundTask, BackgroundTaskKind, RecordContent, WorkflowProgress, Written } from "../types";
 import { subagentStatus } from "./agent-status";
 import { toolUseResultObject } from "./transcript";
+import { parseRecord, parseSubagentMeta } from "./claude-formats";
+import { has, hasOneOf, isRecord, num, str } from "./parse";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -178,12 +172,8 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       }
       if (!carries) return;
     }
-    let rec: TranscriptRecord;
-    try {
-      rec = JSON.parse(line);
-    } catch {
-      return; // torn/partial line
-    }
+    const rec = parseRecord(line);
+    if (!rec) return; // torn/partial line
     // Claude Code's copy of an API request: it replays already-logged messages, untimestamped.
     if (rec.type === "api-request-blob") return;
     const content = rec.message?.content;
@@ -204,8 +194,8 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
             if (name === "TaskStop") stops.add(String(block.id));
             if (name === "Bash") {
               foregroundBash.set(String(block.id), {
-                label: String(input["description"] ?? input["command"] ?? name).slice(0, LABEL_CAP),
-                command: String(input["command"] ?? ""),
+                label: (str(input["description"]) ?? str(input["command"]) ?? name).slice(0, LABEL_CAP),
+                command: str(input["command"]) ?? "",
               });
             }
             continue;
@@ -214,8 +204,8 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
           // Codex review"), far more readable on a phone than the shell loop it runs.
           candidates.set(String(block.id), {
             name,
-            label: String(input["description"] ?? input["command"] ?? name).slice(0, LABEL_CAP),
-            command: String(input["command"] ?? ""),
+            label: (str(input["description"]) ?? str(input["command"]) ?? name).slice(0, LABEL_CAP),
+            command: str(input["command"]) ?? "",
           });
         } else if (block.type === "tool_result") {
           const toolUseId = String(block.tool_use_id ?? "");
@@ -398,6 +388,47 @@ export function taskLive(task: { deadline?: number; outputPath?: string }, verdi
 /** A pending script one of the session's agents launched; `src` is the agent transcript, relative to the projects dir. */
 export type AgentScript = BackgroundTask & { src: string };
 
+const KINDS: Record<BackgroundTaskKind, true> = { script: true, agent: true, workflow: true };
+const STATUSES: Record<BackgroundTask["status"], true> = { pending: true, completed: true, killed: true };
+
+/** An `AgentScript` as `script-wait.json` holds it, each optional field kept when it has its type; null without the required ones. */
+export function parseAgentScript(v: unknown): AgentScript | null {
+  if (
+    !isRecord(v) ||
+    !has(v, "toolUseId", "string") ||
+    !hasOneOf(v, "kind", KINDS) ||
+    !has(v, "label", "string") ||
+    !hasOneOf(v, "status", STATUSES) ||
+    !has(v, "src", "string")
+  )
+    return null;
+  const { progress, outcome } = v;
+  const script: Written<AgentScript> = {
+    taskId: str(v.taskId),
+    toolUseId: v.toolUseId,
+    kind: v.kind,
+    label: v.label,
+    status: v.status,
+    launchedAt: str(v.launchedAt),
+    outputPath: str(v.outputPath),
+    service: v.service === true ? true : undefined,
+    deadline: num(v.deadline),
+    lastEvent: str(v.lastEvent),
+    runDir: str(v.runDir),
+    progress:
+      isRecord(progress) && has(progress, "done", "number") && has(progress, "lastAt", "number")
+        ? { phase: str(progress.phase), done: progress.done, lastAt: progress.lastAt, total: num(progress.total) }
+        : undefined,
+    endedAt: str(v.endedAt),
+    outcome:
+      isRecord(outcome) && has(outcome, "done", "number") && has(outcome, "failed", "number") && has(outcome, "durationMs", "number")
+        ? { done: outcome.done, failed: outcome.failed, durationMs: outcome.durationMs }
+        : undefined,
+    src: v.src,
+  };
+  return script;
+}
+
 /** A session's agent-launched pending scripts, current up to the `newest` agent-transcript mtime. */
 export interface AgentScripts {
   newest: number;
@@ -566,7 +597,8 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
     );
     let phase: string | undefined;
     if (newest.id) {
-      const meta: SubagentMeta = await Bun.file(`${runDir}/${newest.id}.meta.json`).json();
+      const meta = parseSubagentMeta(await Bun.file(`${runDir}/${newest.id}.meta.json`).text());
+      if (!meta) return null;
       phase = meta.workflowPhase;
     }
     return { phase: typeof phase === "string" ? phase : undefined, done, lastAt };

@@ -24,7 +24,8 @@ import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
 import { toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
-import type { PullRequestInfo, SessionPr, SessionPrs, TranscriptRecord } from "../types";
+import type { PullRequestInfo, SessionPr, SessionPrs } from "../types";
+import { parseRecord } from "./claude-formats";
 
 export interface PrScan {
   /** Bytes read so far of each of the session's transcript files. */
@@ -86,12 +87,8 @@ function scanLine(line: string, scan: PrScan): void {
   const prOp = line.includes('"gitOperation"');
   const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
   if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
-  let rec: TranscriptRecord;
-  try {
-    rec = JSON.parse(line);
-  } catch {
-    return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
-  }
+  const rec = parseRecord(line);
+  if (!rec) return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
   const pr = toolUseResultObject(rec)?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
   if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
@@ -206,7 +203,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
         if (found.has(key)) return;
         const hit = landed.get(key);
         if (hit) return void found.set(key, hit);
-        const [slug, n] = key.split("#") as [string, string];
+        const [slug = "", n = ""] = key.split("#");
         const pr = await lookup.byNumber(slug, Number(n));
         if (!isPr(pr)) return void (complete = false);
         found.set(key, pr);

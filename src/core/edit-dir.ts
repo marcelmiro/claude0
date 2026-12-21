@@ -24,7 +24,8 @@ import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
 import { toolUseResultObject } from "./transcript";
 import { branchPullRequest, pullRequestByNumber } from "./pull-request";
-import type { PullRequestInfo, TranscriptRecord } from "../types";
+import type { PullRequestInfo } from "../types";
+import { parseRecord } from "./claude-formats";
 
 export interface EditScan {
   /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */
@@ -68,12 +69,8 @@ export async function scanEditDir(
     for await (const line of jsonlLines(path, scan.offset)) {
       const prOp = prUrl !== null && line.includes('"gitOperation"');
       if (!prOp && !line.includes('"tool_use"')) continue;
-      let rec: TranscriptRecord;
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        continue; // partial trailing line mid-write — the next pass rescans from `size`
-      }
+      const rec = parseRecord(line);
+      if (!rec) continue; // partial trailing line mid-write — the next pass rescans from `size`
       const pr = toolUseResultObject(rec)?.gitOperation?.pr;
       if (prOp && typeof pr?.number === "number" && pr.url === prUrl + pr.number && PR_ACTIONS.has(String(pr.action))) {
         scan.lastPr = pr.number;

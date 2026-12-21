@@ -40,7 +40,7 @@ test("a finished turn ranks last", () => {
 });
 
 test("a pane still waiting on its prompt stays a candidate after its flag clears", () => {
-  const sessions = {
+  const sessions: Parameters<typeof nextCandidates>[0] = {
     "%1": { status: "ready", needsAttention: true, lastTransition: 1 },
     "%2": { status: "waiting", needsAttention: false },
     "%3": { status: "ready", needsAttention: false },

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { dev, devUnit, paneFor, parseUp, served } from "./cli";
+import { parseClaudeSettings } from "../core/claude-formats";
+import { portkeyOrigin } from "../core/doctor";
+import { dev, devUnit, paneFor, parseUp, served, serveStatus } from "./cli";
 import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
@@ -15,6 +17,21 @@ test("port allocation skips both permanent services and foreground tunnels", () 
   expect(served(status, 20012)).toBe(true);
   expect(served(status, 25012)).toBe(true);
   expect(served(status, 20013)).toBe(false);
+});
+
+test("a foreground tunnel's Web map survives the status read, so the phone URL is found", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "c0-tailscale-"));
+  const web = { "vm.example.ts.net:24001": { Handlers: { "/": { Proxy: "http://127.0.0.1:24001" } } } };
+  await Bun.write(join(bin, "tailscale"), `#!/bin/sh\necho '${JSON.stringify({ Foreground: { dev: { Web: web } } })}'\n`);
+  chmodSync(join(bin, "tailscale"), 0o755);
+  Bun.$.env({ ...process.env, PATH: `${bin}:${process.env.PATH}` }); // Bun's shell reads its own env, not a changed process.env
+  try {
+    const [fg] = Object.values((await serveStatus()).Foreground ?? {});
+    expect(portkeyOrigin(JSON.stringify(fg), "24001")).toBe("https://vm.example.ts.net:24001");
+  } finally {
+    Bun.$.env(process.env);
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 // Run in separate processes like systemd. Even the live-mode bridge sees
@@ -145,12 +162,12 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
       expect(hook).not.toContain("$HOME/.config");
       expect(hook).not.toMatch(/(^|[\s|])claude0 /m);
     }
-    const settings = JSON.parse(readFileSync(join(p.config, "settings.json"), "utf8"));
-    expect(settings.statusLine).toEqual({ type: "command", command: "x" });
-    expect(settings.model).toBeUndefined();
-    expect(JSON.stringify(settings.hooks)).toContain(join(p.c0, "hooks/session-start.sh"));
-    const trust = JSON.parse(readFileSync(join(p.config, ".claude.json"), "utf8"));
-    expect(trust.projects[realpathSync(p.project)].hasTrustDialogAccepted).toBe(true);
+    const settings = parseClaudeSettings(readFileSync(join(p.config, "settings.json"), "utf8"));
+    expect(settings?.statusLine).toEqual({ type: "command", command: "x" });
+    expect(settings).not.toHaveProperty("model");
+    expect(JSON.stringify(settings?.hooks)).toContain(join(p.c0, "hooks/session-start.sh"));
+    const trust: unknown = JSON.parse(readFileSync(join(p.config, ".claude.json"), "utf8"));
+    expect(trust).toHaveProperty(["projects", realpathSync(p.project), "hasTrustDialogAccepted"], true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id + ".jsonl"))).toBe(true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id, "subagents/a.jsonl"))).toBe(true);
     const copies = ["-home-x-repo--claude-worktrees-old", "-home-x-repo"].map(

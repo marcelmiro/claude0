@@ -3,6 +3,7 @@
  * hook log and the bridge share (the shapes live in src/types.ts).
  */
 import type { PendingQuestion } from "../types";
+import { bool, isRecord, str } from "./parse";
 
 /**
  * Stream a JSONL file line by line in bounded chunks, so multi-MB transcripts never
@@ -53,6 +54,23 @@ export interface RawQuestion {
   header?: string;
   options?: Array<{ label?: string; description?: string; preview?: string }>;
   multiSelect?: boolean;
+}
+
+/** `AskUserQuestion`'s `questions` input, each field kept only when it has the logged type; undefined unless an array. */
+export function rawQuestions(v: unknown): RawQuestion[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.map((q) =>
+    isRecord(q)
+      ? {
+          question: str(q.question),
+          header: str(q.header),
+          options: Array.isArray(q.options)
+            ? q.options.map((o) => (isRecord(o) ? { label: str(o.label), description: str(o.description), preview: str(o.preview) } : {}))
+            : undefined,
+          multiSelect: bool(q.multiSelect),
+        }
+      : {},
+  );
 }
 
 /** Map one raw `AskUserQuestion` question object into a `PendingQuestion`. */

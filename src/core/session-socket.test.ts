@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { enqueued, sendToSession } from "./session-socket";
+import { isRecord, parseJson } from "./parse";
 
 // What a Claude session writes the moment a socket message arrives (captured from 2.1.352).
 const record = (content: string) =>
@@ -21,9 +22,10 @@ function fakeSession(records: boolean) {
     unix: socket,
     socket: {
       data(s, d) {
-        const msg = JSON.parse(Buffer.from(d).toString());
+        const msg = parseJson(Buffer.from(d).toString());
         got.push(msg);
-        if (records) appendFileSync(transcript, `${record(msg.message.content)}\n`);
+        const content = isRecord(msg) && isRecord(msg.message) ? msg.message.content : undefined;
+        if (records && typeof content === "string") appendFileSync(transcript, `${record(content)}\n`);
         s.end();
       },
     },

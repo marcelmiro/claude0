@@ -70,9 +70,10 @@ import type {
   ToolArgField,
   ToolResultSummary,
   TranscriptBlock,
-  TranscriptRecord,
   TranscriptTurn,
 } from "../types";
+import { parseRecord, parseSubagentMeta } from "./claude-formats";
+import { isRecord } from "./parse";
 
 // The model/effort arg forms Claude accepts (`/model <x>`, `/effort <x>`) — the switcher's
 // allowlists. Note the `[1m]` suffix, NOT the bare alias: the picker's "Opus" and "Default"
@@ -85,8 +86,8 @@ export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"
 // Compile-time completeness assertions, not dead code: an arg type member left out above fails here.
 const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
 const _EFFORT_ARGS_COMPLETE: Exclude<EffortArg, (typeof EFFORT_ARGS)[number]> extends never ? true : false = true;
-export const isModelArg = (v: string): v is ModelArg => (MODEL_ARGS as readonly string[]).includes(v);
-export const isEffortArg = (v: string): v is EffortArg => (EFFORT_ARGS as readonly string[]).includes(v);
+export const isModelArg = (v: string): v is ModelArg => MODEL_ARGS.some((a) => a === v);
+export const isEffortArg = (v: string): v is EffortArg => EFFORT_ARGS.some((a) => a === v);
 
 // Non-Opus families map display → arg key directly. Opus is special (1M vs base variant) and
 // is handled inline in parseStatusline.
@@ -593,7 +594,8 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
       let meta = metaCache.get(`${dir}/${name}`);
       if (!meta) {
         try {
-          const parsed: SubagentMeta = JSON.parse(await Bun.file(`${dir}/${name}`).text());
+          const parsed = parseSubagentMeta(await Bun.file(`${dir}/${name}`).text());
+          if (!parsed) continue; // half-written meta — skip this row
           meta = parsed;
         } catch {
           continue; // corrupt/unreadable (or half-written) meta — skip this row
@@ -725,7 +727,8 @@ function slimToolUse(
   // question's text into `description` so even the fallback chip says what was asked.
   if (b.name === "AskUserQuestion" && !input.description) {
     const qs = raw.questions;
-    const first = Array.isArray(qs) ? (qs[0] as { question?: unknown } | undefined)?.question : undefined;
+    const q0 = Array.isArray(qs) ? qs[0] : undefined;
+    const first = isRecord(q0) ? q0.question : undefined;
     if (typeof first === "string" && first) {
       input.description = first.length <= TOOL_ARG_CAP ? first : first.slice(0, TOOL_ARG_CAP) + "…";
     }
@@ -1026,7 +1029,8 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
         const evidence = e.text === null ? line.includes('"sentAtMs"') : e.needles.some((set) => set.every((n) => line.includes(n)));
         if (e.delivered || !evidence) continue;
         try {
-          const rec: TranscriptRecord = JSON.parse(line);
+          const rec = parseRecord(line);
+          if (!rec) continue;
           if (e.text === null) {
             const early = typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
             if (rec.type === "user" && early >= 0 && early <= 100) e.delivered = true;
@@ -1036,13 +1040,9 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
         }
       }
       if (!line.includes('"queue-operation"')) return;
-      let rec: TranscriptRecord;
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        return; // torn/partial line
-      }
-      if (rec.type !== "queue-operation") return;
+      const rec = parseRecord(line);
+      if (!rec) return; // torn/partial line
+      if (rec.type !== "queue-operation" || !rec.operation) return;
       switch (rec.operation) {
         case "enqueue":
           if (typeof rec.content === "string") {
@@ -1122,10 +1122,8 @@ export function forgetTranscripts(): void {
 /** The newest record's `cwd` — scan a few lines from the tail (nearly every record has one). */
 function lastCwd(lines: string[]): string | null {
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 20; i--) {
-    try {
-      const r: TranscriptRecord = JSON.parse(lines[i]!);
-      if (typeof r.cwd === "string" && r.cwd) return r.cwd;
-    } catch {}
+    const cwd = parseRecord(lines[i]!)?.cwd;
+    if (typeof cwd === "string" && cwd) return cwd;
   }
   return null;
 }
@@ -1294,12 +1292,8 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
     const line = lines[i]!.trim();
     const boundary = line.includes('"compact_boundary"');
     if (!boundary && !line.includes('"usage"')) continue;
-    let rec: TranscriptRecord;
-    try {
-      rec = JSON.parse(line);
-    } catch {
-      continue; // partial line at the chunk's leading edge — skip it
-    }
+    const rec = parseRecord(line);
+    if (!rec) continue; // partial line at the chunk's leading edge — skip it
     if (boundary && rec?.subtype === "compact_boundary") {
       const post = rec.compactMetadata?.postTokens;
       return typeof post === "number" ? { tokens: post } : null;
@@ -1482,12 +1476,8 @@ export async function userEnqueueAfter(
       for (const line of new TextDecoder().decode(bytes.subarray(0, end)).split("\n")) {
         const cancelLine = canceledCompaction && line.includes("Compaction canceled.");
         if (!line.includes('"queue-operation"') && !cancelLine) continue;
-        let rec: TranscriptRecord;
-        try {
-          rec = JSON.parse(line);
-        } catch {
-          continue; // a mark taken mid-line leaves a partial first line
-        }
+        const rec = parseRecord(line);
+        if (!rec) continue; // a mark taken mid-line leaves a partial first line
         const enqueue = rec.type === "queue-operation" && rec.operation === "enqueue";
         if (enqueue && (typeof rec.content !== "string" || isUserQueueEntry(rec.content))) return true;
         if (rec.type === "queue-operation" && rec.operation === "dequeue") dequeued = true;
@@ -2035,7 +2025,7 @@ export function extractConfirmation(capture: string): string | null {
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!.match(/Set (?:model|effort level) to .+/);
     if (!m) continue;
-    let text = m[0]!;
+    let text = m[0];
     for (let j = i + 1; j < lines.length; j++) {
       const next = lines[j]!;
       if (!next.trim()) break; // blank line ends the block
@@ -2644,7 +2634,7 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
       for await (const line of jsonlLines(path)) {
         if (!line.includes('"type":"user"') || line.includes('"type":"tool_result"')) continue;
         try {
-          const rec: TranscriptRecord = JSON.parse(line);
+          const rec = parseRecord(line);
           if (rec?.type !== "user") continue;
           const content = rec.message?.content;
           if (typeof content === "string") out.push(content);

@@ -93,5 +93,5 @@ export { formatWakeAbs as fmtWakeAbs } from "../shared/wake-abs";
 const TICKET_ID_RE = new RegExp(TICKET_ID_SOURCE, "i");
 export function displayName(name: string): string {
   const m = name.match(TICKET_ID_RE);
-  return m && m.index! > 0 ? name.slice(m.index!) : name;
+  return m && m.index! > 0 ? name.slice(m.index) : name;
 }

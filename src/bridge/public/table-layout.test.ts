@@ -34,7 +34,9 @@ const html = (src: string) => {
       () => metrics,
     ),
   );
-  return m.parse(src) as string;
+  const html = m.parse(src);
+  if (typeof html !== "string") throw new Error("marked parsed asynchronously");
+  return html;
 };
 
 const SCENARIOS = `| Scenario | Old portkey | With the fix |

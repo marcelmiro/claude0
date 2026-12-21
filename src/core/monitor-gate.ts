@@ -14,6 +14,7 @@ import { ATTENTION_PREFIX } from "./notifications";
 import { classifyActivity } from "./presence";
 import { NATIVE_STATUS_DIR } from "./session-state";
 import { parseWindowLine, splitOnce, WINDOW_FORMAT } from "./tmux";
+import { has, isRecord, parseJson } from "./parse";
 
 export const MIN_TICK_GAP_MS = 2_500;
 const LAST_TICK = `${PATHS.dir}/last-tick.json`;
@@ -43,8 +44,9 @@ export function recordTick(window: string, text: string, startedAt: number): voi
 /** The last full tick's output when nothing it must react to changed since, else null (run a full tick). */
 export function recentTickOutput(focus: Focus | null, now: number = Date.now(), nativeDir: string = NATIVE_STATUS_DIR): string | null {
   try {
-    const t = JSON.parse(readFileSync(LAST_TICK, "utf8")) as LastTick;
-    if (typeof t.text !== "string" || !(now - t.ts >= 0 && now - t.ts < MIN_TICK_GAP_MS)) return null;
+    const t = parseJson(readFileSync(LAST_TICK, "utf8"));
+    if (!isRecord(t) || !has(t, "ts", "number") || !has(t, "window", "string") || !has(t, "text", "string")) return null;
+    if (!(now - t.ts >= 0 && now - t.ts < MIN_TICK_GAP_MS)) return null;
     if (t.window !== (focus?.window ?? "")) return null;
     if (focus?.windowName.startsWith(ATTENTION_PREFIX) && classifyActivity([focus.activity], now) !== "absent") return null;
     for (const f of readdirSync(nativeDir)) {

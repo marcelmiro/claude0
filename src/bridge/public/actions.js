@@ -4,6 +4,7 @@ import { formatWakeAbs } from "/wake-abs.js";
 import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, selectedId, sessionMenu, transcript } from "./state.js";
 import { keepTurnsForUpCount } from "./transcript.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { flashError, notify, reasonText } from "./feedback.js";
 import { uncertainFailure } from "./failed-sends.js";
 import { listTitle } from "./session-format.js";
@@ -45,7 +46,7 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
     /** @type {Partial<ActionReply>} */
     let data = {};
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {}
     if (r.ok && data.ok === true) {
       // `pushed`: the change lands as a transcript append the live stream pushes.
@@ -81,7 +82,7 @@ export async function actionJson(path, body) {
     /** @type {Partial<ActionReply>} */
     let data = {};
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {}
     if (r.ok && data.ok !== false) {
       refreshTranscriptSoon();
@@ -111,7 +112,7 @@ export async function restoreSession() {
     /** @type {Partial<ActionReply>} */
     let data;
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {
       data = {};
     }
@@ -174,7 +175,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
   const data = await action(`/sessions/${encodeURIComponent(s.id)}/${verb}`, body, {
     onFailure({ reason, uncertain }) {
       // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
-      if (uncertain) refreshSessions();
+      if (uncertain) void refreshSessions();
       /** @type {DisposalFailure} */
       const failure = {
         id: s.id,
@@ -183,7 +184,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
         retry: uncertain
           ? null
           : () => {
-              if (disposalFailures.value.includes(failure)) dispose(verb, body, s);
+              if (disposalFailures.value.includes(failure)) void dispose(verb, body, s);
             },
       };
       disposalFailures.value = [...disposalFailures.value, failure];

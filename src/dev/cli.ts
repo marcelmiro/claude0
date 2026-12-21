@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { has, isOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
 import { inputBoxRow } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
@@ -56,11 +57,22 @@ async function pickPort(live: boolean) {
 
 interface ServeConfig {
   TCP?: Record<string, unknown>;
+  Web?: Record<string, unknown>;
   Foreground?: Record<string, ServeConfig>;
 }
 
+function serveConfig(v: unknown): ServeConfig {
+  if (!isRecord(v)) return {};
+  const { TCP, Web, Foreground } = v;
+  return {
+    TCP: isRecord(TCP) ? TCP : undefined,
+    Web: isRecord(Web) ? Web : undefined,
+    Foreground: isRecord(Foreground) ? Object.fromEntries(Object.entries(Foreground).map(([k, fg]) => [k, serveConfig(fg)])) : undefined,
+  };
+}
+
 export async function serveStatus(): Promise<ServeConfig> {
-  return Bun.$`tailscale serve status --json`.quiet().json();
+  return serveConfig(await Bun.$`tailscale serve status --json`.quiet().json());
 }
 
 export function served(config: ServeConfig, port: number): boolean {
@@ -79,6 +91,15 @@ const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Cl
 
 // Each checkout's serve.ts writes dev.json; one from a branch older than `mode` lacks it.
 type DevFile = Omit<Dev, "mode"> & { mode?: Mode };
+
+const MODES: Record<Mode, true> = { fixtures: true, sandbox: true, live: true };
+
+/** A `dev.json` as a checkout's serve.ts wrote it, `mode` absent from one older than it, or null. */
+function parseDev(v: unknown): DevFile | null {
+  return isRecord(v) && has(v, "root", "string") && has(v, "branch", "string") && has(v, "local", "string") && has(v, "phone", "string")
+    ? { root: v.root, branch: v.branch, mode: isOneOf(v.mode, MODES) ? v.mode : undefined, local: v.local, phone: v.phone }
+    : null;
+}
 
 function print(dev: DevFile) {
   console.log(
@@ -111,9 +132,11 @@ export async function dev(args: string[]) {
   if (command === "list") {
     let count = 0;
     for await (const file of new Bun.Glob("c0-dev-*/dev.json").scan({ cwd: runtime, absolute: true })) {
-      const entry: DevFile | null = await Bun.file(file)
-        .json()
-        .catch(() => null);
+      const entry = parseDev(
+        await Bun.file(file)
+          .json()
+          .catch(() => null),
+      );
       if (entry) {
         print(entry);
         count++;
@@ -131,7 +154,7 @@ export async function dev(args: string[]) {
   const unit = devUnit(root);
   const claudeUnit = `${unit}-claude`;
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
-  const current: DevFile | null = (await info.exists()) ? await info.json() : null;
+  const current = (await info.exists()) ? parseDev(await info.json()) : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
   if (current && !current.mode && command === "up")
     throw new Error("This dev bridge predates c0 dev modes. Run c0 dev down, then update the branch.");
@@ -199,7 +222,9 @@ export async function dev(args: string[]) {
   if (command === "restart") {
     if (!current) throw new Error("No running dev bridge here. Run c0 dev up first.");
     if ((await Bun.$`systemctl --user restart ${unit}`.quiet().nothrow()).exitCode) throw new Error(`Restart failed. See ${logs(unit)}`);
-    return print(await info.json());
+    const restarted = parseDev(await info.json());
+    if (!restarted) throw new Error(`Dev bridge wrote no readable ${info.name}. See ${logs(unit)}`);
+    return print(restarted);
   }
   if (!up) throw new Error(usage);
   const orphans = await running();
@@ -271,11 +296,14 @@ export async function dev(args: string[]) {
     if (up.mode === "sandbox") await Bun.$`systemctl --user stop ${claudeUnit}`.quiet().nothrow();
     throw new Error(`Dev bridge failed to start. ${result.stderr.toString().trim()} See ${logs(unit)}`);
   }
-  print(await info.json());
+  const started = parseDev(await info.json());
+  if (!started) throw new Error(`Dev bridge wrote no readable ${info.name}. See ${logs(unit)}`);
+  print(started);
   if (up.mode === "sandbox") {
-    const s = await Bun.file(`${sandbox.dir}/sandbox.json`)
+    const s: unknown = await Bun.file(`${sandbox.dir}/sandbox.json`)
       .json()
       .catch(() => null);
-    if (s?.sessionId) console.log(`  Claude session ${s.sessionId}`);
+    const sessionId = isRecord(s) ? str(s.sessionId) : undefined;
+    if (sessionId) console.log(`  Claude session ${sessionId}`);
   }
 }

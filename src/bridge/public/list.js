@@ -243,7 +243,7 @@ export function List() {
               const n = launchNotice.value;
               launchNotice.value = null;
               if (!n) return;
-              if (n.error) launchSession(n.repo);
+              if (n.error) void launchSession(n.repo);
               else if (n.sessionId) open(n.sessionId, { blank: true });
             }}
           >

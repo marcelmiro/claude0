@@ -5,6 +5,7 @@ import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
 import { connected, diffView, filesView, selectedId, transcript } from "./state.js";
 import { slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { boundedSet } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
@@ -118,12 +119,12 @@ export function ChangesCard() {
   useEffect(() => {
     if (!sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) return;
         /** @type {BranchChanges} */
-        const d = await r.json();
+        const d = await bridgeJson(r);
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
       } catch {
@@ -226,7 +227,7 @@ export function DiffView() {
     setData(null);
     setFull(false);
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const range = from ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : "";
         const q = `path=${encodeURIComponent(path)}${orig ? `&orig=${encodeURIComponent(orig)}` : ""}${range}`;
@@ -234,7 +235,7 @@ export function DiffView() {
         // A failed REQUEST is not a git answer: keep the two apart so an unreachable bridge
         // never renders as "this file has no changes".
         /** @type {FileDiff | { error: true }} */
-        const d = r.ok ? await r.json() : { error: true };
+        const d = r.ok ? await bridgeJson(r) : { error: true };
         if (!stale) setData(d);
       } catch {
         if (!stale) setData({ offline: true });
@@ -337,12 +338,12 @@ function useSessionPrs(sid) {
     setD((sid && prDataCache.get(sid)) || null);
     if (!sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/pr`, { signal: slowTimeout() });
         if (!r.ok) return;
         /** @type {SessionPrs} */
-        const fresh = await r.json();
+        const fresh = await bridgeJson(r);
         boundedSet(prDataCache, sid, fresh);
         if (!stale) setD(fresh);
       } catch {
@@ -460,7 +461,7 @@ export function FilesView() {
   useEffect(() => {
     if (!open || !sid) return;
     let stale = false;
-    (async () => {
+    void (async () => {
       try {
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/changes`, { signal: slowTimeout() });
         if (!r.ok) {
@@ -468,7 +469,7 @@ export function FilesView() {
           return;
         }
         /** @type {BranchChanges} */
-        const d = await r.json();
+        const d = await bridgeJson(r);
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
       } catch {

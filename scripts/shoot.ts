@@ -28,6 +28,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, cpSync } from 
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
+import { isOneOf, isRecord, parseJson, str } from "../src/core/parse";
 
 const ROOT = join(import.meta.dir, ".."); // repo root, for spawning `bin/claude0.ts`
 const args = process.argv.slice(2);
@@ -276,31 +277,33 @@ class CDP {
   private events = new Map<string, Array<(p: unknown) => void>>();
   constructor(private ws: WebSocket) {
     ws.addEventListener("message", (e) => {
-      const msg = JSON.parse(String((e as MessageEvent).data));
-      const waiter = msg.id != null ? this.pending.get(msg.id) : undefined;
-      if (waiter) {
-        this.pending.delete(msg.id);
-        if (msg.error) waiter.rej(new Error(msg.error.message));
+      const msg = parseJson(String(e.data));
+      if (!isRecord(msg)) return;
+      const id = typeof msg.id === "number" ? msg.id : undefined;
+      const waiter = id === undefined ? undefined : this.pending.get(id);
+      if (id !== undefined && waiter) {
+        this.pending.delete(id);
+        if (msg.error) waiter.rej(new Error((isRecord(msg.error) ? str(msg.error.message) : undefined) ?? "CDP error"));
         else waiter.res(msg.result);
-      } else if (msg.method) {
+      } else if (typeof msg.method === "string") {
         for (const cb of this.events.get(msg.method) ?? []) cb(msg.params);
       }
     });
   }
-  // CDP results and event params are untyped JSON: the caller names the shape it reads.
-  send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  // CDP results and event params are untyped JSON: the caller narrows what it reads.
+  send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((res, rej) => this.pending.set(id, { res: (v) => res(v as T), rej }));
+    return new Promise((res, rej) => this.pending.set(id, { res, rej }));
   }
-  once<T = unknown>(method: string): Promise<T> {
+  once(method: string): Promise<unknown> {
     return new Promise((res) => {
       const cb = (p: unknown) => {
         this.events.set(
           method,
           (this.events.get(method) ?? []).filter((c) => c !== cb),
         );
-        res(p as T);
+        res(p);
       };
       this.events.set(method, [...(this.events.get(method) ?? []), cb]);
     });
@@ -310,10 +313,13 @@ class CDP {
 async function openCDP(cdpPort: number): Promise<CDP> {
   // DevTools answers a moment before Chrome lists its first page, so one read can find none.
   const page = await waitFor(async () => {
-    const targets: Array<{ type: string; webSocketDebuggerUrl: string }> = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
-    return targets.find((t) => t.type === "page");
+    const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
+    if (!Array.isArray(targets)) return undefined;
+    for (const t of targets)
+      if (isRecord(t) && t.type === "page" && typeof t.webSocketDebuggerUrl === "string") return t.webSocketDebuggerUrl;
+    return undefined;
   }, "Chrome's page target");
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  const ws = new WebSocket(page);
   await new Promise<void>((res, rej) => {
     ws.addEventListener("open", () => res());
     ws.addEventListener("error", () => rej(new Error("CDP websocket failed")));
@@ -334,7 +340,7 @@ async function emulate(cdp: CDP, d: Device) {
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, left: 0, right: 0, bottom: d.safeBottom } });
   await cdp.send("Emulation.setUserAgentOverride", { userAgent: d.ua });
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${installedApp})();(${iosTracking})();` });
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${installedApp.toString()})();(${iosTracking.toString()})();` });
 }
 
 async function navigate(cdp: CDP, url: string) {
@@ -344,12 +350,12 @@ async function navigate(cdp: CDP, url: string) {
 }
 
 async function evaluate(cdp: CDP, expression: string): Promise<unknown> {
-  const { result, exceptionDetails } = await cdp.send<{
-    result: { value?: unknown };
-    exceptionDetails?: { exception?: { description?: string }; text: string };
-  }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-  return result.value;
+  const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (!isRecord(r)) throw new Error("Runtime.evaluate returned no result");
+  const { result, exceptionDetails: details } = r;
+  if (isRecord(details))
+    throw new Error((isRecord(details.exception) ? str(details.exception.description) : undefined) ?? str(details.text) ?? "");
+  return isRecord(result) ? result.value : undefined;
 }
 
 // The app renders after the load event (index.html imports app.js dynamically), so every
@@ -368,11 +374,13 @@ async function waitForSelector(cdp: CDP, selector: string) {
 // The element's center in the viewport, scrolled into view first.
 async function touchPoint(cdp: CDP, selector: string): Promise<{ x: number; y: number }> {
   await waitForSelector(cdp, selector);
-  return (await evaluate(
+  const p = await evaluate(
     cdp,
     `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" });
       const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
-  )) as { x: number; y: number };
+  );
+  if (!isRecord(p) || typeof p.x !== "number" || typeof p.y !== "number") throw new Error(`${selector} has no box`);
+  return { x: p.x, y: p.y };
 }
 
 // A real touch, so pointer and touch handlers run as on the phone, then Chrome's own click.
@@ -420,7 +428,9 @@ let OUT = "";
 async function capture(cdp: CDP, file: string) {
   // Fonts loaded, then two frames so the iOS tracking has re-applied to the last render.
   await evaluate(cdp, "document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))");
-  const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const shot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const data = isRecord(shot) ? str(shot.data) : undefined;
+  if (data === undefined) throw new Error("Page.captureScreenshot returned no data");
   await Bun.write(join(OUT, file), Buffer.from(data, "base64")); // Bun.write makes parent dirs
   log(`wrote ${join(OUT, file)}`);
 }
@@ -499,8 +509,8 @@ async function main() {
     if (!(await fontsOk())) throw new Error("Apple's fonts aren't set up here: run bun run shoot setup");
     return log("fonts ok");
   }
-  const device = DEVICES[DEVICE_NAME as keyof typeof DEVICES];
-  if (!device) throw new Error(`--device is one of ${Object.keys(DEVICES).join(", ")}`);
+  if (!isOneOf(DEVICE_NAME, DEVICES)) throw new Error(`--device is one of ${Object.keys(DEVICES).join(", ")}`);
+  const device = DEVICES[DEVICE_NAME];
   if (!(await fontsOk())) throw new Error("Apple's fonts aren't set up here: run bun run shoot setup");
   const CHROME = resolveChrome();
   const url = positional[0];
@@ -510,7 +520,7 @@ async function main() {
   if (!url) {
     // Boot a bridge in fixtures mode.
     base = `http://127.0.0.1:${freePort()}`;
-    bridge = Bun.spawn(["bun", "run", "bin/claude0.ts", "bridge"], {
+    const proc = Bun.spawn(["bun", "run", "bin/claude0.ts", "bridge"], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -521,9 +531,10 @@ async function main() {
       stdout: "ignore",
       stderr: "pipe",
     });
+    bridge = proc;
     // Its trace lines would bury the run's own output: kept, and printed only on failure.
     void (async () => {
-      for await (const chunk of bridge.stderr as ReadableStream<Uint8Array>) bridgeLog.push(new TextDecoder().decode(chunk));
+      for await (const chunk of proc.stderr) bridgeLog.push(new TextDecoder().decode(chunk));
     })();
     await waitFor(async () => (await fetch(base)).ok, "bridge");
     log(`bridge up on ${base} (fixtures)`);
@@ -561,9 +572,9 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
+  .catch((e: unknown) => {
     if (bridgeLog.length) console.error(bridgeLog.join("").split("\n").slice(-20).join("\n"));
-    log(`error: ${e?.message ?? e}`);
+    log(`error: ${e instanceof Error ? e.message : String(e)}`);
     process.exitCode = 1;
   })
   .finally(() => {

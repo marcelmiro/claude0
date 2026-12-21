@@ -1,7 +1,18 @@
 import { test, expect } from "bun:test";
 import { addClient, deltaTurns, pushTranscript, rememberRev, removeClient, subscribe, transcriptGetBody, turnKey } from "./stream";
 import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
-import type { TranscriptAppend, TranscriptPayload, SlimTurn } from "../types";
+import type { TranscriptAppend, TranscriptEvent, TranscriptPayload, SlimTurn } from "../types";
+import { isRecord, parseJson } from "../core/parse";
+
+/** The transcript frames in a connection's output. Below the `kind` it checks, the shape is trusted: these are pushTranscript's own frames, built from typed payloads. */
+function transcriptFrames(out: string[]): TranscriptEvent[] {
+  return out
+    .map((f) => parseJson(f.replace(/^data: /, "").trim()))
+    .filter(
+      (f): f is TranscriptEvent =>
+        isRecord(f) && f.type === "transcript" && typeof f.sessionId === "string" && (f.kind === "snapshot" || f.kind === "append"),
+    );
+}
 
 const keys = (...texts: string[]) => texts.map((t) => turnKey({ role: "user", text: t }));
 
@@ -50,13 +61,13 @@ test("turnKey is stable for equal turns and differs for different ones", () => {
 });
 
 // A fake SSE connection for one device: decodes every transcript frame pushed to it.
-function connect(deviceId: string): { frames: () => Record<string, unknown>[]; close: () => void } {
+function connect(deviceId: string): { frames: () => TranscriptEvent[]; close: () => void } {
   const out: string[] = [];
   const decoder = new TextDecoder();
-  const c = { enqueue: (b: Uint8Array) => out.push(decoder.decode(b)) } as unknown as ReadableStreamDefaultController;
+  const c = { enqueue: (b: Uint8Array) => void out.push(decoder.decode(b)) };
   addClient(c, deviceId);
   return {
-    frames: () => out.map((f) => JSON.parse(f.replace(/^data: /, "").trim())).filter((f) => f.type === "transcript"),
+    frames: () => transcriptFrames(out),
     close: () => {
       removeClient(c);
       subscribe(deviceId, null);
@@ -139,8 +150,8 @@ test("a push the device never received makes the next append refetch, not keep a
   // without its result, tagged r3. The append names its base, so the device refetches.
   const out: string[] = [];
   const dec = new TextDecoder();
-  const mk = () => ({ enqueue: (b: Uint8Array) => out.push(dec.decode(b)) }) as unknown as ReadableStreamDefaultController;
-  const frames = () => out.map((f) => JSON.parse(f.replace(/^data: /, "").trim())).filter((f) => f.type === "transcript");
+  const mk = () => ({ enqueue: (b: Uint8Array) => void out.push(dec.decode(b)) });
+  const frames = () => transcriptFrames(out);
   const c1 = mk();
   addClient(c1, "dev-flap");
   subscribe("dev-flap", "s-flap", null);
@@ -165,7 +176,7 @@ test("appends name the rev they were built on: the declared held rev, then each 
   subscribe("dev-base", "s-base", "r1");
   pushTranscript("s-base", tx("r2", turnsOf("a", "b")));
   pushTranscript("s-base", tx("r3", turnsOf("a", "b", "c")));
-  expect(dev.frames().map((f) => f.baseRev)).toEqual(["r1", "r2"]);
+  expect(dev.frames().map((f) => (f.kind === "append" ? f.baseRev : null))).toEqual(["r1", "r2"]);
   dev.close();
 });
 

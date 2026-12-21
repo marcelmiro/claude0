@@ -5,6 +5,7 @@ import { streamGap } from "/net-trace.js";
 import { authed, connected, dictationAvailable, error, loadingAuth, openSubagent, selectedId, skillPins, tick } from "./state.js";
 import { refreshRepos } from "./repos.js";
 import { DEVICE_ID, foregroundAt, hiddenAt, linkDeadSince, markWait, NO_RESPONSE, noteForeground, startWait, traceNet } from "./net.js";
+import { bridgeBody, bridgeJson } from "./bridge-json.js";
 import {
   applySessionsPush,
   applyTranscriptPush,
@@ -20,6 +21,7 @@ import { followNotificationTap, initPush } from "./push.js";
 /**
  * @typedef {import("../../types").ComposerConfig} ComposerConfig
  * @typedef {import("../../types").DictationAvailability} DictationAvailability
+ * @typedef {import("../../types").StreamFrame} StreamFrame
  */
 
 /** @type {EventSource | null} */
@@ -55,12 +57,12 @@ let pendingTapCheck = false;
 // net-trace: both, 80ms after foreground) left the button without its mic and pins until a reload.
 function refreshComposerConfig() {
   fetch("/dictation")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((/** @type {DictationAvailability | null} */ d) => (dictationAvailable.value = !!(d && d.available)))
+    .then(/** @returns {Promise<DictationAvailability> | null} */ (r) => (r.ok ? bridgeJson(r) : null))
+    .then((d) => (dictationAvailable.value = !!(d && d.available)))
     .catch(() => {});
   fetch("/composer")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((/** @type {ComposerConfig | null} */ d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
+    .then(/** @returns {Promise<ComposerConfig> | null} */ (r) => (r.ok ? bridgeJson(r) : null))
+    .then((d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
     .catch(() => {});
 }
 
@@ -83,7 +85,7 @@ export function connectStream() {
     streamLostAt = 0;
     connected.value = true;
     if (selectedId.value) subscribeFresh(selectedId.value);
-    if (openSubagent.value) refreshSubagent();
+    if (openSubagent.value) void refreshSubagent();
     refreshComposerConfig();
   };
   // The server heartbeats a named `ping` every 15s — named events bypass onmessage,
@@ -103,16 +105,17 @@ export function connectStream() {
   es.onmessage = (ev) => {
     stampStream();
     linkDeadSince.value = 0;
+    /** @type {StreamFrame} */
     let msg;
     try {
-      msg = JSON.parse(ev.data);
+      msg = bridgeBody(ev.data);
     } catch {
       return;
     }
     if (msg.type === "sessions") {
       if (applySessionsPush(msg) && pendingTapCheck) {
         pendingTapCheck = false;
-        followNotificationTap();
+        void followNotificationTap();
       }
       return;
     }
@@ -137,19 +140,19 @@ setInterval(() => {
   if (Date.now() - lastStreamActivity < 40_000) return;
   stampStream();
   connectStream();
-  refreshSessions();
-  if (selectedId.value) refreshTranscript();
+  void refreshSessions();
+  if (selectedId.value) void refreshTranscript();
 }, 10_000);
 
 export async function connect() {
   error.value = "";
   loadingAuth.value = true;
   try {
-    refreshRepos(); // History chips rank by Recent before the picker is ever opened
+    void refreshRepos(); // History chips rank by Recent before the picker is ever opened
     await refreshSessions();
     if (authed.value) {
       connectStream();
-      initPush();
+      void initPush();
     }
   } catch {
     error.value = NO_RESPONSE;
@@ -219,10 +222,10 @@ function resync() {
   setTimeout(() => {
     if (!pendingTapCheck) return;
     pendingTapCheck = false;
-    refreshSessions().then(followNotificationTap);
+    void refreshSessions().then(followNotificationTap);
   }, 2500);
   connectStream();
-  if (openSubagent.value) refreshSubagent();
+  if (openSubagent.value) void refreshSubagent();
 }
 // Advance the age clock once a minute while the page is visible — the labels' finest
 // unit is minutes, so anything faster is wasted renders. A backgrounded tab stops

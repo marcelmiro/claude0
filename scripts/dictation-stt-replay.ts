@@ -19,17 +19,28 @@ import {
   buildContext,
   DICTATION_LOG_PATH,
   openaiKey,
+  parseDictationLogLine,
   readLearned,
   sttFields,
   transcribe,
   type DictationContext,
+  type DictationLogLine,
 } from "../src/core/dictation";
+import { isRecord, parseJson, str } from "../src/core/parse";
 import { readPersonalVocab } from "../src/core/dictation-vocab";
 import { getTranscript } from "../src/core/session-api";
 
 type Take = { id: string; at: string; sessionId: string; raw: string };
 type Sent = { at: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string };
 type Result = { id: string; ms: number; text: string; error?: string };
+
+/** A line this script appended to its results file, or null. */
+const parseResult = (line: string): Result | null => {
+  const r = parseJson(line);
+  return isRecord(r) && typeof r.id === "string" && typeof r.ms === "number" && typeof r.text === "string"
+    ? { id: r.id, ms: r.ms, text: r.text, error: str(r.error) }
+    : null;
+};
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -47,10 +58,11 @@ if (!key) throw new Error("no OpenAI key");
 const log = readFileSync(DICTATION_LOG_PATH, "utf8")
   .trim()
   .split("\n")
-  .map((l) => JSON.parse(l));
+  .flatMap((l) => parseDictationLogLine(l) ?? []);
 const audio = new Map(readdirSync(AUDIO_DIR).map((f) => [f.replace(/\.[^.]+$/, ""), `${AUDIO_DIR}/${f}`]));
 const takes: Take[] = log.filter(
-  (r) => r.kind === "take" && r.raw && audio.has(r.id) && r.at >= SINCE && (!ONLY || ONLY.some((p) => r.id.startsWith(p))),
+  (r): r is Extract<DictationLogLine, { kind: "take" }> =>
+    r.kind === "take" && !!r.raw && audio.has(r.id) && r.at >= SINCE && (!ONLY || ONLY.some((p) => r.id.startsWith(p))),
 );
 const sents: Sent[] = log.filter((r) => r.kind === "sent");
 
@@ -81,7 +93,7 @@ const variants: Record<string, (ctx: DictationContext, last: string) => [string,
   c: (ctx, last) => [
     ["languages[]", "en"],
     ...ctx.sttVocab.filter((t) => !/[<>\r\n]/.test(t)).map((t): [string, string] => ["keywords[]", t]),
-    ...(last ? [["prompt", last] as [string, string]] : []),
+    ...(last ? [["prompt", last] satisfies [string, string]] : []),
   ],
 };
 
@@ -94,9 +106,11 @@ for (const [name, shape] of Object.entries(variants)) {
           .trim()
           .split("\n")
           .filter(Boolean)
-          .map((l) => (JSON.parse(l) as Result).id)
+          .flatMap((l) => parseResult(l)?.id ?? [])
       : [],
   );
+  // A run killed mid-append leaves a line with no newline; the next append would join it and both would be dropped.
+  if (existsSync(file) && !readFileSync(file, "utf8").endsWith("\n")) appendFileSync(file, "\n");
   const queue = takes.filter((t) => !done.has(t.id));
   let n = 0;
   const total = queue.length;
@@ -169,7 +183,7 @@ const results = Object.fromEntries(
       readFileSync(`${OUT}/${name}.jsonl`, "utf8")
         .trim()
         .split("\n")
-        .map((l) => JSON.parse(l) as Result)
+        .flatMap((l) => parseResult(l) ?? [])
         .map((r) => [r.id, r]),
     ),
   ]),

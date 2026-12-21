@@ -38,7 +38,7 @@ function useDialogKeys(active, titleRef, container, onClose) {
     const onKey = (/** @type {KeyboardEvent} */ e) => {
       if (e.key === "Escape") return onClose();
       if (e.key !== "Tab") return;
-      const buttons = [.../** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll(`${container} button`))];
+      const buttons = [...document.querySelectorAll(`${container} button`)].filter((b) => b instanceof HTMLButtonElement);
       const first = buttons[0];
       const last = buttons[buttons.length - 1];
       if (!first || !last) return;
@@ -110,8 +110,8 @@ export function AgentList() {
     showAgents.value = false;
     setShowOlder(false);
     // Hand focus back to the pill that opened the sheet, not to <body>.
-    const pill = /** @type {HTMLElement | null} */ (document.querySelector(".agentspill"));
-    if (pill) pill.focus();
+    const pill = document.querySelector(".agentspill");
+    if (pill instanceof HTMLElement) pill.focus();
   };
   useEffect(() => {
     if (open && titleRef.current) titleRef.current.focus();

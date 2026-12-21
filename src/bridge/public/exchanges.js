@@ -53,7 +53,9 @@ const isReplyTurn = (/** @type {Turn} */ t) =>
 function seg(body, start) {
   let k = body.length;
   while (k > 0) {
-    const t = body[k - 1].turn;
+    const it = body[k - 1];
+    if (!it) break;
+    const t = it.turn;
     const blocks = t.content || [];
     if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
     else if (!blocks.length && !t.bash && !t.teammate && !t.taskNotice)
@@ -88,7 +90,7 @@ export function exchanges(items, isPrompt) {
   items.forEach((it) => {
     const opens = startsExchange(it.turn, isPrompt);
     if (opens || !groups.length) groups.push({ prompt: opens ? it : null, body: [] });
-    if (!opens) groups[groups.length - 1].body.push(it);
+    if (!opens) groups.at(-1)?.body.push(it);
   });
   return groups.map(({ prompt, body }) => {
     /** @type {Seg[]} */
@@ -96,11 +98,12 @@ export function exchanges(items, isPrompt) {
     let label = prompt ? prompt.turn.turnIndex : undefined;
     let from = 0;
     let spoke = false;
-    let start = prompt ? ms(prompt.turn.at) : body.length ? ms(body[0].turn.at) : NaN;
+    const head = body[0];
+    let start = prompt ? ms(prompt.turn.at) : head ? ms(head.turn.at) : NaN;
     body.forEach((it, n) => {
       const t = it.turn;
       // As the first record (after a command that ran no turn, like /model) it only moves the start.
-      if (startsSeg(t, label, spoke, n ? body[n - 1].turn : undefined)) {
+      if (startsSeg(t, label, spoke, body[n - 1]?.turn)) {
         if (n > from) segs.push(seg(body.slice(from, n), start));
         from = n;
         start = ms(t.at);
@@ -117,7 +120,7 @@ export function exchanges(items, isPrompt) {
       segs,
       work,
       reply: segs.findLast((sg) => sg.reply)?.reply ?? "",
-      start: segs[0].start,
+      start: segs[0]?.start ?? NaN,
     };
   });
 }
@@ -171,8 +174,9 @@ export function buildSteps(runs, spans) {
     }
     const mine = out.slice(from);
     mine.forEach((st, j) => {
-      const a = ms(st.items[0].turn.at);
-      const b = j + 1 < mine.length ? ms(mine[j + 1].items[0].turn.at) : run.end;
+      const a = ms(st.items[0]?.turn.at);
+      const following = mine[j + 1];
+      const b = following ? ms(following.items[0]?.turn.at) : run.end;
       st.ms = b - a - waitedWithin(spans, a, b);
     });
   }

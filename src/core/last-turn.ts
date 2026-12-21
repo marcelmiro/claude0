@@ -18,6 +18,7 @@ import { Glob } from "bun";
 import { homedir } from "os";
 import type { TranscriptRecord } from "../types";
 import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
+import { parseRecord } from "./claude-formats";
 
 /** Bytes of the file tail scanned for the newest conversational record. */
 const TAIL_SIZE = 64 * 1024;
@@ -122,12 +123,8 @@ export async function readLastTurnAt(transcriptPath: string): Promise<number | n
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]!.trim();
       if (!line) continue;
-      let record: TranscriptRecord;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        continue;
-      }
+      const record = parseRecord(line);
+      if (!record) continue;
       if (!isConversationalRecord(record)) continue;
       const ts = record.timestamp ? new Date(record.timestamp).getTime() : NaN;
       if (!Number.isFinite(ts)) continue;
@@ -249,12 +246,8 @@ async function readLastMatchAt(
         const line = lines[i]!.trim();
         // Queued-prompt attachments don't carry `"type":"user"` — match their own marker.
         if (!line || (!line.includes('"type":"user"') && !line.includes('"queued_command"'))) continue;
-        let rec: TranscriptRecord;
-        try {
-          rec = JSON.parse(line);
-        } catch {
-          continue;
-        }
+        const rec = parseRecord(line);
+        if (!rec) continue;
         if (!matches(rec)) continue;
         const ts = rec.timestamp ? new Date(rec.timestamp).getTime() : NaN;
         if (!Number.isFinite(ts)) continue;
@@ -289,13 +282,8 @@ export async function latestTranscriptCwd(transcriptPath: string): Promise<strin
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]!.trim();
       if (!line.includes('"cwd"')) continue;
-      try {
-        const record: TranscriptRecord = JSON.parse(line);
-        const cwd = record.cwd;
-        if (typeof cwd === "string" && cwd) return cwd;
-      } catch {
-        continue; // partial line at the chunk's leading edge — skip it
-      }
+      const cwd = parseRecord(line)?.cwd; // null on the partial line at the chunk's leading edge
+      if (typeof cwd === "string" && cwd) return cwd;
     }
   } catch {
     // missing/unreadable transcript — no cwd

@@ -55,7 +55,9 @@ export function md(text, width = 0) {
     tableWidth = width;
     tableSeen = false;
     try {
-      out = /** @type {string} */ (marked.parse(text))
+      const parsed = marked.parse(text);
+      if (typeof parsed !== "string") throw new Error("marked parsed asynchronously"); // nothing here sets `async`
+      out = parsed
         .replace(/href="javascript:[^"]*"/gi, 'href="#"')
         // The read-only report page has no way back, so a report link opens beside the app.
         .replace(/<a href="([^"]*\/\?r=[^"]*)"/g, '<a target="_blank" rel="noopener" href="$1"');

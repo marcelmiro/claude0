@@ -16,6 +16,7 @@ import { PATHS } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written } from "../types";
+import { has, isRecord, num, parseJson, recordOf, str } from "./parse";
 
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
@@ -38,6 +39,37 @@ export type HoldDecision =
  * close.
  */
 export const HOLD_WINDOW_MS = 600_000;
+
+/** A `decisions/<sessionId>.json` file; null unless it's a whole approval or question decision. */
+export function parseHoldDecision(text: string): HoldDecision | null {
+  const v = parseJson(text);
+  if (!isRecord(v) || !has(v, "sessionId", "string") || !has(v, "ts", "number")) return null;
+  const { sessionId, ts } = v;
+  if (v.kind === "approval") {
+    if (v.decision !== "allow" && v.decision !== "deny") return null;
+    return { sessionId, kind: "approval", decision: v.decision, ts, tool_use_id: str(v.tool_use_id), reason: str(v.reason) };
+  }
+  if (v.kind !== "question" || !has(v, "tool_use_id", "string")) return null;
+  const { tool_use_id } = v;
+  return v.clarify === true
+    ? { sessionId, kind: "question", tool_use_id, ts, clarify: true }
+    : { sessionId, kind: "question", tool_use_id, ts, answers: recordOf(v.answers, "string") ?? {} };
+}
+
+/** A `pending/<sessionId>.json` marker, each field kept only when it has the written type. */
+function parsePendingHold(text: string): PendingHold | null {
+  const v = parseJson(text);
+  if (!isRecord(v)) return null;
+  return {
+    sessionId: str(v.sessionId),
+    ts: num(v.ts),
+    pid: num(v.pid),
+    kind: v.kind === "approval" || v.kind === "question" ? v.kind : undefined,
+    tool: str(v.tool),
+    tool_use_id: str(v.tool_use_id),
+    input: isRecord(v.input) ? v.input : undefined,
+  };
+}
 
 /**
  * How long `questionHook` holds an AskUserQuestion. Much longer than approvals: the
@@ -96,12 +128,13 @@ function holdIsLive(raw: PendingHold): boolean {
  */
 function readOrReapHold(sessionId: string): PendingHold | null {
   const file = `${PENDING_DIR}/${sessionId}.json`;
-  let raw: PendingHold;
+  let raw: PendingHold | null;
   try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
+    raw = parsePendingHold(readFileSync(file, "utf8"));
   } catch {
-    return null; // absent or half-written
+    return null; // absent
   }
+  if (!raw) return null; // half-written
   if (holdIsLive(raw)) return raw;
   rmSync(file, { force: true });
   return null;
@@ -180,7 +213,8 @@ export function snoozeSelfRequest(command: string, now: number): { until: number
   const rel = when.match(/^\+(\d+)([mhd])$/);
   const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(when);
   if (!rel && !iso) return null;
-  const until = rel ? now + Number(rel[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m" | "h" | "d"] : Date.parse(when);
+  const unit = rel?.[2] === "m" ? 60_000 : rel?.[2] === "h" ? 3_600_000 : 86_400_000; // the pattern admits only m, h and d
+  const until = rel ? now + Number(rel[1]) * unit : Date.parse(when);
   if (Number.isNaN(until)) return null;
   const body = quoted.slice(1, -1);
   if (quoted[0] === '"' && /[$`]/.test(body.replace(/\\[\s\S]/g, ""))) return null;

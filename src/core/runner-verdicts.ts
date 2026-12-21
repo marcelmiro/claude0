@@ -27,6 +27,7 @@ import { realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { PATHS } from "./config";
 import { withDeadline } from "./deadline";
+import { has, isRecord, parseJson } from "./parse";
 
 /**
  * lsof lives at /usr/sbin/lsof on macOS and /usr/bin/lsof on Linux, and the monitor
@@ -157,8 +158,8 @@ async function heldViaLsof(wanted: Set<string>): Promise<Set<string>> {
 
 async function readVerdict(key: string): Promise<Verdict | null> {
   try {
-    const v: Partial<Verdict> | null = JSON.parse(await Bun.file(fileFor(key)).text());
-    return typeof v?.ts === "number" && typeof v?.alive === "boolean" ? { ...v, ts: v.ts, alive: v.alive } : null;
+    const v = parseJson(await Bun.file(fileFor(key)).text());
+    return isRecord(v) && has(v, "ts", "number") && has(v, "alive", "boolean") ? { ts: v.ts, alive: v.alive } : null;
   } catch {
     return null; // absent, in-flight, or corrupt — probe again
   }

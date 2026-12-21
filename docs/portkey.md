@@ -10,14 +10,14 @@ Unbuilt ES modules, typechecked as JS by `tsconfig.web.json` (§ Typed bridge re
 owns. Listed in import order, lowest first: a module imports only modules listed before it
 (`modules.test.ts` fails on an import cycle).
 
-| Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Foundations  | `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
-| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                            |
-| Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                             |
-| Verbs        | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                           |
-| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                              |
-| Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                               |
+| Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundations  | `bridge-json.js` (the one trusted read of a bridge body, § Typed bridge responses), `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
+| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                                                                                                                |
+| Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Verbs        | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                                                                                                                  |
+| Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 - A call that would point up a layer is inverted instead: `net.js` runs the image pump
   through `onRequestSettled`, which `images.js` registers.
@@ -67,7 +67,7 @@ Both sides read the same declarations:
   renamed field fails there too. A fixture that doesn't fit its type is fixed in the fixture,
   never by widening `src/types.ts`.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
-  at every `await r.json()`, plus what holds or renders a response past it: the signals and
+  at every `await bridgeJson(r)`, plus what holds or renders a response past it: the signals and
   caches (`state.js`'s `sessions`, `transcript` and `historySession`, `history.js`'s
   `history`, `shell.js`'s scrollback, `files.js`'s caches), component state (`files.js`'s
   `/changes` and `/diff` screens, typed as the body or the client's `{ error: true }`/
@@ -77,19 +77,29 @@ Both sides read the same declarations:
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).
 
-The JSON a response parses into is typed at the `await r.json()` that receives it, never
-cast deeper in. A body the server may refuse is typed as the union it sends (`X | Refusal`)
+`JSON.parse` and `Response.json()` return `unknown` in portkey
+(`src/bridge/web-types/portkey-globals.d.ts`), so nothing parsed flows into typed code
+unchecked. A bridge body goes through `bridgeJson(r)` (`bridge-json.js`): the one cast in portkey, typed at the
+`/** @type {X} */ const body = await bridgeJson(r)` that receives it and never cast deeper
+in. A body the page keeps for a later launch (the session list, repos, saved threads) is
+written with `saveBody` and read with `savedBody`, which stamp it with the shell build and drop a
+copy another build saved: a shell update starts from a fresh fetch. What the page itself stores (drafts, failed sends, the net trace, the last-open stamp,
+the worker's tap stash) is read field by field, each record of another shape dropped.
+`jsdoc-casts.test.ts` fails on any other JSDoc cast but a literal start value
+(`/** @type {X | null} */ (null)`). A body the server may refuse is typed as the union it sends (`X | Refusal`)
 and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), never by the
 success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
 instead of failing, so a renamed field would pass. The client's own fallback for a body that isn't JSON goes
-through `try { x = await r.json() } catch { x = {} }` with `x` typed `Partial<…>`, never
-`r.json().catch(() => fallback)`: that expression is `any`, so neither the body nor the
-fallback is checked. A response type that the client builds a
+through `try { x = await bridgeJson(r) } catch { x = {} }` with `x` typed `Partial<…>`, never
+`bridgeJson(r).catch(() => fallback)`: the body type can't be inferred through `.catch`, so it
+reads as `unknown`. A response type that the client builds a
 stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
 lacks with their empty values instead of loosening the type.
 
-**All of portkey is strict.** `tsconfig.web.json` runs `strict` with `noImplicitReturns` and
-`noFallthroughCasesInSwitch`, so an unannotated parameter, an untyped `useRef(null)` or
+**All of portkey is strict.** `tsconfig.web.json` runs `strict` with `noImplicitReturns`,
+`noUncheckedIndexedAccess` and `noFallthroughCasesInSwitch`, and `tsconfig.sw.json` checks
+`sw.js` the same way against the WebWorker lib (`src/bridge/web-types/sw-globals.d.ts` gives
+its scope the service-worker members), so an unannotated parameter, an untyped `useRef(null)` or
 `useState(null)`, or a nullable value read unchecked fails `bun run typecheck`. htm templates
 are untyped: the check never compares the props an `html` call passes with a component's
 `@param`, nor a handler bound there with the event it gets, so those annotations are what

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import type { PullRequestInfo } from "../types";
+import { isRecord, parseJson } from "./parse";
 import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
 test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
@@ -119,7 +120,8 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
 
 test("scanSessionPrs: a plain git push claims the worktree the line's cwd names", async () => {
   const wt = "/home/u/dev/api/.claude/worktrees/tf-7";
-  const line = JSON.parse(bash("p1", "git push -q"));
+  const line = parseJson(bash("p1", "git push -q"));
+  if (!isRecord(line)) throw new Error("bash() wrote no record");
   appendFileSync(transcript, JSON.stringify({ ...line, cwd: wt }) + "\n");
   expect(Object.keys((await scanSessionPrs(SID, undefined, dir))!.worktrees)).toEqual([wt]);
 });

@@ -107,12 +107,12 @@ const attentive = (over: Partial<Session> = {}): Session => ({
   ...over,
 });
 
-const build = (attn: boolean, prev?: Partial<SessionNotificationState>, pushedNow?: string[]) =>
+const build = (attn: boolean, prev?: SessionNotificationState, pushedNow?: string[]) =>
   buildSessionStates(
     [attentive()],
     new Set(attn ? ["%1"] : []),
     new Map(attn ? [["%1", "turnComplete" as const]] : []),
-    prev ? { "%1": prev as SessionNotificationState } : undefined,
+    prev ? { "%1": prev } : undefined,
     pushedNow ? new Set(pushedNow) : undefined,
   )["%1"]!;
 

@@ -14,6 +14,8 @@
  */
 import { Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
+import { parseRecord } from "../src/core/claude-formats";
+import type { TranscriptRecord } from "../src/types";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--days");
@@ -28,18 +30,6 @@ const MARKERS: [string, string][] = [
 ];
 
 type Block = { type: string; text?: string };
-/** One transcript line, as far as this script reads it. */
-type TranscriptRecord = {
-  type?: string;
-  isMeta?: boolean;
-  isSidechain?: boolean;
-  isCompactSummary?: boolean;
-  entrypoint?: string;
-  sessionId?: string;
-  timestamp?: string;
-  message?: { content?: string | Block[] };
-  attachment?: { hookEvent?: string; stdout?: string; content?: string };
-};
 type Group = {
   sessions: Set<string>;
   turns: number;
@@ -94,12 +84,8 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   };
   try {
     for await (const line of jsonlLines(path)) {
-      let r: TranscriptRecord;
-      try {
-        r = JSON.parse(line);
-      } catch {
-        continue;
-      }
+      const r = parseRecord(line);
+      if (!r) continue;
       entry ??= r.entrypoint;
       sid = r.sessionId ?? sid;
       if (r.type === "attachment" && r.attachment?.hookEvent === "SessionStart") {

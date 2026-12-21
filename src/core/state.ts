@@ -1,6 +1,7 @@
 import { readdir, unlink, rename, writeFile, mkdir, link, stat } from "node:fs/promises";
 import { PATHS } from "./config";
-import type { AggregateStatus, HeldAlert, State, Session, SessionNotificationState } from "../types";
+import type { AggregateStatus, HeldAlert, State, Session, SessionNotificationState, Written } from "../types";
+import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 
 // The pane→session map is hook-owned: the SessionStart hook writes one file per pane
 // (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
@@ -86,14 +87,50 @@ const EMPTY_STATE: State = {
   sessions: {},
 };
 
+const SESSION_STATUSES: Record<SessionNotificationState["status"], true> = {
+  running: true,
+  waiting: true,
+  ready: true,
+  idle: true,
+  archived: true,
+};
+const UPDATERS: Record<State["lastUpdatedBy"], true> = { tui: true, monitor: true, bridge: true };
+
+/** One session's entry, each optional field kept when it has its type; null without the required ones. */
+function parseNotificationState(v: unknown): SessionNotificationState | null {
+  if (!isRecord(v) || !hasOneOf(v, "status", SESSION_STATUSES) || !has(v, "needsAttention", "boolean")) return null;
+  const { held } = v;
+  const entry: Written<SessionNotificationState> = {
+    status: v.status,
+    needsAttention: v.needsAttention,
+    attentionType: v.attentionType === "blocked" || v.attentionType === "turnComplete" ? v.attentionType : undefined,
+    phonePushed: bool(v.phonePushed),
+    held:
+      isRecord(held) && has(held, "since", "number") && has(held, "sessionId", "string")
+        ? ({ since: held.since, sessionId: held.sessionId, waitGoneSince: num(held.waitGoneSince) } satisfies Written<HeldAlert>)
+        : undefined,
+    tmuxSession: str(v.tmuxSession),
+    tmuxWindow: num(v.tmuxWindow),
+    tmuxPane: str(v.tmuxPane),
+    windowName: str(v.windowName),
+    lastTransition: num(v.lastTransition),
+  };
+  return entry;
+}
+
 export async function loadState(): Promise<State> {
   try {
-    const raw = await Bun.file(PATHS.state).text();
-    const parsed: Partial<State> = JSON.parse(raw);
-    const { sessions, lastUpdatedBy } = parsed;
-    if (sessions && lastUpdatedBy) return { ...parsed, sessions, lastUpdatedBy, lastUpdatedAt: parsed.lastUpdatedAt ?? 0 };
+    const parsed = parseJson(await Bun.file(PATHS.state).text());
+    if (isRecord(parsed) && isRecord(parsed.sessions) && hasOneOf(parsed, "lastUpdatedBy", UPDATERS)) {
+      const sessions: State["sessions"] = {};
+      for (const [key, e] of Object.entries(parsed.sessions)) {
+        const entry = parseNotificationState(e);
+        if (entry) sessions[key] = entry;
+      }
+      return { sessions, lastUpdatedBy: parsed.lastUpdatedBy, lastUpdatedAt: num(parsed.lastUpdatedAt) ?? 0 };
+    }
   } catch {
-    // No state or malformed
+    // No state
   }
   return { ...EMPTY_STATE, sessions: {} };
 }

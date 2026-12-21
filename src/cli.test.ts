@@ -14,6 +14,9 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync, readlinkSync, existsSyn
 import { setup, HOOK_VERSION } from "./cli";
 import { HOLD_WINDOW_MS } from "./core/approval";
 import { PEER_WAIT_MS } from "./core/peer-wake";
+import { parseClaudeSettings } from "./core/claude-formats";
+import { isRecord, parseJson } from "./core/parse";
+import type { ClaudeSettings, SettingsHookEntry } from "./types";
 
 const claudeDir = `${TEST_HOME}/.claude`;
 const settingsPath = `${claudeDir}/settings.json`;
@@ -99,9 +102,12 @@ test("setup bakes terminal.* into the launcher and re-renders when config change
 });
 
 /** A written settings.json, as far as these tests read it. */
-type SettingsFile = { hooks: Record<string, SettingsEntry[]>; model?: string };
-type SettingsEntry = { matcher?: string; hooks?: Array<{ type?: string; command: string; timeout?: number }> };
-type Registration = SettingsEntry & { hooks: NonNullable<SettingsEntry["hooks"]> };
+type SettingsFile = { hooks: NonNullable<ClaudeSettings["hooks"]> };
+type Registration = SettingsHookEntry & { hooks: NonNullable<SettingsHookEntry["hooks"]> };
+
+function readSettings(): SettingsFile {
+  return { hooks: parseClaudeSettings(readFileSync(settingsPath, "utf8"))?.hooks ?? {} };
+}
 
 /** Count Claude0 registrations (command points into the Claude0 hooks dir) for an event. */
 function hookEntries(settings: SettingsFile, event: string): Registration[] {
@@ -133,9 +139,9 @@ test("a $HOME-portable registration is recognized, kept verbatim, and not duplic
 
   await setup();
 
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   const commands = settings.hooks.SessionStart!.flatMap((e) => (e.hooks ?? []).map((h) => h.command));
-  expect(commands.filter((c: string) => c.includes("session-start.sh"))).toEqual(['bash "$HOME/.config/claude0/hooks/session-start.sh"']);
+  expect(commands.filter((c) => c?.includes("session-start.sh"))).toEqual(['bash "$HOME/.config/claude0/hooks/session-start.sh"']);
 });
 
 test("zsh import is skipped when a dotfiles layer already sources the fragment", async () => {
@@ -174,10 +180,10 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
   await setup();
   await setup();
 
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
 
   // Other top-level keys preserved.
-  expect(settings.model).toBe("opus");
+  expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toMatchObject({ model: "opus" });
 
   // Idempotent per script after two runs. PreToolUse deliberately carries three
   // registrations (approval + question + peer wake).
@@ -209,7 +215,7 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
   // is up. If the kill isn't strictly later, it lands first and the hook dies before the
   // cleanup that un-registers its marker — the orphan the pid gate then has to catch.
   await setup();
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   const registered = hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout! * 1000;
   expect(registered).toBeGreaterThan(HOLD_WINDOW_MS);
   // The peer hook's socket wait must end before its kill, or the reroute is never printed.
@@ -220,12 +226,12 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
   // The registration is matched on command path, so without an explicit reconcile an
   // install from an older version would keep its old kill deadline forever.
   await setup();
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout = 600; // as an older version left it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
-  const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const after = readSettings();
   expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0]!.timeout).toBe(615);
   expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
 });
@@ -260,7 +266,7 @@ test("setup() registers hook commands as explicit quoted bash invocations", asyn
   // Claude runs hook commands via /bin/sh -c — dash on Debian-family hosts — so the
   // registration must name bash itself, and quote the path against spaces.
   await setup();
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   for (const event of EVENTS) {
     for (const entry of hookEntries(settings, event)) {
       for (const h of entry.hooks) {
@@ -272,13 +278,13 @@ test("setup() registers hook commands as explicit quoted bash invocations", asyn
 
 test("setup() upgrades a bare-path command from an older install to the bash form", async () => {
   await setup();
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   const entry = hookEntry(settings, "SessionStart", "/session-start.sh");
   entry.hooks[0]!.command = `${hooksDir}/session-start.sh`; // as an older version registered it
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
   await setup();
-  const after: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const after = readSettings();
   const upgraded = hookEntry(after, "SessionStart", "/session-start.sh");
   expect(upgraded.hooks[0]!.command).toBe(`bash "${hooksDir}/session-start.sh"`);
   expect(hookEntries(after, "SessionStart")).toHaveLength(1); // upgraded, not duplicated
@@ -370,10 +376,10 @@ test("setup rejects an unknown --role value", async () => {
 
 test("setup pins explicit and non-local roles, never an inferred local", async () => {
   await setup();
-  const config = JSON.parse(readFileSync(`${TEST_HOME}/.config/claude0/config.json`, "utf8"));
+  const config = parseJson(readFileSync(`${TEST_HOME}/.config/claude0/config.json`, "utf8"));
   // linux infers host and pins it; darwin infers local, which stays unpinned so a
   // later remote-target config re-infers client instead of trusting a frozen default.
-  expect(config.deployment).toEqual(process.platform === "darwin" ? undefined : { role: "host" });
+  expect(isRecord(config) ? config.deployment : null).toEqual(process.platform === "darwin" ? undefined : { role: "host" });
 });
 
 test("role host refuses on darwin regardless of the machine running the tests", async () => {
@@ -398,7 +404,7 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
 
   // No fresh hooks: scripts absent, settings carry only the user's own hook.
   expect(existsSync(`${TEST_HOME}/.config/claude0/hooks/session-start.sh`)).toBe(false);
-  const settings: SettingsFile = JSON.parse(readFileSync(settingsPath, "utf8"));
+  const settings = readSettings();
   const commands = Object.values(settings.hooks ?? {})
     .flat()
     .flatMap((entry) => entry.hooks ?? [])
@@ -409,8 +415,8 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
   expect(existsSync(`${TEST_HOME}/Library/LaunchAgents/com.claude0.daemon.plist`)).toBe(false);
   expect(existsSync(`${PATHS.dir}/inbox-sidebar-autostart-default`)).toBe(false);
 
-  const config = JSON.parse(readFileSync(PATHS.config, "utf8"));
-  expect(config.deployment).toEqual({ role: "client" });
+  const config = parseJson(readFileSync(PATHS.config, "utf8"));
+  expect(isRecord(config) ? config.deployment : null).toEqual({ role: "client" });
 });
 
 test("client setup upgrades hooks already present instead of leaving them stale", async () => {
@@ -455,7 +461,8 @@ const serviceDir = `${TEST_HOME}/Library/Services/claude0 paste-image.workflow`;
 async function configureRemoteHost(host: string | null): Promise<void> {
   const { PATHS, ensureUserConfig } = await import("./core/config");
   await ensureUserConfig();
-  const config = JSON.parse(readFileSync(PATHS.config, "utf8"));
+  const config = parseJson(readFileSync(PATHS.config, "utf8"));
+  if (!isRecord(config) || !isRecord(config.terminal)) throw new Error("config.json has no terminal section");
   config.terminal.remoteHost = host;
   config.terminal.defaultTarget = host ? "remote" : "local";
   writeFileSync(PATHS.config, JSON.stringify(config));

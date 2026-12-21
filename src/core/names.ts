@@ -1,5 +1,6 @@
 import { homedir } from "os";
 import { TICKET_ID_SOURCE } from "./git";
+import { has, isRecord, parseJson, recordOf } from "./parse";
 
 // Config root honors the CLAUDE0_HOME test seam (matches config.ts); unset in prod → real home.
 const CLAUDE0_ROOT = process.env.CLAUDE0_HOME ?? homedir();
@@ -37,10 +38,12 @@ export async function acquireNamingLock(): Promise<boolean> {
   try {
     const file = Bun.file(NAMING_LOCK);
     if (await file.exists()) {
-      const { pid, ts }: NamingLock = JSON.parse(await file.text());
-      if (Date.now() - ts < NAMING_LOCK_STALE_MS) {
+      const lock = parseJson(await file.text());
+      if (!isRecord(lock)) return false; // being written
+      // A lock object without both fields holds nothing: reclaim it.
+      if (has(lock, "pid", "number") && has(lock, "ts", "number") && Date.now() - lock.ts < NAMING_LOCK_STALE_MS) {
         try {
-          process.kill(pid, 0);
+          process.kill(lock.pid, 0);
           return false;
         } catch {} // dead → stale
       }
@@ -602,13 +605,19 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
   }
 }
 
+/** `names.json`; null for any other version, which starts fresh (names regenerate on the next monitor/bridge cycle). */
+export function parseNameCache(text: string): NameCache | null {
+  const parsed = parseJson(text);
+  const names = isRecord(parsed) && parsed.version === 6 ? recordOf(parsed.names, "string") : undefined;
+  return isRecord(parsed) && names
+    ? { version: 6, names, sources: recordOf(parsed.sources, "string") ?? {}, sizes: recordOf(parsed.sizes, "number") }
+    : null;
+}
+
 export async function loadNameCache(): Promise<NameCache> {
   try {
-    const raw = await Bun.file(CACHE_PATH).text();
-    const parsed: Partial<NameCache> = JSON.parse(raw);
-    const { version, names } = parsed;
-    if (version === 6 && names) return { ...parsed, version, names, sources: parsed.sources ?? {} };
-    // Any other version: start fresh (names regenerate on the next monitor/bridge cycle).
+    const cache = parseNameCache(await Bun.file(CACHE_PATH).text());
+    if (cache) return cache;
   } catch {
     // No cache or malformed
   }

@@ -24,6 +24,7 @@ export function withDeadline<T>(promise: Promise<T>, ms: number, label: string):
       },
       (e) => {
         clearTimeout(timer);
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- passes the promise's own rejection through unchanged
         reject(e);
       },
     );

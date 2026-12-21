@@ -105,19 +105,21 @@ const plainLen = (/** @type {Run[]} */ runs) =>
 export function layoutTable({ head, rows }, avail, measure, box) {
   const ncol = head.length;
   const cell = (/** @type {Run[][]} */ r, /** @type {number} */ c, /** @type {Face} */ face) => wordsOf(r[c] || [], face, measure, box);
-  const grid = [head.map((_, c) => cell(head, c, "th")), ...rows.map((r) => head.map((_, c) => cell(r, c, "td")))];
+  // Column-major: each column's cells, its header first.
+  const cols = head.map((_, c) => [cell(head, c, "th"), ...rows.map((r) => cell(r, c, "td"))]);
   // Whole px, rounded up: a column a fraction narrower than its text wraps that text.
-  const colNat = head.map((_, c) => Math.ceil(Math.max(...grid.map((r) => natural(r[c]))) + box.cellPad));
-  const lo = colNat.map((n, c) => Math.min(n, Math.max(Math.ceil(Math.max(...grid.map((r) => longest(r[c]))) + box.cellPad), FLOOR)));
+  const natOf = (/** @type {Words[]} */ col) => Math.ceil(Math.max(...col.map(natural)) + box.cellPad);
+  const colNat = cols.map(natOf);
+  const lo = cols.map((col) => Math.min(natOf(col), Math.max(Math.ceil(Math.max(...col.map(longest)) + box.cellPad), FLOOR)));
   const sum = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0);
   const budget = avail - 1; // collapsed borders: the table's outer edge adds 1px past its columns
   const fits = sum(lo) <= budget;
   let widths = sum(colNat) <= budget ? colNat : lo;
-  let rowLines = grid.map(() => 1);
+  let rowLines = [head, ...rows].map(() => 1);
   if (fits) {
-    const lines = (/** @type {number} */ c, /** @type {number} */ w) => grid.map((r) => lineCount(r[c], w - box.cellPad));
-    const cur = head.map((_, c) => lines(c, widths[c]));
-    const rowMax = () => grid.map((_, i) => Math.max(...cur.map((col) => col[i])));
+    const lines = (/** @type {Words[]} */ col, /** @type {number} */ w) => col.map((x) => lineCount(x, w - box.cellPad));
+    const cur = cols.map((col, c) => lines(col, widths[c] ?? 0));
+    const rowMax = () => rowLines.map((_, i) => Math.max(...cur.map((col) => col[i] ?? 1)));
     rowLines = rowMax();
     if (widths !== colNat) {
       widths = [...widths];
@@ -127,15 +129,20 @@ export function layoutTable({ head, rows }, avail, measure, box) {
         let best = -1,
           bestGain = -Infinity,
           bestLines = /** @type {number[]} */ ([]);
-        for (let c = 0; c < ncol; c++) {
-          if (widths[c] >= colNat[c]) continue;
-          const next = lines(c, widths[c] + STEP);
-          let gain = 1e-6 * (colNat[c] / widths[c]);
-          for (let i = 0; i < next.length; i++) {
-            let m = next[i];
-            for (let k = 0; k < ncol; k++) if (k !== c && cur[k][i] > m) m = cur[k][i];
-            gain += rowLines[i] - m;
-          }
+        for (const [c, col] of cols.entries()) {
+          const w = widths[c] ?? 0,
+            nat = colNat[c] ?? 0;
+          if (w >= nat) continue;
+          const next = lines(col, w + STEP);
+          let gain = 1e-6 * (nat / w);
+          next.forEach((n, i) => {
+            let m = n;
+            cur.forEach((other, k) => {
+              const o = other[i] ?? 0;
+              if (k !== c && o > m) m = o;
+            });
+            gain += (rowLines[i] ?? 1) - m;
+          });
           if (gain > bestGain) {
             bestGain = gain;
             best = c;
@@ -143,7 +150,7 @@ export function layoutTable({ head, rows }, avail, measure, box) {
           }
         }
         if (best < 0) break;
-        widths[best] = Math.min(colNat[best], widths[best] + STEP);
+        widths[best] = Math.min(colNat[best] ?? 0, (widths[best] ?? 0) + STEP);
         cur[best] = bestLines;
         rowLines = rowMax();
       }
@@ -168,6 +175,14 @@ export function layoutTable({ head, rows }, avail, measure, box) {
 }
 
 /**
+ * A table token. marked's `Token` union includes its catch-all `Generic` (any `type`
+ * string), so comparing `type` alone can't narrow to a table: the fields are checked too.
+ * @param {import("marked").Token} t
+ * @returns {t is import("marked").Tokens.Table}
+ */
+export const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
+
+/**
  * marked options that render top-level tables for the width `width()` returns (0 leaves
  * them to marked). A table inside a list item or quote sits in a narrower box, so it
  * keeps marked's plain table, which pans.
@@ -176,21 +191,19 @@ export function layoutTable({ head, rows }, avail, measure, box) {
  * @returns {import("marked").MarkedExtension}
  */
 export function sizedTables(width, metrics = browserMetrics) {
-  const topLevel = new WeakSet();
+  // Each top-level table by the token marked later hands the renderer, typed only as a token.
+  /** @type {WeakMap<object, import("marked").Tokens.Table>} */
+  const topLevel = new WeakMap();
   return {
-    hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => t.type === "table" && topLevel.add(t)), tokens) },
+    hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => isTable(t) && topLevel.set(t, t)), tokens) },
     // marked calls an extension's renderer only with tokens of its `name`'s type.
     extensions: [
       {
         name: "table",
         renderer(token) {
           const w = width();
-          return (
-            (w &&
-              topLevel.has(token) &&
-              tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), w, metrics())) ||
-            false
-          );
+          const table = topLevel.get(token);
+          return (w && table && tableHtml(table, (t) => this.parser.parseInline(t), w, metrics())) || false;
         },
       },
     ],
@@ -222,7 +235,7 @@ export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
     );
   }
   const first = form.joinFirst ? 2 : 1;
-  const titleLabel = form.joinFirst ? [h[0], h[1]].filter((x) => x.trim()).join(" · ") : h[0];
+  const titleLabel = form.joinFirst ? [h[0], h[1]].filter((x) => x?.trim()).join(" · ") : (h[0] ?? "");
   const records = b
     .map((r) => {
       const title = form.joinFirst ? [r[0], r[1]].filter((x) => x && x.trim()).join(" · ") : r[0];
@@ -259,7 +272,11 @@ export function browserMetrics() {
   const S = "Queue 1,024MB (ceiling) staff — run";
   probe.innerHTML = `<table><tr><th><span>${S}</span></th><td><span>${S}</span><code>${S}</code></td></tr></table><div class="trec"><div class="rf"><span class="rk"><span>${S}</span></span><span class="rv"><span>${S}</span><code>${S}</code></span></div></div>`;
   document.body.appendChild(probe);
-  const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
+  const q = (/** @type {string} */ sel) => {
+    const el = probe.querySelector(sel);
+    if (!el) throw new Error(`table probe has no ${sel}`); // the probe's markup above has each
+    return el;
+  };
   const pad = (/** @type {Element} */ el) => {
     const cs = getComputedStyle(el);
     return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
@@ -283,7 +300,8 @@ export function browserMetrics() {
     recPad: pad(q(".trec .rf")) + border(q(".trec")),
     labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap),
   };
-  const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) throw new Error("no 2d canvas to measure tables with");
   /** @type {Map<string, Map<string, number>>} */
   const charW = new Map();
   const raw = (/** @type {string} */ font, /** @type {string} */ text) => {
@@ -310,15 +328,15 @@ export function browserMetrics() {
     return { font, scale: est > 0 ? dom / est : 1 };
   };
   const faces = {
-    th: [face(els.th, false), face(els.tdCode, true)],
-    td: [face(els.td, false), face(els.tdCode, true)],
-    rk: [face(els.rk, false), face(els.rvCode, true)],
-    rv: [face(els.rv, false), face(els.rvCode, true)],
+    th: { plain: face(els.th, false), code: face(els.tdCode, true) },
+    td: { plain: face(els.td, false), code: face(els.tdCode, true) },
+    rk: { plain: face(els.rk, false), code: face(els.rvCode, true) },
+    rv: { plain: face(els.rv, false), code: face(els.rvCode, true) },
   };
   probe.remove();
   /** @type {Measure} */
   const measure = (f, text, code) => {
-    const { font, scale } = faces[f][code ? 1 : 0];
+    const { font, scale } = faces[f][code ? "code" : "plain"];
     return raw(font, text) * scale;
   };
   return (browser = { measure, box });

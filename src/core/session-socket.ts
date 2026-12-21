@@ -6,7 +6,7 @@
  * protocol is Claude Code's own and undocumented, so receipt is read back from the `enqueue`
  * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
  */
-import type { TranscriptRecord } from "../types";
+import { parseRecord } from "./claude-formats";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
@@ -14,12 +14,8 @@ export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; rea
 export function enqueued(chunk: string, text: string): boolean {
   return chunk.split("\n").some((line) => {
     if (!line.includes('"enqueue"')) return false;
-    try {
-      const r: TranscriptRecord = JSON.parse(line);
-      return r.type === "queue-operation" && r.operation === "enqueue" && r.content === text;
-    } catch {
-      return false;
-    }
+    const r = parseRecord(line);
+    return r?.type === "queue-operation" && r.operation === "enqueue" && r.content === text;
   });
 }
 
@@ -59,7 +55,7 @@ export async function sendToSession(socket: string, transcript: string, text: st
   try {
     await writeLine(socket, line, 3_000);
   } catch (e) {
-    return { sent: false, reason: `socket: ${e instanceof Error ? e.message : e}` };
+    return { sent: false, reason: `socket: ${e instanceof Error ? e.message : String(e)}` };
   }
   for (const end = Date.now() + confirmMs; Date.now() < end;) {
     await Bun.sleep(100);

@@ -374,11 +374,13 @@ test("a missing probe binary reads as a failed probe, not a crash", async () => 
 test("image paste: no remoteHost warns and stops; missing bundle fails; a rendered one passes", async () => {
   const unset = await check("image-paste", ctx({ role: "client", config: DEFAULT_CONFIG }));
   expect(unset).toHaveLength(1);
-  expect(unset[0]).toMatchObject({ status: "warn", label: expect.stringContaining("remoteHost") });
+  expect(unset[0]?.status).toBe("warn");
+  expect(unset[0]?.label).toContain("remoteHost");
 
   const config: Config = { ...DEFAULT_CONFIG, terminal: { ...DEFAULT_CONFIG.terminal, remoteHost: "vm.ts.net" } };
   const missing = await check("image-paste", ctx({ role: "client", config }));
-  expect(missing[0]).toMatchObject({ status: "fail", label: expect.stringContaining("run claude0 setup") });
+  expect(missing[0]?.status).toBe("fail");
+  expect(missing[0]?.label).toContain("run claude0 setup");
 
   const install = imagePasteManifest(TEST_HOME, config, await readServiceTemplates(templateDir));
   for (const file of install.files) {
@@ -386,9 +388,11 @@ test("image paste: no remoteHost warns and stops; missing bundle fails; a render
     writeFileSync(file.path, file.content);
   }
   const current = await check("image-paste", ctx({ role: "client", config }));
-  expect(current[0]).toMatchObject({ status: "ok", label: expect.stringContaining("claude0 paste-image.workflow") });
+  expect(current[0]?.status).toBe("ok");
+  expect(current[0]?.label).toContain("claude0 paste-image.workflow");
   // Ghostty default binding still in place ⇒ warning, never a failure.
-  expect(current[1]).toMatchObject({ status: "warn", label: expect.stringContaining("super+shift+v=unbind") });
+  expect(current[1]?.status).toBe("warn");
+  expect(current[1]?.label).toContain("super+shift+v=unbind");
   expect(summarize(current).exitCode).toBe(0);
 
   // A stale template render (different chord/app) reads as stale, and the unbind line clears the warning.
@@ -409,7 +413,8 @@ test("image paste: a lock whose owner is dead is reported, a live owner's is not
   expect(live.some((r) => r.label.includes("stale image paste lock"))).toBe(false);
   writeFileSync(`${lock}/pid`, "999999999");
   const dead = await check("image-paste", ctx({ role: "client", config }));
-  expect(dead.at(-1)).toMatchObject({ status: "warn", label: expect.stringContaining("stale image paste lock") });
+  expect(dead.at(-1)?.status).toBe("warn");
+  expect(dead.at(-1)?.label).toContain("stale image paste lock");
   rmSync(lock, { recursive: true, force: true });
 });
 

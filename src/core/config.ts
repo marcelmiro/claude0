@@ -3,6 +3,7 @@ import { dirname, resolve } from "path";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
+import { isOneOf, isRecord as isObject } from "./parse";
 
 // CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
@@ -70,15 +71,12 @@ function cloneDefault(): Config {
   return structuredClone(DEFAULT_CONFIG);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function stringsAt(value: unknown, path: string, { nonEmpty = false } = {}): string[] {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || (nonEmpty && item.length === 0))) {
+  const strings = Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+  if (!Array.isArray(value) || strings.length !== value.length || (nonEmpty && strings.some((item) => item.length === 0))) {
     throw new Error(`${path} must be an array of${nonEmpty ? " non-empty" : ""} strings`);
   }
-  return value;
+  return strings;
 }
 
 function stringAt(value: unknown, path: string): string {
@@ -91,7 +89,10 @@ function booleanAt(value: unknown, path: string): boolean {
   return value;
 }
 
-function onlyKeys(value: Record<string, unknown>, allowed: string[], path: string): void {
+const TMUX_KEYS: Record<keyof TmuxKeys, true> = { next: true, sidebarFocus: true, sidebarToggle: true };
+const TMUX_KEY_NAMES = Object.keys(TMUX_KEYS).filter((k) => isOneOf(k, TMUX_KEYS));
+
+function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
   if (unknown.length) throw new Error(`${path} contains unknown ${unknown.length === 1 ? "key" : "keys"}: ${unknown.join(", ")}`);
 }
@@ -148,13 +149,15 @@ export function validateConfig(value: unknown): Config {
   if (composerSkills !== undefined && !(Array.isArray(composerSkills) && composerSkills.every(isSlashCommand))) {
     throw new Error('ui.composerSkills must be an array of slash commands like "/compact"');
   }
-  const repoAbbreviations = value.ui.repoAbbreviations;
-  if (repoAbbreviations !== undefined) {
-    if (!isObject(repoAbbreviations)) throw new Error("ui.repoAbbreviations must be an object");
-    for (const [repo, short] of Object.entries(repoAbbreviations)) {
+  let repoAbbreviations: Record<string, string> | undefined;
+  if (value.ui.repoAbbreviations !== undefined) {
+    if (!isObject(value.ui.repoAbbreviations)) throw new Error("ui.repoAbbreviations must be an object");
+    repoAbbreviations = {};
+    for (const [repo, short] of Object.entries(value.ui.repoAbbreviations)) {
       if (typeof short !== "string" || short.length === 0) {
         throw new Error(`ui.repoAbbreviations.${repo} must be a non-empty string`);
       }
+      repoAbbreviations[repo] = short;
     }
   }
   if (!isObject(value.notifications)) throw new Error("notifications must be an object");
@@ -174,16 +177,17 @@ export function validateConfig(value: unknown): Config {
     onlyKeys(value.tmux, ["keys"], "tmux");
     if (value.tmux.keys !== undefined) {
       if (!isObject(value.tmux.keys)) throw new Error("tmux.keys must be an object");
-      const names = ["next", "sidebarFocus", "sidebarToggle"];
-      onlyKeys(value.tmux.keys, names, "tmux.keys");
-      for (const name of names) {
+      onlyKeys(value.tmux.keys, TMUX_KEY_NAMES, "tmux.keys");
+      const keys: Partial<TmuxKeys> = {};
+      for (const name of TMUX_KEY_NAMES) {
         const spec = value.tmux.keys[name];
         if (spec === undefined) continue;
         if (typeof spec !== "string") throw new Error(`tmux.keys.${name} must be a string`);
         const problem = tmuxKeyProblem(spec);
         if (problem) throw new Error(`tmux.keys.${name}: ${problem}`);
+        keys[name] = spec;
       }
-      tmux = { keys: value.tmux.keys as NonNullable<Config["tmux"]>["keys"] };
+      tmux = { keys };
     } else {
       tmux = {};
     }
@@ -195,7 +199,8 @@ export function validateConfig(value: unknown): Config {
     // disable one of the two actions.
     const resolved = tmuxKeys({ ...DEFAULT_CONFIG, tmux });
     const byBind = new Map<string, string>();
-    for (const [name, spec] of Object.entries(resolved)) {
+    for (const name of TMUX_KEY_NAMES) {
+      const spec = resolved[name];
       const parsed = parseTmuxKey(spec);
       const bind = `${parsed.table} ${parsed.key}`;
       const other = byBind.get(bind);
@@ -219,7 +224,7 @@ export function validateConfig(value: unknown): Config {
     ui: {
       statusMonitor: booleanAt(value.ui.statusMonitor, "ui.statusMonitor"),
       windowPrefix: booleanAt(value.ui.windowPrefix, "ui.windowPrefix"),
-      ...(repoAbbreviations === undefined ? {} : { repoAbbreviations: repoAbbreviations as Record<string, string> }),
+      ...(repoAbbreviations === undefined ? {} : { repoAbbreviations }),
       ...(composerSkills === undefined ? {} : { composerSkills }),
     },
     notifications: {

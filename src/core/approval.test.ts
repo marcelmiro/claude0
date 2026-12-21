@@ -22,6 +22,7 @@ import {
   DECISIONS_DIR,
 } from "./approval";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
+import { isRecord } from "./parse";
 import { deadPid } from "../../test/helpers/dead-pid";
 import type { HookEvent, PendingQuestion } from "../types";
 
@@ -40,24 +41,21 @@ beforeEach(() => {
 test("decideApproval(allow) writes a decision file with no reason", () => {
   decideApproval("sess-a", "allow");
   const payload = JSON.parse(readFileSync(`${DECISIONS_DIR}/sess-a.json`, "utf8"));
-  expect(payload.sessionId).toBe("sess-a");
-  expect(payload.decision).toBe("allow");
-  expect(payload.reason).toBeUndefined();
-  expect(typeof payload.ts).toBe("number");
+  expect(payload).toMatchObject({ sessionId: "sess-a", decision: "allow" });
+  expect(isRecord(payload) ? typeof payload.ts : null).toBe("number");
+  expect(payload).not.toHaveProperty("reason");
 });
 
 test("decideApproval(deny, reason) records the reason", () => {
   decideApproval("sess-b", "deny", { reason: "not allowed here" });
   const payload = JSON.parse(readFileSync(`${DECISIONS_DIR}/sess-b.json`, "utf8"));
-  expect(payload.decision).toBe("deny");
-  expect(payload.reason).toBe("not allowed here");
+  expect(payload).toMatchObject({ decision: "deny", reason: "not allowed here" });
 });
 
 test("decideApproval records kind:approval + tool_use_id when supplied", () => {
   decideApproval("sess-tu", "allow", { toolUseId: "tu_42" });
   const payload = JSON.parse(readFileSync(`${DECISIONS_DIR}/sess-tu.json`, "utf8"));
-  expect(payload.kind).toBe("approval");
-  expect(payload.tool_use_id).toBe("tu_42");
+  expect(payload).toMatchObject({ kind: "approval", tool_use_id: "tu_42" });
 });
 
 test("buildAnswersMap: single-select → label; multi-select → comma-joined; multi-question", () => {
@@ -73,9 +71,7 @@ test("decideQuestion writes a matching question decision and returns true", () =
   writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }));
   expect(decideQuestion(id, "tu_q", { Pick: "B" })).toBe(true);
   const dec = JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"));
-  expect(dec.kind).toBe("question");
-  expect(dec.tool_use_id).toBe("tu_q");
-  expect(dec.answers).toEqual({ Pick: "B" });
+  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tu_q", answers: { Pick: "B" } });
 });
 
 test("decideQuestion returns false (no channel) when no hook is holding — drives the send-keys fallback", () => {
@@ -93,10 +89,8 @@ test("declineQuestion writes a clarify decision (no answers) and returns true", 
   writeFileSync(`${PENDING_DIR}/${id}.json`, JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tu_q" }));
   expect(declineQuestion(id, "tu_q")).toBe(true);
   const dec = JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"));
-  expect(dec.kind).toBe("question");
-  expect(dec.tool_use_id).toBe("tu_q");
-  expect(dec.clarify).toBe(true);
-  expect(dec.answers).toBeUndefined();
+  expect(dec).toMatchObject({ kind: "question", tool_use_id: "tu_q", clarify: true });
+  expect(dec).not.toHaveProperty("answers");
 });
 
 test("a hold whose hook process is gone is dead: no decision, marker reaped, decline rejected", async () => {

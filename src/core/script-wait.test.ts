@@ -11,7 +11,8 @@ import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { detectScriptWaits, liveTasks, waitKind, type ScriptWaitEntry } from "./script-wait";
+import { detectScriptWaits, liveTasks, parseScriptWaitCache, waitKind, type ScriptWaitEntry } from "./script-wait";
+import { isRecord, parseJson } from "./parse";
 import { resolveVerdicts, runnersAlive, type ProbeTarget } from "./runner-verdicts";
 import { desiredPrefix, stripAllPrefixes, ATTENTION_PREFIX, RUNNING_PREFIX, SCRIPT_PREFIX } from "./notifications";
 
@@ -246,7 +247,7 @@ function transcript(sessionId: string, taskId: string, description?: string, fil
 }
 
 const CACHE = join(CONFIG_DIR, "script-wait.json");
-const readCache = () => JSON.parse(readFileSync(CACHE, "utf-8"));
+const readCache = () => parseScriptWaitCache(readFileSync(CACHE, "utf-8"));
 
 test("a live runner makes the session wait; a dead one does not", async () => {
   rmSync(PROJECTS, { recursive: true, force: true });
@@ -299,7 +300,9 @@ test("fields from an older cache shape are dropped rather than copied forward", 
     }),
   );
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  expect(Object.keys(readCache().sessA).sort()).toEqual(["mtimeMs", "pending", "seenAt", "size"]);
+  const written = parseJson(readFileSync(CACHE, "utf-8"));
+  const sessA = isRecord(written) ? written.sessA : null;
+  expect(isRecord(sessA) ? Object.keys(sessA).sort() : null).toEqual(["mtimeMs", "pending", "seenAt", "size"]);
 });
 
 test("a changed transcript is re-parsed", async () => {
@@ -307,10 +310,10 @@ test("a changed transcript is re-parsed", async () => {
   rmSync(CACHE, { force: true });
   transcript("sessA", "bfirst");
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  expect(readCache().sessA.pending[0].key).toBe("bfirst");
+  expect(readCache().sessA?.pending[0]?.key).toBe("bfirst");
   transcript("sessA", "bsecond");
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
-  expect(readCache().sessA.pending[0].key).toBe("bsecond");
+  expect(readCache().sessA?.pending[0]?.key).toBe("bsecond");
 });
 
 // --- parked jobs: the wait lives in the JOB's transcript, the badge on the pane ---
@@ -365,7 +368,5 @@ test("an agent's script launched while the session's transcript sits still is pi
   transcript("lead", "bmate", "Wait for CI to settle", "lead/subagents/agent-a2.jsonl");
   const alive = async (paths: string[]) => new Map(paths.map((p) => [p, p.includes("bmate")]));
   expect(await detectScriptWaits(["lead"], alive, PROJECTS, new Map())).toEqual(new Map([["lead", "wait"]]));
-  expect(readCache().lead.agents.pending.map((t: { taskId: string; src: string }) => [t.taskId, t.src])).toEqual([
-    ["bmate", "proj/lead/subagents/agent-a2.jsonl"],
-  ]);
+  expect(readCache().lead?.agents?.pending.map((t) => [t.taskId, t.src])).toEqual([["bmate", "proj/lead/subagents/agent-a2.jsonl"]]);
 });

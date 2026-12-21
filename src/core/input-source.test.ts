@@ -153,8 +153,7 @@ test('pre-web-push marker (no deviceId) still attributes "portkey" with deviceId
   writeLog("s8", [{ hook_event_name: "UserPromptSubmit", prompt: "old marker", prompt_id: "p1" }]);
   markPortkeySource("s8", { text: "old marker" });
   const src = sourceForSession("s8");
-  expect(src.source).toBe("portkey");
-  expect((src as { deviceId?: string }).deviceId).toBeUndefined();
+  expect(src).toEqual({ source: "portkey" }); // toEqual: a deviceId key holding undefined still matches
 });
 
 test('clearSource drops the marker ⇒ "tui" (Mac takeover mid-turn)', () => {
