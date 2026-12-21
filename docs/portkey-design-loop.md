@@ -75,6 +75,19 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
   on-device.
 - First `session open` after Chrome auto-launch can report SESSION_STALE —
   re-open.
+- Screenshots match the devices only with Apple's fonts and the devices' viewports.
+  Portkey's CSS asks for `-apple-system`, `BlinkMacSystemFont`, `system-ui` and
+  `ui-monospace`, which Linux doesn't have: the body falls through to plain
+  monospace and the meta labels to the generic sans. On the VM, SF Pro and SF Mono
+  live in `~/.local/share/fonts/apple` (from Apple's `SF-Pro.dmg` and `SF-Mono.dmg`,
+  unpacked with `7z` and `cpio`), and `~/.config/fontconfig/fonts.conf` aliases those
+  four names to them with `binding="same"`, without which Chrome skips the substitute.
+  Check: in the inspect-ui Chrome, canvas `measureText` gives the same width for
+  `15px -apple-system` as for `15px "SF Pro"`. Chrome reads fonts at launch, so kill
+  the one on port 9222 after a font change (`act` relaunches it). Shoot the iPhone at
+  `--width 393 --height 852` and the iPad at `--width 1024 --height 1366` (the
+  `screen=` in the bridge's `viewport-trace:` lines). `fc-match` reads a `-` as a size
+  separator: test `'system\-ui'`, not `system-ui`.
 
 ## Real-data variant
 
