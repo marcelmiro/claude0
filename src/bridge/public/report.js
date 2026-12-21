@@ -90,7 +90,6 @@ function useOpen(/** @type {string} */ key, reveal) {
   const open = override ?? (!!reveal || openByKey.get(key) || false);
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
-const Failed = ({ n }) => (n ? html`<span class="wf-failed"> · ${n} failed</span>` : null);
 
 // `waiting`: background tasks this exchange started that are still running. The time is
 // active time only, so it holds still while they run.
@@ -110,7 +109,7 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   };
   return html`<div class=${`wfold-wrap${open ? " open" : ""}`}>
     <div class="wfold" onClick=${toggle}>
-      <span>${bits.join(" · ")}<${Failed} n=${ex.failed} /></span><span class=${`chev${open ? " open" : ""}`}></span>
+      <span>${bits.join(" · ")}</span><span class=${`chev${open ? " open" : ""}`}></span>
     </div>
     ${open && html`<div class="wfold-body"><${Steps} steps=${steps} k=${k} searchHit=${searchHit} /></div>`}
   </div>`;
