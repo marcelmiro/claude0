@@ -128,7 +128,7 @@ import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
-import { fixtureData } from "./fixtures";
+import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
 import { runShell, SHELL_HISTORY } from "../core/shell-run";
 import { probe } from "../core/doctor";
 import { bindHostHeader, guardRequest, tailnetIdentity, type GuardVerdict, type TailscaleStatus } from "./request-guard";
@@ -1366,9 +1366,7 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
   }
   txComposing.set(sessionId, false);
   try {
-    const payload = FIXTURES
-      ? (fixtureData("GET", `/sessions/${sessionId}/transcript`) as TranscriptPayload)
-      : await composeTranscriptPayload(sessionId);
+    const payload = FIXTURES ? fixtureTranscript(sessionId) : await composeTranscriptPayload(sessionId);
     if (payload) {
       const turns = Array.isArray(payload.turns) ? payload.turns.length : 0;
       for (const f of stream.pushTranscript(sessionId, payload)) {
@@ -1455,7 +1453,7 @@ function streamResponse(deviceId?: string): Response {
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
       // its subscription on every open, carrying the rev it holds, and that request
       // decides between a snapshot and a zero-turn append.
-      const cached = FIXTURES ? (fixtureData("GET", "/sessions") as SessionsPayload) : sessionsCache?.value;
+      const cached = FIXTURES ? fixtureSessions() : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
       if (cached) stream.pushSessions(cached, cachedAt, controller);
       // An old snapshot keeps this client's pill on "syncing" until a fresher computedAt
@@ -1614,15 +1612,12 @@ async function route(req: Request): Promise<Response> {
 
   // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
   if (FIXTURES) {
+    // The canned transcript honors `?tail` too — this branch returns before the
+    // real transcript handler below, and the design loop needs the partial paint.
+    const fixtureTx = method === "GET" ? path.match(TRANSCRIPT_PATH)?.[1] : undefined;
+    if (fixtureTx !== undefined) return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
     const fixture = fixtureData(method, path, url.searchParams);
-    if (fixture !== undefined) {
-      // The canned transcript honors `?tail` too — this branch returns before the
-      // real transcript handler below, and the design loop needs the partial paint.
-      if (method === "GET" && TRANSCRIPT_PATH.test(path)) {
-        return json(applyTail(fixture as TranscriptPayload, url.searchParams.get("tail")));
-      }
-      return json(fixture);
-    }
+    if (fixture !== undefined) return json(fixture);
   }
 
   if (method === "GET" && path === "/sessions") return json(await sessionsPayload());
