@@ -44,10 +44,11 @@ function storedFailure(v) {
     sid: v.sid,
     title: v.title,
     text: v.text,
-    items: items.flatMap((a) =>
+    // An attachment of another shape stays as a nameless file with no blob, so the send still needs a reattach before retry.
+    items: items.map((a) =>
       a && typeof a === "object" && "kind" in a && (a.kind === "image" || a.kind === "file") && "name" in a && typeof a.name === "string"
-        ? [{ kind: a.kind, name: a.name, url: "url" in a && typeof a.url === "string" ? a.url : undefined }]
-        : [],
+        ? { kind: a.kind, name: a.name, url: "url" in a && typeof a.url === "string" ? a.url : undefined }
+        : { kind: "file", name: "attachment" },
     ),
     usedDraft: "usedDraft" in v && typeof v.usedDraft === "string" ? v.usedDraft : undefined,
     dictated: dictated.flatMap((d) =>
