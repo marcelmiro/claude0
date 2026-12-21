@@ -52,10 +52,19 @@ Both sides read the same declarations:
   key as `key: cond ? value : undefined` (JSON drops the undefined), never
   `...(cond ? { key } : {})`: a spread skips the excess-property check, so a renamed key
   would pass.
+- `fixtures.ts` builds the fixtures bridge's canned bodies as the same types
+  (`fixtureSessions`, `fixtureTranscript`, and `fixtureData`'s union of route bodies), so a
+  renamed field fails there too. A fixture that doesn't fit its type is fixed in the fixture,
+  never by widening `src/types.ts`.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
-  at every `await r.json()`, plus the signals and caches that hold a response (`state.js`'s
-  `sessions`, `transcript` and `historySession`, `history.js`'s `history`, `shell.js`'s
-  scrollback, `files.js`'s caches).
+  at every `await r.json()`, plus everything that holds or renders a response past it: the
+  signals and caches (`state.js`'s `sessions`, `transcript` and `historySession`,
+  `history.js`'s `history`, `shell.js`'s scrollback, `files.js`'s caches), component state
+  (`files.js`'s `/changes` and `/diff` screens, typed as the body or the client's
+  `{ error: true }`/`{ offline: true }` placeholder and narrowed by the placeholder's key), and
+  the helpers and components that take a row as a parameter (`@param`). The browser check
+  isn't strict, so an unannotated parameter or `useState(null)` reads as `any` and a renamed
+  field passes there.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).
