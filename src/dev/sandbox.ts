@@ -1,7 +1,8 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, utimesSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { HOOK_REGISTRATIONS, HOOK_SCRIPTS } from "../cli";
+import { resolveTranscriptPaths } from "../core/last-turn";
 
 // A sandbox is a real Claude in its own tmux server whose claude0 hooks, transcripts, trust
 // entry and /model writes all land in one throwaway directory (docs/portkey-design-loop.md
@@ -80,24 +81,23 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
   }
   cpSync(join(opts.repo, "src/session-context.md"), join(p.c0, "session-context.md"));
 
-  // Copies get a fresh mtime, which keeps them inside discovery's 24h archived window.
+  // A session's records can span project dirs (ADR 29): copy every file. Copies get recent
+  // mtimes, one second apart in the resolver's order, so they stay inside discovery's 24h
+  // archived window and the live file stays last.
   for (const id of opts.withSessions) {
-    const src = findTranscript(join(opts.realHome, ".claude/projects"), id);
-    if (!src) throw new Error(`No transcript for session ${id}.`);
-    const dest = join(p.config, "projects", basename(dirname(src)));
-    mkdirSync(dest, { recursive: true });
-    cpSync(src, join(dest, `${id}.jsonl`));
-    const subagents = join(dirname(src), id);
-    if (existsSync(subagents)) cpSync(subagents, join(dest, id), { recursive: true });
+    const files = await resolveTranscriptPaths(id, join(opts.realHome, ".claude/projects"));
+    if (!files.length) throw new Error(`No transcript for session ${id}.`);
+    const now = Date.now() / 1000;
+    files.forEach((src, i) => {
+      const dest = join(p.config, "projects", basename(dirname(src)));
+      mkdirSync(dest, { recursive: true });
+      cpSync(src, join(dest, `${id}.jsonl`));
+      const mtime = now - (files.length - 1 - i);
+      utimesSync(join(dest, `${id}.jsonl`), mtime, mtime);
+      const subagents = join(dirname(src), id);
+      if (existsSync(subagents)) cpSync(subagents, join(dest, id), { recursive: true });
+    });
   }
-}
-
-export function findTranscript(projects: string, id: string): string | null {
-  for (const d of readdirSync(projects, { withFileTypes: true })) {
-    const f = join(projects, d.name, `${id}.jsonl`);
-    if (d.isDirectory() && existsSync(f)) return f;
-  }
-  return null;
 }
 
 async function main() {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
@@ -129,6 +129,11 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
   mkdirSync(join(proj, id, "subagents"), { recursive: true });
   await Bun.write(join(proj, id + ".jsonl"), "{}\n");
   await Bun.write(join(proj, id, "subagents/a.jsonl"), "{}\n");
+  // The session moved worktrees: its older records sit in a second project dir.
+  const before = join(real, ".claude/projects/-home-x-repo--claude-worktrees-old");
+  mkdirSync(before, { recursive: true });
+  await Bun.write(join(before, id + ".jsonl"), "{}\n");
+  utimesSync(join(before, id + ".jsonl"), 1000, 1000);
   await Bun.write(join(real, ".claude/settings.json"), JSON.stringify({ statusLine: { type: "command", command: "x" }, model: "opus" }));
   await Bun.write(join(real, ".config/claude0/config.json"), "{}");
   const p = sandboxPaths(join(dir, "sbx"));
@@ -148,6 +153,10 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
     expect(trust.projects[realpathSync(p.project)].hasTrustDialogAccepted).toBe(true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id + ".jsonl"))).toBe(true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id, "subagents/a.jsonl"))).toBe(true);
+    const copies = ["-home-x-repo--claude-worktrees-old", "-home-x-repo"].map(
+      (d) => statSync(join(p.config, "projects", d, id + ".jsonl")).mtimeMs,
+    );
+    expect(copies[0]!).toBeLessThan(copies[1]!);
     expect(existsSync(join(p.c0, "config.json"))).toBe(true);
     expect(readFileSync(join(p.c0, "hooks/peer-pretooluse.sh"), "utf8")).toContain(
       `exec env HOME="${p.home}" "${process.execPath}" "${join(import.meta.dir, "../..")}/bin/claude0.ts" peer-hook`,

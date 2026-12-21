@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { isValidSessionId } from "../core/last-turn";
+import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
-import { findTranscript, sandboxDir, sandboxPaths } from "./sandbox";
+import { sandboxDir, sandboxPaths } from "./sandbox";
 
 const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
        c0 dev say TEXT | tmux ARGS… | env        (sandbox only)
@@ -189,7 +189,7 @@ export async function dev(args: string[]) {
 
   if (up.mode === "sandbox") {
     for (const id of up.withSessions) {
-      if (!findTranscript(`${homedir()}/.claude/projects`, id)) throw new Error(`No transcript for session ${id}.`);
+      if (!(await resolveTranscriptPaths(id)).length) throw new Error(`No transcript for session ${id}.`);
     }
     const sandbox = [
       ...common(claudeUnit),
