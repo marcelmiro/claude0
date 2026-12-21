@@ -111,8 +111,8 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
   if (!isTeammateDelivery(text)) return null;
   const msgs: NonNullable<TranscriptTurn["teammate"]> = [];
   for (const m of text.matchAll(TEAMMATE_MESSAGE)) {
-    const attrs = m[2];
-    const body = m[3].trim();
+    const attrs = m[2]!;
+    const body = m[3]!.trim();
     let summary = attrs.match(/summary="([^"]*)"/)?.[1] ?? "";
     if (!summary) {
       try {
@@ -314,7 +314,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     }
     const input = joined.match(BASH_INPUT);
     if (input) {
-      return { role: "user", content: [], bash: { command: input[1].trim(), stdout: "", stderr: "" } };
+      return { role: "user", content: [], bash: { command: input[1]!.trim(), stdout: "", stderr: "" } };
     }
     if (BASH_OUTPUT_OPEN.test(joined)) {
       // Extract each tag independently — don't assume both are present.
@@ -607,7 +607,7 @@ function isInterruptMarker(record: RawRecord): boolean {
 /** The text of the last assistant turn that has any text content, else undefined. */
 export function lastAssistantMessage(turns: TranscriptTurn[]): string | undefined {
   for (let i = turns.length - 1; i >= 0; i--) {
-    const turn = turns[i];
+    const turn = turns[i]!;
     if (turn.role !== "assistant") continue;
     const text = turn.content
       .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")

@@ -95,7 +95,7 @@ export async function publishImages(paths: string[]) {
     throw error;
   }
   console.log(
-    "Use a separate paragraph per image, in order (Figure 1. Your caption), then include this URL once on its own line in the final answer:",
+    "Caption each image on its own line after the sentence it illustrates: Figure N. label (under 50 characters, numbered in file order). Then include this URL once on its own line in the final answer:",
   );
   console.log(url);
 }
