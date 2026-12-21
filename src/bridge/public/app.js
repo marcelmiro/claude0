@@ -63,10 +63,12 @@ const reportCaught = installCrashReport(onRequestSettled);
 let booted = false;
 function boot() {
   if (booted) return;
-  booted = true;
   loadingAuth.value = false;
   const root = document.getElementById("app");
   if (root) render(html`<${App} />`, root);
+  // Only after a render that didn't throw: a first render that threw on the saved list gets
+  // another try once the probe has a fresh one.
+  booted = true;
 }
 
 // Stale-while-revalidate boot: iOS evicts the backgrounded page constantly, so the most
