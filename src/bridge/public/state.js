@@ -24,7 +24,7 @@ export const searchJump = signal(
 
 export const historySession = signal(/** @type {SessionRow | null} */ (null)); // session-shaped stand-in for a History row absent from sessions.value (>24h)
 export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
-export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
+export const flashKind = signal(/** @type {"" | "notice"} */ ("")); // "" = error styling; "notice" = neutral (restore-on-interrupt)
 export const flashUndo = signal(/** @type {(() => void) | null} */ (null)); // an Undo on the current notice (Clear draft)
 export const copied = signal(false); // transient "✓ copied" pill (clipboard success needs visible feedback)
 // Optimistic user bubbles awaiting transcript catch-up.
