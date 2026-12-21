@@ -748,6 +748,13 @@ export interface ReportResponse extends ReportImages {
   reply?: string;
 }
 
+/** `POST /sessions/:id/dictate` when it succeeds: the transcript, and the take's id (null when it heard nothing). */
+export interface DictateResponse {
+  ok: true;
+  id: string | null;
+  text: string;
+}
+
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
   | { sessionId: string; kind: "snapshot"; payload: TranscriptPayload }

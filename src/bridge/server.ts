@@ -136,6 +136,7 @@ import type {
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  DictateResponse,
   HistoryRow,
   PendingApproval,
   ReportImages,
@@ -1895,11 +1896,11 @@ async function route(req: Request): Promise<Response> {
       if (r.error === "unsupported-audio") return json({ ok: false, reason: "no-audio" }, 400); // final: the client retries only 5xx
       return json({ ok: false, reason: "transcribe-failed" }, 502);
     }
-    if (!r.text) return json({ ok: true, id: null, text: "" });
+    if (!r.text) return json({ ok: true, id: null, text: "" } satisfies DictateResponse);
     const mic = String(form?.get("mic") ?? "").slice(0, 120);
     const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
     void keepDictationAudio(takeId, audio);
-    return json({ ok: true, id: takeId, text: r.text });
+    return json({ ok: true, id: takeId, text: r.text } satisfies DictateResponse);
   }
 
   const dictClean = path.match(/^\/dictation\/([^/]+)\/clean$/);
