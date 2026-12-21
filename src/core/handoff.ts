@@ -22,7 +22,7 @@ export function pendingHandoff(offer?: HandoffOffer): PendingHandoff | undefined
   return { id, task, repo, handback };
 }
 
-async function readDocument(file: string) {
+export async function readDocument(file: string) {
   if (!documentPath.test(file)) throw new Error("Expected /tmp/handoff-<slug>.md");
   const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -185,7 +185,7 @@ function launchReport(task: string, repo: string, launch: Launch, handback: bool
 
 // claude0's copy of the Origin section the /handoff helper writes, so readDocument and
 // linkManualKickoff read a spawned session's document like a handoff's.
-function spawnDocument(context: string, parent: string, address: string | null, words: string): string {
+export function spawnDocument(context: string, parent: string, address: string | null, words: string): string {
   const working = address
     ? `Use \`SendMessage\` to the reply address above for context the origin holds. Ask the user for decisions and approvals.
 

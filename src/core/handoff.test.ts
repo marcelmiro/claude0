@@ -1,7 +1,7 @@
 import "../../test/helpers/home";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { decideHandoff, linkManualKickoff, pendingHandoff } from "./handoff";
+import { decideHandoff, linkManualKickoff, pendingHandoff, readDocument, spawnDocument } from "./handoff";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import { composeSessions, deriveSections, sessionGroups, type InboxSession } from "./inbox-model";
 import * as sessionState from "./session-state";
@@ -208,4 +208,16 @@ test("a fork of a handoff shares its root, independent of inbox order, archive a
   expect(deriveSections(composeSessions(store), 22).needsYou.map((s) => s.id)).toContain("root");
   expect(sessionGroups(store.links(), rows.slice(2)).get("fork")?.id).toBe("root");
   store.close();
+});
+
+test("a spawned session's document reads back like a handoff's", async () => {
+  const path = `/tmp/handoff-${crypto.randomUUID()}.md`;
+  try {
+    await Bun.write(path, spawnDocument("# Task\nCompute 8+9.", parent, address, "split A and B"));
+    expect(await readDocument(path)).toMatchObject({ parent, address, handback: true });
+    await Bun.write(path, spawnDocument("# Task", parent, null, "split A and B"));
+    expect(await readDocument(path)).toMatchObject({ parent, address: null, handback: false });
+  } finally {
+    rmSync(path, { force: true });
+  }
 });
