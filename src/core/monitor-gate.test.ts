@@ -2,7 +2,8 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { PATHS } from "./config";
-import { MIN_TICK_GAP_MS, parseFocus, recentTickOutput, recordTick, type Focus } from "./monitor-gate";
+import { FOCUS_FORMAT, MIN_TICK_GAP_MS, parseFocus, recentTickOutput, recordTick, type Focus } from "./monitor-gate";
+import { expandFormat } from "../../test/helpers/tmux-format";
 
 const NATIVE = `${PATHS.dir}/test-native-sessions`;
 const T0 = 1_000_000_000_000; // ms; status files are dated relative to it
@@ -61,10 +62,17 @@ test("a tick MIN_TICK_GAP_MS old (or from the future) is stale", () => {
 });
 
 test("parseFocus picks the most recently active client; window_name is the free-text tail", () => {
-  expect(parseFocus("100 main:1 old\n200 main:3 ⚡c0/fix the thing\n")).toEqual({
+  const client = (activity: string, index: string, session: string, name: string) =>
+    expandFormat(FOCUS_FORMAT, { client_activity: activity, window_index: index, session_name: session, window_name: name });
+  expect(parseFocus(`${client("100", "1", "main", "old")}\n${client("200", "3", "main", "⚡c0/fix the thing")}\n`)).toEqual({
     activity: 200,
     window: "main:3",
     windowName: "⚡c0/fix the thing",
+  });
+  expect(parseFocus(client("200", "3", "my work sess", "⚡c0/fix: the thing"))).toEqual({
+    activity: 200,
+    window: "my work sess:3",
+    windowName: "⚡c0/fix: the thing",
   });
   expect(parseFocus("")).toBeNull();
 });

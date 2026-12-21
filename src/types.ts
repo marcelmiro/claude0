@@ -71,6 +71,13 @@ export interface PaneInfo {
   currentPath: string;
 }
 
+/** A pane and its tmux-resurrect coordinate, `session:window.pane` — the key `save-sessions` writes and `restore-sessions` matches. */
+export interface PaneCoord {
+  paneId: string;
+  coord: string;
+  cwd: string;
+}
+
 export interface ClaudeProcess {
   pid: number;
   tty: string;
@@ -354,6 +361,8 @@ export interface TranscriptRecord {
   turnOrigin?: string;
   /** user. */
   origin?: { kind?: string };
+  /** user: the prompt a turn's records share (a hook event's `prompt_id`). */
+  promptId?: string;
   /** user: when the sender sent it, on a message delivered from the input queue. */
   sentAtMs?: number;
   /** user. */
@@ -370,8 +379,8 @@ export interface TranscriptRecord {
   logicalParentUuid?: string;
   /** system, on a `compact_boundary`. */
   compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
-  /** attachment. */
-  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string };
+  /** attachment; a queued prompt's may carry its own time and origin. */
+  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string; timestamp?: string; origin?: { kind?: string } };
   /** queue-operation. */
   operation?: "enqueue" | "dequeue" | "remove" | "popAll";
   /** last-prompt. */
@@ -937,11 +946,8 @@ export interface DictateResponse {
   text: string;
 }
 
-/** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
-export interface DictateRefusal {
-  ok: false;
-  reason: "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
-}
+/** `POST /sessions/:id/dictate` when it refuses or fails. */
+export type DictateRefusal = Refusal<DictateRefusalCode | AnyRouteRefusalCode>;
 
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
@@ -955,20 +961,114 @@ export type TranscriptEvent =
       payload: Omit<TranscriptPayload, "turns">;
     };
 
-/** What a route answers when it refuses: the request guard's verdict, bad arguments, or nothing to serve. */
-export interface Refusal {
+/** The request guard's 403 (`bridge/request-guard.ts`). */
+export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
+
+/** What every protected route can answer besides its own codes: the guard's 403, an unhandled throw's 500, and the fixtures bridge's 404 for a route it doesn't fake. */
+export type AnyRouteRefusalCode = GuardRefusalCode | "internal-error" | "no-fixture";
+
+/** What `core/session-api.ts`'s session verbs refuse with (`SendResult`); the bridge sends them as they are. */
+export type SendRefusalCode =
+  | "no-pane"
+  | "no-question"
+  | "stale-question"
+  | "stale-approval"
+  | "not-presented"
+  | "no-prompt"
+  | "no-session"
+  | "rewind-unavailable"
+  | "rewind-mismatch"
+  | "rewind-mode"
+  | "bad-selection"
+  | "no-confirm"
+  | "no-repo"
+  | "no-transcript"
+  | "resume-failed"
+  | "shell-clear-failed"
+  | "draft-stash-failed"
+  | "clear-failed"
+  | "notification-clear-failed"
+  | "agent-list-focused"
+  | "draft-present"
+  | "draft-clear-failed"
+  | "stash-cut-failed"
+  | "no-input-box"
+  | "no-dialog"
+  | "stale-dialog"
+  | "stash-occupied";
+
+/** `answerSessionQuestion`'s codes: what `POST /sessions/:id/answer` refuses with. */
+export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selection" | "no-pane" | "not-presented";
+
+/** `clarifySessionQuestion`'s codes: what `POST /sessions/:id/clarify` refuses with. */
+export type ClarifyRefusalCode = "no-question" | "no-pane" | "not-presented";
+
+/** `POST /sessions/:id/dictate`'s own codes. */
+export type DictateRefusalCode = "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
+
+/** The codes `bridge/server.ts`'s routes answer themselves, an unmatched path's `not-found` among them. */
+export type RouteRefusalCode =
+  | "vapid-unavailable"
+  | "bad-args"
+  | "busy"
+  | "not-found"
+  | "no-device"
+  | "clean-failed"
+  | "bad-request"
+  | "write-failed"
+  | "no-repo"
+  | "no-path"
+  | "bad-decision"
+  | "inbox-unavailable"
+  | "bad-form"
+  | "empty"
+  | "bad-image"
+  | "bad-text"
+  | "bad-selection"
+  | "archived"
+  | "not-parked"
+  | "not-archived"
+  | "no-store"
+  | "push-disabled";
+
+/** Every code a bridge refusal carries, so a misspelled code fails where it is sent. */
+export type RefusalCode = AnyRouteRefusalCode | SendRefusalCode | DictateRefusalCode | RouteRefusalCode;
+
+/**
+ * What a route answers when it refuses. `R` narrows the codes to one route's: a reader that
+ * compares `reason` takes its route's type (`ShellRefusal`, `AnswerReply`, …), so comparing
+ * against a code that route never sends fails.
+ */
+export interface Refusal<R extends RefusalCode = RefusalCode> {
   ok: false;
-  reason: string;
+  reason: R;
 }
+
+/** The request guard's 403, on any protected route. */
+export type GuardRefusal = Refusal<GuardRefusalCode>;
+
+/** `POST /shell` when it refuses. */
+export type ShellRefusal = Refusal<"bad-args" | "busy" | AnyRouteRefusalCode>;
+
+/** `core/handoff.ts`'s `decideHandoff` refusals: a sentence portkey shows as it is, not a code. */
+export type HandoffRefusalText =
+  | "This handoff is no longer pending."
+  | "The handoff or project changed. Request a fresh offer."
+  | "The origin is no longer open. Request a fresh offer."
+  | "No tmux session is available."
+  | `Review Claude’s folder trust prompt in tmux pane ${string} to continue the handoff.`
+  | "Window opened. Check the new pane before retrying. Claude hasn’t registered yet."
+  | "Couldn’t confirm the handoff. Check tmux before requesting a new offer.";
 
 /**
  * What a session verb answers (`POST /sessions/new` and `POST /sessions/:id/<verb>`): `ok`,
  * a `reason` when it failed, and the fields only some verbs set. Flat rather than a union per
- * verb: portkey's `action()` posts every verb through one reader.
+ * verb: portkey's `action()` posts every verb through one reader. `R` narrows `reason` for a
+ * reader that compares it (`AnswerReply`, `ClarifyReply`).
  */
-export interface ActionReply {
+export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {
   ok: boolean;
-  reason?: string;
+  reason?: R;
   /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
@@ -984,6 +1084,12 @@ export interface ActionReply {
   /** A 500 before the inbox store was written: nothing changed. */
   applied?: false;
 }
+
+/** `POST /sessions/:id/answer`'s reply. */
+export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
+
+/** `POST /sessions/:id/clarify`'s reply. */
+export type ClarifyReply = ActionReply<ClarifyRefusalCode | AnyRouteRefusalCode>;
 
 /** One row of `GET /repos`: the new-session picker and History's repo chips. */
 export interface RepoEntry {
