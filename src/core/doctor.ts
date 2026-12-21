@@ -772,6 +772,7 @@ export async function runDoctor(ctx: DoctorContext, print: (line: string) => voi
     try {
       checkResults = await check.run(ctx);
     } catch (error) {
+      traceCatch(error);
       checkResults = [fail(`${check.name} check crashed: ${error instanceof Error ? error.message : String(error)}`)];
     }
     for (const result of checkResults) {

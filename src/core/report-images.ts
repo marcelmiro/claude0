@@ -92,6 +92,7 @@ export async function pruneReports() {
     try {
       if (now - (await stat(path)).mtimeMs >= RETENTION) await rm(path, { recursive: true, force: true });
     } catch (error) {
+      traceCatch(error);
       console.error("report cleanup failed", error);
     }
   }

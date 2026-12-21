@@ -167,6 +167,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   try {
     file = JSON.parse(readFileSync(previewPath(windowId), "utf8"));
   } catch (e) {
+    traceCatch(e);
     log(`open window=${windowId} unreadable preview file: ${e instanceof Error ? e.message : String(e)}`);
     return;
   }

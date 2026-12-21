@@ -135,6 +135,7 @@ switch (cmd) {
     try {
       await import("../src/core/report-images").then((m) => m.publishImages(process.argv.slice(3)));
     } catch (e) {
+      (await import("../src/core/debug")).traceCatch(e);
       console.error("claude0 image:", e instanceof Error ? e.message : e);
       process.exitCode = 1;
     }
@@ -143,6 +144,7 @@ switch (cmd) {
     try {
       await import("../src/dev/cli").then((m) => m.dev(process.argv.slice(3)));
     } catch (err) {
+      (await import("../src/core/debug")).traceCatch(err);
       console.error("c0 dev:", err instanceof Error ? err.message : err);
       process.exitCode = 1;
     }
@@ -246,6 +248,7 @@ switch (cmd) {
     try {
       await import("../src/bridge/server").then((m) => m.startBridge());
     } catch (err) {
+      (await import("../src/core/debug")).traceCatch(err);
       console.error(err instanceof Error ? err.message : String(err));
       process.exit(1);
     }

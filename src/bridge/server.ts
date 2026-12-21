@@ -346,6 +346,7 @@ function refreshTailnet(): Promise<void> {
         tailnetProblem = "";
       }
     } catch (e) {
+      traceCatch(e);
       noteTailnetProblem(`tailscale status --json failed: ${String(e)}`); // down, missing, or not JSON
     } finally {
       tailnetRead = null;
@@ -399,7 +400,10 @@ function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
       if (v === null) throw new TypeError("request body is JSON null");
       return isRecord(v) ? v : {};
     },
-    () => ({}),
+    (err: unknown) => {
+      traceCatch(err);
+      return {};
+    },
   );
 }
 
@@ -435,6 +439,7 @@ export async function compressJson(req: Request, res: Response): Promise<Respons
       headers.set("content-encoding", "br");
       return new Response(encoded, { status: res.status, headers });
     } catch (error) {
+      traceCatch(error);
       console.error("Brotli compression failed", error);
     }
   }
@@ -916,7 +921,10 @@ function sessionPrs(sessionId: string): Promise<SessionPrs> {
     prRunning.set(sessionId, run);
     return run;
   };
-  const next = (prRunning.get(sessionId) ?? Promise.resolve()).then(start, start);
+  const next = (prRunning.get(sessionId) ?? Promise.resolve()).then(start, (err: unknown) => {
+    traceCatch(err); // the earlier run's own awaiter gets its rejection; this one only queues behind it
+    return start();
+  });
   prWaiting.set(sessionId, next);
   return next;
 }
@@ -2548,6 +2556,7 @@ async function route(req: Request): Promise<Response> {
       try {
         getInboxStore()?.link(result.sessionId, id, "fork", Date.now());
       } catch (error) {
+        traceCatch(error);
         console.error("Failed to link fork", result.sessionId, error);
       }
     }
@@ -2739,6 +2748,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
       try {
         return await compressJson(req, await route(req));
       } catch (e) {
+        traceCatch(e);
         const url = new URL(req.url);
         console.error(`unhandled error on ${req.method} ${url.pathname}:`, e);
         return json({ ok: false, reason: "internal-error" } satisfies Refusal, 500);

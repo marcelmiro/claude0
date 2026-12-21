@@ -79,6 +79,7 @@ export async function searchWorker(): Promise<void> {
       process.stdout.write(`${JSON.stringify(res)}\n`);
       console.error(`[search-worker] q=${JSON.stringify(req.q)} hits=${total} ms=${(performance.now() - t0).toFixed(1)}`);
     } catch (e) {
+      traceCatch(e);
       console.error("[search-worker] query failed:", e);
       process.stdout.write(`${JSON.stringify({ seq: req.seq, total: 0, hits: [] } satisfies SearchResponse)}\n`);
     }

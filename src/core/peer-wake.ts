@@ -153,6 +153,7 @@ async function checkHandoff(child: string, to: string, live: NativeAddress[]): P
     store = new InboxStore();
     return handoffRefusal(store, child, to, live);
   } catch (e) {
+    traceCatch(e);
     log(`handoff: ${e instanceof Error ? e.message : String(e)}`);
     return "Could not verify the recipient. Give the user the message here.";
   } finally {
@@ -237,11 +238,13 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
           }
           break;
         } catch (e) {
+          traceCatch(e);
           log(`wake ${sessionId}: inbox update attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
           await Bun.sleep(1000);
         }
       }
     } catch (e) {
+      traceCatch(e);
       log(`wake ${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
     // Nothing launched (no repo, transcript or tmux session, or an error): fail the send now,
@@ -291,6 +294,7 @@ export async function peerHook(): Promise<void> {
       JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...toolInput, to: `uds:${socket}` } } }),
     );
   } catch (e) {
+    traceCatch(e);
     log(`hook: ${e instanceof Error ? e.message : String(e)}`);
   }
 }

@@ -1615,6 +1615,7 @@ export async function doctor(): Promise<void> {
   try {
     config = await loadConfig();
   } catch (error) {
+    traceCatch(error);
     configError = error instanceof Error ? error.message : String(error);
   }
   process.exitCode = await runDoctor({
@@ -2062,6 +2063,7 @@ export async function daemon(): Promise<void> {
         console.error(`[search-index] files=${r.files} mb=${(r.bytes / 1e6).toFixed(1)} dropped=${r.dropped} ms=${r.ms}`);
       }
     } catch (e) {
+      traceCatch(e);
       console.error(`[search-index] pass failed: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 1;
     }
@@ -2101,7 +2103,10 @@ export async function daemon(): Promise<void> {
       sock.end();
       return true;
     },
-    () => false, // no socket file, or a stale one with no listener
+    (err: unknown) => {
+      traceCatch(err);
+      return false;
+    }, // no socket file, or a stale one with no listener
   );
   if (rendererAlive) {
     console.error("claude0 daemon is already running (launchd/systemd manages it) — not starting a second instance.");
@@ -2130,6 +2135,7 @@ export async function daemon(): Promise<void> {
       watcher.close();
     });
   } catch (e) {
+    traceCatch(e);
     console.error(`[daemon] can't watch ${NATIVE_STATUS_DIR}, polling only: ${e instanceof Error ? e.message : String(e)}`);
   }
 

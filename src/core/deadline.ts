@@ -1,3 +1,4 @@
+import { traceCatch } from "./debug";
 /**
  * Guard against a subprocess await that never settles. Under concurrent subprocess
  * churn, Bun (observed on 1.3.14) occasionally loses a child's exit: the process is
@@ -40,6 +41,7 @@ export async function retryOnDeadline<T>(fn: () => Promise<T>, ms: number, label
   try {
     return await withDeadline(fn(), ms, label);
   } catch (e) {
+    traceCatch(e);
     if (!(e instanceof DeadlineError)) throw e;
     return withDeadline(fn(), ms, `${label} (retry)`);
   }

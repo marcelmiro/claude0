@@ -135,6 +135,7 @@ export async function transcribe(
     }
     return { text: ((isRecord(j) ? str(j.text) : undefined) ?? "").trim() };
   } catch (e) {
+    traceCatch(e);
     return { error: `openai: ${String(e).slice(0, 200)}` };
   }
 }

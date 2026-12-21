@@ -532,7 +532,10 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
           .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
         return detectStatus(plain, true);
       },
-      (): StatusResult => ({ status: "ready" }),
+      (err: unknown): StatusResult => {
+        traceCatch(err);
+        return { status: "ready" };
+      },
     ),
     getGitBranch(repoPath),
     findActiveSessionInfo(projectsDir, repoPath, knownSessionId),
@@ -1008,7 +1011,10 @@ function getGitBranch(projectPath: string): Promise<string> {
     .text()
     .then(
       (s) => s.trim(),
-      () => "",
+      (err: unknown) => {
+        traceCatch(err);
+        return "";
+      },
     );
   gitBranchCache.set(projectPath, { ts: Date.now(), branch });
   return branch;

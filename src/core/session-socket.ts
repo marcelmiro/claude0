@@ -36,7 +36,10 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
         error: (_s, e) => done(e),
         data() {},
       },
-    }).catch((e) => done(e instanceof Error ? e : new Error(String(e))));
+    }).catch((e: unknown) => {
+      traceCatch(e);
+      done(e instanceof Error ? e : new Error(String(e)));
+    });
   });
 }
 
@@ -57,6 +60,7 @@ export async function sendToSession(socket: string, transcript: string, text: st
   try {
     await writeLine(socket, line, 3_000);
   } catch (e) {
+    traceCatch(e);
     return { sent: false, reason: `socket: ${e instanceof Error ? e.message : String(e)}` };
   }
   for (const end = Date.now() + confirmMs; Date.now() < end;) {

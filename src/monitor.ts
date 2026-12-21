@@ -235,6 +235,7 @@ async function main(): Promise<void> {
     // An invalid config must not kill the monitor tick — status-right would go
     // blank until the file is fixed. Degrade to defaults and say so on stderr.
     loadConfig().catch((error: unknown) => {
+      traceCatch(error);
       console.error(`claude0 status: ${error instanceof Error ? error.message : String(error)} — using defaults`);
       return configCache();
     }),

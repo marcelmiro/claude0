@@ -556,7 +556,10 @@ async function logNamingFailure(line: string): Promise<void> {
     const { appendFile, rename, stat } = await import("fs/promises");
     const size = await stat(NAMING_LOG).then(
       (s) => s.size,
-      () => 0,
+      (err: unknown) => {
+        traceCatch(err);
+        return 0;
+      },
     );
     if (size > NAMING_LOG_MAX) await rename(NAMING_LOG, `${NAMING_LOG}.1`);
     await appendFile(NAMING_LOG, `${new Date().toISOString()} pid=${process.pid} ${line}\n`);
@@ -615,6 +618,7 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
     const name = normalizeName(usable);
     return name ? { name } : { name: "", failure: `empty after normalize ${clip(result)}` };
   } catch (e) {
+    traceCatch(e);
     return { name: "", failure: `spawn ${clip(String(e))}` };
   }
 }

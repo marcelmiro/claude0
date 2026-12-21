@@ -56,6 +56,7 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
     renameSync(`${file}.c0tmp`, file);
     return "ok";
   } catch (e) {
+    traceCatch(e);
     return `error ${e instanceof Error ? e.message : String(e)}`;
   }
 }
@@ -81,7 +82,10 @@ async function log(line: string): Promise<void> {
     const { appendFile, rename, stat } = await import("fs/promises");
     const size = await stat(LOG).then(
       (s) => s.size,
-      () => 0,
+      (err: unknown) => {
+        traceCatch(err);
+        return 0;
+      },
     );
     if (size > LOG_MAX) await rename(LOG, `${LOG}.1`);
     await appendFile(LOG, `${new Date().toISOString()} ${line}\n`);

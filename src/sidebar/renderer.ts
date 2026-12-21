@@ -862,6 +862,7 @@ export function runSidebarRenderer(): void {
       });
       console.error(`[sidebar] preview window=${win.windowId} items=${file.ids.length} index=${file.index}`);
     } catch (e) {
+      traceCatch(e);
       console.error(`[sidebar] preview failed: ${e instanceof Error ? e.message : String(e)}`);
       showFlash(win, "preview failed");
       paint(win);
@@ -1631,6 +1632,7 @@ export function runSidebarRenderer(): void {
             await Bun.$`tmux resize-pane -t ${stub.paneId} -x ${COLS}`.quiet();
           }
         } catch (e) {
+          traceCatch(e);
           console.error(`[sidebar] ensure ${winId} failed:`, e instanceof Bun.$.ShellError ? e.stderr.toString() : e);
         }
       }),
@@ -1988,6 +1990,7 @@ export function runSidebarRenderer(): void {
           }),
         ]);
       } catch (e) {
+        traceCatch(e);
         console.error("[sidebar] tick failed:", e);
       }
       await tickWake.wait(1000);

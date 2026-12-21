@@ -62,6 +62,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
   try {
     proc = Bun.spawn(argv, { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   } catch (e) {
+    traceCatch(e);
     return {
       command,
       exit: null,

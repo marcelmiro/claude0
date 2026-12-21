@@ -354,6 +354,7 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         store.unarchive(c.sessionId, now);
       }
     } catch (e) {
+      traceCatch(e);
       deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }

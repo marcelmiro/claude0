@@ -81,12 +81,16 @@ export async function pasteImage(): Promise<void> {
     mkdirSync(PATHS.dir, { recursive: true });
     if (acquireLock() === "held") return; // a sibling run from the same key press is already pasting
   } catch (error) {
+    traceCatch(error);
     log(`lock failed: ${error instanceof Error ? error.message : String(error)}`);
     await notify("Image paste could not start — see paste-image.log");
     return;
   }
   try {
-    const config = await loadConfig().catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+    const config = await loadConfig().catch((error: unknown) => {
+      traceCatch(error);
+      return error instanceof Error ? error : new Error(String(error));
+    });
     if (config instanceof Error) {
       log(`refused: ${config.message}`);
       await notify("Invalid claude0 config — run claude0 doctor");
@@ -116,6 +120,7 @@ export async function pasteImage(): Promise<void> {
     log(`failed (${code}): ${reason}`);
     await notify(reason);
   } catch (error) {
+    traceCatch(error);
     // A missing ssh/osascript or an unreadable pasteboard file must still end in a notification.
     const reason = error instanceof Error ? error.message : String(error);
     log(`crashed: ${reason}`);

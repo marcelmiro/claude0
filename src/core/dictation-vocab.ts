@@ -271,6 +271,7 @@ export function refreshVocabIfStale(now = Date.now()): void {
       const proc = Bun.spawn([process.execPath, process.argv[1]!, "dictation-vocab"], { stdout: "ignore", stderr: "inherit" });
       await proc.exited;
     } catch (e) {
+      traceCatch(e);
       console.error(`[dictation-vocab] spawn failed: ${String(e)}`);
     } finally {
       mining = null;

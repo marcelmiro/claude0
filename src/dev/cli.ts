@@ -50,6 +50,7 @@ async function pickPort(live: boolean) {
       probe.stop(true);
       return port;
     } catch (e) {
+      traceCatch(e);
       if (!(e instanceof Error && "code" in e && e.code === "EADDRINUSE")) throw e;
     }
   }
