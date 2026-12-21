@@ -155,6 +155,9 @@ const PUBLIC_DIR = `${import.meta.dir}/public`;
 const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 // Only the installed bridge represents a phone for the hooks and runs maintenance.
 const PRIMARY = !FIXTURES && !process.env.CLAUDE0_LAB;
+// Every bridge discovery goes through here: a lab reads sessions but never writes panes/.
+const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>
+  discoverSessions({ ...opts, persistPanes: PRIMARY });
 
 // Explicit allow-map: request path → file under public/. Never join a raw
 // url.pathname onto PUBLIC_DIR (path traversal). Unlisted paths → 404.
@@ -614,7 +617,7 @@ async function reposPayload(): Promise<
   Array<{ name: string; path: string; branch: string; isWorktree: boolean; recent?: number; head?: string; committedAt?: number }>
 > {
   const cfg = await loadConfig();
-  const sessions = lastDiscovered ?? (await discoverSessions({ persistPanes: PRIMARY })).sessions;
+  const sessions = lastDiscovered ?? (await discover()).sessions;
   const sessionRepos = sessions.filter((s) => s.repoPath).map((s) => ({ name: s.repo, path: s.repoPath }));
   const repos = await discoverRepos(sessionRepos, cfg.repositories.roots);
   const recent = await recentRepos(repos.filter((r) => !r.isWorktree).map((r) => r.path));
@@ -980,7 +983,7 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
 async function computeSessionsPayload(): Promise<SessionsPayload> {
   const now = Date.now();
   const nameCache = await loadNameCache();
-  const { sessions } = await discoverSessions({ persistPanes: PRIMARY, nameMap: nameCache.names, archivedTtlMs: 15_000 });
+  const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions; // snapshot for /repos (see reposPayload)
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
   const { unread, held } = await attentionPanes();
@@ -2279,7 +2282,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(restore[1]!);
     // Full discovery (NOT skipArchivedSummaries — that flag also skips the fallback JSONL
     // scan, dropping index-less sessions the phone DID list → spurious not-found).
-    const { sessions } = await discoverSessions({ persistPanes: PRIMARY });
+    const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.
     if (s && s.status !== "archived") return json({ ok: true, sessionId: id });
@@ -2318,7 +2321,7 @@ async function route(req: Request): Promise<Response> {
   const fork = path.match(/^\/sessions\/([^/]+)\/fork$/);
   if (method === "POST" && fork) {
     const id = decodeURIComponent(fork[1]!);
-    const { sessions } = await discoverSessions({ persistPanes: PRIMARY });
+    const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
     let repoPath = s?.repoPath;
     let basePath = s?.baseRepoPath;
