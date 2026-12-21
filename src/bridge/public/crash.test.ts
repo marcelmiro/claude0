@@ -208,3 +208,25 @@ test("an error the caller caught itself is posted through the returned reporter"
     for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
   }
 });
+
+test("a localStorage that throws on access never turns a flush into an unhandled rejection", async () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    get: () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "window", { value: new EventTarget(), configurable: true });
+  Object.defineProperty(globalThis, "document", { value: { querySelector: () => null }, configurable: true });
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown) => rejections.push(reason);
+  process.on("unhandledRejection", onRejection);
+  try {
+    installCrashReport(() => {});
+    await Bun.sleep(5);
+    expect(rejections).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onRejection);
+    for (const key of ["localStorage", "window", "document"]) Reflect.deleteProperty(globalThis, key);
+  }
+});

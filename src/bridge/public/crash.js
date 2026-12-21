@@ -174,6 +174,8 @@ async function flush() {
       });
       return r.status;
     });
+  } catch {
+    /* a blocked localStorage throws on access; reporting must never throw into the page */
   } finally {
     flushing = false;
     if (flushAgain) {
