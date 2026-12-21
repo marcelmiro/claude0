@@ -159,10 +159,11 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 }
 
 /**
- * The session's context window in tokens: what Claude Code reported on its newest hook
- * event, else the `/<size> (N%)` of a statusline that renders one — the hook log can lack
- * it (no tool call since the session started or its log was reaped) while the pane still
- * shows it. Undefined when neither has it.
+ * The session's context window in tokens: what Claude Code reported on its newest tool or
+ * Stop event (`contextWindowSize`), else the `/<size> (N%)` of a statusline that renders one —
+ * that event can lack it (a Claude Code that stopped sending it) or be missing (no tool call
+ * since the session started, or its log was reaped) while the pane still shows it. Undefined
+ * when neither has it.
  */
 export function contextWindow(sessionId: string, statusline: string | undefined): number | undefined {
   const hooked = contextWindowSize(sessionId);

@@ -46,7 +46,8 @@ function ev(partial: Partial<HookEvent> & { hook_event_name: HookEvent["hook_eve
 // --- contextWindowSize (the window Claude Code reports on tool/Stop events) ---------
 
 test("contextWindowSize: the newest main-thread event's size; a subagent's is skipped", () => {
-  const cw = (n: number) => ({ context_window: { context_window_size: n } });
+  // logged_at: event.sh stamps every line Claude Code's input produces.
+  const cw = (n: number) => ({ logged_at: 1, context_window: { context_window_size: n } });
   writeLog("w", [
     ev({ hook_event_name: "PreToolUse", ...cw(1_000_000) }, "/t"),
     ev({ hook_event_name: "Stop", ...cw(200_000) }, "/t"),
@@ -58,16 +59,22 @@ test("contextWindowSize: the newest main-thread event's size; a subagent's is sk
 
 test("contextWindowSize: null once the newest tool or Stop event comes without it, so the statusline takes over", () => {
   writeLog("dropped", [
-    ev({ hook_event_name: "Stop", context_window: { context_window_size: 1_000_000 } }, "/t"),
-    ev({ hook_event_name: "Stop" }, "/t"),
+    ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t"),
+    ev({ hook_event_name: "Stop", logged_at: 2 }, "/t"),
   ]);
   expect(contextWindowSize("dropped")).toBeNull();
+});
+
+test("contextWindowSize: the PostToolUse claude0 appends itself (logQuestionClosed) doesn't count as Claude Code dropping it", () => {
+  writeLog("q", [ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t")]);
+  logQuestionClosed(ev({ hook_event_name: "PreToolUse", session_id: "q", tool_name: "AskUserQuestion", tool_use_id: "tu1" }, "/t"));
+  expect(contextWindowSize("q")).toBe(1_000_000);
 });
 
 test("contextWindowSize: found in the rotated half; null with no log or no event carrying it", () => {
   writeFileSync(
     `${eventLogPath("r")}.old`,
-    JSON.stringify(ev({ hook_event_name: "Stop", context_window: { context_window_size: 1_000_000 } }, "/t")) + "\n",
+    JSON.stringify(ev({ hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 1_000_000 } }, "/t")) + "\n",
   );
   writeLog("r", [ev({ hook_event_name: "UserPromptSubmit", prompt: "hi" }, "/t")]);
   expect(contextWindowSize("r")).toBe(1_000_000);

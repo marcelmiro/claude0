@@ -102,7 +102,8 @@ export function contextWindowSize(sessionId: string): number | null {
       if (!/"hook_event_name"\s*:\s*"(?:PreToolUse|PostToolUse|Stop)"/.test(line)) continue;
       try {
         const e = JSON.parse(line) as HookEvent;
-        if (e.agent_id) continue;
+        // No logged_at: a line claude0 wrote itself (logQuestionClosed), not Claude Code's input.
+        if (e.agent_id || e.logged_at === undefined) continue;
         const size = e.context_window?.context_window_size;
         return typeof size === "number" && size > 0 ? size : null;
       } catch {

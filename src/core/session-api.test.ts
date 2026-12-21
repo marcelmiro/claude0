@@ -1025,7 +1025,8 @@ test("contextWindow: the hook log's size wins over the statusline's; the statusl
   mkdirSync(EVENTS_DIR, { recursive: true });
   writeFileSync(
     join(EVENTS_DIR, "cw-hook.jsonl"),
-    JSON.stringify({ session_id: "cw-hook", hook_event_name: "Stop", context_window: { context_window_size: 200_000 } }) + "\n",
+    JSON.stringify({ session_id: "cw-hook", hook_event_name: "Stop", logged_at: 1, context_window: { context_window_size: 200_000 } }) +
+      "\n",
   );
   expect(contextWindow("cw-hook", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(200_000);
   expect(contextWindow("cw-none", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(1_000_000);
