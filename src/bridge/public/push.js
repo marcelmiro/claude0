@@ -67,8 +67,10 @@ export async function initPush() {
     reg.update().catch(() => {});
     watchShellUpdates(reg);
     navigator.serviceWorker.addEventListener("message", (e) => {
-      const msg = e.data || {};
-      if (msg.type === "open-session" && msg.sessionId) open(msg.sessionId, { tap: true });
+      /** @type {unknown} */
+      const msg = e.data; // lib.dom types it any
+      if (typeof msg !== "object" || msg === null || !("type" in msg) || msg.type !== "open-session") return;
+      if ("sessionId" in msg && typeof msg.sessionId === "string" && msg.sessionId) open(msg.sessionId, { tap: true });
     });
     if (!reg.pushManager) return;
     if (Notification.permission === "granted") {

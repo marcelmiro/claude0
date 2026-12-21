@@ -99,7 +99,9 @@ self.addEventListener("install", (event) =>
 
 // The page asks which build is active to tell whether it is running an older one.
 self.addEventListener("message", (event) => {
-  if (event.data?.type !== "claude0-build") return;
+  /** @type {unknown} */
+  const data = event.data; // lib.webworker types it any
+  if (typeof data !== "object" || data === null || !("type" in data) || data.type !== "claude0-build") return;
   event.ports[0]?.postMessage({ build: BUILD });
 });
 

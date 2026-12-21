@@ -28,7 +28,11 @@ function workerBuild(worker) {
       resolve(build);
     };
     const timer = setTimeout(() => finish(null), 2000);
-    channel.port1.onmessage = (e) => finish(e.data?.build || null);
+    channel.port1.onmessage = (e) => {
+      /** @type {unknown} */
+      const data = e.data; // lib.dom types it any
+      finish(typeof data === "object" && data !== null && "build" in data && typeof data.build === "string" ? data.build || null : null);
+    };
     try {
       worker.postMessage({ type: "claude0-build" }, [channel.port2]);
     } catch {
