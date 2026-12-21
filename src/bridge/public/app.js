@@ -3,9 +3,10 @@
 // The entry: the screen switch, the toasts, and boot.
 import { render } from "preact";
 import { html } from "./markup.js";
-import { authed, connected, copied, error, loadingAuth, notice, selectedId, showHistory, showNewSession, showShell } from "./state.js";
+import { authed, connected, copied, error, loadingAuth, notice, screenOnTop } from "./state.js";
 import { refreshRepos } from "./repos.js";
-import { NO_RESPONSE, startWait } from "./net.js";
+import { NO_RESPONSE, onRequestSettled, startWait } from "./net.js";
+import { installCrashReport } from "./crash.js";
 import { paintSavedSessions, refreshSessions, restoreLastOpen } from "./data.js";
 import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
 import { connectStream } from "./stream.js";
@@ -20,24 +21,18 @@ import { List, Spinner, Unavailable } from "./list.js";
 import { Detail } from "./detail.js";
 import { applyUpdate, updateReady, updating } from "./update.js";
 
+/** @type {Record<import("../../types").ClientScreen, () => unknown>} */
+const SCREENS = { session: Detail, shell: Shell, "new-session": NewSession, history: History, home: List };
+
 function App() {
   if (loadingAuth.value) return html`<${Spinner} />`;
   if (!authed.value) return html`<${Unavailable} />`;
-  // An open session outranks every other screen, so one opened over them (a notification
-  // tap, a relaunch restore) shows at once and back returns to the screen beneath.
-  const screen = selectedId.value
-    ? html`<${Detail} />`
-    : showShell.value
-      ? html`<${Shell} />`
-      : showNewSession.value
-        ? html`<${NewSession} />`
-        : showHistory.value
-          ? html`<${History} />`
-          : html`<${List} />`;
+  const top = screenOnTop();
+  const screen = html`<${SCREENS[top]} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   // Home and a session say it in their ConnPill; the screens without one keep the banner.
-  const pillOnScreen = !!selectedId.value || (!showShell.value && !showNewSession.value && !showHistory.value);
+  const pillOnScreen = top === "session" || top === "home";
   const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   // A newer shell build is active in the worker (update.js): the reload paints it from the cache.
   const update =
@@ -56,6 +51,9 @@ function CopiedToast() {
   if (!copied.value) return null;
   return html`<div class="copied-toast">✓ copied</div>`;
 }
+
+// Before the first render; the boot try/catch below reports its own catch through this.
+const reportCaught = installCrashReport(onRequestSettled);
 
 // --- boot: probe the bridge; request-guard.ts admits this page or answers 403 ---
 // The static boot spinner in index.html owns the screen during this probe. We delay
@@ -80,8 +78,9 @@ try {
     restoreLastOpen();
     boot();
   }
-} catch {
-  /* the first render threw on the saved list: the probe below still runs and persists a fresh one */
+} catch (e) {
+  // The first render threw on the saved list: the probe below still runs and persists a fresh one.
+  reportCaught(e);
 }
 
 // From navigation start (a cold PWA launch) to a current session list; `snapshot`: the

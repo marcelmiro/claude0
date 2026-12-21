@@ -1383,6 +1383,30 @@ export interface StreamOpenRequest {
 /** `POST /net/trace`: the phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
 export type NetTraceRequest = Record<string, unknown>[];
 
+/** The screen portkey shows on top (`screenOnTop` in bridge/public/state.js, which App renders). */
+export type ClientScreen = "session" | "shell" | "new-session" | "history" | "home";
+
+/** One uncaught error (`error`) or unhandled promise rejection (`rejection`) on the phone (bridge/public/crash.js). */
+export interface ClientError {
+  kind: "error" | "rejection";
+  /** When it was thrown (ISO); the journal line's own time is when it reached the bridge. */
+  at: string;
+  /** `Name: message` for an Error, else the thrown value as text. */
+  message: string;
+  stack?: string;
+  /** `path:line:col` from the window error event; absent for a rejection. */
+  source?: string;
+  /** The screen on top when it was thrown (App's precedence). */
+  screen: ClientScreen;
+  /** The shell build the page runs (ADR 38). */
+  build: string;
+}
+
+/** `POST /client/errors`: the errors the phone queued, each logged as one `client-error:` line (docs/portkey.md § Client errors). */
+export interface ClientErrorRequest {
+  errors: ClientError[];
+}
+
 /** A dictation inserted into a draft: as heard, and as it ended up when the message was sent. */
 export interface DictatedText {
   id?: string | null;

@@ -9,7 +9,7 @@
  */
 
 import "../../test/helpers/home";
-import { test, expect, beforeAll, afterAll } from "bun:test";
+import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { brotliDecompressSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { pruneReports, saveReport } from "../core/report-images";
@@ -21,7 +21,7 @@ import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
 import { isRecord, parseJson } from "../core/parse";
-import type { TranscriptPayload } from "../types";
+import type { ClientError, TranscriptPayload } from "../types";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -580,4 +580,63 @@ test("/decision refuses a card for a different tool than the one waiting now", a
   expect(JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"))).toMatchObject({ decision: "allow" });
   rmSync(`${PENDING_DIR}/${id}.json`, { force: true });
   rmSync(`${DECISIONS_DIR}/${id}.json`, { force: true });
+});
+
+/** The `client-error:` lines a request to /client/errors logs, parsed. */
+async function clientErrorLines(body: unknown): Promise<{ status: number; lines: unknown[] }> {
+  const spy = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const r = await post("/client/errors", body);
+    const lines: unknown[] = spy.mock.calls
+      .map((args) => String(args[0]))
+      .filter((l) => l.startsWith("client-error: "))
+      .map((l): unknown => JSON.parse(l.slice("client-error: ".length)));
+    return { status: r.status, lines };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+const reported: ClientError = {
+  kind: "rejection",
+  at: "2026-12-21T10:00:00.000Z",
+  message: "TypeError: Load failed",
+  stack: "refresh@/data.js:10:3",
+  screen: "home",
+  build: "abc123",
+};
+
+test("/client/errors logs one client-error line per reported error", async () => {
+  const { status, lines } = await clientErrorLines({ errors: [reported, { ...reported, kind: "error", source: "/detail.js:4:2" }] });
+  expect(status).toBe(200);
+  expect(lines).toEqual([
+    { kind: "rejection", at: reported.at, screen: "home", build: "abc123", message: reported.message, stack: reported.stack },
+    {
+      kind: "error",
+      at: reported.at,
+      screen: "home",
+      build: "abc123",
+      message: reported.message,
+      source: "/detail.js:4:2",
+      stack: reported.stack,
+    },
+  ]);
+});
+
+test("/client/errors refuses a body without an errors list, and skips entries that aren't errors", async () => {
+  for (const body of [{}, [reported], { errors: "x" }]) {
+    const { status, lines } = await clientErrorLines(body);
+    expect(status).toBe(400);
+    expect(lines).toEqual([]);
+  }
+  const { status, lines } = await clientErrorLines({ errors: [7, { kind: "warn", message: "x" }, { kind: "error" }, reported] });
+  expect(status).toBe(200);
+  expect(lines.length).toBe(1);
+});
+
+test("/client/errors caps each field and the number of entries a post logs", async () => {
+  const huge = { ...reported, message: "m".repeat(5_000), stack: "s".repeat(50_000), screen: "x".repeat(500) };
+  const { lines } = await clientErrorLines({ errors: Array.from({ length: 30 }, () => huge) });
+  expect(lines.length).toBe(20);
+  expect(lines[0]).toMatchObject({ message: "m".repeat(500), stack: "s".repeat(2_000), screen: "x".repeat(40) });
 });

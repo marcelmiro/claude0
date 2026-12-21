@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { fetchFailure, streamGap, appendCapped, waitEntry, NET_TRACE_CAP } from "./net-trace.js";
+import { fetchFailure, streamGap, appendCapped, waitEntry, withoutSent, NET_TRACE_CAP } from "./net-trace.js";
 
 const T0 = Date.parse("2026-11-19T23:14:00Z");
 const base = {
@@ -94,4 +94,11 @@ test("a wait given up on keeps its outcome and omits empty marks", () => {
   expect(e.outcome).toBe("hidden");
   expect(e.ms).toBe(9_000);
   expect("marks" in e).toBe(false);
+});
+
+test("withoutSent drops what a flush sent by content, keeping what a capped append pushed in meanwhile", () => {
+  const sent = Array.from({ length: NET_TRACE_CAP }, (_, i) => ({ n: `sent${i}` }));
+  const now = appendCapped(appendCapped(sent, { n: "late1" }), { n: "late2" }); // the two oldest sent fell out
+  expect(withoutSent(now, sent)).toEqual([{ n: "late1" }, { n: "late2" }]);
+  expect(now.slice(sent.length)).toEqual([]); // the positional drop this replaces lost both
 });

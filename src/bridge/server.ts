@@ -96,6 +96,7 @@ import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
+import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -161,6 +162,7 @@ import type {
   PushSubscribed,
   PushVapidKey,
   Refusal,
+  RouteRefusalCode,
   RepoEntry,
   ReportImages,
   ReportResponse,
@@ -180,6 +182,8 @@ import type {
   TranscriptPayload,
   TranscriptUnchanged,
   Untrusted,
+  ClientError,
+  ClientErrorRequest,
 } from "../types";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
@@ -213,6 +217,8 @@ const STATIC: Record<string, string> = {
   "/repos.js": "repos.js",
   "/transcript.js": "transcript.js",
   "/net.js": "net.js",
+  "/crash.js": "crash.js",
+  "/client-errors.js": "client-errors.js",
   "/feedback.js": "feedback.js",
   "/session-format.js": "session-format.js",
   "/data.js": "data.js",
@@ -1336,6 +1342,26 @@ function clearDeviceConsumer(deviceId: string): void {
   clearMarker(`${CONSUMERS_DIR}/${deviceId}`);
 }
 
+/** One `client-error:` journal line for a reported error, or null for an entry that isn't one. */
+function clientErrorLine(e: unknown, device: string | undefined): string | null {
+  if (!isRecord(e)) return null;
+  const entry: Untrusted<ClientError> = e;
+  if ((entry.kind !== "error" && entry.kind !== "rejection") || typeof entry.message !== "string") return null;
+  const capped = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+  const C = CLIENT_ERROR_FIELD_CAPS;
+  const fields = {
+    device,
+    kind: entry.kind,
+    at: capped(entry.at, C.at),
+    screen: capped(entry.screen, C.screen),
+    build: capped(entry.build, C.build),
+    message: capped(entry.message, C.message),
+    source: capped(entry.source, C.source),
+    stack: capped(entry.stack, C.stack),
+  } satisfies Record<keyof ClientError | "device", unknown>; // a new ClientError field fails here until it's logged
+  return `client-error: ${JSON.stringify(fields)}`;
+}
+
 /** The validated device identity a portkey client sends on every request. */
 function deviceOf(req: Request): string | undefined {
   const d = req.headers.get("x-claude0-device");
@@ -1684,7 +1710,8 @@ async function route(req: Request): Promise<Response> {
     if (fixture !== undefined) return json(fixture);
     const shared =
       (method === "GET" && path === "/stream") ||
-      (method === "POST" && ["/stream/open", "/push/goodbye", "/net/trace", "/dictation/trace", "/viewport/trace"].includes(path));
+      (method === "POST" &&
+        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/dictation/trace", "/viewport/trace"].includes(path));
     if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
   if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
@@ -1941,6 +1968,20 @@ async function route(req: Request): Promise<Response> {
         const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
         console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
       }
+    }
+    return json({ ok: true });
+  }
+
+  // Portkey's uncaught errors and unhandled rejections (docs/portkey.md § Client errors):
+  // one `client-error:` line each.
+  if (method === "POST" && path === "/client/errors") {
+    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch(() => ({}));
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
+    const device = deviceOf(req);
+    for (const e of list) {
+      const line = clientErrorLine(e, device);
+      if (line) console.error(line);
     }
     return json({ ok: true });
   }

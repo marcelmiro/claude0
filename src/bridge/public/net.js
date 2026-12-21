@@ -3,7 +3,7 @@
 import { signal } from "@preact/signals";
 import { landedSends, sendKey } from "/sync.js";
 import { withTimeout } from "/reconnect.js";
-import { fetchFailure, appendCapped, waitEntry } from "/net-trace.js";
+import { fetchFailure, appendCapped, waitEntry, withoutSent } from "/net-trace.js";
 import { transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
 
@@ -145,7 +145,7 @@ async function flushNetTrace() {
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
     // Drop only what was sent: failures recorded meanwhile stay queued.
-    if (r.ok) localStorage.setItem(NET_TRACE_KEY, JSON.stringify(readNetTrace().slice(sent.length)));
+    if (r.ok) localStorage.setItem(NET_TRACE_KEY, JSON.stringify(withoutSent(readNetTrace(), sent)));
   } catch {
     /* still down — the queue waits for the next success */
   } finally {
