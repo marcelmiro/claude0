@@ -34,7 +34,25 @@ test("a traced catch records its call site and the error", () => {
     }
   }
   readsConfig();
-  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ readsConfig: SyntaxError: /);
+  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ readsConfig( ← \S+ \S+)?: SyntaxError: /);
+});
+
+test("a catch in a shared helper names the helper's caller too", () => {
+  enable();
+  function parseHelper(text: string) {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch (err) {
+      traceCatch(err);
+      return null;
+    }
+  }
+  function readsSettings() {
+    const settings = parseHelper("{"); // not `return parseHelper(…)`: a tail call drops this frame
+    return settings;
+  }
+  readsSettings();
+  expect(readFileSync(LOG, "utf8")).toMatch(/caught debug\.test\.ts:\d+ parseHelper ← debug\.test\.ts:\d+ readsSettings: /);
 });
 
 test("a promise catch with a block body keeps its call site", async () => {

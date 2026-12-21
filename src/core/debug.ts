@@ -57,12 +57,20 @@ export async function debugLog(msg: string): Promise<void> {
   if (debugEnabled()) append(msg);
 }
 
-/** `at fn (/abs/file.ts:12:5)` → `file.ts:12 fn`: the frame that called traceCatch. */
-function callerSite(stack: string | undefined): string {
-  const frame = stack?.split("\n")[2]?.trim() ?? "";
+/** `at fn (/abs/file.ts:12:5)` → `file.ts:12 fn`. */
+function frameSite(frame: string): string {
   const m = /^at (?:(\S+) \()?(.+?):(\d+):\d+\)?$/.exec(frame);
-  if (!m) return frame || "unknown";
+  if (!m) return frame;
   return `${m[2] ? basename(m[2]) : "?"}:${m[3]}${m[1] ? ` ${m[1]}` : ""}`;
+}
+
+/**
+ * The frame that called traceCatch and the one above it: a shared helper's catch (parseJson) names
+ * its caller too. A caller that ends in `return helper(…)` is a tail call, so the frame shown is its own caller's.
+ */
+function callerSite(stack: string | undefined): string {
+  const [site, caller] = (stack?.split("\n").slice(2, 4) ?? []).map((f) => frameSite(f.trim()));
+  return site ? (caller ? `${site} ← ${caller}` : site) : "unknown";
 }
 
 /**
