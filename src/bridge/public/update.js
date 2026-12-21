@@ -2,10 +2,10 @@
 // installs a newer one in the background; this tells the page when the active worker's
 // build is not the one it is running, so the banner can offer the reload.
 import { signal } from "@preact/signals";
+import { pageBuild } from "./bridge-json.js";
 
-// Stamped into index.html by the bridge (`shellBuild`, server.ts); a cached page keeps the
-// build it was installed with.
-const RUNNING = document.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
+// A cached page keeps the build it was installed with.
+const RUNNING = pageBuild();
 
 export const updateReady = signal(false);
 export const updating = signal(false);

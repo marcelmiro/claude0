@@ -19,8 +19,8 @@ export const bridgeBody = (text) => /** @type {T} */ (JSON.parse(text));
  */
 export const bridgeJson = async (r) => bridgeBody(await r.text());
 
-/** The shell build this page runs (index.html's claude0-build meta, as update.js reads it). */
-const pageBuild = () => globalThis.document?.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
+/** The shell build this page runs: index.html's claude0-build meta, which the bridge stamps (`shellBuild`, server.ts); "" without one. */
+export const pageBuild = () => globalThis.document?.querySelector('meta[name="claude0-build"]')?.getAttribute("content") ?? "";
 
 /** A bridge body kept for a later page life, stamped with the build that saved it (`savedBody`). @param {unknown} body */
 export const saveBody = (body) => JSON.stringify({ build: pageBuild(), body });
@@ -36,5 +36,5 @@ export function savedBody(text) {
   if (!text) return null;
   /** @type {{ build?: unknown, body?: T } | null} */
   const saved = bridgeBody(text);
-  return saved?.build === pageBuild() && saved.body !== undefined ? saved.body : null;
+  return saved?.build && saved.build === pageBuild() && saved.body !== undefined ? saved.body : null;
 }
