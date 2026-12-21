@@ -37,8 +37,10 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    live actions affect the real inbox and tmux, and even opening an unread thread clears
    attention. Agents don't drive live mode; for real Claude Code states use the
    [TUI lab](#real-claude-tui-lab).
-2. Drive the printed **Local** URL with `inspect-ui` at 390×844. Use
-   `act`/`shot`/`measure`/`a11y` and review with `portkey-ux-reviewer`.
+2. Drive the printed **Local** URL with `inspect-ui` (`act`/`measure`/`a11y`). Take
+   screenshots with `scripts/ios-shot.sh <url> [act steps…] [--ipad] [--out FILE]`, which
+   sets text as the owner's iPhone or iPad does ([Gotchas](#gotchas)), and review them
+   with `portkey-ux-reviewer`.
    Share the **Phone** URL for review in a browser tab. State the branch and mode.
 3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
    backend changes. Both URLs stay the same across a restart. For PR verification,
@@ -73,18 +75,21 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
   on-device.
 - First `session open` after Chrome auto-launch can report SESSION_STALE —
   re-open.
-- Screenshots match the devices only with Apple's fonts and the devices' viewports.
-  Portkey's CSS asks for `-apple-system`, `BlinkMacSystemFont`, `system-ui` and
-  `ui-monospace`, which Linux doesn't have: the body falls through to plain
-  monospace and the meta labels to the generic sans. On the VM, SF Pro and SF Mono
-  live in `~/.local/share/fonts/apple` (from Apple's `SF-Pro.dmg` and `SF-Mono.dmg`,
-  unpacked with `7z` and `cpio`), and `~/.config/fontconfig/fonts.conf` aliases those
-  four names to them with `binding="same"`, without which Chrome skips the substitute.
-  Check: in the inspect-ui Chrome, canvas `measureText` gives the same width for
-  `15px -apple-system` as for `15px "SF Pro"`. Chrome reads fonts at launch, so kill
-  the one on port 9222 after a font change (`act` relaunches it). Shoot the iPhone at
-  `--width 393 --height 852` and the iPad at `--width 1024 --height 1366` (the
-  `screen=` in the bridge's `viewport-trace:` lines). `fc-match` reads a `-` as a size
+- A Linux Chrome draws portkey's text 7–13% narrow and partly in monospace: the CSS asks
+  for `-apple-system`, `BlinkMacSystemFont`, `system-ui` and `ui-monospace`, which Linux
+  lacks. `scripts/ios-shot.sh` closes the gap (usage in its header). `setup` installs
+  Apple's SF Pro and SF Mono into `~/.local/share/fonts/apple` and writes
+  `~/.config/fontconfig/conf.d/60-portkey-ios.conf`, aliasing the system names to SF Pro
+  Text (the cut iOS uses below 20pt; the variable `SF Pro` renders Display widths in
+  Chrome) and SF Mono, with `binding="same"`, without which Chrome skips the substitute.
+  Each shot injects `scripts/ios-text.js`, which applies the font's size-dependent
+  tracking (`trak`: −0.15px at 14px, −0.23px at 15px) that Core Text applies and Chrome
+  ignores, and switches 20px+ text to SF Pro Display. Measured against the owner's iPhone
+  screenshots, 16 strings at 11–16px came out within 0–1.6% of the device's widths, 0.6–3.8%
+  wide with the fonts alone. Viewports are the `screen=` in the bridge's
+  `viewport-trace:` lines: iPhone 393×852 @3x, iPad 1024×1366 @2x. The device's own
+  screenshots include the status bar, so compare from the app's content down. Chrome reads
+  fonts at launch; the script relaunches a stale one. `fc-match` reads a `-` as a size
   separator: test `'system\-ui'`, not `system-ui`.
 
 `bun run shoot` captures the fixture screens headlessly
