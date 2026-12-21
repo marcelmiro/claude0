@@ -31,6 +31,7 @@ Claude0 Ideas Backlog
 - Snooze time zone. Let me choose which time zone defines 8 AM for morning snoozes on both the sidebar and phone when travelling.
 
 ## Investigate
+- Work on the Mac through a PWA like Portkey too, not only Ghostty + tmux + the sidebar. Driving sessions from a web app pushes toward headless Claude (`claude -p`, stream-json in and out) instead of parsing the TUI pane and sending keys. But then claude0 has to own what tmux gives for free today: keeping sessions alive, restoring them after a reboot, and a terminal to fall back to. Cuts against ADR 6 (wrapping Claude Code) and ADR 34 (the sidebar is the only desk surface).
 - Replace the parsed `Running:` / `Needs you` line with a structured "still working vs waiting on you" signal at turn end: a claude0 tool call or a hook (e.g. Stop). A tool call still relies on the model picking the right state, so it must beat the line's ~84% (30 days of typed turns ending on `Running:`: 222 resumed by their task, 43 by the user).
 - When Claude exits but its tmux pane stays open, does the session disappear from the inbox? Distinguish a real exit from a temporary loss of the pane mapping.
 - Does restoring a long-idle session trigger a false completion alert? Check the ⚡ marker and phone push separately when reopening from the sidebar, search or Portkey.
