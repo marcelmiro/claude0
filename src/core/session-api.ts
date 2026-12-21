@@ -702,6 +702,8 @@ const TOOL_ARG_FIELDS = [
   "to",
   "summary",
 ] as const satisfies readonly ToolArgField[];
+// The other direction: a ToolArgs field left out above fails here (the phone would never get it).
+const _shipsEveryArg: Exclude<ToolArgField, (typeof TOOL_ARG_FIELDS)[number]> extends never ? true : false = true;
 // The chip renders a path whole (dim dir, bright filename), and a capped one would cut the
 // filename off. Absolute worktree paths in a monorepo do reach the cap. Paths are tens of
 // bytes; the cap exists to stop Write contents and long Bash command lines.
