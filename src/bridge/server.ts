@@ -2532,7 +2532,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // see user config before the first route-level loadConfig() refreshes it.
   void loadConfig().catch(() => {});
 
-  if (DEV && !SANDBOX && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
+  if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
     if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
