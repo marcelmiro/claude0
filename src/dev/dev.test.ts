@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
-import { devUnit, parseUp, served } from "./cli";
+import { dev, devUnit, parseUp, served } from "./cli";
 import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
@@ -188,5 +188,20 @@ test("a sandbox bridge writes the phone markers into its own home, and refuses a
     astray.kill();
     await Promise.all([child.exited, astray.exited]);
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a dev.json from a checkout older than modes is refused, except by down", async () => {
+  const runtime = mkdtempSync(join(tmpdir(), "c0-rt-"));
+  const root = join(import.meta.dir, "../..");
+  const old = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  try {
+    const entry = { root: realpathSync(root), branch: "old", fixtures: true, local: "x", phone: "y" };
+    await Bun.write(join(runtime, devUnit(entry.root), "dev.json"), JSON.stringify(entry));
+    await expect(dev(["up"])).rejects.toThrow("predates c0 dev modes");
+  } finally {
+    process.env.XDG_RUNTIME_DIR = old;
+    rmSync(runtime, { recursive: true, force: true });
   }
 });

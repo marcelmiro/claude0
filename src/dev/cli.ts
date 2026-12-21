@@ -62,7 +62,9 @@ export interface Dev {
 const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Claude", live: "LIVE sessions" };
 
 function print(dev: Dev) {
-  console.log(`${dev.branch} · ${LABEL[dev.mode]} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`);
+  console.log(
+    `${dev.branch} · ${LABEL[dev.mode] ?? "older checkout, mode unknown"} · ${dev.root}\n  Local  ${dev.local}\n  Phone  ${dev.phone}`,
+  );
   if (dev.mode === "sandbox") console.log("  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t sandbox");
 }
 
@@ -112,6 +114,9 @@ export async function dev(args: string[]) {
   const info = Bun.file(`${runtime}/${unit}/dev.json`);
   const current: Dev | null = (await info.exists()) ? await info.json() : null;
   if (current && current.root !== root) throw new Error("This dev bridge belongs to another checkout.");
+  // Each checkout's serve.ts writes dev.json; one from a branch older than `mode` lacks it.
+  if (current && !current.mode && command !== "down")
+    throw new Error("This dev bridge predates c0 dev modes. Run c0 dev down, then update the branch.");
 
   if (command === "say" || command === "tmux" || command === "env") {
     if (current?.mode !== "sandbox") throw new Error("No sandbox here. Run c0 dev up --sandbox first.");
