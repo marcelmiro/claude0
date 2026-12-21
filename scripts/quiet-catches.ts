@@ -1,8 +1,9 @@
 /**
- * Catches that can swallow an error without tracing it. A `catch` block must call traceCatch
- * unless it only rethrows (ends in a statement-level `throw`, with no return, continue or
- * break); a `.catch(…)` handler or a `.then(ok, onError)` rejection handler must call
- * traceCatch, rethrow, or pass the error to `reject`. On top of that, `catch {`, `catch (_e)`,
+ * Catches that can swallow an error without tracing it. A `catch` block, a `.catch(…)` handler
+ * and a `.then(ok, onError)` rejection handler must each call `traceCatch(<its error>)`, pass
+ * that error to `reject`, or only rethrow (end in a statement-level `throw`, with no return,
+ * continue or break); a nested catch's or handler's own trace doesn't count, and a handler must
+ * be an arrow. On top of that, `catch {`, `catch (_e)`,
  * and a `.catch(…)` argument that isn't an arrow with a named parameter are flagged outright.
  * Not checked: error callbacks passed as properties or listeners (a socket's `error:`, `.on("error")`).
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
@@ -119,8 +120,31 @@ function callArgs(text: string, open: number): string[] {
   return parts.filter((p) => p.trim());
 }
 
-const HANDLED = /\btraceCatch\(|\bthrow\b|\breject\(/;
 const rethrowsOnly = (body: string) => /(^|[;{}])\s*throw\b[^;]*;\s*$/.test(body.trim()) && !/\b(?:return|continue|break)\b/.test(body);
+
+/** The body with nested catch blocks and .catch/.then argument lists cut out: their traces are their own. */
+function ownCode(body: string): string {
+  for (const re of [/\bcatch\s*\([^)]*\)\s*\{/g, /\.(?:catch|then)\(/g])
+    for (const m of [...body.matchAll(re)].reverse())
+      body = body.slice(0, m.index) + body.slice(closing(body, m.index + m[0].length - 1) + 1);
+  return body;
+}
+
+/** Whether a catch body (or a handler body) traces `name`, passes it to reject, or only rethrows. */
+function handles(body: string, name: string): boolean {
+  const own = ownCode(body);
+  const id = name.replace(/\$/g, "\\$");
+  return new RegExp(`\\b(?:traceCatch|reject)\\(\\s*${id}\\b`).test(own) || rethrowsOnly(own);
+}
+
+/** An arrow handler's parameter and body (a block's inside, or the expression), or null for anything else. */
+function arrow(handler: string): { name: string; body: string } | null {
+  const m = /^\s*(?:async\s*)?(?:\(\s*([A-Za-z$][\w$]*)[^)]*\)(?:\s*:[^=]+?)?|([A-Za-z$][\w$]*))\s*=>\s*([\s\S]*)$/.exec(handler);
+  const name = m?.[1] ?? m?.[2];
+  if (!m || !name) return null;
+  const rest = (m[3] ?? "").trim();
+  return { name, body: rest.startsWith("{") ? rest.slice(1, closing(rest, 0)) : rest };
+}
 
 /** 1-based line numbers of the quiet catches in a file's source, matched across lines (a handler may start on the line after `.catch(`). */
 export function quietCatches(source: string): number[] {
@@ -128,19 +152,15 @@ export function quietCatches(source: string): number[] {
   const lines = new Set<number>();
   const at = (index: number) => lines.add(text.slice(0, index).split("\n").length);
   for (const re of QUIET) for (const m of text.matchAll(new RegExp(re.source, "g"))) at(m.index);
-  for (const m of text.matchAll(/\bcatch\s*\([^)]*\)\s*\{/g)) {
+  for (const m of text.matchAll(/\bcatch\s*\(\s*([A-Za-z$][\w$]*)[^)]*\)\s*\{/g)) {
     const open = m.index + m[0].length - 1;
-    // A nested catch's own trace doesn't count for this one.
-    let body = text.slice(open + 1, closing(text, open));
-    for (const inner of [...body.matchAll(/\bcatch\s*\([^)]*\)\s*\{/g)].reverse()) {
-      const innerOpen = inner.index + inner[0].length - 1;
-      body = body.slice(0, inner.index) + body.slice(closing(body, innerOpen) + 1);
-    }
-    if (!/\btraceCatch\(/.test(body) && !rethrowsOnly(body)) at(m.index);
+    if (!handles(text.slice(open + 1, closing(text, open)), m[1] ?? "")) at(m.index);
   }
   for (const m of text.matchAll(/\.(catch|then)\(/g)) {
     const handler = callArgs(text, m.index + m[0].length - 1)[m[1] === "catch" ? 0 : 1];
-    if (handler !== undefined && !HANDLED.test(handler)) at(m.index);
+    if (handler === undefined) continue;
+    const fn = arrow(handler);
+    if (!fn || !handles(fn.body, fn.name)) at(m.index);
   }
   return [...lines].sort((a, b) => a - b);
 }

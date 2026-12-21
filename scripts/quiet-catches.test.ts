@@ -79,6 +79,13 @@ test("a catch that binds and inspects its error but neither traces nor only reth
     "p.catch((e) => done(e));", // 15: handed on, not traced
     "p.then((v) => v);", // 16: no rejection handler at all
     "try { a(); } catch (outer) { try { b(); } catch (inner) { traceCatch(inner); } return null; }", // 17: only the nested one traces
+    "p.catch((e) => { if (e instanceof X) throw e; return null; });", // 18: rethrows only some
+    "p.then(ok, (e) => reject(new Error('x')));", // 19: rejects a different error
+    "p.catch((e) => { traceCatch(other); return 0; });", // 20: traces something else
+    "try { a(); } catch (outer) { await p.catch((inner) => { traceCatch(inner); return 0; }); return null; }", // 21: only the nested handler traces
+    "p.catch((e) => { clearTimeout(t); reject(e); });", // 22: passed to reject
+    "p.catch((e) => { throw wrap(e); });", // 23: only rethrows
+    'p.then(ok, (err: unknown): Status => { traceCatch(err); return { status: "ready" }; });', // 24: a return type
   ].join("\n");
-  expect(quietCatches(src)).toEqual([1, 2, 9, 13, 15, 17]);
+  expect(quietCatches(src)).toEqual([1, 2, 9, 13, 15, 17, 18, 19, 20, 21]);
 });
