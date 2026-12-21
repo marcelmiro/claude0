@@ -43,7 +43,8 @@ async function readDocument(file: string) {
   }
 }
 
-function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
+/** The receiver's first prompt. `authorizeLaunch` refuses it as authorization by its shape (KICKOFF). */
+export function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
   return `Continue from ${file}. Origin session: ${doc.address ?? "unavailable"}. Handback ${doc.handback ? "approved" : "not approved"}.`;
 }
 

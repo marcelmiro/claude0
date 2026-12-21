@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent } from "../types";
+import { kickoff } from "./handoff";
 import { InboxStore } from "./inbox-store";
 import { authorizeLaunch, openLaunchCall } from "./launch-auth";
 
@@ -171,8 +172,8 @@ describe("authorizeLaunch: claude0 spawn", () => {
   });
 
   test("a handoff kickoff or a wake prompt claude0 typed in is not the user's message", async () => {
-    const kickoff = "Continue from /tmp/handoff-x.md. Origin session: uds:/s. Handback approved.";
-    expect((await spawn([typed(kickoff)], "Continue from")).ok).toBeFalse();
+    const sent = kickoff(`/tmp/handoff-${crypto.randomUUID()}.md`, { address: "uds:/tmp/s.sock", handback: true });
+    expect((await spawn([typed(sent)], "Continue from")).ok).toBeFalse();
     const wake = "check CI, then split A and B into two sessions";
     expect((await spawn([typed(wake)], "split A and B", { wakes: [wake] })).ok).toBeFalse();
   });
