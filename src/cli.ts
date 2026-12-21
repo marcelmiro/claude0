@@ -2131,6 +2131,7 @@ export async function daemon(): Promise<void> {
       debounce = setTimeout(() => wakeup.wake(), 100);
     });
     watcher.on("error", (e) => {
+      traceCatch(e);
       console.error(`[daemon] status watch failed, polling only: ${e instanceof Error ? e.message : String(e)}`);
       watcher.close();
     });
@@ -2248,10 +2249,12 @@ export async function sidebarCtl(cmd: string | undefined, paneId: string | undef
             }, 50);
           },
           data() {},
-          error() {
+          error(_s, err) {
+            traceCatch(err);
             resolve();
           },
-          close() {
+          close(_s, err) {
+            if (err) traceCatch(err);
             resolve();
           },
         },

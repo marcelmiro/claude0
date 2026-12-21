@@ -3,9 +3,11 @@
  * and a `.then(ok, onError)` rejection handler must each call `traceCatch(<its error>)`, pass
  * that error to `reject`, or only rethrow (end in a statement-level `throw`, with no return,
  * continue or break); a nested catch's or handler's own trace doesn't count, and a handler must
- * be an arrow. On top of that, `catch {`, `catch (_e)`,
+ * be an arrow. An error callback (a socket's `error(s, err) {…}` or `error: (s, err) => …`, and an
+ * `.on("error", …)`/`.once("error", …)` listener) must handle one of its named parameters the same way.
+ * On top of that, `catch {`, `catch (_e)`,
  * and a `.catch(…)` argument that isn't an arrow with a named parameter are flagged outright.
- * Not checked: error callbacks passed as properties or listeners (a socket's `error:`, `.on("error")`).
+ * Not checked: a `close` callback's optional error, and `onerror =` assignments.
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
  * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
  * call site traceCatch records. core/debug.ts is exempt: it is what traceCatch writes through.
@@ -146,6 +148,19 @@ function arrow(handler: string): { name: string; body: string } | null {
   return { name, body: rest.startsWith("{") ? rest.slice(1, closing(rest, 0)) : rest };
 }
 
+/** The named (not `_`-prefixed) parameters and body of the method shorthand or arrow whose parameter list starts at `at`, or null. An expression body runs to the end of its line. */
+function callback(text: string, at: number): { names: string[]; body: string } | null {
+  const m = /^\s*(?:async\s*)?(?:\(([^)]*)\)|([A-Za-z$][\w$]*)(?=\s*=>))(?:\s*:[^={]+?)?\s*(?:=>)?\s*/.exec(text.slice(at));
+  if (!m) return null;
+  const names = (m[1] ?? m[2] ?? "")
+    .split(",")
+    .map((p) => /^\s*([A-Za-z$][\w$]*)/.exec(p)?.[1] ?? "")
+    .filter((n) => n && !n.startsWith("_"));
+  const from = at + m[0].length;
+  const end = text[from] === "{" ? closing(text, from) : text.indexOf("\n", from);
+  return { names, body: text.slice(text[from] === "{" ? from + 1 : from, end < 0 ? text.length : end) };
+}
+
 /** 1-based line numbers of the quiet catches in a file's source, matched across lines (a handler may start on the line after `.catch(`). */
 export function quietCatches(source: string): number[] {
   const text = codeOnly(source);
@@ -161,6 +176,20 @@ export function quietCatches(source: string): number[] {
     if (handler === undefined) continue;
     const fn = arrow(handler);
     if (!fn || !handles(fn.body, fn.name)) at(m.index);
+  }
+  const quietCallback = (fn: ReturnType<typeof callback>) => !fn || !fn.names.some((n) => handles(fn.body, n));
+  for (const m of text.matchAll(/(?<![.\w$])error\s*\(/g)) {
+    const params = m.index + m[0].length - 1;
+    const isMethod = /^\s*(?::[^;{}()=]*)?\{/.test(text.slice(closing(text, params) + 1));
+    if (isMethod && quietCallback(callback(text, params))) at(m.index);
+  }
+  for (const m of text.matchAll(/\berror\s*:\s*(?=(?:async\s*)?(?:\([^)]*\)(?:\s*:[^={]+?)?|[A-Za-z$][\w$]*)\s*=>)/g))
+    if (quietCallback(callback(text, m.index + m[0].length))) at(m.index);
+  // The event name is string content, blanked in `text`: match it in the source, at an offset that is code.
+  for (const m of source.matchAll(/\.(?:on|once)\(\s*(["'])error\1\s*,/g)) {
+    if (text[m.index] !== ".") continue;
+    const handler = callArgs(text, m.index + m[0].indexOf("("))[1];
+    if (handler !== undefined && quietCallback(callback(handler, 0))) at(m.index);
   }
   return [...lines].sort((a, b) => a - b);
 }

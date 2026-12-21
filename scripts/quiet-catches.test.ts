@@ -89,3 +89,26 @@ test("a catch that binds and inspects its error but neither traces nor only reth
   ].join("\n");
   expect(quietCatches(src)).toEqual([1, 2, 9, 13, 15, 17, 18, 19, 20, 21]);
 });
+
+test("an error callback that drops its error is flagged; one that traces, rejects or rethrows it is not", () => {
+  const src = [
+    "Bun.connect({ socket: { error() { resolve(); } } });", // 1: no error parameter
+    "Bun.listen({ socket: { error(_s, _err) {} } });", // 2: ignores it
+    "Bun.connect({ socket: { error: (_s, e) => done(e) } });", // 3: handed on, not traced
+    'watcher.on("error", (e) => { console.error(e); });', // 4: logged, not traced
+    "proc.once('error', () => resolve());", // 5: no error parameter
+    "Bun.connect({ socket: {", // 6: traced
+    "  error(_s, err) {",
+    "    traceCatch(err);",
+    "  },",
+    "} });",
+    "Bun.connect({ socket: { error: (_s, e) => { clearTimeout(t); reject(e); } } });", // 11: passed to reject
+    'watcher.on("error", (e) => { traceCatch(e); watcher.close(); });', // 12: traced
+    "proc.on('error', (e) => { throw e; });", // 13: only rethrows
+    'emitter.on("data", () => {});', // 14: not an error event
+    "console.error(x);", // 15: a call, not a callback
+    'const opts = { error: "boom" };', // 16: not a function
+    "Bun.listen({ socket: { error(_s, err: Error): void { traceCatch(err); } } });", // 17: a return type
+  ].join("\n");
+  expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5]);
+});

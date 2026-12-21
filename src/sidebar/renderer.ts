@@ -1830,8 +1830,12 @@ export function runSidebarRenderer(): void {
           void previewOpen(arg, arg2);
         }
       },
-      error() {},
-      close() {},
+      error(_sock, err) {
+        traceCatch(err);
+      },
+      close(_sock, err) {
+        if (err) traceCatch(err);
+      },
     },
   });
 
