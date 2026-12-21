@@ -186,6 +186,15 @@ describe("renderView", () => {
     expect(view.rowAtLine[more]).toBeUndefined();
   });
 
+  test("a focused selection past the RECENT cap keeps its row: an archive elsewhere can't hide it", () => {
+    const done = Array.from({ length: 7 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * M }));
+    const view = renderView(done, vs({ focused: true, selectedId: "d5" }), { width: 30, height: 20 }, NOW);
+    expect(view.visible.map((v) => v.id)).toEqual(["d0", "d1", "d2", "d3", "d4", "d5"]);
+    expect(view.rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""))).toContain(" +1 more · / to search");
+    const unfocused = renderView(done, vs({ selectedId: "d5" }), { width: 30, height: 20 }, NOW);
+    expect(unfocused.visible.length).toBe(5);
+  });
+
   test("RECENT shows a sixth row outright instead of a +1 more line", () => {
     const done = Array.from({ length: 6 }, (_, i) => sess({ id: `d${i}`, archivedAt: NOW - (i + 1) * M }));
     const view = renderView(done, vs(), { width: 30, height: 20 }, NOW);

@@ -317,7 +317,9 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     lines.push("");
     header("RECENT", done.length, C.dim);
     // the rest stay one `/` away: search's empty query lists every session newest first
-    const shown = done.length > RECENT_SHOWN + 1 ? done.slice(0, RECENT_SHOWN) : done;
+    // a focused selection keeps its row past the cap: an archive elsewhere shifts Recent
+    // down, and the renderer's keys act only on visible rows
+    const shown = done.length > RECENT_SHOWN + 1 ? done.filter((s, i) => i < RECENT_SHOWN || (vs.focused && s.id === vs.selectedId)) : done;
     for (const s of shown) {
       push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(s.archivedAt!, now), rightColor: C.dim, oneLine: true }));
     }
