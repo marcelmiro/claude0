@@ -190,9 +190,9 @@ function launchReport(task: string, repo: string, launch: Launch, handback: bool
 // linkManualKickoff read a spawned session's document like a handoff's.
 export function spawnDocument(context: string, parent: string, address: string | null, words: string): string {
   const working = address
-    ? `Use \`SendMessage\` to the reply address above for context the origin holds. Ask the user for decisions and approvals.
+    ? `Use \`SendMessage\` to the reply address above for context the origin holds, or when your work changes something the origin owns (its files, branch or plan). Ask the user here for decisions and approvals: this session owns its work.
 
-When the PR is ready for review or the goal is met, send one completion message to the reply address. Open with “Handback: <result> — <PR link if applicable>”. Include what changed, open work and user decisions.`
+Send the handback to the reply address: one message, once this session's work is finished (its PR merged or ready for review, or its answer final, with nothing left for the user here). Open with “Handback: <result> — <PR link if applicable>” and include only what the origin needs for its own work. If the user gives you more work after the handback, report its result to the user here.`
     : "Replies are unavailable. Ask the user for missing context and report the result here.";
   return `${context}
 

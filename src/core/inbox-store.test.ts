@@ -190,12 +190,19 @@ describe("replyObserved", () => {
   test("drops disposition + archive in one verb, reports the kind", () => {
     const s = fresh();
     s.snooze("a", 1000, 1);
-    expect(s.replyObserved("a", 3)).toBe("snoozed");
+    expect(s.replyObserved("a", 3, 2)).toBe("snoozed");
     expect(s.dispositions().has("a")).toBe(false);
     s.archive("b", 1);
-    expect(s.replyObserved("b", 3)).toBeNull(); // archived, no disposition
+    expect(s.replyObserved("b", 3, 2)).toBeNull(); // archived, no disposition
     expect(s.archivedAt().has("b")).toBe(false);
-    expect(s.replyObserved("c", 4)).toBeNull(); // nothing to clear — no-op
+    expect(s.replyObserved("c", 4, 3)).toBeNull(); // nothing to clear — no-op
+  });
+
+  test("keeps a snooze made after discovery last saw the session: the running turn made it (snooze-self)", () => {
+    const s = fresh();
+    s.snooze("a", 9_000, 5); // the approved snooze-self call parks the session mid-run
+    expect(s.replyObserved("a", 6, 4)).toBeNull(); // last seen waiting at 4, before the snooze
+    expect(s.dispositions().get("a")?.kind).toBe("snoozed");
   });
 
   test("schema is upgrade-safe: reopening an existing db keeps data", async () => {
@@ -247,7 +254,7 @@ describe("a snooze's wake prompt is a check", () => {
     for (const id of ["peer", "reply", "reopen"]) s.snooze(id, 5000, 1, null, `check ${id}`);
     s.archive("peer", 2, { reason: "pane-closed" });
     s.unparkForPeer("peer", 3);
-    s.replyObserved("reply", 3);
+    s.replyObserved("reply", 3, 2);
     s.clearDisposition("reopen", 3, "manual"); // Enter in the preview, portkey's restore
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);

@@ -426,9 +426,14 @@ export class InboxStore {
    * implementation of the "reply observed" rule for discovery's gate.
    * Returns the disposition kind cleared (drives the ↺ marker), null if none.
    */
-  replyObserved(sessionId: string, now: number): DispositionKind | null {
+  replyObserved(sessionId: string, now: number, lastSeen: number): DispositionKind | null {
     return this.db.transaction(() => {
-      const was = this.clearDisposition(sessionId, now, "reply");
+      // A disposition newer than discovery's last look was made by the run now observed (an
+      // approved snooze-self parks its own session before its pane is killed): not a reply to it.
+      const made = this.db.query("SELECT created_at FROM dispositions WHERE session_id = ?").get(sessionId) as {
+        created_at: number;
+      } | null;
+      const was = made && made.created_at > lastSeen ? null : this.clearDisposition(sessionId, now, "reply");
       this.unarchive(sessionId, now);
       return was;
     })();

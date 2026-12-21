@@ -53,9 +53,11 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   const disp = store.dispositions();
   const arch = store.archivedAt();
   const prevRows: InboxSession[] = [];
+  const lastSeen = new Map<string, number>();
   for (const r of store.loadSnapshot()) {
     try {
       prevRows.push(JSON.parse(r.data) as InboxSession);
+      lastSeen.set(r.sessionId, r.updatedAt);
     } catch {}
   }
   const prevById = new Map(prevRows.map((s) => [s.id, s]));
@@ -155,7 +157,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     }
     if (replyEdge(p?.real?.status, p?.since, eff, inputAt)) {
       row.fromSnooze = isWakePromptRun(disp.get(s.id));
-      store.replyObserved(s.id, now);
+      store.replyObserved(s.id, now, lastSeen.get(s.id) ?? now);
     }
     // Every OBSERVED status edge goes to the event log with the source that called it,
     // so a row stuck in one state shows which source held it. Record-keeping only.
