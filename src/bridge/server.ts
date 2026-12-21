@@ -153,6 +153,8 @@ const PUBLIC_DIR = `${import.meta.dir}/public`;
 // Demo/test mode: serve canned data (fixtures.ts) instead of querying core/, so the UI
 // renders deterministically with no live sessions. Auth + static serving stay real.
 const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
+// Only the installed bridge represents a phone for the hooks and runs maintenance.
+const PRIMARY = !FIXTURES && !process.env.CLAUDE0_LAB;
 
 // Explicit allow-map: request path → file under public/. Never join a raw
 // url.pathname onto PUBLIC_DIR (path traversal). Unlisted paths → 404.
@@ -612,7 +614,7 @@ async function reposPayload(): Promise<
   Array<{ name: string; path: string; branch: string; isWorktree: boolean; recent?: number; head?: string; committedAt?: number }>
 > {
   const cfg = await loadConfig();
-  const sessions = lastDiscovered ?? (await discoverSessions({})).sessions;
+  const sessions = lastDiscovered ?? (await discoverSessions({ persistPanes: PRIMARY })).sessions;
   const sessionRepos = sessions.filter((s) => s.repoPath).map((s) => ({ name: s.repo, path: s.repoPath }));
   const repos = await discoverRepos(sessionRepos, cfg.repositories.roots);
   const recent = await recentRepos(repos.filter((r) => !r.isWorktree).map((r) => r.path));
@@ -652,7 +654,7 @@ let inboxStore: InboxStore | null = null;
 function getInboxStore(): InboxStore | null {
   if (!inboxStore) {
     try {
-      inboxStore = new InboxStore();
+      inboxStore = new InboxStore(undefined, { existingOnly: !PRIMARY });
     } catch {
       return null;
     }
@@ -978,7 +980,7 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
 async function computeSessionsPayload(): Promise<SessionsPayload> {
   const now = Date.now();
   const nameCache = await loadNameCache();
-  const { sessions } = await discoverSessions({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
+  const { sessions } = await discoverSessions({ persistPanes: PRIMARY, nameMap: nameCache.names, archivedTtlMs: 15_000 });
   lastDiscovered = sessions; // snapshot for /repos (see reposPayload)
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
   const { unread, held } = await attentionPanes();
@@ -1140,7 +1142,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   }
   const payload = { sessions: rows, inboxStale };
   sessionsCache = { ts: now, value: payload };
-  maybeGenerateNames(tracked, nameCache); // fire-and-forget; refreshes via SSE
+  if (PRIMARY) maybeGenerateNames(tracked, nameCache); // fire-and-forget; refreshes via SSE
   return payload;
 }
 
@@ -1298,6 +1300,10 @@ function kickSessionsPush(sessionId?: string): void {
   // IDLE_RECOMPUTE_MS so naming (ADR 28) and the cached payload still move; a phone
   // connecting gets that cached copy at once and a fresh recompute behind it.
   if (stream.clientCount() === 0) {
+    if (!PRIMARY) {
+      sessionsCache = null;
+      return;
+    }
     idleRecompute ??= setTimeout(() => {
       idleRecompute = null;
       void startSessionsRefresh().catch(() => {});
@@ -1432,8 +1438,10 @@ function streamResponse(deviceId?: string): Response {
     start(controller) {
       self = controller;
       stream.addClient(controller, deviceId);
-      touchMarker(BRIDGE_CONSUMER); // a phone is now connected — mark it fresh
-      if (deviceId) touchDeviceConsumer(deviceId); // this device is watching live
+      if (PRIMARY) {
+        touchMarker(BRIDGE_CONSUMER);
+        if (deviceId) touchDeviceConsumer(deviceId);
+      }
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // Snapshot-on-connect, to THIS controller only: the current sessions payload
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
@@ -1454,7 +1462,7 @@ function streamResponse(deviceId?: string): Response {
           .catch(() => {});
     },
     cancel() {
-      if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
+      if (stream.removeClient(self) === 0 && PRIMARY) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
     },
   });
   return new Response(body, {
@@ -1596,7 +1604,7 @@ async function route(req: Request): Promise<Response> {
 
   if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
 
-  // --- Demo/test mode: canned data for the GET/action routes (`/stream` falls through) ---
+  // Fixture misses must never reach real actions. Only share the stream protocol and diagnostics.
   if (FIXTURES) {
     const fixture = fixtureData(method, path, url.searchParams);
     if (fixture !== undefined) {
@@ -1607,7 +1615,12 @@ async function route(req: Request): Promise<Response> {
       }
       return json(fixture);
     }
+    const shared =
+      (method === "GET" && path === "/stream") ||
+      (method === "POST" && ["/stream/open", "/push/goodbye", "/net/trace", "/dictation/trace", "/viewport/trace"].includes(path));
+    if (!shared) return json({ ok: false, reason: "no-fixture" }, 404);
   }
+  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye") return json({ ok: false, reason: "push-disabled" }, 403);
 
   if (method === "GET" && path === "/sessions") return json(await sessionsPayload());
   if (method === "GET" && path === "/pending") return json(listPendingApprovals());
@@ -1667,7 +1680,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && path === "/push/goodbye") {
     const d = (await req.text().catch(() => "")).trim();
     if (isValidDeviceId(d)) {
-      clearDeviceConsumer(d);
+      if (PRIMARY) clearDeviceConsumer(d);
       // Backgrounded = not watching: drop the transcript subscription (and its JSONL
       // watcher). The client re-subscribes on foreground via /stream/open.
       stream.subscribe(d, null);
@@ -1815,7 +1828,7 @@ async function route(req: Request): Promise<Response> {
     const deviceId = deviceOf(req);
     if (!deviceId) return json({ ok: false, reason: "no-device" }, 400);
     stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
-    if (sid && body.handover === true) handOverSource(sid, deviceId);
+    if (PRIMARY && sid && body.handover === true) handOverSource(sid, deviceId);
     void watchSubscription(deviceId, sid);
     if (sid) void pushTranscriptNow(sid);
     return json({ ok: true });
@@ -2264,7 +2277,7 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(restore[1]!);
     // Full discovery (NOT skipArchivedSummaries — that flag also skips the fallback JSONL
     // scan, dropping index-less sessions the phone DID list → spurious not-found).
-    const { sessions } = await discoverSessions({});
+    const { sessions } = await discoverSessions({ persistPanes: PRIMARY });
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.
     if (s && s.status !== "archived") return json({ ok: true, sessionId: id });
@@ -2303,7 +2316,7 @@ async function route(req: Request): Promise<Response> {
   const fork = path.match(/^\/sessions\/([^/]+)\/fork$/);
   if (method === "POST" && fork) {
     const id = decodeURIComponent(fork[1]!);
-    const { sessions } = await discoverSessions({});
+    const { sessions } = await discoverSessions({ persistPanes: PRIMARY });
     const s = sessions.find((x) => x.id === id);
     let repoPath = s?.repoPath;
     let basePath = s?.baseRepoPath;
@@ -2382,45 +2395,15 @@ export function isAllowedHost(host: string): boolean {
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
-// The checkout this process loaded and its HEAD at startup, for `GET /checkout`: the live
-// bridge may run a worktree through a systemd drop-in (docs/portkey.md § Which checkout).
+// The checkout this process loaded and its HEAD at startup (docs/portkey.md § Which checkout).
 const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
 const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
 
-/** Returns the server so tests can bind port 0 and stop it; `claude0 bridge` ignores it. */
-export function startBridge(): ReturnType<typeof Bun.serve> {
-  const host = process.env.CLAUDE0_BRIDGE_HOST ?? "127.0.0.1";
-  const port = Number(process.env.CLAUDE0_BRIDGE_PORT ?? "8473");
-
-  if (!isAllowedHost(host)) {
-    throw new Error(`CLAUDE0_BRIDGE_HOST=${host} is not loopback — refusing to bind (fail-closed; reach it through tailscale serve)`);
-  }
-  void refreshTailnet();
-
-  // Warm the config cache so sync paths (abbreviateRepo in fork window naming)
-  // see user config before the first route-level loadConfig() refreshes it.
-  void loadConfig().catch(() => {});
-
+function watchLiveState(): void {
   if (!existsSync(EVENTS_DIR)) {
     console.error("EVENTS_DIR not found: live push disabled; restart bridge after claude0 setup");
   }
-  // Hook events (the fastest change signal) drive both surfaces: the sessions
-  // recompute+push and, for subscribers of the changed session, a transcript push.
   watchEvents((id) => kickSessionsPush(id));
-  setInterval(() => {
-    if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
-    for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
-    // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
-    // client can measure stream silence and rebuild a zombie socket that still
-    // claims OPEN. A `:` comment keeps the socket alive but is invisible to JS.
-    stream.pushRaw("event: ping\ndata: {}\n\n");
-    // Drop subscriptions (and their JSONL watchers) whose device has been gone for a
-    // while — the goodbye beacon is the normal teardown; this catches a missed one.
-    for (const deviceId of stream.staleSubscriptions(60_000)) {
-      stream.subscribe(deviceId, null);
-      void watchSubscription(deviceId, null);
-    }
-  }, 15_000);
 
   // Sync the unread/⚡ set from the monitor (which rewrites state.json ~every 3s). Only
   // push when the set of needs-attention panes actually changes, so a Mac-side
@@ -2430,6 +2413,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   // watch can't be established, fall back to that poll.
   let lastUnreadKey: string | null = null;
   const checkUnread = async () => {
+    if (!PRIMARY && stream.clientCount() === 0) return;
     try {
       const state = await loadState();
       const key = Object.entries(state.sessions)
@@ -2486,6 +2470,40 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
       // db mid-replace or briefly locked — the next tick retries
     }
   }, 1000);
+}
+
+/** Returns the server so tests can bind port 0 and stop it; `claude0 bridge` ignores it. */
+export function startBridge(): ReturnType<typeof Bun.serve> {
+  const host = process.env.CLAUDE0_BRIDGE_HOST ?? "127.0.0.1";
+  const port = Number(process.env.CLAUDE0_BRIDGE_PORT ?? "8473");
+
+  if (!isAllowedHost(host)) {
+    throw new Error(`CLAUDE0_BRIDGE_HOST=${host} is not loopback — refusing to bind (fail-closed; reach it through tailscale serve)`);
+  }
+  void refreshTailnet();
+
+  // Warm the config cache so sync paths (abbreviateRepo in fork window naming)
+  // see user config before the first route-level loadConfig() refreshes it.
+  void loadConfig().catch(() => {});
+
+  if (!PRIMARY && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
+  if (!FIXTURES) watchLiveState();
+  setInterval(() => {
+    if (PRIMARY && stream.clientCount() > 0) {
+      touchMarker(BRIDGE_CONSUMER);
+      for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
+    }
+    // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
+    // client can measure stream silence and rebuild a zombie socket that still
+    // claims OPEN. A `:` comment keeps the socket alive but is invisible to JS.
+    stream.pushRaw("event: ping\ndata: {}\n\n");
+    // Drop subscriptions (and their JSONL watchers) whose device has been gone for a
+    // while — the goodbye beacon is the normal teardown; this catches a missed one.
+    for (const deviceId of stream.staleSubscriptions(60_000)) {
+      stream.subscribe(deviceId, null);
+      void watchSubscription(deviceId, null);
+    }
+  }, 15_000);
 
   const server = Bun.serve({
     hostname: host,
@@ -2507,7 +2525,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
 
   // Pre-warm the /sessions projection so the phone's first request after a bridge
   // (re)start hits the served-from-cache path instead of paying the discovery sweep.
-  if (!FIXTURES) {
+  if (PRIMARY) {
     void computeSessionsPayload().catch(() => {});
     void pruneReports();
     setInterval(() => pruneReports(), 86_400_000).unref();

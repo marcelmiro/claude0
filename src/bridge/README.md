@@ -42,28 +42,13 @@ It refuses to start bound to a non-loopback / non-tailnet address.
 
 ## Local development & testing
 
-Run a second bridge without a phone, bound to loopback on its own port:
+From a claude0 worktree on the Linux host, run `c0 lab up` for **real sessions**
+or `c0 lab up --fixtures` for deterministic data. Use the printed local URL for
+API checks and the HTTPS URL on your phone. See [the design loop](../../docs/portkey-design-loop.md#the-loop).
 
-```sh
-CLAUDE0_BRIDGE_HOST=127.0.0.1 CLAUDE0_BRIDGE_PORT=8479 bun run bin/claude0.ts bridge
-```
-
-**Hit the API.** Requests addressed to the bind address are admitted as-is:
-
-```sh
-curl -s http://127.0.0.1:8479/sessions                            # real core/ data
-curl -s "http://127.0.0.1:8479/sessions/<id>/transcript?since=0"
-```
-
-**Fixtures mode** — set `CLAUDE0_BRIDGE_FIXTURES=1` to serve canned, deterministic data
-(`fixtures.ts`: every status tier, a markdown turn, a tool chip, an open question)
-instead of querying `core/`. Lets the UI render with no live sessions — ideal for
-layout/CSS work. Access control + static serving stay real; only the data is faked
-(routes fixtures don't cover still run for real):
-
-```sh
-CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_PORT=8479 bun run bin/claude0.ts bridge
-```
+For a local fixture bridge without systemd or Tailscale, use
+`CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_PORT=0 bun run bin/claude0.ts bridge`.
+Fixture routes use canned data. Missing fixtures return 404.
 
 **Screenshots** — `bun run shoot` boots the bridge in fixtures mode, drives headless
 Chrome over the DevTools Protocol, and writes `list.png` / `detail.png` and the other

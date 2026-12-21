@@ -880,10 +880,6 @@ const FIXTURE_HISTORY_SEARCH = {
   repos: [{ repo: "claude0", count: 2 }],
 };
 
-/**
- * Canned payload for a request, or `undefined` if this isn't a fixture route (so the
- * caller falls through to the real handler — e.g. `/stream` keeps its live SSE).
- */
 // Shell-sheet scrollback: a successful account switch and a failing command.
 const FIXTURE_SHELL_RUNS = [
   {
@@ -908,6 +904,9 @@ const FIXTURE_SHELL_RUNS = [
 ];
 
 export function fixtureData(method: string, path: string, params?: URLSearchParams): unknown | undefined {
+  if (method === "GET" && path === "/composer") return { skills: ["/compact"] };
+  if (method === "GET" && /^\/sessions\/[^/]+\/skills$/.test(path))
+    return [{ name: "compact", source: "builtin", description: "Summarize the conversation to free up context" }];
   if (method === "GET" && path === "/sessions") return { sessions: FIXTURE_SESSIONS, inboxStale: false };
   if (method === "GET" && path === "/repos") return FIXTURE_REPOS;
   if (method === "GET" && path === "/history") {

@@ -12,6 +12,7 @@ function help() {
     \x1b[36mnext\x1b[0m                Switch to next attention session (oldest first)
     \x1b[36mreset\x1b[0m               Reset all window names and clear attention state
     \x1b[36mstatus\x1b[0m              Tmux status-right monitor (⚡3 🔄2)
+    \x1b[36mlab\x1b[0m                 Preview this worktree's portkey on the Linux host (lab --help)
     \x1b[36mlist\x1b[0m                Print sessions with status, repo, and context %
     \x1b[36mswitch <name>\x1b[0m       Fuzzy-match a session by name and switch to it
     \x1b[36mimage FILE...\x1b[0m       Save screenshots for one private portkey report
@@ -130,6 +131,14 @@ switch (cmd) {
       await import("../src/core/report-images").then((m) => m.publishImages(process.argv.slice(3)));
     } catch (e) {
       console.error("claude0 image:", e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    }
+    break;
+  case "lab":
+    try {
+      await import("../src/lab/cli").then((m) => m.lab(process.argv.slice(3)));
+    } catch (err) {
+      console.error("c0 lab:", err instanceof Error ? err.message : err);
       process.exitCode = 1;
     }
     break;
