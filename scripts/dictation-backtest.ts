@@ -113,6 +113,8 @@ for (const [name, ref] of variants) {
           })
       : [],
   );
+  // A run killed mid-append leaves a line with no newline; the next append would join it and both would be dropped.
+  if (existsSync(file) && !readFileSync(file, "utf8").endsWith("\n")) appendFileSync(file, "\n");
   const jobs = takes
     .flatMap((t) => Array.from({ length: RUNS }, (_, run) => ({ t, run })))
     .filter(({ t, run }) => !done.has(`${t.id}:${run}`));

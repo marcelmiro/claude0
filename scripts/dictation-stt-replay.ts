@@ -109,6 +109,8 @@ for (const [name, shape] of Object.entries(variants)) {
           .flatMap((l) => parseResult(l)?.id ?? [])
       : [],
   );
+  // A run killed mid-append leaves a line with no newline; the next append would join it and both would be dropped.
+  if (existsSync(file) && !readFileSync(file, "utf8").endsWith("\n")) appendFileSync(file, "\n");
   const queue = takes.filter((t) => !done.has(t.id));
   let n = 0;
   const total = queue.length;
