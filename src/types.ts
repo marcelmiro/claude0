@@ -303,7 +303,7 @@ export interface RecordBlock {
   /** tool_use blocks. */
   name?: string;
   /** tool_use blocks. */
-  input?: Record<string, unknown>;
+  input?: ToolInput;
   /** tool_result blocks. */
   tool_use_id?: string;
   /** tool_result blocks. */
