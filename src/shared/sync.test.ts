@@ -35,18 +35,18 @@ test("snapshot replaces wholesale", () => {
 });
 
 test("append extends held turns and takes non-turn fields from the event", () => {
-  const held = tx([turn("a"), turn("b")], { rev: "1:1", usage: { tokens: 10, size: 100, percent: 10 } });
+  const held = tx([turn("a"), turn("b")], { rev: "1:1", usage: { tokens: 10 } });
   const r = applyTranscriptEvent(held, {
     kind: "append",
     baseRev: "1:1",
     fromIndex: 2,
     newTurns: [turn("c")],
-    payload: rest({ rev: "2:2", usage: { tokens: 12, size: 100, percent: 12 } }),
+    payload: rest({ rev: "2:2", usage: { tokens: 12 } }),
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("a"), turn("b"), turn("c")]);
   expect(r.data.rev).toBe("2:2");
-  expect(r.data.usage?.percent).toBe(12);
+  expect(r.data.usage?.tokens).toBe(12);
 });
 
 test("append that amends the last held turn (streaming) re-applies from fromIndex", () => {

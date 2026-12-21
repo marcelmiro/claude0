@@ -8,7 +8,7 @@
 import "../../test/helpers/home";
 import { TEST_HOME, CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
 import {
   doctorChecks,
   summarize,
@@ -73,6 +73,7 @@ test("check sets are role-dispatched; darwin-only checks skip cleanly off-darwin
   expect(names(ctx({ role: "host", platform: "linux" }))).toEqual([
     ...BASE_CHECKS,
     "search-index",
+    "context-window",
     "host-tools",
     "units",
     "tmux",
@@ -81,10 +82,58 @@ test("check sets are role-dispatched; darwin-only checks skip cleanly off-darwin
     "sysctl",
     "swap",
   ]);
-  expect(names(ctx({ role: "local", platform: "darwin" }))).toEqual([...BASE_CHECKS, "search-index", "daemon-present"]);
+  expect(names(ctx({ role: "local", platform: "darwin" }))).toEqual([...BASE_CHECKS, "search-index", "context-window", "daemon-present"]);
   expect(names(ctx({ role: "client", platform: "darwin" }))).toEqual([...BASE_CHECKS, "daemon-absent", "image-paste"]);
   expect(names(ctx({ role: "client", platform: "linux" }))).toEqual(BASE_CHECKS);
-  expect(names(ctx({ role: "local", platform: "linux" }))).toEqual([...BASE_CHECKS, "search-index"]);
+  expect(names(ctx({ role: "local", platform: "linux" }))).toEqual([...BASE_CHECKS, "search-index", "context-window"]);
+});
+
+// --- context-window ---
+
+test("context-window: warns when a session's newest Stop came without context_window", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  expect((await check("context-window", ctx()))[0]!.status).toBe("ok"); // no logs at all
+  mkdirSync(dir, { recursive: true });
+  const stop = (cw: boolean) =>
+    JSON.stringify({ session_id: "s", hook_event_name: "Stop", ...(cw ? { context_window: { context_window_size: 1_000_000 } } : {}) });
+  writeFileSync(`${dir}/a.jsonl`, [stop(false), stop(true)].join("\n") + "\n");
+  writeFileSync(`${dir}/b.jsonl`, JSON.stringify({ session_id: "b", hook_event_name: "UserPromptSubmit" }) + "\n"); // no turn ended yet
+  expect(await check("context-window", ctx())).toEqual([
+    { status: "ok", label: "Claude Code reports the context window in hook input (1 session)" },
+  ]);
+  // The newest Stop decides, and the rotated half is read before the current one.
+  writeFileSync(`${dir}/c.jsonl.old`, stop(true) + "\n");
+  writeFileSync(`${dir}/c.jsonl`, stop(false) + "\n");
+  const [r] = await check("context-window", ctx());
+  expect(r!.status).toBe("warn");
+  expect(r!.label).toStartWith("1 of 2 sessions'");
+});
+
+test("context-window: a session whose log just rotated (only .jsonl.old on disk) is still checked", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/r.jsonl.old`, JSON.stringify({ session_id: "r", hook_event_name: "Stop" }) + "\n");
+  const [r] = await check("context-window", ctx());
+  expect(r!.status).toBe("warn");
+  expect(r!.label).toStartWith("1 of 1 sessions'");
+});
+
+test("context-window: an unlistable events dir or an unreadable log warns, never reads as ok", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(`${TEST_HOME}/.config/claude0`, { recursive: true });
+  writeFileSync(dir, ""); // a file where the dir should be: exists, but readdir fails
+  expect((await check("context-window", ctx()))[0]!.status).toBe("warn");
+  rmSync(dir, { force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/u.jsonl`, JSON.stringify({ session_id: "u", hook_event_name: "Stop" }) + "\n");
+  chmodSync(`${dir}/u.jsonl`, 0o000);
+  const results = await check("context-window", ctx());
+  chmodSync(`${dir}/u.jsonl`, 0o644);
+  expect(results.map((r) => r.status)).toEqual(["ok", "warn"]);
+  expect(results[1]!.label).toStartWith("1 hook log file(s)");
 });
 
 // --- exit-code contract ---

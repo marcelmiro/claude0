@@ -15,7 +15,7 @@ import { Glob } from "bun";
 import { homedir } from "os";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
 import { isTeammateDelivery, lastAssistantMessage, parseActiveBranch, parseTranscript } from "./transcript";
-import { eventsNewestFirst, pendingToolCall } from "./hook-events";
+import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
 import {
@@ -161,6 +161,22 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
   }
   if (res.statusline) Object.assign(res, parseStatusline(res.statusline));
   return res;
+}
+
+/**
+ * The session's context window in tokens: what Claude Code reported on its newest tool or
+ * Stop event (`contextWindowSize`), else the `/<size> (N%)` of a statusline that renders one —
+ * that event can lack it (a Claude Code that stopped sending it) or be missing (no tool call
+ * since the session started, or its log was reaped) while the pane still shows it. Undefined
+ * when neither has it.
+ */
+export function contextWindow(sessionId: string, statusline: string | undefined): number | undefined {
+  const hooked = contextWindowSize(sessionId);
+  if (hooked) return hooked;
+  const m = statusline && /\/\s*([\d.]+)\s*([km])?\s*\(\d+%\)/i.exec(statusline);
+  if (!m) return undefined;
+  const size = Number(m[1]) * (m[2] ? (m[2].toLowerCase() === "m" ? 1e6 : 1e3) : 1);
+  return size > 0 ? size : undefined;
 }
 
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). `R` narrows it to one verb's codes. */
@@ -1251,11 +1267,8 @@ async function lastPromptAtAcross(paths: string[]): Promise<number | null> {
 }
 
 /**
- * Context-window usage, mirroring the user's Mac statusline: input +
- * cache_creation + cache_read from the LAST assistant message's `usage` (the full
- * context resent each turn), over the window size. The size isn't recorded in the
- * transcript — default to 200k, inferring the 1M beta when usage exceeds 200k.
- * Tail-reads the JSONL (last 64KB) so it stays cheap on multi-MB logs.
+ * Tokens in context (`contextUsageFromLines`), tail-reading the JSONL (last 64KB) so it
+ * stays cheap on multi-MB logs. No window: only the session's hook events carry it.
  */
 export async function readContextUsage(transcriptPath: string): Promise<ContextUsage | null> {
   try {
@@ -1270,22 +1283,32 @@ export async function readContextUsage(transcriptPath: string): Promise<ContextU
   return null;
 }
 
-/** Newest `usage` record among `lines`, scanned back-to-front (the newest is last). */
+/**
+ * Tokens in context per the newest record among `lines`, scanned back-to-front: the last
+ * assistant `usage` (input + cache_creation + cache_read — what Claude Code's statusline
+ * input sums), unless a compaction is newer — then its `postTokens`, since no reply has
+ * measured the context yet (Claude Code's own statusline reads 0 until one does).
+ */
 function contextUsageFromLines(lines: string[]): ContextUsage | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!.trim();
-    if (!line.includes('"usage"')) continue;
+    const boundary = line.includes('"compact_boundary"');
+    if (!boundary && !line.includes('"usage"')) continue;
     let rec: TranscriptRecord;
     try {
       rec = JSON.parse(line);
     } catch {
       continue; // partial line at the chunk's leading edge — skip it
     }
+    if (boundary && rec?.subtype === "compact_boundary") {
+      const post = rec.compactMetadata?.postTokens;
+      return typeof post === "number" ? { tokens: post } : null;
+    }
     const u = rec?.message?.usage;
     if (u && typeof u.input_tokens === "number") {
       const tokens = u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-      const size = tokens > 200_000 ? 1_000_000 : 200_000;
-      return { tokens, size, percent: Math.round((tokens * 100) / size) };
+      // All zeros measures nothing: Claude Code's <synthetic> replies, and replies it re-writes after a compaction.
+      if (tokens > 0) return { tokens };
     }
   }
   return null;

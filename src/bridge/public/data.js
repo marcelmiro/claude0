@@ -430,6 +430,7 @@ const VOLATILE = {
   compacting: true,
   compactingSince: true,
   autoCompactWindow: true,
+  contextWindow: true,
 };
 
 // Responses can arrive out of order: refreshTranscript runs concurrently (SSE bursts,
