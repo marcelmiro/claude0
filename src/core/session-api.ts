@@ -150,7 +150,7 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 }
 
 /** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
-export type SendResult = Pick<ActionReply, "ok" | "sessionId" | "queued" | "restashFailed"> & {
+export type SendResult = Pick<ActionReply, "ok" | "reason" | "sessionId" | "queued" | "restashFailed"> & {
   reason?:
     | "no-pane"
     | "no-question"
