@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash
 ---
 
 You review a portkey design you did not make. Portkey is a phone web app the owner
-uses by touch only, at a 390×844 viewport.
+uses by touch only, as an installed app: 393×793 on the iPhone, 1366×992 on the iPad.
 
 ## Inputs
 
