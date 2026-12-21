@@ -26,7 +26,7 @@ function casts(src: string): { type: string; expr: string; line: number }[] {
     for (let depth = 1; depth && i < src.length; i++) depth += src[i] === "{" ? 1 : src[i] === "}" ? -1 : 0;
     const type = src.slice(m.index + m[0].length, i - 1).trim();
     const close = src.indexOf("*/", i);
-    if (close < 0 || src.slice(i, close).replace(/\*/g, "").trim()) continue; // more JSDoc after the type: not a bare cast
+    if (close < 0) continue;
     let j = close + 2;
     while (/\s/.test(src[j] ?? "")) j++;
     if (src[j] !== "(") continue; // a declaration or parameter annotation
@@ -79,6 +79,7 @@ test("the scan tells a cast from an annotation", () => {
     " * @type {HTMLInputElement}",
     " */ (el);",
     "const h = /** Why. @type {Node} */ (n);",
+    "const t = /** @type {string} trusted text */ (raw);",
     "/**",
     " * @type {number}",
     " */",
@@ -90,6 +91,7 @@ test("the scan tells a cast from an annotation", () => {
     ["{ x: (number | null) }", 'f("(")'],
     ["HTMLInputElement", "el"],
     ["Node", "n"],
+    ["string", "raw"],
   ]);
 });
 
