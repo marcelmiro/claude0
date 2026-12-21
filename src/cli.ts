@@ -1177,13 +1177,13 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   // Matching reuses the registration loop's home-independent path suffix so the
   // two sites can't drift apart on the command format.
   const registeredCommands: string[] = [];
-  for (const entries of Object.values(settings.hooks as Record<string, unknown>)) {
+  for (const entries of Object.values(settings.hooks)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
-      const hooks = (entry as { hooks?: unknown }).hooks;
+      const hooks = entry.hooks;
       if (!Array.isArray(hooks)) continue;
       for (const hook of hooks) {
-        const command = (hook as { command?: unknown }).command;
+        const command = hook.command;
         if (typeof command === "string") registeredCommands.push(command);
       }
     }
