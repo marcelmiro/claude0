@@ -65,14 +65,15 @@ export function notify(msg) {
  * The refusal codes `reasonText` shows as the raw code; `Refusal`'s constraint fails one that
  * isn't a `RefusalCode`. A code new to `RefusalCode` fails `REASON_TEXT` until it gets words
  * there or joins this list.
- * @typedef {import("../../types").Refusal<import("../../types").AnyRouteRefusalCode
- *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-id" | "bad-image"
- *   | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
- *   | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable" | "no-confirm"
- *   | "no-device" | "no-pane" | "no-path" | "no-prompt" | "no-question" | "no-repo" | "no-session"
- *   | "no-store" | "no-transcript" | "not-archived" | "not-found" | "not-parked" | "not-presented"
- *   | "notification-clear-failed" | "resume-failed" | "rewind-mismatch" | "rewind-mode"
- *   | "rewind-unavailable" | "shell-clear-failed" | "stale-question" | "vapid-unavailable" | "write-failed"
+ * @typedef {import("../../types").Refusal<
+ *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host" | "bad-id"
+ *   | "bad-image" | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
+ *   | "cross-origin" | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable"
+ *   | "internal-error" | "no-confirm" | "no-device" | "no-pane" | "no-path" | "no-prompt" | "no-question"
+ *   | "no-repo" | "no-session" | "no-store" | "no-transcript" | "not-archived" | "not-found" | "not-owner"
+ *   | "not-parked" | "not-presented" | "notification-clear-failed" | "resume-failed" | "rewind-mismatch"
+ *   | "rewind-mode" | "rewind-unavailable" | "shell-clear-failed" | "stale-question" | "vapid-unavailable"
+ *   | "write-failed"
  * >["reason"]} RawReason
  */
 // Rejection reasons worth words over the raw code.
