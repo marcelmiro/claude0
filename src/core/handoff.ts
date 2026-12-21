@@ -3,7 +3,7 @@ import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { eventsNewestFirst } from "./hook-events";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
-import type { ActionReply, HandoffRefusalText, PendingHandoff } from "../types";
+import type { ActionReply, HandoffRefusalText, HookEvent, PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { authorizeLaunch } from "./launch-auth";
@@ -285,7 +285,7 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
 
 export async function handoffHook() {
   if (!process.env.TMUX_PANE || !process.env.CLAUDE_PID) return;
-  const event = await Bun.stdin.json();
+  const event: HookEvent = await Bun.stdin.json();
   if (event.hook_event_name !== "UserPromptSubmit" || event.agent_id || typeof event.prompt !== "string" || !uuid.test(event.session_id))
     return;
   const prompt = event.prompt.trim();

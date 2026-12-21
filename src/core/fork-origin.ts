@@ -3,6 +3,7 @@
  * `--fork-session` (docs/inbox.md § Linked sessions). claude0's own fork paths link at
  * launch; this proves the rest from the fork's transcript, never from names or timing.
  */
+import type { TranscriptRecord } from "../types";
 import type { InboxStore } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
 import { resolveTranscriptPaths } from "./last-turn";
@@ -21,7 +22,7 @@ import { resolveTranscriptPaths } from "./last-turn";
 export async function forkParent(sessionId: string, path: string): Promise<string | null | undefined> {
   try {
     for await (const line of jsonlLines(path)) {
-      let r: { type?: string; requestSessionId?: string };
+      let r: TranscriptRecord;
       try {
         r = JSON.parse(line);
       } catch {

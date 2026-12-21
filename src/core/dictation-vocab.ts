@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
+import type { TranscriptRecord } from "../types";
 
 export const VOCAB_PATH = `${PATHS.dir}/dictation-vocab.json`;
 export const VOCAB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -31,7 +32,7 @@ const INJECTED =
 /** The prompt text of a transcript line when it's something a human typed or dictated, else null. */
 export function humanPromptText(line: string): string | null {
   if (!line.includes('"type":"user"')) return null;
-  let o: { type?: string; isMeta?: boolean; isSidechain?: boolean; userType?: string; message?: { content?: unknown } };
+  let o: TranscriptRecord;
   try {
     o = JSON.parse(line);
   } catch {

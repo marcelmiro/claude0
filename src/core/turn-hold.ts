@@ -5,7 +5,7 @@
  * § Held turn ends; decision: ADR 26 (amended 2026-12-16).
  */
 import { isInputRecord } from "./last-turn";
-import type { HeldAlert } from "../types";
+import type { HeldAlert, TranscriptRecord } from "../types";
 import type { SessionStatus } from "./status";
 import type { ScriptWaitEntry } from "./script-wait";
 
@@ -31,19 +31,12 @@ const HARNESS_ORIGINS = new Set(["task_notification", "peer"]);
 /** Claude Code before `turnOrigin` stamped only `origin.kind`. */
 const HARNESS_KINDS = new Set(["task-notification", "peer"]);
 
-type Rec = Parameters<typeof isInputRecord>[0] & {
-  turnOrigin?: unknown;
-  origin?: { kind?: unknown };
-  message?: { content?: unknown };
-};
-
-function assistantText(rec: Rec): string | null {
+function assistantText(rec: TranscriptRecord): string | null {
   if (rec.type !== "assistant" || rec.isSidechain === true) return null;
   const content = rec.message?.content;
   if (!Array.isArray(content)) return null;
-  const text = (content as Array<{ type?: string; text?: unknown }>)
-    .filter((b) => b.type === "text" && typeof b.text === "string")
-    .map((b) => b.text as string)
+  const text = content
+    .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : []))
     .join("\n")
     .trim();
   return text || null;
@@ -71,7 +64,7 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
       for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i]!.trim();
         if (!line) continue;
-        let rec: Rec;
+        let rec: TranscriptRecord;
         try {
           rec = JSON.parse(line);
         } catch {

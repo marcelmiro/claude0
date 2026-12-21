@@ -20,20 +20,8 @@
 
 // Re-export so the contract test can import these from "./transcript".
 export type { TranscriptBlock, TranscriptTurn } from "../types";
-import type { CompactInfo, TranscriptBlock, TranscriptTurn } from "../types";
+import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
-
-interface RawBlock {
-  type?: string;
-  text?: string;
-  thinking?: string;
-  id?: string;
-  name?: string;
-  input?: unknown;
-  tool_use_id?: string;
-  content?: unknown;
-  is_error?: boolean;
-}
 
 /**
  * Slash-command runner records (`/compact`, `/clear`, …). Claude Code emits these
@@ -116,7 +104,7 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
     let summary = attrs.match(/summary="([^"]*)"/)?.[1] ?? "";
     if (!summary) {
       try {
-        const payload = JSON.parse(body);
+        const payload: { summary?: unknown } = JSON.parse(body);
         if (typeof payload?.summary === "string") summary = payload.summary;
       } catch {} // non-JSON payload — no summary to lift
     }
@@ -135,23 +123,10 @@ interface FoldableTurn extends TranscriptTurn {
   bashOutput?: { stdout: string; stderr: string };
 }
 
-/** A parsed conversational record: the turn plus the tree links used to rebuild a branch. */
-interface RawRecord {
-  type?: string;
-  subtype?: string;
-  uuid?: string;
-  parentUuid?: string | null;
-  /** Set on a `compact_boundary` record (whose `parentUuid` is null): the pre-compaction tip. */
-  logicalParentUuid?: string;
-  isSidechain?: boolean;
-  isMeta?: boolean;
-  isCompactSummary?: boolean;
-  /** On a `compact_boundary` record: what the compaction did (see `compactInfo`). */
-  compactMetadata?: { trigger?: unknown; preTokens?: unknown; postTokens?: unknown };
-  timestamp?: string;
-  message?: { role?: string; content?: unknown };
-  attachment?: { type?: string; prompt?: unknown; commandMode?: string };
-  turnPosition?: { turnIndex?: unknown };
+/** A record's `toolUseResult` in its object form, the one carrying named fields. */
+export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseResult, string | unknown[]> | undefined {
+  const result = record.toolUseResult;
+  return typeof result === "object" && !Array.isArray(result) ? result : undefined;
 }
 
 /**
@@ -166,7 +141,7 @@ interface RawRecord {
  * Exported as THE gate for this record kind — `last-turn.ts`'s prompt-boundary scan
  * reuses it so the thread and the "since your last prompt" boundary can't drift apart.
  */
-export function isQueuedPromptAttachment(record: { type?: string; attachment?: { type?: string; commandMode?: string } }): boolean {
+export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
   return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";
 }
 
@@ -179,7 +154,7 @@ export function isQueuedPromptAttachment(record: { type?: string; attachment?: {
  * adds as a `user` turn) are hidden by the terminal; we drop them too so they don't show
  * as user bubbles.
  */
-function recordToTurn(record: RawRecord): FoldableTurn | null {
+function recordToTurn(record: TranscriptRecord): FoldableTurn | null {
   const turn = recordToTurnBody(record);
   if (turn && typeof record.timestamp === "string" && record.timestamp) turn.at = record.timestamp;
   const turnIndex = record.turnPosition?.turnIndex;
@@ -214,15 +189,13 @@ function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
  * A `queued_command` prompt's text, unwrapped. Claude writes the prompt as a string, or as
  * content blocks when the message carries images (text blocks joined, images skipped).
  */
-export function queuedPromptText(prompt: unknown): string {
+export function queuedPromptText(prompt: RecordContent | undefined): string {
   if (typeof prompt === "string") return unwrapPastedContent(prompt);
   if (!Array.isArray(prompt)) return "";
-  return unwrapPastedContent(
-    (prompt as RawBlock[]).flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"),
-  );
+  return unwrapPastedContent(prompt.flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"));
 }
 
-function recordToTurnBody(record: RawRecord): FoldableTurn | null {
+function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   if (isQueuedPromptAttachment(record)) {
     const prompt = record.attachment?.prompt;
     const text = queuedPromptText(prompt);
@@ -233,7 +206,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     const attachedTeammate = parseTeammateDelivery(text);
     if (attachedTeammate) return { role: "user", content: [], queued: true, teammate: attachedTeammate };
     const images = Array.isArray(prompt)
-      ? (prompt as RawBlock[]).flatMap((b, i) => {
+      ? prompt.flatMap((b, i) => {
           const block = b?.type === "image" ? toBlock(b, record.uuid, i) : null;
           return block ? [block] : [];
         })
@@ -252,8 +225,8 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
         typeof content === "string"
           ? content
           : Array.isArray(content)
-            ? (content as RawBlock[])
-                .filter((b): b is { type: "text"; text: string } => b?.type === "text")
+            ? content
+                .filter((b) => b?.type === "text")
                 .map((b) => b.text)
                 .join("\n")
             : "";
@@ -267,7 +240,7 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
     typeof content === "string"
       ? [{ type: "text", text: content }]
       : Array.isArray(content)
-        ? (content as RawBlock[]).map((b, i) => toBlock(b, record.uuid, i)).filter((b): b is TranscriptBlock => b !== null)
+        ? content.map((b, i) => toBlock(b, record.uuid, i)).filter((b): b is TranscriptBlock => b !== null)
         : [];
   const blocks = record.type === "user" ? raw.map((b) => (b.type === "text" ? { ...b, text: unwrapPastedContent(b.text) } : b)) : raw;
 
@@ -357,9 +330,9 @@ function recordToTurnBody(record: RawRecord): FoldableTurn | null {
  * and compaction summaries. Interrupt markers ("[Request interrupted by user…]") are
  * events, not prose: indexed, they made "request" or "interrupted" match most sessions.
  */
-export function recordProse(record: unknown): string {
+export function recordProse(record: TranscriptRecord | null): string {
   if (!record || typeof record !== "object") return "";
-  const turn = recordToTurnBody(record as RawRecord);
+  const turn = recordToTurnBody(record);
   if (!turn || turn.command || turn.bash || turn.bashOutput || turn.teammate || turn.compactSummary) return "";
   return turn.content
     .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
@@ -397,7 +370,7 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
   const turns: FoldableTurn[] = [];
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
-    let record: RawRecord;
+    let record: TranscriptRecord;
     try {
       record = JSON.parse(line);
     } catch {
@@ -428,17 +401,17 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
  * spliced back in (`withInterruptSubmissions`).
  */
 export function parseActiveBranch(raw: string | string[], liveSince: number | null = null): TranscriptTurn[] {
-  const byId = new Map<string, RawRecord>();
+  const byId = new Map<string, TranscriptRecord>();
   // File-scan position per uuid, plus the mainline (leaf-eligible) uuids in file order —
   // the recovery anchors for a compact_boundary whose logical parent link dangles.
   const scanIndex = new Map<string, number>();
   const mainline: { uuid: string; idx: number }[] = [];
-  const children = new Map<string, RawRecord[]>(); // parentUuid → child records, file order
+  const children = new Map<string, TranscriptRecord[]>(); // parentUuid → child records, file order
   let sawConversational = false;
   let idx = 0;
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
-    let record: RawRecord;
+    let record: TranscriptRecord;
     try {
       record = JSON.parse(line);
     } catch {
@@ -469,11 +442,11 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   // fall back to the linear read so they still render rather than coming back empty.
   if (!leaf && sawConversational) return parseTranscript(raw);
 
-  const chain: RawRecord[] = [];
+  const chain: TranscriptRecord[] = [];
   const seen = new Set<string>();
   for (let id: string | null = leaf; id && byId.has(id) && !seen.has(id);) {
     seen.add(id);
-    const record: RawRecord = byId.get(id)!;
+    const record: TranscriptRecord = byId.get(id)!;
     if (!record.isSidechain) chain.push(record);
     // A compact_boundary is a tree root (`parentUuid` null) that continues the conversation
     // through `logicalParentUuid` — without it every turn before the compaction is lost.
@@ -522,7 +495,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   return labelBatches(foldCompactCommands(foldBashTurns(turns)));
 }
 
-function compactInfo(meta: RawRecord["compactMetadata"]): CompactInfo {
+function compactInfo(meta: TranscriptRecord["compactMetadata"]): CompactInfo {
   const info: CompactInfo = {};
   if (meta?.trigger === "manual" || meta?.trigger === "auto") info.trigger = meta.trigger;
   if (typeof meta?.preTokens === "number") info.preTokens = meta.preTokens;
@@ -566,9 +539,13 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
  * Only while the process that wrote them still runs (`liveSince`: its start, epoch ms) —
  * a resume rebuilds from the parent chain and drops them from Claude's own conversation.
  */
-function withInterruptSubmissions(chain: RawRecord[], children: Map<string, RawRecord[]>, liveSince: number | null): RawRecord[] {
+function withInterruptSubmissions(
+  chain: TranscriptRecord[],
+  children: Map<string, TranscriptRecord[]>,
+  liveSince: number | null,
+): TranscriptRecord[] {
   const onChain = new Set(chain.map((r) => r.uuid));
-  const out: RawRecord[] = [];
+  const out: TranscriptRecord[] = [];
   for (let i = 0; i < chain.length; i++) {
     const marker = chain[i]!;
     out.push(marker);
@@ -578,7 +555,7 @@ function withInterruptSubmissions(chain: RawRecord[], children: Map<string, RawR
     const markerAt = Date.parse(marker.timestamp ?? "");
     if (liveSince === null || !(markerAt >= liveSince)) continue;
     for (const root of children.get(toolResult.parentUuid) ?? []) {
-      for (let r: RawRecord | undefined = root; r && !onChain.has(r.uuid); r = children.get(r.uuid ?? "")?.[0]) {
+      for (let r: TranscriptRecord | undefined = root; r && !onChain.has(r.uuid); r = children.get(r.uuid ?? "")?.[0]) {
         if (r.type === "attachment") continue;
         const prompt = r.type === "user" && !r.isMeta && typeof r.message?.content === "string";
         if (!prompt || !(Math.abs(markerAt - Date.parse(r.timestamp ?? "")) < 2000)) break;
@@ -589,12 +566,12 @@ function withInterruptSubmissions(chain: RawRecord[], children: Map<string, RawR
   return out;
 }
 
-function isToolResult(record: RawRecord): boolean {
+function isToolResult(record: TranscriptRecord): boolean {
   const content = record.message?.content;
   return record.type === "user" && Array.isArray(content) && content.some((b) => b?.type === "tool_result");
 }
 
-function isInterruptMarker(record: RawRecord): boolean {
+function isInterruptMarker(record: TranscriptRecord): boolean {
   const content = record.message?.content;
   return (
     record.type === "user" &&
@@ -618,7 +595,7 @@ export function lastAssistantMessage(turns: TranscriptTurn[]): string | undefine
 }
 
 /** Map one raw content block (at `index` in record `uuid`) to a typed `TranscriptBlock`, or null if unknown. */
-function toBlock(block: RawBlock, uuid: string | undefined, index: number): TranscriptBlock | null {
+function toBlock(block: RecordBlock, uuid: string | undefined, index: number): TranscriptBlock | null {
   switch (block.type) {
     case "text":
       return { type: "text", text: block.text ?? "" };
