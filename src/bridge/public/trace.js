@@ -6,6 +6,7 @@ import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS } from "./client-errors.js";
 
 /**
  * @typedef {import("../../types").CaughtError} CaughtError
+ * @typedef {import("../../types").CaughtErrorRequest} CaughtErrorRequest
  * @typedef {(url: string, init: RequestInit) => Promise<Response>} PostFetch
  */
 
@@ -104,7 +105,7 @@ async function flush() {
     await sender.fetch("/client/caught", {
       method: "POST",
       headers,
-      body: JSON.stringify({ errors: batch }),
+      body: JSON.stringify(/** @satisfies {CaughtErrorRequest} */ ({ errors: batch })),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     answered = true;
