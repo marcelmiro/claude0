@@ -8,6 +8,22 @@
  * stay real; ONLY the data is faked.
  */
 
+import type {
+  ActionReply,
+  BranchChanges,
+  DictationAvailability,
+  DictationCleanup,
+  DictationOutcome,
+  DictationTake,
+  FileDiff,
+  HistoryPayload,
+  RepoEntry,
+  SessionPrs,
+  ShellRun,
+  ShellRunReply,
+  ShellScrollback,
+} from "../types";
+
 // Relative timestamps so the list shows natural ages (2m, 40s, 3h…) whenever it runs.
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const agoMs = (ms: number) => Date.now() - ms;
@@ -652,7 +668,7 @@ const FIXTURE_APPROVAL = {
   input: { command: FIXTURE_APPROVAL_COMMAND, description: "Generate the backfill SQL in batches" },
 };
 
-export const FIXTURE_REPOS = [
+export const FIXTURE_REPOS: RepoEntry[] = [
   { name: "throxy", path: "/Users/throxy/dev/throxy", branch: "main", isWorktree: false, recent: 0 },
   {
     name: "throxy",
@@ -713,7 +729,7 @@ const fxPr = (
   changesRequested: false,
   here: extra.here ?? false,
 });
-const FIXTURE_PRS = {
+const FIXTURE_PRS: SessionPrs = {
   repo: "throxy/claude0",
   branch: {
     state: "open",
@@ -734,7 +750,7 @@ const FIXTURE_PRS = {
 };
 
 // Branch-vs-base changed files for the changed-files card/list demo (latest-modified first).
-const FIXTURE_CHANGES = {
+const FIXTURE_CHANGES: BranchChanges = {
   root: "/Users/throxy/dev/claude0",
   branch: "eng-2687-cookie-auth",
   base: "main",
@@ -752,7 +768,7 @@ const FIXTURE_CHANGES = {
 // Single-file diff for the diff-view demo — mirrors FileDiff (status letter + a small
 // unified patch the client colors). Served for any /diff path so tapping any changed-files
 // row renders a representative diff (with the A/M/D status badge in the header).
-const FIXTURE_DIFF = {
+const FIXTURE_DIFF: FileDiff = {
   branch: "eng-2687-cookie-auth",
   base: "main",
   status: "M",
@@ -779,7 +795,7 @@ const FIXTURE_DIFF = {
 
 // History browse page: several days, several repos, one still-live row, and all three
 // restore states (yes / relocated / no) so the row + drill-in treatments are exercised.
-const FIXTURE_HISTORY = {
+const FIXTURE_HISTORY: HistoryPayload = {
   rows: [
     {
       id: "api-refactor",
@@ -863,7 +879,7 @@ const FIXTURE_HISTORY = {
 
 // Search page for the same surface: flat, relevance-ranked, with match provenance —
 // the snippet carries the query word so the .hl highlight renders.
-const FIXTURE_HISTORY_SEARCH = {
+const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   rows: [
     {
       ...FIXTURE_HISTORY.rows[1]!,
@@ -885,7 +901,7 @@ const FIXTURE_HISTORY_SEARCH = {
  * caller falls through to the real handler — e.g. `/stream` keeps its live SSE).
  */
 // Shell-sheet scrollback: a successful account switch and a failing command.
-const FIXTURE_SHELL_RUNS = [
+const FIXTURE_SHELL_RUNS: ShellRun[] = [
   {
     command:
       'd=$CLAUDE_CONFIG_DIR; [ -n "$d" ] || d=$HOME/.claude; f=$d/.credentials.json; n=\'{"claudeAiOauth":{"accessToken":"sk-ant-…"}}\'; echo \'switched to vibes.claudio5@throxy.us\'',
@@ -958,16 +974,25 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
   // Stub the mutating actions so the UI's optimistic flows resolve cleanly in a demo.
-  if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS };
-  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_SHELL_RUNS[1] };
-  if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id };
+  if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS } satisfies ShellScrollback;
+  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_SHELL_RUNS[1]! } satisfies ShellRunReply;
+  if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
   // Dictation: a raw transcript with a mis-heard term, then the cleanup that fixes it.
-  if (method === "GET" && path === "/dictation") return { available: true };
+  if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;
   if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path))
-    return { ok: true, id: "fx-dictation", text: "Run the PR triage skill on this branch, then do a clean up of the work tree." };
+    return {
+      ok: true,
+      id: "fx-dictation",
+      text: "Run the PR triage skill on this branch, then do a clean up of the work tree.",
+    } satisfies DictationTake;
   if (method === "POST" && path === "/dictation/fx-dictation/clean")
-    return { ok: true, text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.", guarded: false };
-  if (method === "POST" && path === "/dictation/outcome") return { ok: true, learned: [{ heard: "PR triage", meant: "pr-triage" }] };
+    return {
+      ok: true,
+      text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.",
+      guarded: false,
+    } satisfies DictationCleanup;
+  if (method === "POST" && path === "/dictation/outcome")
+    return { ok: true, learned: [{ heard: "PR triage", meant: "pr-triage" }] } satisfies DictationOutcome;
   if (method === "POST" && path === "/dictation/forget") return { ok: true };
   if (
     method === "POST" &&
