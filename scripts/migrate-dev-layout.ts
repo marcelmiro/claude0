@@ -381,7 +381,7 @@ async function rewriteHomeSymlinks(manifest: MigrationManifest, backupRoot: stri
 }
 
 /** A manifest preflight wrote; throws on any field that isn't as written, since apply moves files by it. */
-export function parseManifest(text: string): MigrationManifest {
+function parseManifest(text: string): MigrationManifest {
   const v = parseJson(text);
   if (!isRecord(v)) throw new Error("migration manifest is not a JSON object");
   if (v.schemaVersion !== 1) throw new Error("unsupported migration manifest version");
