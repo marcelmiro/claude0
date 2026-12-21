@@ -89,20 +89,22 @@ export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
 }
 
 /**
- * The session's context-window size in tokens, from its newest main-thread hook event that
- * carries Claude Code's `context_window.context_window_size` (tool, Stop and SubagentStop
- * events do; prompt, notification, compact and SessionStart events don't). No other file
- * records it: the transcript's model id reads the same at 200k and 1M. Null when no logged
- * event carries it — an older Claude Code, or no tool call since the log was reaped.
+ * The session's context-window size in tokens: Claude Code's `context_window.context_window_size`
+ * on its newest main-thread tool or Stop event (prompt, notification, compact and SessionStart
+ * events never carry it). No other file records it: the transcript's model id reads the same
+ * at 200k and 1M. Null when that event lacks it — so a Claude Code that stops sending it
+ * falls back to the statusline rather than to an older value — or no such event is logged:
+ * an older Claude Code, or no tool call since the log was reaped.
  */
 export function contextWindowSize(sessionId: string): number | null {
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
-      if (!line.includes('"context_window_size"')) continue; // skip parsing MB tool responses
+      if (!/"hook_event_name"\s*:\s*"(?:PreToolUse|PostToolUse|Stop)"/.test(line)) continue;
       try {
         const e = JSON.parse(line) as HookEvent;
+        if (e.agent_id) continue;
         const size = e.context_window?.context_window_size;
-        if (!e.agent_id && typeof size === "number" && size > 0) return size;
+        return typeof size === "number" && size > 0 ? size : null;
       } catch {
         // corrupt/half-written line — skip
       }

@@ -56,6 +56,14 @@ test("contextWindowSize: the newest main-thread event's size; a subagent's is sk
   expect(contextWindowSize("w")).toBe(200_000);
 });
 
+test("contextWindowSize: null once the newest tool or Stop event comes without it, so the statusline takes over", () => {
+  writeLog("dropped", [
+    ev({ hook_event_name: "Stop", context_window: { context_window_size: 1_000_000 } }, "/t"),
+    ev({ hook_event_name: "Stop" }, "/t"),
+  ]);
+  expect(contextWindowSize("dropped")).toBeNull();
+});
+
 test("contextWindowSize: found in the rotated half; null with no log or no event carrying it", () => {
   writeFileSync(
     `${eventLogPath("r")}.old`,
