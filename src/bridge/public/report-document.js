@@ -28,7 +28,7 @@ function Figure({ src, image, caption }) {
         : state === "failed"
           ? html`<span class="imgmark">Image unavailable</span>`
           : html`
-      <button disabled=${state !== "ready"} onClick=${() => (lightbox.value = src)}>
+      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = src)}>
         <img loading="lazy" src=${src} width=${image.width} height=${image.height}
           alt=${caption || "Report image"} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
       </button>`
