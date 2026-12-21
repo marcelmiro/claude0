@@ -134,6 +134,9 @@ async function main() {
   );
   for (const [k, v] of Object.entries(env)) await t("set-environment", "-g", k, v);
   await t("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
+  // Archive, snooze and block kill the Claude's pane; this idle window keeps the session,
+  // and with it the unit and the bridge bound to it, alive for the restore that follows.
+  await t("new-window", "-d", "-t", "sandbox:9", "-n", "keep", "sleep infinity");
   await t("send-keys", "-t", "sandbox", ["claude", ...claudeArgs].map((a) => Bun.$.escape(a)).join(" "), "Enter");
 
   // Ready once the SessionStart hook wrote its pane file and the input box is up; systemd

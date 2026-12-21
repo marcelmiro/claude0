@@ -102,8 +102,9 @@ hook events, bridge sends) without touching live sessions, the inbox, or the pho
 Claude's session id; drive the URL with `bun run shoot` as in the loop above.
 
 - **Keys and screen:** `c0 dev say <text>` types the text and presses Enter.
-  `c0 dev tmux <args>` runs tmux on the sandbox's server, whose one window is
-  `sandbox`: `c0 dev tmux send-keys -t sandbox Escape`,
+  `c0 dev tmux <args>` runs tmux on the sandbox's server, whose session is
+  `sandbox` (an idle `keep` window holds it open when the Claude's pane is archived):
+  `c0 dev tmux send-keys -t sandbox Escape`,
   `c0 dev tmux capture-pane -p -t sandbox`.
 - **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
 - **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
