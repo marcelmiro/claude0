@@ -27,11 +27,17 @@ export const BACKGROUND_NAMING_TIMEOUT_MS = 60_000;
 // A live holder's lock must not read as stale while its draws can still be running.
 const NAMING_LOCK_STALE_MS = 2 * BACKGROUND_NAMING_TIMEOUT_MS;
 
+/** `naming.lock`: the holder's pid and when it took the lock. */
+interface NamingLock {
+  pid: number;
+  ts: number;
+}
+
 export async function acquireNamingLock(): Promise<boolean> {
   try {
     const file = Bun.file(NAMING_LOCK);
     if (await file.exists()) {
-      const { pid, ts } = JSON.parse(await file.text());
+      const { pid, ts }: NamingLock = JSON.parse(await file.text());
       if (Date.now() - ts < NAMING_LOCK_STALE_MS) {
         try {
           process.kill(pid, 0);
@@ -39,7 +45,7 @@ export async function acquireNamingLock(): Promise<boolean> {
         } catch {} // dead → stale
       }
     }
-    await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() }));
+    await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies NamingLock));
     return true;
   } catch {
     return false;

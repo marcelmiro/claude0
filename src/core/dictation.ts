@@ -366,9 +366,14 @@ export function corrections(inserted: string, sent: string): { heard: string; me
   return out;
 }
 
+/** The learned-corrections file, as `recordCorrections` and `forgetCorrections` write it. */
+interface LearnedFile {
+  corrections: Correction[];
+}
+
 export function readLearned(): Correction[] {
   try {
-    const v = JSON.parse(readFileSync(LEARNED_PATH, "utf8")) as { corrections?: Correction[] };
+    const v: Partial<LearnedFile> = JSON.parse(readFileSync(LEARNED_PATH, "utf8"));
     return Array.isArray(v.corrections) ? v.corrections : [];
   } catch {
     return [];
@@ -417,7 +422,7 @@ export function recordCorrections(confirmed: { heard: string; meant: string }[])
   try {
     mkdirSync(PATHS.dir, { recursive: true });
     const prev = readLearned();
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) }));
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) } satisfies LearnedFile));
     const known = new Set(prev.map(pairKey));
     return confirmed.filter((c) => !known.has(pairKey(c)));
   } catch {
@@ -429,7 +434,7 @@ export function recordCorrections(confirmed: { heard: string; meant: string }[])
 export function forgetCorrections(pairs: { heard: string; meant: string }[]): boolean {
   const keys = new Set(pairs.map(pairKey));
   try {
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(pairKey(c))) }));
+    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(pairKey(c))) } satisfies LearnedFile));
     return true;
   } catch {
     return false;
