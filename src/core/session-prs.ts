@@ -23,7 +23,7 @@ import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
-import type { PullRequestInfo, SessionPr, SessionPrs } from "../types";
+import type { PullRequestInfo, SessionPr, SessionPrs, TranscriptRecord } from "../types";
 
 export interface PrScan {
   /** Bytes read so far of each of the session's transcript files. */
@@ -81,35 +81,24 @@ export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; c
 
 const newScan = (): PrScan => ({ files: {}, refs: {}, worktrees: {}, creates: [], seq: 0 });
 
-type Block = {
-  type?: string;
-  id?: string;
-  name?: string;
-  tool_use_id?: string;
-  content?: unknown;
-  input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown };
-};
-
 function scanLine(line: string, scan: PrScan): void {
   const prOp = line.includes('"gitOperation"');
   const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
   if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
-  let rec: {
-    cwd?: unknown;
-    message?: { content?: unknown };
-    toolUseResult?: { gitOperation?: { pr?: { url?: unknown; action?: unknown } } };
-  };
+  let rec: TranscriptRecord;
   try {
     rec = JSON.parse(line);
   } catch {
     return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
   }
-  const pr = rec.toolUseResult?.gitOperation?.pr;
+  const result =
+    rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;
+  const pr = result?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
   if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
-  const content = rec.message?.content;
+  const content = rec.type === "user" || rec.type === "assistant" || rec.type === "api-request-blob" ? rec.message?.content : undefined;
   if (!Array.isArray(content)) return;
-  for (const c of content as Block[]) {
+  for (const c of content) {
     if (c.type === "tool_result" && c.tool_use_id && scan.creates.includes(c.tool_use_id)) {
       scan.creates = scan.creates.filter((id) => id !== c.tool_use_id);
       for (const u of JSON.stringify(c.content ?? "").matchAll(PR_URLS)) scan.refs[`${u[1]}#${u[2]}`] = ++scan.seq;

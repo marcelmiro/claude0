@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import type { Session, SessionIndex, PaneInfo } from "../types";
+import type { Session, SessionIndex, PaneInfo, TranscriptRecord } from "../types";
 import { listPanes, capturePane } from "./tmux";
 import { dictatedSessionId, findClaudeProcesses } from "./process";
 import { detectStatus, type StatusResult } from "./status";
@@ -700,7 +700,7 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     for await (const line of jsonlLines(jsonlPath)) {
       if (!line.includes('"type":"user"')) continue;
       try {
-        const parsed = JSON.parse(line);
+        const parsed: TranscriptRecord = JSON.parse(line);
         if (parsed.type !== "user") continue;
         const b = parsed.gitBranch;
         if (typeof b === "string" && b && b !== "main" && b !== "master") {
@@ -710,7 +710,7 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
         let text = "";
         if (typeof content === "string") text = content;
         else if (Array.isArray(content)) {
-          const block = content.find((b: { type: string }) => b.type === "text");
+          const block = content.find((b) => b.type === "text");
           if (block?.text) text = block.text;
         }
         if (!text || text.startsWith("[Request interrupted") || text.trimStart().startsWith("<")) continue;
@@ -740,12 +740,12 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
 }
 
 /** First text block from an assistant reply, or "". */
-function assistantText(parsed: { type?: string; message?: { content?: unknown } }): string {
+function assistantText(parsed: TranscriptRecord): string {
   if (parsed.type !== "assistant") return "";
   const content = parsed.message?.content;
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    const block = content.find((b: { type: string; text?: string }) => b.type === "text");
+    const block = content.find((b) => b.type === "text");
     return block?.text ?? "";
   }
   return "";
@@ -793,13 +793,13 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
   return scanTailForLine(jsonlPath, (line) => {
     if (!line.includes("Primary Request and Intent")) return undefined;
     try {
-      const parsed = JSON.parse(line);
+      const parsed: TranscriptRecord = JSON.parse(line);
       if (parsed.type !== "user") return undefined;
       const content = parsed.message?.content;
       let text = "";
       if (typeof content === "string") text = content;
       else if (Array.isArray(content)) {
-        const block = content.find((b: { type: string; text?: string }) => b.type === "text");
+        const block = content.find((b) => b.type === "text");
         if (block?.text) text = block.text;
       }
       const m = text.match(/Primary Request and Intent:?\**\s*([\s\S]*?)(?=\n\s*(?:#{1,4}\s*)?\**\s*2\.|\n#{1,4}\s|$)/);
@@ -1152,7 +1152,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
     for await (const line of jsonlLines(filePath)) {
       if (!line.trim()) continue;
       try {
-        const parsed = JSON.parse(line);
+        const parsed: TranscriptRecord = JSON.parse(line);
 
         // Extract project metadata from the first line that has cwd
         // (metadata fields like cwd, gitBranch, isSidechain appear on user/assistant/system lines)
@@ -1172,7 +1172,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
             if (typeof content === "string") {
               text = content;
             } else if (Array.isArray(content)) {
-              const textBlock = content.find((block: { type: string }) => block.type === "text");
+              const textBlock = content.find((block) => block.type === "text");
               if (textBlock?.text) {
                 text = textBlock.text;
               }
@@ -1192,7 +1192,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
           if (typeof parsed.message?.content === "string") {
             text = parsed.message.content;
           } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find((block: { type: string }) => block.type === "text");
+            const textBlock = parsed.message.content.find((block) => block.type === "text");
             if (textBlock?.text) {
               text = textBlock.text;
             }
@@ -1254,7 +1254,7 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
     for await (const line of jsonlLines(sessionPath)) {
       if (!line.trim()) continue;
       try {
-        const parsed = JSON.parse(line);
+        const parsed: TranscriptRecord = JSON.parse(line);
         if (parsed.type !== "user") continue;
 
         let text = "";
@@ -1262,7 +1262,7 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
         if (typeof content === "string") {
           text = content;
         } else if (Array.isArray(content)) {
-          const textBlock = content.find((block: { type: string }) => block.type === "text");
+          const textBlock = content.find((block) => block.type === "text");
           if (textBlock?.text) {
             text = textBlock.text;
           }
@@ -1322,7 +1322,7 @@ export async function getLatestUserPrompt(sessionPath: string): Promise<string> 
   return scanTailForLine(sessionPath, (line) => {
     if (!line.includes('"type":"last-prompt"')) return undefined;
     try {
-      const parsed = JSON.parse(line);
+      const parsed: TranscriptRecord = JSON.parse(line);
       if (parsed.type !== "last-prompt") return undefined;
       return clipPrompt(parsed.lastPrompt || "") || undefined;
     } catch {
@@ -1360,9 +1360,9 @@ async function newestPromptInTail(sessionPath: string): Promise<string> {
  * A record's typed-prompt text, a slash command's intent, or a `!` command as `! <cmd>`
  * (the form Claude's `last-prompt` records use); "" for anything else, bash output included.
  */
-export function promptTextOf(rec: Parameters<typeof isPromptRecord>[0] & { isCompactSummary?: boolean }): string {
-  if (rec.isCompactSummary) return ""; // a user-role record Claude writes after /compact
-  const content = rec.message?.content;
+export function promptTextOf(rec: TranscriptRecord): string {
+  if (rec.type === "user" && rec.isCompactSummary) return ""; // a user-role record Claude writes after /compact
+  const content = rec.type === "user" ? rec.message?.content : undefined;
   if (rec.type === "user" && typeof content === "string" && /^\s*<(command-|bash-)/.test(content)) {
     if (rec.isMeta || rec.isSidechain) return "";
     const bang = content.match(/^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/);
@@ -1372,9 +1372,8 @@ export function promptTextOf(rec: Parameters<typeof isPromptRecord>[0] & { isCom
   if (!isPromptRecord(rec)) return "";
   if (rec.type === "attachment") return queuedPromptText(rec.attachment?.prompt);
   if (typeof content === "string") return unwrapPastedContent(content);
-  return (content as Array<{ type?: string; text?: unknown }>)
-    .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [unwrapPastedContent(b.text)] : []))
-    .join(" ");
+  if (!Array.isArray(content)) return ""; // isPromptRecord passes a user record only with string or block content
+  return content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [unwrapPastedContent(b.text)] : [])).join(" ");
 }
 
 export interface SessionTailInfo {
@@ -1407,7 +1406,7 @@ export async function readSessionTail(sessionPath: string, maxMessageLength = 20
     // Walk backwards to find last assistant message and most recent non-HEAD branch
     for (let i = lines.length - 1; i >= startIdx; i--) {
       try {
-        const parsed = JSON.parse(lines[i]!);
+        const parsed: TranscriptRecord = JSON.parse(lines[i]!);
 
         // Capture most recent non-HEAD gitBranch (HEAD = detached, not useful)
         if (!gitBranch && parsed.gitBranch && parsed.gitBranch !== "HEAD") {
@@ -1419,7 +1418,7 @@ export async function readSessionTail(sessionPath: string, maxMessageLength = 20
           if (typeof parsed.message?.content === "string") {
             text = parsed.message.content;
           } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find((block: { type: string }) => block.type === "text");
+            const textBlock = parsed.message.content.find((block) => block.type === "text");
             if (textBlock?.text) {
               text = textBlock.text;
             }
@@ -1479,7 +1478,7 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
 
     for (let i = lines.length - 1; i >= startIdx && snippets.length < count; i--) {
       try {
-        const parsed = JSON.parse(lines[i]!);
+        const parsed: TranscriptRecord = JSON.parse(lines[i]!);
         if (parsed.type !== "user") continue;
 
         let text = "";
@@ -1487,7 +1486,7 @@ async function extractRecentUserMessages(sessionPath: string, count = 3): Promis
         if (typeof content === "string") {
           text = content;
         } else if (Array.isArray(content)) {
-          const textBlock = content.find((block: { type: string }) => block.type === "text");
+          const textBlock = content.find((block) => block.type === "text");
           if (textBlock?.text) text = textBlock.text;
         }
 

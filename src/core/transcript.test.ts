@@ -25,6 +25,7 @@ import {
   type TranscriptTurn,
 } from "./transcript";
 import { fixture } from "../../test/helpers/fixture";
+import type { RecordContent, TranscriptRecord } from "../types";
 
 const approved = fixture("transcripts/approved-tool.jsonl");
 const askUserQuestion = fixture("transcripts/askuserquestion.jsonl");
@@ -938,9 +939,13 @@ test("parseActiveBranch stitches a session split across files (cwd re-home)", ()
 });
 
 describe("recordProse — what search indexes", () => {
-  const u = (content: unknown, extra: object = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
-  const a = (content: unknown) => ({ type: "assistant", message: { role: "assistant", content } });
-  const cases: [string, unknown, string][] = [
+  const u = (content: RecordContent, extra: object = {}): TranscriptRecord => ({
+    type: "user",
+    message: { role: "user", content },
+    ...extra,
+  });
+  const a = (content: RecordContent): TranscriptRecord => ({ type: "assistant", message: { role: "assistant", content } });
+  const cases: [string, TranscriptRecord | null, string][] = [
     ["a typed prompt", u("fix the login flow"), "fix the login flow"],
     [
       "every text block of a reply, no thinking or tool input",

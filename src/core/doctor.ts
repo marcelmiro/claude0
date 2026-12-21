@@ -21,7 +21,7 @@ import {
 } from "./image-paste";
 import { resolveResurrect, resurrectOptionSet, resurrectRenderDir } from "./resurrect";
 import type { ResurrectResolution } from "./resurrect";
-import type { Config, DeploymentRole, TmuxKeys } from "../types";
+import type { ClaudeAuthStatus, Config, DeploymentRole, TmuxKeys } from "../types";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
 export type DoctorStatus = "ok" | "warn" | "fail";
@@ -285,7 +285,8 @@ function authCheck(): DoctorCheck {
       const claude = await probe(["claude", "auth", "status"]);
       let loggedIn = false;
       try {
-        loggedIn = JSON.parse(claude.out)?.loggedIn === true;
+        const auth: ClaudeAuthStatus = JSON.parse(claude.out);
+        loggedIn = auth?.loggedIn === true;
       } catch {}
       return [
         gh.code === 0 ? ok("GitHub CLI is authenticated") : fail("GitHub CLI is not authenticated (gh auth login)"),

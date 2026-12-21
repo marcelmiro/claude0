@@ -4,11 +4,9 @@
  * (`listSubagents`) and a workflow's progress (`workflowProgress`).
  */
 
-interface TailRecord {
-  type?: string;
-  isApiErrorMessage?: boolean;
-  message?: { content?: unknown };
-}
+import type { RecordBlock, TranscriptRecord } from "../types";
+
+type ConvoRecord = Extract<TranscriptRecord, { type: "user" | "assistant" }>;
 
 const TAIL_START = 65536; // 64KB initial window
 const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; this is slack
@@ -22,7 +20,7 @@ const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; 
  * half-written trailing line is skipped by the per-line try/parse. Returns [] on a
  * missing/unreadable file or when the final record exceeds the 4MB cap.
  */
-async function tailRecords(path: string): Promise<TailRecord[]> {
+async function tailRecords(path: string): Promise<TranscriptRecord[]> {
   try {
     const file = Bun.file(path);
     const size = file.size;
@@ -32,11 +30,11 @@ async function tailRecords(path: string): Promise<TailRecord[]> {
       const text = await file.slice(start, size).text();
       const lines = text.split("\n");
       if (start > 0) lines.shift(); // first line is a partial record — drop it
-      const records: TailRecord[] = [];
+      const records: TranscriptRecord[] = [];
       for (const line of lines) {
         if (!line.trim()) continue;
         try {
-          records.push(JSON.parse(line) as TailRecord);
+          records.push(JSON.parse(line));
         } catch {
           // torn trailing fragment (file mid-write) — skip
         }
@@ -87,11 +85,9 @@ export async function subagentStatus(jsonlPath: string): Promise<"done" | "runni
   return status;
 }
 
-type TailBlock = { type?: string; id?: string; name?: string; text?: string; tool_use_id?: string; is_error?: boolean };
-
-function tailBlocks(r: TailRecord | undefined): TailBlock[] {
+function tailBlocks(r: ConvoRecord | undefined): RecordBlock[] {
   const content = r?.message?.content;
-  return Array.isArray(content) ? (content as TailBlock[]) : [];
+  return Array.isArray(content) ? content : [];
 }
 
 // Tools whose successful result ends an agent: current Claude Code ends a subagent with
@@ -105,21 +101,24 @@ const TERMINAL_TOOLS = new Set(["SubagentHandback", "StructuredOutput"]);
  * the whole trailing run is read, not just the last pair. A later prompt (a resumed
  * agent) or a failed call leaves it running.
  */
-function endedByTool(convo: TailRecord[]): boolean {
+function endedByTool(convo: ConvoRecord[]): boolean {
   let i = convo.length - 1;
-  const results: TailBlock[] = [];
+  const results: RecordBlock[] = [];
   for (; i >= 0 && convo[i]!.type === "user"; i--) {
     const blocks = tailBlocks(convo[i]);
     if (blocks.length === 0 || blocks.some((b) => b.type !== "tool_result")) return false;
     results.push(...blocks);
   }
-  const calls: TailBlock[] = [];
+  const calls: Extract<RecordBlock, { type: "tool_use" }>[] = [];
   for (; i >= 0 && convo[i]!.type === "assistant"; i--) calls.push(...tailBlocks(convo[i]).filter((b) => b.type === "tool_use"));
-  return calls.some((c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.tool_use_id === c.id && !r.is_error));
+  // Every block in `results` is a tool_result (checked above); the type test narrows.
+  return calls.some(
+    (c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.type === "tool_result" && r.tool_use_id === c.id && !r.is_error),
+  );
 }
 
 /** The user stopped the agent: its last record is the harness's "[Request interrupted by user" line. */
-function interrupted(last: TailRecord | undefined): boolean {
+function interrupted(last: ConvoRecord | undefined): boolean {
   if (last?.type !== "user") return false;
   const content = last.message?.content;
   const text = typeof content === "string" ? content : tailBlocks(last).find((b) => b.type === "text")?.text;

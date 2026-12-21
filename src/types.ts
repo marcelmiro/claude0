@@ -273,6 +273,149 @@ export interface HookEvent {
   logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
 }
 
+// --- What Claude Code writes -----------------------------------------------------------
+// Files Claude Code writes and claude0 only reads. Each format is read through one of these
+// types (`const r: TranscriptRecord = JSON.parse(line)`) and nothing validates it at runtime,
+// so every field is optional and only the fields claude0 reads are listed. Value types come
+// from real transcripts (Claude Code 2.1.3xx).
+
+/** A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is `TranscriptBlock`). Other block types exist and are skipped. */
+export type RecordBlock =
+  | { type: "text"; text?: string }
+  | { type: "thinking"; thinking?: string }
+  | { type: "tool_use"; id?: string; name?: string; input?: Record<string, unknown> }
+  | { type: "tool_result"; tool_use_id?: string; content?: string | RecordBlock[]; is_error?: boolean }
+  | { type: "image"; source?: { type?: string; media_type?: string; data?: string } };
+
+/** A message's `content`: plain text, or blocks. */
+export type RecordContent = string | RecordBlock[];
+
+/** What a tool call returned, beside its `tool_result` block: a string or list for some tools, an object for most. */
+export type ToolUseResult =
+  | string
+  | unknown[]
+  | {
+      gitOperation?: { pr?: { number?: number; url?: string; action?: string } };
+      timeoutMs?: number; // Monitor
+      workflowName?: string; // Workflow
+    };
+
+/** Fields any transcript record may carry; conversational records (user, assistant, system, attachment) carry all but `isMeta`. */
+interface RecordEnvelope {
+  uuid?: string;
+  /** Null on a tree root (the first record, a compact boundary). */
+  parentUuid?: string | null;
+  sessionId?: string;
+  timestamp?: string;
+  cwd?: string;
+  gitBranch?: string;
+  isSidechain?: boolean;
+  /** Claude's own injections (skill bodies, reminders), not a turn. */
+  isMeta?: boolean;
+  userType?: string;
+}
+
+/** One line of a session transcript (`~/.claude/projects/<dir>/<id>.jsonl`), by `type`. Other types (mode, ai-title, pr-link, …) exist; read a record only after narrowing on `type`. */
+export type TranscriptRecord =
+  | (RecordEnvelope & {
+      type: "user";
+      message?: { role?: string; content?: RecordContent };
+      /** The summary record Claude writes after a compaction. */
+      isCompactSummary?: boolean;
+      turnPosition?: { turnIndex?: number; promptIndex?: number };
+      /** What started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
+      turnOrigin?: string;
+      origin?: { kind?: string };
+      /** When the sender sent it, on a message delivered from the input queue. */
+      sentAtMs?: number;
+      toolUseResult?: ToolUseResult;
+    })
+  | (RecordEnvelope & {
+      type: "assistant";
+      message?: {
+        role?: string;
+        content?: RecordContent;
+        usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+      };
+      isApiErrorMessage?: boolean;
+      /** On an assistant record a fork copied from its parent: the session whose request produced it. */
+      requestSessionId?: string;
+    })
+  | (RecordEnvelope & {
+      type: "system";
+      subtype?: string;
+      content?: string;
+      /** On a `compact_boundary` (whose `parentUuid` is null): the pre-compaction tip. */
+      logicalParentUuid?: string;
+      compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
+    })
+  | (RecordEnvelope & {
+      type: "attachment";
+      attachment?: { type?: string; prompt?: RecordContent; commandMode?: string };
+    })
+  | (RecordEnvelope & {
+      type: "queue-operation";
+      operation?: "enqueue" | "dequeue" | "remove" | "popAll";
+      content?: string;
+    })
+  | (RecordEnvelope & { type: "last-prompt"; lastPrompt?: string })
+  /** Claude Code's copy of an API request: replays messages already logged, untimestamped. */
+  | (RecordEnvelope & { type: "api-request-blob"; message?: { role?: string; content?: RecordContent } });
+
+/** `~/.claude/sessions/<pid>.json`: a running Claude process's session, status and messaging address. */
+export interface NativeSessionFile {
+  pid?: number;
+  sessionId?: string;
+  cwd?: string;
+  /** "bg" is a parked job (`parkedJobSessions`). */
+  kind?: "interactive" | "bg";
+  /** "busy" | "idle" | "waiting" | "shell" (`mapStatus`). */
+  status?: string;
+  startedAt?: number;
+  updatedAt?: number;
+  name?: string;
+  /** "sdk-cli" for a `claude -p` run. */
+  entrypoint?: string;
+  messagingSocketPath?: string;
+  /** On a parked job: the id its parent's `parkedJobId` names. */
+  jobId?: string;
+  parkedJobId?: string;
+}
+
+/** `subagents/agent-<id>.meta.json` beside a session's transcript (and a workflow run's agents), written once at spawn. */
+export interface SubagentMeta {
+  agentType?: string;
+  description?: string;
+  spawnDepth?: number;
+  workflowPhase?: string;
+}
+
+/** `claude auth status` output. */
+export interface ClaudeAuthStatus {
+  loggedIn?: boolean;
+}
+
+/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`. */
+export interface SettingsHook {
+  type?: string;
+  command?: string;
+  timeout?: number;
+}
+
+/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
+export interface SettingsHookEntry {
+  matcher?: string;
+  hooks?: SettingsHook[];
+}
+
+/** `~/.claude/settings.json` (and a project's `.claude/settings*.json`): `claude0 setup` rewrites it whole, keeping every other key. */
+export interface ClaudeSettings {
+  hooks?: Record<string, SettingsHookEntry[]>;
+  enabledPlugins?: Record<string, boolean>;
+  /** The context size autocompaction works within. */
+  autoCompactWindow?: number;
+}
+
 /**
  * A single block inside a transcript turn's `message.content[]`. Re-exported from
  * `core/transcript.ts` (the test imports it from "./transcript").

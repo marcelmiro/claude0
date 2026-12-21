@@ -53,7 +53,16 @@ import {
   REQUIRED_TOOLS,
   CLIENT_TOOLS,
 } from "./core/doctor";
-import type { Config, DeploymentRole, HookEvent, PendingHold, SessionNotificationState } from "./types";
+import type {
+  ClaudeSettings,
+  Config,
+  DeploymentRole,
+  HookEvent,
+  PendingHold,
+  SessionNotificationState,
+  SettingsHook,
+  SettingsHookEntry,
+} from "./types";
 import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import {
@@ -1086,19 +1095,6 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
-/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`; read from disk, so unvalidated. */
-interface SettingsHook {
-  type?: string;
-  command?: string;
-  timeout?: number;
-}
-
-/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
-interface SettingsHookEntry {
-  matcher?: string;
-  hooks?: SettingsHook[];
-}
-
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1158,7 +1154,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
   // Load existing settings (or start fresh)
-  let settings: { hooks?: Record<string, SettingsHookEntry[]> } & Record<string, unknown> = {};
+  let settings: ClaudeSettings = {};
   try {
     settings = JSON.parse(await Bun.file(settingsPath).text());
   } catch {

@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { existsSync } from "fs";
 import { basename, join } from "path";
-import type { SlashCommand } from "../types";
+import type { ClaudeSettings, SlashCommand } from "../types";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -118,7 +118,7 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
   }
   const enabled: Record<string, boolean> = {};
   for (const file of settingsFiles) {
-    Object.assign(enabled, (await readJson<{ enabledPlugins?: Record<string, boolean> }>(file))?.enabledPlugins);
+    Object.assign(enabled, (await readJson<ClaudeSettings>(file))?.enabledPlugins);
   }
   const installed =
     (await readJson<{ plugins?: Record<string, { installPath: string }[]> }>(join(claudeHome, "plugins", "installed_plugins.json")))

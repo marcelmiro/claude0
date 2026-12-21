@@ -23,7 +23,7 @@ import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
 import { branchPullRequest, pullRequestByNumber } from "./pull-request";
-import type { PullRequestInfo } from "../types";
+import type { PullRequestInfo, TranscriptRecord } from "../types";
 
 export interface EditScan {
   /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */
@@ -67,22 +67,21 @@ export async function scanEditDir(
     for await (const line of jsonlLines(path, scan.offset)) {
       const prOp = prUrl !== null && line.includes('"gitOperation"');
       if (!prOp && !line.includes('"tool_use"')) continue;
-      let rec: {
-        message?: { content?: unknown };
-        toolUseResult?: { gitOperation?: { pr?: { number?: unknown; url?: unknown; action?: unknown } } };
-      };
+      let rec: TranscriptRecord;
       try {
         rec = JSON.parse(line);
       } catch {
         continue; // partial trailing line mid-write — the next pass rescans from `size`
       }
-      const pr = rec.toolUseResult?.gitOperation?.pr;
+      const result =
+        rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;
+      const pr = result?.gitOperation?.pr;
       if (prOp && typeof pr?.number === "number" && pr.url === prUrl + pr.number && PR_ACTIONS.has(String(pr.action))) {
         scan.lastPr = pr.number;
       }
-      const content = rec.message?.content;
+      const content = rec.type === "user" || rec.type === "assistant" || rec.type === "api-request-blob" ? rec.message?.content : undefined;
       if (!Array.isArray(content)) continue;
-      for (const c of content as { type?: string; name?: string; input?: { file_path?: unknown; notebook_path?: unknown } }[]) {
+      for (const c of content) {
         if (c.type !== "tool_use" || !EDIT_TOOLS.has(c.name ?? "")) continue;
         const fp = c.input?.file_path ?? c.input?.notebook_path;
         const dir = typeof fp === "string" ? editCheckout(fp, base) : null;
