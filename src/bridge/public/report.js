@@ -419,7 +419,7 @@ function Woke({ sg, newest = false }) {
   const t = sg.body[0]?.turn;
   const task = t?.taskNotice && !t.taskFailed ? t.taskNotice : "";
   return html`<div class=${`woke${newest ? " newest" : ""}`}>
-    ${task && html`<span class="woke-what">Task<span class="woke-sep"> · </span>${task}</span><span class="woke-at">${fmtGap(sg.end)}</span>`}
+    ${task && html`<span class="woke-what">Task<span class="woke-sep"> · </span>${task}</span><span class="woke-at">${fmtGap(sg.start)}</span>`}
   </div>`;
 }
 
