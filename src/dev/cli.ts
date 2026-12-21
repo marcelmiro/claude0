@@ -130,10 +130,18 @@ export async function dev(args: string[]) {
       return;
     }
     if (!rest.length) throw new Error(usage);
+    // A restore opens the Claude in a new, unselected window: the newest window but `keep`.
+    const windows = (await Bun.$`tmux -S ${p.socket} list-windows -t sandbox -F ${"#{window_index} #{window_name}"}`.quiet().text())
+      .trim()
+      .split("\n")
+      .filter((w) => !w.endsWith(" keep"));
+    const last = windows.at(-1);
+    if (!last) throw new Error("No Claude window in the sandbox. Restore its session first.");
+    const target = `sandbox:${last.split(" ")[0]}`;
     // -l types the text literally; Enter goes separately so a paste burst can't swallow it.
-    await Bun.$`tmux -S ${p.socket} send-keys -t sandbox -l -- ${rest.join(" ")}`.quiet();
+    await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${rest.join(" ")}`.quiet();
     await Bun.sleep(300);
-    await Bun.$`tmux -S ${p.socket} send-keys -t sandbox Enter`.quiet();
+    await Bun.$`tmux -S ${p.socket} send-keys -t ${target} Enter`.quiet();
     return;
   }
 
