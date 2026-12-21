@@ -1,7 +1,7 @@
 // A failed request owns its exact message, separate from whatever is now in the composer.
 import { signal } from "@preact/signals";
 
-/** @typedef {{ kind: string, name: string, blob?: Blob, url?: string }} Attachment */
+/** @typedef {{ kind: "image" | "file", name: string, blob?: Blob, url?: string }} Attachment */
 /** @typedef {Attachment & { blob: Blob }} HeldAttachment An attachment whose file is in memory. */
 /**
  * A message as the composer sends it; `keepFailed` adds `reason`, `uncertain` and

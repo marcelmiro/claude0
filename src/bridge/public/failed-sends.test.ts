@@ -21,7 +21,7 @@ const message = (id: string, sid = "a") => ({
   dictated: [],
   after: 0,
 });
-const file = (name: string) => ({ name, kind: "file", blob: new Blob([name]) });
+const file = (name: string) => ({ name, kind: "file" as const, blob: new Blob([name]) });
 const refused = { reason: "no-pane", uncertain: false };
 
 afterEach(() => {

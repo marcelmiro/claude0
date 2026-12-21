@@ -87,6 +87,10 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
 
 // An undecodable image (e.g. an SVG) goes up as a file. The bridge accepts only
 // the image types it knows.
+/**
+ * @param {File} file
+ * @returns {Promise<import("./failed-sends.js").HeldAttachment | null>}
+ */
 async function prepareAttachment(file) {
   const blob = file.type.startsWith("image/") ? await downscale(file) : file;
   if (blob === file && file.size > MAX_FILE_BYTES) {
