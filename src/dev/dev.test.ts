@@ -219,7 +219,10 @@ test("say and pane address a session's live pane, never a guessed window", () =>
   const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
   // Restored: %0's file is stale (its pane is gone), %2 runs the session now.
   expect(paneFor({ "%0": id, "%2": id }, ["%1", "%2"], id)).toBe("%2");
-  expect(() => paneFor({ "%0": id }, ["%1"], id)).toThrow("No live pane");
+  expect(() => paneFor({ "%0": id }, ["%1"], id)).toThrow("No live Claude pane runs session");
   // A fork's pane file names its parent: two live matches refuse instead of guessing.
-  expect(() => paneFor({ "%2": id, "%3": id }, ["%2", "%3"], id)).toThrow("has panes %2 %3");
+  expect(() => paneFor({ "%2": id, "%3": id }, ["%2", "%3"], id)).toThrow("Several Claude panes: %2 " + id);
+  // No id: the only live Claude pane, whatever id a /clear gave it; several refuse.
+  expect(paneFor({ "%0": "cleared-new-id" }, ["%0", "%1"])).toBe("%0");
+  expect(() => paneFor({ "%0": id, "%4": "other" }, ["%0", "%4"])).toThrow("Pick one with --session");
 });

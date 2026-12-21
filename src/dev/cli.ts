@@ -13,21 +13,22 @@ Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours.
 Default: canned fixture sessions.
 --sandbox: a real Claude in its own tmux server, its hooks, transcripts and settings all
   throwaway; --with copies your sessions' transcripts in. Drive it with say/tmux; say and
-  pane default to the sandbox's own session.
+  pane default to the sandbox's one Claude pane.
 --live: real sessions, real actions. Only for the owner's review of a trusted branch.
 Refresh for frontend edits. Restart for backend edits, keeping both URLs and the sandbox Claude.`;
 
 export type Mode = "fixtures" | "sandbox" | "live";
 
 /**
- * The live sandbox pane running a session: the one whose panes/ file (the SessionStart hook
- * writes it) names the id. A fork's file names its parent (ADR 25), so two matches refuse.
+ * The live sandbox pane to drive: the one whose panes/ file (the SessionStart hook writes it)
+ * names the session, or with no id the only live Claude pane, which follows a /clear's new id
+ * and a restore's new pane. Several matches refuse (a fork's file names its parent, ADR 25).
  */
-export function paneFor(files: Record<string, string>, live: string[], sessionId: string): string {
-  const panes = Object.keys(files).filter((pane) => files[pane] === sessionId && live.includes(pane));
+export function paneFor(files: Record<string, string>, live: string[], sessionId?: string): string {
+  const panes = Object.keys(files).filter((pane) => live.includes(pane) && (!sessionId || files[pane] === sessionId));
   if (panes.length === 1) return panes[0]!;
-  if (!panes.length) throw new Error(`No live pane runs session ${sessionId}. Restore it first.`);
-  throw new Error(`Session ${sessionId} has panes ${panes.join(" ")} (a fork records its parent's id). Use c0 dev tmux -t <pane>.`);
+  if (!panes.length) throw new Error(`No live Claude pane${sessionId ? ` runs session ${sessionId}` : ""}. Restore its session first.`);
+  throw new Error(`Several Claude panes: ${panes.map((pane) => `${pane} ${files[pane]}`).join(", ")}. Pick one with --session.`);
 }
 
 export function devUnit(root: string): string {
@@ -138,6 +139,8 @@ export async function dev(args: string[]) {
     const p = sandboxPaths(sandboxDir(runtime, unit));
     if (command === "env") return console.log(`TMUX=${p.socket},0,0 CLAUDE0_HOME=${p.home} HOME=${p.home}`);
     if (command === "tmux") {
+      // `-t "$(c0 dev pane)"` after a refused lookup is `-t ""`, which tmux reads as its current pane.
+      if (rest.some((a, k) => a === "" && rest[k - 1] === "-t")) throw new Error("Empty -t target: c0 dev pane found no pane.");
       const r = Bun.spawnSync(["tmux", "-S", p.socket, ...rest], { stdio: ["inherit", "inherit", "inherit"] });
       process.exitCode = r.exitCode;
       return;
@@ -145,8 +148,8 @@ export async function dev(args: string[]) {
     const session = command === "pane" ? rest : rest[0] === "--session" ? rest.slice(1, 2) : [];
     const text = command === "say" ? rest.slice(session.length ? 2 : 0) : [];
     if ((command === "pane" && rest.length > 1) || (command === "say" && !text.length)) throw new Error(usage);
-    const sessionId = session[0] ?? (await Bun.file(`${p.dir}/sandbox.json`).json()).sessionId;
-    if (!isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
+    const sessionId = session[0];
+    if (sessionId !== undefined && !isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
     const files = await loadPaneSessions(`${p.c0}/panes`);
     const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id}"}`.quiet().text()).trim().split("\n");
     const target = paneFor(files, live, sessionId);

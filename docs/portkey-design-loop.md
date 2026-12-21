@@ -105,11 +105,13 @@ Claude's session id; drive the URL with `bun run shoot` as in the loop above.
   restore moves it to a new, unselected window. `c0 dev say [--session <id>] <text>` types
   the text into that session's pane and presses Enter; `c0 dev pane [<id>]` prints the pane
   id, found through the `panes/` files the SessionStart hook writes. Both default to the
-  sandbox's own session. `c0 dev tmux <args>` runs tmux on the sandbox's server:
+  sandbox's one live Claude pane, which follows a `/clear` and a restore; with several they
+  refuse and list each pane's session. `c0 dev tmux <args>` runs tmux on the sandbox's server:
   `c0 dev tmux send-keys -t "$(c0 dev pane)" Escape`,
   `c0 dev tmux capture-pane -p -t "$(c0 dev pane)"`. An idle `keep` window holds the
-  tmux session open while the Claude is archived. With a fork open, the fork's pane file
-  names its parent (ADR 25), so `say` and `pane` refuse and list both panes.
+  tmux session open while the Claude is archived. A fork's pane file names its parent
+  (ADR 25), so `--session <parent>` with a fork open refuses too. `c0 dev tmux` refuses an
+  empty `-t`, so a failed `$(c0 dev pane)` never lands on the current pane.
 - **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
 - **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
   its trust entry, transcripts, `/model` and `/effort` writes and settings live there;
