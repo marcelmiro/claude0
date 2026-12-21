@@ -76,8 +76,10 @@ and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), ne
 success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
 instead of failing, so a renamed field would pass. Outside strict mode `!body.ok` never
 narrows to the refusal (without `strictNullChecks` any `ok` might be undefined); only
-`body.ok` narrows to the success. The client's own fallback for a body that isn't JSON
-(`.catch(() => ({}))`) is typed `Partial<…>`. A response type that the client builds a
+`body.ok` narrows to the success. The client's own fallback for a body that isn't JSON goes
+through `try { x = await r.json() } catch { x = {} }` with `x` typed `Partial<…>`, never
+`r.json().catch(() => fallback)`: that expression is `any`, so neither the body nor the
+fallback is checked. A response type that the client builds a
 stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
 lacks with their empty values instead of loosening the type.
 
