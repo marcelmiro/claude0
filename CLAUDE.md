@@ -40,7 +40,7 @@ For the installed checkout these are routine, durably-authorized actions — **d
 - Processes share state through `~/.config/claude0/` (config.json, state.json, panes/, verdicts/, …): monitor (fresh per tick), daemon (sidebar renderer, plus its search worker, search indexer and preview popups), bridge.
 - Session discovery correlates Claude process TTYs with tmux pane TTYs, plus per-pane files under `panes/` written by the SessionStart hook (`claude0 setup` installs it); discovery's own fallback resolutions only fill panes with no file (`savePaneSessions` `onlyNew`), never overwrite the hook's ([ADR 25](docs/adr/0025-fork-transcript-seeding.md)). Session data: `~/.claude/projects/*/{sessions-index.json,<id>.jsonl}`.
 - Portkey can't connect (red "offline" pill, or "no response (network)" on screens without one): the phone's queued request failures are `net-trace:` lines in `journalctl --user -u claude0-bridge`; whether the device reached the VM at all is `sudo journalctl -u tailscaled | grep "new contact"` — [docs/portkey.md § Network trace](docs/portkey.md#network-trace).
-- Portkey design work — its design principles, driving it in a real browser (fixtures bridge + inspect-ui), the real-Claude TUI lab (`scripts/lab.sh`): [docs/portkey-design-loop.md](docs/portkey-design-loop.md); review a UI change with the `portkey-ux-reviewer` agent. Backlog: `ideas.txt`.
+- Portkey design work — its design principles, driving it in a real browser (fixtures bridge + inspect-ui), device-faithful screenshots (`scripts/ios-shot.sh`), the real-Claude TUI lab (`scripts/lab.sh`): [docs/portkey-design-loop.md](docs/portkey-design-loop.md); review a UI change with the `portkey-ux-reviewer` agent. Backlog: `ideas.txt`.
 
 ## Conventions
 
