@@ -5,6 +5,7 @@ import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
 import { dialogSig, editedPath } from "./transcript.js";
 import { NO_RESPONSE } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
@@ -73,7 +74,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         /** @type {Partial<AnswerReply>} */
         let d;
         try {
-          d = await r.json();
+          d = await bridgeJson(r);
         } catch {
           d = {};
         }
@@ -135,7 +136,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         /** @type {Partial<ClarifyReply>} */
         let d;
         try {
-          d = await r.json();
+          d = await bridgeJson(r);
         } catch {
           d = {};
         }

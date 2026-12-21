@@ -418,8 +418,8 @@ function CompactRow({ turn }) {
       .join("\n\n"),
   );
   // Closing puts the card back where it was opened from, like the Worked fold (anchorFold).
-  const toggle = (/** @type {MouseEvent} */ e) => {
-    const el = /** @type {HTMLElement} */ (e.currentTarget);
+  const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
+    const el = e.currentTarget;
     if (!open) openTop.current = el.getBoundingClientRect().top;
     anchorFold(el, open ? openTop.current : undefined);
     setOpen(!open);

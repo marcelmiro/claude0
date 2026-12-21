@@ -65,13 +65,11 @@ async function installNewest() {
   await registration?.update();
   const worker = registration?.installing || registration?.waiting;
   if (!worker) return;
-  await /** @type {Promise<void>} */ (
-    new Promise((resolve) => {
-      const settled = () => (worker.state === "activated" || worker.state === "redundant") && resolve();
-      worker.addEventListener("statechange", settled);
-      settled();
-    })
-  );
+  await new Promise((/** @type {(value: void) => void} */ resolve) => {
+    const settled = () => (worker.state === "activated" || worker.state === "redundant") && resolve();
+    worker.addEventListener("statechange", settled);
+    settled();
+  });
 }
 
 // The banner names the build that was active when the page last checked, and shell edits

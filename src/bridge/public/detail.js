@@ -173,9 +173,9 @@ export function Detail() {
   // from above someone reading history. It is set when a full copy shows, set again on the
   // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
   // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
-  const win = useRef(
-    /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */ ({ id: null, from: 0, fresh: false, grown: false }),
-  );
+  /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */
+  const winStart = { id: null, from: 0, fresh: false, grown: false };
+  const win = useRef(winStart);
   const gap = useRef(/** @type {{ search: SearchJump | null, from: number, to: number } | null} */ (null));
   const filledAbove = useRef(false);
   const [, setWinGrown] = useState(0);
@@ -443,9 +443,9 @@ export function Detail() {
       probe.style.cssText = "height:0;overflow:hidden";
       probe.innerHTML = `<div class="bubble assistant md">${"x ".repeat(400)}</div>`;
       el.appendChild(probe);
-      const b = /** @type {HTMLElement} */ (probe.firstElementChild);
-      const cs = getComputedStyle(b);
-      const w = Math.floor(b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      const b = probe.firstElementChild;
+      const cs = b && getComputedStyle(b);
+      const w = b && cs ? Math.floor(b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) : 0;
       probe.remove();
       if (w > 0) bubbleWidth.value = w;
     };

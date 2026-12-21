@@ -5,6 +5,7 @@ import { html } from "./markup.js";
 import { error, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { refreshRepos, repos } from "./repos.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
+import { bridgeJson } from "./bridge-json.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 
@@ -44,7 +45,7 @@ export async function launchSession(repo) {
     /** @type {Partial<ActionReply>} */
     let data;
     try {
-      data = await r.json();
+      data = await bridgeJson(r);
     } catch {
       data = {};
     }
@@ -100,10 +101,10 @@ export function NewSession() {
   useEffect(() => {
     headRef.current?.focus({ preventScroll: true });
     return () =>
-      setTimeout(
-        () => /** @type {HTMLElement | null} */ (document.querySelector('[aria-label="New session"]'))?.focus({ preventScroll: true }),
-        0,
-      );
+      setTimeout(() => {
+        const button = document.querySelector('[aria-label="New session"]');
+        if (button instanceof HTMLElement) button.focus({ preventScroll: true });
+      }, 0);
   }, []);
 
   /** @type {RepoGroup[]} */

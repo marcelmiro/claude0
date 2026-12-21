@@ -21,7 +21,7 @@
     // `/sync.js` and the rest: the bridge serves src/shared/ files at the root.
     "paths": { "/*": ["./src/shared/*"] }
   },
-  "include": ["src/bridge/public/**/*.js", "src/shared/**/*.js"],
+  "include": ["src/bridge/public/**/*.js", "src/shared/**/*.js", "src/bridge/web-types/portkey-globals.d.ts"],
   // The service worker needs the WebWorker lib, which conflicts with DOM: tsconfig.sw.json.
   "exclude": ["src/bridge/public/sw.js", "src/bridge/public/vendor"]
 }

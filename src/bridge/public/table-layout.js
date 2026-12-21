@@ -175,6 +175,14 @@ export function layoutTable({ head, rows }, avail, measure, box) {
 }
 
 /**
+ * A table token. marked's `Token` union includes its catch-all `Generic` (any `type`
+ * string), so comparing `type` alone can't narrow to a table: the fields are checked too.
+ * @param {import("marked").Token} t
+ * @returns {t is import("marked").Tokens.Table}
+ */
+export const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
+
+/**
  * marked options that render top-level tables for the width `width()` returns (0 leaves
  * them to marked). A table inside a list item or quote sits in a narrower box, so it
  * keeps marked's plain table, which pans.
@@ -183,21 +191,19 @@ export function layoutTable({ head, rows }, avail, measure, box) {
  * @returns {import("marked").MarkedExtension}
  */
 export function sizedTables(width, metrics = browserMetrics) {
-  const topLevel = new WeakSet();
+  // Each top-level table by the token marked later hands the renderer, typed only as a token.
+  /** @type {WeakMap<object, import("marked").Tokens.Table>} */
+  const topLevel = new WeakMap();
   return {
-    hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => t.type === "table" && topLevel.add(t)), tokens) },
+    hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => isTable(t) && topLevel.set(t, t)), tokens) },
     // marked calls an extension's renderer only with tokens of its `name`'s type.
     extensions: [
       {
         name: "table",
         renderer(token) {
           const w = width();
-          return (
-            (w &&
-              topLevel.has(token) &&
-              tableHtml(/** @type {import("marked").Tokens.Table} */ (token), (t) => this.parser.parseInline(t), w, metrics())) ||
-            false
-          );
+          const table = topLevel.get(token);
+          return (w && table && tableHtml(table, (t) => this.parser.parseInline(t), w, metrics())) || false;
         },
       },
     ],
@@ -266,7 +272,11 @@ export function browserMetrics() {
   const S = "Queue 1,024MB (ceiling) staff — run";
   probe.innerHTML = `<table><tr><th><span>${S}</span></th><td><span>${S}</span><code>${S}</code></td></tr></table><div class="trec"><div class="rf"><span class="rk"><span>${S}</span></span><span class="rv"><span>${S}</span><code>${S}</code></span></div></div>`;
   document.body.appendChild(probe);
-  const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
+  const q = (/** @type {string} */ sel) => {
+    const el = probe.querySelector(sel);
+    if (!el) throw new Error(`table probe has no ${sel}`); // the probe's markup above has each
+    return el;
+  };
   const pad = (/** @type {Element} */ el) => {
     const cs = getComputedStyle(el);
     return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
@@ -290,7 +300,8 @@ export function browserMetrics() {
     recPad: pad(q(".trec .rf")) + border(q(".trec")),
     labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap),
   };
-  const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) throw new Error("no 2d canvas to measure tables with");
   /** @type {Map<string, Map<string, number>>} */
   const charW = new Map();
   const raw = (/** @type {string} */ font, /** @type {string} */ text) => {

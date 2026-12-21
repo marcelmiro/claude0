@@ -18,16 +18,18 @@ export function topInset(scroller) {
 /** @param {HTMLElement} scroller */
 export function reportBounds(scroller) {
   // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
-  const docs = [
-    .../** @type {NodeListOf<HTMLElement>} */ (scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")),
-  ].filter((d) => !d.closest(".wfold-body"));
+  const docs = [...scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")]
+    .filter((d) => d instanceof HTMLElement)
+    .filter((d) => !d.closest(".wfold-body"));
   const doc = docs[docs.length - 1];
   if (!doc) return null;
-  const block = /** @type {HTMLElement | null} */ (doc.closest(".illustrated")) || doc;
+  const illustrated = doc.closest(".illustrated");
+  const block = illustrated instanceof HTMLElement ? illustrated : doc;
   const top = topIn(scroller, block);
   const start = top - topInset(scroller);
   if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
-  return { report: /** @type {HTMLElement} */ (doc.closest(".ex")).dataset.report, start };
+  const ex = doc.closest(".ex");
+  return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
 }
 
 // Leave the prompt in view when the match is near it. Deep in a long passage,

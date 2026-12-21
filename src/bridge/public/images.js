@@ -42,7 +42,7 @@ export const imageSrc = (/** @type {string} */ ref) => `/sessions/${encodeURICom
 /** @param {{ src: string }} props */
 export function TranscriptImage({ src }) {
   const known = imgLoaded.has(src);
-  const [phase, setPhase] = useState(/** @type {"wait" | "loading" | "shown" | "failed"} */ (known ? "loading" : "wait")); // wait → loading → shown | failed
+  const [phase, setPhase] = useState(/** @returns {"wait" | "loading" | "shown" | "failed"} */ () => (known ? "loading" : "wait")); // wait → loading → shown | failed
   const holding = useRef(false); // owns one of the loader's slots
   const release = () => {
     if (!holding.current) return;

@@ -2,7 +2,7 @@
 // `<!-- chart: bar|hbar|line [stacked] -->` hint draws as an SVG chart with the table one
 // tap away. The terminal shows the plain table; the hint is an HTML comment it ignores.
 // Claude learns the convention from the SessionStart hook (src/session-context.md).
-import { browserMetrics, tableHtml } from "./table-layout.js";
+import { browserMetrics, isTable, tableHtml } from "./table-layout.js";
 
 /** A hint line: the whole html token is the comment. */
 export const HINT = /^\s*<!--\s*chart:\s*(bar|hbar|line)\b([^>]*)-->\s*$/i;
@@ -19,7 +19,8 @@ const esc = (/** @type {unknown} */ t) =>
  * @returns {import("marked").MarkedExtension}
  */
 export function chartedTables(width, metrics = browserMetrics) {
-  /** @type {WeakMap<object, { type: string, stacked: boolean }>} */
+  // Each hinted table by the token marked later hands the renderer, typed only as a token.
+  /** @type {WeakMap<object, { table: import("marked").Tokens.Table, type: string, stacked: boolean }>} */
   const hinted = new WeakMap();
   return {
     hooks: {
@@ -30,8 +31,7 @@ export function chartedTables(width, metrics = browserMetrics) {
           let j = i + 1;
           while (tokens[j]?.type === "space") j++;
           const table = tokens[j];
-          if (table && table.type === "table")
-            hinted.set(table, { type: (m[1] ?? "").toLowerCase(), stacked: /stacked/i.test(m[2] ?? "") });
+          if (table && isTable(table)) hinted.set(table, { table, type: (m[1] ?? "").toLowerCase(), stacked: /stacked/i.test(m[2] ?? "") });
         }
         return tokens;
       },
@@ -43,8 +43,7 @@ export function chartedTables(width, metrics = browserMetrics) {
           const hint = hinted.get(token);
           const w = hint ? width() : 0;
           if (!hint || !w) return false;
-          const t = /** @type {import("marked").Tokens.Table} */ (token);
-          return tableChart(t, hint, w, (x) => this.parser.parseInline(x), metrics());
+          return tableChart(hint.table, hint, w, (x) => this.parser.parseInline(x), metrics());
         },
       },
     ],
@@ -65,7 +64,8 @@ export function scale(max) {
   if (!(max > 0)) return { max: 1, ticks: [0, 1] };
   const raw = max / 3,
     p = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = /** @type {number} */ ([1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw));
+  // p ≤ raw < 10p, so a step always fits.
+  const step = [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw) ?? 10 * p;
   const top = Math.ceil(max / step - 1e-9) * step;
   const ticks = [];
   for (let v = 0; v <= top + step / 2; v += step) ticks.push(+v.toPrecision(12));
@@ -163,8 +163,9 @@ export function chartSpecs(token, hint) {
   let partial = false;
   token.header.forEach((h, k) => {
     if (k === labelCol) return;
-    const cells = /** @type {{ v: number, pct: boolean }[]} */ (col(k));
-    if (!cells.every(Boolean)) {
+    const all = col(k);
+    const cells = all.filter((c) => c !== null);
+    if (cells.length < all.length) {
       if (k > labelCol) partial = true;
       return;
     }
@@ -380,8 +381,7 @@ function line(s, series, W) {
  * @param {MouseEvent} e
  */
 export function chartTap(e) {
-  const target = /** @type {Element | null} */ (e.target);
-  const b = target && target.closest ? target.closest("g.b") : null;
+  const b = e.target instanceof Element ? e.target.closest("g.b") : null;
   const svg = b && b.closest("svg");
   if (!b || !svg) return false;
   const on = !b.classList.contains("on");
@@ -389,8 +389,7 @@ export function chartTap(e) {
   if (on) b.classList.add("on");
   const leg = svg.previousElementSibling;
   if (leg && leg.classList.contains("ch-legend")) {
-    const barEl = /** @type {HTMLElement} */ (b);
-    const vals = on ? (barEl.dataset.v || "").split("|") : [];
+    const vals = on ? (b.getAttribute("data-v") || "").split("|") : [];
     leg.querySelectorAll("b").forEach((el, k) => (el.textContent = vals[k] || ""));
   }
   return true;

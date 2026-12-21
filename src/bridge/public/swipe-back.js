@@ -50,15 +50,9 @@ function inSwipeEdgeZone(x) {
  */
 export function useSwipeBack(onBack, deps = []) {
   const rootRef = useRef(/** @type {HTMLElement | null} */ (null));
-  const drag = useRef(
-    /** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */ ({
-      x: 0,
-      y: 0,
-      active: false,
-      dx: 0,
-      decided: true,
-    }),
-  );
+  /** @type {{ x: number, y: number, active: boolean, dx: number, decided: boolean, hScroller?: Element | null }} */
+  const dragStart = { x: 0, y: 0, active: false, dx: 0, decided: true };
+  const drag = useRef(dragStart);
 
   useEffect(() => {
     // Only a rendered screen joins the stack. DiffView, FilesView and SubagentView stay

@@ -3,6 +3,6 @@
 {
   "extends": "./tsconfig.web.json",
   "compilerOptions": { "lib": ["ESNext", "WebWorker"] },
-  "include": ["src/bridge/public/sw.js", "src/bridge/web-types/sw-globals.d.ts"],
+  "include": ["src/bridge/public/sw.js", "src/bridge/web-types/sw-globals.d.ts", "src/bridge/web-types/portkey-globals.d.ts"],
   "exclude": []
 }

@@ -15,10 +15,50 @@ const KEY = "claude0-failed-sends";
 /** @returns {FailedSend[]} */
 function readFailures() {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || "null") || [];
+    const stored = JSON.parse(localStorage.getItem(KEY) || "null");
+    /** @type {unknown[]} */
+    const list = Array.isArray(stored) ? stored : [];
+    return list.flatMap((v) => storedFailure(v) ?? []);
   } catch {
     return [];
   }
+}
+/**
+ * A failed send as `saveFailures` stores it (no `blob`, no `retrying`), or null when it
+ * isn't one.
+ * @param {unknown} v
+ * @returns {FailedSend | null}
+ */
+function storedFailure(v) {
+  if (!v || typeof v !== "object") return null;
+  if (!("id" in v) || typeof v.id !== "string" || !("sid" in v) || typeof v.sid !== "string") return null;
+  if (!("title" in v) || typeof v.title !== "string" || !("text" in v) || typeof v.text !== "string") return null;
+  if (!("after" in v) || typeof v.after !== "number") return null;
+  /** @type {unknown[]} */
+  const items = "items" in v && Array.isArray(v.items) ? v.items : [];
+  /** @type {unknown[]} */
+  const dictated = "dictated" in v && Array.isArray(v.dictated) ? v.dictated : [];
+  const reason = "reason" in v && (typeof v.reason === "string" || typeof v.reason === "number") ? v.reason : undefined;
+  return {
+    id: v.id,
+    sid: v.sid,
+    title: v.title,
+    text: v.text,
+    items: items.flatMap((a) =>
+      a && typeof a === "object" && "kind" in a && (a.kind === "image" || a.kind === "file") && "name" in a && typeof a.name === "string"
+        ? [{ kind: a.kind, name: a.name, url: "url" in a && typeof a.url === "string" ? a.url : undefined }]
+        : [],
+    ),
+    usedDraft: "usedDraft" in v && typeof v.usedDraft === "string" ? v.usedDraft : undefined,
+    dictated: dictated.flatMap((d) =>
+      d && typeof d === "object" && "raw" in d && typeof d.raw === "string" && "final" in d && typeof d.final === "string"
+        ? [{ id: !("id" in d) ? undefined : typeof d.id === "string" ? d.id : null, raw: d.raw, final: d.final }]
+        : [],
+    ),
+    after: v.after,
+    reason,
+    uncertain: "uncertain" in v && typeof v.uncertain === "boolean" ? v.uncertain : undefined,
+  };
 }
 
 export const failedSends = signal(readFailures());
