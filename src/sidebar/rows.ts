@@ -99,6 +99,9 @@ const SECTION_HINTS: Record<Section, string> = {
   done: "↵  e f  ?",
 };
 
+/** RECENT rows the inbox lists; one more than this shows outright rather than as "+1 more". */
+const RECENT_SHOWN = 5;
+
 // the overflow indicator's words, in section order. Only sections that may need
 // you count: hidden parked and recent rows are left unannounced.
 const SECTION_LABELS: [Section, string][] = [
@@ -312,10 +315,13 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
 
   if (done.length) {
     lines.push("");
-    header("RECENT", null, C.dim);
-    for (const s of done) {
+    header("RECENT", done.length, C.dim);
+    // the rest stay one `/` away: search's empty query lists every session newest first
+    const shown = done.length > RECENT_SHOWN + 1 ? done.slice(0, RECENT_SHOWN) : done;
+    for (const s of shown) {
       push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(s.archivedAt!, now), rightColor: C.dim, oneLine: true }));
     }
+    if (shown.length < done.length) lines.push(fg(C.dim, truncate(` +${done.length - shown.length} more · / to search`, width)));
   }
 
   if (!sessions.length) {
