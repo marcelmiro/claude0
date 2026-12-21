@@ -1,7 +1,15 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { readSearchArtifacts, scoreSearchEntry, filterAndRankEntries, searchEntries, addContentSnippets, type SearchEntry } from "./search";
+import {
+  loadAllSessions,
+  readSearchArtifacts,
+  scoreSearchEntry,
+  filterAndRankEntries,
+  searchEntries,
+  addContentSnippets,
+  type SearchEntry,
+} from "./search";
 import type { ContentIndex } from "./search-index";
 
 let dir: string;
@@ -215,4 +223,40 @@ test("empty query returns recency order untouched", () => {
   const newer = mkEntry({ summary: "new", modified: new Date("2026-07-01") });
   const ranked = filterAndRankEntries([newer, older], "");
   expect(ranked.map((e) => e.sessionId)).toEqual([newer.sessionId, older.sessionId]);
+});
+
+// --- loadAllSessions ------------------------------------------------------------
+
+test("a transcript whose first record with a cwd is longer than 32KB is still listed", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const record = (id: string, prompt: string) =>
+    [
+      { type: "permission-mode", permissionMode: "default" },
+      { type: "user", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id, message: { role: "user", content: prompt } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n") + "\n";
+  writeFileSync(`${project}/11111111-1111-1111-1111-111111111111.jsonl`, record("11111111-1111-1111-1111-111111111111", "short prompt"));
+  writeFileSync(
+    `${project}/22222222-2222-2222-2222-222222222222.jsonl`,
+    record("22222222-2222-2222-2222-222222222222", `pasted ${"x".repeat(40_000)}`),
+  );
+  const rows = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(rows.map((r) => r.sessionId).sort()).toEqual(["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"]);
+  expect(rows.find((r) => r.sessionId.startsWith("2"))?.projectPath).toBe("/home/x/dev/repo");
+});
+
+test("a session whose first record with a cwd is not its prompt still gets its first prompt", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const id = "33333333-3333-3333-3333-333333333333";
+  const lines = [
+    { type: "summary", summary: "s".repeat(40_000) },
+    { type: "system", subtype: "compact_boundary", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id },
+    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: "the prompt after the compaction" } },
+  ];
+  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(row?.firstPrompt).toBe("the prompt after the compaction");
 });

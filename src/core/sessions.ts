@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import type { Session, SessionIndex, PaneInfo, TranscriptRecord } from "../types";
+import type { Session, PaneInfo, TranscriptRecord } from "../types";
 import { listPanes, capturePane } from "./tmux";
 import { dictatedSessionId, findClaudeProcesses } from "./process";
 import { detectStatus, type StatusResult } from "./status";
@@ -11,7 +11,7 @@ import { eventSourcedStatus } from "./hook-events";
 import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, hasParkedJob } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
-import { parseRecord, parseSessionIndex } from "./claude-formats";
+import { parseRecord } from "./claude-formats";
 import { unwrapPastedContent } from "./pasted-content";
 import { queuedPromptText } from "./transcript";
 
@@ -57,11 +57,11 @@ export function resolvePaneSessionId(
 /**
  * Discover all Claude Code sessions using a two-phase approach:
  * Phase A: Active sessions from tmux panes (source of truth)
- * Phase B: Idle sessions from index files (secondary, filtered)
+ * Phase B: Idle sessions from recent transcripts (secondary, filtered)
  */
 /**
  * Phase B (archived sweep) result cache, opt-in via `archivedTtlMs`. The sweep globs
- * every project dir and re-reads index files, dominating a discovery cycle, yet archived
+ * every project dir and re-reads recent transcripts, dominating a discovery cycle, yet archived
  * sessions change on human timescales. Reused only while BOTH hold: the entry is younger
  * than the caller's TTL, and the ACTIVE session-id set is unchanged — a just-killed pane
  * must re-enter the archived list immediately (not vanish from both lists until the TTL
@@ -71,7 +71,7 @@ let archivedCache: { ts: number; activeKey: string; sessions: Session[] } | null
 
 export async function discoverSessions(opts?: {
   persistPanes?: boolean;
-  skipArchivedSummaries?: boolean;
+  skipArchived?: boolean;
   nameMap?: Record<string, string>;
   archivedTtlMs?: number;
 }): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
@@ -180,20 +180,21 @@ export async function discoverSessions(opts?: {
     await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }
 
-  // Phase B: Discover archived sessions from index files. With `archivedTtlMs` (bridge
-  // opt-in — never for skipArchivedSummaries results, whose entries lack summaries),
-  // reuse the cached sweep while it's fresh AND the active id set is unchanged.
-  const cacheable = opts?.archivedTtlMs !== undefined && !opts?.skipArchivedSummaries;
+  // Phase B: Discover archived sessions from recent transcripts. With `archivedTtlMs` (bridge
+  // opt-in), reuse the cached sweep while it's fresh AND the active id set is unchanged.
+  const cacheable = opts?.archivedTtlMs !== undefined && !opts?.skipArchived;
   const activeKey = activeSessions
     .map((s) => s.id)
     .filter(Boolean)
     .sort()
     .join(",");
   let archivedSessions: Session[];
-  if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts.archivedTtlMs! && archivedCache.activeKey === activeKey) {
+  if (opts?.skipArchived) {
+    archivedSessions = [];
+  } else if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts.archivedTtlMs! && archivedCache.activeKey === activeKey) {
     archivedSessions = archivedCache.sessions;
   } else {
-    archivedSessions = await discoverArchivedSessions(projectsDir, activeSessions, opts?.skipArchivedSummaries);
+    archivedSessions = await discoverArchivedSessions(projectsDir, activeSessions);
     if (cacheable) archivedCache = { ts: Date.now(), activeKey, sessions: archivedSessions };
   }
 
@@ -288,15 +289,6 @@ async function enrichUnmatchedSessions(
       const projectDir = `${projectsDir}/${encodedPath}`;
       const repoName = repoNameFromPath(repoPath);
 
-      // Read the index once for summary lookup
-      let index: SessionIndex | null = null;
-      try {
-        const raw = await Bun.file(`${projectDir}/sessions-index.json`).text();
-        index = parseSessionIndex(raw);
-      } catch {
-        // No index — will fall back to JSONL first prompt
-      }
-
       // Scan JSONL files and rank by actual file mtime (most recently written = active)
       const jsonlGlob = new Bun.Glob("*.jsonl");
       const candidates: Array<{ sessionId: string; mtime: number }> = [];
@@ -354,7 +346,7 @@ async function enrichUnmatchedSessions(
           if (!candidateSet.has(sessionId)) continue;
 
           const candidate = candidates.find((c) => c.sessionId === sessionId);
-          await enrichSession(session, sessionId, candidate?.mtime, index, projectDir);
+          await enrichSession(session, sessionId, candidate?.mtime, projectDir);
           claimedIds.add(sessionId);
 
           // Cache window-name matches — these are reliable (Claude0 set the name)
@@ -408,7 +400,7 @@ async function enrichUnmatchedSessions(
         for (const { session, candidateIdx } of scores) {
           if (assignedSessions.has(session) || assignedCandidates.has(candidateIdx)) continue;
           const { sessionId, mtime } = candidateMessages[candidateIdx]!;
-          await enrichSession(session, sessionId, mtime, index, projectDir);
+          await enrichSession(session, sessionId, mtime, projectDir);
           claimedIds.add(sessionId);
           assignedSessions.add(session);
           assignedCandidates.add(candidateIdx);
@@ -441,7 +433,7 @@ async function enrichUnmatchedSessions(
         const { sessionId, mtime } = newestUnclaimed;
         const session = soleUnmatched;
 
-        await enrichSession(session, sessionId, mtime, index, projectDir);
+        await enrichSession(session, sessionId, mtime, projectDir);
         claimedIds.add(sessionId);
 
         // NOTE: We intentionally do NOT cache mtime-heuristic assignments in
@@ -467,27 +459,14 @@ function normalizeWindowName(windowName: string | undefined, repoName: string): 
   return stripped;
 }
 
-/** Populate a session object with metadata from index/JSONL */
-async function enrichSession(
-  session: Session,
-  sessionId: string,
-  mtime: number | undefined,
-  index: SessionIndex | null,
-  projectDir: string,
-): Promise<void> {
+/** Populate a session object with metadata from its JSONL */
+async function enrichSession(session: Session, sessionId: string, mtime: number | undefined, projectDir: string): Promise<void> {
   session.id = sessionId;
   if (mtime) session.modified = new Date(mtime);
 
-  const entry = index?.entries.find((e) => e.sessionId === sessionId);
-  if (entry) {
-    session.messageCount = entry.messageCount;
-    session.summary = (entry.summary || entry.firstPrompt || "").replace(/\s+/g, " ").trim();
-    session.firstPrompt = entry.firstPrompt || "";
-  } else {
-    const prompt = await getFirstUserPrompt(`${projectDir}/${sessionId}.jsonl`);
-    session.summary = prompt;
-    session.firstPrompt = prompt;
-  }
+  const prompt = await getFirstUserPrompt(`${projectDir}/${sessionId}.jsonl`);
+  session.summary = prompt;
+  session.firstPrompt = prompt;
 }
 
 /**
@@ -581,7 +560,7 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
     branch,
     status: resolved.status,
     statusSource: resolved.source,
-    messageCount: activeInfo?.messageCount ?? 0,
+    messageCount: 0,
     summary: activeInfo?.summary ?? "",
     modified: activeInfo?.modified ? new Date(activeInfo.modified) : new Date(),
     firstPrompt: activeInfo?.firstPrompt ?? "",
@@ -598,8 +577,8 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
 }
 
 /**
- * Find session info from the index. If knownSessionId is provided (from lsof),
- * look it up directly. Otherwise fall back to the most recently modified JSONL.
+ * Find an active session's info from its JSONL, looked up by the session id lsof found
+ * (null without one).
  */
 export async function findActiveSessionInfo(
   projectsDir: string,
@@ -607,7 +586,6 @@ export async function findActiveSessionInfo(
   knownSessionId?: string,
 ): Promise<{
   sessionId: string;
-  messageCount: number;
   summary: string;
   modified?: string;
   firstPrompt: string;
@@ -900,27 +878,10 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
 async function readSessionInfo(
   projectDir: string,
   sessionId: string,
-): Promise<{ sessionId: string; messageCount: number; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
-  let messageCount = 0;
-  let summary = "";
+): Promise<{ sessionId: string; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
   let modified: string | undefined;
-  let firstPrompt = "";
 
-  try {
-    const indexPath = `${projectDir}/sessions-index.json`;
-    const raw = await Bun.file(indexPath).text();
-    const entry = parseSessionIndex(raw)?.entries.find((e) => e.sessionId === sessionId);
-    if (entry) {
-      messageCount = entry.messageCount;
-      summary = (entry.summary || entry.firstPrompt || "").replace(/\s+/g, " ").trim();
-      modified = entry.modified;
-      firstPrompt = entry.firstPrompt || "";
-    }
-  } catch {
-    // No index file or malformed — that's fine
-  }
-
-  // Use JSONL file mtime as authoritative last-activity time
+  // The JSONL file mtime is the last-activity time
   const jsonlPath = `${projectDir}/${sessionId}.jsonl`;
   try {
     const stat = await Bun.file(jsonlPath).stat();
@@ -929,166 +890,78 @@ async function readSessionInfo(
     }
   } catch {}
 
-  // If no summary from index, read first user prompt from the JSONL
-  if (!summary) {
-    summary = await getFirstUserPrompt(jsonlPath);
-    if (!firstPrompt) firstPrompt = summary;
-  }
+  const summary = await getFirstUserPrompt(jsonlPath);
+  const firstPrompt = summary;
 
   const lastPrompt = await getLatestUserPrompt(jsonlPath);
 
-  return { sessionId, messageCount, summary, modified, firstPrompt, lastPrompt };
+  return { sessionId, summary, modified, firstPrompt, lastPrompt };
 }
 
 /**
- * Phase B: Discover archived sessions from session index files.
- * Skips entries that match an active session (same project + session ID),
- * and entries older than 24 hours.
+ * Phase B: Discover archived sessions from transcripts written in the last 24 hours.
+ * Skips transcripts that match an active session.
  */
-async function discoverArchivedSessions(projectsDir: string, activeSessions: Session[], skipSummaries = false): Promise<Session[]> {
+async function discoverArchivedSessions(projectsDir: string, activeSessions: Session[]): Promise<Session[]> {
   // Build set of active session IDs to avoid duplicating active sessions as archived
   const activeSessionIds = new Set<string>(activeSessions.filter((s) => s.id).map((s) => s.id));
 
-  const glob = new Bun.Glob("*/sessions-index.json");
-  const indexFiles: string[] = [];
-
-  try {
-    for await (const path of glob.scan({ cwd: projectsDir, absolute: true })) {
-      indexFiles.push(path);
-    }
-  } catch {
-    return [];
-  }
-
   const sessions: Session[] = [];
   const archiveWindow = 24 * 60 * 60 * 1000;
-  const indexSessionIds = new Set<string>();
 
-  for (const indexFile of indexFiles) {
-    try {
-      const raw = await Bun.file(indexFile).text();
-      const index = parseSessionIndex(raw);
-      if (!index) continue;
+  try {
+    const jsonlGlob = new Bun.Glob("*/*.jsonl");
+    for await (const path of jsonlGlob.scan({ cwd: projectsDir, absolute: true })) {
+      try {
+        const sessionId = path
+          .split("/")
+          .pop()!
+          .replace(/\.jsonl$/, "");
 
-      for (const entry of index.entries) {
-        indexSessionIds.add(entry.sessionId);
+        if (activeSessionIds.has(sessionId)) continue;
 
-        if (entry.isSidechain) continue;
-
-        // Skip AI naming sessions created by `claude -p` in names.ts
-        if (entry.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
-
-        // Skip if this session is already active
-        if (activeSessionIds.has(entry.sessionId)) continue;
-
-        // Skip entries older than 24h
-        const modifiedMs = new Date(entry.modified).getTime();
-        const ageMs = Date.now() - modifiedMs;
+        // Check mtime — skip files older than 24h (cheap stat, no file read)
+        const file = Bun.file(path);
+        const stat = await file.stat();
+        if (!stat) continue;
+        const ageMs = Date.now() - stat.mtimeMs;
         if (ageMs > archiveWindow) continue;
 
-        let baseRepoPath = entry.projectPath;
+        // Parse the JSONL for metadata
+        const metadata = await parseJsonlMetadata(path);
+        if (!metadata) continue;
+
+        // Skip AI naming sessions created by `claude -p` in names.ts
+        if (metadata.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
+
+        let baseRepoPath = metadata.projectPath;
         try {
-          baseRepoPath = await getBaseRepoPath(entry.projectPath);
+          baseRepoPath = await getBaseRepoPath(metadata.projectPath);
         } catch {}
         const repo = repoNameFromPath(baseRepoPath);
-
-        // For archived sessions, use index summary or fetch last assistant message
-        let summary = (entry.summary || entry.firstPrompt || "").replace(/\s+/g, " ").trim();
-        let branch = entry.gitBranch || "";
-        if (!skipSummaries && entry.fullPath) {
-          try {
-            const tail = await readSessionTail(entry.fullPath);
-            if (tail.lastMessage) {
-              summary = tail.lastMessage;
-            }
-            // Resolve "HEAD" (detached) to actual branch from JSONL
-            if (tail.gitBranch && (!branch || branch === "HEAD")) {
-              branch = tail.gitBranch;
-            }
-          } catch {
-            // keep existing summary/branch
-          }
-        }
+        const summary = metadata.lastAssistantMessage || metadata.firstPrompt || "";
 
         sessions.push({
-          id: entry.sessionId,
+          id: sessionId,
           repo,
-          repoPath: entry.projectPath,
+          repoPath: metadata.projectPath,
           baseRepoPath,
-          branch,
+          branch: metadata.gitBranch,
           status: "archived",
-          messageCount: entry.messageCount,
+          messageCount: metadata.messageCount,
           summary,
-          modified: new Date(entry.modified),
-          firstPrompt: entry.firstPrompt || "",
+          modified: new Date(stat.mtimeMs),
+          firstPrompt: metadata.firstPrompt || "",
           lastPrompt: "",
           name: "",
           tmuxPane: undefined,
         });
+      } catch {
+        continue;
       }
-    } catch {
-      continue;
     }
-  }
-
-  // Fallback: scan for JSONL files not covered by any index
-  // When skipSummaries is set, skip the expensive JSONL parse entirely — only stat for recency
-  if (!skipSummaries) {
-    try {
-      const jsonlGlob = new Bun.Glob("*/*.jsonl");
-      for await (const path of jsonlGlob.scan({ cwd: projectsDir, absolute: true })) {
-        try {
-          const sessionId = path
-            .split("/")
-            .pop()!
-            .replace(/\.jsonl$/, "");
-
-          // Skip if already known from active sessions or index files
-          if (activeSessionIds.has(sessionId) || indexSessionIds.has(sessionId)) continue;
-
-          // Check mtime — skip files older than 24h (cheap stat, no file read)
-          const file = Bun.file(path);
-          const stat = await file.stat();
-          if (!stat) continue;
-          const ageMs = Date.now() - stat.mtimeMs;
-          if (ageMs > archiveWindow) continue;
-
-          // Parse the JSONL for metadata
-          const metadata = await parseJsonlMetadata(path);
-          if (!metadata) continue;
-
-          // Skip AI naming sessions created by `claude -p` in names.ts
-          if (metadata.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
-
-          let baseRepoPath = metadata.projectPath;
-          try {
-            baseRepoPath = await getBaseRepoPath(metadata.projectPath);
-          } catch {}
-          const repo = repoNameFromPath(baseRepoPath);
-          const summary = metadata.lastAssistantMessage || metadata.firstPrompt || "";
-
-          sessions.push({
-            id: sessionId,
-            repo,
-            repoPath: metadata.projectPath,
-            baseRepoPath,
-            branch: metadata.gitBranch,
-            status: "archived",
-            messageCount: metadata.messageCount,
-            summary,
-            modified: new Date(stat.mtimeMs),
-            firstPrompt: metadata.firstPrompt || "",
-            lastPrompt: "",
-            name: "",
-            tmuxPane: undefined,
-          });
-        } catch {
-          continue;
-        }
-      }
-    } catch {
-      // Glob scan failed — not fatal
-    }
+  } catch {
+    // Glob scan failed — not fatal
   }
 
   return sessions;
@@ -1390,79 +1263,6 @@ export function promptTextOf(rec: TranscriptRecord): string {
   if (typeof content === "string") return unwrapPastedContent(content);
   if (!Array.isArray(content)) return ""; // isPromptRecord passes a user record only with string or block content
   return content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [unwrapPastedContent(b.text)] : [])).join(" ");
-}
-
-export interface SessionTailInfo {
-  lastMessage: string;
-  gitBranch: string;
-}
-
-/**
- * Read the tail of a JSONL session file and extract the last assistant message
- * and most recent git branch. Only reads the last 32KB to avoid loading multi-MB files.
- * @param maxMessageLength - truncate the last message to this length (default 200)
- */
-export async function readSessionTail(sessionPath: string, maxMessageLength = 200): Promise<SessionTailInfo> {
-  try {
-    const file = Bun.file(sessionPath);
-    const stat = await file.stat();
-    if (!stat) return { lastMessage: "", gitBranch: "" };
-
-    const TAIL_SIZE = 32 * 1024;
-    const offset = Math.max(0, stat.size - TAIL_SIZE);
-    const chunk = await file.slice(offset, stat.size).text();
-    const lines = chunk.trim().split("\n").filter(Boolean);
-
-    // If we sliced mid-file, the first line is likely truncated — skip it
-    const startIdx = offset > 0 ? 1 : 0;
-
-    let lastMessage = "";
-    let gitBranch = "";
-
-    // Walk backwards to find last assistant message and most recent non-HEAD branch
-    for (let i = lines.length - 1; i >= startIdx; i--) {
-      try {
-        const parsed = parseRecord(lines[i]!);
-        if (!parsed) continue;
-
-        // Capture most recent non-HEAD gitBranch (HEAD = detached, not useful)
-        if (!gitBranch && parsed.gitBranch && parsed.gitBranch !== "HEAD") {
-          gitBranch = parsed.gitBranch;
-        }
-
-        if (!lastMessage && parsed.type === "assistant") {
-          let text = "";
-          if (typeof parsed.message?.content === "string") {
-            text = parsed.message.content;
-          } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find((block) => block.type === "text");
-            if (textBlock?.text) {
-              text = textBlock.text;
-            }
-          }
-
-          if (text) {
-            const clean = text.replace(/\s+/g, " ").trim();
-            lastMessage = clean.length > maxMessageLength ? clean.slice(0, maxMessageLength) + "..." : clean;
-          }
-        }
-
-        if (lastMessage && gitBranch) break;
-      } catch {
-        continue;
-      }
-    }
-
-    return { lastMessage, gitBranch };
-  } catch {
-    return { lastMessage: "", gitBranch: "" };
-  }
-}
-
-/** Convenience wrapper — returns just the last assistant message (200 char limit). */
-export async function getLastAssistantMessage(sessionPath: string): Promise<string> {
-  const { lastMessage } = await readSessionTail(sessionPath);
-  return lastMessage;
 }
 
 /** Strip ANSI escape sequences and control characters from terminal output. */

@@ -43,25 +43,6 @@ export interface Session {
  */
 export type RestoreState = "yes" | "relocated" | "no";
 
-export interface SessionIndexEntry {
-  sessionId: string;
-  fullPath: string;
-  fileMtime: number;
-  firstPrompt: string;
-  summary: string;
-  messageCount: number;
-  created: string;
-  modified: string;
-  gitBranch: string;
-  projectPath: string;
-  isSidechain: boolean;
-}
-
-export interface SessionIndex {
-  version: number;
-  entries: SessionIndexEntry[];
-}
-
 export interface PaneInfo {
   tty: string;
   paneId: string;

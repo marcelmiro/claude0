@@ -2394,8 +2394,8 @@ async function route(req: Request): Promise<Response> {
   const restore = path.match(/^\/sessions\/([^/]+)\/restore$/);
   if (method === "POST" && restore) {
     const id = decodeURIComponent(restore[1]!);
-    // Full discovery (NOT skipArchivedSummaries — that flag also skips the fallback JSONL
-    // scan, dropping index-less sessions the phone DID list → spurious not-found).
+    // Full discovery (NOT skipArchived — that drops the archived sessions the phone DID
+    // list → spurious not-found).
     const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.

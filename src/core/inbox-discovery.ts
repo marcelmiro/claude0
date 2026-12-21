@@ -34,7 +34,7 @@ const SCRIPT_WAIT_CAP_MS = 12 * 60 * 60 * 1000;
 
 export async function discoveryTick(store: InboxStore): Promise<void> {
   const nameCache = await loadNameCache(); // AI names, same source as the TUI
-  const { sessions } = await discoverSessions({ skipArchivedSummaries: true, nameMap: nameCache.names });
+  const { sessions } = await discoverSessions({ skipArchived: true, nameMap: nameCache.names });
   // Every tmux pane id, Claude or not (empty = tmux failed: no pane counts as closed).
   // Listed BEFORE dispositions load: park/snooze verbs write the disposition before
   // killing the pane, so a kill seen here has its disposition visible below.

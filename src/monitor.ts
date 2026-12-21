@@ -77,7 +77,7 @@ import { has, isRecord, parseJson } from "./core/parse";
 
 /**
  * Quick-discover active Claude sessions. Much lighter than discoverSessions() —
- * skips index files, archive scanning, lsof, git branch, name resolution.
+ * skips archive scanning, lsof, git branch, name resolution.
  * Only needs: which panes have Claude, what status are they in.
  * Returns sessions with their current status and all tmux panes.
  */
