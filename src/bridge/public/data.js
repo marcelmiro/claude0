@@ -1092,6 +1092,8 @@ export function back() {
   rewindFloor.value = null;
   composerPrefill.value = null;
   closeAgents();
+  diffView.value = null; // a diff or changed-files view belongs to the closed session
+  filesView.value = false;
 }
 
 // Triage forward: jump to the next session needing attention (cycling past the
