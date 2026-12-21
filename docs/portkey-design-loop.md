@@ -117,7 +117,7 @@ Claude's session id; drive the URL with `bun run shoot` as in the loop above.
   its trust entry, transcripts, `/model` and `/effort` writes and settings live there;
   of `~/.claude/settings.json` only the `statusLine` is copied. The claude0 hooks are this
   checkout's, writing into the sandbox's claude0 directory, and the daemon's discovery
-  pass runs on the sandbox every 3s. `c0 dev down` deletes all of it.
+  pass runs on the sandbox every 3s, its search index pass every 30s. `c0 dev down` deletes all of it.
 - **What doesn't:** it is a real Claude with your files and network. It starts in an
   empty git repo, but anything it runs reaches the real filesystem.
 - **Not in the sandbox:** the monitor and the sidebar, so no ⚡ attention, window-name

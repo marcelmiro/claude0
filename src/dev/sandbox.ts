@@ -152,17 +152,21 @@ async function main() {
       break;
     }
   }
-  // The daemon's discovery pass keeps the sandbox inbox current; without it the bridge
-  // flags the inbox stale. The unit lives as long as its tmux server and its checkout.
+  // The daemon's discovery pass keeps the sandbox inbox current (without it the bridge flags
+  // the inbox stale), and its index pass feeds History search. The unit lives as long as its
+  // tmux server and its checkout.
   const daemonEnv = { ...process.env, HOME: p.home, CLAUDE0_HOME: p.home, TMUX: `${p.socket},0,0` };
+  let lastIndex = 0;
   for (;;) {
     if (!existsSync(`${root}/.git`)) {
       await t("kill-server").nothrow();
       process.exit(0);
     }
     if ((await t("has-session", "-t", "sandbox").nothrow()).exitCode) process.exit(0);
+    const pass = Date.now() - lastIndex >= 30_000 ? "--index-once" : "--discover-once";
+    if (pass === "--index-once") lastIndex = Date.now();
     try {
-      const child = Bun.spawn([process.execPath, join(root, "bin/claude0.ts"), "daemon", "--discover-once"], {
+      const child = Bun.spawn([process.execPath, join(root, "bin/claude0.ts"), "daemon", pass], {
         env: daemonEnv,
         stdio: ["ignore", "ignore", "inherit"],
       });
