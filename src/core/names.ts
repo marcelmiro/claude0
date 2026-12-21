@@ -39,11 +39,11 @@ export async function acquireNamingLock(): Promise<boolean> {
     const file = Bun.file(NAMING_LOCK);
     if (await file.exists()) {
       const lock = parseJson(await file.text());
-      if (!isRecord(lock) || !has(lock, "pid", "number") || !has(lock, "ts", "number")) return false; // being written
-      const { pid, ts } = lock;
-      if (Date.now() - ts < NAMING_LOCK_STALE_MS) {
+      if (!isRecord(lock)) return false; // being written
+      // A lock object without both fields holds nothing: reclaim it.
+      if (has(lock, "pid", "number") && has(lock, "ts", "number") && Date.now() - lock.ts < NAMING_LOCK_STALE_MS) {
         try {
-          process.kill(pid, 0);
+          process.kill(lock.pid, 0);
           return false;
         } catch {} // dead → stale
       }

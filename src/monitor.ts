@@ -186,15 +186,17 @@ function acquireMonitorLock(): boolean {
       // force-exit — then reclaim once.
       try {
         const lock = parseJson(readFileSync(MONITOR_LOCK, "utf8"));
-        if (!isRecord(lock) || !has(lock, "pid", "number") || !has(lock, "ts", "number")) return false; // being written
-        const { pid, ts } = lock;
-        let alive = true;
-        try {
-          process.kill(pid, 0);
-        } catch {
-          alive = false;
+        if (!isRecord(lock)) return false; // being written
+        // A lock object without both fields holds nothing: reclaim it.
+        if (has(lock, "pid", "number") && has(lock, "ts", "number")) {
+          let alive = true;
+          try {
+            process.kill(lock.pid, 0);
+          } catch {
+            alive = false;
+          }
+          if (alive && Date.now() - lock.ts < 20_000) return false;
         }
-        if (alive && Date.now() - ts < 20_000) return false;
         unlinkSync(MONITOR_LOCK);
       } catch {
         return false;

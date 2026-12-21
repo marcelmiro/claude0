@@ -314,6 +314,11 @@ test("acquireNamingLock: a live holder still inside its draw budget keeps the lo
   // A dead holder's lock is taken over at any age.
   writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, ts: Date.now() }));
   expect(await acquireNamingLock()).toBe(true);
+  // A lock object without its fields holds nothing; only unparseable text reads as mid-write.
+  writeFileSync(lock, "{}");
+  expect(await acquireNamingLock()).toBe(true);
+  writeFileSync(lock, '{"pid":');
+  expect(await acquireNamingLock()).toBe(false);
   await releaseNamingLock();
 });
 
