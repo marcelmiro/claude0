@@ -88,8 +88,10 @@ fallback is checked. A response type that the client builds a
 stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
 lacks with their empty values instead of loosening the type.
 
-**All of portkey is strict.** `tsconfig.web.json` runs `strict` with `noImplicitReturns` and
-`noFallthroughCasesInSwitch`, so an unannotated parameter, an untyped `useRef(null)` or
+**All of portkey is strict.** `tsconfig.web.json` runs `strict` with `noImplicitReturns`,
+`noUncheckedIndexedAccess` and `noFallthroughCasesInSwitch`, and `tsconfig.sw.json` checks
+`sw.js` the same way against the WebWorker lib (`src/bridge/web-types/sw-globals.d.ts` gives
+its scope the service-worker members), so an unannotated parameter, an untyped `useRef(null)` or
 `useState(null)`, or a nullable value read unchecked fails `bun run typecheck`. htm templates
 are untyped: the check never compares the props an `html` call passes with a component's
 `@param`, nor a handler bound there with the event it gets, so those annotations are what

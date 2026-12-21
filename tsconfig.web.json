@@ -22,6 +22,6 @@
     "paths": { "/*": ["./src/shared/*"] }
   },
   "include": ["src/bridge/public/**/*.js", "src/shared/**/*.js"],
-  // A service worker needs the WebWorker lib, which conflicts with DOM; sw.test.ts covers it.
+  // The service worker needs the WebWorker lib, which conflicts with DOM: tsconfig.sw.json.
   "exclude": ["src/bridge/public/sw.js", "src/bridge/public/vendor"]
 }
