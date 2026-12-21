@@ -155,7 +155,7 @@ const PUBLIC_DIR = `${import.meta.dir}/public`;
 const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 // Only the installed bridge represents a phone for the hooks and runs maintenance.
 const PRIMARY = !FIXTURES && !process.env.CLAUDE0_LAB;
-// Every bridge discovery goes through here: a lab reads sessions but never writes panes/.
+// Every bridge discovery goes through here, so a lab's discovery never writes panes/.
 const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>
   discoverSessions({ ...opts, persistPanes: PRIMARY });
 
