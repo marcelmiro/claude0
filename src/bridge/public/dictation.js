@@ -31,6 +31,9 @@ export function dtrace(step, extra = {}) {
   const body = JSON.stringify({ step, ms: Math.round(performance.now() - dtraceT0), ...extra });
   fetch("/dictation/trace", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
 }
+// Any thrown object's `message`, not only an Error's: iOS's OverconstrainedError may not be one.
+/** @param {unknown} err */
+const errorText = (err) => (err instanceof Object && "message" in err ? String(err.message) : String(err));
 // Don't gate recording on an AnalyserNode "is audio flowing" check: in the iOS PWA it read
 // pure silence for 8s while MediaRecorder captured every word (counted aloud: 1–18 all
 // transcribed, detector fired on its timeout at "fifteen").
@@ -79,7 +82,7 @@ export async function ensureMic() {
     mic.stream?.getTracks().forEach((t) => t.stop());
     mic.stream = switched;
   } catch (err) {
-    dtrace("mic-switch-failed", { error: err instanceof Error ? err.message : String(err) }); // keep the working stream
+    dtrace("mic-switch-failed", { error: errorText(err) }); // keep the working stream
   }
 }
 // The take's voice level (0–1), drawn as the composer button's ring. Display only, never a
@@ -135,7 +138,7 @@ export function startMeter(stream) {
       return peak;
     };
   } catch (err) {
-    dtrace("meter-error", { error: err instanceof Error ? err.message : String(err) });
+    dtrace("meter-error", { error: errorText(err) });
     return () => null;
   }
 }
@@ -178,7 +181,7 @@ export function startRecorder(stream) {
         try {
           rec.stop();
         } catch (err) {
-          finish(`threw:${err instanceof Error ? err.message : String(err)}`);
+          finish(`threw:${errorText(err)}`);
         }
       }),
   };
