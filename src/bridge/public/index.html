@@ -540,8 +540,8 @@
       .compact-title { color: var(--fg); font-size: 14px; font-weight: 600; }
       .compact-nums { margin-left: auto; color: var(--muted); font: 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
       .compact-nums b { color: var(--mint); font-weight: 400; }
-      .compact-head .chev { flex: none; margin: 0 4px 0 auto; color: var(--dim-text); }
-      .compact-nums + .chev { margin-left: 6px; }
+      .compact-card .compact-head .chev { flex: none; margin: 0 4px 0 auto; color: var(--dim-text); }
+      .compact-head .compact-nums + .chev { margin-left: 6px; }
       .compact-foot { padding: 0 12px 12px 34px; } /* 34px: under the title, past the icon */
       .compact-bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface); }
       .compact-pre, .compact-post { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px 0 0 3px; }
@@ -749,9 +749,11 @@
       .reports .timegap { font: var(--meta); font-size: 12px; color: var(--dim-text); margin: 8px 0 12px; }
 
       /* Disclosure chevron: one shape everywhere, rotates open. */
-      .reports .chev { display: inline-block; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+      .reports .chev,
+      .compact-head .chev { display: inline-block; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
         transform: rotate(-45deg); margin: 0 2px 1px 4px; opacity: 0.7; transition: transform 0.15s ease; flex: none; }
-      .reports .chev.open { transform: rotate(45deg); margin-bottom: 3px; }
+      .reports .chev.open,
+      .compact-head .chev.open { transform: rotate(45deg); margin-bottom: 3px; }
 
 
       /* The reply as a document. */
