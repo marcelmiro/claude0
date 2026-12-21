@@ -2032,13 +2032,23 @@ export function extractConfirmation(capture: string): string | null {
  * mirroring `rewindByPane`) and returns it verbatim for the caller to surface. Scope is
  * Claude's to decide — global default for model + normal effort, session-only for
  * `ultracode` — so we report its exact wording rather than asserting a scope ourselves.
- * Claude runs both at once even mid-turn, and they apply from its next API call.
- * Callers validate `value` against MODEL_ARGS/EFFORT_ARGS before calling.
+ * Claude runs both at once even mid-turn, and they apply from its next API call. `value`
+ * is typed by its allowlist: narrow untrusted input with `isModelArg`/`isEffortArg` first.
  */
 export async function setSessionModelEffort(
   sessionId: string,
+  kind: "model",
+  value: ModelArg,
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">>;
+export async function setSessionModelEffort(
+  sessionId: string,
+  kind: "effort",
+  value: EffortArg,
+): Promise<SendResult & Pick<ActionReply, "line" | "dialog">>;
+export async function setSessionModelEffort(
+  sessionId: string,
   kind: "model" | "effort",
-  value: string,
+  value: ModelArg | EffortArg,
 ): Promise<SendResult & Pick<ActionReply, "line" | "dialog">> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
