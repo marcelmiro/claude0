@@ -135,7 +135,7 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
 
 type Launch =
   | { status: "registered"; sessionId: string; pane: string }
-  | { status: "unconfirmed"; sessionId: string; pane: string; why: "trust" | "unregistered" }
+  | { status: "unconfirmed"; pane: string; why: "trust" | "unregistered" }
   | { status: "failed"; reason: string };
 
 /**
@@ -165,9 +165,9 @@ async function launchReceiver(
       return { status: "registered", sessionId: child, pane };
     }
     // The agent proposed this directory. Launch approval doesn't grant folder trust.
-    if (trustCursor(await capturePane(pane))) return { status: "unconfirmed", sessionId: child, pane, why: "trust" };
+    if (trustCursor(await capturePane(pane))) return { status: "unconfirmed", pane, why: "trust" };
   }
-  return { status: "unconfirmed", sessionId: child, pane, why: "unregistered" };
+  return { status: "unconfirmed", pane, why: "unregistered" };
 }
 
 /** What the launching session is told, and relays to the user. */
