@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
+import { inputBoxRow } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
 import { sandboxDir, sandboxPaths } from "./sandbox";
 
@@ -154,6 +155,16 @@ export async function dev(args: string[]) {
     const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id}"}`.quiet().text()).trim().split("\n");
     const target = paneFor(files, live, sessionId);
     if (command === "pane") return console.log(target);
+    // A pane whose Claude exited is a shell, where typed text runs as a command (ADR 12), and
+    // its screen still shows Claude's last input box: check for the process on the pane's tty.
+    const tty = (await Bun.$`tmux -S ${p.socket} display-message -p -t ${target} ${"#{pane_tty}"}`.quiet().text()).trim();
+    const procs = (await Bun.$`ps -o comm= -t ${tty}`.quiet().nothrow().text()).split("\n");
+    if (!procs.includes("claude")) throw new Error(`No Claude runs in pane ${target}: it exited to a shell.`);
+    // A dialog covering the box would take the text as answers (ADR 31).
+    const screen = (await Bun.$`tmux -S ${p.socket} capture-pane -p -t ${target}`.quiet().text()).split("\n");
+    const row = inputBoxRow(screen);
+    if (row < 0 || !screen[row]!.startsWith("❯"))
+      throw new Error(`Pane ${target} shows no Claude input box. Look with c0 dev tmux capture-pane -p -t ${target}.`);
     // -l types the text literally; Enter goes separately so a paste burst can't swallow it.
     await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${text.join(" ")}`.quiet();
     await Bun.sleep(300);
