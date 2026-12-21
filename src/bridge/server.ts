@@ -1334,7 +1334,6 @@ function clearDeviceConsumer(deviceId: string): void {
   clearMarker(`${CONSUMERS_DIR}/${deviceId}`);
 }
 
-/** The validated device identity a portkey client sends on every request. */
 // The phone queues at most 20 (crash.js QUEUE_CAP); the caps hold the journal line under ~3KB.
 const CLIENT_ERRORS_PER_POST = 20;
 const CLIENT_ERROR_CAPS = { message: 500, stack: 2_000, source: 300, at: 40, screen: 40, build: 40 } as const;
@@ -1359,6 +1358,7 @@ function clientErrorLine(e: unknown, device: string | undefined): string | null 
   return `client-error: ${JSON.stringify(fields)}`;
 }
 
+/** The validated device identity a portkey client sends on every request. */
 function deviceOf(req: Request): string | undefined {
   const d = req.headers.get("x-claude0-device");
   return isValidDeviceId(d) ? d : undefined;

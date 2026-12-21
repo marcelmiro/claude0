@@ -6,6 +6,7 @@ import { selectedId, showHistory, showNewSession, showShell } from "./state.js";
 /**
  * @typedef {import("../../types").ClientError} ClientError
  * @typedef {import("../../types").ClientErrorRequest} ClientErrorRequest
+ * @typedef {import("../../types").ClientScreen} ClientScreen
  * @typedef {Pick<Storage, "getItem" | "setItem">} QueueStore
  */
 
@@ -32,7 +33,7 @@ function describe(thrown) {
  * One report. A window `error` event's `thrown` is its `error` (null for a cross-origin
  * "Script error.", so `message` stands in); a rejection's is its `reason`. `source` drops
  * the origin: every script is the bridge's own.
- * @param {{ kind: ClientError["kind"], thrown: unknown, message?: string, filename?: string, lineno?: number, colno?: number, at: number, screen: string, build: string }} args
+ * @param {{ kind: ClientError["kind"], thrown: unknown, message?: string, filename?: string, lineno?: number, colno?: number, at: number, screen: ClientScreen, build: string }} args
  * @returns {ClientError}
  */
 export function clientError({ kind, thrown, message, filename, lineno, colno, at, screen, build }) {
@@ -80,6 +81,9 @@ export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
   };
 }
 
+/** @type {readonly ClientScreen[]} */
+const SCREENS = ["session", "shell", "new-session", "history", "home"];
+
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -88,14 +92,16 @@ function queuedEntry(v) {
   if (!isRecord(v)) return null;
   const { kind, at, message, stack, source, screen, build } = v;
   if (kind !== "error" && kind !== "rejection") return null;
-  if (typeof at !== "string" || typeof message !== "string" || typeof screen !== "string" || typeof build !== "string") return null;
+  if (typeof at !== "string" || typeof message !== "string" || typeof build !== "string") return null;
+  const onScreen = SCREENS.find((s) => s === screen);
+  if (!onScreen) return null;
   return {
     kind,
     at,
     message,
     stack: typeof stack === "string" ? stack : undefined,
     source: typeof source === "string" ? source : undefined,
-    screen,
+    screen: onScreen,
     build,
   };
 }
@@ -145,7 +151,7 @@ export async function flushQueue(store, post) {
   }
 }
 
-// App's screen precedence (app.js): an open session outranks the sheets and History.
+/** App's screen precedence (app.js). @returns {ClientScreen} */
 const screenOnTop = () =>
   selectedId.value ? "session" : showShell.value ? "shell" : showNewSession.value ? "new-session" : showHistory.value ? "history" : "home";
 

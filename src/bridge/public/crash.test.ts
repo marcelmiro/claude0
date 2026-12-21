@@ -13,7 +13,7 @@ import {
 import type { ClientError, ClientErrorRequest } from "../../types";
 
 const T0 = Date.parse("2026-12-21T10:00:00Z");
-const ctx = { at: T0, screen: "session", build: "abc123" };
+const ctx = { at: T0, screen: "session", build: "abc123" } as const;
 
 /** A Map-backed stand-in for localStorage. */
 function memoryStore(initial?: string) {
