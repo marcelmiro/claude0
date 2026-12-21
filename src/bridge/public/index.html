@@ -563,7 +563,7 @@
       .compact-wrap.open .compact-top { border-radius: 12px 12px 0 0; box-shadow: 0 1px 0 var(--hair); }
       /* Open, the card's top pins at the scroller's top edge like the Worked fold's header. Inside
          an open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow. */
-      .reports .compact-wrap.open:not(.wfold-body *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
+      .reports .compact-wrap.open:not(:is(.wfold-body, .earlier-body) *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }
@@ -591,6 +591,7 @@
         font-family: var(--mono); font-size: 12px; margin-bottom: 2px;
       }
       .tm-bubble .tm-chev { color: var(--dim-text); font-size: 11px; }
+      .tm-bubble .tm-at { margin-left: auto; margin-right: 8px; color: var(--muted); font: var(--meta); font-size: 12px; font-variant-numeric: tabular-nums; }
       .tm-bubble .tm-sum { color: var(--muted); font-size: 14px; }
       .tm-bubble .tm-body {
         margin: 8px 0 0; color: var(--muted); font-size: 12.5px;
@@ -779,13 +780,28 @@
       .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
       .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: var(--doc-link-line); text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
       .reports .ex:last-child .bubble.md.doc { margin-bottom: 8px; }
+      .reports .ex .earlier-body .bubble.md.doc, .reports .ex:last-child .bubble.md.doc:has(~ .woke) { margin-bottom: 32px; }
       .search-target { min-width: 0; border-left: 2px solid var(--peach); padding-left: 8px; margin: 4px 0 12px -6px; }
       .search-target.reply { margin-bottom: 32px; }
       .search-label { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; color: var(--peach); font: var(--meta); }
       .reports .ex .search-target .bubble { margin-bottom: 0; }
       .search-mark { background: rgba(255, 167, 100, 0.38); color: var(--fg); border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 167, 100, 0.38); }
       /* One exchange's replies, one Claude turn each, then its footer row. */
-      .reports .seg-rule { border-top: 1px solid var(--hair); margin: -8px 4px 24px; }
+      /* An exchange woken several times: the turns before the newest reply fold into one row; the newest
+         opens on what woke it, under a dim rule that outweighs the table hairlines in a reply. */
+      /* The fold row is drawn like the Worked row, so the two read as the same kind of control. */
+      .reports .earlier-row { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--dim-text); font: var(--meta); cursor: pointer; }
+      .reports .earlier-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .reports .woke-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .reports .woke-sep { color: var(--dim); }
+      .reports .woke-at { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .reports .woke { display: flex; align-items: baseline; gap: 12px; border-top: 1px solid var(--hair); margin: -8px 4px 10px; padding-top: 12px; color: var(--muted); font: var(--meta); font-size: 12px; }
+      .reports .woke:empty { padding-top: 0; margin-bottom: 14px; }
+      .reports .woke.newest { border-top-color: var(--dim); }
+      .reports .earlier + .woke { margin-top: 0; }
+      .reports .earlier-body { padding: 8px 0 4px; }
+      .reports .earlier-body .bubble.md.doc, .reports .earlier-body .bubble.md.doc :is(strong, h1, h2, h3, h4, th, td, code) { color: var(--muted); }
+      .reports .earlier-body .tm-bubble { opacity: 0.6; filter: grayscale(1); }
       .reports .doc:has(+ .wfold-wrap, + .live-wrap) { margin-bottom: 4px; }
       .reports .ex > :is(.wfold-wrap, .live-wrap):last-child { margin-bottom: 28px; }
 
@@ -2132,6 +2148,7 @@
       /* The fold header pins at the scroller's top edge: sticky insets count from inside the
          thread's padding (6px, plus the status-bar clearance in the installed app). */
       .reports .ex .wfold-wrap.open > .wfold,
+      .reports .ex .earlier.open > .earlier-row,
       .reports .ex .live-wrap.open > .live-tap {
         position: sticky; top: -6px; z-index: 3; background: var(--bg);
         margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; box-shadow: 0 1px 0 var(--hair);

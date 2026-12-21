@@ -208,6 +208,21 @@ export function reportKey(ex) {
 }
 
 /**
+ * What an exchange shows of its turns: the newest reply in full, and every turn before it in
+ * `earlier`, which folds into one row, but only when an earlier reply exists. Turns with nothing
+ * to show drop out; a turn after the newest reply that has conversation but no reply of its own
+ * stays in `latest`.
+ * @param {Seg[]} segs
+ */
+export function foldEarlier(segs) {
+  const shown = segs.filter((sg) => sg.convo.length || sg.reply);
+  const n = shown.findLastIndex((sg) => sg.reply);
+  return shown.findIndex((sg) => sg.reply) < n
+    ? { earlier: shown.slice(0, n), latest: shown.slice(n) }
+    : { earlier: /** @type {Seg[]} */ ([]), latest: shown };
+}
+
+/**
  * Stretches spent waiting on the user, sorted and merged, epoch ms: every answered question
  * and plan approval in the turns, from its call to its result (`answeredAt`), plus the
  * open one, if any (`open`: [its start, now]). A permission prompt isn't one: Claude Code

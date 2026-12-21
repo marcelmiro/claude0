@@ -11,6 +11,7 @@ import {
   countFailed,
   dur,
   exchanges,
+  foldEarlier,
   isHarnessCall,
   plainText,
   reportKey,
@@ -24,7 +25,7 @@ import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
 import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
-import { fmtElapsed, fmtGap, StepRows, toolLabel, Turn, useTick } from "./turn.js";
+import { fmtElapsed, fmtGap, isIdlePing, senderName, StepRows, toolLabel, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -79,11 +80,11 @@ function withMatch(body, hit, kind) {
 }
 
 // A run of turns as the turn list draws them.
-/** @param {{ items: Item[], searchHit: Hit }} props */
-function Plain({ items, searchHit }) {
+/** @param {{ items: Item[], searchHit: Hit, stamp?: boolean }} props */
+function Plain({ items, searchHit, stamp = false }) {
   return items.map(({ turn, i: index }) =>
     withMatch(
-      html`<${Turn} key=${index} turn=${turn} upCount=${0} canCode=${false} />`,
+      html`<${Turn} key=${index} turn=${turn} upCount=${0} canCode=${false} stamp=${stamp} />`,
       searchHit && searchHit.index === index && searchHit,
       turn.role === "user" ? "prompt" : "note",
     ),
@@ -410,22 +411,69 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
 // Each finished turn in order: what stayed in view (an answered question, a teammate's
 // report, a compaction, a failed notice), then its reply. A hairline between replies.
 // `hitIn(items)`: the search hit when it falls among those items.
-/** @param {{ segs: Seg[], width: number, hitIn: (group: Item[]) => Hit }} props */
-function Replies({ segs, width, hitIn }) {
-  const out = [];
-  let shown = false;
-  for (const sg of segs) {
-    if (!sg.convo.length && !sg.reply) continue;
-    const k = sg.body[0]?.i ?? -1;
-    if (shown) out.push(html`<div key=${`r${k}`} class="seg-rule"></div>`);
-    if (sg.convo.length) out.push(html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} />`);
-    if (sg.reply)
-      out.push(
-        withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
-      );
-    shown = true;
-  }
-  return out;
+// The line a turn opens with when it isn't the exchange's first: what woke it. A finished
+// background task names itself; a peer message's card names its sender and carries the time,
+// and a failed task shows its own notice line, so those draw the rule alone.
+/** @param {{ sg: Seg, newest?: boolean }} props */
+function Woke({ sg, newest = false }) {
+  const t = sg.body[0]?.turn;
+  const task = t?.taskNotice && !t.taskFailed ? t.taskNotice : "";
+  return html`<div class=${`woke${newest ? " newest" : ""}`}>
+    ${task && html`<span class="woke-what">Task<span class="woke-sep"> · </span>${task}</span><span class="woke-at">${fmtGap(sg.start)}</span>`}
+  </div>`;
+}
+
+/** One turn: what woke it (not on the exchange's first), its conversation, its reply. */
+/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
+function turnParts(sg, { woke, newest = false, width, hitIn }) {
+  const k = sg.body[0]?.i ?? -1;
+  return [
+    woke && html`<${Woke} key=${`w${k}`} sg=${sg} newest=${newest} />`,
+    sg.convo.length > 0 && html`<${Plain} key=${`c${k}`} items=${sg.convo} searchHit=${hitIn(sg.convo)} stamp=${woke} />`,
+    sg.reply &&
+      withMatch(html`<${Doc} key=${`d${k}`} onTap=${assistantTap} text=${sg.reply} width=${width} />`, hitIn(sg.replyItems), "reply"),
+  ].filter(Boolean);
+}
+
+// The turns before the newest reply, as one row. Same toggle as the Worked row: the row holds
+// its place on open, pins while its replies are on screen, and closing puts it back.
+/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
+function Earlier({ segs, k, width, hitIn }) {
+  const key = `${k}:earlier`;
+  // A hit in a turn's tool steps opens the Worked row, not this one.
+  const [open, setOpen] = useOpen(key, segs.map((sg) => hitIn([...sg.convo, ...sg.replyItems])).find(Boolean) || false);
+  const first = segs[0];
+  const last = segs[segs.length - 1];
+  if (!first || !last) return null;
+  const senders = [
+    ...new Set(segs.flatMap((sg) => sg.convo.flatMap((it) => (it.turn.teammate || []).filter((m) => !isIdlePing(m)).map(senderName)))),
+  ];
+  const replies = segs.filter((sg) => sg.reply).length;
+  const span = first === last ? fmtGap(first.end) : `${fmtGap(first.end)}–${fmtGap(last.end)}`;
+  const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
+    const at = e.currentTarget;
+    anchorToggle(key, at, !open, at.getBoundingClientRect().top);
+    setOpen(!open);
+  };
+  return html`<div class=${`earlier${open ? " open" : ""}`}>
+    <div class="earlier-row" onClick=${toggle}>
+      <span class="earlier-what">${[`${replies} earlier ${replies === 1 ? "reply" : "replies"}`, ...senders, span].join(" · ")}</span><span
+        class=${`chev${open ? " open" : ""}`}
+      ></span>
+    </div>
+    ${open && html`<div class="earlier-body">${segs.flatMap((sg, n) => turnParts(sg, { woke: n > 0, width, hitIn }))}</div>`}
+  </div>`;
+}
+
+// docs/portkey.md § The thread as reports: the newest reply in full, the turns before it folded.
+/** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
+function Replies({ segs, k, width, hitIn }) {
+  const { earlier, latest } = foldEarlier(segs);
+  const folded = earlier.length > 0;
+  return [
+    folded && html`<${Earlier} key="earlier" segs=${earlier} k=${k} width=${width} hitIn=${hitIn} />`,
+    ...latest.flatMap((sg, n) => turnParts(sg, { woke: folded || n > 0, newest: folded && n === 0, width, hitIn })),
+  ].filter(Boolean);
 }
 
 // What the live row folds while a turn runs: every finished turn's work, then all of the
@@ -490,7 +538,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
         const done = ex.segs.slice(0, -1);
         const now = ex.segs.at(-1);
         return html`<div class="ex" key=${key}>
-          ${gap}${prompt}<${Replies} segs=${done} width=${docWidth} hitIn=${hitIn} />
+          ${gap}${prompt}<${Replies} segs=${done} k=${key} width=${docWidth} hitIn=${hitIn} />
           ${now && now.convo.length > 0 && html`<${Plain} items=${now.convo} searchHit=${hitIn(now.convo)} />`}
           ${beforeLive}<${LiveWork} ex=${ex} k=${key} needsYou=${needsYou} width=${docWidth} searchHit=${hitIn(liveItems(ex))} />
         </div>`;
@@ -498,7 +546,7 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
       const next = exs[n + 1];
       const waiting = background && background.length ? waitingOn(ex, next ? next.start : Infinity, background) : 0;
       return html`<div class="ex" key=${key} data-report=${reportKey(ex)}>
-        ${gap}${prompt}<${Replies} segs=${ex.segs} width=${docWidth} hitIn=${hitIn} />
+        ${gap}${prompt}<${Replies} segs=${ex.segs} k=${key} width=${docWidth} hitIn=${hitIn} />
         <${WorkFold} ex=${ex} k=${key} ms=${workedMs(ex, spans)} spans=${spans} waiting=${waiting} searchHit=${hitIn(ex.work)} />
       </div>`;
     })}
