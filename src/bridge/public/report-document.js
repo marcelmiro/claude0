@@ -17,11 +17,10 @@ function Prose({ text, width, onTap }) {
     dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }
 
-/** @param {{ src: string, image: import("../../types").ReportImage | undefined, caption: string }} props */
-function Figure({ src, image, caption }) {
+/** @param {{ src: string, number: number, image: import("../../types").ReportImage | undefined, caption: string }} props */
+function Figure({ src, number, image, caption }) {
   const [state, setState] = useState("loading");
   return html`<figure>
-    ${caption && html`<figcaption>${caption}</figcaption>`}
     ${
       !image
         ? html`<span class="imgmark">Loading image…</span>`
@@ -30,9 +29,10 @@ function Figure({ src, image, caption }) {
           : html`
       <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = src)}>
         <img loading="lazy" src=${src} width=${image.width} height=${image.height}
-          alt=${caption || "Report image"} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
+          alt=${caption || `Figure ${number}`} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
       </button>`
     }
+    <figcaption><b>Figure ${number}</b>${caption && ` · ${caption}`}</figcaption>
   </figure>`;
 }
 
@@ -77,7 +77,7 @@ function Illustrated({ id, parts, images, width, onTap }) {
   function add(number, caption) {
     remaining.delete(number);
     const src = `/reports/${id}/${number}`;
-    figures.push(html`<${Figure} key=${src} src=${src} image=${loaded?.[number - 1]} caption=${caption}/>`);
+    figures.push(html`<${Figure} key=${src} src=${src} number=${number} image=${loaded?.[number - 1]} caption=${caption}/>`);
   }
   for (const part of parts) {
     if (remaining.has(part.number)) add(part.number, part.text);
