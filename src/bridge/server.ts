@@ -65,6 +65,7 @@ import { nativeStatus, parkedJobSessions } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
+import { autoCompactWindow } from "../core/auto-compact";
 import { homedir } from "os";
 import { discoverRepos, getBaseRepoPath, shortHead } from "../core/git";
 import { recentRepos } from "../core/recent-repos";
@@ -1565,7 +1566,15 @@ async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> 
   const statusline = pane ? await readPaneStatusline(pane, capture) : {};
   if (tx.pendingScripts) tx.pendingScripts = withScreenTotals(tx.pendingScripts, capture);
   const draft = pane ? await macDraft(txId, pane) : null;
-  return { ...tx, approval, dialog, ...statusline, macDraft: draft, ...(await compactingField(txId)) };
+  return {
+    ...tx,
+    approval,
+    dialog,
+    ...statusline,
+    macDraft: draft,
+    ...(await compactingField(txId)),
+    autoCompactWindow: await autoCompactWindow(),
+  };
 }
 
 /**
@@ -1763,6 +1772,7 @@ async function route(req: Request): Promise<Response> {
           ...statusline,
           macDraft: pane ? await macDraft(txId, pane) : null,
           ...(await compactingField(txId)),
+          autoCompactWindow: await autoCompactWindow(),
         } satisfies TranscriptUnchanged);
       }
     }
