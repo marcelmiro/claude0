@@ -110,6 +110,16 @@ test("context-window: warns when a session's newest Stop came without context_wi
   expect(r!.label).toStartWith("1 of 2 sessions'");
 });
 
+test("context-window: a session whose log just rotated (only .jsonl.old on disk) is still checked", async () => {
+  const dir = `${TEST_HOME}/.config/claude0/events`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/r.jsonl.old`, JSON.stringify({ session_id: "r", hook_event_name: "Stop" }) + "\n");
+  const [r] = await check("context-window", ctx());
+  expect(r!.status).toBe("warn");
+  expect(r!.label).toStartWith("1 of 1 sessions'");
+});
+
 test("context-window: an unlistable events dir or an unreadable log warns, never reads as ok", async () => {
   const dir = `${TEST_HOME}/.config/claude0/events`;
   rmSync(dir, { recursive: true, force: true });

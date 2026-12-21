@@ -692,7 +692,10 @@ function contextWindowCheck(): DoctorCheck {
       };
       let checked = 0;
       let missing = 0;
-      for (const f of files.filter((name) => name.endsWith(".jsonl"))) {
+      // A rotation renames the log to .jsonl.old and the next event starts a new one, so a log
+      // can exist only as its .old half.
+      const logs = new Set(files.filter((n) => /\.jsonl(\.old)?$/.test(n)).map((n) => n.replace(/\.old$/, "")));
+      for (const f of logs) {
         const carries = stopCarriesContextWindow(read(`${f}.old`) + read(f));
         if (carries === null) continue;
         checked++;
