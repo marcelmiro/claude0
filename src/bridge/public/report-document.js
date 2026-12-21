@@ -1,0 +1,134 @@
+// Shared by the thread and the read-only report link. Keep inbox, push and stream
+// imports out of this graph: even their page-hide listeners change session state.
+import { render } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { html, md } from "./markup.js";
+import { alignNumbers, chartTap } from "./charts.js";
+import { Lightbox } from "./lightbox.js";
+import { lightbox } from "./state.js";
+import { REPORT_ID, reportParts } from "./report-parts.js";
+
+function Prose({ text, width, onTap }) {
+  const ref = useRef(null);
+  const out = md(text, width);
+  useLayoutEffect(() => alignNumbers(ref.current), [out]);
+  return html`<div ref=${ref} class="bubble md doc"
+    onClick=${(e) => (chartTap(e) ? e.preventDefault() : onTap?.(e, text))}
+    dangerouslySetInnerHTML=${{ __html: out }}></div>`;
+}
+
+/** @param {{ src: string, number: number, image: import("../../types").ReportImage | undefined, caption: string }} props */
+function Figure({ src, number, image, caption }) {
+  const [state, setState] = useState("loading");
+  return html`<figure>
+    ${
+      !image
+        ? html`<span class="imgmark">Loading image…</span>`
+        : state === "failed"
+          ? html`<span class="imgmark">Image unavailable</span>`
+          : html`
+      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = src)}>
+        <img loading="lazy" src=${src} width=${image.width} height=${image.height}
+          alt=${caption || `Figure ${number}`} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
+      </button>`
+    }
+    <figcaption><b>Figure ${number}</b>${caption && ` · ${caption}`}</figcaption>
+  </figure>`;
+}
+
+/**
+ * @overload
+ * @param {string} id
+ * @returns {Promise<import("../../types").ReportResponse>}
+ */
+/**
+ * @overload
+ * @param {string} id
+ * @param {true} imagesOnly
+ * @returns {Promise<import("../../types").ReportImages>}
+ */
+/** @param {string} id @param {boolean} [imagesOnly] */
+async function loadReport(id, imagesOnly = false) {
+  const response = await fetch(`/reports/${id}${imagesOnly ? "?images" : ""}`, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("Report unavailable");
+  return response.json();
+}
+
+/**
+ * @param {{ id: string, parts: import("./report-parts.js").ReportPart[], images?: import("../../types").ReportImage[],
+ *   width: number, onTap?: (e: MouseEvent, text: string) => unknown }} props
+ */
+function Illustrated({ id, parts, images, width, onTap }) {
+  const [loaded, setLoaded] = useState(images);
+  useEffect(() => {
+    if (!images)
+      loadReport(id, true)
+        .then((r) => setLoaded(r.images))
+        .catch(() => setLoaded([]));
+  }, [id]);
+  const remaining = new Set(loaded ? loaded.map((_, i) => i + 1) : parts.map((p) => p.number).filter(Boolean));
+  const blocks = [];
+  let figures = [];
+  function flush() {
+    // preventDefault: a figure tap inside a Worked step note must not also toggle the step (report.js Step).
+    if (figures.length) blocks.push(html`<div class="report-figures" onClick=${(e) => e.preventDefault()}>${figures}</div>`);
+    figures = [];
+  }
+  function add(number, caption) {
+    remaining.delete(number);
+    const src = `/reports/${id}/${number}`;
+    figures.push(html`<${Figure} key=${src} src=${src} number=${number} image=${loaded?.[number - 1]} caption=${caption}/>`);
+  }
+  for (const part of parts) {
+    if (remaining.has(part.number)) add(part.number, part.text);
+    else {
+      flush();
+      blocks.push(html`<${Prose} text=${part.number ? `Figure ${part.number}. ${part.text}` : part.text} width=${width} onTap=${onTap}/>`);
+    }
+  }
+  for (const n of remaining) add(n, "");
+  flush();
+  return html`<div class="illustrated" aria-busy=${!loaded}>${blocks}
+    ${!loaded && !parts.some((p) => p.number) && html`<div class="imgmark">Loading images…</div>`}
+    ${loaded?.length === 0 && html`<a class="imgmark" href=${"/?r=" + id} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>Images unavailable · Open report</a>`}
+  </div>`;
+}
+
+export function Doc({ text, width, onTap }) {
+  const report = useMemo(() => reportParts(text, location.origin), [text]);
+  if (!report) return html`<${Prose} text=${text} width=${width} onTap=${onTap}/>`;
+  return html`<${Illustrated} key=${report.id} id=${report.id} parts=${report.parts} width=${width} onTap=${onTap}/>`;
+}
+
+/** @param {{ id: string, report: import("../../types").ReportResponse }} props */
+function ReportPage({ id, report }) {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const resize = new ResizeObserver(() => setWidth(el.clientWidth - 8));
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
+  const reply = reportParts(report.reply || "", report.origin);
+  return html`<main class="scroll reports"><article ref=${ref}>
+    ${report.prompt && html`<div class="bubble user">${report.prompt}</div>`}
+    ${!reply && html`<p class="imgmark">The reply is unavailable. Showing saved images.</p>`}
+    <${Illustrated} id=${id} images=${report.images} parts=${reply?.parts || []} width=${width}/>
+  </article></main><${Lightbox}/>`;
+}
+
+export async function openReport(id) {
+  const app = document.getElementById("app");
+  app.classList.add("report-page");
+  let page;
+  try {
+    if (!REPORT_ID.test(id)) throw new Error("Invalid report");
+    const report = await loadReport(id);
+    page = html`<${ReportPage} id=${id} report=${report}/>`;
+  } catch {
+    page = html`<div class="center">Report unavailable or expired.<button onClick=${() => location.reload()}>Retry</button></div>`;
+  }
+  app.replaceChildren();
+  render(page, app);
+}

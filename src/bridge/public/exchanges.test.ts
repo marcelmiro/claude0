@@ -6,6 +6,7 @@
 import { test, expect } from "bun:test";
 import {
   buildSteps,
+  countFailed,
   exchanges,
   liveOwned,
   plainText,
@@ -50,7 +51,7 @@ test("an exchange folds its tool calls and notes; the trailing text is the reply
   );
   expect(ex!.work.map((x) => x.i)).toEqual([1, 2, 3]);
   expect(ex!.reply).toBe("## Findings\n\nMore.");
-  expect({ failed: ex!.failed, ms: workedMs(ex!, []) }).toEqual({ failed: 0, ms: 10_000 });
+  expect(workedMs(ex!, [])).toBe(10_000);
 });
 
 test("the fold reads as steps: each note leads the calls after it, calls before any note make a note-less step", () => {
@@ -143,9 +144,9 @@ test("an exchange that ends on a tool call has no reply", () => {
   expect(ex!.reply).toBe("");
 });
 
-test("a failed call counts as failed", () => {
+test("countFailed counts an exchange's failed calls", () => {
   const bad = tool("Bash", 2, { result: { ok: false, head: "boom", lines: 1 } });
-  expect(exchanges(items(user("go", 0), bad, say("Hm.", 3)), isPrompt)[0]!.failed).toBe(1);
+  expect(countFailed(exchanges(items(user("go", 0), bad, say("Hm.", 3)), isPrompt)[0]!.work)).toBe(1);
 });
 
 test("turns before the first prompt in view form an exchange with no prompt", () => {
