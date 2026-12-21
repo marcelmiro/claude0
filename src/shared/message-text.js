@@ -65,3 +65,60 @@ export function attachedFileNames(t) {
 export function withSkill(text, skill) {
   return `${skill} ${String(text || "").replace(/^\/\S+\s*/, "")}`;
 }
+
+// A whole-line bracketed user turn (e.g. "[Request interrupted by user for tool use]") is a
+// system notice Claude appends on interrupt — not a typed message. It's shown as a dim event
+// line, and Claude's /rewind picker never lists it as a checkpoint. Mirrors preview/render.ts (MARKER).
+// A files-only send ("[File: …]") is bracketed too, but it's the user's message.
+const isSystemMarkerText = (/** @type {string | undefined} */ t) => {
+  const s = (t || "").trim();
+  return /^\[.*\]$/.test(s) && stripAttachmentPrefix(s) === s;
+};
+/** @param {import("../types").TranscriptTurn} turn @returns {string | null} */
+export const turnMarkerText = (turn) => {
+  const c = turn.content || [];
+  return c.length === 1 && c[0].type === "text" && isSystemMarkerText(c[0].text) ? c[0].text : null;
+};
+
+// A real typed prompt — a `user` turn carrying text or an image (excluding the system marker
+// above). Claude records tool results as `user` turns too (content is a lone `tool_result`
+// block), but those are NOT checkpoints in the /rewind picker and render as nothing in the
+// thread. The rewind `upCount` walk must count ONLY prompt turns, or every tool result /
+// interrupt marker inflates the count and the picker cursor overshoots → the server aborts
+// with rewind-mismatch.
+// `queued` turns (messages consumed from the input queue mid-turn) are excluded too:
+// Claude's /rewind picker does not list them, so counting one would shift every earlier
+// prompt's upCount by one.
+// `bash` turns (`!cmd`, content empty) ARE included: Claude's picker lists them (verified
+// live — `! echo … · No code changes`), the deliberate opposite of slash-command turns.
+// `teammate` turns (teams mailbox deliveries, content empty) are included too: they are
+// real user-role API messages that start turns — before the parser gave them their own
+// kind they counted as plain text prompts, and excluding them now would shift every
+// earlier prompt's upCount. (The server-side lastPromptAt boundary DOES exclude them —
+// "since your last typed prompt" means the human.)
+/** @param {import("../types").TranscriptTurn} turn */
+export const isPromptTurn = (turn) =>
+  turn.role === "user" &&
+  !turn.queued &&
+  !turnMarkerText(turn) &&
+  (!!turn.bash || !!turn.teammate || (turn.content || []).some((b) => b.type === "text" || b.type === "image"));
+
+// Claude Code wraps a compaction summary in instructions to the model: a "This session is
+// being continued…" line, a <system-reminder> and a "Summary:" label before it; "If you need
+// specific details…", resume instructions and "The messages after this summary…" after it.
+const SUMMARY_LABEL = /(?:^|\n)Summary:[ \t]*\n/;
+const SUMMARY_TAIL =
+  /\n[ \t]*(?:If you need specific details from before compaction|Continue the conversation from where it left off|The messages after this summary are)/;
+/**
+ * The summary a compaction wrote, without the wrapper addressed to Claude.
+ * @param {string} t
+ * @returns {string}
+ */
+export function compactSummaryBody(t) {
+  let s = String(t || "");
+  const label = s.match(SUMMARY_LABEL);
+  if (label && label.index !== undefined) s = s.slice(label.index + label[0].length);
+  else s = s.replace(/^This session is being continued[^\n]*\n/, "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, "");
+  const tail = s.search(SUMMARY_TAIL);
+  return (tail >= 0 ? s.slice(0, tail) : s).trim();
+}

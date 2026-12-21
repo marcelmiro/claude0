@@ -10,7 +10,7 @@ test("a long report is the exchange's newest reply and opens at its start", () =
   const older = { ...box(-900), offsetHeight: 400, closest: () => null };
   const doc = {
     ...box(125),
-    closest: (s: string) => (s === ".ex" ? { dataset: { report: "reply" } } : null),
+    closest: (selector: string): object | null => (selector === ".ex" ? { dataset: { report: "reply" } } : null),
     offsetHeight: 1300,
   };
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
@@ -21,6 +21,22 @@ test("a long report is the exchange's newest reply and opens at its start", () =
   doc.offsetHeight = 200;
   expect(reportBounds(el(thread))).toBeNull();
   expect(reportBounds(el({ ...viewport, querySelectorAll: () => [] }))).toBeNull();
+  // An illustrated reply's last prose block sits under its figures: the whole reply is measured.
+  const illustrated = { ...box(125), offsetHeight: 1300 };
+  doc.closest = (selector) => (selector === ".illustrated" ? illustrated : selector === ".ex" ? { dataset: { report: "reply" } } : null);
+  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1057 });
+  // A reply of figures alone has no .doc: the illustrated block itself is the newest reply.
+  const figuresOnly = {
+    ...box(125),
+    offsetHeight: 1300,
+    closest: (selector: string): object | null =>
+      selector === ".ex" ? { dataset: { report: "figures" } } : selector === ".illustrated" ? figuresOnly : null,
+  };
+  const figuresThread = {
+    ...viewport,
+    querySelectorAll: (selector: string) => (selector.includes(".illustrated") ? [older, figuresOnly] : [older]),
+  };
+  expect(reportBounds(el(figuresThread))).toEqual({ report: "figures", start: 1057 });
 });
 
 test("a search opens with its prompt in view unless that would hide the passage", () => {

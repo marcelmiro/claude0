@@ -17,14 +17,16 @@ export function topInset(scroller) {
 // them. An open step's note in that row is a document too, never the report.
 /** @param {HTMLElement} scroller */
 export function reportBounds(scroller) {
+  // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
   const docs = [
-    .../** @type {NodeListOf<HTMLElement>} */ (scroller.querySelectorAll(".reports > .ex:last-child[data-report] .doc")),
+    .../** @type {NodeListOf<HTMLElement>} */ (scroller.querySelectorAll(".reports > .ex:last-child[data-report] :is(.doc, .illustrated)")),
   ].filter((d) => !d.closest(".wfold-body"));
   const doc = docs[docs.length - 1];
   if (!doc) return null;
-  const top = topIn(scroller, doc);
+  const block = /** @type {HTMLElement | null} */ (doc.closest(".illustrated")) || doc;
+  const top = topIn(scroller, block);
   const start = top - topInset(scroller);
-  if (top + doc.offsetHeight - start <= scroller.clientHeight) return null;
+  if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
   return { report: /** @type {HTMLElement} */ (doc.closest(".ex")).dataset.report, start };
 }
 
