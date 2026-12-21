@@ -246,3 +246,17 @@ test("a transcript whose first record with a cwd is longer than 32KB is still li
   expect(rows.map((r) => r.sessionId).sort()).toEqual(["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"]);
   expect(rows.find((r) => r.sessionId.startsWith("2"))?.projectPath).toBe("/home/x/dev/repo");
 });
+
+test("a session whose first record with a cwd is not its prompt still gets its first prompt", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const id = "33333333-3333-3333-3333-333333333333";
+  const lines = [
+    { type: "summary", summary: "s".repeat(40_000) },
+    { type: "system", subtype: "compact_boundary", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id },
+    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: "the prompt after the compaction" } },
+  ];
+  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(row?.firstPrompt).toBe("the prompt after the compaction");
+});

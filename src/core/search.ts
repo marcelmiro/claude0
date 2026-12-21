@@ -92,7 +92,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
       }
     }
 
-    // Parse each transcript's header in parallel (reads first 32KB each)
+    // Parse each transcript's header in parallel (parseJsonlHeader)
     const looseEntries = await Promise.all(looseJsonlPaths.map((path) => parseJsonlHeader(path)));
     for (const entry of looseEntries) {
       if (entry) rawEntries.push(entry);
@@ -367,7 +367,7 @@ export async function readSearchArtifacts(filePath: string): Promise<{
 
 /**
  * Parse the header of a JSONL session file to extract minimal metadata.
- * Reads first 32KB. Returns its TranscriptEntry, or null.
+ * Reads the first 32KB, or past it to the first complete record with a cwd. Returns its TranscriptEntry, or null.
  */
 async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | null> {
   try {
@@ -414,9 +414,18 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
     for (const line of chunk.split("\n")) if (line && take(line)) break;
 
     // The first record with a cwd is often the first prompt, and a pasted one runs past the
-    // window, cut mid-line: stream whole lines until it arrives.
+    // window, cut mid-line: stream whole lines until it arrives, then look for the prompt
+    // within the 32KB after it.
     if (!projectPath && stat.size > 32768) {
-      for await (const line of jsonlLines(filePath)) if (line && (take(line) || projectPath)) break;
+      let read = 0;
+      let cwdAt = 0;
+      for await (const line of jsonlLines(filePath)) {
+        read += line.length + 1;
+        const had = !!projectPath;
+        if (line && take(line)) break;
+        if (!had && projectPath) cwdAt = read;
+        if (projectPath && read - cwdAt > 32768) break;
+      }
     }
 
     if (!projectPath) return null;
