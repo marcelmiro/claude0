@@ -356,7 +356,8 @@ export function Composer({ disabled, status, retry }) {
     setBashMode(bang);
     const el = ref.current;
     if (!el) return;
-    el.value = text;
+    // A pasted `! cmd` would otherwise show its separator space after the glyph.
+    el.value = bang ? text.trimStart() : text;
     grow();
     syncHasText();
     if (focus) {
@@ -379,7 +380,7 @@ export function Composer({ disabled, status, retry }) {
     if (bang !== bashRef.current) return flipBashMode(bang, bang ? text.slice(1) : text, !!opts.focus);
     const el = ref.current;
     if (!el) return;
-    el.value = bang ? text.slice(1) : text;
+    el.value = bang ? text.slice(1).trimStart() : text;
     grow();
     syncHasText();
   }

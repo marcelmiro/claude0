@@ -484,7 +484,7 @@ branch, non-builtin skills and recently touched files, then the top 120 personal
 The personal terms come from every prompt you've sent Claude Code. Session context alone
 missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another topic.
 
-- **Where it runs.** `claude0 dictation-vocab` mines them. The bridge launches it in the
+- **Where it runs.** `claude0 dictation-vocab` mines them. The installed bridge (never a `c0 dev` bridge) launches it in the
   background when `dictation-vocab.json` is missing or more than a day old
   (`refreshVocabIfStale`).
 - **Memory.** Mining reads every top-level transcript (~4.4GB), so it uses `shortJsonlLines`,
@@ -640,25 +640,27 @@ text field has focus.
 
 ## Which checkout the bridge runs
 
-The unit runs the installed entry (`~/.bun/bin/claude0` → the base checkout). To try
-server-side changes from a worktree on the phone, point the live bridge at it with a
-drop-in, and switch back when done: a forgotten drop-in keeps serving stale worktree
-code after the branch merges.
+The installed bridge runs the base checkout. Use [the design loop](portkey-design-loop.md#the-loop)
+to run a worktree's bridge and frontend alongside it. `GET /checkout` reports the
+loaded root and HEAD at process start. Static assets come from disk on each request.
 
-```sh
-mkdir -p ~/.config/systemd/user/claude0-bridge.service.d
-cat > ~/.config/systemd/user/claude0-bridge.service.d/worktree.conf <<'CONF'
-[Service]
-ExecStart=
-ExecStart=%h/.bun/bin/bun --env-file=/dev/null <worktree>/bin/claude0.ts bridge
-CONF
-systemctl --user daemon-reload && systemctl --user restart claude0-bridge
-curl -s http://127.0.0.1:8473/checkout   # {"dir":"<worktree>","head":"<sha at startup>"}
-# switch back
-rm ~/.config/systemd/user/claude0-bridge.service.d/worktree.conf
-systemctl --user daemon-reload && systemctl --user restart claude0-bridge
-```
+On the Linux host `c0 dev up` starts one transient user service per checkout.
+`src/dev/cli.ts` resolves the caller's git root even when the installed CLI lives
+elsewhere. The checkout must contain the dev entry point. The service owns its
+runtime directory, bridge and foreground Tailscale Serve process. `src/dev/serve.ts`
+reports ready after verifying the HTTPS mapping. Stopping the service removes the
+mapping and metadata. It expires 12 hours after start or restart and checks for a
+removed checkout every 30 seconds. The owner and same-origin checks still apply.
 
-`GET /checkout` reports the repo root the bridge's code was loaded from and that
-checkout's HEAD when it started; a `head` older than the checkout's current HEAD
-means server-side commits since then are not live until a restart.
+- **Live** (`--live`) uses the real inbox, sessions and tmux. Only the installed bridge
+  maintains phone presence, subscriptions, background naming, dictation vocabulary
+  and report cleanup.
+  Live dev bridges check the existing inbox schema without migrating it. Sends from a
+  browser tab target that tab's device ID, so don't expect installed-app pushes
+  for those turns. Use the installed app to check notification and update behavior.
+- **Fixture mode** (the default) uses a temporary home. Unimplemented fixture routes return 404.
+  Stream subscriptions and diagnostics still work. Live and fixture ports come
+  from separate ranges so an old fixture tab cannot reconnect to a live dev bridge.
+
+The installed daemon, monitor and hooks keep running their installed versions.
+A dev bridge tests the bridge side of those interactions. Use only trusted worktrees.

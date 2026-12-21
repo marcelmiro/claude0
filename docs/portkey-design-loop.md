@@ -32,20 +32,23 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 
 ## The loop
 
-1. **Playground bridge** (fixtures, never real sessions):
-   ```sh
-   CLAUDE0_BRIDGE_FIXTURES=1 \
-   CLAUDE0_BRIDGE_HOST=127.0.0.2 CLAUDE0_BRIDGE_PORT=8481 bun run bin/claude0.ts bridge
-   ```
-   Fixtures cover every status/section including woken/blocked/done rows;
-   mutating POSTs are stubbed.
-2. **Browser at phone viewport** via the `inspect-ui` skill:
-   `session open "http://127.0.0.2:8481/" --width 390 --height 844`, then
-   `act`/`shot`/`measure`/`a11y`.
-   No login: the bridge admits requests addressed to its own bind address.
-3. **Iterate**: edit `src/bridge/public/*` → reload/re-shot (served
-   `no-cache`, no bridge restart). Server-side changes need the playground
-   bridge process restarted.
+1. From the feature worktree on the Linux VM, run `c0 dev up` (canned fixture sessions).
+   `c0 dev up --live` is for the owner reviewing a trusted branch on **live sessions**:
+   live actions affect the real inbox and tmux, and even opening an unread thread clears
+   attention. Agents don't drive live mode; for real Claude Code states use the
+   [TUI lab](#real-claude-tui-lab).
+2. Drive the printed **Local** URL with `inspect-ui` (`act`/`measure`/`a11y`). Take
+   screenshots with `scripts/ios-shot.sh <url> [act steps…] [--ipad] [--out FILE]`, which
+   sets text as the owner's iPhone or iPad does ([Gotchas](#gotchas)), and review them
+   with `portkey-ux-reviewer`.
+   Share the **Phone** URL for review in a browser tab. State the branch and mode.
+3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
+   backend changes. Both URLs stay the same across a restart. For PR verification,
+   check the clean worktree matches the pushed commit, restart, then check
+   `/checkout`. A dev bridge follows local edits even after you share its URL.
+4. `c0 dev list` shows the links. `c0 dev down` stops this worktree's dev bridge.
+   Stop it before switching between live and fixtures or removing the worktree.
+   See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
 
 ## Comparison board
 
@@ -67,22 +70,31 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
 
 ## Gotchas
 
-- Bind the playground to `127.0.0.2` (loopback /8 passes the bridge's fail-closed
-  host check) so it can't be confused with the real bridge on 127.0.0.1:8473 —
-  the two share no state in the browser (localStorage is per origin).
 - `act` has no long-press primitive, so the session action sheet can't be
   opened by driving the UI — iterate on it via a temporary dev hook or
   on-device.
 - First `session open` after Chrome auto-launch can report SESSION_STALE —
   re-open.
+- A Linux Chrome draws portkey's text 7–13% narrow and partly in monospace: the CSS asks
+  for `-apple-system`, `BlinkMacSystemFont`, `system-ui` and `ui-monospace`, which Linux
+  lacks. `scripts/ios-shot.sh` closes the gap (usage in its header). `setup` installs
+  Apple's SF Pro and SF Mono into `~/.local/share/fonts/apple` and writes
+  `~/.config/fontconfig/conf.d/60-portkey-ios.conf`, aliasing the system names to SF Pro
+  Text (the cut iOS uses below 20pt; the variable `SF Pro` renders Display widths in
+  Chrome) and SF Mono, with `binding="same"`, without which Chrome skips the substitute.
+  Each shot injects `scripts/ios-text.js`, which applies the font's size-dependent
+  tracking (`trak`: −0.15px at 14px, −0.23px at 15px) that Core Text applies and Chrome
+  ignores, and switches 20px+ text to SF Pro Display. Measured against the owner's iPhone
+  screenshots, 16 strings at 11–16px came out within 0–1.6% of the device's widths, 0.6–3.8%
+  wide with the fonts alone. Viewports are the `screen=` in the bridge's
+  `viewport-trace:` lines: iPhone 393×852 @3x, iPad 1024×1366 @2x. The device's own
+  screenshots include the status bar, so compare from the app's content down. Chrome reads
+  fonts at launch; the script relaunches a stale one. `fc-match` reads a `-` as a size
+  separator: test `'system\-ui'`, not `system-ui`.
 
-## Real-data variant
-
-Same tool against `http://127.0.0.1:8473` — read-only discipline: screenshots and opens are
-fine; never tap approve/archive/send there.
-
-`bun run shoot` captures the fixture screens headlessly
-(list/detail/agents PNGs); `inspect-ui` is the interactive tool.
+`bun run shoot` captures the fixture screens headlessly (list, new session, detail,
+agents, history, history search; Chrome or Chromium from PATH, or `CHROME=`) and fails
+when a screen never opens; `inspect-ui` is the interactive tool.
 
 ## Real Claude TUI lab
 
