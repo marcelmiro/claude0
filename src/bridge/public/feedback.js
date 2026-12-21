@@ -31,6 +31,10 @@ export function flashError(msg) {
 // One exception to "successes are silent": restore-on-interrupt. The message silently
 // moving from the thread to the composer is easy to miss (iOS blocks the keyboard raise),
 // so it gets a neutral, non-error toast in the same slot above the input box.
+/**
+ * @param {string} msg
+ * @param {(() => void) | null} [undo]
+ */
 export function flashNotice(msg, undo = null) {
   flashKind.value = "notice";
   flash.value = msg;

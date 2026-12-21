@@ -5,6 +5,7 @@ import { signal } from "@preact/signals";
 /**
  * @typedef {import("../../types").SessionRow} SessionRow
  * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
+ * @typedef {{ text: string, after: number, sentAt: number, fresh: boolean, ackMs?: number, queued?: boolean, deliveredAt?: number }} PendingSend
  */
 
 export const authed = signal(false);
@@ -14,14 +15,17 @@ export const transcript = signal(/** @type {TranscriptPayload | null} */ (null))
 export const bubbleWidth = signal(0); // assistant bubble content width, px — sizes markdown tables (table-layout.js); 0 until the thread measures it
 export const error = signal("");
 export const showHistory = signal(false); // History screen (the windowless archive) open
-export const searchJump = signal(null); // opened from search: {id, query, field, snippet} until Back or a session switch
+// Opened from search, until Back or a session switch.
+export const searchJump = signal(
+  /** @type {{ id: string, query: string, field?: import("../../types").MatchField, snippet?: string } | null} */ (null),
+);
 
 export const historySession = signal(/** @type {SessionRow | null} */ (null)); // session-shaped stand-in for a History row absent from sessions.value (>24h)
 export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
 export const flashKind = signal(""); // "" = error styling; "notice" = neutral (restore-on-interrupt)
-export const flashUndo = signal(null); // () => void — an Undo on the current notice (Clear draft)
+export const flashUndo = signal(/** @type {(() => void) | null} */ (null)); // an Undo on the current notice (Clear draft)
 export const copied = signal(false); // transient "✓ copied" pill (clipboard success needs visible feedback)
-// Optimistic user bubbles awaiting transcript catch-up: { text, after, queued?, deliveredAt?, fresh? }.
+// Optimistic user bubbles awaiting transcript catch-up.
 // `fresh`: sent to an idle session, so it opens a new exchange (`liveOwned`).
 // `after` is the held thread's newest turn time at tap (`newestTurnAt`, shared/sync.js) — only
 // a user turn stamped after it retires the bubble. `queued`: the bridge saw Claude queue it —
@@ -30,7 +34,7 @@ export const copied = signal(false); // transient "✓ copied" pill (clipboard s
 // typed: Claude Code writes those to the transcript only once they FINISH (a /compact takes
 // over a minute), so the bubble reads as sent — a `!cmd` with its running time, a /command
 // plain — never "sending". An unqueued /compact renders as the live CompactingRow instead.
-export const pendingSends = signal([]);
+export const pendingSends = signal(/** @type {PendingSend[]} */ ([]));
 // `!cmd` commands sent from here (without the "!"): Claude Code writes a queued one to the
 // queue without its "!", so this is how its queue entry is told apart from a prompt.
 export const sentBangs = new Set();
