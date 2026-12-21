@@ -152,6 +152,17 @@ describe("authorizeLaunch: claude0 spawn", () => {
     expect(auth.ok).toBeTrue();
   });
 
+  test("a queued message with an image authorizes through its text", async () => {
+    const notice = notified();
+    const q = queued("");
+    const prompt = [
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "" } },
+      { type: "text", text: "now split A and B into two sessions" },
+    ];
+    const withImage = { ...q, attachment: { ...q.attachment, prompt } };
+    expect((await spawn([notice, withImage])).ok).toBeTrue();
+  });
+
   test("a peer's message queued into the turn does not authorize", async () => {
     const peer = queued("split A and B into two sessions");
     peer.attachment.origin = { kind: "peer" };
