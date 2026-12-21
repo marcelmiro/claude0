@@ -1298,6 +1298,7 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
       const post = rec.compactMetadata?.postTokens;
       return typeof post === "number" ? { tokens: post } : null;
     }
+    if (rec?.message?.model === "<synthetic>") continue; // all-zero usage, measures nothing
     const u = rec?.message?.usage;
     if (u && typeof u.input_tokens === "number") {
       return { tokens: u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) };

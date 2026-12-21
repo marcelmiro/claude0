@@ -960,6 +960,20 @@ test("readContextUsage: sums input + cache_creation + cache_read of the LAST ass
   expect(u).toEqual({ tokens: 178779 });
 });
 
+test("readContextUsage: skips Claude Code's <synthetic> replies, whose usage is all zeros", async () => {
+  const path = join(PATHS.dir, "usage-synthetic.jsonl");
+  const synthetic = JSON.stringify({
+    type: "assistant",
+    message: {
+      role: "assistant",
+      model: "<synthetic>",
+      usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    },
+  });
+  writeFileSync(path, [txLine({ input_tokens: 88_370 }), synthetic].join("\n") + "\n");
+  expect(await readContextUsage(path)).toEqual({ tokens: 88_370 });
+});
+
 test("readContextUsage: a compaction newer than the last reply reads its postTokens", async () => {
   const path = join(PATHS.dir, "usage-b.jsonl");
   const boundary = (post?: number) =>
