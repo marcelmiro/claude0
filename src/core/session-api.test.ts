@@ -178,16 +178,16 @@ test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () =
 // --- buildSessionTranscript (the assembly logic) -------------------------------
 
 test("buildSessionTranscript: ordered turns + last assistant, no pending", () => {
-  const turns = parseTranscript(fixture("transcripts/approved-tool.jsonl"));
+  const turns = slimTurns(parseTranscript(fixture("transcripts/approved-tool.jsonl")));
   const t = buildSessionTranscript(turns, null);
-  expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "user", "assistant"]);
+  expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "assistant"]); // the tool_result-only user turn is slimmed away
   expect(t.lastAssistant).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
   expect(t.pendingTool).toBeUndefined();
   expect(t.openQuestion).toBeUndefined();
 });
 
 test("buildSessionTranscript: AskUserQuestion pending → openQuestion derived from it (A3)", () => {
-  const turns = parseTranscript(fixture("transcripts/askuserquestion.jsonl"));
+  const turns = slimTurns(parseTranscript(fixture("transcripts/askuserquestion.jsonl")));
   const ask: PendingToolCall = {
     name: "AskUserQuestion",
     toolUseId: "t",

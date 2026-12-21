@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
  * @typedef {import("../../types").TranscriptPayload} TranscriptPayload
  * @typedef {{ text: string, after: number, sentAt: number, fresh: boolean, ackMs?: number, queued?: boolean, deliveredAt?: number }} PendingSend
  * @typedef {{ text: string, urls: string[], files: string[], after: number, fresh: boolean }} PendingImageSend
- * @typedef {(import("../../types").SessionTranscript & { unavailable?: undefined }) | { turns: import("../../types").TranscriptTurn[], unavailable: true }} SubTranscript
+ * @typedef {(import("../../types").SessionTranscript & { unavailable?: undefined }) | { turns: import("../../types").SlimTurn[], unavailable: true }} SubTranscript
  */
 
 export const authed = signal(false);
