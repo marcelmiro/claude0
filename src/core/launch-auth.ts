@@ -36,7 +36,8 @@ export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): H
     if (e.hook_event_name === "Stop" || e.hook_event_name === "UserPromptSubmit") return null;
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.hook_event_name !== "PreToolUse") continue;
-    const command = (e.tool_input as { command?: unknown } | undefined)?.command;
+    const input = e.tool_input;
+    const command = typeof input === "object" && input !== null && "command" in input ? input.command : undefined;
     const open = e.tool_name === "Bash" && !!e.tool_use_id && !closed.has(e.tool_use_id);
     return open && typeof command === "string" && LAUNCH_CALL[kind].test(command) ? e : null;
   }
