@@ -5,7 +5,8 @@ import { render } from "preact";
 import { html } from "./markup.js";
 import { authed, connected, copied, error, loadingAuth, notice, selectedId, showHistory, showNewSession, showShell } from "./state.js";
 import { refreshRepos } from "./repos.js";
-import { NO_RESPONSE, startWait } from "./net.js";
+import { NO_RESPONSE, onRequestSettled, startWait } from "./net.js";
+import { installCrashReport } from "./crash.js";
 import { paintSavedSessions, refreshSessions, restoreLastOpen } from "./data.js";
 import { applyDeepLink, followNotificationTap, initPush } from "./push.js";
 import { connectStream } from "./stream.js";
@@ -56,6 +57,9 @@ function CopiedToast() {
   if (!copied.value) return null;
   return html`<div class="copied-toast">✓ copied</div>`;
 }
+
+// Before the first render, so an error painting the saved list is reported too.
+installCrashReport(onRequestSettled);
 
 // --- boot: probe the bridge; request-guard.ts admits this page or answers 403 ---
 // The static boot spinner in index.html owns the screen during this probe. We delay

@@ -13,7 +13,7 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 | Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Foundations  | `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
-| Network      | `net.js` (patched fetch, net trace, wait timings), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                                                                                             |
+| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                            |
 | Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                             |
 | Verbs        | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                           |
 | Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                              |
@@ -591,6 +591,26 @@ force-quit; the relaunch connects at once. A page reload does not clear it (PR #
 self-reload to test this: on 12-17 14:03 the reloaded page's first requests failed the same
 way, until a force-quit 51s later), so the broken state lives in the app's process, which only
 the user can kill. The cause is unknown.
+
+## Client errors
+
+iOS gives the installed app no console, so an uncaught error or unhandled promise rejection
+on the phone would otherwise leave no trace. `crash.js` listens for both (window `error` and
+`unhandledrejection`, installed by `app.js` before the first render; a Preact render error
+surfaces through one of them; the browser's "ResizeObserver loop completed" notice, an
+`error` event with no error object, is skipped). Each becomes a `ClientError` (`src/types.ts`): `Name: message`,
+the stack (2,000 chars), `path:line:col` for an error event, the screen on top, the shell
+build and when it was thrown. The same error again within 10s is a repeat, not a report, and
+a page life reports at most 20, so a render loop stays one line. Reports queue in
+localStorage (`claude0-client-errors`, newest 20) and post to `POST /client/errors` at once,
+and again, at most every 10s, after any request settles while some are still queued. Any
+answer below 500 clears what was sent, since resending a refused entry can't change the answer.
+
+The bridge logs one `client-error:` line per entry, each field capped, with the device id:
+`journalctl --user -u claude0-bridge | grep client-error`. The journal time is when the
+report got through; `at` is when it was thrown. A phone that "did nothing" on a tap is the
+first place to look: a thrown handler shows here, a request that never got an answer under
+`grep net-trace`.
 
 ## Load timing
 

@@ -22,6 +22,7 @@ const SHELL_PATHS = [
   "/repos.js",
   "/transcript.js",
   "/net.js",
+  "/crash.js",
   "/feedback.js",
   "/session-format.js",
   "/data.js",
