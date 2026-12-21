@@ -798,8 +798,8 @@ export type TranscriptEvent =
 /** The request guard's 403 (`bridge/request-guard.ts`). */
 export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
 
-/** What every protected route can answer besides its own codes: the guard's 403 and an unhandled throw's 500. */
-export type AnyRouteRefusalCode = GuardRefusalCode | "internal-error";
+/** What every protected route can answer besides its own codes: the guard's 403, an unhandled throw's 500, and the fixtures bridge's 404 for a route it doesn't fake. */
+export type AnyRouteRefusalCode = GuardRefusalCode | "internal-error" | "no-fixture";
 
 /** What `core/session-api.ts`'s session verbs refuse with (`SendResult`); the bridge sends them as they are. */
 export type SendRefusalCode =
@@ -863,7 +863,6 @@ export type RouteRefusalCode =
   | "not-parked"
   | "not-archived"
   | "no-store"
-  | "no-fixture"
   | "push-disabled";
 
 /** Every code a bridge refusal carries, so a misspelled code fails where it is sent. */
