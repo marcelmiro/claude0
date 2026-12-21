@@ -28,7 +28,7 @@
  * All IO (composing payloads, fs watchers, consumer markers) stays in server.ts.
  */
 
-import type { SessionsPayload, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
+import type { SessionsPayload, StreamFrame, TranscriptAppend, TranscriptEvent, TranscriptPayload } from "../types";
 
 type Controller = ReadableStreamDefaultController;
 
@@ -90,9 +90,9 @@ export function pushRaw(frame: string): void {
 }
 
 /** One event to one connection, stamped with that connection's next seq. */
-function sendEnvelope(c: Controller, conn: Conn, type: string, computedAt: number, bodyJson: string): void {
-  const seq = ++conn.seq;
-  const frame = `data: {"type":"${type}","seq":${seq},"computedAt":${computedAt},${bodyJson}}\n\n`;
+function sendEnvelope(c: Controller, conn: Conn, type: StreamFrame["type"], computedAt: number, bodyJson: string): void {
+  const head = JSON.stringify({ type, seq: ++conn.seq, computedAt } satisfies Pick<StreamFrame, "type" | "seq" | "computedAt">);
+  const frame = `data: ${head.slice(0, -1)},${bodyJson}}\n\n`;
   try {
     c.enqueue(encoder.encode(frame));
   } catch {
@@ -111,15 +111,16 @@ let lastSessionsJson: string | null = null;
  * refetches.
  */
 export function pushSessions(payload: SessionsPayload, computedAt: number, only?: Controller): void {
-  const json = JSON.stringify(payload);
+  const body = { payload } satisfies Omit<Extract<StreamFrame, { type: "sessions" }>, "type" | "seq" | "computedAt">;
+  const json = JSON.stringify(body).slice(1, -1); // sendEnvelope supplies the braces
   if (only) {
     const conn = conns.get(only);
-    if (conn) sendEnvelope(only, conn, "sessions", computedAt, `"payload":${json}`);
+    if (conn) sendEnvelope(only, conn, "sessions", computedAt, json);
     return;
   }
   if (json === lastSessionsJson) return;
   lastSessionsJson = json;
-  for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, `"payload":${json}`);
+  for (const [c, conn] of conns) sendEnvelope(c, conn, "sessions", computedAt, json);
 }
 
 // Turn keys of the last few revs handed out per session (GET or push), so a subscribe or a
