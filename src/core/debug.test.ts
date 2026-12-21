@@ -41,7 +41,7 @@ test("a catch in a shared helper names the helper's caller too", () => {
   enable();
   function parseHelper(text: string) {
     try {
-      return JSON.parse(text) as unknown;
+      return JSON.parse(text);
     } catch (err) {
       traceCatch(err);
       return null;
