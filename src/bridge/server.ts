@@ -1420,11 +1420,12 @@ function caughtErrorLine(e: unknown, device: string): string | null {
   const entry: Untrusted<CaughtError> = e;
   if (typeof entry.site !== "string" || typeof entry.message !== "string") return null;
   const C = CAUGHT_FIELD_CAPS;
+  // Each field to its first line: debug.log is one line per entry, and a phone's newline would forge another writer's.
+  const oneLine = (v: string, max: number) => v.slice(0, max).split(/[\r\n]/)[0];
   const repeats =
     typeof entry.repeats === "number" && entry.repeats > 0 ? ` (+${Math.floor(entry.repeats)} like it since the last line)` : "";
-  const at = typeof entry.at === "string" ? ` at ${entry.at.slice(0, C.at)}` : "";
-  const line = entry.message.slice(0, C.message).split("\n")[0];
-  return `caught phone ${device} ${entry.site.slice(0, C.site)}${at}: ${line}${repeats}`;
+  const at = typeof entry.at === "string" ? ` at ${oneLine(entry.at, C.at)}` : "";
+  return `caught phone ${device} ${oneLine(entry.site, C.site)}${at}: ${oneLine(entry.message, C.message)}${repeats}`;
 }
 
 /** The validated device identity a portkey client sends on every request. */

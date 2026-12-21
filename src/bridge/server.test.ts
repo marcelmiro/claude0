@@ -607,10 +607,12 @@ test("/client/caught writes a phone's caught errors to debug.log only while it e
     mkdirSync(PATHS.dir, { recursive: true });
     writeFileSync(LOG, "");
     tick();
-    const on = await post("/client/caught", { errors: [caught, { site: 7 }] });
+    const forged = { at: "x\n10:00:00.000 [monitor 1] forged", site: "a.js:1\r\n10:00:00.000 [monitor 1] forged", message: "m" };
+    const on = await post("/client/caught", { errors: [caught, { site: 7 }, forged] });
     expect(on.status).toBe(200);
     expect(on.headers.get("x-claude0-trace")).toBe("1");
-    expect(phoneLines()).toHaveLength(1); // the malformed entry writes nothing
+    expect(readFileSync(LOG, "utf8")).not.toContain("forged"); // a newline in a field can't start a line
+    expect(phoneLines()).toHaveLength(2); // the malformed entry writes nothing
     expect(phoneLines()[0]).toEndWith(
       "caught phone ? data.js:379 load ← stream.js:140 at 2026-12-21T10:00:00.000Z: TypeError: Load failed (+3 like it since the last line)",
     );
