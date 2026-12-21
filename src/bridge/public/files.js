@@ -8,6 +8,7 @@ import { slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { boundedSet } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").BranchChanges} BranchChanges
@@ -127,7 +128,8 @@ export function ChangesCard() {
         const d = await bridgeJson(r);
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // Unreachable bridge (the normal state on a train). Keep the last known list rather
         // than replacing it with an empty one — an empty list HIDES the card, which reads as
         // "the agent changed nothing". The title row's connection pill already says why it's stale.
@@ -237,7 +239,8 @@ export function DiffView() {
         /** @type {FileDiff | { error: true }} */
         const d = r.ok ? await bridgeJson(r) : { error: true };
         if (!stale) setData(d);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         if (!stale) setData({ offline: true });
       }
     })();
@@ -346,7 +349,8 @@ function useSessionPrs(sid) {
         const fresh = await bridgeJson(r);
         boundedSet(prDataCache, sid, fresh);
         if (!stale) setD(fresh);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // Unreachable bridge — the surrounding surfaces already report it; stay silent here.
       }
     })();
@@ -472,7 +476,8 @@ export function FilesView() {
         const d = await bridgeJson(r);
         boundedSet(changesDataCache, sid, d);
         if (!stale) setData(d);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         // Unreachable bridge: hold the last known list (see ChangesCard) and say so only
         // when there's nothing to hold.
         if (!stale) setData((prev) => (prev && "files" in prev ? prev : { offline: true }));

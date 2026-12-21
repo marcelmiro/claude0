@@ -6,6 +6,7 @@ import { withTimeout } from "/reconnect.js";
 import { fetchFailure, appendCapped, waitEntry, withoutSent } from "/net-trace.js";
 import { transcript } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
+import { markRecorded, noteTraceHeader, sendCaughtWith, traceCatch } from "./trace.js";
 
 /** @typedef {import("../../types").NetTraceRequest} NetTraceRequest */
 
@@ -20,7 +21,8 @@ export const DEVICE_ID = (() => {
       localStorage.setItem("claude0-device", id);
     }
     return id;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return crypto.randomUUID(); // private mode — a per-load id still routes correctly
   }
 })();
@@ -39,6 +41,7 @@ export const slowTimeout = () => AbortSignal.timeout(SLOW_API_TIMEOUT_MS);
 export const FILE_SEND_TIMEOUT_MS = 5 * 60_000;
 export const MAX_FILE_BYTES = 30 * 1024 * 1024; // under the bridge's 32MB request cap, with room for the rest
 const rawFetch = window.fetch.bind(window);
+sendCaughtWith(rawFetch, DEVICE_ID);
 // A rejected request got no HTTP response at all — the tunnel, not the bridge (a dead
 // bridge behind Tailscale serve answers 502).
 export const NO_RESPONSE = "no response (network)";
@@ -73,6 +76,7 @@ window.fetch = (input, init = {}) => {
   return rawFetch(input, opts)
     .then(
       (r) => {
+        noteTraceHeader(r);
         if (r.status >= 500) traced({ status: r.status });
         else void flushNetTrace();
         linkDeadSince.value = 0;
@@ -83,6 +87,7 @@ window.fetch = (input, init = {}) => {
         // A request from before the last foreground rejects just after resync cleared the
         // evidence; it says nothing about the link now.
         if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
+        markRecorded(error); // the net trace has it: a catch of this rejection needn't trace it again
         throw error;
       },
     )
@@ -118,7 +123,8 @@ function readNetTrace() {
       entries.push(Object.fromEntries(fields));
     }
     return entries;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -127,7 +133,8 @@ export function traceNet(entry) {
   if (!entry) return;
   try {
     localStorage.setItem(NET_TRACE_KEY, JSON.stringify(appendCapped(readNetTrace(), entry)));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* private mode / quota — tracing is best-effort */
   }
 }
@@ -146,7 +153,8 @@ async function flushNetTrace() {
     });
     // Drop only what was sent: failures recorded meanwhile stay queued.
     if (r.ok) localStorage.setItem(NET_TRACE_KEY, JSON.stringify(withoutSent(readNetTrace(), sent)));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* still down — the queue waits for the next success */
   } finally {
     netTraceFlushing = false;

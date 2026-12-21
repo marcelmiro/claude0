@@ -1,6 +1,7 @@
 // The repo list: the new-session picker shows it and History's repo chips rank by it.
 import { signal } from "@preact/signals";
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
+import { traceCatch } from "./trace.js";
 
 /** @typedef {import("../../types").RepoEntry} RepoEntry */
 
@@ -15,7 +16,8 @@ function loadSavedRepos() {
     /** @type {RepoEntry[] | null} */
     const saved = savedBody(localStorage.getItem("claude0-repos"));
     return Array.isArray(saved) ? saved : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return null;
   }
 }
@@ -29,10 +31,12 @@ export async function refreshRepos() {
     repos.value = list;
     try {
       localStorage.setItem("claude0-repos", saveBody(list));
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* private mode / quota — persistence is best-effort */
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     if (repos.value === null) repos.value = [];
   }
 }

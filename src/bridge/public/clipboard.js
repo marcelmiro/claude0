@@ -1,6 +1,7 @@
 // Copy to the clipboard: the Clipboard API on HTTPS, an execCommand fallback on plain http.
 import { menuText } from "./state.js";
 import { flashCopied, flashError } from "./feedback.js";
+import { traceCatch } from "./trace.js";
 
 // Copy that works on iPhone across origins. On a secure origin (HTTPS) the native Clipboard
 // API actually writes; over plain http navigator.clipboard is undefined, so we fall back to
@@ -17,7 +18,8 @@ export async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       ok = true;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       ok = false;
     }
   }
@@ -62,7 +64,8 @@ function legacyCopy(text) {
       sel.addRange(prior); // restore whatever the user had selected
     }
     return ok;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }

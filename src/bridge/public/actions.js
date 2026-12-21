@@ -10,6 +10,7 @@ import { uncertainFailure } from "./failed-sends.js";
 import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
@@ -47,7 +48,9 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
     let data = {};
     try {
       data = await bridgeJson(r);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (r.ok && data.ok === true) {
       // `pushed`: the change lands as a transcript append the live stream pushes.
       if (!(pushed && streamLive())) refreshTranscriptSoon();
@@ -58,7 +61,8 @@ export async function action(path, body, { pushed = false, onFailure = flashFail
       reason: r.ok && !data.reason ? NO_RESPONSE : reasonText(data, r.status),
       uncertain: uncertainFailure(r, data),
     });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     onFailure({ reason: NO_RESPONSE, uncertain: true });
   }
   return false;
@@ -83,7 +87,9 @@ export async function actionJson(path, body) {
     let data = {};
     try {
       data = await bridgeJson(r);
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     if (r.ok && data.ok !== false) {
       refreshTranscriptSoon();
       refreshSessionsSoon();
@@ -91,7 +97,8 @@ export async function actionJson(path, body) {
     }
     flashError(`✗ ${reasonText(data, r.status)}`);
     return null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     flashError(`✗ ${NO_RESPONSE}`);
     return null;
   }
@@ -113,7 +120,8 @@ export async function restoreSession() {
     let data;
     try {
       data = await bridgeJson(r);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       data = {};
     }
     if (r.ok && data.ok !== false) {
@@ -122,7 +130,8 @@ export async function restoreSession() {
     } else {
       flash.value = `restore failed: ${data.reason || r.status}`;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     flash.value = NO_RESPONSE;
   } finally {
     restoring.value = false;

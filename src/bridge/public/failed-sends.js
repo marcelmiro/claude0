@@ -1,5 +1,6 @@
 // A failed request owns its exact message, separate from whatever is now in the composer.
 import { signal } from "@preact/signals";
+import { traceCatch } from "./trace.js";
 
 /** @typedef {{ kind: "image" | "file", name: string, blob?: Blob, url?: string }} Attachment */
 /** @typedef {Attachment & { blob: Blob }} HeldAttachment An attachment whose file is in memory. */
@@ -19,7 +20,8 @@ function readFailures() {
     /** @type {unknown[]} */
     const list = Array.isArray(stored) ? stored : [];
     return list.flatMap((v) => storedFailure(v) ?? []);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return [];
   }
 }
@@ -82,7 +84,8 @@ function saveFailures(entries) {
         JSON.stringify(entries, (key, /** @type {unknown} */ value) => (key === "blob" || key === "retrying" ? undefined : value)),
       );
     else localStorage.removeItem(KEY);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* Storage unavailable — keep the full message for this page life. */
   }
 }

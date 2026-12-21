@@ -26,9 +26,10 @@ let enabled = false;
 const TRACE_REPEAT_MS = 60_000;
 const lastTrace = new Map<string, { at: number; skipped: number }>();
 
-function debugEnabled(): boolean {
+/** Whether debug.log exists, rechecked at most every DEBUG_RECHECK_MS, and at once after the clock steps back. */
+export function debugEnabled(): boolean {
   const now = Date.now();
-  if (now - enabledAt > DEBUG_RECHECK_MS) {
+  if (now - enabledAt > DEBUG_RECHECK_MS || now < enabledAt) {
     enabledAt = now;
     try {
       enabled = existsSync(logPath());

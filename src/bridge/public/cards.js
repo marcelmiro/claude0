@@ -9,6 +9,7 @@ import { bridgeJson } from "./bridge-json.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { action } from "./actions.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").PendingQuestion} PendingQuestion
@@ -75,7 +76,8 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         let d;
         try {
           d = await bridgeJson(r);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           d = {};
         }
         return d;
@@ -108,7 +110,9 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           }
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        traceCatch(err);
+
         if (active()) decidingQuestion.value = null;
         clearStatusOverlay(id);
         flashError(`✗ ${NO_RESPONSE}`);
@@ -137,7 +141,8 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
         let d;
         try {
           d = await bridgeJson(r);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           d = {};
         }
         return d;
@@ -165,7 +170,10 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
           });
         }, 8000);
       })
-      .catch(() => revert(NO_RESPONSE));
+      .catch((err) => {
+        traceCatch(err);
+        return revert(NO_RESPONSE);
+      });
   };
 
   const [step, setStep] = useState(0);

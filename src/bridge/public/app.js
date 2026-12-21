@@ -20,6 +20,7 @@ import { NewSession } from "./new-session.js";
 import { List, Spinner, Unavailable } from "./list.js";
 import { Detail } from "./detail.js";
 import { applyUpdate, updateReady, updating } from "./update.js";
+import { traceCatch } from "./trace.js";
 
 /** @type {Record<import("../../types").ClientScreen, () => unknown>} */
 const SCREENS = { session: Detail, shell: Shell, "new-session": NewSession, history: History, home: List };
@@ -79,6 +80,7 @@ try {
     boot();
   }
 } catch (e) {
+  traceCatch(e);
   // The first render threw on the saved list: the probe below still runs and persists a fresh one.
   reportCaught(e);
 }

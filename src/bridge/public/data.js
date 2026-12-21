@@ -56,6 +56,7 @@ import {
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").SessionRow} SessionRow
@@ -132,7 +133,12 @@ function traceSavedFailure(op, error) {
   });
 }
 const savedStore = () =>
-  typeof caches === "undefined" ? Promise.resolve(null) : caches.open(SAVED_CACHE).catch((e) => (traceSavedFailure("open", e), null));
+  typeof caches === "undefined"
+    ? Promise.resolve(null)
+    : caches.open(SAVED_CACHE).catch((e) => {
+        traceCatch(e);
+        return (traceSavedFailure("open", e), null);
+      });
 
 /** @param {string} id @param {TranscriptPayload} data */
 function saveSoon(id, data) {
@@ -155,6 +161,7 @@ async function flushSaved() {
     }
     await pruneSaved(store);
   } catch (e) {
+    traceCatch(e);
     traceSavedFailure("save", e); // the in-memory cache still works
   }
 }
@@ -189,6 +196,7 @@ function loadSaved(id) {
       const saved = savedBody(await r.text());
       return saved;
     } catch (e) {
+      traceCatch(e);
       traceSavedFailure("load", e); // falls back to the tail paint
       return null;
     } finally {
@@ -224,7 +232,10 @@ setTimeout(
   () =>
     savedStore()
       .then((store) => store && pruneSaved(store))
-      .catch((e) => traceSavedFailure("prune", e)),
+      .catch((e) => {
+        traceCatch(e);
+        return traceSavedFailure("prune", e);
+      }),
   10_000,
 ); // after boot's own work
 
@@ -285,7 +296,9 @@ export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
 /** @param {string} sid */
 export function setUnblockOverlay(sid) {
   setStatusOverlay(sid, "running", 4000, true);
-  fetch(`/sessions/${encodeURIComponent(sid)}/read`, { method: "POST" }).catch(() => {});
+  fetch(`/sessions/${encodeURIComponent(sid)}/read`, { method: "POST" }).catch((err) => {
+    traceCatch(err);
+  });
 }
 
 /** @param {string} sid */
@@ -307,7 +320,8 @@ export let listUnconfirmedSince = 0;
 export let listConfirmedAt = 0;
 try {
   listConfirmedAt = Number(localStorage.getItem("claude0-sessions-at")) || 0;
-} catch {
+} catch (err) {
+  traceCatch(err);
   /* storage blocked — the offline pill just omits the age */
 }
 
@@ -351,7 +365,8 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   try {
     localStorage.setItem("claude0-sessions", saveBody(list));
     localStorage.setItem("claude0-sessions-at", String(asOf));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* private mode / quota — persistence is best-effort */
   }
   return true;
@@ -370,7 +385,8 @@ export function paintSavedSessions() {
       authed.value = true;
       return true;
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* corrupt/absent snapshot — normal spinner boot */
   }
   return false;
@@ -386,7 +402,8 @@ export async function refreshSessions() {
       let refusal;
       try {
         refusal = await bridgeJson(r);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         refusal = {};
       }
       error.value = `bridge refused this page (${refusal.reason ?? "forbidden"})`;
@@ -398,7 +415,8 @@ export async function refreshSessions() {
     if (seq < listAppliedSeq) return; // a newer response already applied — never regress
     if (!applySessions(data)) return;
     listAppliedSeq = seq;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     error.value = NO_RESPONSE;
   }
 }
@@ -510,7 +528,8 @@ export async function refreshTranscript() {
     if (seq < txAppliedSeq) return; // a newer response already applied — never regress
     txAppliedSeq = seq;
     applyTranscript(id, data);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* keep last-known */
   }
 }
@@ -534,7 +553,8 @@ async function fetchTailPaint(id) {
     if (seq < txAppliedSeq) return; // a full copy already landed — never regress to a partial
     txAppliedSeq = seq;
     applyTranscript(id, data);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* the racing full fetch covers it */
   }
 }
@@ -613,7 +633,9 @@ function applyTranscript(id, data) {
         // text now lives in this composer): a lingering occupied input silently flips
         // every future pre-stream interrupt from revert to keep, and feeds the next
         // send's draft guard a phantom draft. Recoverable at the Mac via C-y.
-        fetch(`/sessions/${encodeURIComponent(id)}/clear-input`, { method: "POST" }).catch(() => {});
+        fetch(`/sessions/${encodeURIComponent(id)}/clear-input`, { method: "POST" }).catch((err) => {
+          traceCatch(err);
+        });
       }
       composerPrefill.value = { text: ir.text, sessionId: id, keepDraft: true };
       pendingSends.value = pendingSends.value.filter((p) => p.text !== ir.text);
@@ -689,7 +711,8 @@ export async function refreshSubagent() {
     const data = await bridgeJson(r);
     if (openSubagent.value?.agentId !== o.agentId || id !== selectedId.value) return;
     subTranscript.value = data;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* keep last-known */
   }
 }
@@ -738,7 +761,9 @@ const postSubscription = (/** @type {string | null} */ sessionId, /** @type {str
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(/** @satisfies {StreamOpenRequest} */ ({ sessionId, rev, handover: handover ? true : undefined })),
-  }).catch(() => {
+  }).catch((err) => {
+    traceCatch(err);
+
     /* the fallback GET path still keeps the thread alive */
   });
 /** @param {string | null} sessionId */
@@ -784,7 +809,8 @@ function saveLastOpen() {
   try {
     if (selectedId.value) localStorage.setItem(LAST_OPEN_KEY, JSON.stringify({ id: selectedId.value, at: Date.now() }));
     else localStorage.removeItem(LAST_OPEN_KEY);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* storage blocked — a relaunch lands on Home */
   }
 }
@@ -809,7 +835,8 @@ export function restoreLastOpen() {
       return;
     if (selectedId.value || Date.now() - last.at > RESTORE_WINDOW_MS) return;
     if (sessions.value.some((s) => s.id === last.id)) open(last.id, { restored: true });
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* unreadable stamp — stay on Home */
   }
 }
@@ -938,7 +965,8 @@ async function prefetchTranscript(s) {
     cacheTranscript(s.id, data);
     prefetchedCopies.add(data);
     entry.ok = true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* failed: retried once its row changes; aborted: abortPrefetch forgot it */
   } finally {
     clearTimeout(timeout);
@@ -1082,7 +1110,9 @@ export function markRead(id) {
       // copy still flagged unread would resurrect the glow until the server's own clear.
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
-      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch(() => {});
+      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch((err) => {
+        traceCatch(err);
+      });
     }, 2000),
   );
 }

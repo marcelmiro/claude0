@@ -10,6 +10,7 @@ import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { snippetHit } from "./search-jump.js";
 import { SessionFailures } from "./composer.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
@@ -46,7 +47,8 @@ async function refreshHistory(opts = {}) {
     if (seq !== historySeq) return; // a newer query/page fetch superseded this one
     if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];
     history.value = { ...data, q, repo };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     if (seq === historySeq && !opts.before) historyError.value = true;
   }
 }

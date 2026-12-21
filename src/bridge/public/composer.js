@@ -55,6 +55,7 @@ import {
   unlockMeter,
   wordChanges,
 } from "./dictation.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ActionReply} ActionReply
@@ -102,7 +103,8 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
     /** @type {Blob | null} */
     const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
     return blob || file;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return file;
   }
 }
@@ -165,7 +167,8 @@ export function SendNotice() {
       if (reviewFrom.value !== review) return;
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
       if (row?.isActive) void refreshSessions();
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       if (reviewFrom.value === review) reviewFrom.value = { ...review, notice: "Couldn’t check History. Reopen to try again." };
     }
   };
@@ -244,7 +247,8 @@ function readDrafts() {
     for (const [sid, d] of storedEntries(DRAFTS_KEY))
       if (d && typeof d === "object" && "text" in d && typeof d.text === "string" && "at" in d && typeof d.at === "number")
         drafts[sid] = { text: d.text, at: d.at };
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* unreadable — no drafts */
   }
   return drafts;
@@ -273,7 +277,8 @@ function readMacUsed() {
   const used = {};
   try {
     for (const [sid, text] of storedEntries(MAC_USED_KEY)) if (typeof text === "string") used[sid] = text;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* unreadable — nothing marked used */
   }
   return used;
@@ -293,7 +298,9 @@ function setMacUsed(sid, text) {
     if (text) used[sid] = text;
     else delete used[sid];
     localStorage.setItem(MAC_USED_KEY, JSON.stringify(used));
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 /** @param {string | null} sid @param {string} text */
 function saveDraft(sid, text) {
@@ -307,7 +314,9 @@ function saveDraft(sid, text) {
       .map(([id]) => id);
     for (const id of ids.slice(20)) delete drafts[id];
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
-  } catch {}
+  } catch (err) {
+    traceCatch(err);
+  }
 }
 
 // Free-text composer — available in any state (TUI parity: the bridge sends keys to
@@ -496,7 +505,8 @@ export function Composer({ disabled, status, retry }) {
         let d;
         try {
           d = await bridgeJson(r);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           d = {};
         }
         return d;
@@ -512,7 +522,10 @@ export function Composer({ disabled, status, retry }) {
         if (interruptRestore.value?.sessionId === id) interruptRestore.value = null;
         clearStatusOverlay(id); // the queue auto-submits — the session keeps running
       })
-      .catch(() => restore(NO_RESPONSE));
+      .catch((err) => {
+        traceCatch(err);
+        return restore(NO_RESPONSE);
+      });
   }
   function closeSlash() {
     if (!slash.current.open) return;
@@ -531,7 +544,8 @@ export function Composer({ disabled, status, retry }) {
       const list = Array.isArray(data) ? data : [];
       cache.set(id, list);
       return list;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       return []; // fetch failed → menu simply never opens; composer keeps working
     }
   }
@@ -703,6 +717,7 @@ export function Composer({ disabled, status, retry }) {
     try {
       await ensureMic();
     } catch (err) {
+      traceCatch(err);
       // Any thrown object's, not only an Error's: iOS's OverconstrainedError may not be one.
       const name = err instanceof Object && "name" in err ? err.name : undefined;
       const message = err instanceof Object && "message" in err ? err.message : undefined;
@@ -794,10 +809,12 @@ export function Composer({ disabled, status, retry }) {
         status = r.status;
         try {
           res = await bridgeJson(r);
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           res = { ok: false, reason: `${r.status}` };
         }
       } catch (err) {
+        traceCatch(err);
         res = {
           ok: false,
           reason: err instanceof Object && "name" in err && err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE,
@@ -857,7 +874,8 @@ export function Composer({ disabled, status, retry }) {
     try {
       const r = await fetch(`/dictation/${encodeURIComponent(id)}/clean`, { method: "POST", signal: AbortSignal.timeout(45_000) });
       res = await bridgeJson(r);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       res = null; // the raw transcript stays — cleanup is an improvement, not a requirement
     } finally {
       setCleaning((n) => n - 1);
@@ -909,10 +927,15 @@ export function Composer({ disabled, status, retry }) {
             body: JSON.stringify(/** @satisfies {DictationForgetRequest} */ ({ pairs: learned })),
           })
             .then((r) => (r.ok ? flashNotice("Forgotten") : flashError("✗ Couldn't forget it")))
-            .catch(() => flashError("✗ Couldn't forget it"));
+            .catch((err) => {
+              traceCatch(err);
+              return flashError("✗ Couldn't forget it");
+            });
         flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, forget);
       })
-      .catch(() => {});
+      .catch((err) => {
+        traceCatch(err);
+      });
   }
   function send() {
     const el = ref.current;

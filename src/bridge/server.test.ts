@@ -9,7 +9,7 @@
  */
 
 import "../../test/helpers/home";
-import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import { test, expect, beforeAll, afterAll, spyOn, setSystemTime } from "bun:test";
 import { brotliDecompressSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { pruneReports, saveReport } from "../core/report-images";
@@ -21,7 +21,7 @@ import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
 import { isRecord, parseJson } from "../core/parse";
-import type { ClientError, TranscriptPayload } from "../types";
+import type { CaughtError, ClientError, TranscriptPayload } from "../types";
 
 let server: ReturnType<typeof startBridge>;
 let base = "";
@@ -580,6 +580,49 @@ test("/decision refuses a card for a different tool than the one waiting now", a
   expect(JSON.parse(readFileSync(`${DECISIONS_DIR}/${id}.json`, "utf8"))).toMatchObject({ decision: "allow" });
   rmSync(`${PENDING_DIR}/${id}.json`, { force: true });
   rmSync(`${DECISIONS_DIR}/${id}.json`, { force: true });
+});
+
+test("/client/caught writes a phone's caught errors to debug.log only while it exists, and every answer says which", async () => {
+  const LOG = `${PATHS.dir}/debug.log`;
+  const caught: CaughtError = {
+    at: "2026-12-21T10:00:00.000Z",
+    site: "data.js:379 load ← stream.js:140",
+    message: "TypeError: Load failed",
+    repeats: 3,
+  };
+  // Past debug.ts's cached check of debug.log each step, as core/debug.test.ts does.
+  let clock = Date.now() + 3_600_000;
+  const tick = () => setSystemTime(new Date((clock += 10_000)));
+  const phoneLines = () =>
+    readFileSync(LOG, "utf8")
+      .split("\n")
+      .filter((l) => l.includes(" caught phone "));
+  try {
+    tick();
+    const off = await post("/client/caught", { errors: [caught] });
+    expect(off.status).toBe(200);
+    expect(off.headers.get("x-claude0-trace")).toBe("0");
+    expect(existsSync(LOG)).toBe(false);
+
+    mkdirSync(PATHS.dir, { recursive: true });
+    writeFileSync(LOG, "");
+    tick();
+    const forged = { at: "x\n10:00:00.000 [monitor 1] forged", site: "a.js:1\r\n10:00:00.000 [monitor 1] forged", message: "m" };
+    const on = await post("/client/caught", { errors: [caught, { site: 7 }, forged] });
+    expect(on.status).toBe(200);
+    expect(on.headers.get("x-claude0-trace")).toBe("1");
+    expect(readFileSync(LOG, "utf8")).not.toContain("forged"); // a newline in a field can't start a line
+    expect(phoneLines()).toHaveLength(2); // the malformed entry writes nothing
+    expect(phoneLines()[0]).toEndWith(
+      "caught phone ? data.js:379 load ← stream.js:140 at 2026-12-21T10:00:00.000Z: TypeError: Load failed (+3 like it since the last line)",
+    );
+    expect((await post("/client/caught", { errors: "nope" })).status).toBe(400);
+  } finally {
+    rmSync(LOG, { force: true });
+    tick();
+    await post("/client/caught", { errors: [] }); // rechecks: tracing off again for the later tests
+    setSystemTime();
+  }
 });
 
 /** The `client-error:` lines a request to /client/errors logs, parsed. */

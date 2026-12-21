@@ -96,7 +96,7 @@ import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
-import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
+import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS, CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -179,13 +179,16 @@ import type {
   SlashCommand,
   SessionVerbBodies,
   StreamOpenRequest,
+  StreamPing,
   TranscriptPayload,
   TranscriptUnchanged,
   Untrusted,
   ClientError,
+  CaughtError,
+  CaughtErrorRequest,
   ClientErrorRequest,
 } from "../types";
-import { traceCatch } from "../core/debug";
+import { debugEnabled, debugLog, traceCatch } from "../core/debug";
 
 const PUBLIC_DIR = `${import.meta.dir}/public`;
 
@@ -220,6 +223,7 @@ const STATIC: Record<string, string> = {
   "/net.js": "net.js",
   "/crash.js": "crash.js",
   "/client-errors.js": "client-errors.js",
+  "/trace.js": "trace.js",
   "/feedback.js": "feedback.js",
   "/session-format.js": "session-format.js",
   "/data.js": "data.js",
@@ -381,10 +385,11 @@ async function guard(req: Request): Promise<GuardVerdict> {
 // Response helpers
 // ---------------------------------------------------------------------------
 
+// `x-claude0-trace`: whether debug.log exists, so portkey sends its caught errors (docs/portkey.md § Caught errors).
 function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json", ...extra },
+    headers: { "content-type": "application/json", "x-claude0-trace": debugEnabled() ? "1" : "0", ...extra },
   });
 }
 
@@ -1409,6 +1414,20 @@ function clientErrorLine(e: unknown, device: string | undefined): string | null 
   return `client-error: ${JSON.stringify(fields)}`;
 }
 
+/** One debug.log line for a phone's caught error, or null for an entry that isn't one. */
+function caughtErrorLine(e: unknown, device: string): string | null {
+  if (!isRecord(e)) return null;
+  const entry: Untrusted<CaughtError> = e;
+  if (typeof entry.site !== "string" || typeof entry.message !== "string") return null;
+  const C = CAUGHT_FIELD_CAPS;
+  // Each field to its first line: debug.log is one line per entry, and a phone's newline would forge another writer's.
+  const oneLine = (v: string, max: number) => v.slice(0, max).split(/[\r\n]/)[0];
+  const repeats =
+    typeof entry.repeats === "number" && entry.repeats > 0 ? ` (+${Math.floor(entry.repeats)} like it since the last line)` : "";
+  const at = typeof entry.at === "string" ? ` at ${oneLine(entry.at, C.at)}` : "";
+  return `caught phone ${device} ${oneLine(entry.site, C.site)}${at}: ${oneLine(entry.message, C.message)}${repeats}`;
+}
+
 /** The validated device identity a portkey client sends on every request. */
 function deviceOf(req: Request): string | undefined {
   const d = req.headers.get("x-claude0-device");
@@ -1777,7 +1796,9 @@ async function route(req: Request): Promise<Response> {
     const shared =
       (method === "GET" && path === "/stream") ||
       (method === "POST" &&
-        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/dictation/trace", "/viewport/trace"].includes(path));
+        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace", "/viewport/trace"].includes(
+          path,
+        ));
     if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
   }
   if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
@@ -2060,6 +2081,22 @@ async function route(req: Request): Promise<Response> {
     for (const e of list) {
       const line = clientErrorLine(e, device);
       if (line) console.error(line);
+    }
+    return json({ ok: true });
+  }
+
+  // Portkey's caught errors (docs/portkey.md § Caught errors): one debug.log line each while it exists.
+  if (method === "POST" && path === "/client/caught") {
+    const body: Untrusted<CaughtErrorRequest> = await jsonBody<CaughtErrorRequest>(req).catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const list: unknown[] = body.errors.slice(0, CAUGHT_BATCH_CAP);
+    const device = deviceOf(req)?.slice(0, 8) ?? "?";
+    for (const e of list) {
+      const line = caughtErrorLine(e, device);
+      if (line) await debugLog(line);
     }
     return json({ ok: true });
   }
@@ -2730,7 +2767,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
     // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
     // client can measure stream silence and rebuild a zombie socket that still
     // claims OPEN. A `:` comment keeps the socket alive but is invisible to JS.
-    stream.pushRaw("event: ping\ndata: {}\n\n");
+    stream.pushRaw(`event: ping\ndata: ${JSON.stringify({ trace: debugEnabled() } satisfies StreamPing)}\n\n`);
     // Drop subscriptions (and their JSONL watchers) whose device has been gone for a
     // while — the goodbye beacon is the normal teardown; this catches a missed one.
     for (const deviceId of stream.staleSubscriptions(60_000)) {

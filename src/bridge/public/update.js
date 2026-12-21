@@ -3,6 +3,7 @@
 // build is not the one it is running, so the banner can offer the reload.
 import { signal } from "@preact/signals";
 import { pageBuild } from "./bridge-json.js";
+import { traceCatch } from "./trace.js";
 
 // A cached page keeps the build it was installed with.
 const RUNNING = pageBuild();
@@ -35,7 +36,8 @@ function workerBuild(worker) {
     };
     try {
       worker.postMessage({ type: "claude0-build" }, [channel.port2]);
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       finish(null);
     }
   });
@@ -58,7 +60,9 @@ export function watchShellUpdates(reg) {
     if (!document.hidden)
       reg
         .update()
-        .catch(() => {})
+        .catch((err) => {
+          traceCatch(err);
+        })
         .finally(inspect);
   });
   void inspect();
@@ -83,6 +87,11 @@ async function installNewest() {
 export async function applyUpdate() {
   if (updating.value) return;
   updating.value = true;
-  await Promise.race([installNewest().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+  await Promise.race([
+    installNewest().catch((err) => {
+      traceCatch(err);
+    }),
+    new Promise((r) => setTimeout(r, 5000)),
+  ]);
   location.reload();
 }
