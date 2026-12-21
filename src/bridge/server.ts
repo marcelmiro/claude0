@@ -180,6 +180,7 @@ import type {
   TranscriptPayload,
   TranscriptUnchanged,
   Untrusted,
+  ClientError,
   ClientErrorRequest,
 } from "../types";
 
@@ -1336,24 +1337,31 @@ function clearDeviceConsumer(deviceId: string): void {
 
 // The phone queues at most 20 (crash.js QUEUE_CAP); the caps hold the journal line under ~3KB.
 const CLIENT_ERRORS_PER_POST = 20;
-const CLIENT_ERROR_CAPS = { message: 500, stack: 2_000, source: 300, at: 40, screen: 40, build: 40 } as const;
+const CLIENT_ERROR_CAPS: Record<Exclude<keyof ClientError, "kind">, number> = {
+  message: 500,
+  stack: 2_000,
+  source: 300,
+  at: 40,
+  screen: 40,
+  build: 40,
+};
 
 /** One `client-error:` journal line for a reported error, or null for an entry that isn't one. */
 function clientErrorLine(e: unknown, device: string | undefined): string | null {
-  if (!isRecord(e) || (e.kind !== "error" && e.kind !== "rejection") || typeof e.message !== "string") return null;
-  const capped = (key: keyof typeof CLIENT_ERROR_CAPS) => {
-    const v = e[key];
-    return typeof v === "string" ? v.slice(0, CLIENT_ERROR_CAPS[key]) : undefined;
-  };
+  if (!isRecord(e)) return null;
+  const entry: Untrusted<ClientError> = e;
+  if ((entry.kind !== "error" && entry.kind !== "rejection") || typeof entry.message !== "string") return null;
+  const capped = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+  const C = CLIENT_ERROR_CAPS;
   const fields = {
     device,
-    kind: e.kind,
-    at: capped("at"),
-    screen: capped("screen"),
-    build: capped("build"),
-    message: capped("message"),
-    source: capped("source"),
-    stack: capped("stack"),
+    kind: entry.kind,
+    at: capped(entry.at, C.at),
+    screen: capped(entry.screen, C.screen),
+    build: capped(entry.build, C.build),
+    message: capped(entry.message, C.message),
+    source: capped(entry.source, C.source),
+    stack: capped(entry.stack, C.stack),
   };
   return `client-error: ${JSON.stringify(fields)}`;
 }
