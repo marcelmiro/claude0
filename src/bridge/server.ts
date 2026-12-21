@@ -1241,7 +1241,9 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
 // so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
 const BRIDGE_CONSUMER = `${PATHS.dir}/bridge-consumer`;
+// A lab bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
+  if (!PRIMARY) return;
   try {
     closeSync(openSync(path, "w")); // create/truncate → bumps mtime to now
   } catch {
@@ -1249,6 +1251,7 @@ function touchMarker(path: string): void {
   }
 }
 function clearMarker(path: string): void {
+  if (!PRIMARY) return;
   try {
     unlinkSync(path);
   } catch {
@@ -1260,6 +1263,7 @@ function clearMarker(path: string): void {
 // Additive to the aggregate BRIDGE_CONSUMER above, which both PreToolUse holds
 // (approval and question) read and which must keep its exact semantics.
 function touchDeviceConsumer(deviceId: string): void {
+  if (!PRIMARY) return;
   try {
     mkdirSync(CONSUMERS_DIR, { recursive: true });
   } catch {
@@ -1438,10 +1442,8 @@ function streamResponse(deviceId?: string): Response {
     start(controller) {
       self = controller;
       stream.addClient(controller, deviceId);
-      if (PRIMARY) {
-        touchMarker(BRIDGE_CONSUMER);
-        if (deviceId) touchDeviceConsumer(deviceId);
-      }
+      touchMarker(BRIDGE_CONSUMER); // a phone is now connected — mark it fresh
+      if (deviceId) touchDeviceConsumer(deviceId); // this device is watching live
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // Snapshot-on-connect, to THIS controller only: the current sessions payload
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
@@ -1462,7 +1464,7 @@ function streamResponse(deviceId?: string): Response {
           .catch(() => {});
     },
     cancel() {
-      if (stream.removeClient(self) === 0 && PRIMARY) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
+      if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
     },
   });
   return new Response(body, {
@@ -1680,7 +1682,7 @@ async function route(req: Request): Promise<Response> {
   if (method === "POST" && path === "/push/goodbye") {
     const d = (await req.text().catch(() => "")).trim();
     if (isValidDeviceId(d)) {
-      if (PRIMARY) clearDeviceConsumer(d);
+      clearDeviceConsumer(d);
       // Backgrounded = not watching: drop the transcript subscription (and its JSONL
       // watcher). The client re-subscribes on foreground via /stream/open.
       stream.subscribe(d, null);
@@ -2489,10 +2491,8 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (!PRIMARY && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
-    if (PRIMARY && stream.clientCount() > 0) {
-      touchMarker(BRIDGE_CONSUMER);
-      for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
-    }
+    if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
+    for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
     // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
     // client can measure stream silence and rebuild a zombie socket that still
     // claims OPEN. A `:` comment keeps the socket alive but is invisible to JS.
