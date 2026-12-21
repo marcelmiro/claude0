@@ -104,7 +104,11 @@ export async function authorizeLaunch(opts: {
   const { sessionId, kind } = opts;
   const call = openLaunchCall(opts.events, kind);
   if (!call?.prompt_id) {
-    return { ok: false, reason: "Run it from this conversation's own foreground Bash call, not a subagent or a background task." };
+    return {
+      ok: false,
+      reason:
+        "Only the main conversation starts sessions, from a foreground Bash call on its own. A subagent reports the need back instead.",
+    };
   }
   const entries = await turnEntries(opts.paths, call.prompt_id);
 

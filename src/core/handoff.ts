@@ -250,7 +250,7 @@ export async function spawnSession(args: string[]) {
       });
       if (!auth.ok) throw new Error(`Nothing started. ${auth.reason}`);
       if (!store.claimLaunch(auth.key, auth.cap)) {
-        throw new Error(`Nothing started: this message already started ${auth.cap} sessions. Ask the user before starting more.`);
+        throw new Error(`Nothing started: this turn already started ${auth.cap} sessions. Ask the user before starting more.`);
       }
       const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET;
       const address = socket ? `uds:${socket}` : null;
