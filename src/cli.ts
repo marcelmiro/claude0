@@ -1875,7 +1875,7 @@ export async function resurrect(action?: string): Promise<void> {
  * text needs real JSON escaping.
  */
 export async function questionHook(): Promise<void> {
-  let input: (HookEvent & { tool_input?: { questions?: RawQuestion[] } }) | undefined;
+  let input: HookEvent<{ questions?: RawQuestion[] }> | undefined;
   try {
     input = JSON.parse(await Bun.stdin.text());
   } catch {

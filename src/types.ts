@@ -246,7 +246,7 @@ export interface Config {
  * Re-exported from `core/event-status.ts` to satisfy the test import path.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
-export interface HookEvent {
+export interface HookEvent<ToolInput = unknown> {
   session_id: string;
   hook_event_name:
     | "SessionStart"
@@ -263,7 +263,7 @@ export interface HookEvent {
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: unknown; // PreToolUse (AskUserQuestion → { questions: [...] })
+  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   notification_type?: "permission_prompt" | "idle_prompt";

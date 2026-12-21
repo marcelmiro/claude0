@@ -244,7 +244,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
 export async function peerHook(): Promise<void> {
   try {
     const started = Date.now();
-    const input: HookEvent & { tool_input?: { to?: string } } = JSON.parse(await Bun.stdin.text());
+    const input: HookEvent<{ to?: string }> = JSON.parse(await Bun.stdin.text());
     const toolInput = input?.tool_input;
     if (typeof toolInput?.to !== "string") return;
     const live = await loadNativeAddresses();
