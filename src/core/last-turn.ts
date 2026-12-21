@@ -100,7 +100,7 @@ export async function resolveTranscriptPath(sessionId: string, projectsDir?: str
  * differ between the inbox and search. `isMeta` user records are Claude's own injections
  * (skill bodies, the reminder a /rename writes), never a turn.
  */
-export function isConversationalRecord(rec: TranscriptRecord): boolean {
+export function isConversationalRecord(rec: TranscriptRecord): rec is TranscriptRecord & { type: "user" | "assistant" } {
   return (rec.type === "user" || rec.type === "assistant") && rec.isMeta !== true;
 }
 

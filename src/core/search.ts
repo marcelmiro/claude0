@@ -330,8 +330,7 @@ function parseConversationRecords(chunk: string): ConversationRecord[] {
     if (!line.trim()) continue;
     try {
       const parsed: TranscriptRecord = JSON.parse(line);
-      // The type test repeats isConversationalRecord's for the narrowing.
-      if (!isConversationalRecord(parsed) || (parsed.type !== "user" && parsed.type !== "assistant")) continue;
+      if (!isConversationalRecord(parsed)) continue;
       let text = "";
       const content = parsed.message?.content;
       if (typeof content === "string") text = content;
