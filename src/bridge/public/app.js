@@ -3,7 +3,7 @@
 // The entry: the screen switch, the toasts, and boot.
 import { render } from "preact";
 import { html } from "./markup.js";
-import { authed, connected, copied, error, loadingAuth, notice, selectedId, showHistory, showNewSession, showShell } from "./state.js";
+import { authed, connected, copied, error, loadingAuth, notice, screenOnTop } from "./state.js";
 import { refreshRepos } from "./repos.js";
 import { NO_RESPONSE, onRequestSettled, startWait } from "./net.js";
 import { installCrashReport } from "./crash.js";
@@ -21,24 +21,18 @@ import { List, Spinner, Unavailable } from "./list.js";
 import { Detail } from "./detail.js";
 import { applyUpdate, updateReady, updating } from "./update.js";
 
+/** @type {Record<import("../../types").ClientScreen, () => unknown>} */
+const SCREENS = { session: Detail, shell: Shell, "new-session": NewSession, history: History, home: List };
+
 function App() {
   if (loadingAuth.value) return html`<${Spinner} />`;
   if (!authed.value) return html`<${Unavailable} />`;
-  // An open session outranks every other screen, so one opened over them (a notification
-  // tap, a relaunch restore) shows at once and back returns to the screen beneath.
-  const screen = selectedId.value
-    ? html`<${Detail} />`
-    : showShell.value
-      ? html`<${Shell} />`
-      : showNewSession.value
-        ? html`<${NewSession} />`
-        : showHistory.value
-          ? html`<${History} />`
-          : html`<${List} />`;
+  const top = screenOnTop();
+  const screen = html`<${SCREENS[top]} />`;
   // Bottom connectivity banner: a failed fetch (NO_RESPONSE) is the persistent
   // state (stays until a refresh succeeds); a dropped SSE socket is the transient one.
   // Home and a session say it in their ConnPill; the screens without one keep the banner.
-  const pillOnScreen = !!selectedId.value || (!showShell.value && !showNewSession.value && !showHistory.value);
+  const pillOnScreen = top === "session" || top === "home";
   const banner = pillOnScreen ? null : error.value === NO_RESPONSE ? NO_RESPONSE : !connected.value ? "reconnecting…" : null;
   // A newer shell build is active in the worker (update.js): the reload paints it from the cache.
   const update =

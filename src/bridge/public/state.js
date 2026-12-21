@@ -45,6 +45,15 @@ export const sendOrder = new Map();
 export const showNewSession = signal(false); // repo picker for launching a new session
 export const showShell = signal(false); // shell sheet: run one command on the host, read its output
 
+/**
+ * The screen on top, in App's precedence: an open session outranks every other screen, so one
+ * opened over them (a notification tap, a relaunch restore) shows at once and back returns to
+ * the screen beneath. App renders it and crash.js reports it.
+ * @returns {import("../../types").ClientScreen}
+ */
+export const screenOnTop = () =>
+  selectedId.value ? "session" : showShell.value ? "shell" : showNewSession.value ? "new-session" : showHistory.value ? "history" : "home";
+
 export const launching = signal(""); // repo name while waiting for a just-launched session to register
 // The picker's in-flight or failed launch: { path, error? } — the row it came from shows it.
 export const pickerLaunch = signal(/** @type {{ path: string, label: string, error?: string } | null} */ (null));

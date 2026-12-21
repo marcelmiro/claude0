@@ -1359,7 +1359,7 @@ export interface StreamOpenRequest {
 /** `POST /net/trace`: the phone's queued failures and timed waits (shared/net-trace.js), logged as they are; the bridge reads only `kind`. */
 export type NetTraceRequest = Record<string, unknown>[];
 
-/** The screen portkey shows on top, in App's precedence (an open session outranks the sheets and History). */
+/** The screen portkey shows on top (`screenOnTop` in bridge/public/state.js, which App renders). */
 export type ClientScreen = "session" | "shell" | "new-session" | "history" | "home";
 
 /** One uncaught error (`error`) or unhandled promise rejection (`rejection`) on the phone (bridge/public/crash.js). */

@@ -1,7 +1,7 @@
 // Uncaught errors and unhandled rejections (docs/portkey.md § Client errors). iOS shows the
 // installed app no console, so each one queues in localStorage (surviving iOS evicting the
 // page) and is posted to the bridge, which logs it as a `client-error:` line.
-import { selectedId, showHistory, showNewSession, showShell } from "./state.js";
+import { screenOnTop } from "./state.js";
 import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 
 /**
@@ -157,10 +157,6 @@ export async function flushQueue(store, post) {
     /* still down — the queue waits for the next try */
   }
 }
-
-/** App's screen precedence (app.js). @returns {ClientScreen} */
-const screenOnTop = () =>
-  selectedId.value ? "session" : showShell.value ? "shell" : showNewSession.value ? "new-session" : showHistory.value ? "history" : "home";
 
 let flushing = false;
 let flushAgain = false; // an error queued while a post was in flight goes out when it answers
