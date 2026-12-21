@@ -33,18 +33,20 @@ What the bridge sends the phone is typed once, in `src/types.ts` (§ What the br
 portkey): `SessionsPayload`/`SessionRow` for `/sessions`, `TranscriptResponse` for
 `/sessions/:id/transcript` (a full `TranscriptPayload`, a `TranscriptUnchanged` for a held
 `?rev=`, or a `TranscriptAppend`), `TranscriptEvent` for the stream's `transcript` frame,
-`HistoryRow` for `/history` and `ReportResponse`/`ReportImages` for `/reports/:id`. Both sides read the same declarations:
+`HistoryRow` for `/history`, `ReportResponse`/`ReportImages` for `/reports/:id` and
+`DictateResponse`/`DictateRefusal` for `POST /sessions/:id/dictate`. Both sides read the same declarations:
 
 - `server.ts` builds each response as its type (`projectSession`, `computeSessionsPayload`,
   `composeTranscriptPayload`, the `?rev=` fast path's `satisfies TranscriptUnchanged`,
-  `historyPayload`), and `stream.ts` builds the delta GET body and the pushed frames from them
+  `historyPayload`, the dictate route's `satisfies DictateResponse` and `DictateRefusal`), and `stream.ts` builds the delta GET body and the pushed frames from them
   (`transcriptGetBody`, `pushTranscript`, `pushSessions`), so a field that drifts from the
   type fails `bun check`. Write an optional key as `key: cond ? value : undefined` (JSON
   drops the undefined), never `...(cond ? { key } : {})`: a spread skips the excess-property
   check, so a renamed key would pass.
 - Portkey's JS imports the types through JSDoc (`@typedef {import("../../types").SessionRow}`)
   in `state.js` (the `sessions`, `transcript` and `historySession` signals), `data.js` (every
-  fetch and push lands typed), `session-format.js` and `shared/sync.js`.
+  fetch and push lands typed), `composer.js` (the dictate response), `dictation.js`
+  (`liveComposer.land`), `session-format.js` and `shared/sync.js`.
 - `src/types.ts` imports nothing, so `tsconfig.web.json` can load it: a type the phone reads
   lives there, never in a server module (importing one drags its Bun and Node code into the
   browser check).

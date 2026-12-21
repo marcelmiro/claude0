@@ -669,6 +669,9 @@ export interface SessionRow {
   inbox?: InboxRowMeta;
 }
 
+/** A changed-files tier: the work not yet committed, committed but not pushed, or pushed on the branch. */
+export type TierKey = "uncommitted" | "unpushed" | "pushed";
+
 /** Which field a query matched, for the "why did this row show up" line in both UIs. */
 export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
 
@@ -759,6 +762,19 @@ export interface ReportResponse extends ReportImages {
   origin: string;
   prompt?: string;
   reply?: string;
+}
+
+/** `POST /sessions/:id/dictate` when it succeeds: the transcript, and the take's id (null when it heard nothing). */
+export interface DictateResponse {
+  ok: true;
+  id: string | null;
+  text: string;
+}
+
+/** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
+export interface DictateRefusal {
+  ok: false;
+  reason: "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
 }
 
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */

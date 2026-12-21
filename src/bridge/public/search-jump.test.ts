@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { cutSnippet } from "../../core/search-index";
-import type { TranscriptTurn } from "../../types";
+import type { MatchField, TranscriptTurn } from "../../types";
 import { resolveSearchHit, snippetHit } from "./search-jump.js";
 
 const say = (text: string): TranscriptTurn => ({ role: "assistant", content: [{ type: "text", text }] });
 const ask = (text: string): TranscriptTurn => ({ role: "user", content: [{ type: "text", text }] });
-const jump = (query: string, snippet: string, field = "content") => ({ id: "session", query, snippet, field });
+const jump = (query: string, snippet: string, field: MatchField = "content") => ({ id: "session", query, snippet, field });
 
 test("jump to the indexed passage, ignoring unrelated repeats, even with turns on both sides of the snippet", () => {
   const snippet = cutSnippet("Check restore. I tested **resurrect** end-to-end. What about offline?", "resurrect")!;
@@ -51,7 +51,7 @@ test("queued prose matches, while tool calls, interrupted user turns and compact
 
 test("unavailable snippets, rewound passages and metadata hits don't jump to incidental text", () => {
   const turns = [say("There was a timeout here.")];
-  for (const field of ["summary", "name", "repo", "branch"]) {
+  for (const field of ["summary", "name", "repo", "branch"] as const) {
     expect(resolveSearchHit(turns, jump("timeout", "timeout", field))).toBeNull();
   }
   expect(resolveSearchHit(turns, jump("timeout", ""))).toBeNull();

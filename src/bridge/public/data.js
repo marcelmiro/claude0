@@ -631,6 +631,7 @@ export async function refreshSubagent() {
       if (!subTranscript.value && openSubagent.value?.agentId === o.agentId) subTranscript.value = { turns: [], unavailable: true };
       return;
     }
+    /** @type {import("../../types").SessionTranscript} */
     const data = await r.json();
     if (openSubagent.value?.agentId !== o.agentId || id !== selectedId.value) return;
     subTranscript.value = data;
@@ -745,6 +746,10 @@ export function restoreLastOpen() {
 // `restored`: reopened at boot by restoreLastOpen.
 // `blank`: launched from here moments ago — nothing to load, so an empty thread paints
 // instead of the skeleton. It carries no `rev`, so the first fetch still loads in full.
+/**
+ * @param {string} id
+ * @param {{ tap?: boolean, restored?: boolean, blank?: boolean, jump?: typeof searchJump.value }} [opts]
+ */
 export function open(id, { tap = false, restored = false, blank = false, jump = null } = {}) {
   // Viewing a failed send is a detour. Keep the original result for “Back to …”.
   const review = reviewFrom.value;

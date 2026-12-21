@@ -12,8 +12,16 @@ import {
   withoutUrls,
 } from "./failed-sends.js";
 
-const message = (id: string, sid = "a") => ({ id, sid, text: "Here’s the retry log.", items: [] });
-const file = (name: string) => ({ name, kind: "file", blob: new Blob([name]) });
+const message = (id: string, sid = "a") => ({
+  id,
+  sid,
+  title: "portkey",
+  text: "Here’s the retry log.",
+  items: [],
+  dictated: [],
+  after: 0,
+});
+const file = (name: string) => ({ name, kind: "file" as const, blob: new Blob([name]) });
 const refused = { reason: "no-pane", uncertain: false };
 
 afterEach(() => {
@@ -40,15 +48,15 @@ test("a slow failure in A never consumes B’s draft files or the next files sta
   stageFiles("a", [file("new.csv")]);
   stageFiles("b", [file("schema.json")]);
   keepFailed(upload, refused);
-  const failure = failedSends.value[0];
+  const failure = failedSends.value[0]!;
   expect(failure.items[0]).not.toHaveProperty("url");
-  expect(failure.items[0].blob).toBe(first[0]!.blob);
+  expect(failure.items[0]!.blob).toBe(first[0]!.blob);
   expect(beginSend(failure, "b")).toBe(false);
   expect(beginSend(failure, "a")).toBe(true);
   for (const [sid, name] of [
     ["b", "schema.json"],
     ["a", "new.csv"],
-  ]) {
+  ] as const) {
     const staged = takeFiles(sid);
     expect(staged).toMatchObject([{ name }]);
     URL.revokeObjectURL(staged[0]!.url);
@@ -67,7 +75,8 @@ test("one POST per session, including retry, with independent failures and out-o
   keepFailed(first, refused);
   expect(beginSend(second, "a")).toBe(true);
   keepFailed(second, refused);
-  const [, retry, next] = failedSends.value;
+  const retry = failedSends.value[1]!;
+  const next = failedSends.value[2]!;
   expect(retry).toMatchObject(first);
   expect(beginSend(retry, "a")).toBe(true);
   expect(beginSend(retry, "a")).toBe(false);

@@ -15,6 +15,7 @@ const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble
 /** @typedef {(face: Face, text: string, code: boolean) => number} Measure px width of `text` on one line */
 /** @typedef {{ cellPad: number, codePad: number, recPad: number, labelGap: number }} Box horizontal padding and borders, and the records label-to-value gap, px — read from the CSS */
 /** @typedef {{ kind: "grid", widths: number[] } | { kind: "records", joinFirst: boolean, labelWidth: number, above: number[] }} Form */
+/** @typedef {{ words: number[], space: number }} Words a cell's word widths and its space width, px */
 
 /**
  * marked inline tokens → text runs; code spans are measured in the code font.
@@ -31,7 +32,7 @@ export function runsOf(tokens, out = /** @type {Run[]} */ ([])) {
   }
   return out;
 }
-const unescapeHtml = (s) =>
+const unescapeHtml = (/** @type {string} */ s) =>
   String(s)
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -42,6 +43,7 @@ const unescapeHtml = (s) =>
 // Runs → unbreakable words (a code span glued to punctuation is one word), each with the
 // width of the space before it. Code wraps at its spaces too; each code word carries the
 // span's full padding (a wrapped span pads both ends of its lines on screen).
+/** @param {Run[]} runs @param {Face} face @param {Measure} measure @param {Box} box @returns {Words} */
 function wordsOf(runs, face, measure, box) {
   const words = [];
   let cur = 0,
@@ -63,10 +65,10 @@ function wordsOf(runs, face, measure, box) {
   if (open) words.push(cur);
   return { words, space };
 }
-const natural = (c) => c.words.reduce((s, w, i) => s + w + (i ? c.space : 0), 0);
-const longest = (c) => Math.max(0, ...c.words);
+const natural = (/** @type {Words} */ c) => c.words.reduce((s, w, i) => s + w + (i ? c.space : 0), 0);
+const longest = (/** @type {Words} */ c) => Math.max(0, ...c.words);
 // Greedy fill, as the browser wraps; a word wider than the line breaks across lines.
-function lineCount(c, width) {
+function lineCount(/** @type {Words} */ c, /** @type {number} */ width) {
   if (!c.words.length) return 1;
   let lines = 1,
     x = 0;
@@ -86,7 +88,7 @@ function lineCount(c, width) {
   return lines;
 }
 
-const plainLen = (runs) =>
+const plainLen = (/** @type {Run[]} */ runs) =>
   runs
     .map((r) => r.text)
     .join("")
@@ -102,18 +104,18 @@ const plainLen = (runs) =>
  */
 export function layoutTable({ head, rows }, avail, measure, box) {
   const ncol = head.length;
-  const cell = (r, c, face) => wordsOf(r[c] || [], face, measure, box);
+  const cell = (/** @type {Run[][]} */ r, /** @type {number} */ c, /** @type {Face} */ face) => wordsOf(r[c] || [], face, measure, box);
   const grid = [head.map((_, c) => cell(head, c, "th")), ...rows.map((r) => head.map((_, c) => cell(r, c, "td")))];
   // Whole px, rounded up: a column a fraction narrower than its text wraps that text.
   const colNat = head.map((_, c) => Math.ceil(Math.max(...grid.map((r) => natural(r[c]))) + box.cellPad));
   const lo = colNat.map((n, c) => Math.min(n, Math.max(Math.ceil(Math.max(...grid.map((r) => longest(r[c]))) + box.cellPad), FLOOR)));
-  const sum = (a) => a.reduce((s, x) => s + x, 0);
+  const sum = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0);
   const budget = avail - 1; // collapsed borders: the table's outer edge adds 1px past its columns
   const fits = sum(lo) <= budget;
   let widths = sum(colNat) <= budget ? colNat : lo;
   let rowLines = grid.map(() => 1);
   if (fits) {
-    const lines = (c, w) => grid.map((r) => lineCount(r[c], w - box.cellPad));
+    const lines = (/** @type {number} */ c, /** @type {number} */ w) => grid.map((r) => lineCount(r[c], w - box.cellPad));
     const cur = head.map((_, c) => lines(c, widths[c]));
     const rowMax = () => grid.map((_, i) => Math.max(...cur.map((col) => col[i])));
     rowLines = rowMax();
@@ -257,8 +259,8 @@ export function browserMetrics() {
   const S = "Queue 1,024MB (ceiling) staff — run";
   probe.innerHTML = `<table><tr><th><span>${S}</span></th><td><span>${S}</span><code>${S}</code></td></tr></table><div class="trec"><div class="rf"><span class="rk"><span>${S}</span></span><span class="rv"><span>${S}</span><code>${S}</code></span></div></div>`;
   document.body.appendChild(probe);
-  const q = (sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
-  const pad = (el) => {
+  const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (probe.querySelector(sel));
+  const pad = (/** @type {Element} */ el) => {
     const cs = getComputedStyle(el);
     return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   };
@@ -270,7 +272,7 @@ export function browserMetrics() {
     rv: q(".rv > span"),
     rvCode: q(".rv > code"),
   };
-  const border = (el) => {
+  const border = (/** @type {Element} */ el) => {
     const cs = getComputedStyle(el);
     return parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
   };
@@ -282,8 +284,9 @@ export function browserMetrics() {
     labelGap: parseFloat(getComputedStyle(q(".trec .rf")).columnGap),
   };
   const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
+  /** @type {Map<string, Map<string, number>>} */
   const charW = new Map();
-  const raw = (font, text) => {
+  const raw = (/** @type {string} */ font, /** @type {string} */ text) => {
     let m = charW.get(font);
     if (!m) charW.set(font, (m = new Map()));
     let w = 0;
@@ -298,7 +301,7 @@ export function browserMetrics() {
     }
     return w;
   };
-  const face = (el, padded) => {
+  const face = (/** @type {Element} */ el, /** @type {boolean} */ padded) => {
     // From its parts: the computed `font` shorthand isn't serialized alike in every engine.
     const cs = getComputedStyle(el);
     const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
