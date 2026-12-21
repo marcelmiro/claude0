@@ -8,16 +8,7 @@
  */
 
 import { homedir } from "os";
-
-export interface ShellRun {
-  command: string;
-  exit: number | null; // null = killed (timeout or output cap)
-  stdout: string;
-  stderr: string;
-  ms: number;
-  truncated: boolean;
-  at: number; // ms timestamp the run finished
-}
+import type { ShellRun } from "../types";
 
 export const SHELL_TIMEOUT_MS = 30_000;
 export const SHELL_OUTPUT_CAP = 64 * 1024;

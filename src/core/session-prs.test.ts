@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
-import type { PullRequestInfo } from "./pull-request";
+import type { PullRequestInfo } from "../types";
 import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
 
 test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {

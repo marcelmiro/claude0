@@ -8,6 +8,29 @@
  * stay real; ONLY the data is faked.
  */
 
+import type {
+  ActionReply,
+  BranchChanges,
+  DictationAvailability,
+  DictationCleanup,
+  DictationOutcome,
+  DictateResponse,
+  FileDiff,
+  HistoryPayload,
+  RepoEntry,
+  SessionPr,
+  SessionPrs,
+  ShellRun,
+  ShellRunReply,
+  SessionRow,
+  PaneDialog,
+  PendingApproval,
+  SessionsPayload,
+  ShellScrollback,
+  TranscriptPayload,
+  TranscriptTurn,
+} from "../types";
+
 // Relative timestamps so the list shows natural ages (2m, 40s, 3h…) whenever it runs.
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const agoMs = (ms: number) => Date.now() - ms;
@@ -16,7 +39,7 @@ const agoMs = (ms: number) => Date.now() - ms;
 // meta computeSessionsPayload attaches (rows arrive pre-ordered by section: needs-you →
 // running → parked → done, untagged rows last). Covers every status tier and every
 // inbox section, incl. a woken snooze and a blocked-with-note row.
-export const FIXTURE_SESSIONS = [
+export const FIXTURE_SESSIONS: SessionRow[] = [
   {
     id: "fix-auth",
     repo: "claude0",
@@ -28,8 +51,9 @@ export const FIXTURE_SESSIONS = [
     unread: true,
     messageCount: 14,
     summary: "Switch the bridge token to an HttpOnly cookie",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(2 * 60_000),
+    lastTurn: ago(2 * 60_000),
     inbox: { section: "needs-you", since: agoMs(2 * 60_000) },
   },
   {
@@ -43,8 +67,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 32,
     summary: "Tap a blockquote to copy it as markdown",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(4 * 60_000),
+    lastTurn: ago(4 * 60_000),
     inbox: { section: "needs-you", since: agoMs(4 * 60_000) },
   },
   {
@@ -58,8 +83,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 21,
     summary: "Generate the backfill SQL in batches",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(5 * 60_000),
+    lastTurn: ago(5 * 60_000),
     inbox: { section: "needs-you", since: agoMs(5 * 60_000) },
   },
   {
@@ -73,8 +99,9 @@ export const FIXTURE_SESSIONS = [
     unread: true,
     messageCount: 6,
     summary: "Retry Web Push sends with backoff",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(9 * 60_000),
+    lastTurn: ago(9 * 60_000),
     // A snooze that came due: files under needs-you with the ⏰ woke mark. A dev server it
     // left running is a service: named on the sub-line, never the ⏳ wait mark.
     pendingScripts: 1,
@@ -92,8 +119,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 9,
     summary: "Extract session-api helpers from sessions.ts",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(40_000),
+    lastTurn: ago(40_000),
     // Mid-turn with background agents out: the sub-line counts them and names the newest.
     background: { kind: "agents", label: "Trace the cookie exchange path", count: 3 },
     inbox: { section: "running", since: agoMs(40_000) },
@@ -109,8 +137,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 4,
     summary: "Tighten the README wording",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(11 * 60_000),
+    lastTurn: ago(11 * 60_000),
     // Reads ready but waits on a background script → inline ⏳ after the name,
     // counted into the header's 🔄 chip; the inbox files script-waits under running.
     pendingScripts: 2,
@@ -135,8 +164,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 22,
     summary: "Stripe billing integration",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(4 * 3_600_000),
+    lastTurn: ago(4 * 3_600_000),
     restorable: "yes",
     inbox: { section: "parked", since: agoMs(4 * 3_600_000), wakeAt: agoMs(-4 * 3_600_000) },
   },
@@ -151,8 +181,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 17,
     summary: "Deploy pipeline hardening",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(26 * 3_600_000),
+    lastTurn: ago(26 * 3_600_000),
     restorable: "yes",
     inbox: { section: "parked", since: agoMs(26 * 3_600_000), note: "waiting on infra access" },
   },
@@ -167,8 +198,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 11,
     summary: "Token-usage readout thresholds",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(2 * 3_600_000),
+    lastTurn: ago(2 * 3_600_000),
     restorable: "yes",
     inbox: { section: "done", since: agoMs(2 * 3_600_000) },
   },
@@ -183,8 +215,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 2,
     summary: "Batch ingest pipeline",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(3 * 3_600_000),
+    lastTurn: ago(3 * 3_600_000),
   },
   {
     id: "old-thing",
@@ -197,8 +230,9 @@ export const FIXTURE_SESSIONS = [
     unread: false,
     messageCount: 1,
     summary: "Old spike, parked",
-    statusSource: "fixture",
+    statusSource: "event",
     modified: ago(5 * 86_400_000),
+    lastTurn: ago(5 * 86_400_000),
   },
 ];
 
@@ -210,12 +244,12 @@ export const FIXTURE_SESSIONS = [
 // turn, and an open AskUserQuestion (question card + tags). Timestamps step back from
 // now so the 5-minute time-gap labels render.
 const m = 60_000;
-export const FIXTURE_TRANSCRIPT = {
+export const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   turns: [
     // Filler history padding the thread past the `?tail=` cutoff (40), so the design
     // loop exercises the partial first paint (loader row, then the full fill-in). The
     // crafted showcase turns below stay inside the tail slice.
-    ...Array.from({ length: 30 }, (_, i) => [
+    ...Array.from({ length: 30 }, (_, i): TranscriptTurn[] => [
       { role: "user", content: [{ type: "text", text: `earlier question #${i + 1} about the auth flow` }] },
       {
         role: "assistant",
@@ -635,6 +669,9 @@ export const FIXTURE_TRANSCRIPT = {
   ],
   openQuestion: {
     question: "Which storage should the token use?",
+    header: "Token storage",
+    multiSelect: false,
+    toolUseId: "toolu_fixture_question",
     options: [
       { label: "HttpOnly cookie", description: "Server-set; JavaScript can't read it — safest for a bearer token." },
       { label: "localStorage", description: "Trivial to use but readable by any XSS on the page." },
@@ -647,11 +684,11 @@ export const FIXTURE_TRANSCRIPT = {
   },
   approval: null,
   dialog: null,
-  pendingTool: null,
+  macDraft: null,
 };
 
 // The model-switch confirm Claude Code shows on a warm conversation (lab capture, 2.1.284).
-const FIXTURE_DIALOG = {
+const FIXTURE_DIALOG: PaneDialog = {
   text: [
     "Switch model?",
     "Your next response will be slower and use more tokens",
@@ -679,7 +716,7 @@ const FIXTURE_APPROVAL_COMMAND = [
   "EOF",
   "cd /tmp/backfill && bun gen.ts transcripts ids.txt sql 5000 | tail -3; ls -la sql | tail -6",
 ].join("\n");
-const FIXTURE_APPROVAL = {
+const FIXTURE_APPROVAL: PendingApproval = {
   sessionId: "fix-approval",
   ts: 0,
   tool: "Bash",
@@ -687,7 +724,7 @@ const FIXTURE_APPROVAL = {
   input: { command: FIXTURE_APPROVAL_COMMAND, description: "Generate the backfill SQL in batches" },
 };
 
-export const FIXTURE_REPOS = [
+export const FIXTURE_REPOS: RepoEntry[] = [
   { name: "throxy", path: "/Users/throxy/dev/throxy", branch: "main", isWorktree: false, recent: 0 },
   {
     name: "throxy",
@@ -738,7 +775,7 @@ const fxPr = (
   state: "open" | "merged",
   title: string,
   extra: { failing?: boolean; here?: boolean } = {},
-) => ({
+): SessionPr => ({
   repo,
   number,
   title,
@@ -748,7 +785,7 @@ const fxPr = (
   changesRequested: false,
   here: extra.here ?? false,
 });
-const FIXTURE_PRS = {
+const FIXTURE_PRS: SessionPrs = {
   repo: "throxy/claude0",
   branch: {
     state: "open",
@@ -769,7 +806,7 @@ const FIXTURE_PRS = {
 };
 
 // Branch-vs-base changed files for the changed-files card/list demo (latest-modified first).
-const FIXTURE_CHANGES = {
+const FIXTURE_CHANGES: BranchChanges = {
   root: "/Users/throxy/dev/claude0",
   branch: "eng-2687-cookie-auth",
   base: "main",
@@ -787,7 +824,7 @@ const FIXTURE_CHANGES = {
 // Single-file diff for the diff-view demo — mirrors FileDiff (status letter + a small
 // unified patch the client colors). Served for any /diff path so tapping any changed-files
 // row renders a representative diff (with the A/M/D status badge in the header).
-const FIXTURE_DIFF = {
+const FIXTURE_DIFF: FileDiff = {
   branch: "eng-2687-cookie-auth",
   base: "main",
   status: "M",
@@ -814,7 +851,7 @@ const FIXTURE_DIFF = {
 
 // History browse page: several days, several repos, one still-live row, and all three
 // restore states (yes / relocated / no) so the row + drill-in treatments are exercised.
-const FIXTURE_HISTORY = {
+const FIXTURE_HISTORY: HistoryPayload = {
   rows: [
     {
       id: "api-refactor",
@@ -898,7 +935,7 @@ const FIXTURE_HISTORY = {
 
 // Search page for the same surface: flat, relevance-ranked, with match provenance —
 // the snippet carries the query word so the .hl highlight renders.
-const FIXTURE_HISTORY_SEARCH = {
+const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   rows: [
     {
       ...FIXTURE_HISTORY.rows[1]!,
@@ -919,8 +956,18 @@ const FIXTURE_HISTORY_SEARCH = {
  * Canned payload for a request, or `undefined` if this isn't a fixture route (so the
  * caller falls through to the real handler — e.g. `/stream` keeps its live SSE).
  */
+// The failing run: also what a fixture `POST /shell` answers.
+const FIXTURE_FAILED_RUN: ShellRun = {
+  command: "git -C ~/dev/claude0 stauts",
+  exit: 1,
+  stdout: "",
+  stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
+  ms: 12,
+  truncated: false,
+  at: Date.now() - 30_000,
+};
 // Shell-sheet scrollback: a successful account switch and a failing command.
-const FIXTURE_SHELL_RUNS = [
+const FIXTURE_SHELL_RUNS: ShellRun[] = [
   {
     command:
       'd=$CLAUDE_CONFIG_DIR; [ -n "$d" ] || d=$HOME/.claude; f=$d/.credentials.json; n=\'{"claudeAiOauth":{"accessToken":"sk-ant-…"}}\'; echo \'switched to vibes.claudio5@throxy.us\'',
@@ -931,19 +978,75 @@ const FIXTURE_SHELL_RUNS = [
     truncated: false,
     at: Date.now() - 90_000,
   },
-  {
-    command: "git -C ~/dev/claude0 stauts",
-    exit: 1,
-    stdout: "",
-    stderr: "git: 'stauts' is not a git command. See 'git --help'.\n",
-    ms: 12,
-    truncated: false,
-    at: Date.now() - 30_000,
-  },
+  FIXTURE_FAILED_RUN,
 ];
 
-export function fixtureData(method: string, path: string, params?: URLSearchParams): unknown | undefined {
-  if (method === "GET" && path === "/sessions") return { sessions: FIXTURE_SESSIONS, inboxStale: false };
+/** The canned `GET /sessions` body, also the stream's sessions snapshot in fixtures mode. */
+export function fixtureSessions(): SessionsPayload {
+  return { sessions: FIXTURE_SESSIONS, inboxStale: false };
+}
+
+/** The canned transcript for a session id, also its stream snapshot in fixtures mode. */
+export function fixtureTranscript(id: string): TranscriptPayload {
+  // The open question blocks only the session whose list row says "question" — on the
+  // others the composer (and, on a running session, the working indicator) stays visible.
+  // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
+  // at once, so the canned queued prompt stays on the running fixture alone.
+  const tx =
+    FIXTURE_SESSIONS.find((s) => s.id === id)?.status === "running"
+      ? FIXTURE_TRANSCRIPT
+      : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
+  if (id === "fix-dialog") return { ...tx, openQuestion: undefined, dialog: FIXTURE_DIALOG };
+  if (id === "fix-approval") return { ...tx, openQuestion: undefined, approval: FIXTURE_APPROVAL };
+  // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
+  // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
+  if (id === "push-retry") {
+    return {
+      ...tx,
+      openQuestion: undefined,
+      macDraft: {
+        text: "skip #1. how would you do #2? and keep the retry budget per device, not global",
+        stashed: false,
+        shell: false,
+        macOnly: false,
+      },
+    };
+  }
+  if (id === "ingest") {
+    return {
+      ...tx,
+      openQuestion: undefined,
+      macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true },
+    };
+  }
+  if (id === "docs-pass") return { ...tx, openQuestion: undefined, macDraft: { text: "", stashed: true, shell: false, macOnly: false } };
+  if (id === "api-refactor")
+    return {
+      ...tx,
+      openQuestion: undefined,
+      macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false },
+    };
+  return id === "fix-auth" ? tx : { ...tx, openQuestion: undefined };
+}
+
+type FixtureBody =
+  | SessionsPayload
+  | RepoEntry[]
+  | HistoryPayload
+  | PendingApproval[]
+  | BranchChanges
+  | SessionPrs
+  | FileDiff
+  | ShellScrollback
+  | ShellRunReply
+  | ActionReply
+  | DictationAvailability
+  | DictateResponse
+  | DictationCleanup
+  | DictationOutcome;
+
+export function fixtureData(method: string, path: string, params?: URLSearchParams): FixtureBody | undefined {
+  if (method === "GET" && path === "/sessions") return fixtureSessions();
   if (method === "GET" && path === "/repos") return FIXTURE_REPOS;
   if (method === "GET" && path === "/history") {
     const id = params?.get("id");
@@ -951,58 +1054,29 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
     return params?.get("q") ? FIXTURE_HISTORY_SEARCH : FIXTURE_HISTORY;
   }
   if (method === "GET" && path === "/pending") return [];
-  // The open question blocks only the session whose list row says "question" — on the
-  // others the composer (and, on a running session, the working indicator) stays visible.
-  const tm = path.match(/^\/sessions\/([^/]+)\/transcript$/);
-  if (method === "GET" && tm) {
-    // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
-    // at once, so the canned queued prompt stays on the running fixture alone.
-    const tx =
-      FIXTURE_SESSIONS.find((s) => s.id === tm[1])?.status === "running"
-        ? FIXTURE_TRANSCRIPT
-        : { ...FIXTURE_TRANSCRIPT, queuedPending: undefined };
-    if (tm[1] === "fix-dialog") return { ...tx, openQuestion: null, dialog: FIXTURE_DIALOG };
-    if (tm[1] === "fix-approval") return { ...tx, openQuestion: null, approval: FIXTURE_APPROVAL };
-    // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
-    // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
-    if (tm[1] === "push-retry") {
-      return {
-        ...tx,
-        openQuestion: null,
-        macDraft: {
-          text: "skip #1. how would you do #2? and keep the retry budget per device, not global",
-          stashed: false,
-          shell: false,
-          macOnly: false,
-        },
-      };
-    }
-    if (tm[1] === "ingest") {
-      return {
-        ...tx,
-        openQuestion: null,
-        macDraft: { text: "here's the trace [Pasted text #1 +48 lines] what's failing?", stashed: false, shell: false, macOnly: true },
-      };
-    }
-    if (tm[1] === "docs-pass") return { ...tx, openQuestion: null, macDraft: { text: "", stashed: true, shell: false, macOnly: false } };
-    if (tm[1] === "api-refactor")
-      return { ...tx, openQuestion: null, macDraft: { text: "git push --force-with-lease", stashed: false, shell: true, macOnly: false } };
-    return tm[1] === "fix-auth" ? tx : { ...tx, openQuestion: null };
-  }
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
   if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
   // Stub the mutating actions so the UI's optimistic flows resolve cleanly in a demo.
-  if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS };
-  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_SHELL_RUNS[1] };
-  if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id };
+  if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS } satisfies ShellScrollback;
+  if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_FAILED_RUN } satisfies ShellRunReply;
+  if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
   // Dictation: a raw transcript with a mis-heard term, then the cleanup that fixes it.
-  if (method === "GET" && path === "/dictation") return { available: true };
+  if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;
   if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path))
-    return { ok: true, id: "fx-dictation", text: "Run the PR triage skill on this branch, then do a clean up of the work tree." };
+    return {
+      ok: true,
+      id: "fx-dictation",
+      text: "Run the PR triage skill on this branch, then do a clean up of the work tree.",
+    } satisfies DictateResponse;
   if (method === "POST" && path === "/dictation/fx-dictation/clean")
-    return { ok: true, text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.", guarded: false };
-  if (method === "POST" && path === "/dictation/outcome") return { ok: true, learned: [{ heard: "PR triage", meant: "pr-triage" }] };
+    return {
+      ok: true,
+      text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.",
+      guarded: false,
+    } satisfies DictationCleanup;
+  if (method === "POST" && path === "/dictation/outcome")
+    return { ok: true, learned: [{ heard: "PR triage", meant: "pr-triage" }] } satisfies DictationOutcome;
   if (method === "POST" && path === "/dictation/forget") return { ok: true };
   if (
     method === "POST" &&

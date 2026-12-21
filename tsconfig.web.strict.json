@@ -16,9 +16,17 @@
     "src/shared/wait-state.js",
     "src/shared/wake-abs.js",
     "src/shared/wake-format.js",
+    "src/bridge/public/charts.js",
+    "src/bridge/public/dictation.js",
     "src/bridge/public/exchanges.js",
+    "src/bridge/public/failed-sends.js",
+    "src/bridge/public/reading-position.js",
     "src/bridge/public/repos.js",
+    "src/bridge/public/search-jump.js",
     "src/bridge/public/session-format.js",
-    "src/bridge/public/state.js"
+    "src/bridge/public/state.js",
+    "src/bridge/public/swipe-back.js",
+    "src/bridge/public/table-layout.js",
+    "src/bridge/public/update.js"
   ]
 }

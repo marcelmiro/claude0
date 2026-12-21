@@ -9,28 +9,7 @@
  * as nothing at all: the chip may be missing, never wrong.
  */
 
-export type PullRequestInfo =
-  /** Nothing to link, or nothing known: detached HEAD, default branch, no/unsupported remote, or
-   *  gh failed — `unknown` marks that last case, where a PR may exist. */
-  | { state: "none"; unknown?: true }
-  /** Branch exists only locally — there is no remote ref to open a PR against yet. */
-  | { state: "local-only"; branch: string }
-  /** Pushed, but no PR yet — `compareUrl` opens GitHub's "open a pull request" form. */
-  | { state: "no-pr"; branch: string; compareUrl: string }
-  | {
-      state: "open" | "draft" | "merged" | "closed";
-      branch: string;
-      number: number;
-      title: string;
-      url: string;
-      /** GitHub's review decision, when it has one: APPROVED / CHANGES_REQUESTED / … */
-      reviewDecision?: string;
-      /** A check on the head commit failed (a cancelled run doesn't count — superseded runs cancel). */
-      failing: boolean;
-      /** The PR's own LOC delta — the merge-base diff GitHub shows, not the local worktree's. */
-      add: number;
-      del: number;
-    };
+import type { PullRequestInfo } from "../types";
 
 /**
  * `git@github.com:owner/repo.git` / `https://github.com/owner/repo` → `owner/repo`.
@@ -121,7 +100,7 @@ export function parsePr(raw: string): Extract<PullRequestInfo, { number: number 
       add: pr.additions,
       del: pr.deletions,
       failing: latestChecks(pr.statusCheckRollup ?? []).some((c) => FAILED.has(c.conclusion ?? "") || FAILED.has(c.state ?? "")),
-      ...(pr.reviewDecision ? { reviewDecision: pr.reviewDecision } : {}),
+      reviewDecision: pr.reviewDecision ? pr.reviewDecision : undefined,
     };
   } catch {
     return null;

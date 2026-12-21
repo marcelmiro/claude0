@@ -22,7 +22,8 @@ import { stat } from "node:fs/promises";
 import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
-import { branchPullRequest, pullRequestByNumber, type PullRequestInfo } from "./pull-request";
+import { branchPullRequest, pullRequestByNumber } from "./pull-request";
+import type { PullRequestInfo } from "../types";
 
 export interface EditScan {
   /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */

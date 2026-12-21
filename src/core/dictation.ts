@@ -7,7 +7,7 @@
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
-import type { TranscriptTurn } from "../types";
+import type { DictationOutcome, TranscriptTurn } from "../types";
 
 export const OPENAI_KEY_PATH = `${PATHS.dir}/openai-key`;
 const STT_MODEL = "gpt-transcribe";
@@ -401,7 +401,7 @@ const TERM_CHECK_SYSTEM = `A developer dictated a message; speech-to-text wrote 
  * one-word `claude -p` check first: a learned pair becomes a rule cleanup applies to every
  * later dictation, so an ordinary-word edit ("the" → "they") must never get in.
  */
-export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<{ heard: string; meant: string }[]> {
+export async function learnFromOutcome(dictations: { final: string }[], sent: string): Promise<DictationOutcome["learned"]> {
   const found = corrections(dictations.map((d) => d.final).join(" "), sent);
   // In parallel: portkey waits on this answer, so it must stay under one check's 20s timeout.
   const verdicts = await Promise.all(

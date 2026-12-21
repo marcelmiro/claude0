@@ -9,13 +9,19 @@ const RUNNING = document.querySelector('meta[name="claude0-build"]')?.getAttribu
 
 export const updateReady = signal(false);
 export const updating = signal(false);
+/** @type {ServiceWorkerRegistration | null} */
 let registration = null;
 
-/** The active worker's build, or null when it doesn't answer within 2s. */
+/**
+ * The active worker's build, or null when it doesn't answer within 2s.
+ * @param {ServiceWorker | null} worker
+ * @returns {Promise<string | null>}
+ */
 function workerBuild(worker) {
   return new Promise((resolve) => {
     if (!worker) return resolve(null);
     const channel = new MessageChannel();
+    /** @param {string | null} build */
     const finish = (build) => {
       clearTimeout(timer);
       channel.port1.close();
@@ -39,6 +45,7 @@ async function inspect() {
 /**
  * Check on launch, when a new worker takes over, and on every return to the app: iOS
  * resumes a suspended page without replaying the events it missed.
+ * @param {ServiceWorkerRegistration} reg
  */
 export function watchShellUpdates(reg) {
   registration = reg;

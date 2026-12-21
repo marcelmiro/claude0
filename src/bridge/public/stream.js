@@ -17,6 +17,11 @@ import {
 } from "./data.js";
 import { followNotificationTap, initPush } from "./push.js";
 
+/**
+ * @typedef {import("../../types").ComposerConfig} ComposerConfig
+ * @typedef {import("../../types").DictationAvailability} DictationAvailability
+ */
+
 let es = null;
 
 // Last time the stream demonstrably worked (open, broadcast, or server ping). The
@@ -50,11 +55,11 @@ let pendingTapCheck = false;
 function refreshComposerConfig() {
   fetch("/dictation")
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => (dictationAvailable.value = !!(d && d.available)))
+    .then((/** @type {DictationAvailability | null} */ d) => (dictationAvailable.value = !!(d && d.available)))
     .catch(() => {});
   fetch("/composer")
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
+    .then((/** @type {ComposerConfig | null} */ d) => d && Array.isArray(d.skills) && (skillPins.value = d.skills))
     .catch(() => {});
 }
 
