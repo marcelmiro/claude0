@@ -148,9 +148,12 @@ function arrow(handler: string): { name: string; body: string } | null {
   return { name, body: rest.startsWith("{") ? rest.slice(1, closing(rest, 0)) : rest };
 }
 
-/** The named (not `_`-prefixed) parameters and body of the method shorthand or arrow whose parameter list starts at `at`, or null. An expression body runs to the end of its line. */
+/** The named (not `_`-prefixed) parameters and body of the method shorthand, function expression or arrow whose parameter list starts at `at`, or null. An expression body runs to the end of its line. */
 function callback(text: string, at: number): { names: string[]; body: string } | null {
-  const m = /^\s*(?:async\s*)?(?:\(([^)]*)\)|([A-Za-z$][\w$]*)(?=\s*=>))(?:\s*:[^={]+?)?\s*(?:=>)?\s*/.exec(text.slice(at));
+  const m =
+    /^\s*(?:async\s*)?(?:function\b\s*(?:[A-Za-z$][\w$]*\s*)?)?(?:\(([^)]*)\)|([A-Za-z$][\w$]*)(?=\s*=>))(?:\s*:[^={]+?)?\s*(?:=>)?\s*/.exec(
+      text.slice(at),
+    );
   if (!m) return null;
   const names = (m[1] ?? m[2] ?? "")
     .split(",")
@@ -183,9 +186,7 @@ export function quietCatches(source: string): number[] {
     const isMethod = /^\s*(?::[^;{}()=]*)?\{/.test(text.slice(closing(text, params) + 1));
     if (isMethod && quietCallback(callback(text, params))) at(m.index);
   }
-  for (const m of text.matchAll(
-    /\berror\s*:\s*(?:(?:async\s*)?function\b\s*(?=\()|(?=(?:async\s*)?(?:\([^)]*\)(?:\s*:[^={]+?)?|[A-Za-z$][\w$]*)\s*=>))/g,
-  ))
+  for (const m of text.matchAll(/\berror\s*:\s*(?=(?:async\s*)?(?:function\b|(?:\([^)]*\)(?:\s*:[^={]+?)?|[A-Za-z$][\w$]*)\s*=>))/g))
     if (quietCallback(callback(text, m.index + m[0].length))) at(m.index);
   // The event name is string content, blanked in `text`: match it in the source, at an offset that is code.
   for (const m of source.matchAll(/\.(?:on|once)\(\s*(["'])error\1\s*,/g)) {
