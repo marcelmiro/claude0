@@ -459,6 +459,8 @@ export interface ClaudeSettings {
   enabledPlugins?: Record<string, boolean>;
   /** The context size autocompaction works within. */
   autoCompactWindow?: number;
+  /** Copied as-is into a dev sandbox's settings, never read. */
+  statusLine?: unknown;
 }
 
 /**

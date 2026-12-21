@@ -10,11 +10,12 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 // listed but unsendable because only the monitor persisted the truncate-once event log.
 const PANES_DIR = `${PATHS.dir}/panes`;
 
-/** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. */
-export async function loadPaneSessions(): Promise<Record<string, string>> {
+/** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. `dir` is for
+ *  a sandbox's map (`c0 dev say`), whose claude0 directory isn't this process's. */
+export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, string>> {
   let files: string[];
   try {
-    files = await readdir(PANES_DIR);
+    files = await readdir(dir);
   } catch {
     return {};
   }
@@ -23,7 +24,7 @@ export async function loadPaneSessions(): Promise<Record<string, string>> {
     files.map(async (f) => {
       if (f.endsWith(".tmp")) return; // in-flight atomic write
       try {
-        const sid = (await Bun.file(`${PANES_DIR}/${f}`).text()).trim();
+        const sid = (await Bun.file(`${dir}/${f}`).text()).trim();
         if (sid) map[f] = sid;
       } catch {}
     }),
