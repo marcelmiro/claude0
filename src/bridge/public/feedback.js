@@ -67,8 +67,23 @@ export function notify(msg) {
   if (msg) noticeTimer = setTimeout(() => (notice.value = ""), 4500);
 }
 
-// Rejection reasons worth words over the raw code. Every dictate refusal but bad-id has words.
-/** @type {Record<Exclude<import("../../types").DictateRefusal["reason"], "bad-id">, string> & Record<string, string | undefined>} */
+/**
+ * The refusal codes `reasonText` shows as the raw code; `Refusal`'s constraint fails one that
+ * isn't a `RefusalCode`. A code new to `RefusalCode` fails `REASON_TEXT` until it gets words
+ * there or joins this list.
+ * @typedef {import("../../types").Refusal<
+ *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host" | "bad-id"
+ *   | "bad-image" | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
+ *   | "cross-origin" | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable"
+ *   | "internal-error" | "no-confirm" | "no-device" | "no-fixture" | "no-pane" | "no-path" | "no-prompt"
+ *   | "no-question" | "no-repo" | "no-session" | "no-store" | "no-transcript" | "not-archived"
+ *   | "not-found" | "not-owner" | "not-parked" | "not-presented" | "notification-clear-failed"
+ *   | "push-disabled" | "resume-failed" | "rewind-mismatch" | "rewind-mode" | "rewind-unavailable"
+ *   | "shell-clear-failed" | "stale-question" | "vapid-unavailable" | "write-failed"
+ * >["reason"]} RawReason
+ */
+// Rejection reasons worth words over the raw code.
+/** @type {Record<Exclude<import("../../types").RefusalCode, RawReason>, string> & Partial<Record<RawReason, never>>} */
 const REASON_TEXT = {
   "no-input-box": "a dialog is open on the terminal",
   "stale-dialog": "the dialog changed — try again",
@@ -81,5 +96,7 @@ const REASON_TEXT = {
   "transcribe-failed": "transcription failed — try again",
   "no-audio": "the recording came out empty",
 };
+/** Any reason a reply carries, free text included, looked up in `REASON_TEXT`. @type {Partial<Record<string, string>>} */
+const REASON_WORDS = REASON_TEXT;
 /** @param {{ reason?: string }} data @param {number | string} status */
-export const reasonText = (data, status) => (data.reason && REASON_TEXT[data.reason]) || data.reason || status;
+export const reasonText = (data, status) => (data.reason && REASON_WORDS[data.reason]) || data.reason || status;

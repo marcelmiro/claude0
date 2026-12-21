@@ -71,6 +71,13 @@ export interface PaneInfo {
   currentPath: string;
 }
 
+/** A pane and its tmux-resurrect coordinate, `session:window.pane` — the key `save-sessions` writes and `restore-sessions` matches. */
+export interface PaneCoord {
+  paneId: string;
+  coord: string;
+  cwd: string;
+}
+
 export interface ClaudeProcess {
   pid: number;
   tty: string;
@@ -246,7 +253,7 @@ export interface Config {
  * Re-exported from `core/event-status.ts` to satisfy the test import path.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
-export interface HookEvent {
+export interface HookEvent<Input = ToolInput> {
   session_id: string;
   hook_event_name:
     | "SessionStart"
@@ -263,7 +270,7 @@ export interface HookEvent {
   permission_mode?: string;
   effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
-  tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] })
+  tool_input?: Input; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   notification_type?: "permission_prompt" | "idle_prompt";
@@ -271,6 +278,172 @@ export interface HookEvent {
   prompt?: string; // UserPromptSubmit — the submitted prompt text
   prompt_id?: string; // UserPromptSubmit — unique per-turn identity
   logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
+}
+
+// --- What Claude Code writes -----------------------------------------------------------
+// Files Claude Code writes and claude0 only reads. Each format is read through one of these
+// types (`const r: TranscriptRecord = JSON.parse(line)`) and nothing validates it at runtime,
+// so every field is optional and only the fields claude0 reads are listed. Value types come
+// from real transcripts (Claude Code 2.1.3xx).
+
+/**
+ * A block of a transcript message's `content`, as Claude Code writes it (claude0's own form is
+ * `TranscriptBlock`). Other block types exist and are skipped. Each field is declared on every
+ * block and its comment says which block type carries it today: readers read a field without
+ * checking the block's type first, so a field Claude Code moves to another block type is still read.
+ */
+export interface RecordBlock {
+  type: "text" | "thinking" | "tool_use" | "tool_result" | "image";
+  /** text blocks. */
+  text?: string;
+  /** thinking blocks. */
+  thinking?: string;
+  /** tool_use blocks. */
+  id?: string;
+  /** tool_use blocks. */
+  name?: string;
+  /** tool_use blocks. */
+  input?: Record<string, unknown>;
+  /** tool_result blocks. */
+  tool_use_id?: string;
+  /** tool_result blocks. */
+  content?: string | RecordBlock[];
+  /** tool_result blocks. */
+  is_error?: boolean;
+  /** image blocks. */
+  source?: { type?: string; media_type?: string; data?: string };
+}
+
+/** A message's `content`: plain text, or blocks. */
+export type RecordContent = string | RecordBlock[];
+
+/** What a tool call returned, beside its `tool_result` block: a string or list for some tools, an object for most. */
+export type ToolUseResult =
+  | string
+  | unknown[]
+  | {
+      gitOperation?: { pr?: { number?: number; url?: string; action?: string } };
+      timeoutMs?: number; // Monitor
+      workflowName?: string; // Workflow
+    };
+
+/**
+ * One line of a session transcript (`~/.claude/projects/<dir>/<id>.jsonl`). Other types
+ * (mode, ai-title, pr-link, …) exist. Each field is declared on every record and its comment
+ * says which record types carry it today: readers keep reading a field without checking the
+ * record's type first, so a field Claude Code moves to another record type is still read.
+ */
+export interface TranscriptRecord {
+  type: "user" | "assistant" | "system" | "attachment" | "queue-operation" | "last-prompt" | "api-request-blob";
+  // Envelope: user, assistant, system and attachment records carry all of these but `isMeta`.
+  uuid?: string;
+  /** Null on a tree root (the first record, a compact boundary). */
+  parentUuid?: string | null;
+  sessionId?: string;
+  timestamp?: string;
+  cwd?: string;
+  gitBranch?: string;
+  isSidechain?: boolean;
+  /** Claude's own injections (skill bodies, reminders), not a turn. */
+  isMeta?: boolean;
+  userType?: string;
+  /** user, assistant and api-request-blob records (Claude Code's copy of an API request: replays messages already logged, untimestamped); `usage` only on assistant. */
+  message?: {
+    role?: string;
+    content?: RecordContent;
+    usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+  };
+  /** user: the summary record Claude writes after a compaction. */
+  isCompactSummary?: boolean;
+  /** user. */
+  turnPosition?: { turnIndex?: number; promptIndex?: number };
+  /** user: what started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
+  turnOrigin?: string;
+  /** user. */
+  origin?: { kind?: string };
+  /** user: the prompt a turn's records share (a hook event's `prompt_id`). */
+  promptId?: string;
+  /** user: when the sender sent it, on a message delivered from the input queue. */
+  sentAtMs?: number;
+  /** user. */
+  toolUseResult?: ToolUseResult;
+  /** assistant. */
+  isApiErrorMessage?: boolean;
+  /** assistant, on a record a fork copied from its parent: the session whose request produced it. */
+  requestSessionId?: string;
+  /** system. */
+  subtype?: string;
+  /** system and queue-operation. */
+  content?: string;
+  /** system, on a `compact_boundary` (whose `parentUuid` is null): the pre-compaction tip. */
+  logicalParentUuid?: string;
+  /** system, on a `compact_boundary`. */
+  compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
+  /** attachment; a queued prompt's may carry its own time and origin. */
+  attachment?: { type?: string; prompt?: RecordContent; commandMode?: string; timestamp?: string; origin?: { kind?: string } };
+  /** queue-operation. */
+  operation?: "enqueue" | "dequeue" | "remove" | "popAll";
+  /** last-prompt. */
+  lastPrompt?: string;
+}
+
+/** `~/.claude/sessions/<pid>.json`: a running Claude process's session, status and messaging address. */
+export interface NativeSessionFile {
+  pid?: number;
+  sessionId?: string;
+  cwd?: string;
+  /** "bg" is a parked job (`parkedJobSessions`). */
+  kind?: "interactive" | "bg";
+  /** "busy" | "idle" | "waiting" | "shell" (`mapStatus`). */
+  status?: string;
+  startedAt?: number;
+  updatedAt?: number;
+  name?: string;
+  /** "sdk-cli" for a `claude -p` run. */
+  entrypoint?: string;
+  messagingSocketPath?: string;
+  /** On a parked job: the id its parent's `parkedJobId` names. */
+  jobId?: string;
+  parkedJobId?: string;
+}
+
+/** `subagents/agent-<id>.meta.json` beside a session's transcript (and a workflow run's agents), written once at spawn. */
+export interface SubagentMeta {
+  agentType?: string;
+  description?: string;
+  spawnDepth?: number;
+  workflowPhase?: string;
+}
+
+/** `~/.claude/plugins/installed_plugins.json`: plugin id → its installs. */
+export interface InstalledPlugins {
+  plugins?: Record<string, { installPath?: string }[]>;
+}
+
+/** `claude auth status` output. */
+export interface ClaudeAuthStatus {
+  loggedIn?: boolean;
+}
+
+/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`. */
+export interface SettingsHook {
+  type?: string;
+  command?: string;
+  timeout?: number;
+}
+
+/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
+export interface SettingsHookEntry {
+  matcher?: string;
+  hooks?: SettingsHook[];
+}
+
+/** `~/.claude/settings.json` (and a project's `.claude/settings*.json`): `claude0 setup` rewrites it whole, keeping every other key. */
+export interface ClaudeSettings {
+  hooks?: Record<string, SettingsHookEntry[]>;
+  enabledPlugins?: Record<string, boolean>;
+  /** The context size autocompaction works within. */
+  autoCompactWindow?: number;
 }
 
 /**
@@ -323,7 +496,7 @@ export type TranscriptBlock<Input = ToolInput> =
       qa?: QuestionAnswer[];
       answeredAt?: string;
     }
-  | { type: "tool_result"; tool_use_id: string; content: unknown; is_error?: boolean }
+  | { type: "tool_result"; tool_use_id: string; content: RecordContent | undefined; is_error?: boolean }
   // Byte-free marker: the source's base64 image data is dropped at parse time so it never
   // bloats the transcript payload. `ref` ("<record uuid>/<block index>") is where the bytes
   // sit in the JSONL — the bridge's image route reads them back on demand.
@@ -813,11 +986,8 @@ export interface DictateResponse {
   text: string;
 }
 
-/** `POST /sessions/:id/dictate` when it refuses or fails; `reason` is the code portkey's `reasonText` words. */
-export interface DictateRefusal {
-  ok: false;
-  reason: "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
-}
+/** `POST /sessions/:id/dictate` when it refuses or fails. */
+export type DictateRefusal = Refusal<DictateRefusalCode | AnyRouteRefusalCode>;
 
 /** The stream's `transcript` frame. `baseRev` is null when the device holds no revision. */
 export type TranscriptEvent =
@@ -831,20 +1001,114 @@ export type TranscriptEvent =
       payload: Omit<TranscriptPayload, "turns">;
     };
 
-/** What a route answers when it refuses: the request guard's verdict, bad arguments, or nothing to serve. */
-export interface Refusal {
+/** The request guard's 403 (`bridge/request-guard.ts`). */
+export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
+
+/** What every protected route can answer besides its own codes: the guard's 403, an unhandled throw's 500, and the fixtures bridge's 404 for a route it doesn't fake. */
+export type AnyRouteRefusalCode = GuardRefusalCode | "internal-error" | "no-fixture";
+
+/** What `core/session-api.ts`'s session verbs refuse with (`SendResult`); the bridge sends them as they are. */
+export type SendRefusalCode =
+  | "no-pane"
+  | "no-question"
+  | "stale-question"
+  | "stale-approval"
+  | "not-presented"
+  | "no-prompt"
+  | "no-session"
+  | "rewind-unavailable"
+  | "rewind-mismatch"
+  | "rewind-mode"
+  | "bad-selection"
+  | "no-confirm"
+  | "no-repo"
+  | "no-transcript"
+  | "resume-failed"
+  | "shell-clear-failed"
+  | "draft-stash-failed"
+  | "clear-failed"
+  | "notification-clear-failed"
+  | "agent-list-focused"
+  | "draft-present"
+  | "draft-clear-failed"
+  | "stash-cut-failed"
+  | "no-input-box"
+  | "no-dialog"
+  | "stale-dialog"
+  | "stash-occupied";
+
+/** `answerSessionQuestion`'s codes: what `POST /sessions/:id/answer` refuses with. */
+export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selection" | "no-pane" | "not-presented";
+
+/** `clarifySessionQuestion`'s codes: what `POST /sessions/:id/clarify` refuses with. */
+export type ClarifyRefusalCode = "no-question" | "no-pane" | "not-presented";
+
+/** `POST /sessions/:id/dictate`'s own codes. */
+export type DictateRefusalCode = "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
+
+/** The codes `bridge/server.ts`'s routes answer themselves, an unmatched path's `not-found` among them. */
+export type RouteRefusalCode =
+  | "vapid-unavailable"
+  | "bad-args"
+  | "busy"
+  | "not-found"
+  | "no-device"
+  | "clean-failed"
+  | "bad-request"
+  | "write-failed"
+  | "no-repo"
+  | "no-path"
+  | "bad-decision"
+  | "inbox-unavailable"
+  | "bad-form"
+  | "empty"
+  | "bad-image"
+  | "bad-text"
+  | "bad-selection"
+  | "archived"
+  | "not-parked"
+  | "not-archived"
+  | "no-store"
+  | "push-disabled";
+
+/** Every code a bridge refusal carries, so a misspelled code fails where it is sent. */
+export type RefusalCode = AnyRouteRefusalCode | SendRefusalCode | DictateRefusalCode | RouteRefusalCode;
+
+/**
+ * What a route answers when it refuses. `R` narrows the codes to one route's: a reader that
+ * compares `reason` takes its route's type (`ShellRefusal`, `AnswerReply`, …), so comparing
+ * against a code that route never sends fails.
+ */
+export interface Refusal<R extends RefusalCode = RefusalCode> {
   ok: false;
-  reason: string;
+  reason: R;
 }
+
+/** The request guard's 403, on any protected route. */
+export type GuardRefusal = Refusal<GuardRefusalCode>;
+
+/** `POST /shell` when it refuses. */
+export type ShellRefusal = Refusal<"bad-args" | "busy" | AnyRouteRefusalCode>;
+
+/** `core/handoff.ts`'s `decideHandoff` refusals: a sentence portkey shows as it is, not a code. */
+export type HandoffRefusalText =
+  | "This handoff is no longer pending."
+  | "The handoff or project changed. Request a fresh offer."
+  | "The origin is no longer open. Request a fresh offer."
+  | "No tmux session is available."
+  | `Review Claude’s folder trust prompt in tmux pane ${string} to continue the handoff.`
+  | "Window opened. Check the new pane before retrying. Claude hasn’t registered yet."
+  | "Couldn’t confirm the handoff. Check tmux before requesting a new offer.";
 
 /**
  * What a session verb answers (`POST /sessions/new` and `POST /sessions/:id/<verb>`): `ok`,
  * a `reason` when it failed, and the fields only some verbs set. Flat rather than a union per
- * verb: portkey's `action()` posts every verb through one reader.
+ * verb: portkey's `action()` posts every verb through one reader. `R` narrows `reason` for a
+ * reader that compares it (`AnswerReply`, `ClarifyReply`).
  */
-export interface ActionReply {
+export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {
   ok: boolean;
-  reason?: string;
+  reason?: R;
   /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
   sessionId?: string;
   /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
@@ -860,6 +1124,12 @@ export interface ActionReply {
   /** A 500 before the inbox store was written: nothing changed. */
   applied?: false;
 }
+
+/** `POST /sessions/:id/answer`'s reply. */
+export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
+
+/** `POST /sessions/:id/clarify`'s reply. */
+export type ClarifyReply = ActionReply<ClarifyRefusalCode | AnyRouteRefusalCode>;
 
 /** One row of `GET /repos`: the new-session picker and History's repo chips. */
 export interface RepoEntry {

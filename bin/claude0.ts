@@ -18,7 +18,9 @@ function help() {
     \x1b[36mimage FILE...\x1b[0m       Save screenshots for one private portkey report
     \x1b[36mnotify <message>\x1b[0m    Web-push a message to every subscribed device
     \x1b[36mhandoff <file> <dir> "<task>"\x1b[0m
-                        Offer a linked handoff for approval
+                        Start a linked handoff when the user ran /handoff, else offer it for approval
+    \x1b[36mspawn <dir> "<task>" --because "<words>"\x1b[0m
+                        Start a linked session the user's message asked for (kickoff on stdin)
     \x1b[36msetup\x1b[0m               Install Claude0 for this machine's role (--role local|host|client;
                         host provisioning: --tz <zone> --swap-gb <n> --dry-run)
     \x1b[36mdoctor\x1b[0m              Check this machine's Claude0 install for its role (exit 0 = healthy)
@@ -207,6 +209,9 @@ switch (cmd) {
     break;
   case "handoff":
     await import("../src/core/handoff").then((m) => m.offerHandoff(process.argv.slice(3)));
+    break;
+  case "spawn":
+    await import("../src/core/handoff").then((m) => m.spawnSession(process.argv.slice(3)));
     break;
   case "handoff-hook":
     await import("../src/core/handoff").then((m) => m.handoffHook());

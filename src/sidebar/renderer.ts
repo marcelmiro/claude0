@@ -26,7 +26,7 @@ import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { seedForkName } from "../core/session-api";
 import { PATHS, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
-import { SHELL_NAMES } from "../core/tmux";
+import { SHELL_NAMES, splitOnce } from "../core/tmux";
 import { USER_SHELL, nameArg } from "../core/launch-command";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
@@ -423,7 +423,7 @@ export function runSidebarRenderer(): void {
       const line = (await Bun.$`tmux list-panes -t ${paneId} -F ${`#{window_id}${SEP}#{session_name}`}`.quiet().text())
         .trim()
         .split("\n")[0];
-      const [windowId, session] = (line ?? "").split(SEP);
+      const [windowId, session] = splitOnce(line ?? "", SEP) ?? [];
       return windowId ? { windowId, session: session ?? "" } : null;
     } catch {
       return null;
@@ -562,7 +562,7 @@ export function runSidebarRenderer(): void {
         .split("\n")
         .filter(Boolean);
       for (const line of clients) {
-        const [tty, current] = line.split(SEP);
+        const [tty, current] = splitOnce(line, SEP) ?? [];
         if (tty && current !== session) {
           await Bun.$`tmux switch-client -c ${tty} -t ${session}`.quiet();
         }

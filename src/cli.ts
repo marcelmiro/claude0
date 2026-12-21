@@ -21,6 +21,10 @@ import {
   atDeskFocus,
   SHELL_NAMES,
   sendBracketedPaste,
+  PANE_COORD_FORMAT,
+  parsePaneCoordLine,
+  WINDOW_FORMAT,
+  parseWindowLine,
 } from "./core/tmux";
 import { shellModeInput, flattenStyled } from "./core/session-api";
 import { isPng, saveUploadedBytes } from "./core/uploads";
@@ -53,7 +57,17 @@ import {
   REQUIRED_TOOLS,
   CLIENT_TOOLS,
 } from "./core/doctor";
-import type { Config, DeploymentRole, HookEvent, PendingHold, SessionNotificationState } from "./types";
+import type {
+  ClaudeSettings,
+  Config,
+  DeploymentRole,
+  HookEvent,
+  PaneCoord,
+  PendingHold,
+  SessionNotificationState,
+  SettingsHook,
+  SettingsHookEntry,
+} from "./types";
 import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import {
@@ -300,17 +314,13 @@ export async function reset(): Promise<void> {
       }
     }
 
-    const output = await Bun.$`tmux list-windows -a -F '#{session_name}:#{window_index} #{window_name}'`.quiet().text();
-    const lines = output.trim().split("\n").filter(Boolean);
+    const output = await Bun.$`tmux list-windows -a -F ${WINDOW_FORMAT}`.quiet().text();
     let count = 0;
 
-    for (const line of lines) {
-      const spaceIdx = line.indexOf(" ");
-      if (spaceIdx === -1) continue;
-      const target = line.slice(0, spaceIdx);
-      const name = line.slice(spaceIdx + 1);
-      const [sessionName, windowIndex] = target.split(":");
-      if (!sessionName || windowIndex === undefined) continue;
+    for (const line of output.trim().split("\n")) {
+      const win = parseWindowLine(line);
+      if (!win) continue;
+      const { sessionName, windowIndex, windowName: name } = win;
 
       const cleanName = stripAllPrefixes(name);
       const wKey = `${sessionName}:${windowIndex}`;
@@ -319,16 +329,16 @@ export async function reset(): Promise<void> {
       if (KEEP_NAMES.has(cleanName)) {
         // Shell/tool name — only strip prefix if present
         if (name !== cleanName) {
-          await renameWindow(sessionName, parseInt(windowIndex, 10), cleanName);
+          await renameWindow(sessionName, windowIndex, cleanName);
           count++;
         }
       } else if (cleanName !== repoName) {
         // AI-generated, tmux-auto "claude", or prefixed name → reset to repo name
-        await renameWindow(sessionName, parseInt(windowIndex, 10), repoName);
+        await renameWindow(sessionName, windowIndex, repoName);
         count++;
       } else if (name !== cleanName) {
         // Already repo name but has prefix → strip it
-        await renameWindow(sessionName, parseInt(windowIndex, 10), cleanName);
+        await renameWindow(sessionName, windowIndex, cleanName);
         count++;
       }
     }
@@ -1086,19 +1096,6 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
-/** A hook command in Claude Code's settings.json, `hooks.<event>[].hooks[]`; read from disk, so unvalidated. */
-interface SettingsHook {
-  type?: string;
-  command?: string;
-  timeout?: number;
-}
-
-/** One `hooks.<event>[]` entry in Claude Code's settings.json. */
-interface SettingsHookEntry {
-  matcher?: string;
-  hooks?: SettingsHook[];
-}
-
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1158,7 +1155,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
   // Load existing settings (or start fresh)
-  let settings: { hooks?: Record<string, SettingsHookEntry[]> } & Record<string, unknown> = {};
+  let settings: ClaudeSettings = {};
   try {
     settings = JSON.parse(await Bun.file(settingsPath).text());
   } catch {
@@ -1181,13 +1178,13 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   // Matching reuses the registration loop's home-independent path suffix so the
   // two sites can't drift apart on the command format.
   const registeredCommands: string[] = [];
-  for (const entries of Object.values(settings.hooks as Record<string, unknown>)) {
+  for (const entries of Object.values(settings.hooks)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
-      const hooks = (entry as { hooks?: unknown }).hooks;
+      const hooks = entry.hooks;
       if (!Array.isArray(hooks)) continue;
       for (const hook of hooks) {
-        const command = (hook as { command?: unknown }).command;
+        const command = hook.command;
         if (typeof command === "string") registeredCommands.push(command);
       }
     }
@@ -1648,19 +1645,14 @@ export async function saveSessions(): Promise<void> {
   }
 
   // Get all panes with their stable coordinates + pane_id
-  let paneCoords: Array<{ paneId: string; coord: string; cwd: string }>;
+  let paneCoords: PaneCoord[];
   try {
-    const output = await Bun.$`tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_path}'`
-      .quiet()
-      .text();
+    const output = await Bun.$`tmux list-panes -a -F ${PANE_COORD_FORMAT}`.quiet().text();
     paneCoords = output
       .trim()
       .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [paneId, coord, ...cwdParts] = line.split(" ");
-        return { paneId: paneId!, coord: coord!, cwd: cwdParts.join(" ") };
-      });
+      .map(parsePaneCoordLine)
+      .filter((p) => p !== null);
   } catch {
     return;
   }
@@ -1733,19 +1725,14 @@ export async function restoreSessions(): Promise<void> {
   }
 
   // Get current panes with their coordinates
-  let paneCoords: Array<{ paneId: string; coord: string; cwd: string }>;
+  let paneCoords: PaneCoord[];
   try {
-    const output = await Bun.$`tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_path}'`
-      .quiet()
-      .text();
+    const output = await Bun.$`tmux list-panes -a -F ${PANE_COORD_FORMAT}`.quiet().text();
     paneCoords = output
       .trim()
       .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [paneId, coord, ...cwdParts] = line.split(" ");
-        return { paneId: paneId!, coord: coord!, cwd: cwdParts.join(" ") };
-      });
+      .map(parsePaneCoordLine)
+      .filter((p) => p !== null);
   } catch {
     console.error("Failed to list tmux panes.");
     return;
@@ -1879,7 +1866,7 @@ export async function resurrect(action?: string): Promise<void> {
  * text needs real JSON escaping.
  */
 export async function questionHook(): Promise<void> {
-  let input: (HookEvent & { tool_input?: { questions?: RawQuestion[] } }) | undefined;
+  let input: HookEvent<{ questions?: RawQuestion[] }> | undefined;
   try {
     input = JSON.parse(await Bun.stdin.text());
   } catch {

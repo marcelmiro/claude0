@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import type { MatchField, SessionIndexEntry, SessionIndex, Session } from "../types";
+import type { MatchField, SessionIndexEntry, SessionIndex, Session, TranscriptRecord } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
@@ -329,13 +329,13 @@ function parseConversationRecords(chunk: string): ConversationRecord[] {
   for (const line of chunk.split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line);
+      const parsed: TranscriptRecord = JSON.parse(line);
       if (!isConversationalRecord(parsed)) continue;
       let text = "";
       const content = parsed.message?.content;
       if (typeof content === "string") text = content;
       else if (Array.isArray(content)) {
-        const tb = content.find((b: { type: string }) => b.type === "text");
+        const tb = content.find((b) => b.type === "text");
         if (tb?.text) text = tb.text;
       }
       if (parsed.type === "user" && (text.startsWith("[Request interrupted") || text.trimStart().startsWith("<"))) text = "";
@@ -409,7 +409,7 @@ async function parseJsonlHeader(filePath: string): Promise<ExtendedIndexEntry | 
 
     for (const line of lines) {
       try {
-        const parsed = JSON.parse(line);
+        const parsed: TranscriptRecord = JSON.parse(line);
 
         if (!projectPath && parsed.cwd) {
           projectPath = parsed.cwd;
@@ -422,7 +422,7 @@ async function parseJsonlHeader(filePath: string): Promise<ExtendedIndexEntry | 
           const content = parsed.message?.content;
           if (typeof content === "string") text = content;
           else if (Array.isArray(content)) {
-            const tb = content.find((b: { type: string }) => b.type === "text");
+            const tb = content.find((b) => b.type === "text");
             if (tb?.text) text = tb.text;
           }
           text = unwrapPastedContent(text);

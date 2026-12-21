@@ -37,10 +37,9 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    live actions affect the real inbox and tmux, and even opening an unread thread clears
    attention. Agents don't drive live mode; for real Claude Code states use the
    [TUI lab](#real-claude-tui-lab).
-2. Drive the printed **Local** URL with `inspect-ui` (`act`/`measure`/`a11y`). Take
-   screenshots with `scripts/ios-shot.sh <url> [act steps…] [--ipad] [--out FILE]`, which
-   sets text as the owner's iPhone or iPad does ([Gotchas](#gotchas)), and review them
-   with `portkey-ux-reviewer`.
+2. Drive and screenshot the printed **Local** URL with `bun run shoot <url> [step…]`
+   ([Screenshots](#screenshots)) and review the shots with `portkey-ux-reviewer`.
+   `inspect-ui` is for `a11y`, `audit`, `console` and `net` only.
    Share the **Phone** URL for review in a browser tab. State the branch and mode.
 3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
    backend changes. Both URLs stay the same across a restart. For PR verification,
@@ -50,6 +49,38 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    Stop it before switching between live and fixtures or removing the worktree.
    See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
 
+## Screenshots
+
+`bun run shoot` is the one way to screenshot portkey (usage in `scripts/shoot.ts`'s
+header): with no URL it shoots the standard screens on a fresh fixtures bridge; with a
+URL it runs steps (`click:`, `hold:` for a long-press, `type:`, `waitfor:`, `wait:`,
+`eval:`, `shot:`) and writes a PNG per `shot:`. A hook in `.claude/settings.json`
+refuses `inspect-ui`'s `shot`, `act` and `sweep` in this repo, since a shot from it is
+none of the following:
+
+- **The installed app on the owner's devices**, as the bridge's `viewport-trace:` lines
+  report them: iPhone 393×793 @3x with a 34px bottom inset (the page starts below the
+  status bar, so compare with a device screenshot from the app's content down); iPad
+  1366×992 landscape or 1024×1334 portrait (`--device ipad`, `ipad-portrait`) @2x with
+  25px. Safari's UA, touch, and `display-mode: standalone`, which Chrome's media
+  emulation doesn't apply, so the script rewrites it to `all` in `matchMedia` and the
+  page's `@media` rules.
+- **Apple's fonts.** The CSS asks for `-apple-system`, `BlinkMacSystemFont`,
+  `system-ui` and `ui-monospace`, which Linux lacks (the body fell through to plain
+  monospace, 7–13% narrow). `bun run shoot setup` installs SF Pro and SF Mono into
+  `~/.local/share/fonts/apple` and writes `~/.config/fontconfig/conf.d/60-portkey-ios.conf`,
+  aliasing the system names to SF Pro Text (the cut iOS uses below 20pt; the variable
+  `SF Pro` renders Display widths in Chrome) and SF Mono, with `binding="same"`, without
+  which Chrome skips the substitute. Every run checks this first. `fc-match` reads a `-`
+  as a size separator: test `'system\-ui'`, not `system-ui`.
+- **iOS text tracking.** `scripts/ios-text.js` runs in every page: Core Text applies the
+  font's size-dependent tracking (`trak`: −0.15px at 14px, −0.23px at 15px), Chrome
+  doesn't. Against the owner's iPhone screenshots, 16 strings at 11–16px came out within
+  0–1.6% of the device's widths, 0.6–3.8% wide with the fonts alone.
+
+Measure text-dependent geometry with `eval:` steps, not `inspect-ui measure`, for the
+same reasons.
+
 ## Comparison board
 
 For a change that plays out over time (waits, transitions, sends), show the owner
@@ -58,8 +89,8 @@ toggle between. One static page, one section per scenario: production on the top
 row, the candidate below, each column the same moment after the trigger (e.g. 0.7s,
 3s, 14s), blue outlines on what changed with numbered notes under the strip, a
 "What changes" summary on top and an "Unchanged" section at the bottom. A script
-drives the real app on the fixtures bridge through the `inspect-ui` Chrome, takes
-each screenshot at its moment, and records the outlined elements' boxes so the
+drives the real app on the fixtures bridge with `bun run shoot` steps, takes
+each screenshot at its moment (`shot:`), and records the outlined elements' boxes so the
 page can draw them.
 
 Reference: `proto-board/` on the `prototype/wait-states-final` branch (commit
@@ -70,30 +101,8 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
 
 ## Gotchas
 
-- `act` has no long-press primitive, so the session action sheet can't be
-  opened by driving the UI — iterate on it via a temporary dev hook or
-  on-device.
 - First `session open` after Chrome auto-launch can report SESSION_STALE —
   re-open.
-- A Linux Chrome draws portkey's text 7–13% narrow and partly in monospace: the CSS asks
-  for `-apple-system`, `BlinkMacSystemFont`, `system-ui` and `ui-monospace`, which Linux
-  lacks. `scripts/ios-shot.sh` closes the gap (usage in its header). `setup` installs
-  Apple's SF Pro and SF Mono into `~/.local/share/fonts/apple` and writes
-  `~/.config/fontconfig/conf.d/60-portkey-ios.conf`, aliasing the system names to SF Pro
-  Text (the cut iOS uses below 20pt; the variable `SF Pro` renders Display widths in
-  Chrome) and SF Mono, with `binding="same"`, without which Chrome skips the substitute.
-  Each shot injects `scripts/ios-text.js`, which applies the font's size-dependent
-  tracking (`trak`: −0.15px at 14px, −0.23px at 15px) that Core Text applies and Chrome
-  ignores, and switches 20px+ text to SF Pro Display. Measured against the owner's iPhone
-  screenshots, 16 strings at 11–16px came out within 0–1.6% of the device's widths, 0.6–3.8%
-  wide with the fonts alone. Viewports are the `screen=` in the bridge's
-  `viewport-trace:` lines: iPhone 393×852 @3x, iPad 1024×1366 @2x. The device's own
-  screenshots include the status bar, so compare from the app's content down. Chrome reads
-  fonts at launch; the script relaunches a stale one. `fc-match` reads a `-` as a size
-  separator: test `'system\-ui'`, not `system-ui`.
-
-`bun run shoot` captures the fixture screens headlessly
-(list/detail/agents PNGs); `inspect-ui` is the interactive tool.
 
 ## Real Claude TUI lab
 
@@ -101,7 +110,7 @@ For behaviour that needs real Claude Code TUI states (dialogs, mid-turn switches
 hook events) without touching live sessions, the inbox, or the phone:
 `scripts/lab.sh up [claude args…] | say <text> | bridge | down` (usage in its
 header). `up` prints the session id and its events log; `bridge` prints a URL to
-drive with `inspect-ui` as in the loop above.
+drive with `bun run shoot` as in the loop above.
 
 - **Keys and screen:** `tmux -L c0lab send-keys -t lab <keys>`,
   `tmux -L c0lab capture-pane -p -t lab`.

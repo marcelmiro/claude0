@@ -85,8 +85,9 @@ const EMPTY_STATE: State = {
 export async function loadState(): Promise<State> {
   try {
     const raw = await Bun.file(PATHS.state).text();
-    const parsed = JSON.parse(raw);
-    if (parsed.sessions && parsed.lastUpdatedBy) return parsed;
+    const parsed: Partial<State> = JSON.parse(raw);
+    const { sessions, lastUpdatedBy } = parsed;
+    if (sessions && lastUpdatedBy) return { ...parsed, sessions, lastUpdatedBy, lastUpdatedAt: parsed.lastUpdatedAt ?? 0 };
   } catch {
     // No state or malformed
   }

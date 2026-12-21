@@ -16,6 +16,7 @@
 
 import { Glob } from "bun";
 import { homedir } from "os";
+import type { TranscriptRecord } from "../types";
 import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
 
 /** Bytes of the file tail scanned for the newest conversational record. */
@@ -99,7 +100,7 @@ export async function resolveTranscriptPath(sessionId: string, projectsDir?: str
  * differ between the inbox and search. `isMeta` user records are Claude's own injections
  * (skill bodies, the reminder a /rename writes), never a turn.
  */
-export function isConversationalRecord(rec: { type?: string; isMeta?: boolean }): boolean {
+export function isConversationalRecord(rec: TranscriptRecord): rec is TranscriptRecord & { type: "user" | "assistant" } {
   return (rec.type === "user" || rec.type === "assistant") && rec.isMeta !== true;
 }
 
@@ -121,7 +122,7 @@ export async function readLastTurnAt(transcriptPath: string): Promise<number | n
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]!.trim();
       if (!line) continue;
-      let record: { type?: string; timestamp?: string };
+      let record: TranscriptRecord;
       try {
         record = JSON.parse(line);
       } catch {
@@ -168,13 +169,7 @@ const NON_PROMPT_PREFIXES = [
  * consumed from the input queue mid-turn never becomes a `user` record, but the human
  * did just prompt. Exported for tests; the timestamp is read by the caller.
  */
-export function isPromptRecord(rec: {
-  type?: string;
-  isMeta?: boolean;
-  isSidechain?: boolean;
-  message?: { content?: unknown };
-  attachment?: { type?: string; commandMode?: string; prompt?: unknown };
-}): boolean {
+export function isPromptRecord(rec: TranscriptRecord): boolean {
   if (rec.isMeta === true || rec.isSidechain === true) return false;
   if (rec.type === "attachment") {
     // Same gate the transcript parser uses (commandMode, not origin.kind), so the
@@ -187,9 +182,8 @@ export function isPromptRecord(rec: {
   const content = rec.message?.content;
   if (typeof content === "string") return isTypedPromptText(content);
   if (!Array.isArray(content)) return false;
-  const blocks = content as Array<{ type?: string; text?: unknown }>;
-  if (blocks.some((b) => b.type === "tool_result")) return false;
-  return blocks.some(
+  if (content.some((b) => b.type === "tool_result")) return false;
+  return content.some(
     (b) => b.type === "image" || (b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0 && isTypedPromptText(b.text)),
   );
 }
@@ -200,18 +194,16 @@ export function isTypedPromptText(text: string): boolean {
   return t.length > 0 && !NON_PROMPT_PREFIXES.some((p) => t.startsWith(p));
 }
 
-type ScannedRecord = Parameters<typeof isPromptRecord>[0] & { timestamp?: string };
-
 /**
  * Input you typed that runs a turn: a prompt (`isPromptRecord`), or a skill command, which
  * Claude records as a `user` record opening with `<command-…>`. A local command (`/model`,
  * `/rename`) is a `system` record and never counts: it runs no turn. Exported for tests.
  */
-export function isInputRecord(rec: ScannedRecord): boolean {
+export function isInputRecord(rec: TranscriptRecord): boolean {
   if (isPromptRecord(rec)) return true;
   if (rec.type !== "user" || rec.isMeta === true || rec.isSidechain === true) return false;
   const content = rec.message?.content;
-  const text = typeof content === "string" ? content : Array.isArray(content) ? (content as Array<{ text?: unknown }>)[0]?.text : undefined;
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content[0]?.text : undefined;
   return typeof text === "string" && text.trimStart().startsWith("<command-");
 }
 
@@ -236,7 +228,7 @@ export function readLastInputAt(transcriptPath: string): Promise<number | null> 
 
 async function readLastMatchAt(
   transcriptPath: string,
-  matches: (rec: ScannedRecord) => boolean,
+  matches: (rec: TranscriptRecord) => boolean,
   memo: Map<string, { mtimeMs: number; at: number | null }>,
 ): Promise<number | null> {
   try {
@@ -257,7 +249,7 @@ async function readLastMatchAt(
         const line = lines[i]!.trim();
         // Queued-prompt attachments don't carry `"type":"user"` — match their own marker.
         if (!line || (!line.includes('"type":"user"') && !line.includes('"queued_command"'))) continue;
-        let rec: ScannedRecord;
+        let rec: TranscriptRecord;
         try {
           rec = JSON.parse(line);
         } catch {
@@ -298,7 +290,8 @@ export async function latestTranscriptCwd(transcriptPath: string): Promise<strin
       const line = lines[i]!.trim();
       if (!line.includes('"cwd"')) continue;
       try {
-        const cwd = (JSON.parse(line) as { cwd?: unknown }).cwd;
+        const record: TranscriptRecord = JSON.parse(line);
+        const cwd = record.cwd;
         if (typeof cwd === "string" && cwd) return cwd;
       } catch {
         continue; // partial line at the chunk's leading edge — skip it

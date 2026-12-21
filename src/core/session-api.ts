@@ -48,21 +48,27 @@ import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session
 import { jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
+  AnswerRefusalCode,
   BackgroundTask,
+  ClarifyRefusalCode,
   ContextUsage,
   MacDraft,
   PaneDialog,
   PaneStatusline,
   PendingToolCall,
+  RecordContent,
   QuestionAnswer,
   RestoreState,
+  SendRefusalCode,
   SessionTranscript,
   SlimToolInput,
   SlimTurn,
+  SubagentMeta,
   SubagentSummary,
   ToolArgField,
   ToolResultSummary,
   TranscriptBlock,
+  TranscriptRecord,
   TranscriptTurn,
 } from "../types";
 
@@ -152,40 +158,11 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
   return res;
 }
 
-/** Outcome of a send; `reason` is set only on rejection (nothing was sent). */
-export type SendResult = Pick<ActionReply, "ok" | "reason" | "sessionId" | "queued" | "restashFailed"> & {
-  reason?:
-    | "no-pane"
-    | "no-question"
-    | "stale-question"
-    | "stale-approval"
-    | "not-presented"
-    | "not-held"
-    | "no-prompt"
-    | "no-session"
-    | "rewind-unavailable"
-    | "rewind-mismatch"
-    | "rewind-mode"
-    | "bad-image"
-    | "bad-selection"
-    | "no-confirm"
-    | "no-repo"
-    | "no-transcript"
-    | "resume-failed"
-    | "not-found"
-    | "shell-clear-failed"
-    | "draft-stash-failed"
-    | "clear-failed"
-    | "notification-clear-failed"
-    | "agent-list-focused"
-    | "draft-present"
-    | "draft-clear-failed"
-    | "stash-cut-failed"
-    | "no-input-box"
-    | "no-dialog"
-    | "stale-dialog"
-    | "stash-occupied";
-};
+/** Outcome of a send; `reason` is set only on rejection (nothing was sent). `R` narrows it to one verb's codes. */
+export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
+  ActionReply<R>,
+  "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
+>;
 
 /**
  * Launch a new Claude session in `repoPath` as a new tmux window (TUI parity with the
@@ -567,12 +544,6 @@ export function isValidAgentId(agentId: string): boolean {
   return AGENT_ID_RE.test(agentId);
 }
 
-interface SubagentMeta {
-  agentType?: unknown;
-  description?: unknown;
-  spawnDepth?: unknown;
-}
-
 /**
  * List a session's subagents from its `subagents/` directories: one entry per
  * `agent-<id>.meta.json`, with `status` read from the agent's own jsonl. A session that
@@ -601,7 +572,8 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
       let meta = metaCache.get(`${dir}/${name}`);
       if (!meta) {
         try {
-          meta = JSON.parse(await Bun.file(`${dir}/${name}`).text()) as SubagentMeta;
+          const parsed: SubagentMeta = JSON.parse(await Bun.file(`${dir}/${name}`).text());
+          meta = parsed;
         } catch {
           continue; // corrupt/unreadable (or half-written) meta — skip this row
         }
@@ -762,11 +734,11 @@ export function parseQuestionAnswers(text: string): QuestionAnswer[] {
 }
 
 /** The text of a tool_result's content: a string, or the text parts of a block array. */
-function toolResultText(content: unknown): string {
+function toolResultText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((p) => (p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+    .map((p) => (p && typeof p === "object" && typeof p.text === "string" ? p.text : ""))
     .filter(Boolean)
     .join("\n");
 }
@@ -1033,7 +1005,7 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
         const evidence = e.text === null ? line.includes('"sentAtMs"') : e.needles.some((set) => set.every((n) => line.includes(n)));
         if (e.delivered || !evidence) continue;
         try {
-          const rec = JSON.parse(line) as { type?: string; sentAtMs?: unknown };
+          const rec: TranscriptRecord = JSON.parse(line);
           if (e.text === null) {
             const early = typeof rec.sentAtMs === "number" ? e.at - rec.sentAtMs : NaN;
             if (rec.type === "user" && early >= 0 && early <= 100) e.delivered = true;
@@ -1043,7 +1015,7 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
         }
       }
       if (!line.includes('"queue-operation"')) return;
-      let rec: { type?: string; operation?: string; content?: unknown; timestamp?: unknown };
+      let rec: TranscriptRecord;
       try {
         rec = JSON.parse(line);
       } catch {
@@ -1130,7 +1102,7 @@ export function forgetTranscripts(): void {
 function lastCwd(lines: string[]): string | null {
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 20; i--) {
     try {
-      const r = JSON.parse(lines[i]!) as { cwd?: unknown };
+      const r: TranscriptRecord = JSON.parse(lines[i]!);
       if (typeof r.cwd === "string" && r.cwd) return r.cwd;
     } catch {}
   }
@@ -1298,15 +1270,15 @@ function contextUsageFromLines(lines: string[]): ContextUsage | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!.trim();
     if (!line.includes('"usage"')) continue;
-    let u: Record<string, unknown> | undefined;
+    let rec: TranscriptRecord;
     try {
-      u = (JSON.parse(line) as { message?: { usage?: Record<string, unknown> } })?.message?.usage;
+      rec = JSON.parse(line);
     } catch {
       continue; // partial line at the chunk's leading edge — skip it
     }
+    const u = rec?.message?.usage;
     if (u && typeof u.input_tokens === "number") {
-      const tokens =
-        (u.input_tokens as number) + ((u.cache_creation_input_tokens as number) || 0) + ((u.cache_read_input_tokens as number) || 0);
+      const tokens = u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
       const size = tokens > 200_000 ? 1_000_000 : 200_000;
       return { tokens, size, percent: Math.round((tokens * 100) / size) };
     }
@@ -1482,7 +1454,7 @@ export async function userEnqueueAfter(
       for (const line of new TextDecoder().decode(bytes.subarray(0, end)).split("\n")) {
         const cancelLine = canceledCompaction && line.includes("Compaction canceled.");
         if (!line.includes('"queue-operation"') && !cancelLine) continue;
-        let rec: { type?: unknown; subtype?: unknown; operation?: unknown; content?: unknown };
+        let rec: TranscriptRecord;
         try {
           rec = JSON.parse(line);
         } catch {
@@ -2634,7 +2606,7 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
       for await (const line of jsonlLines(path)) {
         if (!line.includes('"type":"user"') || line.includes('"type":"tool_result"')) continue;
         try {
-          const rec = JSON.parse(line);
+          const rec: TranscriptRecord = JSON.parse(line);
           if (rec?.type !== "user") continue;
           const content = rec.message?.content;
           if (typeof content === "string") out.push(content);
@@ -2692,7 +2664,11 @@ export function shellModeInput(capture: string): { text: string } | null {
  * elsewhere and a NEW one is pending), and without the pin the selections would
  * silently answer a question the user never saw.
  */
-export async function answerSessionQuestion(sessionId: string, selections: (number | number[])[], toolUseId?: string): Promise<SendResult> {
+export async function answerSessionQuestion(
+  sessionId: string,
+  selections: (number | number[])[],
+  toolUseId?: string,
+): Promise<SendResult<AnswerRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (toolUseId && toolUseId !== pending!.toolUseId) return { ok: false, reason: "stale-question" };
@@ -2725,7 +2701,7 @@ export async function answerSessionQuestion(sessionId: string, selections: (numb
  * refuses (`not-presented`) rather than fire a key at a permission prompt, a focused
  * free-text row, or a pane that isn't showing the picker.
  */
-export async function clarifySessionQuestion(sessionId: string): Promise<SendResult> {
+export async function clarifySessionQuestion(sessionId: string): Promise<SendResult<ClarifyRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (declineQuestion(sessionId, pending!.toolUseId)) return { ok: true };

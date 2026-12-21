@@ -605,8 +605,9 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
 export async function loadNameCache(): Promise<NameCache> {
   try {
     const raw = await Bun.file(CACHE_PATH).text();
-    const parsed = JSON.parse(raw);
-    if (parsed.version === 6 && parsed.names) return parsed;
+    const parsed: Partial<NameCache> = JSON.parse(raw);
+    const { version, names } = parsed;
+    if (version === 6 && names) return { ...parsed, version, names, sources: parsed.sources ?? {} };
     // Any other version: start fresh (names regenerate on the next monitor/bridge cycle).
   } catch {
     // No cache or malformed

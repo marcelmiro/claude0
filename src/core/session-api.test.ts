@@ -396,7 +396,7 @@ test("slimTurns: tool_result (next user turn) is folded into its tool_use as a s
           type: "tool_result" as const,
           tool_use_id: "bad",
           is_error: true,
-          content: [{ type: "text", text: "src/x.ts(4,2): error TS2322 " + "y".repeat(300) + "\nmore" }],
+          content: [{ type: "text" as const, text: "src/x.ts(4,2): error TS2322 " + "y".repeat(300) + "\nmore" }],
         },
       ],
     },

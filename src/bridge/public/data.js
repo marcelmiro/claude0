@@ -63,7 +63,7 @@ import { activityAt, attentionSessions, homeRows } from "./session-format.js";
  * @typedef {import("../../types").TranscriptUnchanged} TranscriptUnchanged
  * @typedef {import("../../types").TranscriptResponse} TranscriptResponse
  * @typedef {import("../../types").TranscriptEvent} TranscriptEvent
- * @typedef {import("../../types").Refusal} Refusal
+ * @typedef {import("../../types").GuardRefusal} GuardRefusal
  * @typedef {import("../../types").SessionTranscript} SessionTranscript
  */
 
@@ -377,7 +377,7 @@ export async function refreshSessions() {
     const r = await fetch("/sessions");
     if (r.status === 403) {
       // request-guard.ts refused this page (wrong host, or not the tailnet owner)
-      /** @type {Partial<Refusal>} */
+      /** @type {Partial<GuardRefusal>} */
       let refusal;
       try {
         refusal = await r.json();

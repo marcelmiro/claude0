@@ -25,6 +25,7 @@
 import { homedir } from "os";
 import { stat } from "node:fs/promises";
 import { Glob } from "bun";
+import type { NativeSessionFile } from "../types";
 import type { SessionStatus } from "./status";
 import { questionHeld } from "./approval";
 
@@ -60,8 +61,8 @@ function pidAlive(pid: unknown): boolean {
 }
 
 /** Every readable `<pid>.json` in `dir`, parsed. Malformed files are skipped. */
-async function scanRecords(dir: string): Promise<Record<string, unknown>[]> {
-  const records: Record<string, unknown>[] = [];
+async function scanRecords(dir: string): Promise<NativeSessionFile[]> {
+  const records: NativeSessionFile[] = [];
   try {
     for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
       try {
@@ -150,7 +151,7 @@ export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promis
  */
 export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<string | null> {
   try {
-    const parsed = JSON.parse(await Bun.file(`${dir}/${pid}.json`).text());
+    const parsed: NativeSessionFile = JSON.parse(await Bun.file(`${dir}/${pid}.json`).text());
     if (parsed?.kind !== "interactive") return null;
     const sessionId = parsed?.sessionId;
     return typeof sessionId === "string" && sessionId ? sessionId : null;
@@ -295,7 +296,7 @@ export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise
   try {
     for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
       try {
-        const parsed = JSON.parse(await Bun.file(file).text());
+        const parsed: NativeSessionFile = JSON.parse(await Bun.file(file).text());
         const { sessionId, name } = parsed;
         if (parsed.kind !== "interactive" || typeof sessionId !== "string" || typeof name !== "string") continue;
         if (!pidAlive(parsed.pid)) continue;

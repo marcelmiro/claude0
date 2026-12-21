@@ -10,11 +10,12 @@ import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTran
 import { action } from "./actions.js";
 
 /**
- * @typedef {import("../../types").ActionReply} ActionReply
  * @typedef {import("../../types").PendingQuestion} PendingQuestion
  * @typedef {Set<number> | number | null} QuestionPick a question's answer so far: a multi-select
  *   question's chosen option indices, else the one chosen index, or null before a choice
  */
+/** @typedef {import("../../types").AnswerReply} AnswerReply */
+/** @typedef {import("../../types").ClarifyReply} ClarifyReply */
 
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
@@ -64,7 +65,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: JSON.stringify({ selections, toolUseId }),
     })
       .then(async (r) => {
-        /** @type {Partial<ActionReply>} */
+        /** @type {Partial<AnswerReply>} */
         let d;
         try {
           d = await r.json();
@@ -126,7 +127,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       body: "{}",
     })
       .then(async (r) => {
-        /** @type {Partial<ActionReply>} */
+        /** @type {Partial<ClarifyReply>} */
         let d;
         try {
           d = await r.json();

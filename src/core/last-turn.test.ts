@@ -9,6 +9,7 @@ import {
   resolveTranscriptPath,
   resolveTranscriptPaths,
 } from "./last-turn";
+import type { RecordContent, TranscriptRecord } from "../types";
 
 let dir: string;
 let n = 0;
@@ -28,7 +29,7 @@ function transcript(lines: object[]): string {
   return path;
 }
 
-const turn = (type: "user" | "assistant", timestamp: string) => ({
+const turn = (type: "user" | "assistant", timestamp: string): TranscriptRecord => ({
   type,
   timestamp,
   message: { role: type, content: "hi" },
@@ -87,7 +88,7 @@ test("null for a missing file", async () => {
 
 // --- isPromptRecord / readLastPromptAt ---------------------------------------
 
-const prompt = (text: string, timestamp: string) => ({
+const prompt = (text: string, timestamp: string): TranscriptRecord => ({
   type: "user",
   timestamp,
   message: { role: "user", content: text },
@@ -135,7 +136,7 @@ test("readLastPromptAt: newest REAL prompt, skipping tool_results and notificati
 });
 
 // A message consumed from the input queue mid-turn — never a `user` record, only this.
-const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt") => ({
+const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt"): TranscriptRecord => ({
   type: "attachment",
   timestamp,
   attachment: { type: "queued_command", prompt: text, commandMode },
@@ -144,8 +145,9 @@ const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt") =
 test("isPromptRecord: queued-prompt attachments count; task-notification mode doesn't", () => {
   expect(isPromptRecord(queuedPrompt("also fix the tests", "t"))).toBe(true);
   // A send with an image is written as blocks, not a string.
-  const withImage = {
-    ...queuedPrompt("", "t"),
+  const withImage: TranscriptRecord = {
+    type: "attachment",
+    timestamp: "t",
     attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] },
   };
   expect(isPromptRecord(withImage)).toBe(true);
@@ -236,10 +238,14 @@ test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async 
 });
 
 test("isInputRecord: a prompt or a skill command counts; a local command, a reminder, a task notification don't", () => {
-  const user = (content: unknown, extra: object = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
+  const user = (content: RecordContent, extra: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
+    type: "user",
+    message: { role: "user", content },
+    ...extra,
+  });
   expect(isInputRecord(user("fix the login bug"))).toBe(true);
   expect(isInputRecord(user("<command-message>pr-triage</command-message>\n<command-name>/pr-triage</command-name>"))).toBe(true);
-  expect(isInputRecord({ type: "system", subtype: "local_command", content: "<command-name>/model</command-name>" } as never)).toBe(false);
+  expect(isInputRecord({ type: "system", subtype: "local_command", content: "<command-name>/model</command-name>" })).toBe(false);
   expect(isInputRecord(user('<system-reminder>\nThe user named this session "X".\n</system-reminder>', { isMeta: true }))).toBe(false);
   expect(isInputRecord(user("<task-notification>done</task-notification>"))).toBe(false);
 });

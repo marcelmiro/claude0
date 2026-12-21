@@ -9,7 +9,7 @@ import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 
 /**
- * @typedef {import("../../types").Refusal} Refusal
+ * @typedef {import("../../types").ShellRefusal} ShellRefusal
  * @typedef {import("../../types").ShellRun} ShellRun
  * @typedef {import("../../types").ShellRunReply} ShellRunReply
  * @typedef {import("../../types").ShellScrollback} ShellScrollback
@@ -91,7 +91,7 @@ export function Shell() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ command }),
       });
-      /** @type {ShellRunReply | Partial<Refusal>} */
+      /** @type {ShellRunReply | Partial<ShellRefusal>} */
       let data;
       try {
         data = await r.json();

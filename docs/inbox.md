@@ -73,9 +73,12 @@ row, the line above the hints names the group in its color, in place of the
 
 In standalone Claude Code, `/handoff` passes the context to `origin.sh`. The helper
 writes a private file with the session ID, native reply address (or `unavailable`)
-and handback decision. In tmux it calls `claude0 handoff` to register one offer
-per origin. If registration is unavailable, it returns just the manual kickoff.
-A new offer replaces the last. Offers expire after a day or when the origin is
+and handback decision. In tmux it calls `claude0 handoff`. A `/handoff` the user
+typed is the approval: the receiver launches at once, once per `/handoff`, as long
+as it is among their last two inputs, so answering the handback question still
+counts (`authorizeLaunch`). Otherwise it registers one offer per origin. If
+registration is unavailable, it returns just the manual kickoff.
+A new offer or a launch replaces the last. Offers expire after a day or when the origin is
 archived. Handback consent only covers the completion message.
 
 - Decide in Portkey or submit `approve handoff <code>` or `decline handoff <code>`
@@ -92,6 +95,26 @@ archived. Handback consent only covers the completion message.
   session. `linkManualKickoff` checks for earlier input across project directories,
   links by ID and retires the matching offer. A path by itself grants no handback.
   The manual route never starts a second window.
+
+`claude0 spawn` starts a linked session because the user's own message asked for
+separate sessions; sessions learn it from `src/session-context.md`. The kickoff comes on stdin; the child gets it in the handoff
+document format, with handback approved when the origin has a reply address. The
+session judges what the user meant; `authorizeLaunch` proves only who asked:
+
+- The call must be the main conversation's newest tool call in the hook log, a
+  Bash call still open in the current turn. Subagents share the parent's session
+  ID, environment, pane and socket; while one runs, the main thread's newest call
+  is its Agent call, so nothing matches (`openLaunchCall`).
+- The newest input of the call's turn (`prompt_id`) must be the user's own
+  (`origin.kind: human`: typed, sent from Portkey or queued mid-turn) and contain
+  the `--because` words. Compaction summaries and `!` output carry no origin.
+  Handoff kickoffs and snooze wake prompts, which claude0 types in, are refused
+  by their text.
+- Six launches per message, claimed in one statement (`claimLaunch`).
+
+Every launch reports registered, unconfirmed or failed, and an unconfirmed one is
+never retried. The check guards against a session misreading the user or running
+away, not against a hostile one: any session with Bash can open windows itself.
 
 ### Replies to the origin
 

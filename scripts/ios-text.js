@@ -1,6 +1,5 @@
-// Makes portkey's text in a Linux Chrome screenshot set like iOS Safari sets it. Inject it into
-// the page before the screenshot (docs/portkey-design-loop.md § Gotchas), e.g. with inspect-ui:
-//   act <url> "eval:$(cat scripts/ios-text.js)" … --width 393 --height 852 --dpr 3
+// Makes portkey's text in a Linux Chrome screenshot set like iOS Safari sets it. scripts/shoot.ts
+// runs it in every page it captures (docs/portkey-design-loop.md § Screenshots).
 //
 // iOS draws `-apple-system` text in SF Pro Text below 20pt and SF Pro Display from 20pt, and
 // Core Text adds the font's size-dependent tracking (its `trak` table): looser below 12pt,
