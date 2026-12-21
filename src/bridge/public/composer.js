@@ -684,6 +684,7 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0].label) || "");
+    /** @type {import("../../types").DictateResponse | { ok: false, reason: string }} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
@@ -702,10 +703,11 @@ export function Composer({ disabled, status, retry }) {
       } catch (err) {
         res = { ok: false, reason: err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE };
       }
-      const offline = res.reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
+      const reason = "reason" in res ? res.reason : undefined;
+      const offline = reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
       if (res.ok || (status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
       if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
-      dtrace("retry", { attempt, status, reason: res.reason });
+      dtrace("retry", { attempt, status, reason });
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
@@ -718,6 +720,10 @@ export function Composer({ disabled, status, retry }) {
   }
   // Lands a transcript in this composer, which shows `forSid` — possibly not the composer
   // that recorded it (see liveComposer). False when there's no box to land in.
+  /**
+   * @param {string} forSid
+   * @param {import("../../types").DictateResponse} res
+   */
   function landDictation(forSid, res) {
     if (!ref.current) return false;
     // Typing "!" mid-take turned the box into a bash command; prose there would run as one.
