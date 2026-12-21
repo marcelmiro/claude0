@@ -222,9 +222,9 @@ export function DiffView() {
   const from = v && v.from ? v.from : null;
   const to = v && v.to ? v.to : "";
   useEffect(() => {
-    if (!path || !sid) return;
-    setData(null);
+    setData(null); // never hold one session's diff while another, or none, is selected
     setFull(false);
+    if (!path || !sid) return;
     let stale = false;
     (async () => {
       try {
