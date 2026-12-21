@@ -1,10 +1,12 @@
 import { constants } from "node:fs";
 import { open, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { eventsNewestFirst } from "./hook-events";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import type { ActionReply, HandoffRefusalText, PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
 import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
+import { authorizeLaunch } from "./launch-auth";
 import { trustCursor } from "./session-api";
 import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
@@ -20,7 +22,7 @@ export function pendingHandoff(offer?: HandoffOffer): PendingHandoff | undefined
   return { id, task, repo, handback };
 }
 
-async function readDocument(file: string) {
+export async function readDocument(file: string) {
   if (!documentPath.test(file)) throw new Error("Expected /tmp/handoff-<slug>.md");
   const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -41,7 +43,8 @@ async function readDocument(file: string) {
   }
 }
 
-function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
+/** The receiver's first prompt. `authorizeLaunch` refuses it as authorization by its shape (KICKOFF). */
+export function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
   return `Continue from ${file}. Origin session: ${doc.address ?? "unavailable"}. Handback ${doc.handback ? "approved" : "not approved"}.`;
 }
 
@@ -74,6 +77,23 @@ export async function offerHandoff(args: string[]) {
     };
     const store = new InboxStore();
     try {
+      // Typing /handoff is the user's approval (ADR 13): launch now. Without it, offer.
+      const auth = await authorizeLaunch({
+        sessionId: parent,
+        kind: "handoff",
+        events: eventsNewestFirst(parent),
+        paths: await resolveTranscriptPaths(parent),
+        wakePrompts: [],
+      });
+      if (auth.ok && store.claimLaunch(auth.key, auth.cap)) {
+        // Like a newer offer, a launch replaces the origin's pending one: approving it would start a second receiver.
+        const stale = store.pendingHandoffs().get(parent);
+        if (stale) store.takeHandoff(parent, stale.id);
+        const launch = await launchReceiver(store, parent, repo, doc);
+        console.log(launchReport(task, repo, launch, handback));
+        if (launch.status === "failed") process.exitCode = 1;
+        return;
+      }
       store.offerHandoff(parent, offer);
     } finally {
       store.close();
@@ -100,30 +120,150 @@ export async function decideHandoff(store: InboxStore, parent: string, id: strin
       return { ok: false, reason: "The handoff or project changed. Request a fresh offer." };
     }
     if (!(await hasInteractiveSession(parent))) return { ok: false, reason: "The origin is no longer open. Request a fresh offer." };
-    const target = await getMainSession();
-    if (!target) return { ok: false, reason: "No tmux session is available." };
-    const child = crypto.randomUUID();
-    // A later /handoff may reuse the slug before the receiver opens its file.
-    const file = `/tmp/handoff-${child}.md`;
-    // Bun.write ignores mode on creation. The copy must be private from the first byte.
-    await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
-    const pane = await launchClaudeWindow(target, offer.repo, basename(offer.repo), child, kickoff(file, doc));
-    if (!pane) throw new Error("No handoff window");
-    for (let i = 0; i < 24; i++) {
-      await Bun.sleep(400);
-      if ((await loadPaneSessions())[pane] === child) {
-        store.linkHandoff(child, parent, doc.address);
-        return { ok: true, sessionId: child };
-      }
-      // The agent proposed this directory. Launch approval doesn't grant folder trust.
-      if (trustCursor(await capturePane(pane))) {
-        return { ok: false, reason: `Review Claude’s folder trust prompt in tmux pane ${pane} to continue the handoff.` };
-      }
-    }
-    return { ok: false, reason: "Window opened. Check the new pane before retrying. Claude hasn’t registered yet." };
+    const launch = await launchReceiver(store, parent, offer.repo, doc);
+    if (launch.status === "registered") return { ok: true, sessionId: launch.sessionId };
+    if (launch.status === "failed") return { ok: false, reason: launch.reason };
+    return {
+      ok: false,
+      reason:
+        launch.why === "trust"
+          ? `Review Claude’s folder trust prompt in tmux pane ${launch.pane} to continue the handoff.`
+          : "Window opened. Check the new pane before retrying. Claude hasn’t registered yet.",
+    };
   } catch (error) {
     console.error("Handoff launch failed", error);
     return { ok: false, reason: "Couldn’t confirm the handoff. Check tmux before requesting a new offer." };
+  }
+}
+
+type Launch =
+  | { status: "registered"; sessionId: string; pane: string }
+  | { status: "unconfirmed"; pane: string; why: "trust" | "unregistered" }
+  | { status: "failed"; reason: string };
+
+/**
+ * Open the receiver in a new detached window with a private copy of the document as its
+ * kickoff, and link it once it registers. Never retried: an unconfirmed window may already
+ * be working, and the kickoff hook links it if it registers later (linkManualKickoff).
+ */
+async function launchReceiver(
+  store: InboxStore,
+  parent: string,
+  repo: string,
+  doc: { bytes: Uint8Array; address: string | null; handback: boolean },
+): Promise<Launch> {
+  const target = await getMainSession();
+  if (!target) return { status: "failed", reason: "No tmux session is available." };
+  const child = crypto.randomUUID();
+  // A later /handoff may reuse the slug before the receiver opens its file.
+  const file = `/tmp/handoff-${child}.md`;
+  // Bun.write ignores mode on creation. The copy must be private from the first byte.
+  await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
+  const pane = await launchClaudeWindow(target, repo, basename(repo), child, kickoff(file, doc));
+  if (!pane) throw new Error("No handoff window");
+  for (let i = 0; i < 24; i++) {
+    await Bun.sleep(400);
+    if ((await loadPaneSessions())[pane] === child) {
+      store.linkHandoff(child, parent, doc.address);
+      return { status: "registered", sessionId: child, pane };
+    }
+    // The agent proposed this directory. Launch approval doesn't grant folder trust.
+    if (trustCursor(await capturePane(pane))) return { status: "unconfirmed", pane, why: "trust" };
+  }
+  return { status: "unconfirmed", pane, why: "unregistered" };
+}
+
+/** What the launching session is told, and relays to the user. */
+function launchReport(task: string, repo: string, launch: Launch, handback: boolean): string {
+  if (launch.status === "failed") return `Nothing started for “${task}”. ${launch.reason}`;
+  if (launch.status === "unconfirmed") {
+    const why =
+      launch.why === "trust"
+        ? `Claude is asking whether to trust ${repo}: the user decides in tmux pane ${launch.pane}.`
+        : `The window opened in tmux pane ${launch.pane}, but Claude hasn’t registered yet.`;
+    return `Launched “${task}”, unconfirmed. ${why} Don't retry: check the pane first.`;
+  }
+  return `Started “${task}” in ${repo} as a linked session (tmux pane ${launch.pane}).${handback ? " It reports back here when done." : ""}`;
+}
+
+// claude0's copy of the Origin section the /handoff helper writes, so readDocument and
+// linkManualKickoff read a spawned session's document like a handoff's.
+export function spawnDocument(context: string, parent: string, address: string | null, words: string): string {
+  const working = address
+    ? `Use \`SendMessage\` to the reply address above for context the origin holds. Ask the user for decisions and approvals.
+
+When the PR is ready for review or the goal is met, send one completion message to the reply address. Open with “Handback: <result> — <PR link if applicable>”. Include what changed, open work and user decisions.`
+    : "Replies are unavailable. Ask the user for missing context and report the result here.";
+  return `${context}
+
+## Origin
+
+- Reply address: ${address ?? "unavailable"}
+- Claude session ID: ${parent}
+- Handback: ${address ? "approved" : "not approved"}
+- Requested by the user: “${words}”
+
+## Working with the origin
+
+${working}
+`;
+}
+
+/**
+ * `claude0 spawn`: a session starts a linked session because the user's message in this
+ * turn asked for separate sessions (authorizeLaunch). The kickoff Markdown comes on stdin.
+ */
+export async function spawnSession(args: string[]) {
+  try {
+    const at = args.indexOf("--because");
+    const quote = at >= 0 ? args[at + 1] : undefined;
+    const rest = at >= 0 ? [...args.slice(0, at), ...args.slice(at + 2)] : args;
+    const [destination, task] = rest;
+    const parent = process.env.CLAUDE_CODE_SESSION_ID;
+    if (
+      rest.length !== 2 ||
+      !destination ||
+      !task?.trim() ||
+      task.length > 200 ||
+      !quote?.trim() ||
+      !parent ||
+      !uuid.test(parent) ||
+      !process.env.TMUX_PANE
+    ) {
+      throw new Error(
+        `Usage in a tmux Claude session: claude0 spawn <project-dir> "<short task>" --because "<the user's words>" <<'KICKOFF' … KICKOFF`,
+      );
+    }
+    const context = (await Bun.stdin.text()).trim();
+    if (!context || /^## Origin\s*$/m.test(context)) throw new Error("Pass the kickoff Markdown on stdin, without an Origin section.");
+    const repo = await realpath(destination);
+    await directoryId(repo);
+    const store = new InboxStore();
+    try {
+      const auth = await authorizeLaunch({
+        sessionId: parent,
+        kind: "spawn",
+        quote,
+        events: eventsNewestFirst(parent),
+        paths: await resolveTranscriptPaths(parent),
+        wakePrompts: store.wakePrompts(parent),
+      });
+      if (!auth.ok) throw new Error(`Nothing started. ${auth.reason}`);
+      if (!store.claimLaunch(auth.key, auth.cap)) {
+        throw new Error(`Nothing started: this message already started ${auth.cap} sessions. Ask the user before starting more.`);
+      }
+      const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+      const address = socket ? `uds:${socket}` : null;
+      const bytes = new TextEncoder().encode(spawnDocument(context, parent, address, auth.words));
+      const launch = await launchReceiver(store, parent, repo, { bytes, address, handback: !!address });
+      console.log(launchReport(task, repo, launch, !!address));
+      if (launch.status === "failed") process.exitCode = 1;
+    } finally {
+      store.close();
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Could not start the session");
+    process.exitCode = 1;
   }
 }
 
