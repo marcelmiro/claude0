@@ -113,8 +113,8 @@ const PR_STATES: Record<PullRequestInfo["state"], true> = {
   closed: true,
 };
 
-/** A snapshot row as discovery wrote it (`JSON.stringify` of an `InboxSession`), each optional field kept when it has its type; null without the required ones. */
-export function parseInboxSession(text: string): InboxSession | null {
+/** A snapshot row as discovery wrote it (`JSON.stringify(stripOverlay(row))`), each optional field kept when it has its type; null without the required ones. */
+export function parseInboxSession(text: string): SnapshotRow | null {
   const v = parseJson(text);
   if (
     !isRecord(v) ||
@@ -125,12 +125,8 @@ export function parseInboxSession(text: string): InboxSession | null {
     !has(v, "since", "number")
   )
     return null;
-  const { group, running, disposition, real, pr, workScan } = v;
-  const row: Written<InboxSession> = {
-    group:
-      isRecord(group) && has(group, "id", "string") && has(group, "color", "string") && has(group, "label", "string")
-        ? { id: group.id, color: group.color, label: group.label }
-        : undefined,
+  const { running, real, pr, workScan } = v;
+  const row: Written<SnapshotRow> = {
     id: v.id,
     repo: v.repo,
     name: v.name,
@@ -138,15 +134,6 @@ export function parseInboxSession(text: string): InboxSession | null {
     approvalTool: str(v.approvalTool),
     since: v.since,
     running: isRecord(running) && has(running, "finishAt", "number") ? { finishAt: running.finishAt } : undefined,
-    disposition:
-      !isRecord(disposition) || !has(disposition, "at", "number")
-        ? undefined
-        : disposition.kind === "snoozed" && has(disposition, "until", "number")
-          ? { kind: "snoozed", until: disposition.until, at: disposition.at }
-          : disposition.kind === "blocked" && has(disposition, "note", "string")
-            ? { kind: "blocked", note: disposition.note, at: disposition.at }
-            : undefined,
-    archivedAt: num(v.archivedAt),
     fromSnooze: bool(v.fromSnooze),
     real:
       isRecord(real) && has(real, "paneId", "string") && has(real, "target", "string") && hasOneOf(real, "status", PANE_STATUSES)
@@ -154,7 +141,6 @@ export function parseInboxSession(text: string): InboxSession | null {
         : undefined,
     repoPath: str(v.repoPath),
     branch: str(v.branch),
-    autoResumed: bool(v.autoResumed),
     script: bool(v.script),
     unread: bool(v.unread),
     scriptSince: num(v.scriptSince),
@@ -334,7 +320,10 @@ import type { InboxStore } from "./inbox-store";
  * Authored facts (disposition, archived, autoResumed) live in their own
  * tables; the activity snapshot must never shadow them.
  */
-export function stripOverlay(s: InboxSession): InboxSession {
+/** A row as the snapshot stores it: without the fields composeSessions overlays from the fact tables. */
+type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "autoResumed" | "group">;
+
+export function stripOverlay(s: InboxSession): SnapshotRow {
   const { disposition, archivedAt, autoResumed, group, ...rest } = s;
   return rest;
 }
