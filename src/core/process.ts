@@ -59,7 +59,9 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       const match = trimmed.match(/^\s*(\d+)\s+(\S+)\s+(.+)$/);
       if (!match) continue;
 
-      const [, pidStr, tty, command] = match;
+      const pidStr = match[1]!;
+      const tty = match[2]!;
+      const command = match[3]!;
 
       // Only match the actual Claude Code CLI process, not MCP servers or
       // other helpers that happen to live under ~/.claude/ paths.

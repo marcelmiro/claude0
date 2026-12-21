@@ -304,8 +304,8 @@ test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
   ];
   const block = slimTurns(turns)[0]!.content[0] as { type: "tool_use"; input: Record<string, string> };
   expect(Object.keys(block.input)).toEqual(["command", "description"]); // timeout/content dropped
-  expect(block.input.command.length).toBeLessThanOrEqual(201); // 200 + "…"
-  expect(block.input.command.endsWith("…")).toBe(true);
+  expect(block.input.command!.length).toBeLessThanOrEqual(201); // 200 + "…"
+  expect(block.input.command!.endsWith("…")).toBe(true);
 });
 
 test("slimTurns: a SubagentHandback call becomes the agent's report as a text block", () => {

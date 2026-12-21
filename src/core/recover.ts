@@ -120,7 +120,7 @@ async function migrateIndexEntry(
   const idx = srcIndex.entries.findIndex((e) => e.sessionId === sessionId);
   if (idx === -1) return;
 
-  const [entry] = srcIndex.entries.splice(idx, 1);
+  const entry = srcIndex.entries.splice(idx, 1)[0]!;
   entry.projectPath = baseRepoPath;
   entry.fullPath = destFile;
   await Bun.write(srcIndexPath, JSON.stringify(srcIndex));

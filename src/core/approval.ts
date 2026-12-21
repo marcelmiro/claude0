@@ -210,7 +210,7 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
       // `.lock`) must be left alone — deleting one breaks the writer's `mv`/`rmdir`.
       const m = f.match(/^(.*)\.(jsonl|jsonl\.old|json|pushed)$/);
       if (!m) continue;
-      const sessionId = m[1];
+      const sessionId = m[1]!;
       if (!liveSessionIds.has(sessionId)) {
         try {
           rmSync(`${dir}/${f}`);

@@ -568,7 +568,7 @@ async function main(): Promise<void> {
       return s ? repoNameFromPath(s.baseRepoPath) : "unknown";
     });
     const uniqueRepos = [...new Set(paneRepos)].filter((r) => r !== "unknown");
-    const repo = uniqueRepos.length > 0 ? uniqueRepos[0] : "unknown";
+    const repo = uniqueRepos[0] ?? "unknown";
 
     let baseName: string;
 
@@ -578,7 +578,7 @@ async function main(): Promise<void> {
       baseName = abbreviateRepo(repo);
     } else if (win.paneIds.length === 1) {
       // Single-pane: {repo}/{ai-name} or just {repo}
-      const sessionId = paneSessionMap[win.paneIds[0]];
+      const sessionId = paneSessionMap[win.paneIds[0]!];
       const aiName = sessionId ? (dnMap.get(sessionId) ?? getSessionName(sessionId, nameCache)) : undefined;
       baseName = buildBaseName(repo, aiName ? slugify(aiName) || undefined : undefined);
     } else {
@@ -723,7 +723,10 @@ async function phase2(
           // from them rather than a second copy of the project's own label.
           const siblingNames = sessions
             .filter((s) => s.repoPath === unnamed.repoPath && s.tmuxPane && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
-            .map((s) => nameCache.names[paneSessionMap[s.tmuxPane!.paneId]] ?? "")
+            .map((s) => {
+              const id = paneSessionMap[s.tmuxPane!.paneId];
+              return (id === undefined ? undefined : nameCache.names[id]) ?? "";
+            })
             .filter(Boolean);
           const name = await generateAIName({
             sessionId,

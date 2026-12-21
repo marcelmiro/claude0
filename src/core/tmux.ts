@@ -53,11 +53,11 @@ export async function listPanes(): Promise<PaneInfo[]> {
     return lines.map((line) => {
       const [tty, paneId, sessionName, windowIndexStr, windowName, ...pathParts] = line.split(" ");
       return {
-        tty,
-        paneId,
-        sessionName,
-        windowIndex: parseInt(windowIndexStr, 10),
-        windowName,
+        tty: tty!,
+        paneId: paneId!,
+        sessionName: sessionName!,
+        windowIndex: parseInt(windowIndexStr!, 10),
+        windowName: windowName!,
         currentPath: pathParts.join(" "),
       };
     });
