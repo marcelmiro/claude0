@@ -41,3 +41,17 @@ test("a catch that binds and uses its error, or a comment mentioning one, is not
   ].join("\n");
   expect(quietCatches(src)).toEqual([]);
 });
+
+test("a comment opener or a catch inside a literal neither hides code nor counts as one", () => {
+  const src = [
+    'const glob = new Bun.Glob("*/*.md");', // 1: a `/*` in a string opens no comment
+    "try { a(); } catch {}", // 2
+    'const msg = "catch {";', // 3
+    "const t = `catch { ${p.catch(() => 0)} }`;", // 4: template text is skipped, its interpolation is code
+    "const re = /\\/\\*/;", // 5: a regex literal holding /*
+    "try { b(); } catch {}", // 6
+    "const half = total / 2; // catch {", // 7: division, then a comment
+    "try { c(); } catch {}", // 8
+  ].join("\n");
+  expect(quietCatches(src)).toEqual([2, 4, 6, 8]);
+});
