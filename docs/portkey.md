@@ -79,10 +79,11 @@ Both sides read the same declarations:
 
 `JSON.parse` and `Response.json()` return `unknown` in portkey
 (`src/bridge/web-types/portkey-globals.d.ts`), so nothing parsed flows into typed code
-unchecked. A bridge body goes through `bridgeJson(r)` (or `bridgeBody(text)` for a copy the
-page saved, `bridge-json.js`): the one cast in portkey, typed at the
+unchecked. A bridge body goes through `bridgeJson(r)` (`bridge-json.js`): the one cast in portkey, typed at the
 `/** @type {X} */ const body = await bridgeJson(r)` that receives it and never cast deeper
-in. What the page itself stores (drafts, failed sends, the net trace, the last-open stamp,
+in. A body the page keeps for a later launch (the session list, repos, saved threads) is
+written with `saveBody` and read with `savedBody`, which stamp it with the shell build and drop a
+copy another build saved: a shell update starts from a fresh fetch. What the page itself stores (drafts, failed sends, the net trace, the last-open stamp,
 the worker's tap stash) is read field by field, each record of another shape dropped.
 `jsdoc-casts.test.ts` fails on any other JSDoc cast but a literal start value
 (`/** @type {X | null} */ (null)`). A body the server may refuse is typed as the union it sends (`X | Refusal`)

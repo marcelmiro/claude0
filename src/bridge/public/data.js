@@ -53,7 +53,7 @@ import {
   startWait,
   traceNet,
 } from "./net.js";
-import { bridgeBody, bridgeJson } from "./bridge-json.js";
+import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 
@@ -151,7 +151,7 @@ async function flushSaved() {
   try {
     for (const [id, data] of batch) {
       const headers = { "content-type": "application/json", "x-saved-at": String(Date.now()) };
-      await store.put(savedKey(id), new Response(JSON.stringify(data), { headers }));
+      await store.put(savedKey(id), new Response(saveBody(data), { headers }));
     }
     await pruneSaved(store);
   } catch (e) {
@@ -185,7 +185,7 @@ function loadSaved(id) {
       const store = await savedStore();
       const r = store && (await store.match(savedKey(id)));
       if (!r || Date.now() - (Number(r.headers.get("x-saved-at")) || 0) > SAVED_TTL_MS) return null;
-      return await bridgeJson(r);
+      return savedBody(await r.text());
     } catch (e) {
       traceSavedFailure("load", e); // falls back to the tail paint
       return null;
@@ -347,7 +347,7 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   // Persist for the next cold open (iOS evicts the page constantly): boot hydrates
   // from this so reopening paints the list instantly instead of a spinner.
   try {
-    localStorage.setItem("claude0-sessions", JSON.stringify(list));
+    localStorage.setItem("claude0-sessions", saveBody(list));
     localStorage.setItem("claude0-sessions-at", String(asOf));
   } catch {
     /* private mode / quota — persistence is best-effort */
@@ -359,7 +359,7 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
 export function paintSavedSessions() {
   try {
     /** @type {SessionRow[] | null} */
-    const saved = bridgeBody(localStorage.getItem("claude0-sessions") || "null");
+    const saved = savedBody(localStorage.getItem("claude0-sessions"));
     if (Array.isArray(saved) && saved.length) {
       // Before the list: effects on it (the unread prefetch) must see it unconfirmed.
       listUnconfirmedSince = Math.round(performance.timeOrigin); // the saved list, until the first one lands
