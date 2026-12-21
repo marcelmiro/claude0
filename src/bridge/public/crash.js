@@ -135,9 +135,10 @@ export function enqueue(store, entry) {
 }
 
 /**
- * Post the queue; `post` resolves to the response status. Any answer below 500 drops what
- * was sent — a refusal won't change on a resend — and keeps what was queued meanwhile; a
- * 5xx or no response keeps it all for the next try.
+ * Post the queue; `post` resolves to the response status. A 2xx, or a 400 (the bridge refused
+ * the body, which a resend won't change), drops what was sent and keeps what was queued
+ * meanwhile; anything else (a 403 while the bridge re-reads its tailnet, a 404 from a bridge
+ * older than this route, a 5xx) or no response keeps it all for the next try.
  * @param {QueueStore} store
  * @param {(body: ClientErrorRequest) => Promise<number>} post
  */
@@ -145,7 +146,8 @@ export async function flushQueue(store, post) {
   const sent = readQueue(store);
   if (!sent.length) return;
   try {
-    if ((await post({ errors: sent })) < 500) {
+    const status = await post({ errors: sent });
+    if ((status >= 200 && status < 300) || status === 400) {
       // By content, not position: an error queued meanwhile may have pushed the oldest sent ones out.
       const sentKeys = new Set(sent.map((e) => JSON.stringify(e)));
       writeQueue(

@@ -126,7 +126,7 @@ test("an error queued meanwhile into a full queue survives the answer", async ()
   expect(readQueue(store).map((e) => e.message)).toEqual(["Error: meanwhile"]);
 });
 
-test("a refusal drops too; a 5xx or no response keeps the queue", async () => {
+test("a refused body drops too; a 403, 404, 5xx or no response keeps the queue", async () => {
   const refused = memoryStore();
   enqueue(refused, entry("bad"));
   await flushQueue(refused, () => Promise.resolve(400));
@@ -134,6 +134,8 @@ test("a refusal drops too; a 5xx or no response keeps the queue", async () => {
 
   const down = memoryStore();
   enqueue(down, entry("kept"));
+  await flushQueue(down, () => Promise.resolve(403));
+  await flushQueue(down, () => Promise.resolve(404));
   await flushQueue(down, () => Promise.resolve(502));
   await flushQueue(down, () => Promise.reject(new TypeError("Load failed")));
   expect(readQueue(down).map((e) => e.message)).toEqual(["Error: kept"]);

@@ -603,8 +603,9 @@ the stack (2,000 chars), `path:line:col` for an error event, the screen on top, 
 build and when it was thrown. The same error again within 10s is a repeat, not a report, and
 a page life reports at most 20, so a render loop stays one line. Reports queue in
 localStorage (`claude0-client-errors`, newest 20) and post to `POST /client/errors` at once,
-and again, at most every 10s, after any request settles while some are still queued. Any
-answer below 500 clears what was sent, since resending a refused entry can't change the answer.
+and again, at most every 10s, after any request settles while some are still queued. A 2xx,
+or a 400 (a body the bridge refused, which a resend can't change), clears what was sent; a 403,
+a 404 from a bridge not yet restarted onto this route, a 5xx or no answer keeps it for the next try.
 
 The bridge logs one `client-error:` line per entry, each field capped, with the device id:
 `journalctl --user -u claude0-bridge | grep client-error`. The journal time is when the
