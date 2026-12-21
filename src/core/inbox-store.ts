@@ -24,7 +24,7 @@
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
 import type { Written } from "../types";
-import { has, hasOneOf, isRecord, parseJson, str } from "./parse";
+import { has, hasOneOf, isOneOf, isRecord, parseJson, str } from "./parse";
 
 export interface HandoffOffer {
   id: string;
@@ -105,9 +105,23 @@ function parseHandoffOffer(text: string): HandoffOffer | null {
 }
 
 const DISPOSITION_KINDS: Record<DispositionKind, true> = { snoozed: true, blocked: true };
+const EVENT_TYPES: Record<keyof InboxEventMeta, true> = {
+  snooze: true,
+  block: true,
+  unpark: true,
+  archive: true,
+  unarchive: true,
+  auto_resume: true,
+  check_done: true,
+  transition: true,
+};
+const UNPARK_REASONS: Record<InboxEventMeta["unpark"]["reason"], true> = { manual: true, "peer-message": true, reply: true };
+const ARCHIVE_REASONS: Record<NonNullable<InboxEventMeta["archive"]>["reason"], true> = { "pane-closed": true, replaced: true };
+const CHECK_DONE_HOWS: Record<InboxEventMeta["check_done"]["how"], true> = { sent: true, resumed: true };
 
 /** The event a row holds, its meta kept when it has the shape `event` writes for that type; null for a type `InboxEventMeta` doesn't name. */
 function latestEventOf(type: string, m: unknown): LatestEvent | null {
+  if (!isOneOf(type, EVENT_TYPES)) return null;
   const v = isRecord(m) ? m : {};
   switch (type) {
     case "snooze":
@@ -117,18 +131,15 @@ function latestEventOf(type: string, m: unknown): LatestEvent | null {
     case "unpark":
       return {
         type,
-        meta:
-          (v.reason === "manual" || v.reason === "peer-message" || v.reason === "reply") && hasOneOf(v, "was", DISPOSITION_KINDS)
-            ? { reason: v.reason, was: v.was }
-            : null,
+        meta: hasOneOf(v, "reason", UNPARK_REASONS) && hasOneOf(v, "was", DISPOSITION_KINDS) ? { reason: v.reason, was: v.was } : null,
       };
     case "archive":
-      return { type, meta: v.reason === "pane-closed" || v.reason === "replaced" ? { reason: v.reason } : null };
+      return { type, meta: hasOneOf(v, "reason", ARCHIVE_REASONS) ? { reason: v.reason } : null };
     case "unarchive":
     case "auto_resume":
       return { type, meta: null };
     case "check_done":
-      return { type, meta: v.how === "sent" || v.how === "resumed" ? { how: v.how } : null };
+      return { type, meta: hasOneOf(v, "how", CHECK_DONE_HOWS) ? { how: v.how } : null };
     case "transition":
       return {
         type,
@@ -138,7 +149,7 @@ function latestEventOf(type: string, m: unknown): LatestEvent | null {
             : null,
       };
     default:
-      return null;
+      return type satisfies never;
   }
 }
 
