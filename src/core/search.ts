@@ -44,15 +44,12 @@ export interface SearchEntry {
 interface TranscriptHeader {
   sessionId: string;
   fullPath: string;
-  fileMtime: number;
   firstPrompt: string;
   summary: string;
   messageCount: number;
-  created: string;
   modified: string;
   gitBranch: string;
   projectPath: string;
-  isSidechain: boolean;
 }
 
 /** A transcript header plus what the transcript tail adds */
@@ -432,15 +429,12 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
     return {
       sessionId,
       fullPath: filePath,
-      fileMtime: stat.mtimeMs,
       firstPrompt: firstPromptDisplay,
       summary: "",
       messageCount: 0,
-      created: new Date(stat.mtimeMs).toISOString(),
       modified: new Date(stat.mtimeMs).toISOString(),
       gitBranch,
       projectPath,
-      isSidechain: false,
     };
   } catch {
     return null;
