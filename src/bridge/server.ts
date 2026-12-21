@@ -128,6 +128,7 @@ import { decideHandoff, pendingHandoff } from "../core/handoff";
 import { composeSessions, sessionGroups, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import { withDeadline } from "../core/deadline";
+import { isRecord } from "../core/parse";
 import * as stream from "./stream";
 import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchEntry } from "../core/search";
 import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
@@ -377,10 +378,6 @@ function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
     },
     () => ({}),
   );
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 // Large full transcripts justify Brotli's extra CPU on a mobile link. Run it

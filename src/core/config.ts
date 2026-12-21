@@ -3,7 +3,7 @@ import { dirname, resolve } from "path";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
-import { isOneOf } from "./parse";
+import { isOneOf, isRecord as isObject } from "./parse";
 
 // CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
@@ -69,10 +69,6 @@ export function writeAtomic(path: string, text: string): void {
 
 function cloneDefault(): Config {
   return structuredClone(DEFAULT_CONFIG);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringsAt(value: unknown, path: string, { nonEmpty = false } = {}): string[] {
