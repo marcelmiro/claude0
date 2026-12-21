@@ -1,10 +1,10 @@
 /**
- * Catches that drop their error unseen: `catch {`, `catch (_e)` or `catch (_e: unknown)`, and a
- * promise `.catch(…)` whose argument isn't an arrow with a named parameter (`() =>`, `(_e) =>`,
- * a function reference, a `function` expression). What passes binds the error, and
- * `no-unused-vars` (caughtErrors: all) fails a binding nothing uses — so every caught error is
- * traced, logged, inspected or rethrown. Not checked: a `.then(ok, onError)` rejection handler
- * (server.ts's `.then(start, start)` is the one use, and its rejection reaches its own awaiter).
+ * Catches that can swallow an error without tracing it. A `catch` block must call traceCatch
+ * unless it only rethrows (ends in a statement-level `throw`, with no return, continue or
+ * break); a `.catch(…)` handler or a `.then(ok, onError)` rejection handler must call
+ * traceCatch, rethrow, or pass the error to `reject`. On top of that, `catch {`, `catch (_e)`,
+ * and a `.catch(…)` argument that isn't an arrow with a named parameter are flagged outright.
+ * Not checked: error callbacks passed as properties or listeners (a socket's `error:`, `.on("error")`).
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
  * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
  * call site traceCatch records. core/debug.ts is exempt: it is what traceCatch writes through.
@@ -89,10 +89,58 @@ function codeOnly(src: string): string {
   return out.join("");
 }
 
+/** Index of the bracket closing the one at `open` in blanked code, or the end of the text. */
+function closing(text: string, open: number): number {
+  const shut = text[open] === "(" ? ")" : "}";
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === text[open]) depth++;
+    else if (text[i] === shut && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+/** The top-level arguments of the call whose `(` is at `open`. */
+function callArgs(text: string, open: number): string[] {
+  const inner = text.slice(open + 1, closing(text, open));
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i] ?? "";
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  return parts.filter((p) => p.trim());
+}
+
+const HANDLED = /\btraceCatch\(|\bthrow\b|\breject\(/;
+const rethrowsOnly = (body: string) => /(^|[;{}])\s*throw\b[^;]*;\s*$/.test(body.trim()) && !/\b(?:return|continue|break)\b/.test(body);
+
 /** 1-based line numbers of the quiet catches in a file's source, matched across lines (a handler may start on the line after `.catch(`). */
 export function quietCatches(source: string): number[] {
   const text = codeOnly(source);
   const lines = new Set<number>();
-  for (const re of QUIET) for (const m of text.matchAll(new RegExp(re.source, "g"))) lines.add(text.slice(0, m.index).split("\n").length);
+  const at = (index: number) => lines.add(text.slice(0, index).split("\n").length);
+  for (const re of QUIET) for (const m of text.matchAll(new RegExp(re.source, "g"))) at(m.index);
+  for (const m of text.matchAll(/\bcatch\s*\([^)]*\)\s*\{/g)) {
+    const open = m.index + m[0].length - 1;
+    // A nested catch's own trace doesn't count for this one.
+    let body = text.slice(open + 1, closing(text, open));
+    for (const inner of [...body.matchAll(/\bcatch\s*\([^)]*\)\s*\{/g)].reverse()) {
+      const innerOpen = inner.index + inner[0].length - 1;
+      body = body.slice(0, inner.index) + body.slice(closing(body, innerOpen) + 1);
+    }
+    if (!/\btraceCatch\(/.test(body) && !rethrowsOnly(body)) at(m.index);
+  }
+  for (const m of text.matchAll(/\.(catch|then)\(/g)) {
+    const handler = callArgs(text, m.index + m[0].length - 1)[m[1] === "catch" ? 0 : 1];
+    if (handler !== undefined && !HANDLED.test(handler)) at(m.index);
+  }
   return [...lines].sort((a, b) => a - b);
 }

@@ -21,16 +21,20 @@ test("a catch that drops its error is flagged, by line", () => {
   expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 });
 
-test("a catch that binds and uses its error, or a comment mentioning one, is not flagged", () => {
+test("a catch that traces its error, or a comment mentioning one, is not flagged", () => {
   const src = [
     "try { a(); } catch (err) { traceCatch(err); }",
     "p.catch((err: unknown) => {",
     "  traceCatch(err);",
     "});",
     "p.catch(async (err: unknown) => {",
-    "p.catch(e => log(e));",
+    "  traceCatch(err);",
+    "});",
+    "p.catch(e => { traceCatch(e); return log(e); });",
     "p.catch(",
-    "  (err: unknown) => log(err),",
+    "  (err: unknown) => {",
+    "    traceCatch(err);",
+    "  },",
     ");",
     "// a bare catch {} used to sit here",
     "/* p.catch(() => null) */",
@@ -54,4 +58,27 @@ test("a comment opener or a catch inside a literal neither hides code nor counts
     "try { c(); } catch {}", // 8
   ].join("\n");
   expect(quietCatches(src)).toEqual([2, 4, 6, 8]);
+});
+
+test("a catch that binds and inspects its error but neither traces nor only rethrows is flagged", () => {
+  const src = [
+    "try { a(); } catch (e) { if (!(e instanceof DeadlineError)) throw e; return retry(); }", // 1: retries untraced
+    "try { a(); } catch (err) { log(String(err)); }", // 2: logged elsewhere, not traced
+    "try { a(); } catch (err) { await cleanup(); throw err; }", // 3: only rethrows
+    'try { a(); } catch (err) { throw new Error("wrapped", { cause: err }); }', // 4: only rethrows
+    "try { a(); } catch (err) {", // 5: traced
+    "  traceCatch(err);",
+    "  return null;",
+    "}",
+    "p.then((v) => v, () => 0);", // 9: a silent rejection handler
+    "p.then(ok, (err: unknown) => {", // 10: traced
+    "  traceCatch(err);",
+    "});",
+    "p.then(start, start);", // 13: a function reference drops it
+    "new Promise((resolve, reject) => p.then(resolve, (e) => reject(e)));", // 14: passed to reject
+    "p.catch((e) => done(e));", // 15: handed on, not traced
+    "p.then((v) => v);", // 16: no rejection handler at all
+    "try { a(); } catch (outer) { try { b(); } catch (inner) { traceCatch(inner); } return null; }", // 17: only the nested one traces
+  ].join("\n");
+  expect(quietCatches(src)).toEqual([1, 2, 9, 13, 15, 17]);
 });
