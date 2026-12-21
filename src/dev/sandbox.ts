@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { HOOK_REGISTRATIONS, HOOK_SCRIPTS } from "../cli";
@@ -49,8 +49,12 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
   await Bun.$`git -C ${p.project} init -q`.quiet();
   const project = realpathSync(p.project);
 
+  // The hooks' `claude0 …` calls go by absolute path to this checkout: the pane's zsh
+  // startup files put the installed claude0 first on PATH whatever the sandbox sets.
+  const cli = `"${process.execPath}" "${join(opts.repo, "bin/claude0.ts")}" `;
   for (const { name, content } of HOOK_SCRIPTS) {
-    await Bun.write(join(p.c0, "hooks", name), content.replaceAll("~/.config/claude0", p.c0).replaceAll("$HOME/.config/claude0", p.c0));
+    const script = content.replaceAll("~/.config/claude0", p.c0).replaceAll("$HOME/.config/claude0", p.c0);
+    await Bun.write(join(p.c0, "hooks", name), script.replace(/(^|[\s|])claude0 /gm, `$1${cli}`));
   }
   const hooks: Record<string, unknown[]> = {};
   for (const { event, script, matcher, timeout } of HOOK_REGISTRATIONS) {
@@ -74,12 +78,6 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
     if (existsSync(src)) cpSync(src, join(p.c0, f));
   }
   cpSync(join(opts.repo, "src/session-context.md"), join(p.c0, "session-context.md"));
-  // The hooks call `claude0 …`: run this checkout's, not the installed one.
-  for (const name of ["claude0", "c0"]) {
-    const shim = join(p.home, "bin", name);
-    await Bun.write(shim, `#!/bin/sh\nexec "${process.execPath}" "${join(opts.repo, "bin/claude0.ts")}" "$@"\n`);
-    chmodSync(shim, 0o755);
-  }
 
   // Copies get a fresh mtime, which keeps them inside discovery's 24h archived window.
   for (const id of opts.withSessions) {
@@ -117,7 +115,6 @@ async function main() {
     CLAUDE0_HOME: p.home,
     CLAUDE_CONFIG_DIR: p.config,
     DISABLE_AUTOUPDATER: "1",
-    PATH: `${join(p.home, "bin")}:${process.env.PATH}`,
   };
   await t(
     "-f",

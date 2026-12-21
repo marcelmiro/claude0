@@ -138,6 +138,7 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
       const hook = readFileSync(join(p.c0, "hooks", f), "utf8");
       expect(hook).not.toContain("~/.config");
       expect(hook).not.toContain("$HOME/.config");
+      expect(hook).not.toMatch(/(^|[\s|])claude0 /m);
     }
     const settings = JSON.parse(readFileSync(join(p.config, "settings.json"), "utf8"));
     expect(settings.statusLine).toEqual({ type: "command", command: "x" });
@@ -148,7 +149,9 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
     expect(existsSync(join(p.config, "projects/-home-x-repo", id + ".jsonl"))).toBe(true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id, "subagents/a.jsonl"))).toBe(true);
     expect(existsSync(join(p.c0, "config.json"))).toBe(true);
-    expect(readFileSync(join(p.home, "bin/claude0"), "utf8")).toContain("bin/claude0.ts");
+    expect(readFileSync(join(p.c0, "hooks/peer-pretooluse.sh"), "utf8")).toContain(
+      `exec "${process.execPath}" "${join(import.meta.dir, "../..")}/bin/claude0.ts" peer-hook`,
+    );
     await expect(
       buildSandbox(sandboxPaths(join(dir, "sbx2")), {
         repo: join(import.meta.dir, "../.."),
