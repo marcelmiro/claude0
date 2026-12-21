@@ -147,7 +147,7 @@ interface RawRecord {
   isMeta?: boolean;
   isCompactSummary?: boolean;
   /** On a `compact_boundary` record: what the compaction did (see `compactInfo`). */
-  compactMetadata?: { trigger?: unknown; preTokens?: unknown; postTokens?: unknown; durationMs?: unknown };
+  compactMetadata?: { trigger?: unknown; preTokens?: unknown; postTokens?: unknown };
   timestamp?: string;
   message?: { role?: string; content?: unknown };
   attachment?: { type?: string; prompt?: unknown; commandMode?: string };
@@ -527,7 +527,6 @@ function compactInfo(meta: RawRecord["compactMetadata"]): CompactInfo {
   if (meta?.trigger === "manual" || meta?.trigger === "auto") info.trigger = meta.trigger;
   if (typeof meta?.preTokens === "number") info.preTokens = meta.preTokens;
   if (typeof meta?.postTokens === "number") info.postTokens = meta.postTokens;
-  if (typeof meta?.durationMs === "number") info.durationMs = meta.durationMs;
   return info;
 }
 

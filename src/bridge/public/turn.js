@@ -233,7 +233,7 @@ export function fmtGap(ms) {
 /** @param {{ turn: import("../../types").TranscriptTurn, upCount: number, canCode: boolean }} props */
 export function Turn({ turn, upCount, canCode }) {
   // Post-compaction summary (with the /compact that asked for it folded in by the parser):
-  // one quiet divider row, not a giant user bubble. Tap reveals the summary verbatim.
+  // one card, not a giant user bubble. Tap reveals the summary.
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
   // An executed slash command, with or without args. One rendering: a normal user bubble
@@ -364,70 +364,108 @@ export function RunningTool({ tool }) {
   </div>`;
 }
 
-// A finished compaction as a divider: "compacted · 82% → 9%" — how full the context was
-// before and after, over the window the statusline reports (the same percent the dock
-// shows); token counts when there's no statusline to size against (an archived session).
+// A finished compaction as a card: its title, how full the context was before → after (the
+// percent the dock shows, over the statusline's window; token counts when there's none, an
+// archived session) and a bar of the same, ticked where autocompaction fires. Tap for the
+// summary; open, the card's top pins like the Worked fold's header (docs/portkey.md).
 function CompactRow({ turn }) {
   const [open, setOpen] = useState(false);
   const openTop = useRef(0);
   const c = turn.compact || {};
-  const sl = transcript.value && transcript.value.statusline;
-  const size = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
-  const k = (n) => `${Math.round(n / 1000)}k`;
-  const sized = c.preTokens != null && c.postTokens != null;
-  const change = !sized
-    ? ""
-    : size
-      ? `${Math.round((c.preTokens * 100) / size)}% → ${Math.round((c.postTokens * 100) / size)}%`
-      : `${k(c.preTokens)} → ${k(c.postTokens)}`;
+  const size = windowSize();
+  const g = gauge(c.preTokens, c.postTokens, size);
+  const k = (/** @type {number} */ n) => `${Math.round(n / 1000)}k`;
+  const pct = (/** @type {number} */ n) => `${Math.max(1, Math.round(n))}%`;
+  const change =
+    g && g.post != null
+      ? html`${pct(g.pre)} → <b>${pct(g.post)}</b>`
+      : c.preTokens != null && c.postTokens != null
+        ? html`${k(c.preTokens)} → <b>${k(c.postTokens)}</b>`
+        : null;
   const args = c.command ? c.command.replace(/^\/compact\s*/, "") : "";
-  const details = [
-    args && `/compact ${args}`,
-    sized && `${k(c.preTokens)} → ${k(c.postTokens)} tokens`,
-    c.durationMs != null && `took ${fmtElapsed(Math.round(c.durationMs / 1000))}`,
-  ].filter(Boolean);
   const text = compactSummaryBody(
     (turn.content || [])
       .filter((b) => b.type === "text")
       .map((b) => b.text)
       .join("\n\n"),
   );
-  // Open, the divider pins at the top (CSS); closing puts it back where it was opened from,
-  // like the Worked fold (anchorFold).
+  // Closing puts the card back where it was opened from, like the Worked fold (anchorFold).
   const toggle = (/** @type {MouseEvent} */ e) => {
     const el = /** @type {HTMLElement} */ (e.currentTarget);
     if (!open) openTop.current = el.getBoundingClientRect().top;
     anchorFold(el, open ? openTop.current : undefined);
     setOpen(!open);
   };
-  return html`<div class=${`compact-row-wrap${open ? " open" : ""}`}>
-    <button class="compact-row" aria-expanded=${open} onClick=${toggle}>
-      <span class="compact-rule"></span>
-      <span class="compact-label">↻ ${c.trigger === "auto" ? "auto-compacted" : "compacted"}${change && ` · ${change}`}</span>
-      <span class="compact-rule"></span>
-    </button>
-    ${
-      open &&
-      html`<div class="compact-panel">
-      ${details.length > 0 && html`<div class="compact-meta">${details.join(" · ")}</div>`}
-      <div class="md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>
-    </div>`
-    }
+  return html`<div class=${`compact-wrap${open ? " open" : ""}`}>
+    <div class="compact-card">
+      <div class="compact-top" role="button" aria-expanded=${open} onClick=${toggle}>
+        <div class="compact-head">
+          <span class="compact-icon">↻</span>
+          <span class="compact-title">${c.trigger === "auto" ? "Auto-compacted" : "Compacted"}</span>
+          ${change && html`<span class="compact-nums">${change}</span>`}
+          <span class=${`chev${open ? " open" : ""}`}></span>
+        </div>
+        ${
+          (g || args) &&
+          html`<div class="compact-foot">
+          ${g && html`<${ContextBar} g=${g} />`}
+          ${args && html`<div class="compact-args"><span class="cmdname">/compact</span> ${args}</div>`}
+        </div>`
+        }
+      </div>
+      ${open && html`<div class="compact-body md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>`}
+    </div>
   </div>`;
 }
 
-// A compaction in flight: the same divider in mint with a stopwatch. m:ss on tabular
-// digits keeps the label's width fixed while it ticks (no reflow); no animation — the
-// ticking time is the liveness. `since` (epoch ms) absent → no time yet.
+// The model's window, from the statusline's "used/size" (what the dock's percent is over).
+function windowSize() {
+  const sl = transcript.value && transcript.value.statusline;
+  return sl ? parseTokenCount(sl.split(" • ")[0].split("/")[1] || "") : null;
+}
+
+/**
+ * A compaction's context fill as percents of the window: `pre` before, `post` after, `at`
+ * where autocompaction fires (Claude Code's `autoCompactWindow` setting, when it's inside
+ * the window). No window, no gauge.
+ * @param {number | undefined} pre @param {number | undefined} post @param {number | null} size
+ */
+function gauge(pre, post, size) {
+  if (pre == null || !size) return null;
+  const at = transcript.value && transcript.value.autoCompactWindow;
+  const of = (/** @type {number} */ n) => Math.min(100, (n * 100) / size);
+  return { pre: of(pre), post: post != null ? of(post) : null, at: at && at < size ? of(at) : null };
+}
+
+// The bar: a faint fill for before, mint for after (never thinner than a sliver), the tick.
+/** @param {{ g: { pre: number, post: number | null, at: number | null } }} props */
+function ContextBar({ g }) {
+  return html`<div class="compact-bar">
+    <span class="compact-pre" style=${`width:${g.pre}%`}></span>
+    ${g.post != null && html`<span class="compact-post" style=${`width:max(4px, ${g.post}%)`}></span>`}
+    ${g.at != null && html`<span class="compact-at" style=${`left:${g.at}%`}></span>`}
+  </div>`;
+}
+
+// A compaction in flight: the same card, its border mint and steady (like a live tool chip),
+// the pulsing dot and m:ss on tabular digits. No bar: one fill beside a ticking clock reads
+// as progress, and nothing here moves until the summary lands. The line holds the bar's
+// height, so landing swaps line for bar without moving the card. `since` (epoch ms) absent →
+// no time yet.
 export function CompactingRow({ since }) {
   useTick(since != null);
   const secs = since != null ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : null;
-  const time = secs != null ? ` · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "";
-  return html`<div class="compact-row live">
-    <span class="compact-rule"></span>
-    <span class="compact-label">↻ compacting${time}</span>
-    <span class="compact-rule"></span>
-  </div>`;
+  const sl = transcript.value && transcript.value.statusline;
+  const used = sl ? parseTokenCount(sl.split(" • ")[0].split("/")[0] || "") : null;
+  return html`<div class="compact-wrap"><div class="compact-card live"><div class="compact-top">
+    <div class="compact-head">
+      <span class="ldot"></span><span class="compact-title">Compacting</span>
+      ${secs != null && html`<span class="compact-nums">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}</span>`}
+    </div>
+    <div class="compact-foot"><div class="compact-live-line">
+      ${used != null ? `Summarizing ${Math.round(used / 1000)}k tokens` : "Summarizing the conversation"}
+    </div></div>
+  </div></div></div>`;
 }
 
 // The turn-level working indicator. Only rendered when no live tool chip is up (a chip
