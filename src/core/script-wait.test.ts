@@ -138,7 +138,7 @@ test("only unknown targets are probed, and they go in one batch", async () => {
   const probe = async (paths: string[]) => (batches.push(paths), new Map(paths.map((p) => [p, false])));
   await resolveVerdicts([target("known"), target("newA"), target("newB")], 2000, probe);
   expect(batches).toHaveLength(1);
-  expect(batches[0].sort()).toEqual(["/tmp/newA.output", "/tmp/newB.output"]);
+  expect(batches[0]!.sort()).toEqual(["/tmp/newA.output", "/tmp/newB.output"]);
 });
 
 test("concurrent callers merge instead of evicting each other's verdicts", async () => {

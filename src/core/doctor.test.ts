@@ -115,17 +115,17 @@ test("client role with a live local launchd daemon warns without failing", async
   writeFileSync(plistPath, "<plist/>");
   const results = await check("daemon-absent", ctx({ role: "client" }));
   expect(results).toHaveLength(1);
-  expect(results[0].status).toBe("warn");
-  expect(results[0].label).toContain("host");
+  expect(results[0]!.status).toBe("warn");
+  expect(results[0]!.label).toContain("host");
   expect(summarize(results).exitCode).toBe(0);
 });
 
 test("client role with no local daemon passes; local role without one fails", async () => {
-  expect((await check("daemon-absent", ctx({ role: "client" })))[0].status).toBe("ok");
-  expect((await check("daemon-present", ctx()))[0].status).toBe("fail");
+  expect((await check("daemon-absent", ctx({ role: "client" })))[0]!.status).toBe("ok");
+  expect((await check("daemon-present", ctx()))[0]!.status).toBe("fail");
   mkdirSync(`${TEST_HOME}/Library/LaunchAgents`, { recursive: true });
   writeFileSync(plistPath, "<plist/>");
-  expect((await check("daemon-present", ctx()))[0].status).toBe("ok");
+  expect((await check("daemon-present", ctx()))[0]!.status).toBe("ok");
 });
 
 // --- hooks ---
@@ -135,7 +135,7 @@ test("hooks: current versions pass, stale or missing fail, absent is fine on a c
   expect((await check("hooks", ctx())).every((r) => r.status === "fail")).toBe(true);
   const clientAbsent = await check("hooks", ctx({ role: "client" }));
   expect(clientAbsent).toHaveLength(1);
-  expect(clientAbsent[0].status).toBe("ok");
+  expect(clientAbsent[0]!.status).toBe("ok");
 
   const hooksDir = `${CONFIG_DIR}/hooks`;
   mkdirSync(hooksDir, { recursive: true });
@@ -185,11 +185,11 @@ test("fragments: forward-rendered template matches; layered imports accepted on 
 test("fragments: a fragment rendered with custom keys is fresh iff config still holds those keys", async () => {
   const config: Config = { ...DEFAULT_CONFIG, tmux: { keys: { next: "M-a" } } };
   await installFragments(tmuxKeys(config));
-  expect((await check("fragments", ctx({ config })))[0].status).toBe("ok");
+  expect((await check("fragments", ctx({ config })))[0]!.status).toBe("ok");
 
   // fragment still carries the default binds while config says M-a → stale
   await installFragments(tmuxKeys(null));
-  expect((await check("fragments", ctx({ config })))[0].status).toBe("fail");
+  expect((await check("fragments", ctx({ config })))[0]!.status).toBe("fail");
 });
 
 test("fragments: unrendered {{...}} tokens, a stale fragment, or a missing import fail", async () => {
@@ -246,26 +246,26 @@ test("fragments: launcher freshness tracks the terminal config; it emits no impo
   await installFragments();
   const results = await check("fragments", ctx());
   expect(results).toHaveLength(5);
-  expect(results[4].status).toBe("ok");
-  expect(results[4].label).toContain("launcher");
+  expect(results[4]!.status).toBe("ok");
+  expect(results[4]!.label).toContain("launcher");
 
   // config changed since the launcher was rendered → stale
   const config: Config = { ...DEFAULT_CONFIG, terminal: { ...DEFAULT_CONFIG.terminal, remoteHost: "vm.ts.net" } };
-  expect((await check("fragments", ctx({ config })))[4].status).toBe("fail");
+  expect((await check("fragments", ctx({ config })))[4]!.status).toBe("fail");
 });
 
 test("fragments: fresh in both resurrect render outcomes, stale across them", async () => {
   // user-managed copy → setup renders no run-shell line → fresh
   seedUserResurrect();
   await installFragments(tmuxKeys(null), null);
-  expect((await check("fragments", ctx()))[0].status).toBe("ok");
+  expect((await check("fragments", ctx()))[0]!.status).toBe("ok");
   // fragment still carries the clone's line while a user copy exists → stale
   await installFragments(tmuxKeys(null), cloneDir);
-  expect((await check("fragments", ctx()))[0].status).toBe("fail");
+  expect((await check("fragments", ctx()))[0]!.status).toBe("fail");
   // client role renders no line regardless of any local copy
   rmSync(`${TEST_HOME}/.config/tmux`, { recursive: true, force: true });
   await installFragments(tmuxKeys(null), null);
-  expect((await check("fragments", ctx({ role: "client" })))[0].status).toBe("ok");
+  expect((await check("fragments", ctx({ role: "client" })))[0]!.status).toBe("ok");
 });
 
 // --- resurrect double-load ---
@@ -273,12 +273,12 @@ test("fragments: fresh in both resurrect render outcomes, stale across them", as
 test("resurrect: warns on double-load, ok otherwise, silent with no fragment", async () => {
   expect(await check("resurrect", ctx())).toEqual([]); // no fragment → skip cleanly
   await installFragments(); // claude0-owned run-shell line, no user copy
-  expect((await check("resurrect", ctx()))[0].status).toBe("ok");
+  expect((await check("resurrect", ctx()))[0]!.status).toBe("ok");
   // a user-managed copy appears while the line is still installed → warning, never a failure
   seedUserResurrect();
   const results = await check("resurrect", ctx());
-  expect(results[0].status).toBe("warn");
-  expect(results[0].label).toContain("claude0 setup");
+  expect(results[0]!.status).toBe("warn");
+  expect(results[0]!.label).toContain("claude0 setup");
   expect(summarize(results).exitCode).toBe(0);
 });
 
@@ -294,15 +294,15 @@ test("resurrectDoubleLoad flags user and user-elsewhere resolutions only, and on
 // --- config ---
 
 test("config: missing fails, a load error fails with its message, valid passes", async () => {
-  expect((await check("config", ctx()))[0].status).toBe("fail");
+  expect((await check("config", ctx()))[0]!.status).toBe("fail");
   mkdirSync(CONFIG_DIR, { recursive: true });
   writeFileSync(`${CONFIG_DIR}/config.json`, JSON.stringify({ bogus: true }));
   // the dispatcher loads once and hands the failure to the check via ctx
   const invalid = await check("config", ctx({ configError: "config contains unknown key: bogus" }));
-  expect(invalid[0].status).toBe("fail");
-  expect(invalid[0].label).toContain("unknown key");
+  expect(invalid[0]!.status).toBe("fail");
+  expect(invalid[0]!.label).toContain("unknown key");
   writeFileSync(`${CONFIG_DIR}/config.json`, JSON.stringify(DEFAULT_CONFIG));
-  expect((await check("config", ctx({ config: DEFAULT_CONFIG })))[0].status).toBe("ok");
+  expect((await check("config", ctx({ config: DEFAULT_CONFIG })))[0]!.status).toBe("ok");
 });
 
 // --- probes ---
@@ -347,8 +347,8 @@ test("image paste: no remoteHost warns and stops; missing bundle fails; a render
   mkdirSync(`${TEST_HOME}/.config/ghostty`, { recursive: true });
   writeFileSync(`${TEST_HOME}/.config/ghostty/config`, "keybind = super+v=paste_from_clipboard\nkeybind = super+shift+v=unbind\n");
   const stale = await check("image-paste", ctx({ role: "client", config }));
-  expect(stale[0].status).toBe("fail");
-  expect(stale[1].status).toBe("ok");
+  expect(stale[0]!.status).toBe("fail");
+  expect(stale[1]!.status).toBe("ok");
 });
 
 test("image paste: a lock whose owner is dead is reported, a live owner's is not", async () => {

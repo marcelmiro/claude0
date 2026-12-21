@@ -23,6 +23,7 @@
  */
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
+import type { Written } from "../types";
 
 export interface HandoffOffer {
   id: string;
@@ -59,6 +60,23 @@ export interface CheckRow {
   prompt: string;
   createdAt: number;
 }
+
+/** Each event type's `meta` column, as `event` writes it and `latestEvent` reads it back; `undefined` = no meta. */
+export interface InboxEventMeta {
+  snooze: { until: number; wakePrompt?: string };
+  block: { note: string };
+  unpark: { reason: "manual" | "peer-message" | "reply"; was: DispositionKind };
+  archive: { reason: "pane-closed" | "replaced" } | undefined;
+  unarchive: undefined;
+  auto_resume: undefined;
+  check_done: { how: "sent" | "resumed" };
+  transition: { from: string | null; to: string; source: string };
+}
+
+/** An event as `latestEvent` returns it: meta null when absent or unparseable. */
+export type LatestEvent = {
+  [T in keyof InboxEventMeta]: { type: T; meta: Exclude<InboxEventMeta[T], undefined> | null };
+}[keyof InboxEventMeta];
 
 export interface InboxEvent {
   id: number;
@@ -145,7 +163,12 @@ export class InboxStore {
     return (this.db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
   }
 
-  private event(sessionId: string, at: number, type: string, meta?: unknown): void {
+  private event<T extends keyof InboxEventMeta>(
+    sessionId: string,
+    at: number,
+    type: T,
+    ...[meta]: undefined extends InboxEventMeta[T] ? [meta?: Written<InboxEventMeta[T]>] : [meta: Written<InboxEventMeta[T]>]
+  ): void {
     this.db
       .query("INSERT INTO events(session_id, at, type, meta) VALUES (?, ?, ?, ?)")
       .run(sessionId, at, type, meta === undefined ? null : JSON.stringify(meta));
@@ -175,7 +198,7 @@ export class InboxStore {
           .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
           .run(sessionId, until, wakePrompt, now);
       else this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
-      this.event(sessionId, now, "snooze", wakePrompt ? { until, wakePrompt } : { until });
+      this.event(sessionId, now, "snooze", { until, wakePrompt: wakePrompt ? wakePrompt : undefined });
       return true;
     })();
   }
@@ -202,7 +225,7 @@ export class InboxStore {
    * Drop the disposition (reply observed, or explicit unpark). Returns the
    * kind it had, so callers can mark "woken from snooze" — or null if none.
    */
-  clearDisposition(sessionId: string, now: number, reason: string): DispositionKind | null {
+  clearDisposition(sessionId: string, now: number, reason: InboxEventMeta["unpark"]["reason"]): DispositionKind | null {
     return this.db.transaction(() => {
       const prev = this.db.query("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId) as { kind: DispositionKind } | null;
       if (!prev) return null;
@@ -358,17 +381,17 @@ export class InboxStore {
    * unpark) has neither disposition nor pane, and would otherwise vanish on
    * the next snapshot replace.
    */
-  latestEvent(sessionId: string): { type: string; meta: unknown } | null {
+  latestEvent(sessionId: string): LatestEvent | null {
     const r = this.db.query("SELECT type, meta FROM events WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT 1").get(sessionId) as {
-      type: string;
+      type: LatestEvent["type"];
       meta: string | null;
     } | null;
     if (!r) return null;
-    let meta: unknown = null;
     try {
-      meta = r.meta === null ? null : JSON.parse(r.meta);
-    } catch {}
-    return { type: r.type, meta };
+      return { type: r.type, meta: r.meta === null ? null : JSON.parse(r.meta) };
+    } catch {
+      return { type: r.type, meta: null };
+    }
   }
 
   events(sessionId?: string, limit = 100): InboxEvent[] {

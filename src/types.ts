@@ -373,6 +373,19 @@ export interface TranscriptTurn {
   turnIndex?: number;
 }
 
+type OptionalKeys<T> = {
+  [K in keyof T]-?: string extends K ? never : number extends K ? never : Record<never, never> extends Pick<T, K> ? K : never;
+}[keyof T];
+
+/**
+ * A shared file's value as its writer builds it: every optional key must still be written,
+ * as `undefined` when absent (`JSON.stringify` drops it), so a writer that stops writing a key
+ * fails the typecheck. Readers keep `T`. Not `Required<T>`: its `-?` strips the `undefined`.
+ */
+export type Written<T> = T extends object
+  ? { [K in Exclude<keyof T, OptionalKeys<T>>]: T[K] } & { [K in OptionalKeys<T>]: T[K] | undefined }
+  : T;
+
 /**
  * The on-disk `pending/<sessionId>.json` marker, as written by a blocking PreToolUse hook
  * (`pretooluse.sh` for an approval, `claude0 question-hook` for a held AskUserQuestion) and

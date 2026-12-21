@@ -169,16 +169,22 @@ async function quickDiscoverActive(
 // saved aggregate. Held for phase 1 only: phase 2 has its own naming lock.
 const MONITOR_LOCK = `${PATHS.dir}/monitor.lock`;
 
+/** `monitor.lock`: the holder's pid and when it took the lock. */
+interface MonitorLock {
+  pid: number;
+  ts: number;
+}
+
 function acquireMonitorLock(): boolean {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() }), { flag: "wx" });
+      writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies MonitorLock), { flag: "wx" });
       return true;
     } catch {
       // Held. Stale if the holder is dead or older than the monitor's own 20s
       // force-exit — then reclaim once.
       try {
-        const { pid, ts } = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
+        const { pid, ts }: MonitorLock = JSON.parse(readFileSync(MONITOR_LOCK, "utf8"));
         let alive = true;
         try {
           process.kill(pid, 0);
@@ -562,7 +568,7 @@ async function main(): Promise<void> {
       return s ? repoNameFromPath(s.baseRepoPath) : "unknown";
     });
     const uniqueRepos = [...new Set(paneRepos)].filter((r) => r !== "unknown");
-    const repo = uniqueRepos.length > 0 ? uniqueRepos[0] : "unknown";
+    const repo = uniqueRepos[0] ?? "unknown";
 
     let baseName: string;
 
@@ -572,7 +578,7 @@ async function main(): Promise<void> {
       baseName = abbreviateRepo(repo);
     } else if (win.paneIds.length === 1) {
       // Single-pane: {repo}/{ai-name} or just {repo}
-      const sessionId = paneSessionMap[win.paneIds[0]];
+      const sessionId = paneSessionMap[win.paneIds[0]!];
       const aiName = sessionId ? (dnMap.get(sessionId) ?? getSessionName(sessionId, nameCache)) : undefined;
       baseName = buildBaseName(repo, aiName ? slugify(aiName) || undefined : undefined);
     } else {
@@ -717,7 +723,10 @@ async function phase2(
           // from them rather than a second copy of the project's own label.
           const siblingNames = sessions
             .filter((s) => s.repoPath === unnamed.repoPath && s.tmuxPane && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
-            .map((s) => nameCache.names[paneSessionMap[s.tmuxPane!.paneId]] ?? "")
+            .map((s) => {
+              const id = paneSessionMap[s.tmuxPane!.paneId];
+              return (id === undefined ? undefined : nameCache.names[id]) ?? "";
+            })
             .filter(Boolean);
           const name = await generateAIName({
             sessionId,

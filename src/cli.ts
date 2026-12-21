@@ -53,7 +53,7 @@ import {
   REQUIRED_TOOLS,
   CLIENT_TOOLS,
 } from "./core/doctor";
-import type { Config, DeploymentRole, HookEvent, SessionNotificationState } from "./types";
+import type { Config, DeploymentRole, HookEvent, PendingHold, SessionNotificationState } from "./types";
 import type { RawQuestion } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
 import {
@@ -71,7 +71,7 @@ import {
 import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
 import { nameArg, shellQuote } from "./core/launch-command";
-import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS } from "./core/approval";
+import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS, type HoldDecision } from "./core/approval";
 import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 
@@ -310,6 +310,7 @@ export async function reset(): Promise<void> {
       const target = line.slice(0, spaceIdx);
       const name = line.slice(spaceIdx + 1);
       const [sessionName, windowIndex] = target.split(":");
+      if (!sessionName || windowIndex === undefined) continue;
 
       const cleanName = stripAllPrefixes(name);
       const wKey = `${sessionName}:${windowIndex}`;
@@ -503,12 +504,13 @@ export async function switchTo(name?: string): Promise<void> {
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score);
 
-  if (scored.length === 0) {
+  const top = scored[0];
+  if (!top) {
     console.error(`No session matching "${name}"`);
     process.exit(1);
   }
 
-  const best = scored[0].pane;
+  const best = top.pane;
 
   // Sync prefix: clear ⚡ for this pane, but preserve 🔄 if other panes are running
   const windowPanes = Object.values(state.sessions).filter(
@@ -1657,7 +1659,7 @@ export async function saveSessions(): Promise<void> {
       .filter(Boolean)
       .map((line) => {
         const [paneId, coord, ...cwdParts] = line.split(" ");
-        return { paneId, coord, cwd: cwdParts.join(" ") };
+        return { paneId: paneId!, coord: coord!, cwd: cwdParts.join(" ") };
       });
   } catch {
     return;
@@ -1742,7 +1744,7 @@ export async function restoreSessions(): Promise<void> {
       .filter(Boolean)
       .map((line) => {
         const [paneId, coord, ...cwdParts] = line.split(" ");
-        return { paneId, coord, cwd: cwdParts.join(" ") };
+        return { paneId: paneId!, coord: coord!, cwd: cwdParts.join(" ") };
       });
   } catch {
     console.error("Failed to list tmux panes.");
@@ -1904,7 +1906,7 @@ export async function questionHook(): Promise<void> {
         kind: "question",
         tool_use_id: toolUseId,
         tool: "AskUserQuestion",
-      }),
+      } satisfies Required<Omit<PendingHold, "input">>),
     );
   } catch {
     process.exit(0); // can't register the hold → neutral
@@ -1930,7 +1932,7 @@ export async function questionHook(): Promise<void> {
       }
     }
     try {
-      const raw = JSON.parse(readFileSync(decisionFile, "utf8"));
+      const raw: HoldDecision = JSON.parse(readFileSync(decisionFile, "utf8"));
       if (raw.kind === "question" && raw.tool_use_id === toolUseId) {
         rmSync(decisionFile, { force: true });
         rmSync(pendingFile, { force: true });
