@@ -23,6 +23,7 @@
  */
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
+import type { Written } from "../types";
 
 export interface HandoffOffer {
   id: string;
@@ -166,7 +167,7 @@ export class InboxStore {
     sessionId: string,
     at: number,
     type: T,
-    ...[meta]: undefined extends InboxEventMeta[T] ? [meta?: InboxEventMeta[T]] : [meta: InboxEventMeta[T]]
+    ...[meta]: undefined extends InboxEventMeta[T] ? [meta?: Written<InboxEventMeta[T]>] : [meta: Written<InboxEventMeta[T]>]
   ): void {
     this.db
       .query("INSERT INTO events(session_id, at, type, meta) VALUES (?, ?, ?, ?)")
@@ -197,7 +198,7 @@ export class InboxStore {
           .query("INSERT OR REPLACE INTO checks(session_id, at, prompt, created_at) VALUES (?, ?, ?, ?)")
           .run(sessionId, until, wakePrompt, now);
       else this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId); // the newer park decides
-      this.event(sessionId, now, "snooze", wakePrompt ? { until, wakePrompt } : { until });
+      this.event(sessionId, now, "snooze", { until, wakePrompt: wakePrompt ? wakePrompt : undefined });
       return true;
     })();
   }

@@ -18,7 +18,7 @@
  * do is force one re-read that reproduces exactly the same answer.
  */
 import { parseBackgroundTasksFile, pendingScripts, scanAgentScripts, taskKey, taskLive, type AgentScripts } from "./background-tasks";
-import type { BackgroundTask } from "../types";
+import type { BackgroundTask, Written } from "../types";
 import { resolveVerdicts, runnersAlive, type ProbeTarget, type RunnerProbe } from "./runner-verdicts";
 import { resolveTranscriptPath } from "./last-turn";
 import { parkedJobSessions } from "./session-state";
@@ -45,7 +45,7 @@ export interface ScriptWaitEntry {
   seenAt: number;
 }
 
-function slim(t: BackgroundTask): ScriptWaitEntry["pending"][number] {
+function slim(t: BackgroundTask): Written<ScriptWaitEntry["pending"][number]> {
   return {
     key: taskKey(t),
     outputPath: t.outputPath,
@@ -159,13 +159,19 @@ export async function liveScriptTasks(
       let entry = cache[id];
       if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs) {
         const tasks = await parseBackgroundTasksFile(path);
-        entry = { size: stat.size, mtimeMs: stat.mtimeMs, pending: pendingScripts(tasks).map(slim), agents: entry?.agents, seenAt: now };
+        entry = {
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          pending: pendingScripts(tasks).map(slim),
+          agents: entry?.agents,
+          seenAt: now,
+        } satisfies Written<ScriptWaitEntry>;
         dirty = true;
       }
       // The agents' files change on their own clock, so they are scanned every call.
       const agents = await scanAgentScripts(path, entry.agents);
       if (agents !== entry.agents) {
-        entry = { ...entry, agents };
+        entry = { ...entry, agents } satisfies Written<ScriptWaitEntry>;
         dirty = true;
       }
       current.set(id, entry);
@@ -204,7 +210,7 @@ export async function liveScriptTasks(
         pending: entry.pending,
         agents: entry.agents,
         seenAt,
-      };
+      } satisfies Written<ScriptWaitEntry>;
     }
     for (const [id, entry] of Object.entries(merged)) {
       if (now - (entry.seenAt ?? 0) > PRUNE_MS) {

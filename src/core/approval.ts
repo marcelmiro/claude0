@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "nod
 import { PATHS } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
-import type { PendingApproval, PendingHold, PendingQuestion } from "../types";
+import type { PendingApproval, PendingHold, PendingQuestion, Written } from "../types";
 
 export const PENDING_DIR = `${PATHS.dir}/pending`;
 export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
@@ -231,7 +231,7 @@ export function reapDeadSessionFiles(liveSessionIds: Set<string>): void {
 export function decideApproval(sessionId: string, decision: "allow" | "deny", opts?: { reason?: string; toolUseId?: string }): void {
   try {
     mkdirSync(DECISIONS_DIR, { recursive: true });
-    const payload: HoldDecision = {
+    const payload: Written<HoldDecision> = {
       sessionId,
       kind: "approval",
       decision,
