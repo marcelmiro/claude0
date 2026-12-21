@@ -308,9 +308,11 @@ class CDP {
 }
 
 async function openCDP(cdpPort: number): Promise<CDP> {
-  const targets: Array<{ type: string; webSocketDebuggerUrl: string }> = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
-  const page = targets.find((t) => t.type === "page");
-  if (!page) throw new Error("Chrome has no page target");
+  // DevTools answers a moment before Chrome lists its first page, so one read can find none.
+  const page = await waitFor(async () => {
+    const targets: Array<{ type: string; webSocketDebuggerUrl: string }> = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
+    return targets.find((t) => t.type === "page");
+  }, "Chrome's page target");
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise<void>((res, rej) => {
     ws.addEventListener("open", () => res());
@@ -575,4 +577,6 @@ main()
     try {
       bridge?.kill();
     } catch {}
+    // A failed run once stayed alive after both kills; nothing past this point needs the loop.
+    process.exit();
   });
