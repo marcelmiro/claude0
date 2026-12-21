@@ -123,6 +123,11 @@ interface FoldableTurn extends TranscriptTurn {
   bashOutput?: { stdout: string; stderr: string };
 }
 
+/** A record's message content, on the record types that carry a `message` (user, assistant, api-request-blob). */
+export function recordContent(record: TranscriptRecord): RecordContent | undefined {
+  return record.type === "user" || record.type === "assistant" || record.type === "api-request-blob" ? record.message?.content : undefined;
+}
+
 /**
  * A message sent while the session is mid-turn sits in Claude Code's input queue. When
  * it is consumed MID-turn (inside a tool loop — the common case) it never becomes a

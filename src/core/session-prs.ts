@@ -22,6 +22,7 @@ import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
+import { recordContent } from "./transcript";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "./pull-request";
 import type { PullRequestInfo, SessionPr, SessionPrs, TranscriptRecord } from "../types";
 
@@ -96,7 +97,7 @@ function scanLine(line: string, scan: PrScan): void {
   const pr = result?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
   if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
-  const content = rec.type === "user" || rec.type === "assistant" || rec.type === "api-request-blob" ? rec.message?.content : undefined;
+  const content = recordContent(rec);
   if (!Array.isArray(content)) return;
   for (const c of content) {
     if (c.type === "tool_result" && c.tool_use_id && scan.creates.includes(c.tool_use_id)) {

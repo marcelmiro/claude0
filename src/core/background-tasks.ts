@@ -60,6 +60,7 @@ import type {
   WorkflowProgress,
 } from "../types";
 import { subagentStatus } from "./agent-status";
+import { recordContent } from "./transcript";
 
 const LABEL_CAP = 160;
 const BASH_LAUNCH_RE = /Command running in background with ID: (\S+?)\./;
@@ -185,7 +186,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
     }
     // Claude Code's copy of an API request: it replays already-logged messages, untimestamped.
     if (rec.type === "api-request-blob") return;
-    const content = rec.type === "user" || rec.type === "assistant" ? rec.message?.content : undefined;
+    const content = recordContent(rec);
     const ts = typeof rec.timestamp === "string" ? rec.timestamp : undefined;
     const toolUseResult =
       rec.type === "user" && typeof rec.toolUseResult === "object" && !Array.isArray(rec.toolUseResult) ? rec.toolUseResult : undefined;

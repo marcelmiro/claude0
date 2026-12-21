@@ -22,6 +22,7 @@ import { stat } from "node:fs/promises";
 import { jsonlLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
+import { recordContent } from "./transcript";
 import { branchPullRequest, pullRequestByNumber } from "./pull-request";
 import type { PullRequestInfo, TranscriptRecord } from "../types";
 
@@ -79,7 +80,7 @@ export async function scanEditDir(
       if (prOp && typeof pr?.number === "number" && pr.url === prUrl + pr.number && PR_ACTIONS.has(String(pr.action))) {
         scan.lastPr = pr.number;
       }
-      const content = rec.type === "user" || rec.type === "assistant" || rec.type === "api-request-blob" ? rec.message?.content : undefined;
+      const content = recordContent(rec);
       if (!Array.isArray(content)) continue;
       for (const c of content) {
         if (c.type !== "tool_use" || !EDIT_TOOLS.has(c.name ?? "")) continue;
