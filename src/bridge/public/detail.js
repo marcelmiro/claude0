@@ -552,8 +552,9 @@ export function Detail() {
       if (now === size) return;
       size = now;
       const prev = prevPaint.current;
-      // A fold toggle keeps its header where it was (anchorFold).
-      if (foldAnchor.el && Date.now() < foldAnchor.until && foldAnchor.el.isConnected) {
+      // A fold toggle keeps its header where it was (anchorFold); one in the subagent overlay
+      // isn't in this scroller, so it never moves the thread underneath.
+      if (foldAnchor.el && Date.now() < foldAnchor.until && el.contains(foldAnchor.el)) {
         follow.current = false;
         el.scrollTop += foldAnchor.el.getBoundingClientRect().top - foldAnchor.top;
         return;
