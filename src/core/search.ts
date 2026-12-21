@@ -7,6 +7,7 @@ import { isConversationalRecord } from "./last-turn";
 import { searchIndex, type ContentIndex } from "./search-index";
 import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";
+import { jsonlLines } from "./jsonl-reader";
 
 const home = homedir();
 const projectsDir = `${home}/.claude/projects`;
@@ -65,7 +66,7 @@ interface TranscriptEntry extends TranscriptHeader {
  * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
  * Cross-references with active sessions to mark them.
  */
-export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[]): Promise<SearchEntry[]> {
+export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = projectsDir): Promise<SearchEntry[]> {
   // Build active session lookup
   const activeById = new Map<string, Session>();
   for (const s of activeSessions) {
@@ -78,7 +79,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
   try {
     const jsonlGlob = new Bun.Glob("*/*.jsonl");
     const looseJsonlPaths: string[] = [];
-    for await (const path of jsonlGlob.scan({ cwd: projectsDir, absolute: true })) {
+    for await (const path of jsonlGlob.scan({ cwd: root, absolute: true })) {
       const sessionId = path
         .split("/")
         .pop()!
@@ -374,45 +375,48 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
     const stat = await file.stat();
     if (!stat) return null;
 
-    // Read first 32KB for metadata + first user prompt
-    const chunk = await file.slice(0, Math.min(stat.size, 32768)).text();
-    const lines = chunk.split("\n").filter(Boolean);
-
     let projectPath = "";
     let gitBranch = "";
     let firstPromptDisplay = "";
     let isSidechain = false;
 
-    for (const line of lines) {
-      try {
-        const parsed = parseRecord(line);
-        if (!parsed) continue;
+    /** Read one line; true once the header has what it needs. */
+    const take = (line: string): boolean => {
+      const parsed = parseRecord(line);
+      if (!parsed) return false;
 
-        if (!projectPath && parsed.cwd) {
-          projectPath = parsed.cwd;
-          gitBranch = parsed.gitBranch || "";
-          isSidechain = !!parsed.isSidechain;
-        }
-
-        if (!firstPromptDisplay && parsed.type === "user") {
-          let text = "";
-          const content = parsed.message?.content;
-          if (typeof content === "string") text = content;
-          else if (Array.isArray(content)) {
-            const tb = content.find((b) => b.type === "text");
-            if (tb?.text) text = tb.text;
-          }
-          text = unwrapPastedContent(text);
-          if (text && !text.startsWith("[Request interrupted") && !text.trimStart().startsWith("<")) {
-            const clean = text.replace(/\s+/g, " ").trim();
-            firstPromptDisplay = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-          }
-        }
-
-        if (projectPath && firstPromptDisplay) break;
-      } catch {
-        continue;
+      if (!projectPath && parsed.cwd) {
+        projectPath = parsed.cwd;
+        gitBranch = parsed.gitBranch || "";
+        isSidechain = !!parsed.isSidechain;
       }
+
+      if (!firstPromptDisplay && parsed.type === "user") {
+        let text = "";
+        const content = parsed.message?.content;
+        if (typeof content === "string") text = content;
+        else if (Array.isArray(content)) {
+          const tb = content.find((b) => b.type === "text");
+          if (tb?.text) text = tb.text;
+        }
+        text = unwrapPastedContent(text);
+        if (text && !text.startsWith("[Request interrupted") && !text.trimStart().startsWith("<")) {
+          const clean = text.replace(/\s+/g, " ").trim();
+          firstPromptDisplay = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
+        }
+      }
+
+      return !!projectPath && !!firstPromptDisplay;
+    };
+
+    // First 32KB for metadata + first user prompt
+    const chunk = await file.slice(0, Math.min(stat.size, 32768)).text();
+    for (const line of chunk.split("\n")) if (line && take(line)) break;
+
+    // The first record with a cwd is often the first prompt, and a pasted one runs past the
+    // window, cut mid-line: stream whole lines until it arrives.
+    if (!projectPath && stat.size > 32768) {
+      for await (const line of jsonlLines(filePath)) if (line && (take(line) || projectPath)) break;
     }
 
     if (!projectPath) return null;
