@@ -1293,23 +1293,24 @@ test("clearPaneInput: no pane mapping → no-pane, sends nothing", async () => {
 // --- model/effort switcher: pure parsers (statusline + confirmation + allowlists) ---
 
 test("parseStatusline: full line → 1M-Opus arg key + effort level", () => {
-  expect(parseStatusline("0/1000k (0%) • master • Opus 5.5 (1M context) • high")).toEqual({
+  expect(parseStatusline("0/1000k (0%) • master • Opus 5.6 (1M context) • high")).toEqual({
     model: "opus[1m]",
     effort: "high",
   });
 });
 
 test("parseStatusline: unsuffixed current Opus → the menu's opus[1m]", () => {
-  // bare `/model opus` renders "Opus 5.5" with no "(1M context)" yet runs 1M; it must still
+  // bare `/model opus` renders "Opus 5.6" with no "(1M context)" yet runs 1M; it must still
   // mark the Opus row.
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5.5 • medium").model).toBe("opus[1m]");
+  expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 • medium").model).toBe("opus[1m]");
 });
 
 test("parseStatusline: previous Opus is its own arg key, not the current one", () => {
-  // "Opus 5" must not mark the Opus row — the `opus` alias now resolves to Opus 5.5. Older
+  // "Opus 5" must not mark the Opus row — the `opus` alias now resolves to Opus 5.6. Older
   // versions derive their full id the same way, so nothing stale ever marks the current row.
   expect(parseStatusline("0/1000k (0%) • main • Opus 5 (1M context) • high").model).toBe("claude-opus-5[1m]");
   expect(parseStatusline("• b • Opus 5").model).toBe("claude-opus-5");
+  expect(parseStatusline("• b • Opus 5.5 (high)").model).toBe("claude-opus-5-5");
 });
 
 test("parseStatusline: missing effort segment → model only, no effort", () => {
@@ -1317,15 +1318,15 @@ test("parseStatusline: missing effort segment → model only, no effort", () => 
 });
 
 test("parseStatusline: every family maps to its arg key", () => {
-  expect(parseStatusline("• b • Opus 5.5 (1M context)").model).toBe("opus[1m]");
+  expect(parseStatusline("• b • Opus 5.6 (1M context)").model).toBe("opus[1m]");
   expect(parseStatusline("• b • Sonnet 5").model).toBe("sonnet");
   expect(parseStatusline("• b • Haiku 4.5").model).toBe("haiku");
   expect(parseStatusline("• b • Fable 5.2").model).toBe("fable");
 });
 
 test("parseStatusline: 'Default' renders as 1M Opus → resolves to opus[1m]", () => {
-  // Claude's statusline shows the resolved model; Default and Opus both render "Opus 5.5 (1M context)".
-  expect(parseStatusline("0/1000k (0%) • main • Opus 5.5 (1M context) • medium").model).toBe("opus[1m]");
+  // Claude's statusline shows the resolved model; Default and Opus both render "Opus 5.6 (1M context)".
+  expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 (1M context) • medium").model).toBe("opus[1m]");
 });
 
 test("parseStatusline: garbled/foreign line → {} (no throw)", () => {
@@ -1335,11 +1336,11 @@ test("parseStatusline: garbled/foreign line → {} (no throw)", () => {
 
 test("parseStatusline: effort takes the trailing segment (last match wins)", () => {
   // even if an earlier segment coincidentally equals a level word, the last one is the effort
-  expect(parseStatusline("0/1k (0%) • high • Opus 5.5 • max").effort).toBe("max");
+  expect(parseStatusline("0/1k (0%) • high • Opus 5.6 • max").effort).toBe("max");
 });
 
 test("parseStatusline: parenthesized effort after the model → model + effort", () => {
-  expect(parseStatusline("30.0k/1M (3%) • main • Opus 5.5 (high)")).toEqual({
+  expect(parseStatusline("30.0k/1M (3%) • main • Opus 5.6 (high)")).toEqual({
     model: "opus[1m]",
     effort: "high",
   });
@@ -1354,9 +1355,9 @@ test("parseStatusline: a branch ending in a level word is not an effort", () => 
 });
 
 test("readPaneStatusline: anchors on a 1M-sized token fragment", async () => {
-  const cap = "❯ \n  30.0k/1M (3%) • main • Opus 5.5 (medium)\n";
+  const cap = "❯ \n  30.0k/1M (3%) • main • Opus 5.6 (medium)\n";
   expect(await readPaneStatusline("unused", cap)).toEqual({
-    statusline: "30.0k/1M (3%) • main • Opus 5.5 (medium)",
+    statusline: "30.0k/1M (3%) • main • Opus 5.6 (medium)",
     model: "opus[1m]",
     effort: "medium",
   });

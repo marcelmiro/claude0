@@ -107,14 +107,14 @@ const MODEL_FAMILIES: Array<[RegExp, string]> = [
  * separate `• high` segment all parse. Returns only the fields it can identify; a
  * garbled/foreign statusline yields `{}` (never throws).
  *
- * Opus renders its version in the display name ("Opus 5.5", "Opus 5"), plus a "(1M context)"
+ * Opus renders its version in the display name ("Opus 5.6", "Opus 5"), plus a "(1M context)"
  * suffix only when selected as `opus[1m]`. The current Opus always maps to the menu's
  * `opus[1m]`: plain `opus` also runs with a 1M window (Claude Code 2.1.288) but renders
  * without the suffix, so the suffix tells apart nothing the menu offers. Any other Opus
  * version becomes its full id (`claude-opus-<major>-<minor>`, `[1m]` when suffixed), so an
  * older model never marks the current row.
  */
-const CURRENT_OPUS = "5.5";
+const CURRENT_OPUS = "5.6";
 // Preceded by start/space/"(" so a branch like `feat/high` never reads as an effort.
 const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
 export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "effort"> {

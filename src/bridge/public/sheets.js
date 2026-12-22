@@ -284,10 +284,10 @@ export function SessionSheet() {
 // older version stays Claude's own picker, at the desk.
 /** @type {{ key: import("../../types").ModelArg, label: string, sub: string }[]} */
 const MODEL_OPTS = [
-  { key: "default", label: "Default", sub: "recommended · Opus 5.5 1M" },
-  { key: "opus[1m]", label: "Opus", sub: "Opus 5.5 · 1M context" },
+  { key: "default", label: "Default", sub: "recommended · Opus 5.6 1M" },
+  { key: "opus[1m]", label: "Opus", sub: "Opus 5.6 · 1M context" },
   { key: "fable", label: "Fable", sub: "Fable 5.2" },
-  { key: "sonnet", label: "Sonnet", sub: "Sonnet 5.5" },
+  { key: "sonnet", label: "Sonnet", sub: "Sonnet 5.6" },
   { key: "haiku", label: "Haiku", sub: "Haiku 5.5" },
 ];
 /** @type {{ key: import("../../types").EffortArg, label: string }[]} */
