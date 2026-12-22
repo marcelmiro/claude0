@@ -2069,8 +2069,6 @@ export async function daemon(): Promise<void> {
     }
     return;
   }
-  surviveUnhandledRejections("daemon");
-
   const { wakePass, checkPass } = await import("./core/inbox-wake");
 
   // Populate the config cache once for the daemon's lifetime: the sidebar
@@ -2091,6 +2089,7 @@ export async function daemon(): Promise<void> {
     }
     return;
   }
+  surviveUnhandledRejections("daemon");
 
   // The sidebar renderer runs inside this process (own 1s loop + unix
   // socket). A second daemon would steal that socket from the live one
