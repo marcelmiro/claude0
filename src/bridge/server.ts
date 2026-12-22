@@ -2600,7 +2600,16 @@ async function route(req: Request): Promise<Response> {
   if (exact) return await exact(ctx);
   const [, rawId, verb] = path.match(SESSION_PATH) ?? [];
   const sessionRoute = rawId !== undefined && verb !== undefined ? SESSION_ROUTES[`${method} ${verb}`] : undefined;
-  if (rawId !== undefined && sessionRoute) return await sessionRoute(decodeURIComponent(rawId), ctx);
+  if (rawId !== undefined && sessionRoute) {
+    let id: string;
+    try {
+      id = decodeURIComponent(rawId);
+    } catch (err) {
+      traceCatch(err); // a malformed %-escape: the request's fault, whichever verb it names
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    }
+    return await sessionRoute(id, ctx);
+  }
   for (const r of PATTERN_ROUTES) {
     const m = r.method === method ? path.match(r.path) : null;
     if (m) return await r.handle(m, ctx);

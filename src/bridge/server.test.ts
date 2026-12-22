@@ -521,6 +521,11 @@ test("routing: a session verb answers only its own method, an unknown one or ano
     // %252D decodes once to %2D; a second decode would make it "-".
     expect((await post("/sessions/rt%252Denc/snooze", { preset: "4h" })).status).toBe(200);
     expect(store.dispositions().get("rt%2Denc")?.kind).toBe("snoozed");
+    // A malformed escape is the request's fault on every verb: 400, never the decoder's throw.
+    for (const res of [await get("/sessions/%/diff"), await post("/sessions/%E0%A4%A/snooze", { preset: "4h" })]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ ok: false, reason: "bad-args" });
+    }
   } finally {
     store.close();
   }
