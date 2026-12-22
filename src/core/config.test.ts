@@ -107,8 +107,10 @@ test("an atomic write never shares its temp file, so another writer's in-flight 
     expect(readFileSync(`${dir}/memo.json`, "utf8")).toBe("sync");
     await writeAtomicAsync(`${dir}/memo.json`, "async");
     expect(readFileSync(`${dir}/memo.json`, "utf8")).toBe("async");
-    expect(() => writeAtomic(`${dir}/missing/memo.json`, "x")).toThrow();
-    expect(readdirSync(dir).sort()).toEqual(["memo.json", "memo.json.tmp"]); // no temp left behind
+    mkdirSync(`${dir}/blocked.json/inner`, { recursive: true }); // the temp writes, then the rename fails
+    expect(() => writeAtomic(`${dir}/blocked.json`, "x")).toThrow();
+    await expect(writeAtomicAsync(`${dir}/blocked.json`, "x")).rejects.toThrow();
+    expect(readdirSync(dir).sort()).toEqual(["blocked.json", "memo.json", "memo.json.tmp"]); // no temp left behind
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
