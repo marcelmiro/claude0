@@ -7,7 +7,6 @@ import {
   liveSessions,
   dueWakes,
   sendToAny,
-  shellQuote,
   parseWakeWindow,
   WAKE_WINDOW_FORMAT,
   type CheckDeps,
@@ -51,11 +50,6 @@ describe("dueWakes", () => {
     const disp = new Map([snoozed("prompted", NOW - 1, { note: "check the run" }), snoozed("plain", NOW - 1)]);
     const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set(["prompted"]));
     expect(woken.map((w) => w.sessionId)).toEqual(["plain"]);
-  });
-
-  test("shellQuote survives quotes and shell metacharacters", async () => {
-    const prompt = `it's $HOME; \`id\` "x" && echo pwned`;
-    expect(await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text()).toBe(prompt);
   });
 
   test("empty inputs wake nothing", () => {

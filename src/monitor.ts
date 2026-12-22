@@ -69,6 +69,7 @@ import { homedir } from "os";
 import { readFileSync, unlinkSync, writeFileSync } from "fs";
 import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, TransitionEvent } from "./types";
 import { has, isRecord, parseJson } from "./core/parse";
+import { errorText } from "./shared/error-text.js";
 
 // ---------------------------------------------------------------------------
 // Debug logging — only active when ~/.config/claude0/debug.log exists
@@ -236,7 +237,7 @@ async function main(): Promise<void> {
     // blank until the file is fixed. Degrade to defaults and say so on stderr.
     loadConfig().catch((error: unknown) => {
       traceCatch(error);
-      console.error(`claude0 status: ${error instanceof Error ? error.message : String(error)} — using defaults`);
+      console.error(`claude0 status: ${errorText(error)} — using defaults`);
       return configCache();
     }),
     loadState(),

@@ -12,6 +12,7 @@ import { homedir } from "os";
 import { PATHS, loadConfig } from "./core/config";
 import { decidePaste, lockOwnerAlive, pasteImageLockDir, RECEIVE_COMMAND, SSH_OPTIONS } from "./core/image-paste";
 import { traceCatch } from "./core/debug";
+import { errorText } from "./shared/error-text.js";
 
 const LOCK_DIR = pasteImageLockDir(process.env.CLAUDE0_HOME ?? homedir());
 const PNG_PATH = `${PATHS.dir}/paste-image.png`;
@@ -82,7 +83,7 @@ export async function pasteImage(): Promise<void> {
     if (acquireLock() === "held") return; // a sibling run from the same key press is already pasting
   } catch (error) {
     traceCatch(error);
-    log(`lock failed: ${error instanceof Error ? error.message : String(error)}`);
+    log(`lock failed: ${errorText(error)}`);
     await notify("Image paste could not start — see paste-image.log");
     return;
   }
@@ -122,7 +123,7 @@ export async function pasteImage(): Promise<void> {
   } catch (error) {
     traceCatch(error);
     // A missing ssh/osascript or an unreadable pasteboard file must still end in a notification.
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorText(error);
     log(`crashed: ${reason}`);
     await notify(`Image paste failed: ${reason}`);
   } finally {

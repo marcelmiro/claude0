@@ -38,6 +38,7 @@ import { popupGeometry, previewPath, type PreviewFile } from "../preview/viewer"
 import { wakeLatch } from "../core/wake-latch";
 import { isRecord, parseJson, str } from "../core/parse";
 import { traceCatch } from "../core/debug";
+import { errorText } from "../shared/error-text.js";
 
 const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 
@@ -873,7 +874,7 @@ export function runSidebarRenderer(): void {
       console.error(`[sidebar] preview window=${win.windowId} items=${file.ids.length} index=${file.index}`);
     } catch (e) {
       traceCatch(e);
-      console.error(`[sidebar] preview failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`[sidebar] preview failed: ${errorText(e)}`);
       showFlash(win, "preview failed");
       paint(win);
     }

@@ -1,6 +1,7 @@
 // Dictation (ADR 37, docs/portkey.md § Dictation): the mic, the level meter, the recorder
 // and the take's trace.
 import { signal } from "@preact/signals";
+import { errorText } from "/error-text.js";
 import { traceCatch } from "./trace.js";
 
 // One mic stream for the page's life: iOS asks permission once per app launch and a
@@ -34,9 +35,6 @@ export function dtrace(step, extra = {}) {
     traceCatch(err);
   });
 }
-// Any thrown object's `message`, not only an Error's: iOS's OverconstrainedError may not be one.
-/** @param {unknown} err */
-const errorText = (err) => (err instanceof Object && "message" in err ? String(err.message) : String(err));
 // Don't gate recording on an AnalyserNode "is audio flowing" check: in the iOS PWA it read
 // pure silence for 8s while MediaRecorder captured every word (counted aloud: 1–18 all
 // transcribed, detector fired on its timeout at "fifteen").

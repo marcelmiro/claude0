@@ -14,6 +14,7 @@ import { loadNativeAddresses, type NativeAddress } from "./session-state";
 import { parseHookEvent } from "./claude-formats";
 import { has, isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 export const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
@@ -141,7 +142,7 @@ async function checkHandoff(child: string, to: string, live: NativeAddress[]): P
     return handoffRefusal(store, child, to, live);
   } catch (e) {
     traceCatch(e);
-    log(`handoff: ${e instanceof Error ? e.message : String(e)}`);
+    log(`handoff: ${errorText(e)}`);
     return "Could not verify the recipient. Give the user the message here.";
   } finally {
     store?.close();
@@ -226,13 +227,13 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
           break;
         } catch (e) {
           traceCatch(e);
-          log(`wake ${sessionId}: inbox update attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
+          log(`wake ${sessionId}: inbox update attempt ${attempt} failed: ${errorText(e)}`);
           await Bun.sleep(1000);
         }
       }
     } catch (e) {
       traceCatch(e);
-      log(`wake ${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+      log(`wake ${sessionId}: ${errorText(e)}`);
     }
     // Nothing launched (no repo, transcript or tmux session, or an error): fail the send now,
     // and let the next one retry.
@@ -282,7 +283,7 @@ export async function peerHook(): Promise<void> {
     );
   } catch (e) {
     traceCatch(e);
-    log(`hook: ${e instanceof Error ? e.message : String(e)}`);
+    log(`hook: ${errorText(e)}`);
   }
 }
 

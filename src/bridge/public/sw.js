@@ -98,6 +98,7 @@ const SHELL_PATHS = [
   "/trace.js",
   "/wait-state.js",
   "/message-text.js",
+  "/error-text.js",
   "/manifest.json",
   "/icon-512.png",
   "/apple-touch-icon.png",

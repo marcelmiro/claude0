@@ -36,7 +36,7 @@ import {
   killPane,
 } from "./tmux";
 import { isPermissionPrompt, type SessionStatus } from "./status";
-import { recoverWorktreeTranscript } from "./recover";
+import { isDirectory, recoverWorktreeTranscript } from "./recover";
 import { buildBaseName } from "./notifications";
 import { inheritName, loadNameCache, saveNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
@@ -362,15 +362,6 @@ export async function restoreState(sessionId: string, repoPath: string, baseRepo
 }
 
 /** True iff `path` exists and is a directory. Bun-native stat, guarded (mirrors tailRecords). */
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await Bun.file(path).stat()).isDirectory();
-  } catch (err) {
-    traceCatch(err);
-    return false; // missing path / stat failure
-  }
-}
-
 /**
  * Resume an archived session from the phone: launch `claude --resume=<id>` in its original
  * repo dir as a new tmux window and BLOCK until it's ready to drive. Registration (the

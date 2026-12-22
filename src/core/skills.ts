@@ -4,6 +4,7 @@ import { basename, join } from "path";
 import type { SlashCommand } from "../types";
 import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { readText } from "./config";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -100,15 +101,6 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
 }
 
 /** The file's text, or "" when it can't be read (which every parser reads as null). */
-async function readText(path: string): Promise<string> {
-  try {
-    return await Bun.file(path).text();
-  } catch (err) {
-    traceCatch(err);
-    return "";
-  }
-}
-
 /**
  * Skills + commands of the plugins enabled in settings, named `<plugin>:<name>` as
  * Claude Code registers them. Enablement merges user → project → project-local
@@ -124,15 +116,15 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
   }
   const enabled: Record<string, boolean> = {};
   for (const file of settingsFiles) {
-    Object.assign(enabled, parseClaudeSettings(await readText(file))?.enabledPlugins);
+    Object.assign(enabled, parseClaudeSettings((await readText(file)) ?? "")?.enabledPlugins);
   }
-  const installed = parseInstalledPlugins(await readText(join(claudeHome, "plugins", "installed_plugins.json")))?.plugins ?? {};
+  const installed = parseInstalledPlugins((await readText(join(claudeHome, "plugins", "installed_plugins.json"))) ?? "")?.plugins ?? {};
 
   const out: SlashCommand[] = [];
   for (const [id, on] of Object.entries(enabled)) {
     const root = on ? installed[id]?.find((e) => e.installPath !== undefined && existsSync(e.installPath))?.installPath : undefined;
     if (!root) continue;
-    const manifest = parsePluginManifest(await readText(join(root, ".claude-plugin", "plugin.json")));
+    const manifest = parsePluginManifest((await readText(join(root, ".claude-plugin", "plugin.json"))) ?? "");
     const found = await readClaudeDir(root, "plugin");
     for (const rel of [manifest?.skills ?? []].flat()) {
       const dir = join(root, rel);

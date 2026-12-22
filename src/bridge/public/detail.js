@@ -33,7 +33,7 @@ import {
   transcriptFresh,
 } from "./state.js";
 import { bangKey, commandBody, dialogSig, EDIT_TOOLS, isPromptTurn, isSlashCommand, sendLanded, upCountByIndex } from "./transcript.js";
-import { attentionSessions, dotStyle, listTitle, shortMode, usageColor } from "./session-format.js";
+import { attentionSessions, dotStyle, listTitle, plural, shortMode, usageColor } from "./session-format.js";
 import { back, gotoNextAttention, listUnconfirmedSince, open, refreshSubagent, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { lastTranscriptPushAt, streamLive } from "./stream.js";
 import { restoreSession } from "./actions.js";
@@ -982,7 +982,6 @@ export function Detail() {
 // reachable — the drill-in is the only place a phone user can read them (tool_results are
 // stripped from the thread). Running rows show elapsed time on the right, finished ones
 // time since.
-const plural = (/** @type {number} */ n, /** @type {string} */ word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const THREAD_WINDOW = 100; // turns drawn on open
 const THREAD_WINDOW_STEP = 200; // turns added each time the reader nears the top

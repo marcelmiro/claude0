@@ -9,6 +9,7 @@
 
 import { closeSync, constants, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
 import { basename } from "node:path";
+import { callerSite, describe, firstLine, repeatsNote } from "../shared/error-text.js";
 import { PATHS } from "./config";
 
 // Read lazily: config.ts traces its own catches, so this module loads while config.ts is still loading.
@@ -69,22 +70,6 @@ export async function debugLog(msg: string): Promise<void> {
   if (debugEnabled()) append(msg);
 }
 
-/** `at fn (/abs/file.ts:12:5)` → `file.ts:12 fn`. */
-function frameSite(frame: string): string {
-  const m = /^at (?:(\S+) \()?(.+?):(\d+):\d+\)?$/.exec(frame);
-  if (!m) return frame;
-  return `${m[2] ? basename(m[2]) : "?"}:${m[3]}${m[1] ? ` ${m[1]}` : ""}`;
-}
-
-/**
- * The frame that called traceCatch and the one above it: a shared helper's catch (parseJson) names
- * its caller too. A caller that ends in `return helper(…)` is a tail call, so the frame shown is its own caller's.
- */
-function callerSite(stack: string | undefined): string {
-  const [site, caller] = (stack?.split("\n").slice(2, 4) ?? []).map((f) => frameSite(f.trim()));
-  return site ? (caller ? `${site} ← ${caller}` : site) : "unknown";
-}
-
 /**
  * Records an error a catch swallows on purpose — its call site and message — in the opt-in
  * debug log. Synchronous and never throws, so it fits any catch; costs one cached check when
@@ -103,9 +88,7 @@ export function traceCatch(err: unknown): void {
       return;
     }
     lastTrace.set(key, { at: now, skipped: 0 });
-    const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    const repeats = last?.skipped ? ` (+${last.skipped} like it since the last line)` : "";
-    append(`caught ${site}: ${text.split("\n")[0]}${repeats}`);
+    append(`caught ${site}: ${firstLine(describe(err))}${repeatsNote(last?.skipped ?? 0)}`);
   } catch {
     // String() throws on a null-prototype value: a trace must never skip the catch's own fallback.
   }

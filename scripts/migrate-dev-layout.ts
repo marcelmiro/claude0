@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, unlink, writeFile, link } from "node:fs/promises";
 import { isRecord, parseJson, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
+import { errorText } from "../src/shared/error-text.js";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -354,7 +355,7 @@ async function rewriteKnownState(manifest: MigrationManifest, backupRoot: string
     try {
       if (await rewriteFile(file, mappings, backupRoot, home)) changed++;
     } catch (error) {
-      throw new Error(`failed to rewrite ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`failed to rewrite ${file}: ${errorText(error)}`, { cause: error });
     }
   }
   return changed;
@@ -577,7 +578,7 @@ if (import.meta.main) {
   await main().catch((error) => {
     traceCatch(error);
 
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorText(error));
     process.exit(1);
   });
 }

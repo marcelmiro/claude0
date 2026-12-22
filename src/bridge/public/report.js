@@ -24,6 +24,7 @@ import {
 import { passage } from "./search-jump.js";
 import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
+import { plural } from "./session-format.js";
 import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
 import { fmtElapsed, fmtGap, isIdlePing, senderName, StepRows, toolLabel, Turn, useTick } from "./turn.js";
 
@@ -34,8 +35,6 @@ import { fmtElapsed, fmtGap, isIdlePing, senderName, StepRows, toolLabel, Turn, 
 /** @typedef {import("./markup.js").Markup} Markup */
 /** @typedef {NonNullable<ReturnType<typeof import("./search-jump.js").resolveSearchHit>>} SearchHit the turn a search opened on, and the passage in it */
 /** @typedef {SearchHit | null | false | undefined} Hit a search hit, when it falls inside what a component draws */
-
-const plural = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // Mark a rendered text node, never the markdown source or HTML. Links, code and the
 // source used for copying stay intact. A non-visible match (e.g. link URL) keeps its cue.

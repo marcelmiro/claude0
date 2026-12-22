@@ -6,6 +6,7 @@ import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
 import { isOneOf, isRecord as isObject } from "./parse";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 // CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
@@ -91,6 +92,16 @@ export async function writeAtomicAsync(path: string, text: string): Promise<void
   }
 }
 
+/** A file's text, or null when it can't be read (missing, unreadable). */
+export async function readText(path: string): Promise<string | null> {
+  try {
+    return await Bun.file(path).text();
+  } catch (err) {
+    traceCatch(err);
+    return null;
+  }
+}
+
 function cloneDefault(): Config {
   return structuredClone(DEFAULT_CONFIG);
 }
@@ -162,7 +173,7 @@ export function validateConfig(value: unknown): Config {
     try {
       pbsKeyEquivalent(imagePasteKey);
     } catch (error) {
-      throw new Error(`terminal.imagePasteKey: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`terminal.imagePasteKey: ${errorText(error)}`, { cause: error });
     }
   }
 
@@ -351,7 +362,7 @@ export function parseConfigJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`Invalid JSON: ${errorText(error)}`, { cause: error });
   }
 }
 
@@ -385,7 +396,7 @@ export async function loadConfig(): Promise<Config> {
   try {
     return (cachedConfig = validateConfig(raw));
   } catch (error) {
-    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${error instanceof Error ? error.message : String(error)}`, {
+    throw new Error(`Invalid Claude0 config at ${PATHS.config}: ${errorText(error)}`, {
       cause: error,
     });
   }

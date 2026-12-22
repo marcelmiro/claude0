@@ -97,6 +97,8 @@ import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
 import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS, CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
+import { firstLine, repeatsNote } from "../shared/error-text.js";
+import { NET_TRACE_CAP } from "../shared/net-trace.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -278,6 +280,8 @@ const STATIC: Record<string, string> = {
   "/wait-state.js": "../../shared/wait-state.js",
   // Attachment refs + skill insertion: built by the bridge, read back by the phone — served unbuilt.
   "/message-text.js": "../../shared/message-text.js",
+  // Errors as log text and their call site, shared with the host's traceCatch — served unbuilt.
+  "/error-text.js": "../../shared/error-text.js",
   "/manifest.json": "manifest.json",
   "/icon-512.png": "icon-512.png",
   "/apple-touch-icon.png": "apple-touch-icon.png",
@@ -1420,10 +1424,8 @@ function caughtErrorLine(e: unknown, device: string): string | null {
   const entry: Untrusted<CaughtError> = e;
   if (typeof entry.site !== "string" || typeof entry.message !== "string") return null;
   const C = CAUGHT_FIELD_CAPS;
-  // Each field to its first line: debug.log is one line per entry, and a phone's newline would forge another writer's.
-  const oneLine = (v: string, max: number) => v.slice(0, max).split(/[\r\n]/)[0];
-  const repeats =
-    typeof entry.repeats === "number" && entry.repeats > 0 ? ` (+${Math.floor(entry.repeats)} like it since the last line)` : "";
+  const oneLine = (v: string, max: number) => firstLine(v.slice(0, max));
+  const repeats = typeof entry.repeats === "number" ? repeatsNote(Math.floor(entry.repeats)) : "";
   const at = typeof entry.at === "string" ? ` at ${oneLine(entry.at, C.at)}` : "";
   return `caught phone ${device} ${oneLine(entry.site, C.site)}${at}: ${oneLine(entry.message, C.message)}${repeats}`;
 }
@@ -2063,7 +2065,7 @@ async function route(req: Request): Promise<Response> {
       return [];
     });
     if (Array.isArray(entries)) {
-      const list: unknown[] = entries.slice(0, 50);
+      const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
       for (const e of list) {
         const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
         console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);

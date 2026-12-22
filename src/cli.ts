@@ -91,6 +91,7 @@ import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSy
 import { parseClaudeSettings, parseHookEvent } from "./core/claude-formats";
 import { has, isRecord, parseJson } from "./core/parse";
 import { surviveUnhandledRejections, traceCatch } from "./core/debug";
+import { errorText } from "./shared/error-text.js";
 
 const home = homedir();
 
@@ -1616,7 +1617,7 @@ export async function doctor(): Promise<void> {
     config = await loadConfig();
   } catch (error) {
     traceCatch(error);
-    configError = error instanceof Error ? error.message : String(error);
+    configError = errorText(error);
   }
   process.exitCode = await runDoctor({
     home: process.env.CLAUDE0_HOME ?? home,
@@ -2064,7 +2065,7 @@ export async function daemon(): Promise<void> {
       }
     } catch (e) {
       traceCatch(e);
-      console.error(`[search-index] pass failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`[search-index] pass failed: ${errorText(e)}`);
       process.exitCode = 1;
     }
     return;
@@ -2132,12 +2133,12 @@ export async function daemon(): Promise<void> {
     });
     watcher.on("error", (e) => {
       traceCatch(e);
-      console.error(`[daemon] status watch failed, polling only: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`[daemon] status watch failed, polling only: ${errorText(e)}`);
       watcher.close();
     });
   } catch (e) {
     traceCatch(e);
-    console.error(`[daemon] can't watch ${NATIVE_STATUS_DIR}, polling only: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[daemon] can't watch ${NATIVE_STATUS_DIR}, polling only: ${errorText(e)}`);
   }
 
   let lastWakePass = 0;

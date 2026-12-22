@@ -15,6 +15,7 @@ import { C, fg } from "../sidebar/ansi";
 import { paintLine, plain, renderTranscript, type Doc, type Highlight } from "./render";
 import { isRecord, num, str, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
+import { errorText } from "../shared/error-text.js";
 
 /** What the daemon hands the viewer: the rows J/K flip through and where to start. */
 export interface PreviewFile {
@@ -168,7 +169,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
     file = JSON.parse(readFileSync(previewPath(windowId), "utf8"));
   } catch (e) {
     traceCatch(e);
-    log(`open window=${windowId} unreadable preview file: ${e instanceof Error ? e.message : String(e)}`);
+    log(`open window=${windowId} unreadable preview file: ${errorText(e)}`);
     return;
   }
   const preview = parsePreviewFile(file);
