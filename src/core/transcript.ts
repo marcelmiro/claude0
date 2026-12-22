@@ -409,6 +409,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   const scanIndex = new Map<string, number>();
   const mainline: { uuid: string; idx: number }[] = [];
   const children = new Map<string, TranscriptRecord[]>(); // parentUuid → child records, file order
+  const summaryByTip = new Map<string, TranscriptRecord>(); // pre-compaction tip uuid → the summary written over it
   let sawConversational = false;
   let idx = 0;
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
@@ -423,6 +424,8 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
         const siblings = children.get(record.parentUuid);
         if (siblings) siblings.push(record);
         else children.set(record.parentUuid, [record]);
+        const tip = record.isCompactSummary && byId.get(record.parentUuid)?.logicalParentUuid;
+        if (tip) summaryByTip.set(tip, record);
       }
     }
     const conversational = record.type === "user" || record.type === "assistant";
@@ -455,6 +458,11 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
         : typeof record.logicalParentUuid === "string"
           ? record.logicalParentUuid
           : null;
+    // Claude Code can link a `/compact` to the pre-compaction tip instead of its summary
+    // (seen on a freshly forked session). They share a promptId; a prompt typed after
+    // rewinding to that tip has its own, and stays off the compaction.
+    const summary = id === null ? undefined : summaryByTip.get(id);
+    if (summary?.uuid && summary.promptId && summary.promptId === record.promptId && !seen.has(summary.uuid)) id = summary.uuid;
     // Claude Code sometimes writes a compact_boundary whose `logicalParentUuid` exists
     // nowhere on disk (observed on a real manual /compact: the phantom uuid vs. the
     // `/compact` command record it should have referenced). The conversation logically
@@ -509,16 +517,18 @@ const COMPACT_COMMAND = /^\/compact(\s|$)/;
  * reads as one event. Claude Code writes the command record AFTER the summary (stamped
  * with its earlier submit time), and a `/compact` queued behind a running turn also as
  * bare text BEFORE the boundary — left alone, the summary renders above the command that
- * caused it and the command shows twice.
+ * caused it and the command shows twice. Replies the compaction kept verbatim sit between
+ * the two, stamped before the summary.
  */
 function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
   const isCompact = (t: TranscriptTurn | undefined): t is TranscriptTurn & { command: string } =>
     !!t?.command && COMPACT_COMMAND.test(t.command);
   const out: TranscriptTurn[] = [];
+  const folded = new Set<TranscriptTurn>();
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!;
     if (!turn.compactSummary) {
-      out.push(turn);
+      if (!folded.has(turn)) out.push(turn);
       continue;
     }
     let command: string | undefined;
@@ -527,9 +537,12 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
       out.pop();
       command = before.command;
     }
-    const after = turns[i + 1];
+    const kept = (t: TranscriptTurn | undefined) => !!t?.at && !!turn.at && !t.compactSummary && Date.parse(t.at) < Date.parse(turn.at);
+    let next = i + 1;
+    while (kept(turns[next]) && !isCompact(turns[next])) next++;
+    const after = turns[next];
     if (isCompact(after)) {
-      i++;
+      folded.add(after);
       command = after.command;
     }
     out.push(command ? { ...turn, compact: { ...turn.compact, command } } : turn);

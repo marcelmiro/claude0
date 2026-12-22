@@ -878,6 +878,106 @@ test("parseActiveBranch folds a queued /compact's bare-text echo before the boun
   expect(turns[2]!.compact?.command).toBe("/compact keep the API notes");
 });
 
+// Claude Code 2.1.355 on a freshly forked session: the caveat hangs off the pre-compaction
+// tip, so parentUuid alone walks past the boundary and its summary.
+const bypassed = (after: object[]) =>
+  [
+    { type: "user", uuid: "u1", parentUuid: null, message: { role: "user", content: "first prompt" } },
+    { type: "assistant", uuid: "a1", parentUuid: "u1", message: { role: "assistant", content: "done" } },
+    {
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "cb",
+      parentUuid: null,
+      logicalParentUuid: "a1",
+      compactMetadata: { trigger: "manual" },
+    },
+    {
+      type: "user",
+      uuid: "sum",
+      parentUuid: "cb",
+      promptId: "p1",
+      isCompactSummary: true,
+      message: { role: "user", content: "the summary" },
+    },
+    ...after,
+  ]
+    .map((r) => JSON.stringify(r))
+    .join("\n");
+
+test("parseActiveBranch reaches the summary when /compact is linked to the pre-compaction tip", () => {
+  const turns = parseActiveBranch(
+    bypassed([
+      {
+        type: "user",
+        uuid: "cav",
+        parentUuid: "a1",
+        promptId: "p1",
+        isMeta: true,
+        message: { role: "user", content: "<local-command-caveat>Caveat</local-command-caveat>" },
+      },
+      {
+        type: "user",
+        uuid: "c1",
+        parentUuid: "cav",
+        promptId: "p1",
+        message: { role: "user", content: "<command-name>/compact</command-name>" },
+      },
+      { type: "user", uuid: "n1", parentUuid: "c1", promptId: "p2", message: { role: "user", content: "next prompt" } },
+    ]),
+  );
+  expect(texts(turns)).toEqual(["first prompt", "done", "the summary", "next prompt"]);
+  expect(turns[2]!.compact).toEqual({ trigger: "manual", command: "/compact" });
+});
+
+test("parseActiveBranch leaves out a compaction rewound to just before it", () => {
+  const turns = parseActiveBranch(
+    bypassed([{ type: "user", uuid: "n1", parentUuid: "a1", promptId: "p2", message: { role: "user", content: "after the rewind" } }]),
+  );
+  expect(texts(turns)).toEqual(["first prompt", "done", "after the rewind"]);
+});
+
+test("parseActiveBranch folds /compact past the replies a compaction kept after its summary", () => {
+  const turns = parseActiveBranch(
+    [
+      { type: "system", subtype: "compact_boundary", uuid: "cb", parentUuid: null, compactMetadata: { trigger: "manual" } },
+      {
+        type: "user",
+        uuid: "sum",
+        parentUuid: "cb",
+        timestamp: "2026-12-03T20:00:17.600Z",
+        isCompactSummary: true,
+        message: { role: "user", content: "the summary" },
+      },
+      {
+        type: "assistant",
+        uuid: "k1",
+        parentUuid: "sum",
+        timestamp: "2026-12-03T12:44:25.578Z",
+        message: { role: "assistant", content: "kept reply" },
+      },
+      {
+        type: "user",
+        uuid: "c1",
+        parentUuid: "k1",
+        timestamp: "2026-12-03T19:59:09.838Z",
+        message: { role: "user", content: "<command-name>/compact</command-name>" },
+      },
+      {
+        type: "user",
+        uuid: "n1",
+        parentUuid: "c1",
+        timestamp: "2026-12-03T20:05:00.000Z",
+        message: { role: "user", content: "next prompt" },
+      },
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n"),
+  );
+  expect(texts(turns)).toEqual(["the summary", "kept reply", "next prompt"]);
+  expect(turns[0]!.compact).toEqual({ trigger: "manual", command: "/compact" });
+});
+
 test("parseActiveBranch keeps an auto-compaction's metadata and folds no neighbouring command", () => {
   const raw = [
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "go implement" }),
