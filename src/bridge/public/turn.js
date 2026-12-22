@@ -90,11 +90,14 @@ function TeammateRow({ msg, at }) {
   const tint = (msg.color && TM_COLORS[msg.color]) || "var(--muted)";
   let body = msg.body;
   let isJson = false;
-  try {
-    body = JSON.stringify(JSON.parse(msg.body), null, 2);
-    isJson = true;
-  } catch (err) {
-    traceCatch(err);
+  // Most teammate messages are prose: parse only one that opens like a JSON object or array.
+  if (/^\s*[[{]/.test(msg.body)) {
+    try {
+      body = JSON.stringify(JSON.parse(msg.body), null, 2);
+      isJson = true;
+    } catch (err) {
+      traceCatch(err);
+    }
   }
   return html`<div class="tm-bubble" style=${`border-left-color:${open ? tint : "var(--border)"}`}>
     <div class="tm-head" onClick=${() => setOpen(!open)}>
