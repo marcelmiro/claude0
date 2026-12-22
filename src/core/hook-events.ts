@@ -30,17 +30,6 @@ export function eventLogPath(sessionId: string): string {
   return `${EVENTS_DIR}/${sessionId}.jsonl`;
 }
 
-/** Whether an event log exists for this session (drives the opt-in fallback). */
-export function hasEventLog(sessionId: string): boolean {
-  try {
-    readFileSync(eventLogPath(sessionId));
-    return true;
-  } catch (err) {
-    traceCatch(err);
-    return false;
-  }
-}
-
 /**
  * Read a session's hook events in append order (newest last); [] if no log. The
  * writer rotates the log to `.old` at 200 lines, so the rotated half comes first.

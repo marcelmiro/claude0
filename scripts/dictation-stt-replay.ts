@@ -13,26 +13,24 @@
  * the mis-hearings learned before it. Results are cached in /tmp/dictation-stt-replay/<variant>.jsonl,
  * so re-running resumes; delete a file to redo it.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import {
-  AUDIO_DIR,
-  buildContext,
-  DICTATION_LOG_PATH,
-  openaiKey,
-  parseDictationLogLine,
-  readLearned,
-  sttFields,
-  transcribe,
-  type DictationContext,
-  type DictationLogLine,
-} from "../src/core/dictation";
+import { appendFileSync, mkdirSync, readdirSync } from "node:fs";
+import { AUDIO_DIR, buildContext, openaiKey, readLearned, sttFields, transcribe, type DictationContext } from "../src/core/dictation";
 import { isRecord, parseJson, str } from "../src/core/parse";
 import { readPersonalVocab } from "../src/core/dictation-vocab";
-import { getTranscript } from "../src/core/session-api";
-import { traceCatch } from "../src/core/debug";
+import {
+  distance,
+  groundTruth,
+  mean,
+  pct,
+  readLog,
+  readResults,
+  repairResults,
+  takeFlag,
+  turnsBefore,
+  words,
+  type Take,
+} from "./dictation-eval";
 
-type Take = { id: string; at: string; sessionId: string; raw: string };
-type Sent = { at: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string };
 type Result = { id: string; ms: number; text: string; error?: string };
 
 /** A line this script appended to its results file, or null. */
@@ -44,43 +42,22 @@ const parseResult = (line: string): Result | null => {
 };
 
 const args = process.argv.slice(2);
-const flag = (name: string) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args.splice(i, 2)[1] : undefined;
-};
-const SINCE = flag("since") ?? "";
-const ONLY = flag("only")?.split(",");
+const SINCE = takeFlag(args, "since") ?? "";
+const ONLY = takeFlag(args, "only")?.split(",");
 const LAST_CHARS = 1000;
 const OUT = "/tmp/dictation-stt-replay";
 mkdirSync(OUT, { recursive: true });
 const key = openaiKey();
 if (!key) throw new Error("no OpenAI key");
 
-const log = readFileSync(DICTATION_LOG_PATH, "utf8")
-  .trim()
-  .split("\n")
-  .flatMap((l) => parseDictationLogLine(l) ?? []);
 const audio = new Map(readdirSync(AUDIO_DIR).map((f) => [f.replace(/\.[^.]+$/, ""), `${AUDIO_DIR}/${f}`]));
-const takes: Take[] = log.filter(
-  (r): r is Extract<DictationLogLine, { kind: "take" }> =>
-    r.kind === "take" && !!r.raw && audio.has(r.id) && r.at >= SINCE && (!ONLY || ONLY.some((p) => r.id.startsWith(p))),
-);
-const sents: Sent[] = log.filter((r) => r.kind === "sent");
+const { takes, sents } = readLog({ since: SINCE, only: ONLY, keep: (t) => audio.has(t.id) });
 
 // --- context at the take's time ---
 const learnedAll = readLearned();
 const personal = readPersonalVocab()?.terms ?? [];
-const txCache = new Map<string, Awaited<ReturnType<typeof getTranscript>> | null>();
 async function contextFor(t: Take): Promise<{ ctx: DictationContext; last: string }> {
-  if (!txCache.has(t.sessionId))
-    txCache.set(
-      t.sessionId,
-      await getTranscript(t.sessionId).catch((err) => {
-        traceCatch(err);
-        return null;
-      }),
-    );
-  const turns = (txCache.get(t.sessionId)?.turns ?? []).filter((x) => !x.at || x.at < t.at);
+  const turns = await turnsBefore(t);
   const learned = learnedAll.filter((c) => c.at < Date.parse(t.at));
   let last = "";
   for (let i = turns.length - 1; i >= 0 && !last; i--) {
@@ -108,17 +85,8 @@ const variants: Record<string, (ctx: DictationContext, last: string) => [string,
 // --- run ---
 for (const [name, shape] of Object.entries(variants)) {
   const file = `${OUT}/${name}.jsonl`;
-  const done = new Set(
-    existsSync(file)
-      ? readFileSync(file, "utf8")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .flatMap((l) => parseResult(l)?.id ?? [])
-      : [],
-  );
-  // A run killed mid-append leaves a line with no newline; the next append would join it and both would be dropped.
-  if (existsSync(file) && !readFileSync(file, "utf8").endsWith("\n")) appendFileSync(file, "\n");
+  const done = new Set(readResults(file, parseResult).map((r) => r.id));
+  repairResults(file);
   const queue = takes.filter((t) => !done.has(t.id));
   let n = 0;
   const total = queue.length;
@@ -142,63 +110,12 @@ for (const [name, shape] of Object.entries(variants)) {
 }
 
 // --- score ---
-const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
-function edits(a: string[], b: string[]): { del: string; ins: string }[] {
-  const L = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--) L[i]![j] = a[i] === b[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
-  const out: { del: string; ins: string }[] = [];
-  let i = 0,
-    j = 0,
-    del: string[] = [],
-    ins: string[] = [];
-  const flush = () => {
-    if (del.length || ins.length) out.push({ del: del.join(" "), ins: ins.join(" ") });
-    del = [];
-    ins = [];
-  };
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      flush();
-      i++;
-      j++;
-    } else if (j < b.length && (i === a.length || L[i]![j + 1]! >= L[i + 1]![j]!)) ins.push(b[j++]!);
-    else del.push(a[i++]!);
-  }
-  flush();
-  return out;
-}
-const distance = (a: string, b: string) =>
-  edits(words(a), words(b)).reduce(
-    (n, e) => n + Math.max(e.del.split(" ").filter(Boolean).length, e.ins.split(" ").filter(Boolean).length),
-    0,
-  ) / Math.max(1, words(b).length);
-
-// Ground truth: a send carrying one dictation that is mostly that dictation (not mostly typed).
-const truth = new Map<string, { sent: string; handEdits: { del: string; ins: string }[] }>();
-for (const s of sents) {
-  if (s.dictations.length !== 1 || !s.dictations[0]!.id) continue;
-  const d = s.dictations[0]!;
-  const sent = s.sent.replace(/\s+[0-9a-f]{8}-[0-9a-f-]{27}\s*$/, "").trim();
-  if (distance(d.final, sent) > 0.3) continue;
-  truth.set(d.id!, { sent, handEdits: edits(words(d.final), words(sent)).filter((e) => e.del && e.ins && e.del.split(" ").length <= 4) });
-}
+const truth = groundTruth(sents);
 
 const results = Object.fromEntries(
-  Object.keys(variants).map((name) => [
-    name,
-    new Map(
-      readFileSync(`${OUT}/${name}.jsonl`, "utf8")
-        .trim()
-        .split("\n")
-        .flatMap((l) => parseResult(l) ?? [])
-        .map((r) => [r.id, r]),
-    ),
-  ]),
+  Object.keys(variants).map((name) => [name, new Map(readResults(`${OUT}/${name}.jsonl`, parseResult).map((r) => [r.id, r]))]),
 );
 const scored = takes.filter((t) => truth.has(t.id));
-const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))] ?? 0;
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const has = (text: string, phrase: string) => ` ${words(text).join(" ")} `.includes(` ${phrase} `);
 
 console.log(

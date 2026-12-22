@@ -67,7 +67,7 @@ export function describeKey(spec: string): string {
 }
 
 /** The `pbs` NSServicesStatus key naming an Automator Service's hotkey entry, as `defaults read` prints it. */
-export function pbsServiceKey(name: string): string {
+function pbsServiceKey(name: string): string {
   return `(null) - ${name} - runWorkflowAsService`;
 }
 
@@ -92,7 +92,7 @@ export function pbsServiceValue(keyEquivalent: string): string {
   return `{enabled_context_menu=1; enabled_services_menu=1; key_equivalent="${keyEquivalent}";}`;
 }
 
-export function serviceBundleDir(home: string): string {
+function serviceBundleDir(home: string): string {
   return `${home}/Library/Services/${SERVICE_NAME}.workflow`;
 }
 
@@ -105,7 +105,7 @@ export function pasteImageCommand(): string {
   return 'PATH="/opt/homebrew/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" exec "$HOME/.local/bin/claude0" paste-image';
 }
 
-export function xmlEscape(text: string): string {
+function xmlEscape(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 

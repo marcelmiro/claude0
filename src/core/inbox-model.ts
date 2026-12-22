@@ -170,12 +170,6 @@ export function addDays(now: number, days: number): string {
   return localYMD(now + days * 86_400_000);
 }
 
-/** Local midnight of a YYYY-MM-DD (new Date("YYYY-MM-DD") would be UTC). */
-export function localMidnight(ymd: string): number {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y!, m! - 1, d).getTime();
-}
-
 /**
  * Wake timestamp for a snooze-form commit: `h`/`d` are exact relative offsets
  * (1d = 24h from now — the re-confirmed Mac semantics), `t` is the
@@ -210,9 +204,6 @@ export function presetWakeAt(now: number, preset: WakePreset): number {
 }
 
 /** A snoozed session whose wake moment has passed — a full attention event. */
-export function isDue(until: number, now: number): boolean {
-  return until <= now;
-}
 
 /** Compact "how long ago" for the wake banner: 3d / 16h / 5m (never 0m). */
 export function snoozeSpan(snoozedAt: number, now: number): string {

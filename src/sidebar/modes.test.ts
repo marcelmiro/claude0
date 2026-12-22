@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderView, type ViewState } from "./rows";
-import { filterRepos, hitSection, jumpRepo, type RepoRow } from "./modes";
+import { filterRepos, jumpRepo, type RepoRow } from "./modes";
 import { plainLen } from "./ansi";
 import type { InboxSession } from "../core/inbox-model";
 import type { SearchHit } from "./search-protocol";
@@ -130,14 +130,6 @@ describe("search mode", () => {
   test("unfocused, a mode doesn't render — the glance surface stays the inbox", () => {
     const view = renderView(SESSIONS, vs({ focused: false, hits: [hit("a")] }), DIMS, NOW);
     expect(view.rows.join("\n")).toContain("NEEDS YOU");
-  });
-});
-
-describe("hitSection", () => {
-  test("live, parked, and not-in-inbox", () => {
-    expect(hitSection("live", SESSIONS, NOW)).toBe("needs-you");
-    expect(hitSection("snz", SESSIONS, NOW)).toBe("parked");
-    expect(hitSection("old", SESSIONS, NOW)).toBeNull();
   });
 });
 

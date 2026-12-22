@@ -41,7 +41,7 @@ const agoMs = (ms: number) => Date.now() - ms;
 // meta computeSessionsPayload attaches (rows arrive pre-ordered by section: needs-you →
 // running → parked → done, untagged rows last). Covers every status tier and every
 // inbox section, incl. a woken snooze and a blocked-with-note row.
-export const FIXTURE_SESSIONS: SessionRow[] = [
+const FIXTURE_SESSIONS: SessionRow[] = [
   {
     id: "fix-auth",
     repo: "claude0",
@@ -278,7 +278,7 @@ export const FIXTURE_SESSIONS: SessionRow[] = [
 // turn, and an open AskUserQuestion (question card + tags). Timestamps step back from
 // now so the 5-minute time-gap labels render.
 const m = 60_000;
-export const FIXTURE_TRANSCRIPT: TranscriptPayload = {
+const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   turns: [
     // Filler history padding the thread past the `?tail=` cutoff (40), so the design
     // loop exercises the partial first paint (loader row, then the full fill-in). The
@@ -759,7 +759,7 @@ const FIXTURE_APPROVAL: PendingApproval = {
   input: { command: FIXTURE_APPROVAL_COMMAND, description: "Generate the backfill SQL in batches" },
 };
 
-export const FIXTURE_REPOS: RepoEntry[] = [
+const FIXTURE_REPOS: RepoEntry[] = [
   { name: "throxy", path: "/Users/throxy/dev/throxy", branch: "main", isWorktree: false, recent: 0 },
   {
     name: "throxy",

@@ -12,7 +12,7 @@ import { PATHS } from "./config";
 
 // Allow-list of accepted image types → file extension. The filename is always our own
 // randomUUID (never the client's) so there's no path-traversal surface.
-export const IMAGE_EXT: Record<string, string> = {
+const IMAGE_EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",

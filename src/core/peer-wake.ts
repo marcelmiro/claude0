@@ -16,7 +16,7 @@ import { has, isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-export const PEERS_DIR = `${PATHS.dir}/peers`;
+const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
 /** How long the hook waits for a woken session's socket; its registered timeout adds the kill grace. */
 export const PEER_WAIT_MS = 45_000;

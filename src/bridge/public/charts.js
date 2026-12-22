@@ -103,7 +103,7 @@ function textW(t, px) {
   return ctx2d.measureText(t).width;
 }
 /** A path keeps its tail (the file name); anything else keeps its start. @param {string} t @param {number} w @param {number} px */
-export function fitText(t, w, px) {
+function fitText(t, w, px) {
   if (textW(t, px) <= w) return t;
   const tail = t.includes("/");
   let s = t;

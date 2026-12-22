@@ -23,12 +23,6 @@ export interface RepoRow {
   worktree: boolean;
 }
 
-/** Where a search hit sits in the inbox right now — null = not in it (archived past RECENT, or never filed). */
-export function hitSection(id: string, sessions: InboxSession[], now: number): Section | null {
-  const s = sessions.find((x) => x.id === id);
-  return s ? sectionOf(s, now) : null;
-}
-
 /**
  * Repos matching every query word (name, branch or directory name). A worktree
  * keeps its base row above it as context, so a match deep in a worktree list

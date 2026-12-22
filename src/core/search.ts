@@ -194,15 +194,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
 /** Each query word's sessions in the content index (undefined: the index can't answer). */
 type ContentHits = Map<string, Set<string> | undefined>;
 
-/**
- * Multi-word search: every word must appear in searchText or, through the index, in the
- * session's conversation. Returns score > 0 if all words match, 0 otherwise.
- * Score = sum of per-word best match scores + recency bonus.
- */
-export function scoreSearchEntry(entry: SearchEntry, words: string[], content: ContentHits = new Map()): number {
-  return scoreEntryDetailed(entry, words, content).score;
-}
-
 /** Tier a single word against a single field's text. */
 function wordFieldTier(field: string, word: string): number {
   if (!field) return 0;
@@ -214,14 +205,16 @@ function wordFieldTier(field: string, word: string): number {
 }
 
 /**
- * Score plus provenance: which field won (for the "why did this match" line). Named
+ * Multi-word search: every word must appear in searchText or, through the index, in the
+ * session's conversation. Score > 0 when all words match, else 0: the sum of per-word best
+ * match scores plus a recency bonus. With provenance: which field won (for the "why did this match" line). Named
  * fields (summary, name, etc.) score higher than raw searchText (which includes
  * conversation content) so metadata matches rank above conversation-only matches —
  * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
  * grouping in the TUI), so "claude0 resurrect" should rank by "resurrect", not by every
  * session that merely lives in claude0.
  */
-function scoreEntryDetailed(
+export function scoreEntryDetailed(
   entry: SearchEntry,
   words: string[],
   content: ContentHits,

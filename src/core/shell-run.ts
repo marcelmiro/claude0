@@ -12,8 +12,8 @@ import type { ShellRun } from "../types";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-export const SHELL_TIMEOUT_MS = 30_000;
-export const SHELL_OUTPUT_CAP = 64 * 1024;
+const SHELL_TIMEOUT_MS = 30_000;
+const SHELL_OUTPUT_CAP = 64 * 1024;
 export const SHELL_HISTORY = 20;
 
 /**

@@ -11,7 +11,7 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import {
   readEvents,
   eventsNewestFirst,
@@ -19,7 +19,6 @@ import {
   pendingToolCall,
   eventLogPath,
   EVENTS_DIR,
-  hasEventLog,
   logQuestionClosed,
   compactionInFlight,
   typedPromptAfter,
@@ -342,7 +341,7 @@ test("pendingToolCall: a question denied from the hook is closed by the close it
   expect(pendingToolCall(id)).toBeNull();
   // No log, no opt-in: the close never creates one (event-sourced status is opt-in by presence).
   logQuestionClosed({ ...ask, session_id: "sess-no-log" });
-  expect(hasEventLog("sess-no-log")).toBe(false);
+  expect(existsSync(eventLogPath("sess-no-log"))).toBe(false);
   // Just rotated: the open question sits in `.old` and there is no current file yet.
   const rotated = "sess-rotated";
   writeLog(rotated, [ask]);

@@ -16,7 +16,7 @@ import { traceCatch } from "../core/debug";
 const STALE_MS = 15_000;
 const IDLE_MS = 10 * 60_000;
 
-export function runQuery(entries: SearchEntry[], q: string, limit: number): { total: number; hits: SearchHit[] } {
+function runQuery(entries: SearchEntry[], q: string, limit: number): { total: number; hits: SearchHit[] } {
   const { results, total } = searchEntries(entries, q, limit);
   addContentSnippets(results);
   return {
