@@ -518,8 +518,9 @@ test("routing: a session verb answers only its own method, an unknown one or ano
   const { InboxStore } = await import("../core/inbox-store");
   const store = new InboxStore();
   try {
-    expect((await post("/sessions/rt%2Denc/snooze", { preset: "4h" })).status).toBe(200);
-    expect(store.dispositions().get("rt-enc")?.kind).toBe("snoozed");
+    // %252D decodes once to %2D; a second decode would make it "-".
+    expect((await post("/sessions/rt%252Denc/snooze", { preset: "4h" })).status).toBe(200);
+    expect(store.dispositions().get("rt%2Denc")?.kind).toBe("snoozed");
   } finally {
     store.close();
   }
