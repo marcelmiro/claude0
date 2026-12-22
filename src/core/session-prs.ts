@@ -197,8 +197,9 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
         if (!isPr(pr)) return;
         const key = `${slugOfUrl(pr.url)}#${pr.number}`;
         found.set(key, pr);
-        scan.refs[key] = Math.max(scan.refs[key] ?? 0, at);
-        order[key] = scan.refs[key]!;
+        const latest = Math.max(scan.refs[key] ?? 0, at);
+        scan.refs[key] = latest;
+        order[key] = latest;
       }),
     );
     await Promise.all(

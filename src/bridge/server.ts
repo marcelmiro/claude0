@@ -1020,6 +1020,16 @@ const HISTORY_PAGE = 50;
 const HISTORY_TTL_MS = 15_000;
 let historyCache: { ts: number; entries: SearchEntry[] } | null = null;
 
+/**
+ * A session's repo and base-repo paths: discovery's row, else (older than discovery's 24h
+ * archived sweep) its History row from the same engine that listed it; null when neither has it.
+ */
+async function sessionPaths(id: string, s: Session | undefined): Promise<{ repoPath: string; basePath: string } | null> {
+  if (s) return { repoPath: s.repoPath, basePath: s.baseRepoPath };
+  const entry = (await historyEntries()).find((e) => e.sessionId === id);
+  return entry ? { repoPath: entry.projectPath, basePath: entry.baseRepoPath } : null;
+}
+
 async function historyEntries(): Promise<SearchEntry[]> {
   if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.entries;
   const nameCache = await loadNameCache();
@@ -1783,7 +1793,8 @@ async function route(req: Request): Promise<Response> {
   const method = req.method;
 
   // --- Public: static shell (carries no secret/data) ---
-  if (method === "GET" && path in STATIC) return await staticResponse(STATIC[path]!);
+  const staticFile = STATIC[path];
+  if (method === "GET" && staticFile) return await staticResponse(staticFile);
 
   // --- Everything below is protected (request-guard.ts) ---
   const verdict = await guard(req);
@@ -2547,19 +2558,11 @@ async function route(req: Request): Promise<Response> {
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.
     if (s && s.status !== "archived") return json({ ok: true, sessionId: id } satisfies ActionReply);
-    let repoPath = s?.repoPath;
-    let basePath = s?.baseRepoPath;
-    if (!s) {
-      // Older than discovery's 24h archived sweep — a History row. Resolve its repo
-      // paths from the same engine that listed it.
-      const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      repoPath = entry.projectPath;
-      basePath = entry.baseRepoPath;
-    }
+    const paths = await sessionPaths(id, s);
+    if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     // Relocate to the base repo if the session's worktree was deleted, so the resume lands
     // (and doesn't fail `restoreSession`'s isDirectory guard). Mirrors the sidebar's resume path.
-    const effectivePath = await recoverWorktreeTranscript(id, repoPath!, basePath!);
+    const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
     const result = await restoreSession(id, effectivePath);
     // Restoring is an explicit way back in (ADR 35): clear the parked/archived fact —
     // only once the window exists, so a failed restore keeps the snooze or block.
@@ -2586,15 +2589,9 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(fork[1]!);
     const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
-    let repoPath = s?.repoPath;
-    let basePath = s?.baseRepoPath;
-    if (!s) {
-      const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      repoPath = entry.projectPath;
-      basePath = entry.baseRepoPath;
-    }
-    const result = await forkSession(id, repoPath!, basePath!, s?.name);
+    const paths = await sessionPaths(id, s);
+    if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+    const result = await forkSession(id, paths.repoPath, paths.basePath, s?.name);
     if (result.ok && result.sessionId) {
       try {
         getInboxStore()?.link(result.sessionId, id, "fork", Date.now());

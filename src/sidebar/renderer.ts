@@ -31,6 +31,7 @@ import { USER_SHELL, nameArg } from "../core/launch-command";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
 import { renderView, seedFallback, SNOOZE_UNITS, type ViewState, type VisibleRow } from "./rows";
+import type { Section } from "../types";
 import { filterRepos, jumpRepo, type Mode } from "./modes";
 import { parseSearchResponse, type SearchRequest, type SearchResponse } from "./search-protocol";
 import { C, fmtWakeAbs } from "./ansi";
@@ -564,13 +565,14 @@ export function runSidebarRenderer(): void {
   // FIRST so the demolition happens off-screen.
   async function killPaneOf(from: WinState, s: InboxSession | undefined, nextId?: string | null): Promise<void> {
     if (!s?.real) return;
+    const { paneId } = s.real;
     try {
-      const win = await windowOf(s.real.paneId);
+      const win = await windowOf(paneId);
       if (!win) return;
       const panes = (await Bun.$`tmux list-panes -t ${win} -F ${`#{pane_id}${SEP}#{pane_start_command}`}`.quiet().text())
         .trim()
         .split("\n")
-        .filter((l) => !l.startsWith(`${s.real!.paneId}${SEP}`) && !l.includes(STUB_MARK));
+        .filter((l) => !l.startsWith(`${paneId}${SEP}`) && !l.includes(STUB_MARK));
       if (panes.length === 0) {
         if (win === from.windowId) await handOffTo(nextId ?? null, win);
         wins.delete(win);
@@ -1018,7 +1020,7 @@ export function runSidebarRenderer(): void {
 
   // ── verbs / keys (port of the prototype keypress handler) ───────────────
 
-  const VERBS: Record<string, string[]> = {
+  const VERBS: Record<Section, string[]> = {
     "needs-you": ["s", "b", "e"],
     running: ["e"],
     parked: ["s", "b", "e"],
@@ -1172,7 +1174,7 @@ export function runSidebarRenderer(): void {
 
     const row = win.visible.find((v) => v.id === win.selectedId);
     const verb = ["s", "b", "e"].includes(ev.name) && !ev.shift ? ev.name : null;
-    if (verb && row && !VERBS[row.section]!.includes(verb)) {
+    if (verb && row && !VERBS[row.section].includes(verb)) {
       showFlash(win, row.section === "done" ? "archived — read-only" : `no '${verb}' here`);
       paint(win);
       return;
@@ -1594,8 +1596,9 @@ export function runSidebarRenderer(): void {
     await reclaimCorpses(panes);
     const byWindow = new Map<string, PaneRow[]>();
     for (const p of panes) {
-      if (!byWindow.has(p.windowId)) byWindow.set(p.windowId, []);
-      byWindow.get(p.windowId)!.push(p);
+      const list = byWindow.get(p.windowId);
+      if (list) list.push(p);
+      else byWindow.set(p.windowId, [p]);
     }
     await Promise.all(
       [...byWindow.entries()].map(async ([winId, winPanes]) => {
@@ -1716,8 +1719,9 @@ export function runSidebarRenderer(): void {
     const seen = new Set<string>();
     const byWindow = new Map<string, PaneRow[]>();
     for (const p of panes) {
-      if (!byWindow.has(p.windowId)) byWindow.set(p.windowId, []);
-      byWindow.get(p.windowId)!.push(p);
+      const list = byWindow.get(p.windowId);
+      if (list) list.push(p);
+      else byWindow.set(p.windowId, [p]);
     }
     for (const [winId, winPanes] of byWindow) {
       const stub = winPanes.find((p) => p.startCmd.includes(STUB_MARK));

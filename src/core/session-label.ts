@@ -20,14 +20,16 @@ export function disambiguateNames(items: Array<{ id: string; name: string }>, or
   for (const { id, name } of items) {
     if (!name) continue;
     let seen = seenPerName.get(name);
-    if (!seen) {
+    let ids = byName.get(name);
+    if (!seen || !ids) {
       seen = new Set();
+      ids = [];
       seenPerName.set(name, seen);
-      byName.set(name, []);
+      byName.set(name, ids);
     }
     if (seen.has(id)) continue;
     seen.add(id);
-    byName.get(name)!.push(id);
+    ids.push(id);
   }
   // Reserve every base name FIRST so a ` N` suffix can't collide with a name that
   // already exists literally (e.g. an AI name that happens to be "Foo 2").

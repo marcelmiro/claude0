@@ -156,7 +156,7 @@ export function bestMatch(matches: Match[]): number {
   let best = -1;
   let most = 0;
   matches.forEach((m, i) => {
-    const n = words.get(m.line)!.size;
+    const n = words.get(m.line)?.size ?? 0;
     if (n > most) [best, most] = [i, n];
   });
   return best;

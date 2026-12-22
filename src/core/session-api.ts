@@ -57,6 +57,7 @@ import type {
   ModelArg,
   PaneDialog,
   PaneStatusline,
+  PendingQuestion,
   PendingToolCall,
   RecordContent,
   QuestionAnswer,
@@ -1518,7 +1519,7 @@ export async function clearPaneInput(sessionId: string): Promise<SendResult> {
 }
 
 /** True when an AskUserQuestion is open (vs. a permission prompt or no pending tool). */
-export function hasOpenQuestion(pending: PendingToolCall | null): boolean {
+export function hasOpenQuestion(pending: PendingToolCall | null): pending is PendingToolCall & { question: PendingQuestion } {
   return pending?.name === "AskUserQuestion" && !!pending.question;
 }
 
@@ -2158,10 +2159,11 @@ const OPTION_ROW = /^(\s*(?:❯\s+)?)\d+\.\s+(.*)$/;
  * A dialog's cursor row. At column 0 only a numbered one counts: echoed prompts are
  * column-0 `❯` rows too, while AskUserQuestion's options are the only column-0 cursors.
  */
-const isCursorRow = (l: string) => {
+const cursorMatch = (l: string) => {
   const m = l.match(CURSOR_ROW);
-  return !!m && (m[1] !== "" || !!m[2]) && !NOTIFICATION_ROW.test(l);
+  return m && (m[1] !== "" || !!m[2]) && !NOTIFICATION_ROW.test(l) ? m : null;
 };
+const isCursorRow = (l: string) => cursorMatch(l) !== null;
 
 /**
  * Parse the dialog covering the input box, or null when the box is on screen (no dialog)
@@ -2211,11 +2213,14 @@ export function parseDialog(capture: string): PaneDialog | null {
   if (!region.length) return null;
 
   let cursorRow = -1;
-  for (let i = region.length - 1; i >= 0 && cursorRow < 0; i--) if (isCursorRow(region[i]!)) cursorRow = i;
+  let m: RegExpMatchArray | null = null;
+  for (let i = region.length - 1; i >= 0 && !m; i--) {
+    m = cursorMatch(region[i]!);
+    if (m) cursorRow = i;
+  }
   const rows: number[] = [];
   const labels: string[] = [];
-  if (cursorRow >= 0) {
-    const m = region[cursorRow]!.match(CURSOR_ROW)!;
+  if (m) {
     if (m[2]) {
       const numCol = region[cursorRow]!.indexOf(m[2]);
       const option = (l: string) => {
@@ -2713,13 +2718,13 @@ export async function answerSessionQuestion(
 ): Promise<SendResult<AnswerRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
-  if (toolUseId && toolUseId !== pending!.toolUseId) return { ok: false, reason: "stale-question" };
+  if (toolUseId && toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
   // One selection per question — a length mismatch means the client is out of sync
   // with the live prompt; reject before sending any keystroke to a wrong tab.
-  const questions = pending!.questions ?? [pending!.question!];
+  const questions = pending.questions ?? [pending.question];
   if (selections.length !== questions.length) return { ok: false, reason: "bad-selection" };
   // Intercepted by the hook → answer via the decision file, no pane required.
-  if (decideQuestion(sessionId, pending!.toolUseId, buildAnswersMap(questions, selections))) {
+  if (decideQuestion(sessionId, pending.toolUseId, buildAnswersMap(questions, selections))) {
     return { ok: true };
   }
   // Un-intercepted (native widget) → drive the live pane, but only when the picker is
@@ -2746,7 +2751,7 @@ export async function answerSessionQuestion(
 export async function clarifySessionQuestion(sessionId: string): Promise<SendResult<ClarifyRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
-  if (declineQuestion(sessionId, pending!.toolUseId)) return { ok: true };
+  if (declineQuestion(sessionId, pending.toolUseId)) return { ok: true };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   await scrollToBottom(paneId);

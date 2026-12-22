@@ -501,7 +501,8 @@ export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
       if (j - i >= 2) {
         // a burst before the newest prompt is history already reported on — it
         // folds; the work since that prompt stays expanded (portkey's rule)
-        const lastAt = turns[j]!.at ? Date.parse(turns[j]!.at!) : NaN;
+        const last = turns[j]!.at;
+        const lastAt = last ? Date.parse(last) : NaN;
         const stale = o.lastPromptAt !== undefined && !Number.isNaN(lastAt) && lastAt < o.lastPromptAt;
         if (stale) add([burstLine(turns.slice(i, j + 1), o.width)]);
         else for (const t of turns.slice(i, j + 1)) for (const it of turnItems(t, o)) add(it.lines);

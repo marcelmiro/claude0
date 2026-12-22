@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { closedPanes, isWakePromptRun, promptStartedRun, replacedInPane, replyEdge } from "./inbox-discovery";
-import type { DispositionRow } from "./inbox-store";
+import type { DispositionFields, DispositionRow } from "./inbox-store";
 import type { InboxSession } from "./inbox-model";
 
 const row = (id: string, paneId?: string): InboxSession => ({
@@ -49,7 +49,7 @@ test("closedPanes: a session that moved to another pane, or a pane-less previous
   expect(closedPanes([row("parked")], current(), new Set(["%1"]))).toEqual([]);
 });
 
-const disp = (over: Partial<DispositionRow>): DispositionRow => ({
+const disp = (over: Partial<DispositionFields>): DispositionRow => ({
   sessionId: "s",
   kind: "snoozed",
   until: 0,
@@ -66,7 +66,7 @@ test("isWakePromptRun: only a resumed prompted snooze starting to run is the wak
   expect(isWakePromptRun(disp({}))).toBe(false);
   // not yet resumed by the daemon (a manual resume mid-snooze), a block, or no disposition
   expect(isWakePromptRun(disp({ note: "check the run", autoResumed: false }))).toBe(false);
-  expect(isWakePromptRun(disp({ kind: "blocked", until: null, note: "keys" }))).toBe(false);
+  expect(isWakePromptRun({ ...disp({ note: "keys" }), kind: "blocked", until: null })).toBe(false);
   expect(isWakePromptRun(undefined)).toBe(false);
 });
 

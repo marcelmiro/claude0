@@ -35,7 +35,7 @@ import {
   readServiceTemplates,
   pbsServiceKeyLiteral,
   pbsServiceValue,
-  receiveRefusal,
+  receiveTarget,
   describeKey,
   IMAGE_MAX_BYTES,
   SERVICE_NAME,
@@ -1588,8 +1588,8 @@ export async function receiveImage(): Promise<void> {
     // no tmux server — reads as no client attached
   }
 
-  const refusal = receiveRefusal({ png: isPng(bytes), pane });
-  if (refusal) return refuse(refusal);
+  const target = receiveTarget({ png: isPng(bytes), pane });
+  if (!target.ok) return refuse(target.reason);
   let path: string | null = null;
   try {
     path = await saveUploadedBytes(bytes, "image/png");
@@ -1597,7 +1597,7 @@ export async function receiveImage(): Promise<void> {
     traceCatch(err);
   }
   if (!path) return refuse("could not store the image");
-  await sendBracketedPaste(pane!.id, path);
+  await sendBracketedPaste(target.pane.id, path);
 }
 
 // ---------------------------------------------------------------------------

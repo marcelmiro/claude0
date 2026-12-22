@@ -190,7 +190,7 @@ function sessionLine(
   const branch = s.pr?.branch ?? s.branch;
   const repo = abbreviateRepo(s.repo) + (branch ? `/${branch}` : "");
   const prColor = (s.pr?.number && PR_CHIP_COLOR[s.pr.state]) || "";
-  const prText = prColor ? `#${s.pr!.number}` : "";
+  const prText = s.pr?.number && prColor ? `#${s.pr.number}` : "";
   const prWidth = plainLen(prText);
   const repoLabel = truncate(repo, width - indent - prWidth - 1);
   const repoWidth = plainLen(repoLabel);
@@ -227,6 +227,8 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   const rowAtLine: (string | undefined)[] = [];
   /** Session id → its first and last content line. */
   const span = new Map<string, [number, number]>();
+  /** Each visible row with its lines, in the same order. */
+  const placed: { row: VisibleRow; lines: [number, number] }[] = [];
 
   // absurdly narrow pane (layout accident): counts only, no letter-soup
   if (width < 16) {
@@ -244,10 +246,13 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     lines.push(bold(fg(color, ` ${label}`) + (count === null ? "" : fg(color, ` ${count}`))));
 
   const push = (s: InboxSession, section: Section, rowLines: string[]) => {
-    if (!span.has(s.id)) span.set(s.id, [lines.length, lines.length + rowLines.length - 1]);
+    const at = span.get(s.id) ?? [lines.length, lines.length + rowLines.length - 1]; // an id pushed twice keeps its first lines
+    span.set(s.id, at);
     for (let k = 0; k < rowLines.length; k++) rowAtLine[lines.length + k] = s.id;
     lines.push(...rowLines);
-    visible.push({ id: s.id, section });
+    const row = { id: s.id, section };
+    visible.push(row);
+    placed.push({ row, lines: at });
   };
 
   lines.push("");
@@ -305,7 +310,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   lines.push("");
   lines.push(bold(fg(C.dim, ` PARKED ${parked.length}`)));
   for (const s of parked) {
-    const d = s.disposition!;
+    const d = s.disposition;
     const right = d.kind === "snoozed" ? `☾ ${fmtWake(d.until, now)}` : `✗ ${d.note}`;
     // names muted, glyph slots dim: parked and RECENT rows keep readable
     // names while their metadata stays quiet — only headers carry section
@@ -321,7 +326,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     // down, and the renderer's keys act only on visible rows
     const shown = done.length > RECENT_SHOWN + 1 ? done.filter((s, i) => i < RECENT_SHOWN || (vs.focused && s.id === vs.selectedId)) : done;
     for (const s of shown) {
-      push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(s.archivedAt!, now), rightColor: C.dim, oneLine: true }));
+      push(s, "done", sessionLine(s, vs, width, C.muted, { right: fmtAge(s.archivedAt, now), rightColor: C.dim, oneLine: true }));
     }
     if (shown.length < done.length) lines.push(fg(C.dim, truncate(` +${done.length - shown.length} more · / to search`, width)));
   }
@@ -358,8 +363,8 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
       // lands on next; the first row scrolls to the very top. Skipped when the
       // window can't fit both margins, or repaints would flip between them
       const i = visible.findIndex((v) => v.id === vs.selectedId);
-      const lo = i === 0 ? 0 : span.get(visible[i - 1]!.id)![0];
-      const hi = span.get(visible[i + 1]?.id ?? "")?.[1] ?? anchor[1];
+      const lo = i === 0 ? 0 : (placed[i - 1]?.lines[0] ?? 0);
+      const hi = placed[i + 1]?.lines[1] ?? anchor[1];
       if (hi - lo < windowHeight) {
         if (lo < scrollTop) scrollTop = lo;
         else if (hi >= scrollTop + windowHeight) scrollTop = hi - windowHeight + 1;
@@ -372,10 +377,10 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     }
     // never end on a two-line row's first line: a row the window can't fit
     // whole is hidden, and counted by the indicator
-    const hidden = visible.filter((v) => span.get(v.id)![1] >= scrollTop + windowHeight);
+    const hidden = placed.filter((p) => p.lines[1] >= scrollTop + windowHeight);
     return { windowHeight, scrollTop, hidden };
   };
-  const urgent = (hidden: VisibleRow[]) => hidden.some((v) => SECTION_LABELS.some(([section]) => section === v.section));
+  const urgent = (hidden: typeof placed) => hidden.some((p) => SECTION_LABELS.some(([section]) => section === p.row.section));
   const full = place(room);
   const held = groupLabel || flash || urgent(full.hidden);
   const { windowHeight, scrollTop, hidden } = held ? place(Math.max(1, room - 1)) : full;
@@ -388,8 +393,9 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     rowAtLine[scrollTop] = undefined;
   }
   const end = scrollTop + windowHeight;
-  for (const v of hidden) {
-    const [first, last] = span.get(v.id)!;
+  for (const {
+    lines: [first, last],
+  } of hidden) {
     for (let i = first; i <= last; i++) {
       lines[i] = "";
       rowAtLine[i] = undefined; // a click on the blank must not hit it
@@ -398,7 +404,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   const rows = lines.slice(scrollTop, end);
   while (rows.length < windowHeight) rows.push("");
   const parts = SECTION_LABELS.flatMap(([section, label]) => {
-    const n = hidden.filter((v) => v.section === section).length;
+    const n = hidden.filter((p) => p.row.section === section).length;
     return n ? [`${n} ${label}`] : [];
   });
   // drop whole trailing (least urgent) sections rather than cut one mid-count

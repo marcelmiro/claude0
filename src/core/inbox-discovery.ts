@@ -28,6 +28,9 @@ import { loadNativeAddresses } from "./session-state";
 import { linkForks } from "./fork-origin";
 import { traceCatch } from "./debug";
 
+/** A row discovery built from a live pane: it always carries that pane. */
+type LiveRow = InboxSession & { real: NonNullable<InboxSession["real"]> };
+
 // A wait that outlives this is almost surely a service `isServiceScript` missed, or a
 // hung wait — either way the session should surface. 99.86% of background scripts that
 // finished on their own did so within 12h of launch; 1.6% ran past 2h (rollouts, backfills).
@@ -62,7 +65,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     lastSeen.set(r.sessionId, r.updatedAt);
   }
   const prevById = new Map(prevRows.map((s) => [s.id, s]));
-  const byId = new Map<string, InboxSession>();
+  const byId = new Map<string, LiveRow>();
 
   for (const s of sessions) {
     if (!s.tmuxPane) continue;
@@ -70,7 +73,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // one session can sit at two panes (e.g. a stray numeric tmux session) —
     // duplicate ids break selection, keep the pane in a named tmux session
     const dup = byId.get(s.id);
-    if (dup && !/^\d+:/.test(dup.real!.target)) continue;
+    if (dup && !/^\d+:/.test(dup.real.target)) continue;
     const p = prevById.get(s.id);
     // live again after its pane-closed archive without a resume verb (resume paths
     // unarchive themselves): tmux-resurrect re-hosting it under a new pane id, or a
@@ -118,7 +121,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // source as the bridge's pendingKind, so the two inboxes agree on the
     // row's reason glyph
     const pending = pendingToolCall(s.id);
-    const row: InboxSession = {
+    const row: LiveRow = {
       id: s.id,
       repo: s.repo,
       repoPath: s.repoPath,
@@ -206,7 +209,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     }
   }
 
-  const rows = [...byId.values()];
+  const rows: InboxSession[] = [...byId.values()];
   // authored rows outlive discovery: parked (disposition) rows don't need a
   // live pane, archived rows stay in RECENT for their 24h window, and a row
   // RESTORED by explicit user action (e-undo, b-unpark) sits in Needs You
@@ -219,7 +222,8 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
     // (`real` still points at the killed pane, `running`/`script` describe a
     // state that ended with it) so Enter resumes instead of chasing a ghost
     const kept: InboxSession = { ...p, real: undefined, running: undefined, script: undefined, scriptSince: undefined };
-    if (disp.has(p.id) || (arch.has(p.id) && now - arch.get(p.id)! < 86_400_000)) {
+    const archivedAt = arch.get(p.id);
+    if (disp.has(p.id) || (archivedAt !== undefined && now - archivedAt < 86_400_000)) {
       rows.push(kept);
       continue;
     }
@@ -254,22 +258,29 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // workPullRequest) stands in — merged is the "clear me" cue, so it must outlive cleanup.
   // `branch` is set only for a live worktree the pane isn't in: the branch label shows
   // where the session works now, never a landed PR's head.
-  const pathsById = new Map(sessions.filter((s) => byId.has(s.id)).map((s) => [s.id, { pane: s.repoPath, base: s.baseRepoPath }]));
+  const pathsById = new Map<string, { row: LiveRow; pane: string; base: string }>();
+  for (const s of sessions) {
+    const row = byId.get(s.id);
+    if (row) pathsById.set(s.id, { row, pane: s.repoPath, base: s.baseRepoPath });
+  }
   const slugByBase = new Map<string, string>();
-  for (const { base } of pathsById.values()) if (!slugByBase.has(base)) slugByBase.set(base, await repoSlug(base));
-  const prStale = [...pathsById.keys()]
-    .filter((id) => now - (byId.get(id)!.pr?.fetchedAt ?? 0) > 60_000)
-    .sort((a, b) => (byId.get(a)!.pr?.fetchedAt ?? 0) - (byId.get(b)!.pr?.fetchedAt ?? 0))
+  const live: { id: string; row: LiveRow; pane: string; base: string; slug: string }[] = [];
+  for (const [id, paths] of pathsById) {
+    const slug = slugByBase.get(paths.base) ?? (await repoSlug(paths.base));
+    slugByBase.set(paths.base, slug);
+    live.push({ id, ...paths, slug });
+  }
+  const prStale = live
+    .filter((l) => now - (l.row.pr?.fetchedAt ?? 0) > 60_000)
+    .sort((a, b) => (a.row.pr?.fetchedAt ?? 0) - (b.row.pr?.fetchedAt ?? 0))
     .slice(0, 5);
   await Promise.all(
-    prStale.map(async (id) => {
+    prStale.map(async ({ id, row, pane, base, slug }) => {
       try {
-        const row = byId.get(id)!;
-        const { pane, base } = pathsById.get(id)!;
         let pr;
         let elsewhere = false;
         if (pane === base) {
-          row.workScan = (await scanEditDir(id, { base, slug: slugByBase.get(base)! }, row.workScan)) ?? undefined;
+          row.workScan = (await scanEditDir(id, { base, slug }, row.workScan)) ?? undefined;
           const work = await workPullRequest(row.workScan, pane);
           pr = work.pr;
           elsewhere = work.dir !== pane;

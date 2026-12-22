@@ -30,9 +30,9 @@ export function sessionGroups(
   for (const { child } of links) {
     const chain = new Set<string>();
     let root = child;
-    while (parents.has(root) && !groups.has(root) && !chain.has(root)) {
+    for (let parent = parents.get(root); parent !== undefined && !groups.has(root) && !chain.has(root); parent = parents.get(root)) {
       chain.add(root);
-      root = parents.get(root)!;
+      root = parent;
     }
     if (chain.has(root)) continue;
     let group = groups.get(root);
@@ -281,11 +281,16 @@ export function showsWokeMark(s: InboxSession, now: number): boolean {
   return sectionOf(s, now) === "needs-you" && (isWoken(s, now) || !!s.fromSnooze);
 }
 
+/** A Parked row: sectionOf puts a session there only when it has a disposition. */
+export type ParkedSession = InboxSession & { disposition: Disposition };
+/** A Recent row: sectionOf puts a session there only when it is archived. */
+export type DoneSession = InboxSession & { archivedAt: number };
+
 export interface InboxSections {
   needsYou: InboxSession[];
   running: InboxSession[];
-  parked: InboxSession[];
-  done: InboxSession[];
+  parked: ParkedSession[];
+  done: DoneSession[];
 }
 
 export function deriveSections(sessions: InboxSession[], now: number): InboxSections {
@@ -301,14 +306,18 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
     running: by("running").sort((a, b) => runningSince(a) - runningSince(b)),
     // snoozed before blocked; snoozed by wake (soonest first), blocked by
     // time spent blocked (least first)
-    parked: by("parked").sort((a, b) => {
-      const ad = a.disposition!;
-      const bd = b.disposition!;
-      if (ad.kind !== bd.kind) return ad.kind === "snoozed" ? -1 : 1;
-      if (ad.kind === "snoozed" && bd.kind === "snoozed") return ad.until - bd.until;
-      return bd.at - ad.at;
-    }),
-    done: by("done").sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)),
+    parked: sessions
+      .filter((s): s is ParkedSession => !!s.disposition && sectionOf(s, now) === "parked")
+      .sort((a, b) => {
+        const ad = a.disposition;
+        const bd = b.disposition;
+        if (ad.kind !== bd.kind) return ad.kind === "snoozed" ? -1 : 1;
+        if (ad.kind === "snoozed" && bd.kind === "snoozed") return ad.until - bd.until;
+        return bd.at - ad.at;
+      }),
+    done: sessions
+      .filter((s): s is DoneSession => !!s.archivedAt && sectionOf(s, now) === "done")
+      .sort((a, b) => b.archivedAt - a.archivedAt),
   };
 }
 
@@ -354,7 +363,7 @@ export function composeSessions(store: InboxStore): InboxSession[] {
     if (!s) continue;
     s.disposition =
       d.kind === "snoozed"
-        ? { kind: "snoozed", until: d.until!, at: d.createdAt }
+        ? { kind: "snoozed", until: d.until, at: d.createdAt }
         : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
     s.autoResumed = d.autoResumed;
   }

@@ -84,7 +84,7 @@ export function parseInput(data: string): InputEvent[] {
     // line editing in the search / new-session modes: ^U clear, ^W delete word,
     // ^J/^K move (j/k are text there); ^D/^U half-page in the preview. Named explicitly, not a blanket ctrl
     // decode — handlers match bare names, so ^G must never arrive as `g`.
-    else if (c in CTRL_KEYS) events.push({ type: "key", name: CTRL_KEYS[c]!, ctrl: true });
+    else if (CTRL_KEYS[c] !== undefined) events.push({ type: "key", name: CTRL_KEYS[c], ctrl: true });
     else if (c === "\t") events.push({ type: "key", name: "tab" });
     else if (c >= " " && c !== "\x7f") {
       const lower = c.toLowerCase();
