@@ -110,3 +110,15 @@ export function traceCatch(err: unknown): void {
     // String() throws on a null-prototype value: a trace must never skip the catch's own fallback.
   }
 }
+
+/**
+ * Keeps a long-lived process (the daemon, the bridge) running past a promise nobody handled: Bun
+ * exits on one, and a voided call whose callee throws is easy to write. Each one goes to stderr
+ * (the journal) with its stack, and to the debug log.
+ */
+export function surviveUnhandledRejections(name: string): void {
+  process.on("unhandledRejection", (reason) => {
+    console.error(`[${name}] unhandled rejection, kept running:`, reason);
+    traceCatch(reason);
+  });
+}

@@ -240,13 +240,23 @@ export function runSidebarRenderer(): void {
     const req: SearchRequest = { seq, q, limit: SEARCH_LIMIT };
     return new Promise((resolve) => {
       waiting.set(seq, resolve);
-      try {
-        void proc.stdin.write(`${JSON.stringify(req)}\n`);
-        void proc.stdin.flush();
-      } catch (err) {
-        traceCatch(err);
+      const drop = () => {
         waiting.delete(seq);
         resolve(null);
+      };
+      try {
+        // Each returns a promise while bytes are buffered, which rejects (EPIPE) if the worker dies first.
+        void Promise.resolve(proc.stdin.write(`${JSON.stringify(req)}\n`)).catch((err: unknown) => {
+          traceCatch(err);
+          drop();
+        });
+        void Promise.resolve(proc.stdin.flush()).catch((err: unknown) => {
+          traceCatch(err);
+          drop();
+        });
+      } catch (err) {
+        traceCatch(err);
+        drop();
       }
     });
   }
@@ -1821,9 +1831,13 @@ export function runSidebarRenderer(): void {
           sock.data.paneId = arg;
           if (rest) feedInput(arg, rest);
         } else if (cmd === "focus" && arg) {
-          void ctlFocus(arg);
+          void ctlFocus(arg).catch((err: unknown) => {
+            traceCatch(err);
+          });
         } else if (cmd === "toggle" && arg) {
-          void ctlToggle(arg);
+          void ctlToggle(arg).catch((err: unknown) => {
+            traceCatch(err);
+          });
         } else if (cmd === "preview-cursor" && arg && arg2) {
           previewCursor(arg, arg2);
         } else if (cmd === "preview-open" && arg && arg2) {

@@ -22,10 +22,10 @@
  * flat rather than per-session — that is what lets `liveScripts` (which only has
  * tasks, no session id) share it with the session-level parse cache.
  */
-import { mkdir, readdir, readlink, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readlink, unlink } from "node:fs/promises";
 import { realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { PATHS } from "./config";
+import { PATHS, writeAtomicAsync } from "./config";
 import { withDeadline } from "./deadline";
 import { has, isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
@@ -178,11 +178,8 @@ async function readVerdict(key: string): Promise<Verdict | null> {
 }
 
 async function writeVerdict(key: string, verdict: Verdict): Promise<void> {
-  const dest = fileFor(key);
-  const tmp = `${dest}.tmp`;
   try {
-    await writeFile(tmp, JSON.stringify(verdict));
-    await rename(tmp, dest);
+    await writeAtomicAsync(fileFor(key), JSON.stringify(verdict));
   } catch (err) {
     traceCatch(err);
   }

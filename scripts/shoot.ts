@@ -29,6 +29,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
 import { isOneOf, isRecord, parseJson, str } from "../src/core/parse";
+import { traceCatch } from "../src/core/debug";
 
 const ROOT = join(import.meta.dir, ".."); // repo root, for spawning `bin/claude0.ts`
 const args = process.argv.slice(2);
@@ -254,7 +255,8 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, label: string, tries
     try {
       const v = await fn();
       if (v) return v;
-    } catch {
+    } catch (err) {
+      traceCatch(err);
       /* not up yet */
     }
     await Bun.sleep(gap);
@@ -439,8 +441,8 @@ async function capture(cdp: CDP, file: string) {
 async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
   try {
     await waitForSelector(cdp, screen);
-  } catch {
-    throw new Error(`${file}: its screen never showed (${screen} not found)`);
+  } catch (err) {
+    throw new Error(`${file}: its screen never showed (${screen} not found)`, { cause: err });
   }
   await Bun.sleep(settleMs); // let the SPA fetch + render + finish entry animations
   await capture(cdp, file);
@@ -573,6 +575,7 @@ async function main() {
 
 main()
   .catch((e: unknown) => {
+    traceCatch(e);
     if (bridgeLog.length) console.error(bridgeLog.join("").split("\n").slice(-20).join("\n"));
     log(`error: ${e instanceof Error ? e.message : String(e)}`);
     process.exitCode = 1;
@@ -584,10 +587,14 @@ main()
     }
     try {
       chrome?.kill();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     try {
       bridge?.kill();
-    } catch {}
+    } catch (err) {
+      traceCatch(err);
+    }
     // A failed run once stayed alive after both kills; nothing past this point needs the loop.
     process.exit();
   });

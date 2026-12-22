@@ -3,7 +3,35 @@
 // uncached. Each shell build is its own cache, installed whole; the page offers the
 // reload once a newer build is active (update.js).
 
-/** @typedef {import("../../types").PushPayload} PushPayload */
+/**
+ * @typedef {import("../../types").PushPayload} PushPayload
+ * @typedef {import("../../types").CaughtErrorRequest} CaughtErrorRequest
+ */
+
+// A catch here that carries on calls traceCatch(err) (docs/portkey.md § Caught errors). A classic
+// worker can't import trace.js, so this posts each one to the bridge itself, which writes it to
+// debug.log only while that file exists: one per site and error name a minute.
+/** @type {Map<string, number>} */
+const caughtAt = new Map();
+/** @param {unknown} err */
+function traceCatch(err) {
+  try {
+    const frame = (new Error().stack ?? "").split("\n").filter((f) => /:\d+:\d+\)?\s*$/.test(f))[1] ?? "";
+    const site = `sw.js:${/:(\d+):\d+\)?\s*$/.exec(frame)?.[1] ?? "?"}`;
+    const key = `${site}|${err instanceof Error ? err.name : typeof err}`;
+    const now = Date.now();
+    if (now - (caughtAt.get(key) ?? -Infinity) < 60_000) return;
+    caughtAt.set(key, now);
+    const message = (err instanceof Error ? `${err.name}: ${err.message}` : String(err)).slice(0, 500);
+    /** @type {CaughtErrorRequest} */
+    const body = { errors: [{ at: new Date(now).toISOString(), site, message }] };
+    fetch("/client/caught", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(
+      () => {},
+    );
+  } catch {
+    // tracing must never skip the fallback of the catch that called it
+  }
+}
 
 const NAV_CACHE = "claude0-nav";
 // Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change is
@@ -118,7 +146,8 @@ self.addEventListener("activate", (event) =>
         for (const key of await caches.keys()) {
           if (key.startsWith("claude0-shell-") && key !== SHELL_CACHE) await caches.delete(key);
         }
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         /* pruning is best-effort — a stale cache wastes bytes, nothing else */
       }
     })(),
@@ -141,7 +170,8 @@ self.addEventListener("fetch", (event) => {
       try {
         const cached = await (await caches.open(SHELL_CACHE)).match(cacheKey);
         if (cached) return cached;
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         /* cache unavailable — the network answers */
       }
       return fetch(req);
@@ -171,7 +201,8 @@ self.addEventListener("push", (event) => {
   let raw = null;
   try {
     raw = event.data ? event.data.json() : null;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* fall through to the generic notification */
   }
   const p = pushPayload(raw);
@@ -203,7 +234,8 @@ self.addEventListener("push", (event) => {
         }
         const left = await self.registration.getNotifications();
         await navigator.setAppBadge(new Set(left.map((n) => (n.tag || "").split("|")[0])).size);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         /* cleanup/badge best-effort — the notification is already up */
       }
     })(),
@@ -220,7 +252,8 @@ async function stashTarget(sessionId) {
   try {
     const cache = await caches.open(NAV_CACHE);
     await cache.put("pending", new Response(JSON.stringify({ sessionId, at: Date.now() })));
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     /* cache unavailable — the ?s= URL and postMessage paths still try */
   }
 }
@@ -244,7 +277,8 @@ self.addEventListener("notificationclick", (event) => {
         // re-runs its deep-link logic, switching to the notified session.
         try {
           await inbox.focus();
-        } catch {
+        } catch (err) {
+          traceCatch(err);
           /* focus can fail without user activation — the message still lands */
         }
         inbox.postMessage({ type: "open-session", sessionId });

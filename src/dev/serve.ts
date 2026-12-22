@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { startBridge } from "../bridge/server";
+import { surviveUnhandledRejections } from "../core/debug";
 import { portkeyOrigin } from "../core/doctor";
 import { served, serveStatus, type Dev, type Mode } from "./cli";
 
@@ -15,6 +16,7 @@ const mode: Mode = process.env.CLAUDE0_BRIDGE_FIXTURES ? "fixtures" : process.en
 if (served(await serveStatus(), Number(port))) {
   throw new Error(`Port ${port} already served. Retry c0 dev up.`);
 }
+surviveUnhandledRejections("bridge");
 startBridge();
 const tunnel = Bun.spawn(["tailscale", "serve", "--https=" + port, local], { stdout: "inherit", stderr: "inherit" });
 void tunnel.exited.then(() => process.exit(1));

@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, unlink, writeFile, link } from "node:fs/promises";
 import { isRecord, parseJson, str } from "../src/core/parse";
+import { traceCatch } from "../src/core/debug";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -90,7 +91,8 @@ async function exists(path: string): Promise<boolean> {
   try {
     await lstat(path);
     return true;
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -98,7 +100,8 @@ async function exists(path: string): Promise<boolean> {
 async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await lstat(path)).isDirectory();
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     return false;
   }
 }
@@ -296,7 +299,8 @@ async function backupFile(path: string, backupRoot: string, home: string): Promi
   }
   try {
     await link(path, dest);
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     await copyFile(path, dest);
   }
 }
@@ -366,7 +370,8 @@ async function rewriteHomeSymlinks(manifest: MigrationManifest, backupRoot: stri
       try {
         if (!(await lstat(path)).isSymbolicLink()) continue;
         target = await readlink(path);
-      } catch {
+      } catch (err) {
+        traceCatch(err);
         continue;
       }
       const rewritten = rewritePaths(target, allPathMappings(manifest));
@@ -570,6 +575,8 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   await main().catch((error) => {
+    traceCatch(error);
+
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   });

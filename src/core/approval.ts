@@ -139,7 +139,11 @@ function readOrReapHold(sessionId: string): PendingHold | null {
   }
   if (!raw) return null; // half-written
   if (holdIsLive(raw)) return raw;
-  rmSync(file, { force: true });
+  try {
+    rmSync(file, { force: true });
+  } catch (err) {
+    traceCatch(err); // a hold that can't be reaped still reads as absent
+  }
   return null;
 }
 

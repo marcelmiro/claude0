@@ -11,7 +11,7 @@
  * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
  * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
  * call site traceCatch records. Exempt: core/debug.ts and portkey's trace.js, which traceCatch
- * runs through, and portkey's service worker, which has no page to send its errors from.
+ * runs through, and the catches inside a function named traceCatch (the service worker's own).
  */
 
 const QUIET = [
@@ -20,7 +20,7 @@ const QUIET = [
   /\.catch\((?!\s*(?:async\s*)?(?:\(\s*[A-Za-z$][\w$]*\s*(?::[^)]*)?\)|[A-Za-z$][\w$]*)\s*=>)/,
   /\.catch\(\s*traceCatch\s*\)|=>\s*traceCatch\(|\breturn\s+traceCatch\(/,
 ];
-export const EXEMPT = new Set(["src/core/debug.ts", "src/bridge/public/trace.js", "src/bridge/public/sw.js"]);
+export const EXEMPT = new Set(["src/core/debug.ts", "src/bridge/public/trace.js"]);
 
 /**
  * The source with comment text and string, template and regex literal contents blanked to spaces,
@@ -195,5 +195,13 @@ export function quietCatches(source: string): number[] {
     const handler = callArgs(text, m.index + m[0].indexOf("("))[1];
     if (handler !== undefined && quietCallback(callback(handler, 0))) at(m.index);
   }
-  return [...lines].sort((a, b) => a - b);
+  // A tracer's own catches can't trace into themselves.
+  const tracer = [...text.matchAll(/\bfunction traceCatch\s*\([^)]*\)\s*\{/g)].map((m): [number, number] => {
+    const open = m.index + m[0].length - 1;
+    return [lineOf(text, m.index), lineOf(text, closing(text, open))];
+  });
+  return [...lines].filter((l) => !tracer.some(([from, to]) => l >= from && l <= to)).sort((a, b) => a - b);
 }
+
+/** 1-based line number of an index in the text. */
+const lineOf = (text: string, index: number) => text.slice(0, index).split("\n").length;

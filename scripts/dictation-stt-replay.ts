@@ -29,6 +29,7 @@ import {
 import { isRecord, parseJson, str } from "../src/core/parse";
 import { readPersonalVocab } from "../src/core/dictation-vocab";
 import { getTranscript } from "../src/core/session-api";
+import { traceCatch } from "../src/core/debug";
 
 type Take = { id: string; at: string; sessionId: string; raw: string };
 type Sent = { at: string; dictations: { id: string | null; raw: string; final: string }[]; sent: string };
@@ -71,7 +72,14 @@ const learnedAll = readLearned();
 const personal = readPersonalVocab()?.terms ?? [];
 const txCache = new Map<string, Awaited<ReturnType<typeof getTranscript>> | null>();
 async function contextFor(t: Take): Promise<{ ctx: DictationContext; last: string }> {
-  if (!txCache.has(t.sessionId)) txCache.set(t.sessionId, await getTranscript(t.sessionId).catch(() => null));
+  if (!txCache.has(t.sessionId))
+    txCache.set(
+      t.sessionId,
+      await getTranscript(t.sessionId).catch((err) => {
+        traceCatch(err);
+        return null;
+      }),
+    );
   const turns = (txCache.get(t.sessionId)?.turns ?? []).filter((x) => !x.at || x.at < t.at);
   const learned = learnedAll.filter((c) => c.at < Date.parse(t.at));
   let last = "";

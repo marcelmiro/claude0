@@ -90,7 +90,7 @@ import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 import { parseClaudeSettings, parseHookEvent } from "./core/claude-formats";
 import { has, isRecord, parseJson } from "./core/parse";
-import { traceCatch } from "./core/debug";
+import { surviveUnhandledRejections, traceCatch } from "./core/debug";
 
 const home = homedir();
 
@@ -2069,7 +2069,6 @@ export async function daemon(): Promise<void> {
     }
     return;
   }
-
   const { wakePass, checkPass } = await import("./core/inbox-wake");
 
   // Populate the config cache once for the daemon's lifetime: the sidebar
@@ -2090,6 +2089,7 @@ export async function daemon(): Promise<void> {
     }
     return;
   }
+  surviveUnhandledRejections("daemon");
 
   // The sidebar renderer runs inside this process (own 1s loop + unix
   // socket). A second daemon would steal that socket from the live one

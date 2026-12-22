@@ -246,6 +246,7 @@ switch (cmd) {
     break;
   case "bridge":
     try {
+      (await import("../src/core/debug")).surviveUnhandledRejections("bridge");
       await import("../src/bridge/server").then((m) => m.startBridge());
     } catch (err) {
       (await import("../src/core/debug")).traceCatch(err);
