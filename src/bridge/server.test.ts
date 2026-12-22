@@ -507,6 +507,24 @@ test("/sessions/:id/snooze takes a preset, or an until (ms or ISO) with a wake p
   }
 });
 
+test("routing: a session verb answers only its own method, an unknown one or another method is not-found, and the id is decoded once", async () => {
+  const notFound = async (res: Response) => {
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ ok: false, reason: "not-found" });
+  };
+  await notFound(await fetch(`${base}/sessions`, { method: "DELETE" }));
+  await notFound(await get("/sessions/rt-id/snooze"));
+  await notFound(await post("/sessions/rt-id/frobnicate", {}));
+  const { InboxStore } = await import("../core/inbox-store");
+  const store = new InboxStore();
+  try {
+    expect((await post("/sessions/rt%2Denc/snooze", { preset: "4h" })).status).toBe(200);
+    expect(store.dispositions().get("rt-enc")?.kind).toBe("snoozed");
+  } finally {
+    store.close();
+  }
+});
+
 test("/composer serves the pinned skills (default /compact); a message needs text or an attachment", async () => {
   expect(await (await get("/composer")).json()).toEqual({ skills: ["/compact"] });
   const fd = new FormData();
