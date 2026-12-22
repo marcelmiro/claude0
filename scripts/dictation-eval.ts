@@ -68,7 +68,7 @@ export function repairResults(file: string): void {
 export const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
 
 /** Word-level edits turning `a` into `b`: each run of deleted and inserted words between matches. */
-export function edits(a: string[], b: string[]): Edit[] {
+function edits(a: string[], b: string[]): Edit[] {
   const L = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--) L[i]![j] = a[i] === b[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
