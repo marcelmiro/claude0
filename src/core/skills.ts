@@ -100,7 +100,6 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
   return out;
 }
 
-/** The file's text, or "" when it can't be read (which every parser reads as null). */
 /**
  * Skills + commands of the plugins enabled in settings, named `<plugin>:<name>` as
  * Claude Code registers them. Enablement merges user → project → project-local

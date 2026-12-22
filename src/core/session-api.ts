@@ -362,7 +362,6 @@ export async function restoreState(sessionId: string, repoPath: string, baseRepo
   return "no";
 }
 
-/** True iff `path` exists and is a directory. Bun-native stat, guarded (mirrors tailRecords). */
 /**
  * Resume an archived session from the phone: launch `claude --resume=<id>` in its original
  * repo dir as a new tmux window and BLOCK until it's ready to drive. Registration (the
