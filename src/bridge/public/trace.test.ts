@@ -1,5 +1,5 @@
-import { afterEach, expect, test, setSystemTime } from "bun:test";
-import { callerSite, markRecorded, noteTraceHeader, resetTrace, sendCaughtWith, setTracing, traceCatch } from "./trace.js";
+import { afterEach, beforeEach, expect, test, setSystemTime } from "bun:test";
+import { markRecorded, noteTraceHeader, resetTrace, sendCaughtWith, setTracing, traceCatch } from "./trace.js";
 import { isRecord } from "../../core/parse";
 
 /** A fetch that records each posted batch and answers `status`, or rejects when `status` is null. */
@@ -15,19 +15,11 @@ function fakeBridge(status: number | null = 200) {
 }
 const settle = () => Bun.sleep(1);
 
+// Another test file in the same run (crash.test.ts) can leave entries held in this module.
+beforeEach(resetTrace);
 afterEach(() => {
   resetTrace();
   setSystemTime();
-});
-
-test("the call site reads the same from WebKit's and Chrome's stacks, naming the catch and its caller", () => {
-  const webkit =
-    "traceCatch@https://vm.ts.net:8473/trace.js:70:24\nload@https://vm.ts.net:8473/data.js:379:12\n@https://vm.ts.net:8473/stream.js:140:5";
-  const chrome =
-    "Error\n    at traceCatch (https://h/trace.js:70:24)\n    at async load (https://h/data.js:379:12)\n    at https://h/stream.js:140:5";
-  expect(callerSite(webkit)).toBe("data.js:379 load ← stream.js:140");
-  expect(callerSite(chrome)).toBe("data.js:379 load ← stream.js:140");
-  expect(callerSite(undefined)).toBe("unknown");
 });
 
 test("caught errors are held until the bridge says tracing is on, then posted with their site", async () => {

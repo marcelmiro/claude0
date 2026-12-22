@@ -9,6 +9,7 @@ import { CLAUDE_TITLES_DIR } from "./launch-command";
 import { loadNativeTitles, type NativeTitle } from "./session-state";
 import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 export type TitleRow = { id: string; name: string };
 
@@ -56,7 +57,7 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
     return "ok";
   } catch (e) {
     traceCatch(e);
-    return `error ${e instanceof Error ? e.message : String(e)}`;
+    return `error ${errorText(e)}`;
   }
 }
 

@@ -11,4 +11,8 @@ describe("shellQuote", () => {
     expect(shellQuote("x;rm -rf /")).toBe("'x;rm -rf /'");
     expect(shellQuote("it's")).toBe("'it'\\''s'");
   });
+  test("a free-text wake prompt survives the shell unchanged", async () => {
+    const prompt = `it's $HOME; \`id\` "x" && echo pwned`;
+    expect(await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text()).toBe(prompt);
+  });
 });

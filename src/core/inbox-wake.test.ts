@@ -7,7 +7,6 @@ import {
   liveSessions,
   dueWakes,
   sendToAny,
-  shellQuote,
   parseWakeWindow,
   WAKE_WINDOW_FORMAT,
   type CheckDeps,
@@ -16,11 +15,11 @@ import { expandFormat } from "../../test/helpers/tmux-format";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
 import type { SocketSend } from "./session-socket";
-import type { DispositionRow } from "./inbox-store";
+import type { DispositionFields, DispositionRow } from "./inbox-store";
 
 const NOW = 1_000_000;
 
-function snoozed(id: string, until: number, over: Partial<DispositionRow> = {}): [string, DispositionRow] {
+function snoozed(id: string, until: number, over: Partial<DispositionFields> = {}): [string, DispositionRow] {
   return [id, { sessionId: id, kind: "snoozed", until, note: null, createdAt: NOW - 5_000, autoResumed: false, deviceId: null, ...over }];
 }
 
@@ -51,11 +50,6 @@ describe("dueWakes", () => {
     const disp = new Map([snoozed("prompted", NOW - 1, { note: "check the run" }), snoozed("plain", NOW - 1)]);
     const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set(["prompted"]));
     expect(woken.map((w) => w.sessionId)).toEqual(["plain"]);
-  });
-
-  test("shellQuote survives quotes and shell metacharacters", async () => {
-    const prompt = `it's $HOME; \`id\` "x" && echo pwned`;
-    expect(await Bun.$`sh -c ${`printf %s ${shellQuote(prompt)}`}`.text()).toBe(prompt);
   });
 
   test("empty inputs wake nothing", () => {

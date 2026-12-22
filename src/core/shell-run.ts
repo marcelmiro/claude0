@@ -10,6 +10,7 @@
 import { homedir } from "os";
 import type { ShellRun } from "../types";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 export const SHELL_TIMEOUT_MS = 30_000;
 export const SHELL_OUTPUT_CAP = 64 * 1024;
@@ -67,7 +68,7 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
       command,
       exit: null,
       stdout: "",
-      stderr: `could not start ${shell}: ${e instanceof Error ? e.message : String(e)}`,
+      stderr: `could not start ${shell}: ${errorText(e)}`,
       ms: 0,
       truncated: false,
       at: Date.now(),

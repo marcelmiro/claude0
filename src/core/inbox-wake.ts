@@ -9,7 +9,7 @@
  */
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
-import { USER_SHELL, nameArg } from "./launch-command";
+import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { parseInboxSession, snoozeSpan, wakeBanner, type InboxSession } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
@@ -23,6 +23,7 @@ import { detectStatus } from "./status";
 import { capturePane, listPanes, splitOnce } from "./tmux";
 import type { PaneInfo } from "../types";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 export interface DueWake {
   sessionId: string;
@@ -133,11 +134,6 @@ function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSe
     return parseInboxSession(r.data) ?? {};
   }
   return {};
-}
-
-/** Single-quote for the window's `$SHELL -c`: the wake prompt is free text. */
-export function shellQuote(s: string): string {
-  return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
 async function spawnWakeWindow(
@@ -355,7 +351,7 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
       }
     } catch (e) {
       traceCatch(e);
-      deps.log(`check ${c.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+      deps.log(`check ${c.sessionId}: ${errorText(e)}`);
     }
   }
 }

@@ -184,14 +184,14 @@ export interface ReceiveFacts {
   pane: FocusedPane | null;
 }
 
-/** Reason the paste is refused (exit 2 on the host, notification on the Mac), or null to proceed. */
-export function receiveRefusal(facts: ReceiveFacts): string | null {
-  if (!facts.png) return "not a PNG";
-  if (!facts.pane) return "no terminal attached";
+/** The pane the paste goes to, or why it is refused (exit 2 on the host, notification on the Mac). */
+export function receiveTarget(facts: ReceiveFacts): { ok: true; pane: FocusedPane } | { ok: false; reason: string } {
+  if (!facts.png) return { ok: false, reason: "not a PNG" };
+  if (!facts.pane) return { ok: false, reason: "no terminal attached" };
   // A `!` shell prompt would execute the pasted path as bash; a non-claude pane would type it.
   if (!facts.pane.claude || facts.pane.shellMode) {
     const why = facts.pane.shellMode ? "is in ! shell mode" : "runs no Claude";
-    return `focus a Claude prompt first (${facts.pane.id} ${why})`;
+    return { ok: false, reason: `focus a Claude prompt first (${facts.pane.id} ${why})` };
   }
-  return null;
+  return { ok: true, pane: facts.pane };
 }

@@ -6,7 +6,7 @@
 
 import { existsSync, accessSync, constants, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { DEFAULT_CONFIG, tmuxKeys, parseTmuxKey } from "./config";
+import { DEFAULT_CONFIG, readText, tmuxKeys, parseTmuxKey } from "./config";
 import {
   imagePasteManifest,
   readServiceTemplates,
@@ -26,6 +26,7 @@ import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { claudeLoggedIn } from "./claude-formats";
 import { isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
 export type DoctorStatus = "ok" | "warn" | "fail";
@@ -71,15 +72,6 @@ const HOST_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.s
 const ok = (label: string): DoctorResult => ({ status: "ok", label });
 const warn = (label: string): DoctorResult => ({ status: "warn", label });
 const fail = (label: string): DoctorResult => ({ status: "fail", label });
-
-async function readText(path: string): Promise<string | null> {
-  try {
-    return await Bun.file(path).text();
-  } catch (err) {
-    traceCatch(err);
-    return null;
-  }
-}
 
 // gh/claude/tailscale can all hang on exactly the wedged machine doctor exists
 // for — a probe that outlives its deadline is killed and reads as failed.
@@ -773,7 +765,7 @@ export async function runDoctor(ctx: DoctorContext, print: (line: string) => voi
       checkResults = await check.run(ctx);
     } catch (error) {
       traceCatch(error);
-      checkResults = [fail(`${check.name} check crashed: ${error instanceof Error ? error.message : String(error)}`)];
+      checkResults = [fail(`${check.name} check crashed: ${errorText(error)}`)];
     }
     for (const result of checkResults) {
       results.push(result);

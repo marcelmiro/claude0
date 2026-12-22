@@ -183,7 +183,8 @@ export async function discoverSessions(opts?: {
 
   // Phase B: Discover archived sessions from recent transcripts. With `archivedTtlMs` (bridge
   // opt-in), reuse the cached sweep while it's fresh AND the active id set is unchanged.
-  const cacheable = opts?.archivedTtlMs !== undefined && !opts?.skipArchived;
+  const ttl = opts?.archivedTtlMs;
+  const cacheable = ttl !== undefined && !opts?.skipArchived;
   const activeKey = activeSessions
     .map((s) => s.id)
     .filter(Boolean)
@@ -192,7 +193,7 @@ export async function discoverSessions(opts?: {
   let archivedSessions: Session[];
   if (opts?.skipArchived) {
     archivedSessions = [];
-  } else if (cacheable && archivedCache && Date.now() - archivedCache.ts < opts.archivedTtlMs! && archivedCache.activeKey === activeKey) {
+  } else if (cacheable && archivedCache && Date.now() - archivedCache.ts < ttl && archivedCache.activeKey === activeKey) {
     archivedSessions = archivedCache.sessions;
   } else {
     archivedSessions = await discoverArchivedSessions(projectsDir, activeSessions);
@@ -362,7 +363,7 @@ async function enrichUnmatchedSessions(
       // Match visible pane content against recent user messages from JSONL
       // candidates. User prompts are plain text displayed verbatim in the
       // terminal, so they match reliably after whitespace normalization.
-      const unmatchedForContent = repoSessions.filter((s) => !s.id && s.lastCapture);
+      const unmatchedForContent = repoSessions.filter((s): s is Session & { lastCapture: string } => !s.id && !!s.lastCapture);
       const unclaimedForContent = candidates.filter((c) => !claimedIds.has(c.sessionId));
 
       if (unmatchedForContent.length > 0 && unclaimedForContent.length > 0) {
@@ -376,7 +377,7 @@ async function enrichUnmatchedSessions(
         // Normalize pane text: strip ANSI and collapse whitespace
         const paneTexts = new Map<Session, string>();
         for (const session of unmatchedForContent) {
-          const plain = stripAnsi(session.lastCapture!).replace(/\s+/g, " ");
+          const plain = stripAnsi(session.lastCapture).replace(/\s+/g, " ");
           paneTexts.set(session, plain);
         }
 

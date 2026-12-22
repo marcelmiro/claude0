@@ -225,10 +225,10 @@ function scoreEntryDetailed(
   entry: SearchEntry,
   words: string[],
   content: ContentHits,
-): { score: number; field: MatchField | null; word: string | null } {
+): { score: number; match: { field: MatchField; word: string } | null } {
   const inContent = (word: string) => content.get(word)?.has(entry.sessionId) ?? false;
   for (const word of words) {
-    if (!entry.searchText.includes(word) && !inContent(word)) return { score: 0, field: null, word: null };
+    if (!entry.searchText.includes(word) && !inContent(word)) return { score: 0, match: null };
   }
 
   const namedFields: Array<[MatchField, string]> = [
@@ -240,8 +240,8 @@ function scoreEntryDetailed(
   ];
 
   let totalScore = 0;
-  let bestField: MatchField | null = null;
-  let bestWord: string | null = null;
+  /** The field and word of the best-scoring word; null when that word scored in no field. */
+  let best: { field: MatchField; word: string } | null = null;
   let bestWordScore = -1;
 
   for (const word of words) {
@@ -266,8 +266,7 @@ function scoreEntryDetailed(
     totalScore += wordScore;
     if (wordScore > bestWordScore) {
       bestWordScore = wordScore;
-      bestField = wordField;
-      bestWord = word;
+      best = wordField ? { field: wordField, word } : null;
     }
   }
 
@@ -278,7 +277,7 @@ function scoreEntryDetailed(
   const recencyBonus = Math.max(0, 10 - ageDays / 9);
   totalScore += recencyBonus;
 
-  return { score: totalScore, field: bestField, word: bestWord };
+  return { score: totalScore, match: best };
 }
 
 /**
@@ -514,18 +513,18 @@ export function searchEntries(
   const content: ContentHits = new Map(words.map((w) => [w, index.hits(w)]));
   const scored: Array<{ entry: SearchEntry; score: number }> = [];
   for (const entry of pool) {
-    const { score, field, word } = scoreEntryDetailed(entry, words, content);
+    const { score, match } = scoreEntryDetailed(entry, words, content);
     if (score > 0) {
       // Provenance rides on the entry (in place — recomputed per query; only returned
       // entries are read, so stale fields on filtered-out entries are inert). Snippets
       // only for content-ish fields: name/branch/repo are already visible on the row.
-      entry.matchField = field ?? undefined;
-      entry.matchWord = field === "content" ? word! : undefined;
+      entry.matchField = match?.field;
+      entry.matchWord = match?.field === "content" ? match.word : undefined;
       entry.matchSnippet =
-        field === "summary"
-          ? buildSnippet(entry.summary, word!)
-          : field === "firstPrompt"
-            ? buildSnippet(entry.firstPrompt, word!)
+        match?.field === "summary"
+          ? buildSnippet(entry.summary, match.word)
+          : match?.field === "firstPrompt"
+            ? buildSnippet(entry.firstPrompt, match.word)
             : undefined;
       scored.push({ entry, score });
     }

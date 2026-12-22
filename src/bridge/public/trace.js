@@ -1,7 +1,8 @@
 // Errors portkey's own catches swallow on purpose (docs/portkey.md § Caught errors). A catch that
 // carries on calls traceCatch(err); while the host's debug.log exists the bridge says so and the
 // entries go there. Apart from crash.js's reports, so routine misses can't use up the crash cap or
-// evict a crash from its queue. Imports only constants: every module can trace through it.
+// evict a crash from its queue. Imports only constants and pure helpers: every module can trace through it.
+import { callerSite, describe } from "/error-text.js";
 import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS } from "./client-errors.js";
 
 /**
@@ -24,36 +25,6 @@ let sender = null;
 let sending = false;
 /** Errors another trace already recorded: net.js's failed fetches. @type {WeakSet<object>} */
 const recorded = new WeakSet();
-
-/** The thrown value as text: an Error as `Name: message`, anything else as JSON or String(). @param {unknown} thrown */
-export function describe(thrown) {
-  try {
-    if (thrown instanceof Error) return `${thrown.name}: ${thrown.message}`;
-    if (typeof thrown === "string") return thrown;
-    return JSON.stringify(thrown) ?? String(thrown);
-  } catch {
-    return Object.prototype.toString.call(thrown);
-  }
-}
-
-/** `fn@https://host/data.js:379:12` (WebKit) or `at fn (https://host/data.js:379:12)` (Chrome) → `data.js:379 fn`. @param {string} frame */
-function frameSite(frame) {
-  const loc = /([^/\s()@]+):(\d+):\d+\)?\s*$/.exec(frame);
-  if (!loc) return frame.trim();
-  const fn = frame.includes("@") ? frame.slice(0, frame.indexOf("@")).trim() : (/^\s*at\s+(?:async\s+)?(\S+)\s+\(/.exec(frame)?.[1] ?? "");
-  return `${loc[1]}:${loc[2]}${fn ? ` ${fn}` : ""}`;
-}
-
-/**
- * The frame that called traceCatch and the one above it. WebKit runs proper tail calls, so a
- * caller ending in `return traceCatch(e)` would show its own caller (lint forbids that form).
- * @param {string | undefined} stack
- */
-export function callerSite(stack) {
-  const frames = (stack ?? "").split("\n").filter((f) => /:\d+:\d+\)?\s*$/.test(f));
-  const [site, caller] = frames.slice(1, 3).map(frameSite);
-  return site ? (caller ? `${site} ← ${caller}` : site) : "unknown";
-}
 
 /** Marks an error another trace already recorded, so traceCatch skips it. @param {unknown} err */
 export function markRecorded(err) {

@@ -67,8 +67,12 @@ import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import { homedir } from "os";
 import { readFileSync, unlinkSync, writeFileSync } from "fs";
-import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, TransitionEvent } from "./types";
+import type { Session, AggregateStatus, PaneInfo, ClaudeProcess, HeldAlert, TmuxPane, TransitionEvent } from "./types";
+
+/** A session found in a live tmux pane: quick discovery only builds these. */
+type PaneSession = Session & { tmuxPane: TmuxPane };
 import { has, isRecord, parseJson } from "./core/parse";
+import { errorText } from "./shared/error-text.js";
 
 // ---------------------------------------------------------------------------
 // Debug logging — only active when ~/.config/claude0/debug.log exists
@@ -83,7 +87,7 @@ import { has, isRecord, parseJson } from "./core/parse";
  */
 async function quickDiscoverActive(
   paneSessionMap: Record<string, string>,
-): Promise<{ sessions: Session[]; allPanes: PaneInfo[]; resumeIds: Record<string, string>; forkPaneIds: Set<string> }> {
+): Promise<{ sessions: PaneSession[]; allPanes: PaneInfo[]; resumeIds: Record<string, string>; forkPaneIds: Set<string> }> {
   const [panes, processes] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   // Build TTY→process map (prefer processes with sessionId from --resume flag)
@@ -113,7 +117,7 @@ async function quickDiscoverActive(
 
   // Capture and detect status for each pane in parallel
   const sessions = await Promise.all(
-    claudePanes.map(async (pane): Promise<Session> => {
+    claudePanes.map(async (pane): Promise<PaneSession> => {
       const captured = await capturePane(pane.paneId);
       // Strip ANSI for status detection
       const plain = captured
@@ -236,7 +240,7 @@ async function main(): Promise<void> {
     // blank until the file is fixed. Degrade to defaults and say so on stderr.
     loadConfig().catch((error: unknown) => {
       traceCatch(error);
-      console.error(`claude0 status: ${error instanceof Error ? error.message : String(error)} — using defaults`);
+      console.error(`claude0 status: ${errorText(error)} — using defaults`);
       return configCache();
     }),
     loadState(),
@@ -341,7 +345,7 @@ async function main(): Promise<void> {
   // Quick poll active sessions (event-sourced status when a hook log exists)
   const { sessions, allPanes, resumeIds, forkPaneIds } = await quickDiscoverActive(paneSessionMap);
   await debugLog(
-    `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane!.paneId}=${s.status}`).join(", ") || "(none)"}`,
+    `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
   );
 
   // Seed paneSessionMap with --resume IDs as fallbacks (don't overwrite hook events,
@@ -419,7 +423,7 @@ async function main(): Promise<void> {
   const needsAttention = new Set<string>();
   const attentionTypes = new Map<string, "blocked" | "turnComplete">();
   // Build a quick lookup of current statuses
-  const currentStatusMap = new Map(sessions.map((s) => [s.tmuxPane!.paneId, s.status]));
+  const currentStatusMap = new Map(sessions.map((s) => [s.tmuxPane.paneId, s.status]));
   for (const [key, s] of Object.entries(state.sessions)) {
     if (s.needsAttention) {
       const currentStatus = currentStatusMap.get(key);
@@ -442,7 +446,7 @@ async function main(): Promise<void> {
   // Held turn-end alerts (core/turn-hold.ts): carried, dropped, or released as if the
   // turn had just ended — attention, push, and a synthesized edge for the banner.
   const now = Date.now();
-  const sessionByPane = new Map(sessions.map((s) => [s.tmuxPane!.paneId, s]));
+  const sessionByPane = new Map(sessions.map((s) => [s.tmuxPane.paneId, s]));
   const holds = new Map<string, HeldAlert>();
   const released: TransitionEvent[] = [];
   const releasedSince = new Map<string, number>();
@@ -674,7 +678,7 @@ function buildRepoDnMap(sessions: Session[], paneSessionMap: Record<string, stri
 }
 
 async function phase2(
-  sessions: Session[],
+  sessions: PaneSession[],
   paneSessionMap: Record<string, string>,
   nameCache: NameCache,
   hookChanged: boolean,
@@ -742,9 +746,9 @@ async function phase2(
           // Names already taken in this repo, so the new one is distinguishable
           // from them rather than a second copy of the project's own label.
           const siblingNames = sessions
-            .filter((s) => s.repoPath === unnamed.repoPath && s.tmuxPane && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
+            .filter((s) => s.repoPath === unnamed.repoPath && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
             .map((s) => {
-              const id = paneSessionMap[s.tmuxPane!.paneId];
+              const id = paneSessionMap[s.tmuxPane.paneId];
               return (id === undefined ? undefined : nameCache.names[id]) ?? "";
             })
             .filter(Boolean);

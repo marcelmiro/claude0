@@ -4,7 +4,8 @@
 import { screenOnTop } from "./state.js";
 import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 import { withoutSent } from "/net-trace.js";
-import { describe, traceCatch } from "./trace.js";
+import { describe } from "/error-text.js";
+import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").ClientError} ClientError

@@ -30,6 +30,7 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { isOneOf, isRecord, parseJson, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
+import { errorText } from "../src/shared/error-text.js";
 
 const ROOT = join(import.meta.dir, ".."); // repo root, for spawning `bin/claude0.ts`
 const args = process.argv.slice(2);
@@ -577,7 +578,7 @@ main()
   .catch((e: unknown) => {
     traceCatch(e);
     if (bridgeLog.length) console.error(bridgeLog.join("").split("\n").slice(-20).join("\n"));
-    log(`error: ${e instanceof Error ? e.message : String(e)}`);
+    log(`error: ${errorText(e)}`);
     process.exitCode = 1;
   })
   .finally(() => {

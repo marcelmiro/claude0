@@ -368,7 +368,7 @@ export async function liveScripts(tasks: BackgroundTask[], probe: RunnerProbe = 
   const pending = pendingScripts(tasks);
   const now = Date.now();
   const verdicts = await resolveVerdicts(
-    pending.filter((t) => t.outputPath).map((t) => ({ key: taskKey(t), outputPath: t.outputPath! })),
+    pending.flatMap((t) => (t.outputPath ? [{ key: taskKey(t), outputPath: t.outputPath }] : [])),
     now,
     probe,
   );

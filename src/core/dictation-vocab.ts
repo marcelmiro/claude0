@@ -221,7 +221,13 @@ export async function mineVocab(root = join(homedir(), ".claude/projects")): Pro
   }
   const { kept, candidates } = classifyByShape(stats);
   const judged = await judge(candidates);
-  const all = [...kept, ...candidates.filter((c) => judged.has(c.key)).map((c) => ({ term: judged.get(c.key)!, n: c.n }))];
+  const all = [
+    ...kept,
+    ...candidates.flatMap((c) => {
+      const term = judged.get(c.key);
+      return term === undefined ? [] : [{ term, n: c.n }];
+    }),
+  ];
   all.sort((a, b) => b.n - a.n);
   const seen = new Set<string>();
   const terms = all.filter((t) => !seen.has(norm(t.term)) && seen.add(norm(t.term))).map((t) => t.term);

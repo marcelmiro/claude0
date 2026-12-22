@@ -39,11 +39,11 @@ export interface HandoffOffer {
 
 export type DispositionKind = "snoozed" | "blocked";
 
-export interface DispositionRow {
+/** A snooze carries its wake time (ms); a block has none. */
+export type DispositionRow = DispositionFields & ({ kind: "snoozed"; until: number } | { kind: "blocked"; until: null });
+
+export interface DispositionFields {
   sessionId: string;
-  kind: DispositionKind;
-  /** Wake timestamp (ms) — snoozed only. */
-  until: number | null;
   /** Blocked: the free-text reason. Snoozed: its wake prompt, which its check delivers, or null
    * for a plain snooze (docs/inbox.md, Daemon and wakes). */
   note: string | null;
@@ -445,18 +445,18 @@ export class InboxStore {
       >("SELECT session_id, kind, until, note, created_at, auto_resumed, device_id FROM dispositions")
       .all();
     return new Map(
-      rows.map((r) => [
-        r.session_id,
-        {
+      rows.flatMap((r): [string, DispositionRow][] => {
+        const fields = {
           sessionId: r.session_id,
-          kind: r.kind,
-          until: r.until,
           note: r.note,
           createdAt: r.created_at,
           autoResumed: !!r.auto_resumed,
           deviceId: r.device_id,
-        },
-      ]),
+        };
+        if (r.kind === "blocked") return [[r.session_id, { ...fields, kind: "blocked", until: null }]];
+        // snooze() always writes a wake time: a snoozed row without one isn't a snooze.
+        return r.until === null ? [] : [[r.session_id, { ...fields, kind: "snoozed", until: r.until }]];
+      }),
     );
   }
 

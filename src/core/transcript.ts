@@ -442,9 +442,10 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
 
   const chain: TranscriptRecord[] = [];
   const seen = new Set<string>();
-  for (let id: string | null = leaf; id && byId.has(id) && !seen.has(id);) {
+  for (let id: string | null = leaf; id && !seen.has(id);) {
+    const record = byId.get(id);
+    if (!record) break;
     seen.add(id);
-    const record: TranscriptRecord = byId.get(id)!;
     if (!record.isSidechain) chain.push(record);
     // A compact_boundary is a tree root (`parentUuid` null) that continues the conversation
     // through `logicalParentUuid` — without it every turn before the compaction is lost.
@@ -511,7 +512,8 @@ const COMPACT_COMMAND = /^\/compact(\s|$)/;
  * caused it and the command shows twice.
  */
 function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
-  const isCompact = (t: TranscriptTurn | undefined) => !!t?.command && COMPACT_COMMAND.test(t.command);
+  const isCompact = (t: TranscriptTurn | undefined): t is TranscriptTurn & { command: string } =>
+    !!t?.command && COMPACT_COMMAND.test(t.command);
   const out: TranscriptTurn[] = [];
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!;
@@ -520,8 +522,16 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
       continue;
     }
     let command: string | undefined;
-    if (isCompact(out[out.length - 1])) command = out.pop()!.command;
-    if (isCompact(turns[i + 1])) command = turns[++i]!.command;
+    const before = out.at(-1);
+    if (isCompact(before)) {
+      out.pop();
+      command = before.command;
+    }
+    const after = turns[i + 1];
+    if (isCompact(after)) {
+      i++;
+      command = after.command;
+    }
     out.push(command ? { ...turn, compact: { ...turn.compact, command } } : turn);
   }
   return out;

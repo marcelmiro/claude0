@@ -97,6 +97,8 @@ import { pruneReports, readReport, reportImage } from "../core/report-images";
 import { exchanges } from "./public/exchanges.js";
 import { reportReply } from "./public/report-parts.js";
 import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS, CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./public/client-errors.js";
+import { firstLine, repeatsNote } from "../shared/error-text.js";
+import { NET_TRACE_CAP } from "../shared/net-trace.js";
 import { isPromptTurn, withFileRefs } from "../shared/message-text.js";
 import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../core/approval";
 import { handOverSource, markPortkeySource } from "../core/input-source";
@@ -278,6 +280,8 @@ const STATIC: Record<string, string> = {
   "/wait-state.js": "../../shared/wait-state.js",
   // Attachment refs + skill insertion: built by the bridge, read back by the phone — served unbuilt.
   "/message-text.js": "../../shared/message-text.js",
+  // Errors as log text and their call site, shared with the host's traceCatch — served unbuilt.
+  "/error-text.js": "../../shared/error-text.js",
   "/manifest.json": "manifest.json",
   "/icon-512.png": "icon-512.png",
   "/apple-touch-icon.png": "apple-touch-icon.png",
@@ -1016,6 +1020,16 @@ const HISTORY_PAGE = 50;
 const HISTORY_TTL_MS = 15_000;
 let historyCache: { ts: number; entries: SearchEntry[] } | null = null;
 
+/**
+ * A session's repo and base-repo paths: discovery's row, else (older than discovery's 24h
+ * archived sweep) its History row from the same engine that listed it; null when neither has it.
+ */
+async function sessionPaths(id: string, s: Session | undefined): Promise<{ repoPath: string; basePath: string } | null> {
+  if (s) return { repoPath: s.repoPath, basePath: s.baseRepoPath };
+  const entry = (await historyEntries()).find((e) => e.sessionId === id);
+  return entry ? { repoPath: entry.projectPath, basePath: entry.baseRepoPath } : null;
+}
+
 async function historyEntries(): Promise<SearchEntry[]> {
   if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.entries;
   const nameCache = await loadNameCache();
@@ -1420,10 +1434,8 @@ function caughtErrorLine(e: unknown, device: string): string | null {
   const entry: Untrusted<CaughtError> = e;
   if (typeof entry.site !== "string" || typeof entry.message !== "string") return null;
   const C = CAUGHT_FIELD_CAPS;
-  // Each field to its first line: debug.log is one line per entry, and a phone's newline would forge another writer's.
-  const oneLine = (v: string, max: number) => v.slice(0, max).split(/[\r\n]/)[0];
-  const repeats =
-    typeof entry.repeats === "number" && entry.repeats > 0 ? ` (+${Math.floor(entry.repeats)} like it since the last line)` : "";
+  const oneLine = (v: string, max: number) => firstLine(v.slice(0, max));
+  const repeats = typeof entry.repeats === "number" ? repeatsNote(Math.floor(entry.repeats)) : "";
   const at = typeof entry.at === "string" ? ` at ${oneLine(entry.at, C.at)}` : "";
   return `caught phone ${device} ${oneLine(entry.site, C.site)}${at}: ${oneLine(entry.message, C.message)}${repeats}`;
 }
@@ -1781,7 +1793,8 @@ async function route(req: Request): Promise<Response> {
   const method = req.method;
 
   // --- Public: static shell (carries no secret/data) ---
-  if (method === "GET" && path in STATIC) return await staticResponse(STATIC[path]!);
+  const staticFile = STATIC[path];
+  if (method === "GET" && staticFile) return await staticResponse(staticFile);
 
   // --- Everything below is protected (request-guard.ts) ---
   const verdict = await guard(req);
@@ -2063,7 +2076,7 @@ async function route(req: Request): Promise<Response> {
       return [];
     });
     if (Array.isArray(entries)) {
-      const list: unknown[] = entries.slice(0, 50);
+      const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
       for (const e of list) {
         const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
         console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
@@ -2545,19 +2558,11 @@ async function route(req: Request): Promise<Response> {
     const s = sessions.find((x) => x.id === id);
     // Already live (the Mac resumed it between list-render and tap) — the client just opens it.
     if (s && s.status !== "archived") return json({ ok: true, sessionId: id } satisfies ActionReply);
-    let repoPath = s?.repoPath;
-    let basePath = s?.baseRepoPath;
-    if (!s) {
-      // Older than discovery's 24h archived sweep — a History row. Resolve its repo
-      // paths from the same engine that listed it.
-      const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      repoPath = entry.projectPath;
-      basePath = entry.baseRepoPath;
-    }
+    const paths = await sessionPaths(id, s);
+    if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     // Relocate to the base repo if the session's worktree was deleted, so the resume lands
     // (and doesn't fail `restoreSession`'s isDirectory guard). Mirrors the sidebar's resume path.
-    const effectivePath = await recoverWorktreeTranscript(id, repoPath!, basePath!);
+    const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
     const result = await restoreSession(id, effectivePath);
     // Restoring is an explicit way back in (ADR 35): clear the parked/archived fact —
     // only once the window exists, so a failed restore keeps the snooze or block.
@@ -2584,15 +2589,9 @@ async function route(req: Request): Promise<Response> {
     const id = decodeURIComponent(fork[1]!);
     const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
-    let repoPath = s?.repoPath;
-    let basePath = s?.baseRepoPath;
-    if (!s) {
-      const entry = (await historyEntries()).find((e) => e.sessionId === id);
-      if (!entry) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      repoPath = entry.projectPath;
-      basePath = entry.baseRepoPath;
-    }
-    const result = await forkSession(id, repoPath!, basePath!, s?.name);
+    const paths = await sessionPaths(id, s);
+    if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+    const result = await forkSession(id, paths.repoPath, paths.basePath, s?.name);
     if (result.ok && result.sessionId) {
       try {
         getInboxStore()?.link(result.sessionId, id, "fork", Date.now());

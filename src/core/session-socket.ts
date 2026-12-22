@@ -8,6 +8,7 @@
  */
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { errorText } from "../shared/error-text.js";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
@@ -67,7 +68,7 @@ export async function sendToSession(socket: string, transcript: string, text: st
     await writeLine(socket, line, 3_000);
   } catch (e) {
     traceCatch(e);
-    return { sent: false, reason: `socket: ${e instanceof Error ? e.message : String(e)}` };
+    return { sent: false, reason: `socket: ${errorText(e)}` };
   }
   for (const end = Date.now() + confirmMs; Date.now() < end;) {
     await Bun.sleep(100);

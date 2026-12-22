@@ -628,8 +628,10 @@ first place to look: a thrown handler shows here, a request that never got an an
 
 A catch in portkey's page modules that carries on calls `traceCatch(err)` (`trace.js`), the
 phone's side of the host's tracing (`core/debug.ts`): while `~/.config/claude0/debug.log`
-exists, each lands there as a `caught phone <device> <file:line fn ← caller>` line. `bun run
-lint` fails a page module's catch that drops its error (`scripts/quiet-catches.ts`).
+exists, each lands there as a `caught phone <device> <file:line fn ← caller>` line. The call
+site and error text come from `src/shared/error-text.js`, the same code the host's lines use,
+so both read WebKit's and V8's stacks alike. `bun run lint` fails a page module's catch that
+drops its error (`scripts/quiet-catches.ts`).
 
 - **Switch.** The bridge says whether debug.log exists in the `x-claude0-trace` header of
   every JSON answer and in each 15 s stream `ping` (`{ trace }`). Until the first answer the

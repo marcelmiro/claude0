@@ -147,7 +147,7 @@ export function useTick(on) {
 function relPath(p, t) {
   if (!p) return p;
   if (t && t.cwd && p.startsWith(t.cwd + "/")) return p.slice(t.cwd.length + 1);
-  return p.replace(/^\/Users\/[^/]+\//, "~/");
+  return p.replace(/^\/(?:Users|home)\/[^/]+\//, "~/"); // a macOS or a Linux host's home
 }
 
 /**
