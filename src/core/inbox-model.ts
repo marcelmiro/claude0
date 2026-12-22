@@ -203,8 +203,6 @@ export function presetWakeAt(now: number, preset: WakePreset): number {
   return wakeAt(now, preset === "tomorrow" ? 1 : preset === "3d" ? 3 : 7, "t");
 }
 
-/** A snoozed session whose wake moment has passed — a full attention event. */
-
 /** Compact "how long ago" for the wake banner: 3d / 16h / 5m (never 0m). */
 export function snoozeSpan(snoozedAt: number, now: number): string {
   const span = now - snoozedAt;
