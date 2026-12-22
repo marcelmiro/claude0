@@ -1772,10 +1772,6 @@ export function applyTail(payload: TranscriptPayload, tailParam: string | null):
   return { ...rest, turns: turns.slice(-n), partial: true };
 }
 
-// One source of truth for the transcript route: the FIXTURES early-return must keep
-// matching exactly what the real handler below matches, or `?tail` silently diverges
-// between demo and production.
-const TRANSCRIPT_PATH = /^\/sessions\/([^/]+)\/transcript$/;
 // An image block's bytes, by the `ref` its transcript marker carries ("<uuid>/<index>").
 const IMAGE_PATH = /^\/sessions\/([^/]+)\/image\/([^/]+\/\d+)$/;
 
@@ -2560,7 +2556,7 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArr
   },
 ];
 
-/** `/sessions/<id>/<verb>`: the id and the verb. */
+/** `/sessions/<id>/<verb>`: the id and the verb. The fixtures early-return reads its transcript through it too, so `?tail` can't diverge between demo and production. */
 const SESSION_PATH = /^\/sessions\/([^/]+)\/([a-z-]+)$/;
 
 async function route(req: Request): Promise<Response> {
@@ -2582,8 +2578,9 @@ async function route(req: Request): Promise<Response> {
   if (FIXTURES) {
     // The canned transcript honors `?tail` too — this branch returns before the
     // real transcript handler below, and the design loop needs the partial paint.
-    const fixtureTx = method === "GET" ? path.match(TRANSCRIPT_PATH)?.[1] : undefined;
-    if (fixtureTx !== undefined) return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
+    const [, fixtureTx, verb] = (method === "GET" && path.match(SESSION_PATH)) || [];
+    if (fixtureTx !== undefined && verb === "transcript")
+      return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
     const fixture = fixtureData(method, path, url.searchParams);
     if (fixture !== undefined) return json(fixture);
     const shared =
