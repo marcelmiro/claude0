@@ -1,6 +1,7 @@
 import { homedir } from "os";
 import { dirname, resolve } from "path";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rename, rm, writeFile } from "node:fs/promises";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
 import { isOneOf, isRecord as isObject } from "./parse";
@@ -57,15 +58,37 @@ export const DEFAULT_CONFIG = {
     },
   },
 } satisfies Config;
+let atomicSeq = 0;
+// Unique to this process and write: two writers sharing one temp file can rename each other's half-written text
+// into place. Ends in `.tmp`, which directory scans skip as an in-flight write.
+const tmpFor = (path: string) => `${path}.${process.pid}.${++atomicSeq}.tmp`;
+
 /**
  * Write `text` to `path` atomically (tmp→rename) so a concurrent reader never
- * sees a half-written file. Shared by every state-file writer under PATHS.dir.
- * Throws on failure — callers decide whether that's fatal.
+ * sees a half-written file, and a concurrent writer never shares its temp file.
+ * Throws on failure, leaving no temp file — callers decide whether that's fatal.
  */
 export function writeAtomic(path: string, text: string): void {
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
+  const tmp = tmpFor(path);
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** `writeAtomic` without blocking the event loop. */
+export async function writeAtomicAsync(path: string, text: string): Promise<void> {
+  const tmp = tmpFor(path);
+  try {
+    await writeFile(tmp, text);
+    await rename(tmp, path);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 function cloneDefault(): Config {

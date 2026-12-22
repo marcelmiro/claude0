@@ -1595,10 +1595,14 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
  */
 function reconcileAfterInterrupt(id: string): void {
   void (async () => {
-    for (let i = 0; i < 7; i++) {
-      await Bun.sleep(500);
-      const status = await nativeStatus(id);
-      if (status && status !== "running") break;
+    try {
+      for (let i = 0; i < 7; i++) {
+        await Bun.sleep(500);
+        const status = await nativeStatus(id);
+        if (status && status !== "running") break;
+      }
+    } catch (err) {
+      traceCatch(err);
     }
     kickSessionsPush(id);
   })();

@@ -116,3 +116,18 @@ test("an error callback that drops its error is flagged; one that traces, reject
   ].join("\n");
   expect(quietCatches(src)).toEqual([1, 2, 3, 4, 5, 18, 20]);
 });
+
+test("a tracer's own catches are not flagged; the same catch anywhere else is", () => {
+  const src = [
+    "function traceCatch(err) {", // 1
+    "  try {",
+    "    fetch('/client/caught').catch(() => {});", // 3: inside the tracer
+    "  } catch {", // 4: inside the tracer
+    "  }",
+    "}",
+    "function other() {",
+    "  try { a(); } catch {}", // 8: flagged
+    "}",
+  ].join("\n");
+  expect(quietCatches(src)).toEqual([8]);
+});

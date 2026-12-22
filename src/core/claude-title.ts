@@ -3,8 +3,8 @@
  * `ListAgents` and address with `SendMessage` is the one in the sidebar and portkey.
  * docs/naming.md § Claude Code title.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { PATHS } from "./config";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { PATHS, writeAtomic } from "./config";
 import { CLAUDE_TITLES_DIR } from "./launch-command";
 import { loadNativeTitles, type NativeTitle } from "./session-state";
 import { parseNativeSessionFile } from "./claude-formats";
@@ -52,8 +52,7 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
     const record = parseNativeSessionFile(readFileSync(file, "utf8"));
     if (!record) return "error not a session file";
     if (record.sessionId !== sessionId) return "moved";
-    writeFileSync(`${file}.c0tmp`, JSON.stringify({ ...record, name, nameSource: "user", nameSince: Date.now() }));
-    renameSync(`${file}.c0tmp`, file);
+    writeAtomic(file, JSON.stringify({ ...record, name, nameSource: "user", nameSince: Date.now() }));
     return "ok";
   } catch (e) {
     traceCatch(e);

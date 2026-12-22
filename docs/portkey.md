@@ -645,9 +645,10 @@ lint` fails a page module's catch that drops its error (`scripts/quiet-catches.t
   timed or traced itself. A batch the bridge answered is done whatever the status; one with
   no answer waits for the next `on`. The report page, which loads without `net.js`, sets up
   its own sender.
-- **Not covered:** the service worker (`sw.js`, no page to send from: lost notification
-  targets and cache reads stay silent) and `src/shared/` (the bridge imports it too; it
-  rethrows instead).
+- **The service worker** is a classic script and can't import `trace.js`: `sw.js` has its own
+  `traceCatch` that posts each one straight to `POST /client/caught` (one per site and error
+  name a minute), and the bridge writes it only while debug.log exists.
+- **Not covered:** `src/shared/` (the bridge imports it too; it rethrows instead).
 
 ## Load timing
 

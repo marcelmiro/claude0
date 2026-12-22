@@ -6,7 +6,8 @@
  * read as `any` and an unawaited `clients.claim()` passes), everything else is the Bun program
  * (tsconfig.json). Extra arguments go to every pass, so the pre-commit hook's `--staged` lints only
  * staged files. Every pass runs; any failing fails it. Then the quiet-catch check (quiet-catches.ts)
- * over the Bun program's TypeScript and portkey's page modules, or only the staged ones under `--staged`.
+ * over the Bun program's TypeScript (scripts/ included) and portkey's page modules and service
+ * worker, or only the staged ones under `--staged`.
  * src/shared/ is left out: the bridge imports it too, so it has no one traceCatch to call.
  */
 import "./require-bun";
@@ -32,11 +33,11 @@ let failed = false;
 for (const cmd of passes) if (Bun.spawnSync(cmd, { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0) failed = true;
 
 const isChecked = (f: string) =>
-  (/^(src|bin)\/.*\.ts$/.test(f) || /^src\/bridge\/public\/[^/]+\.js$/.test(f)) && !/\.test\.[jt]s$/.test(f) && !EXEMPT.has(f);
+  (/^(src|bin|scripts)\/.*\.ts$/.test(f) || /^src\/bridge\/public\/[^/]+\.js$/.test(f)) && !/\.test\.[jt]s$/.test(f) && !EXEMPT.has(f);
 const staged = process.argv.includes("--staged");
 const files = staged
   ? Bun.spawnSync(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]).stdout.toString().split("\n")
-  : [...new Bun.Glob("{src,bin}/**/*.ts").scanSync("."), ...new Bun.Glob("src/bridge/public/*.js").scanSync(".")];
+  : [...new Bun.Glob("{src,bin,scripts}/**/*.ts").scanSync("."), ...new Bun.Glob("src/bridge/public/*.js").scanSync(".")];
 for (const f of files.filter(isChecked)) {
   // Under --staged, the staged blob: the working copy may hold unstaged edits the commit won't carry.
   const source = staged ? Bun.spawnSync(["git", "show", `:${f}`]).stdout.toString() : await Bun.file(f).text();

@@ -7,20 +7,8 @@
  * address back to its session, resumes it, and rewrites `to` to the new socket, so the
  * message still arrives through Claude's own peer protocol (sender identity, reply address).
  */
-import {
-  appendFileSync,
-  closeSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { PATHS } from "./config";
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { PATHS, writeAtomic } from "./config";
 import type { InboxStore } from "./inbox-store";
 import { loadNativeAddresses, type NativeAddress } from "./session-state";
 import { parseHookEvent } from "./claude-formats";
@@ -60,8 +48,7 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
       } catch (err) {
         traceCatch(err);
       }
-      writeFileSync(`${file}.tmp`, body);
-      renameSync(`${file}.tmp`, file);
+      writeAtomic(file, body);
     }
     for (const f of readdirSync(dir)) {
       if (!f.endsWith(".json") || livePids.has(Number(f.slice(0, -5)))) continue;

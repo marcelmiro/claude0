@@ -90,7 +90,7 @@ import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
 import { parseClaudeSettings, parseHookEvent } from "./core/claude-formats";
 import { has, isRecord, parseJson } from "./core/parse";
-import { traceCatch } from "./core/debug";
+import { surviveUnhandledRejections, traceCatch } from "./core/debug";
 
 const home = homedir();
 
@@ -2069,6 +2069,7 @@ export async function daemon(): Promise<void> {
     }
     return;
   }
+  surviveUnhandledRejections("daemon");
 
   const { wakePass, checkPass } = await import("./core/inbox-wake");
 

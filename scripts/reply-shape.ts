@@ -16,6 +16,7 @@ import { Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
 import { parseRecord } from "../src/core/claude-formats";
 import type { TranscriptRecord } from "../src/types";
+import { traceCatch } from "../src/core/debug";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--days");
@@ -100,7 +101,8 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
         turn.push(...r.message.content);
       }
     }
-  } catch {
+  } catch (err) {
+    traceCatch(err);
     continue;
   }
   flush();

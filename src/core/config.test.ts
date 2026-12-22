@@ -2,8 +2,17 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
-import { DEFAULT_CONFIG, PATHS, ensureUserConfig, loadConfig, parseConfigJson, validateConfig } from "./config";
+import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  DEFAULT_CONFIG,
+  PATHS,
+  ensureUserConfig,
+  loadConfig,
+  parseConfigJson,
+  validateConfig,
+  writeAtomic,
+  writeAtomicAsync,
+} from "./config";
 import { isRecord, parseJson } from "./parse";
 
 /** config.json as written, and its notifications section, for the tests that edit the file by hand. */
@@ -88,4 +97,19 @@ test("deployment is never back-filled by the missing-key merge — only setup wr
   writeFileSync(PATHS.config, JSON.stringify(withRole, null, 2));
   await ensureUserConfig();
   expect(readWritten().config.deployment).toEqual({ role: "host" });
+});
+
+test("an atomic write never shares its temp file, so another writer's in-flight temp can't block or tear it", async () => {
+  const dir = `${PATHS.dir}/atomic-test`;
+  mkdirSync(`${dir}/memo.json.tmp`, { recursive: true }); // where a fixed temp name would have to go
+  try {
+    writeAtomic(`${dir}/memo.json`, "sync");
+    expect(readFileSync(`${dir}/memo.json`, "utf8")).toBe("sync");
+    await writeAtomicAsync(`${dir}/memo.json`, "async");
+    expect(readFileSync(`${dir}/memo.json`, "utf8")).toBe("async");
+    expect(() => writeAtomic(`${dir}/missing/memo.json`, "x")).toThrow();
+    expect(readdirSync(dir).sort()).toEqual(["memo.json", "memo.json.tmp"]); // no temp left behind
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

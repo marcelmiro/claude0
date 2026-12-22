@@ -130,3 +130,15 @@ test("a clock that steps back rechecks debug.log instead of keeping the last ans
   traceCatch(new Error("after the step"));
   expect(readFileSync(LOG, "utf8")).toContain("Error: after the step");
 });
+
+test("a process that survives unhandled rejections logs one and keeps running", () => {
+  const script = `import { surviveUnhandledRejections } from "${import.meta.dir}/debug";
+surviveUnhandledRejections("test");
+async function fails() { throw new Error("nobody caught this"); }
+void fails();
+setTimeout(() => console.log("still alive"), 50);`;
+  const r = Bun.spawnSync([process.execPath, "-e", script], { env: { ...process.env, HOME: PATHS.dir } });
+  expect(r.exitCode).toBe(0);
+  expect(r.stdout.toString()).toContain("still alive");
+  expect(r.stderr.toString()).toContain("[test] unhandled rejection, kept running:");
+});
