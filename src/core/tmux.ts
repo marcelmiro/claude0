@@ -4,6 +4,7 @@ import { retryOnDeadline } from "./deadline";
 import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { clientActivityPresence } from "./presence";
 import { traceCatch } from "./debug";
+import { mostActive, mostActiveClient, tmuxRows } from "./tmux-rows";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
  *  "is this pane just sitting at a shell?" (reset keep-list, restore-sessions
@@ -13,7 +14,7 @@ export const SHELL_NAMES = ["zsh", "bash", "fish", "sh"];
 /**
  * Get the "main" tmux session name (i.e. not the popup session).
  *
- * Prefers the session of an ATTACHED client: the bridge runs as a detached
+ * Prefers the session of the most recently active attached client: the bridge runs as a detached
  * background process, so `display-message -p '#S'` would resolve to tmux's
  * most-recently-active session — non-deterministic, and not necessarily the one
  * the user is sitting in. Targeting the attached client keeps phone-created
@@ -23,7 +24,7 @@ export const SHELL_NAMES = ["zsh", "bash", "fish", "sh"];
 export async function getMainSession(): Promise<string | null> {
   try {
     // An attached client's session is the user's real session; the bridge isn't a client.
-    const attached = (await Bun.$`tmux list-clients -F '#{client_session}'`.quiet().text()).trim().split("\n").filter(Boolean)[0];
+    const attached = mostActive(await tmuxRows(["list-clients"], ["client_activity", "client_session"]))?.client_session;
     const session = attached || (await Bun.$`tmux display-message -p '#S'`.quiet().text()).trim();
     if (!session) return null;
     // Return session:windowId so new-window -a inserts after the active window
@@ -181,8 +182,7 @@ export async function getWindowName(sessionName: string, windowIndex: number): P
  */
 export async function displayMessage(message: string): Promise<void> {
   try {
-    // Get the most recently active tmux client
-    const client = (await Bun.$`tmux list-clients -F '#{client_name}'`.quiet().text()).trim().split("\n")[0];
+    const client = await mostActiveClient();
     if (client) {
       await Bun.$`tmux display-message -c ${client} ${message}`.quiet();
     }
