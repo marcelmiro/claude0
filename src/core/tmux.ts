@@ -4,7 +4,7 @@ import { retryOnDeadline } from "./deadline";
 import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { clientActivityPresence } from "./presence";
 import { traceCatch } from "./debug";
-import { mostActive, mostActiveClient, tmuxRows } from "./tmux-rows";
+import { FIELD_SEP, mostActive, mostActiveClient, tmuxRows } from "./tmux-rows";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
  *  "is this pane just sitting at a shell?" (reset keep-list, restore-sessions
@@ -50,16 +50,16 @@ export function splitOnce(line: string, sep: string): [string, string] | null {
 /**
  * tmux rewrites `:` and `.` in a session name to `_`, so the first `:` after
  * `#{session_name}` always ends it. The window name is the free-text tail; the path
- * before it ends at the first `<|>` — the one field order can't make exact, since a
+ * before it ends at the first `FIELD_SEP` — the one field order can't make exact, since a
  * window name and a path can each hold any printable text.
  */
-export const PANE_FORMAT = "#{pane_tty} #{pane_id} #{window_index} #{session_name}:#{pane_current_path}<|>#{window_name}";
+export const PANE_FORMAT = `#{pane_tty} #{pane_id} #{window_index} #{session_name}:#{pane_current_path}${FIELD_SEP}#{window_name}`;
 
 /** One `PANE_FORMAT` line, or null when it isn't one. */
 export function parsePaneLine(line: string): PaneInfo | null {
   const [tty, paneId, windowIndex, ...rest] = line.split(" ");
   const session = splitOnce(rest.join(" "), ":");
-  const pathAndName = session && splitOnce(session[1], "<|>");
+  const pathAndName = session && splitOnce(session[1], FIELD_SEP);
   if (tty === undefined || !paneId || !windowIndex || !session || !pathAndName) return null;
   return {
     tty,

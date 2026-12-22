@@ -64,7 +64,7 @@ For the installed checkout these are routine, durably-authorized actions — **d
 
 tmux, from a tty-less process (daemon/bridge — always "outside tmux"):
 
-- Read multi-field `-F` output through `tmuxRows`/`parseTmuxRows` (`core/tmux-rows.ts`), the most recently active client through `mostActive`. Never `\t` (any control char) as a separator — tmux sanitizes control chars to `_` for outside clients; free-text fields last.
+- Read multi-field `-F` output through `tmuxRows`/`parseTmuxRows` (`core/tmux-rows.ts`), the most recently active client through `mostActive`. The pane and window formats in `core/tmux.ts` keep their own parsers: a `:` ends a session name exactly, since tmux rewrites `:` in one. Never `\t` (any control char) as a separator — tmux sanitizes control chars to `_` for outside clients; free-text fields last.
 - A non-detached `new-window` NEVER returns. Always `-d`, then `select-window` — and follow with `switch-client`, because `select-window` in an unattached session is invisible.
 - Pass window commands as ONE string so `$SHELL -c` runs them — multi-arg is direct-exec'd with no shell, and the daemon's PATH has no `claude` → instant silent exit.
 - Probe pane liveness with `list-panes -t %id` — `display-message -p -t %dead` exits 0 against a fallback pane (tmux 3.7b).
