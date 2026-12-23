@@ -363,6 +363,7 @@ async function main(): Promise<void> {
   // terminal is focused — the user is actually looking at it. When unfocused,
   // the viewed pane should still get attention + notifications.
   const notable = transitions.filter((e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId));
+  const raised = new Set<string>();
   for (const event of notable) {
     if (event.classification === "none") continue; // filtered out above
     if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
@@ -371,6 +372,7 @@ async function main(): Promise<void> {
       continue;
     }
     needsAttention.add(event.sessionKey);
+    raised.add(event.sessionKey);
     attentionTypes.set(event.sessionKey, event.classification);
   }
 
@@ -507,7 +509,7 @@ async function main(): Promise<void> {
   await debugLog(`saving: needsAttention={${[...needsAttention].join(", ")}}`);
   const tick = buildSessionStates(sessions, needsAttention, attentionTypes, state.sessions, phonePushedKeys, holds, releasedSince);
   const saved = updateState((now) => {
-    now.sessions = mergeTick(state.sessions, now.sessions, tick);
+    now.sessions = mergeTick(state.sessions, now.sessions, tick, raised);
     return true;
   });
 

@@ -138,30 +138,32 @@ test("markPanesRead clears the flag and the held alert of the listed panes only"
   expect([sessions["%1"]?.needsAttention, sessions["%2"]?.held, sessions["%3"]?.needsAttention]).toEqual([false, undefined, true]);
 });
 
+const none = new Set<string>();
+
 test("mergeTick: with nothing changed meanwhile, the tick is saved as is, and a closed pane drops out", () => {
   const tick = { "%1": { ...flagged, phonePushed: true } };
-  expect(mergeTick({ "%1": quiet, "%2": flagged }, { "%1": quiet, "%2": flagged }, tick)).toEqual(tick);
+  expect(mergeTick({ "%1": quiet, "%2": flagged }, { "%1": quiet, "%2": flagged }, tick, new Set(["%1"]))).toEqual(tick);
 });
 
 test("mergeTick: a pane read during the tick stays read, and keeps the tick's status", () => {
-  const out = mergeTick({ "%1": flagged }, { "%1": quiet }, { "%1": { ...flagged, status: "waiting" } });
+  const out = mergeTick({ "%1": flagged }, { "%1": quiet }, { "%1": { ...flagged, status: "waiting" } }, none);
   expect([out["%1"]?.needsAttention, out["%1"]?.status]).toEqual([false, "waiting"]);
 });
 
 test("mergeTick: a held alert dropped during the tick isn't released by it", () => {
   const held = { ...quiet, held: { since: 1, sessionId: "s" } };
-  expect(mergeTick({ "%1": held }, { "%1": quiet }, { "%1": flagged })["%1"]?.needsAttention).toBe(false);
+  expect(mergeTick({ "%1": held }, { "%1": quiet }, { "%1": flagged }, none)["%1"]?.needsAttention).toBe(false);
 });
 
 test("mergeTick: a read doesn't clear a prompt that came up during the same tick", () => {
   const blocked: SessionNotificationState = { status: "waiting", needsAttention: true, attentionType: "blocked", phonePushed: true };
-  for (const before of [flagged, { ...quiet, held: { since: 1, sessionId: "s" } }]) {
-    expect(mergeTick({ "%1": before }, { "%1": quiet }, { "%1": blocked })["%1"]).toEqual(blocked);
+  for (const before of [flagged, { ...flagged, attentionType: "blocked" as const }, { ...quiet, held: { since: 1, sessionId: "s" } }]) {
+    expect(mergeTick({ "%1": before }, { "%1": quiet }, { "%1": blocked }, new Set(["%1"]))["%1"]).toEqual(blocked);
   }
 });
 
 test("mergeTick: a snooze wake's stamp survives, on a pane the tick saw and on one opened after it listed them", () => {
-  const out = mergeTick({ "%1": quiet }, { "%1": flagged, "%9": flagged }, { "%1": { ...quiet, status: "running" } });
+  const out = mergeTick({ "%1": quiet }, { "%1": flagged, "%9": flagged }, { "%1": { ...quiet, status: "running" } }, none);
   expect([out["%1"]?.needsAttention, out["%9"]?.needsAttention]).toEqual([true, true]);
 });
 
@@ -170,13 +172,14 @@ test("mergeTick: another pane's change never costs this one its transition or it
     { "%1": quiet, "%2": flagged },
     { "%1": quiet, "%2": quiet },
     { "%1": { ...flagged, phonePushed: true }, "%2": flagged },
+    new Set(["%1"]),
   );
   expect(out["%1"]).toMatchObject({ needsAttention: true, phonePushed: true });
   expect(out["%2"]?.needsAttention).toBe(false);
 });
 
 test("mergeTick: a push the tick sent stays recorded when another process flagged the pane too", () => {
-  expect(mergeTick({ "%1": quiet }, { "%1": flagged }, { "%1": { ...flagged, phonePushed: true } })["%1"]?.phonePushed).toBe(true);
+  expect(mergeTick({ "%1": quiet }, { "%1": flagged }, { "%1": { ...flagged, phonePushed: true } }, none)["%1"]?.phonePushed).toBe(true);
 });
 
 // --- phonePushed: scoped to one attention episode ----------------------------------
