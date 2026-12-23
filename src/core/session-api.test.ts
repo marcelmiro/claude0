@@ -1247,7 +1247,7 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
     escapeOutcome(
       async () => ({ path, size }),
       async () => status,
-      async (prompt) => box === prompt,
+      async () => box,
       fast,
     );
 
@@ -1262,8 +1262,10 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   status = "running";
   expect(await run()).toBeNull();
   // A background agent keeps the status busy, but the prompt is back in the input box.
-  box = "write a story";
+  box = "write a\nstory"; // wrapped by the box
   expect(await run()).toMatchObject({ outcome: "reverted" });
+  // A draft at the Mac is not the prompt, even one that starts like it.
+  for (box of ["write a", "[Image #1]", "write a story about rain"]) expect(await run()).toBeNull();
   box = "";
   // No status to go by: never hand back a message that may be getting its answer.
   status = null;

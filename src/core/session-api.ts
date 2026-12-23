@@ -1370,10 +1370,7 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
   const stopped = await escapeOutcome(
     async () => mark ?? { ...(await transcriptMark(sessionId)), size: 0 }, // a first turn's file may not exist yet
     async () => nativeStatus(await shownSessionId(sessionId), { fresh: true }),
-    async (prompt) => {
-      const box = flattenStyled(await capturePane(paneId, { escapes: true }), true);
-      return inputPending(box) && isOutgoingEcho({ text: draftText(box), shell: false }, prompt);
-    },
+    async () => draftText(flattenStyled(await capturePane(paneId, { escapes: true }), true)),
   );
   return stopped ? { ok: true, stopped } : { ok: false, reason: "still-running" };
 }
@@ -1393,7 +1390,7 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
 export async function escapeOutcome(
   mark: () => Promise<{ path?: string; size: number }>,
   status: () => Promise<SessionStatus | null>,
-  inBox: (prompt: string) => Promise<boolean>,
+  box: () => Promise<string>,
   { settleMs = 300, deadlineMs = 3000 } = {},
 ): Promise<EscapeOutcome | null> {
   const start = Date.now();
@@ -1405,10 +1402,16 @@ export async function escapeOutcome(
     const { path, size } = await mark();
     if (path && (await interruptMarkerAfter(path, size))) return { outcome: "kept" };
     const reverted = path ? unansweredPrompt(path) : null;
-    if (reverted && (settled || (await inBox(reverted.text)))) return { outcome: "reverted", ...reverted };
+    if (reverted && (settled || holdsPrompt(await box(), reverted.text))) return { outcome: "reverted", ...reverted };
     if (Date.now() - start >= deadlineMs) return now === "running" ? null : { outcome: "kept" };
     await Bun.sleep(75);
   }
+}
+
+/** Whether the input box holds all of `prompt`: a draft that only starts like it, or a pasted image alone, doesn't count. */
+function holdsPrompt(box: string, prompt: string): boolean {
+  const bare = bareText(box);
+  return bare !== "" && bare === bareText(prompt);
 }
 
 /** Whether Claude wrote its "[Request interrupted by user…]" record past byte `from`. */
@@ -1771,8 +1774,12 @@ const OUTGOING_GRACE_MS = 2000;
  */
 export function isOutgoingEcho(draft: Pick<MacDraft, "text" | "shell">, message: string): boolean {
   if (draft.shell) message = message.replace(/^!/, "");
-  const d = draft.text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, "").replace(/\s+/g, "");
-  return message.replace(/\s+/g, "").startsWith(d);
+  return message.replace(/\s+/g, "").startsWith(bareText(draft.text));
+}
+
+/** Text without Claude's `[Image #N]`/`[Pasted text #N …]` placeholders or any whitespace. */
+function bareText(text: string): string {
+  return text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, "").replace(/\s+/g, "");
 }
 
 // Each session's submitted prompts while its box holds a draft, until the next submitted
