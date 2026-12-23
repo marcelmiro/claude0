@@ -42,7 +42,8 @@ async function subscribePush(reg) {
     applicationServerKey: b64urlToBytes(vapid.key),
   });
   const keys = sub.toJSON().keys;
-  await post("/push/subscribe", { deviceId: DEVICE_ID, subscription: { endpoint: sub.endpoint, keys } });
+  const saved = await post("/push/subscribe", { deviceId: DEVICE_ID, subscription: { endpoint: sub.endpoint, keys } });
+  if (!saved.ok) throw new Error(saved.reason);
 }
 
 // Runs after auth. Registers the SW (also wiring the notification-tap deep link),
