@@ -10,7 +10,7 @@ import { listPanes, capturePane, renameWindow } from "./core/tmux";
 import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
 import type { SessionStatus } from "./core/status";
-import { claudePanes, paneSessionId, paneStatus } from "./core/pane-session";
+import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/pane-session";
 import { recordTick } from "./core/monitor-gate";
 import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
@@ -88,16 +88,10 @@ import { errorText } from "./shared/error-text.js";
  */
 async function quickDiscoverActive(
   paneSessionMap: Record<string, string>,
-): Promise<{ sessions: PaneSession[]; allPanes: PaneInfo[]; resumeIds: Record<string, string>; forkPaneIds: Set<string> }> {
+): Promise<{ sessions: PaneSession[]; allPanes: PaneInfo[]; claude: ClaudePane[] }> {
   const [panes, processes] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   const claude = claudePanes(panes, processes);
-  const resumeIds: Record<string, string> = {};
-  const forkPaneIds = new Set<string>();
-  for (const { pane, proc } of claude) {
-    if (proc.isFork) forkPaneIds.add(pane.paneId);
-    if (proc.sessionId) resumeIds[pane.paneId] = proc.sessionId;
-  }
 
   // Capture and detect status for each pane in parallel
   const sessions = await Promise.all(
@@ -132,7 +126,7 @@ async function quickDiscoverActive(
       };
     }),
   );
-  return { sessions, allPanes: panes, resumeIds, forkPaneIds };
+  return { sessions, allPanes: panes, claude };
 }
 
 // tmux runs status-line `#()` jobs once PER ATTACHED CLIENT, so N clients spawn N
@@ -294,17 +288,16 @@ async function main(): Promise<void> {
   const focused = activeSession !== undefined && activeWindow !== undefined ? `${activeSession}:${activeWindow}` : "";
 
   // Quick poll active sessions (event-sourced status when a hook log exists)
-  const { sessions, allPanes, resumeIds, forkPaneIds } = await quickDiscoverActive(paneSessionMap);
+  const { sessions, allPanes, claude } = await quickDiscoverActive(paneSessionMap);
   await debugLog(
     `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
   );
 
   // Seed paneSessionMap with --resume IDs as fallbacks (don't overwrite hook events,
   // which are more authoritative — e.g. after /clear the process still has stale --resume <old-id>)
-  for (const [paneId, sessionId] of Object.entries(resumeIds)) {
-    if (!paneSessionMap[paneId]) {
-      paneSessionMap[paneId] = sessionId;
-    }
+  for (const claudePane of claude) {
+    const sessionId = paneSessionId(claudePane, paneSessionMap);
+    if (sessionId) paneSessionMap[claudePane.pane.paneId] ||= sessionId;
   }
 
   // Process hook events early (before prefix sync) so /clear renames happen in the same cycle.
@@ -319,8 +312,9 @@ async function main(): Promise<void> {
   // overwrite the wrong on-disk pane file now (phase2 only fills panes with no file),
   // self-healing `claude0 list`, the TUI and the bridge on the next read.
   const forkFixes: Record<string, string> = {};
-  for (const paneId of forkPaneIds) {
-    const realId = resumeIds[paneId];
+  for (const claudePane of claude) {
+    const { paneId } = claudePane.pane;
+    const realId = paneSessionId(claudePane, paneSessionMap);
     if (realId && paneSessionMap[paneId] !== realId) {
       paneSessionMap[paneId] = realId;
       forkFixes[paneId] = realId;
