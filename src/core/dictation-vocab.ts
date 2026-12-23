@@ -34,8 +34,9 @@ export type TermStats = Map<string, { total: number; forms: Map<string, number> 
 export function humanPromptText(line: string): string | null {
   const rec = maybeInput(line) ? parseRecord(line) : null;
   const input = rec && humanInput(rec);
-  // A longer one is mostly a pasted document, not your words.
-  return input?.kind === "prompt" && input.text && input.text.length <= 2500 ? input.text : null;
+  // Not your words: a longer one is mostly a pasted document, and T3 Code's agents prompt each other.
+  if (input?.kind !== "prompt" || input.text.length > 2500 || input.text.startsWith("[T3 Code: the agent in ")) return null;
+  return input.text || null;
 }
 
 export function countTerms(text: string, stats: TermStats): void {

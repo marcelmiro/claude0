@@ -103,7 +103,7 @@ describe("manual handoff", () => {
     await linkManualKickoff(store, child, kickoff, projects);
     expect(store.links()).toEqual([]);
     // Started by another agent: nothing you typed, but under way all the same.
-    const agent = { type: "user", message: { content: '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]' } };
+    const agent = { type: "user", message: { content: '<agent-message from="a">start here</agent-message>' } };
     const reply = { type: "assistant", message: { content: [{ type: "text", text: "on it" }] } };
     await Bun.write(`${projects}/base/${child}.jsonl`, [agent, reply].map((r) => JSON.stringify(r)).join("\n"));
     await linkManualKickoff(store, child, kickoff, projects);

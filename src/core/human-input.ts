@@ -15,9 +15,6 @@ export interface HumanInput {
   text: string;
 }
 
-/** Injected text with no turn kind of its own: reminders, and the prompts T3 Code's agents send each other. */
-const INJECTED = /^(?:<system-reminder>|\[T3 Code: the agent in )/;
-
 /** Whether a transcript line can hold input: spares `humanInput` the parse of every other line. A quoted
  *  marker inside typed text is escaped, so it never matches. */
 export function maybeInput(line: string): boolean {
@@ -41,7 +38,7 @@ export function humanInput(record: TranscriptRecord): HumanInput | null {
     .join("\n")
     .trim();
   if (!text) return turn.content.some((b) => b.type === "image") ? { kind: "prompt", text } : null;
-  return isInterruptText(text) || opensDelivery(text) || INJECTED.test(text) ? null : { kind: "prompt", text };
+  return isInterruptText(text) || opensDelivery(text) || text.startsWith("<system-reminder>") ? null : { kind: "prompt", text };
 }
 
 /** Whether prompt text from a hook event or Claude's input queue was put there by Claude Code,
@@ -65,11 +62,19 @@ export function inputIntent(input: HumanInput): string {
   return META_COMMANDS.has(name) ? "" : input.text;
 }
 
-/** What a record would title its session, on one line of 200 characters: the first record that
- *  returns one names it in the inbox and in search. "" for a `!` command or no input. */
+/**
+ * What a record would title its session, on one line of 200 characters: the first record that
+ * returns one names it in the inbox and in search. A session nobody typed into takes the message
+ * another session opened it with, or the summary it continues from: without a title the inbox
+ * treats it as empty. "" for a `!` command and everything else.
+ */
 export function openingTitle(record: TranscriptRecord): string {
   const input = humanInput(record);
-  return input && input.kind !== "bash" ? clip(inputIntent(input)) : "";
+  if (input) return input.kind === "bash" ? "" : clip(inputIntent(input));
+  const turn = record.isSidechain ? null : recordToTurnBody(record);
+  const sent = turn?.teammate?.[0];
+  if (sent) return clip(sent.summary || sent.body);
+  return turn?.compactSummary ? clip(turn.content.map((b) => (b.type === "text" ? b.text : "")).join(" ")) : "";
 }
 
 export function oneLine(text: string): string {

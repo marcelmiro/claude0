@@ -20,6 +20,7 @@ describe("humanPromptText", () => {
     expect(humanPromptText(userLine("<command-name>/clear</command-name>"))).toBeNull();
     expect(humanPromptText(userLine("Another Claude session sent a message: <teammate-message>hi</teammate-message>"))).toBeNull();
     expect(humanPromptText(userLine("a".repeat(3000)))).toBeNull();
+    expect(humanPromptText(userLine('[T3 Code: the agent in T3 thread "x" sent this message, not the user.] Review it'))).toBeNull();
   });
 });
 
