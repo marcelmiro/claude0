@@ -253,20 +253,12 @@ async function main(): Promise<void> {
   }
 
   // The map holds only what the hook recorded: apply the shared rule over it, after
-  // processHookEvents, which re-reads the hook's files. A fork's file names its parent for
-  // good, so it's corrected on disk too (phase2 only fills panes with no file). Other panes'
-  // files stay the hook's: after a /clear it can be ahead of Claude's own file.
-  const forkFixes: Record<string, string> = {};
+  // processHookEvents, which re-reads the hook's files. In memory only: discovery is what
+  // corrects a wrong file.
   for (const claudePane of claude) {
-    const { paneId } = claudePane.pane;
     const sessionId = paneSessionId(claudePane, paneSessionMap);
-    if (sessionId && paneSessionMap[paneId] !== sessionId) {
-      paneSessionMap[paneId] = sessionId;
-      if (claudePane.proc.isFork) forkFixes[paneId] = sessionId;
-    }
+    if (sessionId) paneSessionMap[claudePane.pane.paneId] = sessionId;
   }
-  const forkCorrected = Object.keys(forkFixes).length > 0;
-  if (forkCorrected) await savePaneSessions(forkFixes);
 
   // Rebuild previous statuses from saved state
   const previousStatuses = new Map<string, SessionStatus>();
@@ -526,7 +518,7 @@ async function main(): Promise<void> {
   releaseMonitorLock();
 
   // Phase 2: hook events + AI naming (runs after stdout, doesn't block tmux)
-  phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch((err: unknown) => {
+  phase2(sessions, paneSessionMap, nameCache, hookChanged).catch((err: unknown) => {
     traceCatch(err);
   });
 }

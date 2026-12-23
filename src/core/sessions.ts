@@ -140,7 +140,7 @@ export async function discoverSessions(opts?: {
   // transient miss can't drop a live mapping).
   if (opts?.persistPanes !== false) {
     await savePaneSessions(forkFixes);
-    await savePaneSessions(staleFixes, { settledMs: HOOK_SETTLED_MS });
+    await savePaneSessions(staleFixes, { writtenBefore: panesListedAt - HOOK_SETTLED_MS });
     await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
     await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }
