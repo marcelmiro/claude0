@@ -5,9 +5,11 @@ import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
 import { isConversationalRecord } from "./last-turn";
 import { searchIndex, type ContentIndex } from "./search-index";
-import { unwrapPastedContent } from "./pasted-content";
+
 import { parseRecord } from "./claude-formats";
-import { jsonlLines } from "./jsonl-reader";
+import { clip, openingTitle } from "./human-input";
+import { jsonlLines, linesNewestFirst } from "./jsonl-reader";
+import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
 
 const home = homedir();
@@ -105,19 +107,13 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
 
   // Supplement every entry from its transcript tail: the true last-turn timestamp (the file
   // mtime moves on bookkeeping writes with no conversation behind them)
-  // and the last assistant message for display. One ~40KB read per file, parallel.
-  await Promise.all(
-    rawEntries.map(async (entry: TranscriptEntry) => {
-      if (!entry.fullPath) return;
-      try {
-        const artifacts = await readSearchArtifacts(entry.fullPath);
-        if (artifacts.lastTurnAt !== undefined) entry.lastTurnAtMs = artifacts.lastTurnAt;
-        if (artifacts.lastAssistant) entry.lastAssistant = artifacts.lastAssistant;
-      } catch (err) {
-        traceCatch(err);
-      }
-    }),
-  );
+  // and the last assistant message for display. One ~40KB read per file.
+  for (const entry of rawEntries) {
+    if (!entry.fullPath) continue;
+    const artifacts = readSearchArtifacts(entry.fullPath);
+    if (artifacts.lastTurnAt !== undefined) entry.lastTurnAtMs = artifacts.lastTurnAt;
+    if (artifacts.lastAssistant) entry.lastAssistant = artifacts.lastAssistant;
+  }
 
   // Resolve base repo paths and check worktree existence in parallel
   const entries = await Promise.all(
@@ -286,85 +282,31 @@ function buildSnippet(source: string | undefined, word: string): string | undefi
   return (start > 0 ? "…" : "") + source.slice(start, end).trim() + (end < source.length ? "…" : "");
 }
 
-const TAIL_BYTES = 40960; // tail read for the last turn's time and the last reply
-
-/** One parsed conversational record: extracted display text + timestamp (ms, or null). */
-interface ConversationRecord {
-  type: "user" | "assistant";
-  text: string;
-  at: number | null;
-}
-
 /**
- * Parse a JSONL chunk into conversational records (user/assistant only — same
- * definition as last-turn.ts). A partial line at the chunk's edge fails JSON.parse
- * and drops, like every other JSONL reader here.
+ * What search wants from a transcript's end, in one read: the newest conversational-turn
+ * timestamp (the same semantics as readLastTurnAt — file mtime lies after bookkeeping
+ * writes and bulk resumes) and the last assistant message for display. Exported for tests.
  */
-function parseConversationRecords(chunk: string): ConversationRecord[] {
-  const records: ConversationRecord[] = [];
-  for (const line of chunk.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = parseRecord(line);
-      if (!parsed || !isConversationalRecord(parsed)) continue;
-      let text = "";
-      const content = parsed.message?.content;
-      if (typeof content === "string") text = content;
-      else if (Array.isArray(content)) {
-        const tb = content.find((b) => b.type === "text");
-        if (tb?.text) text = tb.text;
-      }
-      if (parsed.type === "user" && (text.startsWith("[Request interrupted") || text.trimStart().startsWith("<"))) text = "";
-      const ts = parsed.timestamp ? new Date(parsed.timestamp).getTime() : NaN;
-      records.push({
-        type: parsed.type,
-        text: text.replace(/\s+/g, " ").trim(),
-        at: Number.isFinite(ts) ? ts : null,
-      });
-    } catch (err) {
-      traceCatch(err);
-      continue;
-    }
-  }
-  return records;
-}
-
-/**
- * What search wants from a transcript's tail, in one read: the newest
- * conversational-turn timestamp (the same semantics as readLastTurnAt — file mtime lies
- * after bookkeeping writes and bulk resumes) and the last assistant message for display.
- * Exported for tests.
- */
-export async function readSearchArtifacts(filePath: string): Promise<{
-  lastTurnAt?: number;
-  lastAssistant?: string;
-}> {
+export function readSearchArtifacts(filePath: string): { lastTurnAt?: number; lastAssistant?: string } {
+  const found: { lastTurnAt?: number; lastAssistant?: string } = {};
   try {
-    const file = Bun.file(filePath);
-    const stat = await file.stat();
-    if (!stat) return {};
-    const start = Math.max(0, stat.size - TAIL_BYTES);
-    const raw = await file.slice(start, stat.size).text();
-    // a mid-file slice starts mid-line: drop the fragment before the first newline
-    const nl = raw.indexOf("\n");
-    const records = parseConversationRecords(start > 0 && nl !== -1 ? raw.slice(nl + 1) : raw);
-
-    let lastTurnAt: number | undefined;
-    let lastAssistant: string | undefined;
-    for (let i = records.length - 1; i >= 0; i--) {
-      const r = records[i]!;
-      if (lastTurnAt === undefined && r.at !== null) lastTurnAt = r.at;
-      if (lastAssistant === undefined && r.type === "assistant" && r.text) {
-        lastAssistant = r.text.length > 200 ? r.text.slice(0, 200) + "..." : r.text;
-      }
-      if (lastTurnAt !== undefined && lastAssistant !== undefined) break;
+    for (const line of linesNewestFirst(filePath, TAIL_BYTES)) {
+      const rec = parseRecord(line);
+      if (!rec || !isConversationalRecord(rec)) continue;
+      const at = Date.parse(rec.timestamp ?? "");
+      if (found.lastTurnAt === undefined && Number.isFinite(at)) found.lastTurnAt = at;
+      const text = clip(assistantText(rec));
+      if (text) found.lastAssistant = text;
+      if (found.lastTurnAt !== undefined && found.lastAssistant) break;
     }
-    return { lastTurnAt, lastAssistant };
   } catch (err) {
-    traceCatch(err);
-    return {}; // missing/unreadable transcript — entry keeps its header metadata
+    traceCatch(err); // unreadable transcript — entry keeps its header metadata
   }
+  return found;
 }
+
+/** How far back `readSearchArtifacts` looks: it reads every transcript there is. */
+const TAIL_BYTES = 40960;
 
 /**
  * Parse the header of a JSONL session file to extract minimal metadata.
@@ -392,20 +334,7 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
         isSidechain = !!parsed.isSidechain;
       }
 
-      if (!firstPromptDisplay && parsed.type === "user") {
-        let text = "";
-        const content = parsed.message?.content;
-        if (typeof content === "string") text = content;
-        else if (Array.isArray(content)) {
-          const tb = content.find((b) => b.type === "text");
-          if (tb?.text) text = tb.text;
-        }
-        text = unwrapPastedContent(text);
-        if (text && !text.startsWith("[Request interrupted") && !text.trimStart().startsWith("<")) {
-          const clean = text.replace(/\s+/g, " ").trim();
-          firstPromptDisplay = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-        }
-      }
+      firstPromptDisplay ||= openingTitle(parsed);
 
       return !!projectPath && !!firstPromptDisplay;
     };

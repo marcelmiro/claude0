@@ -1,0 +1,82 @@
+/**
+ * What a person entered, as opposed to everything else Claude Code logs under the user role:
+ * tool results, task notifications, other sessions' messages, compaction summaries, interrupt
+ * markers. The one filter behind "since your last prompt", session names, search titles,
+ * dictation's vocabulary and which device a turn came from.
+ */
+
+import type { TranscriptRecord } from "../types";
+import { isInterruptText, recordToTurnBody } from "./transcript";
+
+export interface HumanInput {
+  /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */
+  kind: "prompt" | "command" | "bash";
+  /** Pasted text unwrapped; "" for a prompt that is only an image. */
+  text: string;
+}
+
+/**
+ * How text Claude Code puts under the user role opens. The turn kind catches most of it first;
+ * this adds reminders, a message cut short of its closing tag, and the prompts T3 Code's agents
+ * send each other.
+ */
+const INJECTED =
+  /^(?:<(?:system-reminder|task-notification|agent-message|teammate-message|cross-session-message)\b|Another Claude session sent a message:|\[T3 Code: the agent in )/;
+
+/**
+ * The input a transcript record holds, or null. Built on the turn the thread draws for the
+ * record, so a command, a delivery or a notice is one in both. A message queued mid-turn counts: it
+ * never becomes a `user` record, only a `queued_command` attachment.
+ */
+export function humanInput(record: TranscriptRecord): HumanInput | null {
+  if (record.isSidechain === true) return null;
+  const turn = recordToTurnBody(record);
+  if (!turn || turn.role !== "user" || turn.teammate || turn.taskNotice || turn.compactSummary || turn.bashOutput) return null;
+  if (turn.command) return { kind: "command", text: turn.command };
+  if (turn.bash) return { kind: "bash", text: turn.bash.command };
+  if (turn.content.some((b) => b.type === "tool_result")) return null;
+  const text = turn.content
+    .flatMap((b) => (b.type === "text" ? [b.text] : []))
+    .join("\n")
+    .trim();
+  if (!text) return turn.content.some((b) => b.type === "image") ? { kind: "prompt", text } : null;
+  return isInterruptText(text) || INJECTED.test(text) ? null : { kind: "prompt", text };
+}
+
+/** Whether prompt text from a hook event or Claude's input queue was put there by Claude Code,
+ *  not a person. Blank text is a person's: an image sent alone. */
+export function isInjectedText(text: string): boolean {
+  return text.trim() !== "" && humanInput({ type: "user", message: { content: text } }) === null;
+}
+
+/** Slash commands that say nothing about the work: they reset or inspect the session. */
+const META_COMMANDS = new Set(["clear", "compact", "rewind", "resume", "init", "cost", "help", "model", "config"]);
+
+/**
+ * What an input says the session is about: a prompt's text, a `!` command as "! ls" (the form
+ * Claude's `last-prompt` records use), or a slash command with its arguments, for a
+ * skill-launched session the only place the goal is stated; "" for a meta command.
+ */
+export function inputIntent(input: HumanInput): string {
+  if (input.kind === "prompt") return input.text;
+  if (input.kind === "bash") return `! ${input.text}`;
+  const name = input.text.replace(/^\//, "").split(/\s/, 1)[0]!.toLowerCase();
+  return META_COMMANDS.has(name) ? "" : input.text;
+}
+
+/** What a record would title its session, on one line of 200 characters: the first record that
+ *  returns one names it in the inbox and in search. "" for a `!` command or no input. */
+export function openingTitle(record: TranscriptRecord): string {
+  const input = humanInput(record);
+  return input && input.kind !== "bash" ? clip(inputIntent(input)) : "";
+}
+
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** `text` on one line, cut to `max` characters. */
+export function clip(text: string, max = 200): string {
+  const clean = oneLine(text);
+  return clean.length > max ? clean.slice(0, max) + "..." : clean;
+}

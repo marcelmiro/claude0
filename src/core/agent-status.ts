@@ -6,42 +6,28 @@
 
 import type { RecordBlock, TranscriptRecord } from "../types";
 import { parseRecord } from "./claude-formats";
+import { linesNewestFirst } from "./jsonl-reader";
+import { isInterruptText } from "./transcript";
 import { traceCatch } from "./debug";
 
-const TAIL_START = 65536; // 64KB initial window
-const TAIL_CAP = 4 * 1024 * 1024; // 4MB ceiling — final records reach ~99KB; this is slack
-
 /**
- * Backward chunked tail-read of a JSONL file: parse the complete records at its END
- * without reading the whole thing. Starts at the last 64KB and doubles the window (up
- * to 4MB) until ≥1 complete record is recovered — a subagent's final record can reach
- * ~99KB, so a fixed window would truncate it and misclassify a done agent as running.
- * When we didn't read from byte 0 the first line is a partial record (dropped); a
- * half-written trailing line is skipped by the per-line try/parse. Returns [] on a
- * missing/unreadable file or when the final record exceeds the 4MB cap.
+ * The conversational records an agent ends on, oldest first: back through the last run of
+ * assistant records to the one before it, which is all `endedByTool` reads. [] on a missing or
+ * unreadable file.
  */
-async function tailRecords(path: string): Promise<TranscriptRecord[]> {
+function lastExchange(path: string): TranscriptRecord[] {
+  const records: TranscriptRecord[] = [];
   try {
-    const file = Bun.file(path);
-    const size = file.size;
-    if (!size) return [];
-    for (let window = TAIL_START; ; window *= 2) {
-      const start = Math.max(0, size - window);
-      const text = await file.slice(start, size).text();
-      const lines = text.split("\n");
-      if (start > 0) lines.shift(); // first line is a partial record — drop it
-      const records: TranscriptRecord[] = [];
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const rec = parseRecord(line);
-        if (rec) records.push(rec); // else a torn trailing fragment (file mid-write)
-      }
-      if (records.length > 0 || start === 0 || window >= TAIL_CAP) return records;
+    for (const line of linesNewestFirst(path)) {
+      const rec = parseRecord(line); // null on a torn last line (file mid-write)
+      if (rec?.type !== "user" && rec?.type !== "assistant") continue;
+      records.push(rec);
+      if (rec.type === "user" && records.some((r) => r.type === "assistant")) break;
     }
   } catch (err) {
     traceCatch(err);
-    return []; // missing/unreadable
   }
+  return records.reverse();
 }
 
 // A done agent's jsonl is terminal/immutable, so its (size, mtime) never changes again —
@@ -72,8 +58,7 @@ export async function subagentStatus(jsonlPath: string): Promise<"done" | "runni
   const cached = subagentDoneCache.get(jsonlPath);
   if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached.status;
 
-  const records = await tailRecords(jsonlPath);
-  const convo = records.filter((r) => r.type === "user" || r.type === "assistant");
+  const convo = lastExchange(jsonlPath);
   const last = convo[convo.length - 1];
   const lastBlocks = tailBlocks(last);
   const endsInText = last?.type === "assistant" && lastBlocks[lastBlocks.length - 1]?.type === "text";
@@ -118,5 +103,5 @@ function interrupted(last: TranscriptRecord | undefined): boolean {
   if (last?.type !== "user") return false;
   const content = last.message?.content;
   const text = typeof content === "string" ? content : tailBlocks(last).find((b) => b.type === "text")?.text;
-  return typeof text === "string" && text.startsWith("[Request interrupted by user");
+  return typeof text === "string" && isInterruptText(text);
 }

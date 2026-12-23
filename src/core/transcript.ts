@@ -31,7 +31,7 @@ import { traceCatch } from "./debug";
  * as `user` turns wrapped in reserved tags and renders them as a command pill, not
  * raw text. We drop them so the transcript shows conversation, not the plumbing.
  */
-const LOCAL_COMMAND_META = /^\s*<(?:local-command-caveat|local-command-stdout|command-name|command-message|command-args|command-contents)>/;
+const LOCAL_COMMAND_META = /^\s*<(?:local-command-[a-z]+|command-name|command-message|command-args|command-contents)>/;
 
 /**
  * Async-subagent completion reports. When a background `Agent`/Task finishes, Claude
@@ -74,6 +74,11 @@ const TEAMMATE_MESSAGE = /<(teammate-message|agent-message|cross-session-message
 // attachment). Nothing surrounds the tag, so a pasted quote — which sits inside the
 // user's own prose — still can't match.
 const BARE_DELIVERY = /^\s*<(teammate-message|agent-message|cross-session-message)\b[^>]*>[\s\S]*<\/\1>\s*$/;
+
+/** The line Claude Code writes as a `user` record when you stop a turn ("[Request interrupted by user…]"). */
+export function isInterruptText(text: string): boolean {
+  return text.startsWith("[Request interrupted by user");
+}
 
 /** Harness-injected teams delivery (prefixed, or a bare tagged block) — never the user's own text. */
 export function isTeammateDelivery(text: string): boolean {
@@ -143,8 +148,7 @@ export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseRe
  * attachments are background-task plumbing and must stay dropped. (`origin.kind` is NOT
  * the gate: some prompt-mode records in real history lack `origin` entirely.)
  *
- * Exported as THE gate for this record kind — `last-turn.ts`'s prompt-boundary scan
- * reuses it so the thread and the "since your last prompt" boundary can't drift apart.
+ * Exported as THE gate for this record kind.
  */
 export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
   return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";
@@ -200,7 +204,9 @@ export function queuedPromptText(prompt: RecordContent | undefined): string {
   return unwrapPastedContent(prompt.flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"));
 }
 
-function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
+/** One record as the turn it renders as, before folding: which kind of turn a record is gets
+ *  decided here, for the thread, for search and for `humanInput` (`core/human-input.ts`). */
+export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   if (isQueuedPromptAttachment(record)) {
     const prompt = record.attachment?.prompt;
     const text = queuedPromptText(prompt);
@@ -262,7 +268,7 @@ function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   const name =
     record.type === "user" && /^\s*<command-/.test(joined) ? joined.match(/<command-name>([^<]+)<\/command-name>/)?.[1]?.trim() : undefined;
   if (name) {
-    const args = joined.match(/<command-args>([^<]+)<\/command-args>/)?.[1]?.trim();
+    const args = joined.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]?.trim();
     return { role, content: [], command: args ? `${name} ${args}` : name };
   }
 
@@ -343,7 +349,7 @@ export function recordProse(record: TranscriptRecord | null): string {
   return turn.content
     .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
     .map((b) => b.text)
-    .filter((t) => !(turn.role === "user" && t.startsWith("[Request interrupted")))
+    .filter((t) => !(turn.role === "user" && isInterruptText(t)))
     .join("\n");
 }
 
@@ -597,8 +603,20 @@ function isInterruptMarker(record: TranscriptRecord): boolean {
   return (
     record.type === "user" &&
     Array.isArray(content) &&
-    content.some((b) => b?.type === "text" && typeof b.text === "string" && b.text.startsWith("[Request interrupted by user"))
+    content.some((b) => b?.type === "text" && typeof b.text === "string" && isInterruptText(b.text))
   );
+}
+
+/** An assistant record's reply text, its text blocks joined; "" for any other record, a subagent's included. */
+export function assistantText(record: TranscriptRecord): string {
+  if (record.type !== "assistant" || record.isSidechain === true) return "";
+  const content = record.message?.content;
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : []))
+    .join("\n")
+    .trim();
 }
 
 /** The text of the last assistant turn that has any text content, else undefined. */

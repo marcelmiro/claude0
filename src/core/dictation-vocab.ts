@@ -13,6 +13,9 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import { parseRecord } from "./claude-formats";
+import { humanInput } from "./human-input";
+import { completeLines } from "./jsonl-reader";
+import { maybeInput } from "./last-turn";
 import { has, isRecord, parseJson, strings } from "./parse";
 import { traceCatch } from "./debug";
 
@@ -28,29 +31,12 @@ export interface PersonalVocab {
 }
 export type TermStats = Map<string, { total: number; forms: Map<string, number> }>;
 
-const INJECTED =
-  /<teammate-message|<command-|<system-reminder|<task-notification|Base directory for this skill|\[Request interrupted|This session is being continued/;
-
-/** The prompt text of a transcript line when it's something a human typed or dictated, else null. */
+/** The prompt text of a transcript line when it's something you typed or dictated, else null. */
 export function humanPromptText(line: string): string | null {
-  if (!line.includes('"type":"user"')) return null;
-  const o = parseRecord(line);
-  if (!o) return null;
-  if (o.type !== "user" || o.isMeta || o.isSidechain || (o.userType && o.userType !== "external")) return null;
-  const c = o.message?.content;
-  let text = "";
-  if (typeof c === "string") text = c;
-  else if (Array.isArray(c)) {
-    if (c.some((b) => b?.type === "tool_result")) return null;
-    text = c
-      .filter((b) => b?.type === "text")
-      .map((b) => String(b.text ?? ""))
-      .join(" ");
-  }
-  text = text.trim();
-  // Injected turns (skill bodies, teammate messages, hook notices) ride the user role too.
-  if (!text || /^[<[]/.test(text) || text.length > 2500 || INJECTED.test(text)) return null;
-  return text;
+  const rec = maybeInput(line) ? parseRecord(line) : null;
+  const input = rec && humanInput(rec);
+  // A longer one is mostly a pasted document, not your words.
+  return input?.kind === "prompt" && input.text && input.text.length <= 2500 ? input.text : null;
 }
 
 export function countTerms(text: string, stats: TermStats): void {
@@ -138,48 +124,9 @@ async function judge(candidates: { key: string; form: string; n: number }[]): Pr
   return out;
 }
 
-/**
- * Lines of a JSONL file shorter than `maxBytes`; longer ones are skipped without being
- * decoded. A prompt's record is a few KB, while tool results and images run to MBs — turning
- * those into strings (as `jsonlLines` must) takes mining to ~500MB RSS over a 4.4GB history,
- * against ~120MB skipping them.
- */
-export async function* shortJsonlLines(path: string, maxBytes = 64 * 1024): AsyncGenerator<string> {
-  const reader = Bun.file(path).stream().getReader();
-  const decoder = new TextDecoder();
-  let parts: Uint8Array[] = [];
-  let len = 0;
-  let skipping = false;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      let start = 0;
-      while (start < value.length) {
-        const nl = value.indexOf(10, start);
-        const end = nl === -1 ? value.length : nl;
-        if (!skipping && len + (end - start) > maxBytes) {
-          skipping = true;
-          parts = [];
-          len = 0;
-        }
-        if (!skipping && end > start) {
-          parts.push(value.slice(start, end));
-          len += end - start;
-        }
-        if (nl === -1) break;
-        if (!skipping && len) yield decoder.decode(Buffer.concat(parts));
-        parts = [];
-        len = 0;
-        skipping = false;
-        start = nl + 1;
-      }
-    }
-    if (!skipping && len) yield decoder.decode(Buffer.concat(parts));
-  } finally {
-    reader.releaseLock();
-  }
-}
+/** Longer lines are tool results and images, never a prompt: decoding them takes mining to ~500MB
+ *  RSS over a 4.4GB history, against ~120MB skipping them. */
+const MAX_PROMPT_LINE = 64 * 1024;
 
 /** Every top-level transcript under ~/.claude/projects (subagent transcripts live in subdirs). */
 function transcriptFiles(root: string): string[] {
@@ -207,7 +154,7 @@ async function mineVocab(root = join(homedir(), ".claude/projects")): Promise<Pe
   let prompts = 0;
   for (const f of transcriptFiles(root)) {
     try {
-      for await (const line of shortJsonlLines(f)) {
+      for await (const { line } of completeLines(f, { maxBytes: MAX_PROMPT_LINE })) {
         const text = humanPromptText(line);
         if (text) {
           prompts++;

@@ -13,14 +13,14 @@
  * discovery hot path (the log is bounded to 200–400 lines).
  */
 
-import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
-import { rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
+import { linesNewestFirst, rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
 import { parseHookEvent } from "./claude-formats";
 import type { HookEvent, PendingToolCall } from "../types";
 import type { SessionStatus } from "./status";
-import { isTypedPromptText } from "./last-turn";
+import { isInjectedText } from "./human-input";
 import { traceCatch } from "./debug";
 
 export const EVENTS_DIR = `${PATHS.dir}/events`;
@@ -68,7 +68,6 @@ export function* eventsNewestFirst(sessionId: string): Generator<HookEvent> {
   // Current half first — it holds the newer events. An early stop never opens `.old`.
   for (const path of [eventLogPath(sessionId), `${eventLogPath(sessionId)}.old`]) {
     for (const line of linesNewestFirst(path)) {
-      if (!line.trim()) continue;
       const e = parseHookEvent(line);
       if (e) yield e; // else a corrupt/half-written line
     }
@@ -113,8 +112,8 @@ export function stopCarriesContextWindow(log: string): boolean | null {
 }
 
 /**
- * Epoch ms of the newest prompt typed after `after` — a UserPromptSubmit whose text
- * `isTypedPromptText` accepts — or null. Walks newest-first and stops at the first line
+ * Epoch ms of the newest prompt typed after `after` — a UserPromptSubmit that isn't
+ * `isInjectedText` — or null. Walks newest-first and stops at the first line
  * logged at or before `after`; only prompt lines are parsed, because a turn's logged
  * tool responses run to MBs. `logged_at` is whole seconds, so the result is floored.
  */
@@ -125,45 +124,10 @@ export function typedPromptAfter(sessionId: string, after: number): number | nul
       if (at && (at + 1) * 1000 <= after) return null;
       if (!line.includes('"hook_event_name":"UserPromptSubmit"')) continue;
       const e = parseHookEvent(line);
-      if (e?.logged_at && isTypedPromptText(e.prompt ?? "")) return e.logged_at * 1000;
+      if (e?.logged_at && !isInjectedText(e.prompt ?? "")) return e.logged_at * 1000;
     }
   }
   return null;
-}
-
-const TAIL_WINDOW = 64 * 1024;
-
-/** A file's lines, last first; nothing if it's absent. The open fd keeps reading the
- *  same inode if a rotation renames it mid-walk. */
-function* linesNewestFirst(path: string): Generator<string> {
-  let fd: number;
-  try {
-    fd = openSync(path, "r");
-  } catch (err) {
-    traceCatch(err);
-    return;
-  }
-  try {
-    let pos = fstatSync(fd).size;
-    let partial = Buffer.alloc(0); // start of the already-walked region, line not yet complete
-    while (pos > 0) {
-      const n = Math.min(TAIL_WINDOW, pos);
-      pos -= n;
-      const window = Buffer.allocUnsafe(n);
-      readSync(fd, window, 0, n, pos);
-      const chunk = partial.length ? Buffer.concat([window, partial]) : window;
-      let end = chunk.length;
-      for (let i = chunk.length - 1; i >= 0; i--) {
-        if (chunk[i] !== 10) continue;
-        if (end > i + 1) yield chunk.toString("utf8", i + 1, end);
-        end = i;
-      }
-      partial = chunk.subarray(0, end);
-    }
-    if (partial.length) yield partial.toString("utf8");
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /**

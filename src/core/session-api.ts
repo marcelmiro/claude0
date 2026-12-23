@@ -14,7 +14,7 @@
 import { Glob } from "bun";
 import { homedir } from "os";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
-import { isTeammateDelivery, lastAssistantMessage, parseActiveBranch, parseTranscript } from "./transcript";
+import { lastAssistantMessage, parseActiveBranch, parseTranscript } from "./transcript";
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
@@ -42,12 +42,13 @@ import { projectDirName } from "./project-dir";
 import { buildBaseName } from "./notifications";
 import { inheritName, updateNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
+import { humanInput, isInjectedText } from "./human-input";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
 import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
-import { jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
+import { completeLines, jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
   AnswerRefusalCode,
@@ -322,7 +323,7 @@ export async function forkSession(sessionId: string, repoPath: string, baseRepoP
 export async function seedForkName(parentId: string, sourceId: string, forkId: string): Promise<void> {
   try {
     const path = await resolveTranscriptPath(sourceId);
-    const signal = path ? await getLatestUserPrompt(path) : "";
+    const signal = path ? getLatestUserPrompt(path) : "";
     updateNameCache((cache) => inheritName(cache, parentId, forkId, signal));
   } catch (err) {
     traceCatch(err);
@@ -949,15 +950,6 @@ export async function pendingScriptsFor(paths: string[], liveSince: number | nul
   return (await readActiveBranchCached(paths, liveSince)).pendingScripts;
 }
 
-/**
- * Whether a queue entry is a message the user queued. Task notifications and Teams
- * deliveries ride the same queue but are harness plumbing — a delivery becomes a teammate
- * turn, not the user's message.
- */
-function isUserQueueEntry(text: string): boolean {
-  return !text.trimStart().startsWith("<task-notification>") && !isTeammateDelivery(text);
-}
-
 /** A message still in Claude's input queue: its text, or when Claude Code enqueued it without one. */
 export type QueuedEntry = string | { enqueuedAt: number };
 
@@ -1075,7 +1067,7 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
       queue.flatMap((e): QueuedEntry[] => {
         if (e.delivered) return [];
         if (e.text === null) return Number.isFinite(e.at) ? [{ enqueuedAt: e.at }] : [];
-        return isUserQueueEntry(e.text) ? [unwrapPastedContent(e.text)] : [];
+        return !isInjectedText(e.text) ? [unwrapPastedContent(e.text)] : [];
       }),
   };
 }
@@ -1435,20 +1427,18 @@ export async function userEnqueueAfter(
   let canceled = false;
   for (;;) {
     try {
-      const bytes = new Uint8Array(await Bun.file(mark.path).slice(offset).arrayBuffer());
-      const end = bytes.lastIndexOf(10) + 1; // a torn last line waits for the next poll
-      for (const line of new TextDecoder().decode(bytes.subarray(0, end)).split("\n")) {
+      for await (const { line, end } of completeLines(mark.path, { from: offset })) {
+        offset = end;
         const cancelLine = canceledCompaction && line.includes("Compaction canceled.");
         if (!line.includes('"queue-operation"') && !cancelLine) continue;
         const rec = parseRecord(line);
         if (!rec) continue; // a mark taken mid-line leaves a partial first line
         const enqueue = rec.type === "queue-operation" && rec.operation === "enqueue";
-        if (enqueue && (typeof rec.content !== "string" || isUserQueueEntry(rec.content))) return true;
+        if (enqueue && (typeof rec.content !== "string" || !isInjectedText(rec.content))) return true;
         if (rec.type === "queue-operation" && rec.operation === "dequeue") dequeued = true;
         if (cancelLine && rec.type === "system" && rec.subtype === "local_command") canceled = true;
         if (dequeued && canceled) return true;
       }
-      offset += end;
     } catch (err) {
       traceCatch(err);
       // unreadable file — retry until the deadline
@@ -2604,21 +2594,9 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
     for (const path of await resolveTranscriptPaths(sessionId)) {
       for await (const line of jsonlLines(path)) {
         if (!line.includes('"type":"user"') || line.includes('"type":"tool_result"')) continue;
-        try {
-          const rec = parseRecord(line);
-          if (rec?.type !== "user") continue;
-          const content = rec.message?.content;
-          if (typeof content === "string") out.push(content);
-          else if (Array.isArray(content)) {
-            const text = content
-              .filter((b) => b?.type === "text")
-              .map((b) => b.text)
-              .join("");
-            if (text) out.push(text);
-          }
-        } catch (err) {
-          traceCatch(err);
-        }
+        const rec = parseRecord(line);
+        const input = rec && humanInput(rec);
+        if (input?.kind === "prompt" && input.text) out.push(input.text);
       }
     }
   } catch (err) {

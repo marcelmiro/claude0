@@ -1,15 +1,8 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from "fs";
 import { tmpdir } from "os";
-import {
-  readLastTurnAt,
-  readLastPromptAt,
-  isPromptRecord,
-  isInputRecord,
-  resolveTranscriptPath,
-  resolveTranscriptPaths,
-} from "./last-turn";
-import type { RecordContent, TranscriptRecord } from "../types";
+import { readLastTurnAt, readLastInputAt, readLastPromptAt, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
+import type { TranscriptRecord } from "../types";
 
 let dir: string;
 let n = 0;
@@ -86,37 +79,12 @@ test("null for a missing file", async () => {
   expect(await readLastTurnAt(`${dir}/nope.jsonl`)).toBeNull();
 });
 
-// --- isPromptRecord / readLastPromptAt ---------------------------------------
+// --- readLastPromptAt ---------------------------------------
 
 const prompt = (text: string, timestamp: string): TranscriptRecord => ({
   type: "user",
   timestamp,
   message: { role: "user", content: text },
-});
-
-test("isPromptRecord: typed prompts yes; plumbing user records no", () => {
-  expect(isPromptRecord(prompt("fix the bug", "t"))).toBe(true);
-  expect(isPromptRecord({ type: "user", message: { content: [{ type: "image", source: {} }] } })).toBe(true);
-  // Harness records logged with role user:
-  expect(isPromptRecord(prompt("<task-notification>\n<task-id>b1</task-id>", "t"))).toBe(false);
-  expect(isPromptRecord(prompt("<command-message>/foo</command-message>", "t"))).toBe(false);
-  expect(isPromptRecord(prompt("[Request interrupted by user]", "t"))).toBe(false);
-  expect(isPromptRecord(prompt('Another Claude session sent a message:\n<teammate-message teammate_id="x">', "t"))).toBe(false);
-  // A peer session's message absorbed mid-turn: a prompt-mode attachment, not the human.
-  expect(
-    isPromptRecord({
-      type: "attachment",
-      attachment: {
-        type: "queued_command",
-        commandMode: "prompt",
-        prompt: '<cross-session-message from="uds:/x.sock" from-name="a" from-mode="prompting">\nhi\n</cross-session-message>',
-      },
-    }),
-  ).toBe(false);
-  expect(isPromptRecord({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "x" }] } })).toBe(false);
-  expect(isPromptRecord({ ...prompt("hi", "t"), isMeta: true })).toBe(false);
-  expect(isPromptRecord({ ...prompt("hi", "t"), isSidechain: true })).toBe(false);
-  expect(isPromptRecord(turn("assistant", "t"))).toBe(false);
 });
 
 test("readLastPromptAt: newest REAL prompt, skipping tool_results and notifications behind it", async () => {
@@ -140,20 +108,6 @@ const queuedPrompt = (text: string, timestamp: string, commandMode = "prompt"): 
   type: "attachment",
   timestamp,
   attachment: { type: "queued_command", prompt: text, commandMode },
-});
-
-test("isPromptRecord: queued-prompt attachments count; task-notification mode doesn't", () => {
-  expect(isPromptRecord(queuedPrompt("also fix the tests", "t"))).toBe(true);
-  // A send with an image is written as blocks, not a string.
-  const withImage: TranscriptRecord = {
-    type: "attachment",
-    timestamp: "t",
-    attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "[Image #1] look" }, { type: "image" }] },
-  };
-  expect(isPromptRecord(withImage)).toBe(true);
-  expect(isPromptRecord(queuedPrompt("<task-notification>\n<task-id>b1</task-id>", "t", "task-notification"))).toBe(false);
-  // Same NON_PROMPT gate as typed prompts — a queued slash-command echo is plumbing.
-  expect(isPromptRecord(queuedPrompt("<command-message>/foo</command-message>", "t"))).toBe(false);
 });
 
 test("readLastPromptAt: a queued prompt consumed mid-turn moves the boundary", async () => {
@@ -237,19 +191,6 @@ test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async 
   }
 });
 
-test("isInputRecord: a prompt or a skill command counts; a local command, a reminder, a task notification don't", () => {
-  const user = (content: RecordContent, extra: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
-    type: "user",
-    message: { role: "user", content },
-    ...extra,
-  });
-  expect(isInputRecord(user("fix the login bug"))).toBe(true);
-  expect(isInputRecord(user("<command-message>pr-triage</command-message>\n<command-name>/pr-triage</command-name>"))).toBe(true);
-  expect(isInputRecord({ type: "system", subtype: "local_command", content: "<command-name>/model</command-name>" })).toBe(false);
-  expect(isInputRecord(user('<system-reminder>\nThe user named this session "X".\n</system-reminder>', { isMeta: true }))).toBe(false);
-  expect(isInputRecord(user("<task-notification>done</task-notification>"))).toBe(false);
-});
-
 test("a multi-byte prompt straddling the first read window still counts as the newest prompt", async () => {
   // The 64KB tail window starts inside the newest prompt; its "é"s are 2 bytes but 1
   // UTF-16 unit each, so a string length taken as a byte offset cut that record short.
@@ -261,4 +202,23 @@ test("a multi-byte prompt straddling the first read window still counts as the n
   const filler = Array.from({ length: 50 }, () => ({ ...turn("assistant", "2026-01-02T00:01:00.000Z"), pad: "x".repeat(1000) }));
   const path = transcript([prompt("2026-01-01T00:00:00.000Z", "older"), prompt("2026-01-02T00:00:00.000Z", "é".repeat(15_000)), ...filler]);
   await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-01-02T00:00:00.000Z"));
+});
+
+test("neither `!` output nor a compaction summary moves the last prompt; a slash command moves only the last input", async () => {
+  const path = transcript([
+    prompt("fix it", "2026-01-01T10:00:00.000Z"),
+    prompt("<command-name>/review</command-name><command-args>12</command-args>", "2026-01-01T10:05:00.000Z"),
+    prompt("<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>", "2026-01-01T10:06:00.000Z"),
+    { ...prompt("This session is being continued from a previous conversation", "2026-01-01T10:07:00.000Z"), isCompactSummary: true },
+  ]);
+  expect(await readLastPromptAt(path)).toBe(Date.parse("2026-01-01T10:00:00.000Z"));
+  expect(await readLastInputAt(path)).toBe(Date.parse("2026-01-01T10:05:00.000Z"));
+});
+
+test("readLastTurnAt finds the newest turn behind more than 64KB of bookkeeping", async () => {
+  const path = transcript([
+    turn("assistant", "2026-01-01T10:00:00.000Z"),
+    ...Array.from({ length: 30 }, () => ({ type: "file-history-snapshot", pad: "x".repeat(4000) })),
+  ]);
+  expect(await readLastTurnAt(path)).toBe(Date.parse("2026-01-01T10:00:00.000Z"));
 });

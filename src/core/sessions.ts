@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import type { Session, PaneInfo, TranscriptRecord } from "../types";
+import type { Session, PaneInfo } from "../types";
 import { listPanes, capturePane } from "./tmux";
 import { dictatedSessionId, findClaudeProcesses } from "./process";
 import { claudePanes, paneSessionId, paneStatus } from "./pane-session";
@@ -9,11 +9,11 @@ import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
 import { projectDirName, projectDirNames } from "./project-dir";
 import { nativeFilePending } from "./session-state";
-import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
-import { jsonlLines } from "./jsonl-reader";
+import { maybeInput, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
+import { clip, humanInput, inputIntent, oneLine, openingTitle } from "./human-input";
+import { jsonlLines, linesNewestFirst } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
-import { unwrapPastedContent } from "./pasted-content";
-import { queuedPromptText } from "./transcript";
+import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
 
 const home = homedir();
@@ -354,7 +354,7 @@ async function enrichUnmatchedSessions(
         const candidateMessages = await Promise.all(
           unclaimedForContent.map(async (c) => ({
             ...c,
-            snippets: await extractRecentUserMessages(`${c.projectDir}/${c.sessionId}.jsonl`),
+            snippets: extractRecentUserMessages(`${c.projectDir}/${c.sessionId}.jsonl`),
           })),
         );
 
@@ -500,7 +500,7 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
   let repoPath = pane.currentPath;
   if (repoPath === home && knownSessionId) {
     const transcript = await resolveTranscriptPath(knownSessionId);
-    repoPath = pickRepoPath(repoPath, transcript ? await latestTranscriptCwd(transcript) : null);
+    repoPath = pickRepoPath(repoPath, transcript ? latestTranscriptCwd(transcript) : null);
   }
 
   // Run all enrichments in parallel — capture pane with escapes for reuse in preview
@@ -598,10 +598,10 @@ export async function readNamingExtras(
     const { middlePrompts, dominantBranch } = await scanTranscriptForNaming(jsonlPath);
     return {
       firstAssistant: await getFirstAssistantReply(jsonlPath),
-      lastAssistant: await getLatestAssistantReply(jsonlPath),
+      lastAssistant: getLatestAssistantReply(jsonlPath),
       middlePrompts,
       dominantBranch,
-      compactIntent: await getCompactIntent(jsonlPath),
+      compactIntent: getCompactIntent(jsonlPath),
       // Growth since the last naming decides whether that name still fits.
       transcriptBytes: Bun.file(jsonlPath).size,
     };
@@ -612,20 +612,14 @@ export async function readNamingExtras(
 }
 
 /**
- * Mid-sample noise: user messages that carry no subject and, when sampled, crowd
- * out the ones that do. Observed in real transcripts: compaction continuations,
- * relayed subagent/teammate notification JSON, answer-keys ("11. a / 12. yes"),
- * and terse ops commands ("proceed", "merge pr").
+ * Mid-sample noise: prompts that carry no subject and, when sampled, crowd out the ones
+ * that do. Observed in real transcripts: pasted JSON, answer-keys ("11. a / 12. yes") and
+ * terse ops commands ("proceed", "merge pr").
  */
 function isNamingNoise(clean: string): boolean {
   if (clean.length < 20) return true;
   if (clean.startsWith("{") || clean.startsWith("[")) return true;
-  if (/^this session is being continued/i.test(clean)) return true;
-  if (clean.includes("idle_notification") || clean.includes("task-notification")) return true;
-  if (clean.startsWith("Base directory for this skill")) return true;
-  if (clean.startsWith("Another Claude session sent") || clean.includes("<teammate-message")) return true;
-  if (/^\d+[.)]\s/.test(clean)) return true; // answer-key replies to numbered questions
-  return false;
+  return /^\d+[.)]\s/.test(clean); // answer-key replies to numbered questions
 }
 
 /**
@@ -657,17 +651,10 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
         if (typeof b === "string" && b && b !== "main" && b !== "master") {
           branchCounts.set(b, (branchCounts.get(b) ?? 0) + 1);
         }
-        const content = parsed.message?.content;
-        let text = "";
-        if (typeof content === "string") text = content;
-        else if (Array.isArray(content)) {
-          const block = content.find((b) => b.type === "text");
-          if (block?.text) text = block.text;
-        }
-        if (!text || text.startsWith("[Request interrupted") || text.trimStart().startsWith("<")) continue;
-        const clean = text.replace(/\s+/g, " ").trim();
-        if (!clean || isNamingNoise(clean)) continue;
-        prompts.push(clean.length > 150 ? clean.slice(0, 150) + "..." : clean);
+        const input = humanInput(parsed);
+        if (input?.kind !== "prompt") continue;
+        const clean = oneLine(input.text);
+        if (!isNamingNoise(clean)) prompts.push(clip(clean, 150));
       } catch (err) {
         traceCatch(err);
         continue;
@@ -692,18 +679,6 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
   }
 }
 
-/** First text block from an assistant reply, or "". */
-function assistantText(parsed: TranscriptRecord): string {
-  if (parsed.type !== "assistant") return "";
-  const content = parsed.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    const block = content.find((b) => b.type === "text");
-    return block?.text ?? "";
-  }
-  return "";
-}
-
 /**
  * Stream from the top and return the first SUBSTANTIVE assistant text reply.
  * Skill/ticket sessions open with meta acknowledgments ("I'll load both skills
@@ -720,11 +695,9 @@ async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
       try {
         const rec = parseRecord(line);
         if (!rec) continue;
-        const text = assistantText(rec);
-        if (!text) continue;
-        const clean = text.replace(/\s+/g, " ").trim();
+        const clean = oneLine(assistantText(rec));
         if (!clean) continue;
-        if (clean.length >= 100) return clean.length > 300 ? clean.slice(0, 300) + "..." : clean;
+        if (clean.length >= 100) return clip(clean, 300);
         if (!fallback) fallback = clean;
         if (++seen >= 15) break;
       } catch (err) {
@@ -746,8 +719,8 @@ async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
  * work; without this the namer degrades to naming the delivery-phase tail
  * ("PR Review Triage" for a pipeline feature).
  */
-async function getCompactIntent(jsonlPath: string): Promise<string> {
-  return scanTailForLine(jsonlPath, (line) => {
+function getCompactIntent(jsonlPath: string): string {
+  return newestInFile(jsonlPath, (line) => {
     if (!line.includes("Primary Request and Intent")) return undefined;
     try {
       const parsed = parseRecord(line);
@@ -762,9 +735,7 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
       }
       const m = text.match(/Primary Request and Intent:?\**\s*([\s\S]*?)(?=\n\s*(?:#{1,4}\s*)?\**\s*2\.|\n#{1,4}\s|$)/);
       if (!m) return undefined;
-      const clean = m[1]!.replace(/\s+/g, " ").trim();
-      if (!clean) return undefined;
-      return clean.length > 500 ? clean.slice(0, 500) + "..." : clean;
+      return clip(m[1]!, 500);
     } catch (err) {
       traceCatch(err);
       return undefined;
@@ -772,61 +743,25 @@ async function getCompactIntent(jsonlPath: string): Promise<string> {
   });
 }
 
-/** Latest assistant text reply via the shared backward tail scan. */
-async function getLatestAssistantReply(jsonlPath: string): Promise<string> {
-  return scanTailForLine(jsonlPath, (line) => {
-    if (!line.includes('"type":"assistant"')) return undefined;
-    try {
-      const rec = parseRecord(line);
-      if (!rec) return undefined;
-      const text = assistantText(rec);
-      if (!text) return undefined;
-      const clean = text.replace(/\s+/g, " ").trim();
-      return clean.length > 300 ? clean.slice(0, 300) + "..." : clean;
-    } catch (err) {
-      traceCatch(err);
-      return undefined;
-    }
+/** Latest assistant text reply. */
+function getLatestAssistantReply(jsonlPath: string): string {
+  return newestInFile(jsonlPath, (line) => {
+    const rec = line.includes('"type":"assistant"') ? parseRecord(line) : null;
+    return rec ? clip(assistantText(rec), 300) : undefined;
   });
 }
 
-/**
- * Backward doubling-window byte scan over a JSONL file, newest-line-first.
- * `matcher` runs on each candidate line; return a non-empty string to stop the
- * scan and return it. Offset math is on BYTES, never decoded text — a multi-byte
- * character split at the window edge makes UTF-16 lengths lie about file
- * positions. A mid-file slice starts inside some record — its remainder ends at
- * the first newline: skipped for parsing, its BYTE length positions the next
- * window's end. No newline at all means the window sits inside one huge line:
- * widen and retry with `scannedTo` unchanged so the line is captured whole.
- */
-async function scanTailForLine(path: string, matcher: (line: string) => string | undefined): Promise<string> {
+/** The first non-empty string `matcher` returns, walking the file's lines newest first ("" on none or failure). */
+function newestInFile(path: string, matcher: (line: string) => string | undefined, maxBytes?: number): string {
   try {
-    const file = Bun.file(path);
-    const stat = await file.stat();
-    if (!stat) return "";
-    let scannedTo = stat.size; // bytes at/after this offset were covered by a previous window
-    for (let window = 64 * 1024; ; window *= 2) {
-      const start = Math.max(0, stat.size - window);
-      const bytes = new Uint8Array(await file.slice(start, scannedTo).arrayBuffer());
-      const firstNl = start > 0 ? bytes.indexOf(0x0a) : -1;
-      if (start > 0 && firstNl === -1) continue;
-      const chunk = new TextDecoder().decode(start > 0 ? bytes.subarray(firstNl + 1) : bytes);
-      const lines = chunk.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i];
-        if (!line) continue;
-        const hit = matcher(line);
-        if (hit) return hit;
-      }
-      if (start === 0) return "";
-      // Re-scan overlap is bounded: the next pass reads [newStart, start+partial).
-      scannedTo = start + firstNl + 1;
+    for (const line of linesNewestFirst(path, maxBytes)) {
+      const hit = matcher(line);
+      if (hit) return hit;
     }
   } catch (err) {
     traceCatch(err);
-    return "";
   }
+  return "";
 }
 
 /** Find the project dir containing a session's JSONL. Tries expected dir first, then scans. */
@@ -873,7 +808,7 @@ async function readSessionInfo(
   const summary = await getFirstUserPrompt(jsonlPath);
   const firstPrompt = summary;
 
-  const lastPrompt = await getLatestUserPrompt(jsonlPath);
+  const lastPrompt = getLatestUserPrompt(jsonlPath);
 
   return { sessionId, summary, modified, firstPrompt, lastPrompt };
 }
@@ -1038,42 +973,12 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
         if (parsed.type === "user") {
           messageCount++;
 
-          // Extract first user prompt (reuse same filtering logic as getFirstUserPrompt)
-          if (!firstPrompt) {
-            let text = "";
-            const content = parsed.message?.content;
-            if (typeof content === "string") {
-              text = content;
-            } else if (Array.isArray(content)) {
-              const textBlock = content.find((block) => block.type === "text");
-              if (textBlock?.text) {
-                text = textBlock.text;
-              }
-            }
-            if (text && !text.startsWith("[Request interrupted") && !text.trimStart().startsWith("<")) {
-              const clean = text.replace(/\s+/g, " ").trim();
-              firstPrompt = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-            }
-          }
+          firstPrompt ||= openingTitle(parsed);
         }
 
         if (parsed.type === "assistant") {
           messageCount++;
-
-          // Track last assistant message
-          let text = "";
-          if (typeof parsed.message?.content === "string") {
-            text = parsed.message.content;
-          } else if (Array.isArray(parsed.message?.content)) {
-            const textBlock = parsed.message.content.find((block) => block.type === "text");
-            if (textBlock?.text) {
-              text = textBlock.text;
-            }
-          }
-          if (text) {
-            const clean = text.replace(/\s+/g, " ").trim();
-            lastAssistantMessage = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-          }
+          lastAssistantMessage = clip(assistantText(parsed)) || lastAssistantMessage;
         }
       } catch (err) {
         traceCatch(err);
@@ -1091,96 +996,21 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
   }
 }
 
-/** Slash commands that carry no naming intent — they reset/inspect, not work. */
-const META_COMMANDS = new Set(["clear", "compact", "rewind", "resume", "init", "cost", "help", "model", "config"]);
-
 /**
- * Parse a Claude Code slash-command user message into a clean intent string.
- *
- * Slash commands are stored as
- *   <command-name>/implement-plan</command-name>
- *   <command-args>@.plans/native-status/plan.md</command-args>
- * blocks. The plain-text extractor skips them (they start with `<`) and returns
- * the message that follows — which, for skill-launched sessions, is generic skill
- * boilerplate ("Base directory for this skill: …"), not the user's intent. For
- * those sessions the command + args is the ONLY place the real goal lives.
- *
- * Returns the cleaned `/<name> <args>` string, or null for non-command text and
- * for meta commands (clear/compact/…) that carry no intent.
- */
-export function slashCommandIntent(text: string): string | null {
-  const nameMatch = text.match(/<command-name>\s*\/?([\w-]+)\s*<\/command-name>/);
-  if (!nameMatch) return null;
-  const name = nameMatch[1]!.toLowerCase();
-  if (META_COMMANDS.has(name)) return null;
-  const argsMatch = text.match(/<command-args>([\s\S]*?)<\/command-args>/);
-  const args = (argsMatch?.[1] ?? "").replace(/\s+/g, " ").trim();
-  return args ? `/${name} ${args}` : `/${name}`;
-}
-
-/**
- * Read a JSONL session file and extract the first user prompt.
- * Returns a truncated string (first 200 chars) or empty string on failure.
+ * The session's `openingTitle` ("" on failure). Streams and stops there: it sits near the top.
  */
 async function getFirstUserPrompt(sessionPath: string): Promise<string> {
   try {
-    // Stream and break at the first real prompt — it sits near the top, so this
-    // reads a few chunks of a multi-MB file instead of all of it.
     for await (const line of jsonlLines(sessionPath)) {
-      if (!line.trim()) continue;
-      try {
-        const parsed = parseRecord(line);
-        if (!parsed) continue;
-        if (parsed.type !== "user") continue;
-
-        let text = "";
-        const content = parsed.message?.content;
-        if (typeof content === "string") {
-          text = content;
-        } else if (Array.isArray(content)) {
-          const textBlock = content.find((block) => block.type === "text");
-          if (textBlock?.text) {
-            text = textBlock.text;
-          }
-        }
-        text = unwrapPastedContent(text);
-
-        // Slash commands arrive as <command-name>…<command-args>… blocks (they
-        // start with `<`, so the XML-tag skip below would drop them). For
-        // skill-launched sessions the command + args is the real intent — the
-        // following message is generic skill boilerplate. Surface it instead.
-        const intent = slashCommandIntent(text);
-        if (intent) {
-          return intent.length > 200 ? intent.slice(0, 200) + "..." : intent;
-        }
-
-        // Skip system/meta messages and anything starting with XML tags.
-        // Skill-tool invocations arrive as plain-text scaffolding ("Base
-        // directory for this skill: …") with no subject in the first 200 chars —
-        // skip to the first substantive message instead.
-        if (
-          !text ||
-          text.startsWith("[Request interrupted") ||
-          text.trimStart().startsWith("<") ||
-          text.startsWith("Base directory for this skill")
-        ) {
-          continue;
-        }
-
-        // Collapse whitespace and truncate
-        const clean = text.replace(/\s+/g, " ").trim();
-        return clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-      } catch (err) {
-        traceCatch(err);
-        continue;
-      }
+      if (!maybeInput(line)) continue;
+      const rec = parseRecord(line);
+      const title = rec ? openingTitle(rec) : "";
+      if (title) return title;
     }
-
-    return "";
   } catch (err) {
     traceCatch(err);
-    return "";
   }
+  return "";
 }
 
 /**
@@ -1192,75 +1022,25 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
  * that window; there the `last-prompt` record, which Claude rewrites through the turn,
  * stands in.
  */
-export async function getLatestUserPrompt(sessionPath: string): Promise<string> {
-  // Both reads are tail-bounded — this runs for EVERY active session on EVERY
-  // discovery sweep.
-  const recent = await newestPromptInTail(sessionPath);
+export function getLatestUserPrompt(sessionPath: string): string {
+  // Bounded: this runs for EVERY active session on EVERY discovery sweep.
+  const recent = newestInFile(
+    sessionPath,
+    (line) => {
+      const rec = maybeInput(line) ? parseRecord(line) : null;
+      const input = rec && humanInput(rec);
+      return input ? clip(inputIntent(input)) : undefined;
+    },
+    PROMPT_TAIL_BYTES,
+  );
   if (recent) return recent;
-  return scanTailForLine(sessionPath, (line) => {
-    if (!line.includes('"type":"last-prompt"')) return undefined;
-    try {
-      const parsed = parseRecord(line);
-      if (!parsed) return undefined;
-      if (parsed.type !== "last-prompt") return undefined;
-      return clipPrompt(parsed.lastPrompt || "") || undefined;
-    } catch (err) {
-      traceCatch(err);
-      return undefined;
-    }
+  return newestInFile(sessionPath, (line) => {
+    const rec = line.includes('"type":"last-prompt"') ? parseRecord(line) : null;
+    return rec?.type === "last-prompt" ? clip(rec.lastPrompt || "") : undefined;
   });
 }
 
-function clipPrompt(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-}
-
 const PROMPT_TAIL_BYTES = 64 * 1024;
-
-async function newestPromptInTail(sessionPath: string): Promise<string> {
-  try {
-    const file = Bun.file(sessionPath);
-    const stat = await file.stat();
-    const start = Math.max(0, stat.size - PROMPT_TAIL_BYTES);
-    const lines = (await file.slice(start, stat.size).text()).split("\n");
-    for (let i = lines.length - 1; i >= (start > 0 ? 1 : 0); i--) {
-      const line = lines[i]!;
-      if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue;
-      try {
-        const rec = parseRecord(line);
-        if (!rec) continue;
-        const text = clipPrompt(promptTextOf(rec));
-        if (text) return text;
-      } catch (err) {
-        traceCatch(err);
-      }
-    }
-  } catch (err) {
-    traceCatch(err);
-  }
-  return "";
-}
-
-/**
- * A record's typed-prompt text, a slash command's intent, or a `!` command as `! <cmd>`
- * (the form Claude's `last-prompt` records use); "" for anything else, bash output included.
- */
-function promptTextOf(rec: TranscriptRecord): string {
-  if (rec.isCompactSummary) return ""; // a user-role record Claude writes after /compact
-  const content = rec.message?.content;
-  if (rec.type === "user" && typeof content === "string" && /^\s*<(command-|bash-)/.test(content)) {
-    if (rec.isMeta || rec.isSidechain) return "";
-    const bang = content.match(/^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/);
-    if (bang) return `! ${bang[1]!.trim()}`;
-    return slashCommandIntent(content) ?? "";
-  }
-  if (!isPromptRecord(rec)) return "";
-  if (rec.type === "attachment") return queuedPromptText(rec.attachment?.prompt);
-  if (typeof content === "string") return unwrapPastedContent(content);
-  if (!Array.isArray(content)) return ""; // isPromptRecord passes a user record only with string or block content
-  return content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [unwrapPastedContent(b.text)] : [])).join(" ");
-}
 
 /** Strip ANSI escape sequences and control characters from terminal output. */
 function stripAnsi(text: string): string {
@@ -1272,55 +1052,22 @@ function stripAnsi(text: string): string {
 }
 
 /**
- * Extract recent user messages from a JSONL session file for content matching.
- * Reads the last 32KB and walks backwards to find the last N user prompts.
- * Returns whitespace-normalized snippets (first 100 chars each, min 20 chars).
+ * The last `count` prompts in the file's final 32KB, for matching against a pane's text:
+ * whitespace-normalized, first 100 chars each, min 20 chars.
  */
-async function extractRecentUserMessages(sessionPath: string, count = 3): Promise<string[]> {
+function extractRecentUserMessages(sessionPath: string, count = 3): string[] {
+  const snippets: string[] = [];
   try {
-    const file = Bun.file(sessionPath);
-    const stat = await file.stat();
-    if (!stat) return [];
-
-    const TAIL_SIZE = 32 * 1024;
-    const offset = Math.max(0, stat.size - TAIL_SIZE);
-    const chunk = await file.slice(offset, stat.size).text();
-    const lines = chunk.trim().split("\n").filter(Boolean);
-    const startIdx = offset > 0 ? 1 : 0;
-
-    const snippets: string[] = [];
-
-    for (let i = lines.length - 1; i >= startIdx && snippets.length < count; i--) {
-      try {
-        const parsed = parseRecord(lines[i]!);
-        if (!parsed) continue;
-        if (parsed.type !== "user") continue;
-
-        let text = "";
-        const content = parsed.message?.content;
-        if (typeof content === "string") {
-          text = content;
-        } else if (Array.isArray(content)) {
-          const textBlock = content.find((block) => block.type === "text");
-          if (textBlock?.text) text = textBlock.text;
-        }
-
-        // Skip system/meta messages, XML-prefixed content, and very short messages
-        if (!text || text.startsWith("[Request interrupted") || text.trimStart().startsWith("<")) continue;
-
-        const clean = text.replace(/\s+/g, " ").trim();
-        if (clean.length < 20) continue;
-
-        snippets.push(clean.length > 100 ? clean.slice(0, 100) : clean);
-      } catch (err) {
-        traceCatch(err);
-        continue;
-      }
+    for (const line of linesNewestFirst(sessionPath, 32 * 1024)) {
+      if (snippets.length >= count) break;
+      const rec = maybeInput(line) ? parseRecord(line) : null;
+      const input = rec && humanInput(rec);
+      if (input?.kind !== "prompt") continue;
+      const clean = oneLine(input.text);
+      if (clean.length >= 20) snippets.push(clean.slice(0, 100));
     }
-
-    return snippets;
   } catch (err) {
     traceCatch(err);
-    return [];
   }
+  return snippets;
 }

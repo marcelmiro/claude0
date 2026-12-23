@@ -45,7 +45,7 @@ test("a large transcript's last reply and turn time come from its tail", async (
     ...filler,
     turn("assistant", "done: the xylophone-widget bug is fixed", "2026-07-01T12:00:00.000Z"),
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastAssistant).toBe("done: the xylophone-widget bug is fixed");
   expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:00:00.000Z"));
 });
@@ -56,7 +56,7 @@ test("lastTurnAt is the newest conversational turn, not trailing bookkeeping", a
     { type: "file-history-snapshot", messageId: "x" },
     { type: "last-prompt", prompt: "..." },
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:34:56.000Z"));
 });
 
@@ -67,12 +67,12 @@ test("lastAssistant is the final assistant message, truncated for display", asyn
     turn("user", "one more thing", "2026-07-01T10:01:00.000Z"),
     turn("assistant", long, "2026-07-01T10:02:00.000Z"),
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastAssistant).toBe("z".repeat(200) + "...");
 });
 
 test("missing file yields empty artifacts", async () => {
-  expect(await readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
+  expect(readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
 });
 
 // --- scoring / ranking --------------------------------------------------------

@@ -4,8 +4,10 @@
  * when the script's notification arrives. Rule, release and their data: docs/notifications.md
  * § Held turn ends; decision: ADR 26 (amended 2026-12-16).
  */
-import { isInputRecord } from "./last-turn";
-import type { HeldAlert, TranscriptRecord } from "../types";
+import { humanInput } from "./human-input";
+import { linesNewestFirst } from "./jsonl-reader";
+import { assistantText } from "./transcript";
+import type { HeldAlert } from "../types";
 import type { SessionStatus } from "./status";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
@@ -28,61 +30,34 @@ export interface TurnEnd {
   harnessStarted: boolean;
 }
 
-const TAIL_SIZE = 64 * 1024;
 const HARNESS_ORIGINS = new Set(["task_notification", "peer"]);
 /** Claude Code before `turnOrigin` stamped only `origin.kind`. */
 const HARNESS_KINDS = new Set(["task-notification", "peer"]);
 
-function assistantText(rec: TranscriptRecord): string | null {
-  if (rec.type !== "assistant" || rec.isSidechain === true) return null;
-  const content = rec.message?.content;
-  if (!Array.isArray(content)) return null;
-  const text = content
-    .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : []))
-    .join("\n")
-    .trim();
-  return text || null;
-}
-
 /**
- * Read the latest turn backward from the transcript's end, in doubling windows, up to the
+ * Read the latest turn backward from the transcript's end, up to the
  * record that started it (the one stamped with `turnOrigin`). Null when the turn can't be
  * read whole: no final text, no start record, or an unreadable file. Never throws.
  */
 export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | null> {
   try {
-    const file = Bun.file(transcriptPath);
-    const size = (await file.stat())?.size ?? 0;
-    let text: string | null = null;
-    let scannedTo = size;
-    for (let window = TAIL_SIZE; ; window *= 2) {
-      const start = Math.max(0, size - window);
-      // Cut at a newline byte: the leading line may be a partial record, and offsets are
-      // bytes, so a decoded line's length can't place the next window's end.
-      const buf = await file.slice(start, scannedTo).bytes();
-      const nl = buf.indexOf(10);
-      const cut = start === 0 ? 0 : nl === -1 ? buf.length : nl + 1;
-      const lines = new TextDecoder().decode(buf.subarray(cut)).split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i]!.trim();
-        if (!line) continue;
-        const rec = parseRecord(line);
-        if (!rec) continue;
-        if (text === null) {
-          if ((rec.type === "user" && typeof rec.turnOrigin === "string") || isInputRecord(rec)) return null;
-          text = assistantText(rec);
-          continue;
-        }
-        // `turnOrigin` first: a compaction's continuation record reads as typed text but
-        // carries the origin of the turn it continues.
-        if (rec.type === "user" && typeof rec.turnOrigin === "string") return { text, harnessStarted: HARNESS_ORIGINS.has(rec.turnOrigin) };
-        if (isInputRecord(rec)) return { text, harnessStarted: false };
-        if (rec.type === "user" && typeof rec.origin?.kind === "string" && HARNESS_KINDS.has(rec.origin.kind))
-          return { text, harnessStarted: true };
+    let text = "";
+    for (const line of linesNewestFirst(transcriptPath)) {
+      const rec = parseRecord(line);
+      if (!rec) continue;
+      const origin = rec.type === "user" ? rec.turnOrigin : undefined;
+      if (!text) {
+        if (typeof origin === "string" || humanInput(rec)) return null;
+        text = assistantText(rec);
+        continue;
       }
-      if (start === 0) return null;
-      scannedTo = start + cut;
+      // `turnOrigin` first: a compaction's continuation record carries the origin of the turn it continues.
+      if (typeof origin === "string") return { text, harnessStarted: HARNESS_ORIGINS.has(origin) };
+      if (humanInput(rec)) return { text, harnessStarted: false };
+      if (rec.type === "user" && typeof rec.origin?.kind === "string" && HARNESS_KINDS.has(rec.origin.kind))
+        return { text, harnessStarted: true };
     }
+    return null;
   } catch (err) {
     traceCatch(err);
     return null;

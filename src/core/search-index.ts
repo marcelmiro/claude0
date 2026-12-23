@@ -10,6 +10,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "fs";
 import { homedir } from "os";
 import { PATHS } from "./config";
+import { completeLines } from "./jsonl-reader";
 import { recordProse } from "./transcript";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
@@ -108,36 +109,16 @@ function lineProse(line: string, sessionId: string): string {
   return recordProse(record).replace(/\s+/g, " ").trim();
 }
 
-/**
- * Prose from `[from, to)` of a transcript, read as bytes: a line counts only once its
- * newline is seen, and `end` is the byte after the last one — where the next pass
- * starts. (A decoded-string reader can't give byte offsets: lengths drift on non-ASCII.)
- */
+/** Prose from `[from, to)` of a transcript, and where the next pass starts. */
 async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
   const prose: string[] = [];
-  const decoder = new TextDecoder();
-  let carry: Uint8Array = new Uint8Array(0);
-  let pos = from; // file offset of carry[0]
-  for await (const chunk of Bun.file(path).slice(from, to).stream()) {
-    let buf: Uint8Array = chunk;
-    if (carry.length) {
-      buf = new Uint8Array(carry.length + chunk.length);
-      buf.set(carry);
-      buf.set(chunk, carry.length);
-    }
-    let start = 0;
-    let nl: number;
-    while ((nl = buf.indexOf(0x0a, start)) !== -1) {
-      if (nl > start) {
-        const text = lineProse(decoder.decode(buf.subarray(start, nl)), sessionId);
-        if (text) prose.push(text);
-      }
-      start = nl + 1;
-    }
-    pos += start;
-    carry = buf.slice(start);
+  let next = from;
+  for await (const { line, end } of completeLines(path, { from, to })) {
+    next = end;
+    const text = lineProse(line, sessionId);
+    if (text) prose.push(text);
   }
-  return { prose, end: pos };
+  return { prose, end: next };
 }
 
 /** Split text into ≤ROW_CHARS pieces at spaces, so no word straddles two rows. */

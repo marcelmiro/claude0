@@ -18,7 +18,7 @@
  */
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { jsonlLines } from "./jsonl-reader";
+import { completeLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { EDIT_TOOLS, PR_ACTIONS } from "./edit-dir";
 import { resolveTranscriptPaths } from "./last-turn";
@@ -126,14 +126,8 @@ export async function scanSessionPrs(sessionId: string, prev?: PrScan, projectsD
       let pos = scan.files[path] ?? 0;
       if (pos > size) pos = 0; // rewritten: rescan (refs only accumulate, so it's harmless)
       if (pos >= size) continue;
-      for await (const line of jsonlLines(path, pos, size)) {
-        const start = pos;
-        pos += Buffer.byteLength(line) + 1;
-        // no newline yet: Claude Code is mid-write — stop before it and read it whole next pass
-        if (pos > size) {
-          pos = start;
-          break;
-        }
+      for await (const { line, end } of completeLines(path, { from: pos, to: size })) {
+        pos = end;
         scanLine(line, scan);
       }
       scan.files[path] = pos;
