@@ -9,10 +9,11 @@ import { bridgeJson } from "./bridge-json.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 import { traceCatch } from "./trace.js";
+import { SHELL_RUN_LIMIT_MS } from "/shell-limit.js";
 
-// Past the host's 30s run limit (`SHELL_TIMEOUT_MS`, core/shell-run.ts) plus the reply's
-// trip back: the default 12s request timeout would give up on a command still running.
-const SHELL_REPLY_TIMEOUT_MS = 45_000;
+// The host's run limit plus the reply's trip back: the default 12s request timeout would
+// give up on a command still running.
+const SHELL_REPLY_TIMEOUT_MS = SHELL_RUN_LIMIT_MS + 15_000;
 
 /**
  * @typedef {import("../../types").ShellRefusal} ShellRefusal
@@ -126,7 +127,7 @@ export function Shell() {
       <div class="scroll thread" ref=${scrollRef}>
         ${error.value && error.value !== NO_RESPONSE && html`<div class="err">${error.value}</div>`}
         ${runs === null && html`<div class="sub" style="padding:8px">loading…</div>`}
-        ${runs && runs.length === 0 && !pending && html`<div class="shellhint">one command at a time, run on the host as you from your home directory · no tty, 30s limit · output stays until the bridge restarts</div>`}
+        ${runs && runs.length === 0 && !pending && html`<div class="shellhint">one command at a time, run on the host as you from your home directory · no tty, ${SHELL_RUN_LIMIT_MS / 1000}s limit · output stays until the bridge restarts</div>`}
         ${runs && runs.map((r, i) => html`<${ShellRunRow} run=${r} latest=${!pending && i === runs.length - 1} key=${r.at} />`)}
         ${
           pending &&

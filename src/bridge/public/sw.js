@@ -99,6 +99,7 @@ const SHELL_PATHS = [
   "/wait-state.js",
   "/message-text.js",
   "/error-text.js",
+  "/shell-limit.js",
   "/manifest.json",
   "/icon-512.png",
   "/apple-touch-icon.png",

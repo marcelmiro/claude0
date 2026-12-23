@@ -282,6 +282,8 @@ const STATIC: Record<string, string> = {
   "/message-text.js": "../../shared/message-text.js",
   // Errors as log text and their call site, shared with the host's traceCatch — served unbuilt.
   "/error-text.js": "../../shared/error-text.js",
+  // The Shell screen's run limit, shared with the host's runner — served unbuilt.
+  "/shell-limit.js": "../../shared/shell-limit.js",
   "/manifest.json": "manifest.json",
   "/icon-512.png": "icon-512.png",
   "/apple-touch-icon.png": "apple-touch-icon.png",
