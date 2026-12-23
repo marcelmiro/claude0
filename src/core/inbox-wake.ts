@@ -228,11 +228,11 @@ export interface CheckDeps {
  */
 export function liveSessions(
   addresses: { pid: number; sessionId: string }[],
-  procs: { pid: number; tty: string; sessionId?: string }[],
+  procs: { pid: number; tty: string; launchId?: string }[],
 ): Set<string> {
   const recorded = new Set(addresses.map((a) => a.pid));
   const settled = new Set(procs.filter((p) => recorded.has(p.pid)).map((p) => p.tty));
-  const booting = procs.flatMap((p) => (p.sessionId && !settled.has(p.tty) ? [p.sessionId] : []));
+  const booting = procs.flatMap((p) => (p.launchId && !settled.has(p.tty) ? [p.launchId] : []));
   return new Set([...addresses.map((a) => a.sessionId), ...booting]);
 }
 

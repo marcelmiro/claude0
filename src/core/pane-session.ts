@@ -19,11 +19,13 @@ export function psTty(tty: string): string {
   return tty.replace(/^\/dev\//, "");
 }
 
-/** The panes with Claude on them. Of several processes sharing a tty (a shell wrapper and its `claude`), one whose session id is known wins. */
+/** The panes with Claude on them. A shell wrapper shares its `claude`'s tty and command line, so
+ *  of several processes on one tty the one with a native file wins, then one naming a session. */
 export function claudePanes(panes: PaneInfo[], processes: ClaudeProcess[]): ClaudePane[] {
   const byTty = new Map<string, ClaudeProcess>();
   for (const proc of processes) {
-    if (proc.sessionId || !byTty.has(proc.tty)) byTty.set(proc.tty, proc);
+    const best = byTty.get(proc.tty);
+    if (!best || proc.nativeId || (proc.launchId && !best.nativeId)) byTty.set(proc.tty, proc);
   }
   return panes.flatMap((pane) => {
     const proc = byTty.get(psTty(pane.tty));
@@ -32,18 +34,16 @@ export function claudePanes(panes: PaneInfo[], processes: ClaudeProcess[]): Clau
 }
 
 /**
- * A pane's CURRENT session id. `hookMap` (pane id → session id, from the SessionStart hook) is
- * authoritative: the hook fires on launch, resume, /clear AND /compact. The process's own id is
- * the LAUNCH id, stale after a /clear or /compact (new id, same process), so it only fills in
- * for a pane the hook never recorded.
- *
- * A fork is the one case where the hook map is wrong: its SessionStart fires with the PARENT id,
- * which would render the parent's status and name. A fork's `proc.sessionId` is its real id
- * (`findClaudeProcesses`) and wins, once it is known.
+ * A pane's CURRENT session id. Claude's own per-pid file is the authority: it follows /clear, a
+ * fork's is its real id, and a reused pane can't leave it stale. Before Claude has written one
+ * (the first ~0.6s, or a Claude without native files), `hookMap` (pane id → session id, from the
+ * SessionStart hook) decides, then the id on the command line, which a /clear leaves stale. A
+ * fork's hook fires with the PARENT id, so there an id on the command line comes first.
  */
 export function paneSessionId({ pane, proc }: ClaudePane, hookMap: Record<string, string>): string | undefined {
-  if (proc.isFork && proc.sessionId) return proc.sessionId;
-  return hookMap[pane.paneId] ?? proc.sessionId;
+  if (proc.nativeId) return proc.nativeId;
+  if (proc.isFork && proc.launchId) return proc.launchId;
+  return hookMap[pane.paneId] ?? proc.launchId;
 }
 
 export interface PaneStatus {

@@ -293,13 +293,6 @@ async function main(): Promise<void> {
     `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
   );
 
-  // Seed paneSessionMap with --resume IDs as fallbacks (don't overwrite hook events,
-  // which are more authoritative — e.g. after /clear the process still has stale --resume <old-id>)
-  for (const claudePane of claude) {
-    const sessionId = paneSessionId(claudePane, paneSessionMap);
-    if (sessionId) paneSessionMap[claudePane.pane.paneId] ||= sessionId;
-  }
-
   // Process hook events early (before prefix sync) so /clear renames happen in the same cycle.
   // This prevents the prefix sync from re-applying a stale AI name from the old session.
   const { changed: hookChanged, changedPaneIds: clearPaneIds } = await processHookEvents(paneSessionMap);
@@ -307,17 +300,17 @@ async function main(): Promise<void> {
     await debugLog(`hook events processed (early), changed panes: ${[...clearPaneIds].join(", ") || "(new only)"}`);
   }
 
-  // Fork override — MUST run after processHookEvents (which just re-imposed the hook's
-  // parent id from disk onto fork panes). Force the fork's real, native-resolved id and
-  // overwrite the wrong on-disk pane file now (phase2 only fills panes with no file),
-  // self-healing `claude0 list`, the TUI and the bridge on the next read.
+  // The map holds only what the hook recorded: apply the shared rule over it, after
+  // processHookEvents, which re-reads the hook's files. A fork's file names its parent for
+  // good, so it's corrected on disk too (phase2 only fills panes with no file). Other panes'
+  // files stay the hook's: after a /clear it can be ahead of Claude's own file.
   const forkFixes: Record<string, string> = {};
   for (const claudePane of claude) {
     const { paneId } = claudePane.pane;
-    const realId = paneSessionId(claudePane, paneSessionMap);
-    if (realId && paneSessionMap[paneId] !== realId) {
-      paneSessionMap[paneId] = realId;
-      forkFixes[paneId] = realId;
+    const sessionId = paneSessionId(claudePane, paneSessionMap);
+    if (sessionId && paneSessionMap[paneId] !== sessionId) {
+      paneSessionMap[paneId] = sessionId;
+      if (claudePane.proc.isFork) forkFixes[paneId] = sessionId;
     }
   }
   const forkCorrected = Object.keys(forkFixes).length > 0;

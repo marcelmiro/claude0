@@ -18,7 +18,7 @@ import { isTeammateDelivery, lastAssistantMessage, parseActiveBranch, parseTrans
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
-import { psTty } from "./pane-session";
+import { claudePanes, paneSessionId } from "./pane-session";
 import {
   listPanes,
   sendTextAndEnter,
@@ -1314,37 +1314,10 @@ export function pickPane(sessionId: string, paneMap: Record<string, string>, liv
 }
 
 /**
- * Pure command-line fallback for pane resolution (testable). Matches the live
- * `claude --resume <id>` process whose id equals `sessionId`, maps its TTY to a pane,
- * and returns that pane — UNLESS the hook map already assigns that pane to a DIFFERENT
- * session. That guard is the stale-id defense: after a /clear the process command line
- * still carries the launch id, so without it we'd mis-resolve the old id onto a live pane
- * that now hosts a new conversation. `--fork-session` is already excluded upstream by
- * `sessionIdFromCommand` (its `sessionId` is undefined), so a fork can't match here.
- */
-export function paneFromCommandLine(
-  sessionId: string,
-  procs: Array<{ sessionId?: string; tty: string }>,
-  panes: Array<{ paneId: string; tty: string }>,
-  paneMap: Record<string, string>,
-): string | null {
-  const proc = procs.find((p) => p.sessionId === sessionId);
-  if (!proc) return null;
-  const pane = panes.find((p) => psTty(p.tty) === proc.tty);
-  if (!pane) return null;
-  if (paneMap[pane.paneId] && paneMap[pane.paneId] !== sessionId) return null; // stale-id guard
-  return pane.paneId;
-}
-
-/**
  * Resolve a session's live tmux pane. Primary source is the SessionStart-hook map
- * (per-pane files under `panes/`), reverse-looked-up against live panes. Fallback is the live
- * `claude --resume <id>` process command line — the SAME authoritative path
- * `discoverSessions` uses — for sessions the hook never recorded (e.g. resumed before
- * `claude0 setup`, or whose hook event was consumed without persisting). Without the
- * fallback, such a session shows in the list (discovery resolves it) but the bridge's
- * statusline scrape / mark-read / send can't find its pane. Hook map wins, and the
- * fallback is guarded against stale launch ids (see `paneFromCommandLine`).
+ * (per-pane files under `panes/`), reverse-looked-up against live panes: no `ps` on the
+ * send path. A session the hook never recorded resolves through the rule discovery lists it by
+ * (`paneSessionId`), so whatever the phone shows, it can send to.
  */
 export async function resolveSessionPane(sessionId: string): Promise<string | null> {
   const [paneMap, panes] = await Promise.all([loadPaneSessions(), listPanes()]);
@@ -1352,8 +1325,9 @@ export async function resolveSessionPane(sessionId: string): Promise<string | nu
   const fromHook = pickPane(sessionId, paneMap, livePaneIds);
   if (fromHook) return fromHook;
 
-  const fromCommand = paneFromCommandLine(sessionId, await findClaudeProcesses(), panes, paneMap);
-  if (fromCommand) return fromCommand;
+  const claude = claudePanes(panes, await findClaudeProcesses());
+  const byRule = claude.find((c) => paneSessionId(c, paneMap) === sessionId);
+  if (byRule) return byRule.pane.paneId;
 
   // A parked job (kind:"bg") renders into its PARENT's pane and never gets a pane of
   // its own — no hook fires for it and its process carries no --resume id. Resolve

@@ -22,7 +22,6 @@ import {
   pickPane,
   staleDialog,
   landedOnChoice,
-  paneFromCommandLine,
   hasOpenQuestion,
   buildSessionTranscript,
   pendingToolFields,
@@ -135,37 +134,6 @@ test("pickPane: picks the right session's pane among several", () => {
 
 test("pickPane: two live panes for one session → last-written wins", () => {
   expect(pickPane("s1", { "%1": "s1", "%2": "s1" }, new Set(["%1", "%2"]))).toBe("%2");
-});
-
-// --- paneFromCommandLine (the guarded --resume fallback) -----------------------
-
-test("paneFromCommandLine: matches a --resume process by id, maps its TTY to a pane", () => {
-  const procs = [{ sessionId: "s1", tty: "ttys013" }];
-  const panes = [{ paneId: "%651", tty: "/dev/ttys013" }]; // ps strips /dev/, tmux keeps it
-  expect(paneFromCommandLine("s1", procs, panes, {})).toBe("%651");
-});
-
-test("paneFromCommandLine: no process carries this id → null", () => {
-  expect(paneFromCommandLine("nope", [{ sessionId: "s1", tty: "ttys013" }], [{ paneId: "%651", tty: "/dev/ttys013" }], {})).toBeNull();
-});
-
-test("paneFromCommandLine: process matches but its TTY has no live pane → null", () => {
-  expect(paneFromCommandLine("s1", [{ sessionId: "s1", tty: "ttys999" }], [{ paneId: "%651", tty: "/dev/ttys013" }], {})).toBeNull();
-});
-
-test("paneFromCommandLine: stale-id guard — pane hook-claimed by ANOTHER session → null", () => {
-  // /clear case: the process command line still says --resume OLD, but the pane now
-  // hosts NEW (hook map). The command-line OLD id must NOT resolve onto this pane.
-  const procs = [{ sessionId: "old", tty: "ttys013" }];
-  const panes = [{ paneId: "%651", tty: "/dev/ttys013" }];
-  expect(paneFromCommandLine("old", procs, panes, { "%651": "new" })).toBeNull();
-});
-
-test("paneFromCommandLine: hook map agrees (or is silent) → returns the pane", () => {
-  const procs = [{ sessionId: "s1", tty: "ttys013" }];
-  const panes = [{ paneId: "%651", tty: "/dev/ttys013" }];
-  expect(paneFromCommandLine("s1", procs, panes, { "%651": "s1" })).toBe("%651"); // same id, fine
-  expect(paneFromCommandLine("s1", procs, panes, { "%2": "other" })).toBe("%651"); // unrelated entry
 });
 
 // --- pure predicates -----------------------------------------------------------

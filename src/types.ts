@@ -63,9 +63,13 @@ export interface ClaudeProcess {
   pid: number;
   tty: string;
   command: string;
-  sessionId?: string;
-  /** Launched with `--fork-session`. Its `sessionId` (when set) is the fork's REAL
-   *  id read from Claude's per-pid native file, NOT the parent the hook records. */
+  /** The session this process runs now, from Claude's own `<pid>.json`: it follows /clear and
+   *  is a fork's real id. Undefined while Claude boots, and for a shell wrapper. */
+  nativeId?: string;
+  /** The session its command line names, stale after a /clear. Undefined for a fork launched
+   *  without `--session-id`: its `--resume` names the parent. */
+  launchId?: string;
+  /** Launched with `--fork-session`: its SessionStart hook recorded the PARENT's id. */
   isFork: boolean;
 }
 

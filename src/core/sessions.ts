@@ -8,7 +8,7 @@ import { stripAllPrefixes, extractAIName } from "./notifications";
 import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
 import { projectDirName, projectDirNames } from "./project-dir";
-import { nativeFilePending, nativeSessionIdByPid } from "./session-state";
+import { nativeFilePending } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
@@ -81,8 +81,7 @@ export async function discoverSessions(opts?: {
   const bootingPaneIds = new Set<string>();
   const liveIds = new Map<string, string>();
   for (const { pane, proc } of claude) {
-    // Native first: it follows /clear, while a --session-id argv stays the launch id.
-    const liveId = (await nativeSessionIdByPid(proc.pid)) ?? dictatedSessionId(proc.command);
+    const liveId = proc.nativeId ?? dictatedSessionId(proc.command);
     if (liveId) liveIds.set(pane.paneId, liveId);
     else if (await nativeFilePending(proc.pid)) bootingPaneIds.add(pane.paneId);
   }
