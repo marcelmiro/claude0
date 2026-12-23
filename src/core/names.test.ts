@@ -1,7 +1,8 @@
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
-import { chmodSync, mkdirSync, readdirSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   getSessionName,
@@ -319,6 +320,19 @@ test("inNamingCooldown: unnamed sessions retry early, named ones hold the full T
   expect(inNamingCooldown(skips, "s2", named)).toBe(false); // unnamed: 90s > 60s retry
   expect(inNamingCooldown(skips, "s3", named)).toBe(true); // unnamed: 30s < 60s
   expect(inNamingCooldown(skips, "s4", named)).toBe(false); // no cooldown at all
+});
+
+test("generateAIName: a timed-out draw returns even when a child of claude keeps its output open", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "c0-claude-"));
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\nsleep 6 &\nsleep 6\n", { mode: 0o755 });
+  const code = `const { generateAIName } = await import(${JSON.stringify(join(import.meta.dir, "names.ts"))});
+    const name = await generateAIName({ firstPrompt: "fix the login page", summary: "", lastPrompt: "", timeoutMs: 200 });
+    console.log(JSON.stringify(name)); process.exit(0);`;
+  const started = Date.now();
+  const run = Bun.spawn(["bun", "-e", code], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdout: "pipe" });
+  expect((await new Response(run.stdout).text()).trim()).toBe('""');
+  expect(Date.now() - started).toBeLessThan(4_000);
+  rmSync(bin, { recursive: true, force: true });
 });
 
 // --- fork name inheritance ------------------------------------------------------------

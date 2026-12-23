@@ -557,17 +557,22 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
         env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
       },
     );
-    // Kill the subprocess after `timeoutMs` so a hung `claude -p` can't stall the
-    // caller (the monitor's tmux #() runs one instance — a hang blocks all polls).
-    let timedOut = false;
-    const killTimer = setTimeout(() => {
-      timedOut = true;
-      proc.kill();
-    }, timeoutMs);
-    const [result, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    // The kill alone doesn't bound this: a child of `claude -p` can outlive it with the pipes
+    // open, and the caller holds the naming lock, so a draw that never returned would end naming.
+    let killTimer: Timer | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      killTimer = setTimeout(() => {
+        proc.kill();
+        resolve(null);
+      }, timeoutMs);
+    });
+    const done = await Promise.race([
+      Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
+      timeout,
+    ]);
     clearTimeout(killTimer);
-    await proc.exited;
-    if (timedOut) return { name: "", failure: `timeout ${timeoutMs}ms` };
+    if (!done) return { name: "", failure: `timeout ${timeoutMs}ms` };
+    const [result, stderr] = done;
     if (proc.exitCode !== 0) return { name: "", failure: `exit ${proc.exitCode} ${clip(stderr || result)}` };
     if (looksLikeCliError(result)) return { name: "", failure: `error output ${clip(result)}` };
     // Refusal-shaped output: try to salvage a name from it before giving up —
