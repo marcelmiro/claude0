@@ -10,7 +10,7 @@
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { slashCommandIntent, resolvePaneSessionId, resolveActiveId, pickRepoPath, getLatestUserPrompt } from "./sessions";
+import { slashCommandIntent, resolvePaneSessionId, resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession } from "./sessions";
 
 test("extracts /implement-plan with its plan path", () => {
   const msg =
@@ -223,4 +223,16 @@ test("resolveActiveId: new pane before its SessionStart hook writes the map → 
 test("resolveActiveId: no transcript and no live id → blank for re-matching", () => {
   expect(resolveActiveId("stale", undefined, undefined)).toBe("");
   expect(resolveActiveId(undefined, undefined, undefined)).toBe("");
+});
+
+test("newestPerSession: a transcript under both of a repo's folder names is one candidate, its newest copy", () => {
+  const out = newestPerSession([
+    { sessionId: "s1", mtime: 100, projectDir: "/p/-home-u-my_repo" },
+    { sessionId: "s1", mtime: 200, projectDir: "/p/-home-u-my-repo" },
+    { sessionId: "s2", mtime: 150, projectDir: "/p/-home-u-my-repo" },
+  ]);
+  expect(out).toEqual([
+    { sessionId: "s1", mtime: 200, projectDir: "/p/-home-u-my-repo" },
+    { sessionId: "s2", mtime: 150, projectDir: "/p/-home-u-my-repo" },
+  ]);
 });

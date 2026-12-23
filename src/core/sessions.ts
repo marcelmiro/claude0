@@ -226,6 +226,19 @@ async function attachLastTurn(sessions: Session[]): Promise<void> {
 }
 
 /**
+ * One candidate per session id, its newest copy. A transcript can sit under both of a
+ * repo's folder names (`projectDirNames`); two copies would let two panes claim one id.
+ */
+export function newestPerSession<T extends { sessionId: string; mtime: number }>(candidates: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const c of candidates) {
+    const kept = byId.get(c.sessionId);
+    if (!kept || c.mtime > kept.mtime) byId.set(c.sessionId, c);
+  }
+  return [...byId.values()];
+}
+
+/**
  * For active sessions that couldn't resolve a session ID via lsof or
  * command-line flags, try to match them using two strategies:
  *
@@ -292,7 +305,7 @@ async function enrichUnmatchedSessions(
 
       // Scan JSONL files and rank by actual file mtime (most recently written = active)
       const jsonlGlob = new Bun.Glob("*.jsonl");
-      const candidates: Array<{ sessionId: string; mtime: number; projectDir: string }> = [];
+      const scanned: Array<{ sessionId: string; mtime: number; projectDir: string }> = [];
 
       for (const dirName of projectDirNames(repoPath)) {
         const projectDir = `${projectsDir}/${dirName}`;
@@ -306,7 +319,7 @@ async function enrichUnmatchedSessions(
 
             try {
               const stat = await Bun.file(path).stat();
-              if (stat) candidates.push({ sessionId, mtime: stat.mtimeMs, projectDir });
+              if (stat) scanned.push({ sessionId, mtime: stat.mtimeMs, projectDir });
             } catch (err) {
               traceCatch(err);
               continue;
@@ -316,6 +329,7 @@ async function enrichUnmatchedSessions(
           traceCatch(err); // this name's folder doesn't exist — the other may
         }
       }
+      const candidates = newestPerSession(scanned);
 
       candidates.sort((a, b) => b.mtime - a.mtime);
       const candidateSet = new Set(candidates.map((c) => c.sessionId));
