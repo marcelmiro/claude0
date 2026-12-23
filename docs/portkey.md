@@ -132,8 +132,9 @@ differently:
   have landed anyway (`uncertain`). Only the bridge's `ok: true` is a success. `action()`
   (`actions.js`) adds the refresh and the failure flash. The diagnostics (net trace, client and
   caught errors, `dtrace`) and the goodbye beacon send on their own.
-- `server.ts` must have a route for every one of them: `SESSION_ROUTES` and `ROUTES` are keyed
-  by the same two types. The dispatcher decodes the path once and refuses a malformed escape or
+- `server.ts` must have a route for every session verb and fixed path: `SESSION_ROUTES` and
+  `ROUTES` are keyed by the same two types. A path with an id in it (`/dictation/:id/clean`)
+  matches a pattern, which no type checks: a new POST carries its id in the body instead. The dispatcher decodes the path once and refuses a malformed escape or
   an id without a session id's shape (`bad-args`), so a session route gets a checked id. A
   search param arrives decoded already: decoding it again breaks a file name holding a `%`.
 - A route reads its body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of

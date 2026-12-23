@@ -1561,6 +1561,7 @@ export interface BridgePosts {
   "/shell": { body: ShellRequest; reply: ShellRunReply | ShellRefusal };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
+  // Matched by pattern on the bridge (`PATTERN_ROUTES`), so nothing but this comment ties its route to it.
   [clean: `/dictation/${string}/clean`]: { body: NoArgs; reply: DictationCleanup | Refusal };
 }
 
