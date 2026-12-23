@@ -92,7 +92,7 @@ archived. Handback consent only covers the completion message.
   then the kickoff hook links the session if they accept. Check the window
   before retrying an unconfirmed launch.
 - To start manually, paste the exact kickoff or just its file path into a fresh
-  session. `linkManualKickoff` checks for earlier input across project directories,
+  session. `linkManualKickoff` refuses one with earlier input or replies in any project directory,
   links by ID and retires the matching offer. A path by itself grants no handback.
   The manual route never starts a second window.
 

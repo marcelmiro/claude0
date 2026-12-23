@@ -284,7 +284,7 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
   for (const path of await resolveTranscriptPaths(child, projectsDir)) {
     for await (const line of jsonlLines(path)) {
       const rec = parseRecord(line);
-      if (rec && humanInput(rec)) return;
+      if (rec && (rec.type === "assistant" || humanInput(rec))) return; // already under way
     }
   }
   store.linkHandoff(child, doc.parent, doc.address, file);
