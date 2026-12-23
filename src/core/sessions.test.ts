@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession } from "./sessions";
+import { resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession, readNamingExtras } from "./sessions";
 
 // --- pickRepoPath: restored panes that came back in $HOME ---------------------
 
@@ -106,6 +106,28 @@ test("a prompt beyond the 64KB tail falls back to the last-prompt record Claude 
     ...Array.from({ length: 5 }, () => pad),
   ]);
   expect(getLatestUserPrompt(path)).toBe("current prompt");
+});
+
+test("naming samples what you typed mid-session, a message queued mid-turn included, never relays or reminders", async () => {
+  const projects = join(tmpdir(), `c0-naming-${process.pid}-${Date.now()}`);
+  const queued = {
+    type: "attachment",
+    attachment: { type: "queued_command", commandMode: "prompt", prompt: "make the export button blue as well" },
+  };
+  await Bun.write(
+    `${projects}/-x/naming-1.jsonl`,
+    [
+      user("the first prompt of this session", { gitBranch: "feat/export" }),
+      JSON.stringify(queued),
+      user("(Reload of /pr-triage: nothing was run. Below is the text loaded earlier)", { isMeta: true }),
+      user('<agent-message from="a">the report is finished now</agent-message>'),
+      user("the last prompt of this session"),
+    ].join("\n") + "\n",
+  );
+  expect(await readNamingExtras("/x", "naming-1", projects)).toMatchObject({
+    middlePrompts: ["make the export button blue as well"],
+    dominantBranch: "feat/export",
+  });
 });
 
 // --- resolveActiveId — a known id with no transcript --------------------------------

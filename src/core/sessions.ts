@@ -642,12 +642,11 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
     const prompts: string[] = [];
     const branchCounts = new Map<string, number>();
     for await (const line of jsonlLines(jsonlPath)) {
-      if (!line.includes('"type":"user"')) continue;
+      if (!line.includes('"type":"user"') && !maybeInput(line)) continue;
       try {
         const parsed = parseRecord(line);
         if (!parsed) continue;
-        if (parsed.type !== "user") continue;
-        const b = parsed.gitBranch;
+        const b = parsed.type === "user" ? parsed.gitBranch : undefined;
         if (typeof b === "string" && b && b !== "main" && b !== "master") {
           branchCounts.set(b, (branchCounts.get(b) ?? 0) + 1);
         }
@@ -970,11 +969,8 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
           gitBranch = parsed.gitBranch || "";
         }
 
-        if (parsed.type === "user") {
-          messageCount++;
-
-          firstPrompt ||= openingTitle(parsed);
-        }
+        firstPrompt ||= openingTitle(parsed);
+        if (parsed.type === "user") messageCount++;
 
         if (parsed.type === "assistant") {
           messageCount++;

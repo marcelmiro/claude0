@@ -42,7 +42,7 @@ import { projectDirName } from "./project-dir";
 import { buildBaseName } from "./notifications";
 import { inheritName, updateNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
-import { humanInput, isInjectedText } from "./human-input";
+import { humanInput, isInjectedText, maybeInput } from "./human-input";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
@@ -2593,7 +2593,7 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
   try {
     for (const path of await resolveTranscriptPaths(sessionId)) {
       for await (const line of jsonlLines(path)) {
-        if (!line.includes('"type":"user"') || line.includes('"type":"tool_result"')) continue;
+        if (!maybeInput(line)) continue;
         const rec = parseRecord(line);
         const input = rec && humanInput(rec);
         if (input?.kind === "prompt" && input.text) out.push(input.text);
