@@ -161,11 +161,8 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   };
 }
 
-export function detectStatus(capturedOutput: string, hasProcess: boolean): StatusResult {
-  if (!hasProcess) {
-    return { status: "idle" };
-  }
-
+/** What a Claude pane's plain-text capture shows. Escapes break it: `stripAnsi` a capture taken with them. */
+export function detectStatus(capturedOutput: string): StatusResult {
   const lines = capturedOutput.split("\n");
   const contextPercent = parseContextPercent(capturedOutput);
   const { statusLine, nearbyLines } = getAbovePrompt(lines);
@@ -192,7 +189,7 @@ export function detectStatus(capturedOutput: string, hasProcess: boolean): Statu
     }
   }
 
-  // 4. Ready: has a process but no spinner or prompt detected
+  // 4. Ready: no spinner or prompt detected
   return { status: "ready", contextPercent };
 }
 

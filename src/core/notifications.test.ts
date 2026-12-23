@@ -17,13 +17,14 @@ import {
   pushPayloadFor,
   dispatchHeldApprovalPushes,
   dispatchAttentionPushes,
+  windowFlags,
 } from "./notifications";
 import { CONSUMERS_DIR, saveSubscription } from "./web-push";
 import { PATHS } from "./config";
 import { PENDING_DIR } from "./approval";
 import { markPortkeySource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
-import type { HookEvent, Session, TransitionEvent } from "../types";
+import type { HookEvent, Session, SessionNotificationState, TransitionEvent } from "../types";
 
 // dev-1 is subscribed and the push service answers `pushStatus` (201 unless a test
 // sets it), so "marked pushed" means a delivery the push service accepted.
@@ -349,4 +350,21 @@ test("a held-approval push the push service rejects writes no sidecar, and retri
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
   expect(pushPosts).toBe(2);
+});
+
+test("windowFlags: a read pane's own ⚡ goes, another pane's stays, and 🔄 counts every pane", () => {
+  const entry = (paneId: string, extra: Partial<SessionNotificationState>): [string, SessionNotificationState] => [
+    paneId,
+    { status: "ready", needsAttention: false, tmuxPane: paneId, tmuxSession: "main", tmuxWindow: 3, ...extra },
+  ];
+  const seen = { paneId: "%1", tmuxSession: "main", tmuxWindow: 3 };
+  const own = entry("%1", { needsAttention: true, status: "running" });
+
+  expect(windowFlags(Object.fromEntries([own]), seen)).toEqual({ attention: false, running: true });
+  // A status just read off the pane outranks the last tick's.
+  expect(windowFlags(Object.fromEntries([own]), { ...seen, status: "ready" })).toEqual({ attention: false, running: false });
+  const busyNeighbour = entry("%2", { needsAttention: true, status: "running" });
+  expect(windowFlags(Object.fromEntries([own, busyNeighbour]), { ...seen, status: "ready" })).toEqual({ attention: true, running: true });
+  const otherWindow = entry("%2", { needsAttention: true, status: "running", tmuxWindow: 4 });
+  expect(windowFlags(Object.fromEntries([own, otherWindow]), { ...seen, status: "ready" })).toEqual({ attention: false, running: false });
 });

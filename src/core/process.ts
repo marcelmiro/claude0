@@ -87,7 +87,7 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       // extract from --resume/-r (fast, no lsof); a fork's --resume points at its PARENT,
       // so sessionIdFromCommand suppresses it, and the REAL id is recovered from Claude's
       // per-pid native file (the hook only ever records the parent id — see
-      // nativeSessionIdByPid). Native recovery also lets claudeTtyMap prefer the real
+      // nativeSessionIdByPid). Native recovery also lets claudePanes prefer the real
       // `claude` binary over its `zsh -c` wrapper (both carry `--fork-session`, but only
       // the binary has a native file), since it's the process with a resolved sessionId.
       const pid = parseInt(pidStr, 10);

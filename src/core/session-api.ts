@@ -18,6 +18,7 @@ import { isTeammateDelivery, lastAssistantMessage, parseActiveBranch, parseTrans
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
+import { psTty } from "./pane-session";
 import {
   listPanes,
   sendTextAndEnter,
@@ -497,7 +498,7 @@ export async function rewindSession(
 /** The pane-level picker driver — expects an empty prompt (`rewindSession` ensures it). */
 async function rewindByPane(paneId: string, upCount: number, expectedText: string, mode: "conversation" | "both"): Promise<SendResult> {
   // Open the picker: type /rewind, submit.
-  await sendLiteral(paneId, "/rewind");
+  if (!(await sendLiteral(paneId, "/rewind"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(KEY_GAP);
   await sendKey(paneId, "Enter");
 
@@ -535,7 +536,7 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
     await sendKey(paneId, "Down");
     await Bun.sleep(KEY_GAP);
   }
-  await sendKey(paneId, "Enter");
+  if (!(await sendKey(paneId, "Enter"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(400);
   return { ok: true };
 }
@@ -1327,10 +1328,9 @@ export function paneFromCommandLine(
   panes: Array<{ paneId: string; tty: string }>,
   paneMap: Record<string, string>,
 ): string | null {
-  const norm = (tty: string) => tty.replace(/^\/dev\//, ""); // ps: "ttys013"; tmux: "/dev/ttys013"
   const proc = procs.find((p) => p.sessionId === sessionId);
   if (!proc) return null;
-  const pane = panes.find((p) => norm(p.tty) === norm(proc.tty));
+  const pane = panes.find((p) => psTty(p.tty) === proc.tty);
   if (!pane) return null;
   if (paneMap[pane.paneId] && paneMap[pane.paneId] !== sessionId) return null; // stale-id guard
   return pane.paneId;
@@ -1398,7 +1398,7 @@ export async function interruptSession(sessionId: string): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   const mark = await transcriptMark(sessionId); // last, so a dequeue just before the Escape counts
-  await sendKey(paneId, "Escape");
+  if (!(await sendKey(paneId, "Escape"))) return { ok: false, reason: "no-pane" };
   return { ok: true, queued: mark ? await queuedAtEscape(mark) : undefined };
 }
 
@@ -1767,26 +1767,26 @@ async function isLeftoverDraft(sessionId: string, text: string): Promise<boolean
 
 /**
  * Execute one `SendStep` against the pane — the thin, effectful tmux wrapper.
- * Returns false to ABORT the remaining steps (only `stash` does, when the draft
- * wouldn't fully clear — typing into the remnant would splice the message into it).
+ * Returns why the remaining steps must not run, or null: `draft-stash-failed` when the draft
+ * wouldn't fully clear (typing into the remnant would splice the message into it), `no-pane`
+ * when the pane closed under the send.
  */
-async function runSendStep(paneId: string, step: SendStep): Promise<boolean> {
+async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash-failed" | "no-pane" | null> {
   switch (step.kind) {
     case "stash":
-      return stashInput(paneId);
+      return (await stashInput(paneId)) ? null : "draft-stash-failed";
     case "discard":
-      return killInput(paneId);
+      return (await killInput(paneId)) ? null : "draft-stash-failed";
     case "text":
-      await sendTextAndEnter(paneId, step.text);
-      return true;
+      return (await sendTextAndEnter(paneId, step.text)) ? null : "no-pane";
     case "paste":
-      await sendBracketedPaste(paneId, step.text);
+      if (!(await sendBracketedPaste(paneId, step.text))) return "no-pane";
       await Bun.sleep(KEY_GAP);
-      return true;
+      return null;
     case "literal":
-      await sendLiteral(paneId, step.text);
+      if (!(await sendLiteral(paneId, step.text))) return "no-pane";
       await Bun.sleep(KEY_GAP);
-      return true;
+      return null;
     case "submit":
       // The Enter after an image paste is dropped if the TUI is still ingesting the pasted
       // image (base64-embedded at paste time) — reliably so on a session's first message
@@ -1795,13 +1795,14 @@ async function runSendStep(paneId: string, step: SendStep): Promise<boolean> {
       // submit taking, and a retry Enter would send the Mac's draft as a second message.
       await Bun.sleep(KEY_GAP);
       for (let i = 0; i < 4; i++) {
-        await sendKey(paneId, "Enter");
+        // Refused on a retry, the earlier Enter may have been the one that sent it.
+        if (!(await sendKey(paneId, "Enter"))) return i === 0 ? "no-pane" : null;
         await Bun.sleep(450);
         const styled = await capturePane(paneId, { escapes: true });
         if (step.held && !stashPresent(flattenStyled(styled, false))) break;
         if (!inputPending(flattenStyled(styled, true))) break;
       }
-      return true;
+      return null;
   }
 }
 
@@ -1996,7 +1997,8 @@ export async function sendMessage(sessionId: string, text: string, imagePaths: s
       // A failed stash aborts BEFORE the message is typed: proceeding would splice it into
       // the remnant draft and submit both as one turn. The phone surfaces the failure and
       // the partially-killed draft stays recoverable at the Mac (C-y).
-      if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
+      const failed = await runSendStep(paneId, step);
+      if (failed) return { ok: false, reason: failed };
     }
     if (input.held && !(await restashAfterSubmit(paneId))) return { ok: true, restashFailed: true };
     return { ok: true };
@@ -2064,7 +2066,8 @@ export async function setSessionModelEffort(
   const staleToast = toastConfirmation(await capturePane(paneId));
   for (const step of buildSendPlan(command, [], input.draft, input.held)) {
     // Same abort-on-failed-stash as sendMessage: never type into a remnant draft.
-    if (!(await runSendStep(paneId, step))) return { ok: false, reason: "draft-stash-failed" };
+    const failed = await runSendStep(paneId, step);
+    if (failed) return { ok: false, reason: failed };
   }
   const result = await awaitModelEffortConfirmation(paneId, kind, command, staleToast);
   // After the confirmation is read: the stash marker shares the toast's row above the box.
@@ -2332,8 +2335,7 @@ export async function answerDialog(
   if (!dialog) return { ok: false, reason: "no-dialog" };
   if (staleDialog(dialog, choice, text)) return { ok: false, reason: "stale-dialog" };
   if (choice === "dismiss") {
-    await sendKey(paneId, "Escape");
-    return { ok: true };
+    return (await sendKey(paneId, "Escape")) ? { ok: true } : { ok: false, reason: "no-pane" };
   }
   const delta = choice.option - dialog.cursor;
   for (let i = 0; i < Math.abs(delta); i++) {
@@ -2341,8 +2343,7 @@ export async function answerDialog(
     await Bun.sleep(KEY_GAP);
   }
   if (!landedOnChoice(parseDialog(await capturePane(paneId)), choice, text)) return { ok: false, reason: "stale-dialog" };
-  await sendKey(paneId, "Enter");
-  return { ok: true };
+  return (await sendKey(paneId, "Enter")) ? { ok: true } : { ok: false, reason: "no-pane" };
 }
 
 /**
@@ -2716,8 +2717,7 @@ export async function answerSessionQuestion(
   if (!paneId) return { ok: false, reason: "no-pane" };
   await scrollToBottom(paneId);
   if (!(await isQuestionPickerOpen(paneId))) return { ok: false, reason: "not-presented" };
-  await answerQuestion(paneId, selections);
-  return { ok: true };
+  return (await answerQuestion(paneId, selections)) ? { ok: true } : { ok: false, reason: "no-pane" };
 }
 
 /**
@@ -2738,8 +2738,8 @@ export async function clarifySessionQuestion(sessionId: string, toolUseId: strin
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   await scrollToBottom(paneId);
-  if (!(await clarifyQuestion(paneId))) return { ok: false, reason: "not-presented" };
-  return { ok: true };
+  const refused = await clarifyQuestion(paneId);
+  return refused ? { ok: false, reason: refused } : { ok: true };
 }
 
 /**
@@ -2787,7 +2787,5 @@ async function decideAttachedApproval(
   if (!isPermissionPrompt(capture)) return { ok: false, reason: "no-prompt" };
   // Another prompt over the pending tool (a subagent's): Enter would approve a tool the card never showed.
   if (pending && !promptIsFor(capture, pending)) return { ok: false, reason: "stale-approval" };
-  // tmux refuses the key when the pane closed between the capture and now.
-  if (!(await sendKey(paneId, decision === "allow" ? "Enter" : "Escape"))) return { ok: false, reason: "no-pane" };
-  return { ok: true };
+  return (await sendKey(paneId, decision === "allow" ? "Enter" : "Escape")) ? { ok: true } : { ok: false, reason: "no-pane" };
 }

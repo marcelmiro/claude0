@@ -143,5 +143,5 @@ middle of the viewport, **keeps the `❯` input prompt pinned at the bottom, but
 replaces the spinner line with `Jump to bottom (ctrl+End) ↓`**. So `detectStatus`
 still finds the prompt, looks above it, finds no spinner, and falls through to
 `ready` — even though the process is running. Verified:
-`detectStatus(scrolled, hasProcess=true)` → `ready` (the bug); the non-scrolled
+`detectStatus(scrolled)` → `ready` (the bug); the non-scrolled
 control → `running`. This single contrast defines the migration's success.

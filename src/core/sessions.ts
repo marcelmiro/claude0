@@ -2,14 +2,13 @@ import { homedir } from "os";
 import type { Session, PaneInfo, TranscriptRecord } from "../types";
 import { listPanes, capturePane } from "./tmux";
 import { dictatedSessionId, findClaudeProcesses } from "./process";
-import { detectStatus, type StatusResult } from "./status";
+import { claudePanes, paneSessionId, paneStatus } from "./pane-session";
 import { getBaseRepoPath } from "./git";
 import { stripAllPrefixes, extractAIName } from "./notifications";
 import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
 import { projectDirName, projectDirNames } from "./project-dir";
-import { eventSourcedStatus } from "./hook-events";
-import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, hasParkedJob } from "./session-state";
+import { nativeFilePending, nativeSessionIdByPid } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
@@ -29,32 +28,6 @@ export function repoNameFromPath(p: string): string {
 // Populated by hook events, --resume flag, or JSONL mtime heuristic (best-guess).
 // Once set, prevents re-running the expensive heuristic every 3s.
 const paneSessionCache = new Map<string, string>();
-
-/**
- * Resolve a pane's CURRENT session id. The SessionStart hook is authoritative — it fires
- * on launch, resume, /clear AND /compact — so the hook-derived maps win. The command-line
- * `--resume` id is only a FALLBACK for panes the hook never recorded (hook not installed,
- * or a brand-new pane before its first event lands): it is the LAUNCH id, so after /clear
- * or /compact (which mint a new id WITHOUT restarting the process) it goes stale and must
- * not win, or the pane stays pinned to the dead old session while the new one is orphaned.
- * `cache` is this process's hook accumulation; `persisted` is the hook-owned per-pane
- * file map (`panes/`) — both are pure hook data, so the order between them is moot.
- */
-export function resolvePaneSessionId(
-  paneId: string,
-  cmdSessionId: string | undefined,
-  cache: Map<string, string>,
-  persisted: Record<string, string>,
-  isFork = false,
-): string | undefined {
-  // A fork is the ONE case where the hook map is wrong: its SessionStart fires
-  // with the PARENT (resume-source) id, so cache/persisted alias the fork onto
-  // its parent (rendering the parent's running status/name). `cmdSessionId` for
-  // a fork is its REAL id, read from Claude's per-pid native file in
-  // findClaudeProcesses — trust it over the stale hook map.
-  if (isFork && cmdSessionId) return cmdSessionId;
-  return cache.get(paneId) ?? persisted[paneId] ?? cmdSessionId;
-}
 
 /**
  * Discover all Claude Code sessions using a two-phase approach:
@@ -102,50 +75,31 @@ export async function discoverSessions(opts?: {
   const panesListedAt = Date.now();
   const [panes, claudeProcesses] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
-  // Build a TTY→process map. ps reports "ttys001", tmux reports "/dev/ttys001".
-  // When multiple processes share a TTY (parent/child), prefer one with a sessionId.
-  const claudeTtyMap = new Map<string, (typeof claudeProcesses)[0]>();
-  for (const proc of claudeProcesses) {
-    const existing = claudeTtyMap.get(proc.tty);
-    if (!existing || proc.sessionId) {
-      claudeTtyMap.set(proc.tty, proc);
-    }
-  }
-
-  // Filter panes to those with a Claude process on their TTY
-  const claudePanesWithProc: Array<{ pane: PaneInfo; sessionId?: string; isFork: boolean; liveId?: string }> = [];
+  const claude = claudePanes(panes, claudeProcesses);
   // Panes whose Claude is still booting: no source knows their id yet, so a fallback guess here
   // can only be wrong (a prompt shared with an older session matches it and revives that one).
   const bootingPaneIds = new Set<string>();
-  for (const pane of panes) {
-    const normalizedPaneTty = pane.tty.replace(/^\/dev\//, "");
-    const proc = claudeTtyMap.get(normalizedPaneTty);
-    if (proc) {
-      // Native first: it follows /clear, while a --session-id argv stays the launch id.
-      const liveId = (await nativeSessionIdByPid(proc.pid)) ?? dictatedSessionId(proc.command) ?? undefined;
-      if (!liveId && (await nativeFilePending(proc.pid))) bootingPaneIds.add(pane.paneId);
-      claudePanesWithProc.push({
-        pane,
-        sessionId: proc.sessionId,
-        isFork: proc.isFork,
-        liveId,
-      });
-    }
+  const liveIds = new Map<string, string>();
+  for (const { pane, proc } of claude) {
+    // Native first: it follows /clear, while a --session-id argv stays the launch id.
+    const liveId = (await nativeSessionIdByPid(proc.pid)) ?? dictatedSessionId(proc.command);
+    if (liveId) liveIds.set(pane.paneId, liveId);
+    else if (await nativeFilePending(proc.pid)) bootingPaneIds.add(pane.paneId);
   }
 
-  // Phase A: Build active sessions from Claude panes. Hook map (cache/persisted) wins over
-  // the command-line --resume id so a /clear'd or /compact'd pane resolves to its CURRENT
-  // session, not the stale launch id (see resolvePaneSessionId). A fork is the exception —
-  // its hook map is the parent id, so its native-resolved id wins; cache it and overwrite the
-  // wrong hook-written pane file so every reader self-heals.
+  // Phase A: Build active sessions from Claude panes. A fork's hook-map entry is its parent's id
+  // (see paneSessionId): cache its real one and overwrite the wrong hook-written pane file, so
+  // every reader self-heals.
+  const hookMap = { ...persistedPaneMap, ...Object.fromEntries(paneSessionCache) };
   const forkFixes: Record<string, string> = {};
-  const activeSessionPromises = claudePanesWithProc.map(({ pane, sessionId, isFork, liveId }) => {
-    const resolved = resolvePaneSessionId(pane.paneId, sessionId, paneSessionCache, persistedPaneMap, isFork);
-    if (isFork && resolved) {
+  const activeSessionPromises = claude.map((claudePane) => {
+    const { pane, proc } = claudePane;
+    const resolved = paneSessionId(claudePane, hookMap);
+    if (proc.isFork && resolved) {
       if (persistedPaneMap[pane.paneId] !== resolved) forkFixes[pane.paneId] = resolved;
       paneSessionCache.set(pane.paneId, resolved);
     }
-    return buildActiveSession(pane, projectsDir, resolved, liveId);
+    return buildActiveSession(pane, projectsDir, resolved, liveIds.get(pane.paneId));
   });
   const activeSessions = await Promise.all(activeSessionPromises);
 
@@ -166,7 +120,7 @@ export async function discoverSessions(opts?: {
   );
 
   // Clean stale cache entries for panes that no longer exist
-  const activePaneIds = new Set(claudePanesWithProc.map(({ pane }) => pane.paneId));
+  const activePaneIds = new Set(claude.map(({ pane }) => pane.paneId));
   for (const paneId of paneSessionCache.keys()) {
     if (!activePaneIds.has(paneId)) paneSessionCache.delete(paneId);
   }
@@ -541,24 +495,8 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
   }
 
   // Run all enrichments in parallel — capture pane with escapes for reuse in preview
-  let lastCapture = "";
-  const [statusResult, branch, activeInfo, baseRepoPath] = await Promise.all([
-    capturePane(pane.paneId, { escapes: true }).then(
-      (captured) => {
-        lastCapture = captured;
-        // Strip ANSI for status detection (detectStatus expects plain text)
-        const plain = captured
-          .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
-          .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-          .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "")
-          .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-        return detectStatus(plain, true);
-      },
-      (err: unknown): StatusResult => {
-        traceCatch(err);
-        return { status: "ready" };
-      },
-    ),
+  const [lastCapture, branch, activeInfo, baseRepoPath] = await Promise.all([
+    capturePane(pane.paneId, { escapes: true }),
     getGitBranch(repoPath),
     findActiveSessionInfo(projectsDir, repoPath, knownSessionId),
     getBaseRepoPath(repoPath),
@@ -571,14 +509,7 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
     paneSessionCache.delete(pane.paneId); // stale mapping — see resolveActiveId
   }
 
-  // Status resolution order: Claude's native status file › event-sourced hook log
-  // › viewport scraper. Native is authoritative for live sessions and de-latches
-  // the stuck-running case (revert/interrupt emit no hook). Events are correct
-  // regardless of pane scroll; the scraper is the last resort — and the tiebreak
-  // when a parked job's spinner contradicts the parent's native "ready" (resolveStatus).
-  const native = resolvedId ? await nativeStatus(resolvedId) : null;
-  const eventStatus = resolvedId ? await eventSourcedStatus(resolvedId) : null;
-  const resolved = resolveStatus(native, eventStatus, statusResult.status, resolvedId ? await hasParkedJob(resolvedId) : false);
+  const resolved = await paneStatus(resolvedId || undefined, stripAnsi(lastCapture));
 
   return {
     id: resolvedId,
