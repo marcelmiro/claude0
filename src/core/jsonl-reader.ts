@@ -1,7 +1,9 @@
 /**
- * Streaming JSONL reads for Claude Code transcripts, plus the AskUserQuestion parsing the
+ * The three ways to read a JSONL file: whole (`jsonlLines`), onward from a byte offset
+ * (`completeLines`) and from its end (`linesNewestFirst`). Plus the AskUserQuestion parsing the
  * hook log and the bridge share (the shapes live in src/types.ts).
  */
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { PendingQuestion } from "../types";
 import { bool, isRecord, str } from "./parse";
 import { traceCatch } from "./debug";
@@ -13,9 +15,9 @@ import { traceCatch } from "./debug";
  * ratchets the process RSS — a long-lived process (the bridge) re-reading live
  * transcripts each refresh plateaued near 1GB from exactly that. Decoding goes
  * through a streaming TextDecoder so a multi-byte character split across chunk
- * boundaries survives intact. Early `break` by the consumer cancels the read. `start` is a
- * byte offset for incremental readers that already consumed the file up to there; `end`
- * stops the read at a byte offset (the file as it stood at an earlier stat).
+ * boundaries survives intact. Early `break` by the consumer cancels the read. `start` and
+ * `end` bound the read in bytes. The last line is yielded even without its newline, so a
+ * reader that comes back for more uses `completeLines`.
  */
 export async function* jsonlLines(path: string, start = 0, end?: number): AsyncGenerator<string> {
   const file = Bun.file(path);
@@ -46,6 +48,79 @@ export async function* jsonlLines(path: string, start = 0, end?: number): AsyncG
     reader.cancel().catch((err: unknown) => {
       traceCatch(err);
     });
+  }
+}
+
+/**
+ * The lines of `[from, to)` whose newline has been written, each with `end`, the offset after
+ * it: a reader that comes back for more starts there, so a record Claude is halfway through
+ * writing is read whole next time. Splits on bytes, since a decoded string's length can't
+ * place an offset. Lines over `maxBytes` are skipped without being decoded.
+ */
+export async function* completeLines(
+  path: string,
+  { from = 0, to, maxBytes = Infinity }: { from?: number; to?: number; maxBytes?: number } = {},
+): AsyncGenerator<{ line: string; end: number }> {
+  const decoder = new TextDecoder();
+  let pieces: Uint8Array[] = []; // the unfinished line's earlier chunks, joined once at its newline
+  let length = 0;
+  let pos = from;
+  for await (const chunk of Bun.file(path).slice(from, to).stream()) {
+    let start = 0;
+    for (let nl = chunk.indexOf(10); nl !== -1; nl = chunk.indexOf(10, start)) {
+      const rest = chunk.subarray(start, nl);
+      const fits = length + rest.length <= maxBytes;
+      start = nl + 1;
+      if (fits) yield { line: decoder.decode(pieces.length ? Buffer.concat([...pieces, rest]) : rest), end: pos + start };
+      pieces = [];
+      length = 0;
+    }
+    length += chunk.length - start;
+    if (length > maxBytes) pieces = [];
+    else if (start < chunk.length) pieces.push(chunk.slice(start));
+    pos += chunk.length;
+  }
+}
+
+const TAIL_WINDOW = 64 * 1024;
+
+/**
+ * A file's non-empty lines, last first, read in windows off its end, so a caller that stops at
+ * the newest match never reads the rest; nothing if the file is absent. `maxBytes` bounds how
+ * far back it reads, and the line that bound cuts is dropped. The first line yielded can be
+ * half-written. Sync, for the hook log's per-tick readers; the open fd keeps reading the same
+ * file if a rotation renames it mid-walk.
+ */
+export function* linesNewestFirst(path: string, maxBytes = Infinity): Generator<string> {
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch (err) {
+    traceCatch(err);
+    return;
+  }
+  try {
+    let pos = fstatSync(fd).size;
+    const floor = Math.max(0, pos - maxBytes);
+    let pieces: Buffer[] = []; // the end of the line being walked into, last piece first
+    while (pos > floor) {
+      const window = Buffer.allocUnsafe(Math.min(TAIL_WINDOW, pos - floor));
+      pos -= window.length;
+      readSync(fd, window, 0, window.length, pos);
+      let end = window.length;
+      while (end > 0) {
+        const nl = window.lastIndexOf(10, end - 1);
+        pieces.push(window.subarray(nl + 1, end));
+        if (nl === -1) break;
+        const line = Buffer.concat(pieces.reverse()).toString("utf8");
+        pieces = [];
+        if (line) yield line;
+        end = nl;
+      }
+    }
+    if (floor === 0 && pieces.length) yield Buffer.concat(pieces.reverse()).toString("utf8");
+  } finally {
+    closeSync(fd);
   }
 }
 

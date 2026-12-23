@@ -1,44 +1,7 @@
-/**
- * `slashCommandIntent` — turns a Claude Code slash-command user message into a
- * clean naming signal. Skill-launched sessions (e.g. `/implement-plan`) store the
- * real intent only in the command block; the message that follows is generic
- * skill boilerplate ("Base directory for this skill: …"). Naming off the
- * boilerplate produced unstable, hallucinated names (a claude0 session got named
- * `papi-list-methods`); surfacing the command makes it stable.
- */
-
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { slashCommandIntent, resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession } from "./sessions";
-
-test("extracts /implement-plan with its plan path", () => {
-  const msg =
-    "<command-message>implement-plan</command-message>\n" +
-    "<command-name>/implement-plan</command-name>\n" +
-    "<command-args>@.plans/native-status/plan.md</command-args>";
-  expect(slashCommandIntent(msg)).toBe("/implement-plan @.plans/native-status/plan.md");
-});
-
-test("skips meta commands that carry no intent", () => {
-  const clear = "<command-name>/clear</command-name>\n" + "<command-message>clear</command-message>\n" + "<command-args></command-args>";
-  expect(slashCommandIntent(clear)).toBeNull();
-  expect(slashCommandIntent("<command-name>/compact</command-name><command-args></command-args>")).toBeNull();
-});
-
-test("command with no args returns just the name", () => {
-  expect(slashCommandIntent("<command-name>/review</command-name><command-args></command-args>")).toBe("/review");
-});
-
-test("returns null for plain text and for non-command XML (caveats)", () => {
-  expect(slashCommandIntent("fix the auth bug")).toBeNull();
-  expect(slashCommandIntent("<local-command-caveat>Caveat: …</local-command-caveat>")).toBeNull();
-});
-
-test("collapses whitespace in args", () => {
-  const msg = "<command-name>/run</command-name><command-args>  foo   bar  </command-args>";
-  expect(slashCommandIntent(msg)).toBe("/run foo bar");
-});
+import { resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession, readNamingExtras } from "./sessions";
 
 // --- pickRepoPath: restored panes that came back in $HOME ---------------------
 
@@ -57,9 +20,9 @@ test("pickRepoPath: a normal pane keeps its own cwd even when the transcript /cd
   expect(pickRepoPath(`${HOME}/Documents/repo`, `${HOME}/Documents/other`, HOME)).toBe(`${HOME}/Documents/repo`);
 });
 
-// --- getLatestUserPrompt: backward doubling-window scan over the transcript tail ---
+// --- getLatestUserPrompt: backward scan over the transcript tail ---
 // The scan does its offset math on BYTES; multi-byte characters split at a window
-// edge must not lose or corrupt the record the doubling pass exists to recover.
+// edge must not lose or corrupt the record.
 
 async function writeTranscript(lines: string[]): Promise<string> {
   const path = join(tmpdir(), `c0-latest-prompt-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`);
@@ -73,24 +36,24 @@ test("finds the newest last-prompt record in the tail", async () => {
     JSON.stringify({ type: "assistant", message: { content: "hi" } }),
     JSON.stringify({ type: "last-prompt", lastPrompt: "newest prompt" }),
   ]);
-  expect(await getLatestUserPrompt(path)).toBe("newest prompt");
+  expect(getLatestUserPrompt(path)).toBe("newest prompt");
 });
 
 test("recovers a last-prompt buried past the first 64KB window, with multi-byte content at every boundary", async () => {
-  // The record sits deeper than the first window, so the scan must widen and
-  // re-position using byte offsets. Multi-byte padding makes UTF-16 math lie.
+  // The record sits deeper than the first window, so the scan must cross
+  // windows by byte offset. Multi-byte padding makes UTF-16 math lie.
   const pad = JSON.stringify({ type: "assistant", message: { content: "続き — ⚡日本語 🚀".repeat(200) } });
   const lines = [
     JSON.stringify({ type: "last-prompt", lastPrompt: "épreuve — 日本語のプロンプト 🚀" }),
     ...Array.from({ length: 40 }, () => pad), // ~40 × ~4KB of multi-byte padding after the record
   ];
   const path = await writeTranscript(lines);
-  expect(await getLatestUserPrompt(path)).toBe("épreuve — 日本語のプロンプト 🚀");
+  expect(getLatestUserPrompt(path)).toBe("épreuve — 日本語のプロンプト 🚀");
 });
 
 test("empty result when the transcript has neither a prompt nor a last-prompt record", async () => {
   const path = await writeTranscript([JSON.stringify({ type: "assistant", message: { content: "hi" } })]);
-  expect(await getLatestUserPrompt(path)).toBe("");
+  expect(getLatestUserPrompt(path)).toBe("");
 });
 
 // --- getLatestUserPrompt: a real prompt near the tail outranks last-prompt records ---
@@ -104,7 +67,7 @@ test("a fork's own prompt wins over the stale parent last-prompt Claude writes a
     JSON.stringify({ type: "assistant", message: { content: "ok" } }),
     JSON.stringify({ type: "last-prompt", lastPrompt: "parent prompt" }), // stale, written after the turn
   ]);
-  expect(await getLatestUserPrompt(path)).toBe("the fork's own prompt");
+  expect(getLatestUserPrompt(path)).toBe("the fork's own prompt");
 });
 
 test("a prompt Claude never wrote a last-prompt record for still counts", async () => {
@@ -112,7 +75,7 @@ test("a prompt Claude never wrote a last-prompt record for still counts", async 
     JSON.stringify({ type: "last-prompt", lastPrompt: "older" }),
     user([{ type: "text", text: "newer\n  prompt" }]),
   ]);
-  expect(await getLatestUserPrompt(path)).toBe("newer prompt");
+  expect(getLatestUserPrompt(path)).toBe("newer prompt");
 });
 
 test("tool results, bash output and meta commands are not prompts; ! commands and slash intents are", async () => {
@@ -124,13 +87,14 @@ test("tool results, bash output and meta commands are not prompts; ! commands an
     user("typed but meta", { isMeta: true }),
     user("This session is being continued from a previous conversation…", { isCompactSummary: true }),
   ];
-  expect(await getLatestUserPrompt(await writeTranscript([user("typed"), ...skipped]))).toBe("typed");
-  expect(await getLatestUserPrompt(await writeTranscript([user("<bash-input> ls -la </bash-input>"), skipped[1]!]))).toBe("! ls -la");
+  expect(getLatestUserPrompt(await writeTranscript([user("typed"), ...skipped]))).toBe("typed");
+  expect(getLatestUserPrompt(await writeTranscript([user("<bash-input> ls -la </bash-input>"), skipped[1]!]))).toBe("! ls -la");
   expect(
-    await getLatestUserPrompt(
-      await writeTranscript([user("<command-name>/implement-plan</command-name><command-args>@plan.md</command-args>")]),
-    ),
+    getLatestUserPrompt(await writeTranscript([user("<command-name>/implement-plan</command-name><command-args>@plan.md</command-args>")])),
   ).toBe("/implement-plan @plan.md");
+  expect(
+    getLatestUserPrompt(await writeTranscript([user("<command-name>/run</command-name><command-args>  a   b  </command-args>")])),
+  ).toBe("/run a b");
 });
 
 test("a prompt beyond the 64KB tail falls back to the last-prompt record Claude rewrites through the turn", async () => {
@@ -141,7 +105,29 @@ test("a prompt beyond the 64KB tail falls back to the last-prompt record Claude 
     JSON.stringify({ type: "last-prompt", lastPrompt: "current prompt" }),
     ...Array.from({ length: 5 }, () => pad),
   ]);
-  expect(await getLatestUserPrompt(path)).toBe("current prompt");
+  expect(getLatestUserPrompt(path)).toBe("current prompt");
+});
+
+test("naming samples what you typed mid-session, a message queued mid-turn included, never relays or reminders", async () => {
+  const projects = join(tmpdir(), `c0-naming-${process.pid}-${Date.now()}`);
+  const queued = {
+    type: "attachment",
+    attachment: { type: "queued_command", commandMode: "prompt", prompt: "make the export button blue as well" },
+  };
+  await Bun.write(
+    `${projects}/-x/naming-1.jsonl`,
+    [
+      user("the first prompt of this session", { gitBranch: "feat/export" }),
+      JSON.stringify(queued),
+      user("(Reload of /pr-triage: nothing was run. Below is the text loaded earlier)", { isMeta: true }),
+      user('<agent-message from="a">the report is finished now</agent-message>'),
+      user("the last prompt of this session"),
+    ].join("\n") + "\n",
+  );
+  expect(await readNamingExtras("/x", "naming-1", projects)).toMatchObject({
+    middlePrompts: ["make the export button blue as well"],
+    dominantBranch: "feat/export",
+  });
 });
 
 // --- resolveActiveId — a known id with no transcript --------------------------------

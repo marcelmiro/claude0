@@ -8,8 +8,8 @@
  * The status rule is the validated core (content-shape, NOT `stop_reason`): `done` iff the
  * last conversational record is an `assistant` turn ending in a `text` block, or a successful
  * `SubagentHandback` call's tool_result. The
- * >64KB-final-record and torn-trailing-line cases exercise `tailRecords`' backward chunked
- * reader through `subagentStatus` (the reader itself is internal).
+ * >64KB-final-record and torn-trailing-line cases exercise `linesNewestFirst` through
+ * `subagentStatus`.
  */
 
 import "../../test/helpers/home";

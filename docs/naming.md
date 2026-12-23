@@ -27,9 +27,9 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 - **Branch comes from the transcript** (the mode of the session's own `gitBranch` entries,
   `scanTranscriptForNaming`, ignoring main/master): `git branch` in a base checkout shared
   by several agents returns whoever checked out last.
-- **Noise filters**: mid-session samples skip relays, scaffolding, answer keys and short
-  commands (`isNamingNoise`); the first prompt skips skill scaffolding
-  (`getFirstUserPrompt`).
+- **Noise filters**: only what a person typed is sampled (`humanInput`,
+  `core/human-input.ts`), so relays and skill scaffolding never are; mid-session samples also
+  skip answer keys and terse commands (`isNamingNoise`).
 - **Prompt rules** (`buildNamingPrompt`): name the subject of the work, never the
   interaction mode; name the umbrella goal, never a sub-fix, side thread or opening
   question the session outgrew; delivery-phase activity (review, triage, merge, cleanup)

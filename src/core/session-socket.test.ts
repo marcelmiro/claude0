@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { enqueued, sendToSession } from "./session-socket";
+import { enqueues, sendToSession } from "./session-socket";
 import { isRecord, parseJson } from "./parse";
 
 // What a Claude session writes the moment a socket message arrives (captured from 2.1.352).
@@ -72,14 +72,12 @@ describe("sendToSession", () => {
   });
 });
 
-describe("enqueued", () => {
-  test("matches only an enqueue record with the exact text", () => {
-    const chunk = [
-      record("other"),
-      JSON.stringify({ type: "queue-operation", operation: "remove", content: "mine" }),
-      '{"partial line',
-    ].join("\n");
-    expect(enqueued(chunk, "mine")).toBe(false);
-    expect(enqueued(`${chunk}\n${record("mine")}`, "mine")).toBe(true);
-  });
+test("enqueues: only an enqueue record with the exact text", () => {
+  expect(enqueues(record("mine"), "mine")).toBe(true);
+  for (const line of [
+    record("other"),
+    JSON.stringify({ type: "queue-operation", operation: "remove", content: "mine" }),
+    '{"partial "enqueue"',
+  ])
+    expect(enqueues(line, "mine")).toBe(false);
 });

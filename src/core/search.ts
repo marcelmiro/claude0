@@ -5,9 +5,11 @@ import { repoNameFromPath } from "./sessions";
 import { slugify, getSessionName, type NameCache } from "./names";
 import { isConversationalRecord } from "./last-turn";
 import { searchIndex, type ContentIndex } from "./search-index";
-import { unwrapPastedContent } from "./pasted-content";
+
 import { parseRecord } from "./claude-formats";
-import { jsonlLines } from "./jsonl-reader";
+import { clip, openingTitle } from "./human-input";
+import { completeLines, linesNewestFirst } from "./jsonl-reader";
+import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
 
 const home = homedir();
@@ -57,7 +59,7 @@ interface TranscriptHeader {
 /** A transcript header plus what the transcript tail adds */
 interface TranscriptEntry extends TranscriptHeader {
   /** Newest conversational-turn timestamp from the transcript tail (epoch ms) */
-  lastTurnAtMs?: number;
+  lastTurnAt?: number;
   /** Last assistant message text from the transcript tail (truncated) */
   lastAssistant?: string;
 }
@@ -93,31 +95,17 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
       }
     }
 
-    // Parse each transcript's header in parallel (parseJsonlHeader)
-    const looseEntries = await Promise.all(looseJsonlPaths.map((path) => parseJsonlHeader(path)));
-    for (const entry of looseEntries) {
-      if (entry) rawEntries.push(entry);
+    // A few at a time: the bridge runs this, and answers the phone between batches.
+    for (let i = 0; i < looseJsonlPaths.length; i += 20) {
+      for (const entry of await Promise.all(looseJsonlPaths.slice(i, i + 20).map(parseJsonlHeader))) {
+        if (entry) rawEntries.push({ ...entry, ...readSearchArtifacts(entry.fullPath) });
+      }
+      await Bun.sleep(0);
     }
   } catch (err) {
     traceCatch(err);
     // Non-fatal: search lists what the scan found before it failed
   }
-
-  // Supplement every entry from its transcript tail: the true last-turn timestamp (the file
-  // mtime moves on bookkeeping writes with no conversation behind them)
-  // and the last assistant message for display. One ~40KB read per file, parallel.
-  await Promise.all(
-    rawEntries.map(async (entry: TranscriptEntry) => {
-      if (!entry.fullPath) return;
-      try {
-        const artifacts = await readSearchArtifacts(entry.fullPath);
-        if (artifacts.lastTurnAt !== undefined) entry.lastTurnAtMs = artifacts.lastTurnAt;
-        if (artifacts.lastAssistant) entry.lastAssistant = artifacts.lastAssistant;
-      } catch (err) {
-        traceCatch(err);
-      }
-    }),
-  );
 
   // Resolve base repo paths and check worktree existence in parallel
   const entries = await Promise.all(
@@ -171,7 +159,7 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         firstPrompt: (entry.firstPrompt || "").replace(/\s+/g, " ").trim(),
         name: aiName,
         // Real conversational recency when the transcript yields it; file mtime otherwise.
-        modified: entry.lastTurnAtMs !== undefined ? new Date(entry.lastTurnAtMs) : new Date(entry.modified),
+        modified: entry.lastTurnAt !== undefined ? new Date(entry.lastTurnAt) : new Date(entry.modified),
         messageCount: entry.messageCount,
         searchText,
         lastAssistant: entry.lastAssistant,
@@ -286,95 +274,39 @@ function buildSnippet(source: string | undefined, word: string): string | undefi
   return (start > 0 ? "…" : "") + source.slice(start, end).trim() + (end < source.length ? "…" : "");
 }
 
-const TAIL_BYTES = 40960; // tail read for the last turn's time and the last reply
-
-/** One parsed conversational record: extracted display text + timestamp (ms, or null). */
-interface ConversationRecord {
-  type: "user" | "assistant";
-  text: string;
-  at: number | null;
-}
-
 /**
- * Parse a JSONL chunk into conversational records (user/assistant only — same
- * definition as last-turn.ts). A partial line at the chunk's edge fails JSON.parse
- * and drops, like every other JSONL reader here.
+ * What search wants from a transcript's end, in one read: the newest conversational-turn
+ * timestamp (the same semantics as readLastTurnAt — file mtime lies after bookkeeping
+ * writes and bulk resumes) and the last assistant message for display. Exported for tests.
  */
-function parseConversationRecords(chunk: string): ConversationRecord[] {
-  const records: ConversationRecord[] = [];
-  for (const line of chunk.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = parseRecord(line);
-      if (!parsed || !isConversationalRecord(parsed)) continue;
-      let text = "";
-      const content = parsed.message?.content;
-      if (typeof content === "string") text = content;
-      else if (Array.isArray(content)) {
-        const tb = content.find((b) => b.type === "text");
-        if (tb?.text) text = tb.text;
-      }
-      if (parsed.type === "user" && (text.startsWith("[Request interrupted") || text.trimStart().startsWith("<"))) text = "";
-      const ts = parsed.timestamp ? new Date(parsed.timestamp).getTime() : NaN;
-      records.push({
-        type: parsed.type,
-        text: text.replace(/\s+/g, " ").trim(),
-        at: Number.isFinite(ts) ? ts : null,
-      });
-    } catch (err) {
-      traceCatch(err);
-      continue;
-    }
-  }
-  return records;
-}
-
-/**
- * What search wants from a transcript's tail, in one read: the newest
- * conversational-turn timestamp (the same semantics as readLastTurnAt — file mtime lies
- * after bookkeeping writes and bulk resumes) and the last assistant message for display.
- * Exported for tests.
- */
-export async function readSearchArtifacts(filePath: string): Promise<{
-  lastTurnAt?: number;
-  lastAssistant?: string;
-}> {
+export function readSearchArtifacts(filePath: string): { lastTurnAt?: number; lastAssistant?: string } {
+  const found: { lastTurnAt?: number; lastAssistant?: string } = {};
   try {
-    const file = Bun.file(filePath);
-    const stat = await file.stat();
-    if (!stat) return {};
-    const start = Math.max(0, stat.size - TAIL_BYTES);
-    const raw = await file.slice(start, stat.size).text();
-    // a mid-file slice starts mid-line: drop the fragment before the first newline
-    const nl = raw.indexOf("\n");
-    const records = parseConversationRecords(start > 0 && nl !== -1 ? raw.slice(nl + 1) : raw);
-
-    let lastTurnAt: number | undefined;
-    let lastAssistant: string | undefined;
-    for (let i = records.length - 1; i >= 0; i--) {
-      const r = records[i]!;
-      if (lastTurnAt === undefined && r.at !== null) lastTurnAt = r.at;
-      if (lastAssistant === undefined && r.type === "assistant" && r.text) {
-        lastAssistant = r.text.length > 200 ? r.text.slice(0, 200) + "..." : r.text;
-      }
-      if (lastTurnAt !== undefined && lastAssistant !== undefined) break;
+    for (const line of linesNewestFirst(filePath, TAIL_BYTES)) {
+      const rec = parseRecord(line);
+      if (!rec || !isConversationalRecord(rec)) continue;
+      const at = Date.parse(rec.timestamp ?? "");
+      if (found.lastTurnAt === undefined && Number.isFinite(at)) found.lastTurnAt = at;
+      const text = clip(assistantText(rec));
+      if (text) found.lastAssistant ??= text;
+      if (found.lastTurnAt !== undefined && found.lastAssistant) break;
     }
-    return { lastTurnAt, lastAssistant };
   } catch (err) {
-    traceCatch(err);
-    return {}; // missing/unreadable transcript — entry keeps its header metadata
+    traceCatch(err); // unreadable transcript — entry keeps its header metadata
   }
+  return found;
 }
+
+/** How far back `readSearchArtifacts` looks: it reads every transcript there is. */
+const TAIL_BYTES = 40960;
 
 /**
  * Parse the header of a JSONL session file to extract minimal metadata.
- * Reads the first 32KB, or past it to the first complete record with a cwd. Returns its TranscriptEntry, or null.
+ * Reads to the first record with a cwd, then up to 32KB on for the prompt. Returns its TranscriptEntry, or null.
  */
 async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | null> {
   try {
-    const file = Bun.file(filePath);
-    const stat = await file.stat();
-    if (!stat) return null;
+    const stat = await Bun.file(filePath).stat();
 
     let projectPath = "";
     let gitBranch = "";
@@ -392,41 +324,16 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
         isSidechain = !!parsed.isSidechain;
       }
 
-      if (!firstPromptDisplay && parsed.type === "user") {
-        let text = "";
-        const content = parsed.message?.content;
-        if (typeof content === "string") text = content;
-        else if (Array.isArray(content)) {
-          const tb = content.find((b) => b.type === "text");
-          if (tb?.text) text = tb.text;
-        }
-        text = unwrapPastedContent(text);
-        if (text && !text.startsWith("[Request interrupted") && !text.trimStart().startsWith("<")) {
-          const clean = text.replace(/\s+/g, " ").trim();
-          firstPromptDisplay = clean.length > 200 ? clean.slice(0, 200) + "..." : clean;
-        }
-      }
+      firstPromptDisplay ||= openingTitle(parsed);
 
       return !!projectPath && !!firstPromptDisplay;
     };
 
-    // First 32KB for metadata + first user prompt
-    const chunk = await file.slice(0, Math.min(stat.size, 32768)).text();
-    for (const line of chunk.split("\n")) if (line && take(line)) break;
-
-    // The first record with a cwd is often the first prompt, and a pasted one runs past the
-    // window, cut mid-line: stream whole lines until it arrives, then look for the prompt
-    // within the 32KB after it.
-    if (!projectPath && stat.size > 32768) {
-      let read = 0;
-      let cwdAt = 0;
-      for await (const line of jsonlLines(filePath)) {
-        read += line.length + 1;
-        const had = !!projectPath;
-        if (line && take(line)) break;
-        if (!had && projectPath) cwdAt = read;
-        if (projectPath && read - cwdAt > 32768) break;
-      }
+    // Whole lines, since an opening prompt can hold a long paste.
+    let sinceCwd = 0;
+    for await (const { line } of completeLines(filePath)) {
+      if (projectPath) sinceCwd += line.length + 1;
+      if (take(line) || sinceCwd > 32768) break;
     }
 
     if (!projectPath) return null;
@@ -438,8 +345,6 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
       .pop()!
       .replace(/\.jsonl$/, "");
 
-    // Last-turn artifacts come from the shared supplement pass in loadAllSessions
-    // (readSearchArtifacts) — no separate content read here.
     return {
       sessionId,
       fullPath: filePath,

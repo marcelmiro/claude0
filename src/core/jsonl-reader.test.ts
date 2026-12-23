@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { jsonlLines } from "./jsonl-reader";
+import { completeLines, jsonlLines, linesNewestFirst } from "./jsonl-reader";
 
 async function collect(path: string): Promise<string[]> {
   const out: string[] = [];
@@ -58,5 +58,57 @@ describe("jsonlLines", () => {
 
   test("missing file throws (callers catch and fall back)", async () => {
     await expect(collect(join(tmpdir(), "jsonl-nope-does-not-exist.jsonl"))).rejects.toThrow();
+  });
+});
+
+const temp = async (text: string) => {
+  const path = join(tmpdir(), `c0-lines-${process.pid}-${Math.random().toString(36).slice(2)}.jsonl`);
+  await Bun.write(path, text);
+  return path;
+};
+
+describe("completeLines", () => {
+  test("leaves a half-written line for the pass that starts at the last `end`", async () => {
+    const path = await temp('{"a":"é"}\n{"b":');
+    const read = async (from = 0) => {
+      const got: string[] = [];
+      let next = from;
+      for await (const { line, end } of completeLines(path, { from })) {
+        got.push(line);
+        next = end;
+      }
+      return { got, next };
+    };
+    const first = await read();
+    expect(first).toEqual({ got: ['{"a":"é"}'], next: 11 });
+    await Bun.write(path, '{"a":"é"}\n{"b":2}\n');
+    expect(await read(first.next)).toEqual({ got: ['{"b":2}'], next: 19 });
+  });
+
+  test("joins a line split over many chunks, skips over-long ones, and stops at `to`", async () => {
+    const long = "é".repeat(200_000);
+    const path = await temp(`{"a":1}\n${long}\n{"c":3}\n{"d":4}\n`);
+    const lines = async (opts: { to?: number; maxBytes?: number }) => (await Array.fromAsync(completeLines(path, opts))).map((l) => l.line);
+    expect(await lines({})).toEqual(['{"a":1}', long, '{"c":3}', '{"d":4}']);
+    expect(await lines({ maxBytes: 1024 })).toEqual(['{"a":1}', '{"c":3}', '{"d":4}']);
+    expect(await lines({ to: 12 })).toEqual(['{"a":1}']);
+  });
+});
+
+describe("linesNewestFirst", () => {
+  test("yields the file's lines in reverse, whatever they straddle", async () => {
+    // Lines from empty to several windows long, of multi-byte characters.
+    const lines = Array.from({ length: 300 }, (_, i) => `${i}:${"é日🚀".repeat((i * 37) % 900)}`);
+    lines[150] = "é".repeat(150_000);
+    for (const tail of ["", "\n"]) {
+      const path = await temp(lines.join("\n") + tail);
+      expect([...linesNewestFirst(path)]).toEqual(lines.toReversed());
+    }
+  });
+
+  test("a bound drops the line it cuts; a missing file has no lines", async () => {
+    const path = await temp("first\nsecond\nthird\n");
+    expect([...linesNewestFirst(path, 10)]).toEqual(["third"]);
+    expect([...linesNewestFirst(`${path}.gone`)]).toEqual([]);
   });
 });

@@ -5,7 +5,8 @@ import { eventsNewestFirst } from "./hook-events";
 import { InboxStore, type HandoffOffer } from "./inbox-store";
 import type { ActionReply, HandoffRefusalText, PendingHandoff } from "../types";
 import { jsonlLines } from "./jsonl-reader";
-import { isInputRecord, resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
+import { humanInput } from "./human-input";
+import { resolveTranscriptPath, resolveTranscriptPaths } from "./last-turn";
 import { authorizeLaunch } from "./launch-auth";
 import { trustCursor } from "./session-api";
 import { hasInteractiveSession } from "./session-state";
@@ -283,7 +284,7 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
   for (const path of await resolveTranscriptPaths(child, projectsDir)) {
     for await (const line of jsonlLines(path)) {
       const rec = parseRecord(line);
-      if (rec && isInputRecord(rec)) return;
+      if (rec && (rec.type === "assistant" || humanInput(rec))) return; // already under way
     }
   }
   store.linkHandoff(child, doc.parent, doc.address, file);

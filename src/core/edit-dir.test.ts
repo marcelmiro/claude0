@@ -50,15 +50,15 @@ test("scanEditDir: follows the last in-repo edit, ignores reads and off-repo edi
   expect(await scanEditDir(SID, REPO, second!, dir)).toEqual(second);
 });
 
-test("scanEditDir: a partial trailing line is skipped, not counted, and re-read next pass", async () => {
+test("scanEditDir: a partial trailing line is left for the next pass, which reads it whole", async () => {
   const half = edit("Edit", `${WT}/src/b.ts`);
   appendFileSync(transcript, half.slice(0, 20));
   const first = await scanEditDir(SID, REPO, undefined, dir);
   expect(first?.dir).toBeUndefined();
   appendFileSync(transcript, half.slice(20));
-  // the cursor sits inside the line, so the rest alone is unparseable: the pick lands on the next full edit
-  appendFileSync(transcript, edit("Edit", `${WT}/src/c.ts`));
-  expect((await scanEditDir(SID, REPO, first!, dir))?.dir).toBe(WT);
+  const second = await scanEditDir(SID, REPO, first!, dir);
+  expect(second?.dir).toBe(WT);
+  expect(second?.offset).toBe(Bun.file(transcript).size);
 });
 
 test("scanEditDir: no transcript → null; unknown session keeps the previous scan", async () => {

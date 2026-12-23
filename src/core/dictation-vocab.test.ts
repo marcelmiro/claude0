@@ -1,8 +1,6 @@
 import "../../test/helpers/home";
 import { describe, expect, test } from "bun:test";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { classifyByShape, countTerms, humanPromptText, parseKept, shortJsonlLines, type TermStats } from "./dictation-vocab";
+import { classifyByShape, countTerms, humanPromptText, parseKept, type TermStats } from "./dictation-vocab";
 
 const userLine = (content: unknown, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ type: "user", userType: "external", message: { role: "user", content }, ...extra });
@@ -18,11 +16,11 @@ describe("humanPromptText", () => {
     expect(humanPromptText(userLine("x", { isSidechain: true }))).toBeNull();
     expect(humanPromptText(JSON.stringify({ type: "assistant", message: { content: "hi" } }))).toBeNull();
   });
-  test("skips injected text riding the user role", () => {
+  test("skips injected text and anything too long to be your own words", () => {
     expect(humanPromptText(userLine("<command-name>/clear</command-name>"))).toBeNull();
     expect(humanPromptText(userLine("Another Claude session sent a message: <teammate-message>hi</teammate-message>"))).toBeNull();
-    expect(humanPromptText(userLine("Base directory for this skill: /x"))).toBeNull();
     expect(humanPromptText(userLine("a".repeat(3000)))).toBeNull();
+    expect(humanPromptText(userLine('[T3 Code: the agent in T3 thread "x" sent this message, not the user.] Review it'))).toBeNull();
   });
 });
 
@@ -56,17 +54,6 @@ describe("classifyByShape", () => {
   test("plain frequent words go to judging; rare words are dropped", () => {
     expect(candidates.map((c) => c.key)).toContain("maestro");
     expect(candidates.map((c) => c.key)).not.toContain("zorblax");
-  });
-});
-
-describe("shortJsonlLines", () => {
-  test("yields short lines in order and skips over-long ones without decoding them", async () => {
-    const path = join(tmpdir(), `short-lines-${process.pid}.jsonl`);
-    const long = "x".repeat(200_000); // spans several stream chunks
-    await Bun.write(path, `{"a":1}\n${long}\n{"b":"é"}\n\n{"c":3}`);
-    const lines: string[] = [];
-    for await (const l of shortJsonlLines(path, 1024)) lines.push(l);
-    expect(lines).toEqual(['{"a":1}', '{"b":"é"}', '{"c":3}']);
   });
 });
 

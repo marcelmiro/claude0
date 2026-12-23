@@ -19,7 +19,7 @@
  * log costs one full pass ever and a tail read thereafter.
  */
 import { stat } from "node:fs/promises";
-import { jsonlLines } from "./jsonl-reader";
+import { completeLines } from "./jsonl-reader";
 import { WORKTREES_DIR } from "./git";
 import { resolveTranscriptPath } from "./last-turn";
 import { toolUseResultObject } from "./transcript";
@@ -67,11 +67,12 @@ export async function scanEditDir(
     const size = Bun.file(path).size;
     const scan: EditScan = prev?.path === path && prev.offset <= size ? { ...prev } : { path, offset: 0 };
     if (scan.offset >= size) return scan;
-    for await (const line of jsonlLines(path, scan.offset)) {
+    for await (const { line, end } of completeLines(path, { from: scan.offset, to: size })) {
+      scan.offset = end;
       const prOp = prUrl !== null && line.includes('"gitOperation"');
       if (!prOp && !line.includes('"tool_use"')) continue;
       const rec = parseRecord(line);
-      if (!rec) continue; // partial trailing line mid-write — the next pass rescans from `size`
+      if (!rec) continue;
       const pr = toolUseResultObject(rec)?.gitOperation?.pr;
       if (prOp && typeof pr?.number === "number" && pr.url === prUrl + pr.number && PR_ACTIONS.has(String(pr.action))) {
         scan.lastPr = pr.number;
@@ -85,7 +86,6 @@ export async function scanEditDir(
         if (dir) scan.dir = dir;
       }
     }
-    scan.offset = size;
     return scan;
   } catch (err) {
     traceCatch(err);

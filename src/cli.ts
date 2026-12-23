@@ -350,7 +350,7 @@ export async function list(): Promise<void> {
       // such session as "~". Claude's own last-recorded cwd is the authority there — same
       // rule the TUI applies (pickRepoPath).
       const transcript = sessionId && pane.currentPath === home ? await resolveTranscriptPath(sessionId) : null;
-      const repoPath = pickRepoPath(pane.currentPath, transcript ? await latestTranscriptCwd(transcript) : null);
+      const repoPath = pickRepoPath(pane.currentPath, transcript ? latestTranscriptCwd(transcript) : null);
       const repo = repoPath === home ? "~" : repoPath.split("/").pop() || repoPath;
 
       return {

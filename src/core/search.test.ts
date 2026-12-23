@@ -45,7 +45,7 @@ test("a large transcript's last reply and turn time come from its tail", async (
     ...filler,
     turn("assistant", "done: the xylophone-widget bug is fixed", "2026-07-01T12:00:00.000Z"),
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastAssistant).toBe("done: the xylophone-widget bug is fixed");
   expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:00:00.000Z"));
 });
@@ -56,7 +56,7 @@ test("lastTurnAt is the newest conversational turn, not trailing bookkeeping", a
     { type: "file-history-snapshot", messageId: "x" },
     { type: "last-prompt", prompt: "..." },
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastTurnAt).toBe(Date.parse("2026-07-01T12:34:56.000Z"));
 });
 
@@ -67,12 +67,12 @@ test("lastAssistant is the final assistant message, truncated for display", asyn
     turn("user", "one more thing", "2026-07-01T10:01:00.000Z"),
     turn("assistant", long, "2026-07-01T10:02:00.000Z"),
   ]);
-  const a = await readSearchArtifacts(path);
+  const a = readSearchArtifacts(path);
   expect(a.lastAssistant).toBe("z".repeat(200) + "...");
 });
 
 test("missing file yields empty artifacts", async () => {
-  expect(await readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
+  expect(readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
 });
 
 // --- scoring / ranking --------------------------------------------------------
@@ -259,4 +259,34 @@ test("a session whose first record with a cwd is not its prompt still gets its f
   writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
   expect(row?.firstPrompt).toBe("the prompt after the compaction");
+});
+
+test("an opening prompt that runs past the first 32KB, behind a record with a cwd, still titles its session", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const id = "44444444-4444-4444-4444-444444444444";
+  const lines = [
+    { type: "attachment", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id, attachment: { type: "hook_success" } },
+    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: `read this log: ${"x".repeat(40_000)}` } },
+  ];
+  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(row?.firstPrompt).toStartWith("read this log: xxx");
+});
+
+test("loading every session leaves the event loop free between batches: the bridge does it while the phone waits", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  for (let i = 0; i < 100; i++) {
+    const record = { type: "user", cwd: "/home/x/dev/repo", sessionId: `s${i}`, message: { role: "user", content: "hi" } };
+    writeFileSync(`${project}/s${i}.jsonl`, JSON.stringify(record) + "\n");
+  }
+  let turns = 0;
+  const other = setInterval(() => turns++, 0);
+  try {
+    expect(await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir)).toHaveLength(100);
+  } finally {
+    clearInterval(other);
+  }
+  expect(turns).toBeGreaterThanOrEqual(4);
 });

@@ -20,6 +20,7 @@
 import { readFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { readEvents } from "./hook-events";
+import { isInjectedText } from "./human-input";
 import { getSubscription } from "./web-push";
 import type { InputSource, Written } from "../types";
 import { isRecord, parseJson, str } from "./parse";
@@ -94,16 +95,6 @@ export function handOverSource(sessionId: string, deviceId: string): void {
 }
 
 /**
- * Turns the harness injects, which Claude logs as `UserPromptSubmit` with a
- * prompt_id of their own: a completed background task, a subagent's hand-back and
- * another session's message.
- * The human did not type them, so they must not shadow the portkey marker — the
- * phone still drove this session. Sibling list for JSONL records (not hook events):
- * `NON_PROMPT_PREFIXES` in last-turn.ts.
- */
-const INJECTED_PROMPT = /^\s*<(task-notification|agent-message|teammate-message|cross-session-message|system-reminder)\b/;
-
-/**
  * Whether the most recent input on this session came from portkey — and if so,
  * from which device (the push target). No marker ⇒ `"tui"`. Matches when the
  * human's latest real prompt was the portkey message (text-match) OR portkey acted
@@ -111,7 +102,7 @@ const INJECTED_PROMPT = /^\s*<(task-notification|agent-message|teammate-message|
  * marker ⇒ `"tui"`.
  *
  * The two anchors deliberately read different references. `text` compares against the
- * latest NON-injected prompt: a background task finishing mid-turn logs its own
+ * latest prompt a person typed (`isInjectedText`): a background task finishing mid-turn logs its own
  * UserPromptSubmit, and comparing against that would drop the attribution and silently
  * kill the turn-complete push — with no fallback, because `turnPromptId` names the
  * PREVIOUS turn on this path (`markPortkeySource` runs on the send route, before Claude
@@ -135,7 +126,7 @@ export function sourceForSession(sessionId: string): InputSource {
     const e = events[i]!;
     if (e.hook_event_name !== "UserPromptSubmit") continue;
     lastUps ??= e;
-    if (!INJECTED_PROMPT.test(e.prompt ?? "")) {
+    if (!isInjectedText(e.prompt ?? "")) {
       lastTyped = e;
       break;
     }

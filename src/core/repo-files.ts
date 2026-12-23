@@ -33,7 +33,7 @@ export async function repoRootForSession(sessionId: string): Promise<string | nu
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return null;
   const transcript = await resolveTranscriptPath(sessionId);
-  const claudeCwd = transcript ? await latestTranscriptCwd(transcript) : null;
+  const claudeCwd = transcript ? latestTranscriptCwd(transcript) : null;
   const pane = (await listPanes()).find((p) => p.paneId === paneId);
   const cwd = claudeCwd ?? pane?.currentPath;
   if (!cwd) return null;

@@ -531,8 +531,8 @@ missed "DNC", "Maestro" and "EmailBison" whenever you dictated about another top
 - **Where it runs.** `claude0 dictation-vocab` mines them. The installed bridge (never a `c0 dev` bridge) launches it in the
   background when `dictation-vocab.json` is missing or more than a day old
   (`refreshVocabIfStale`).
-- **Memory.** Mining reads every top-level transcript (~4.4GB), so it uses `shortJsonlLines`,
-  which skips lines over 64KB without decoding them. Decoding every line, as `jsonlLines`
+- **Memory.** Mining reads every top-level transcript (~4.4GB), so it uses `completeLines`
+  with a 64KB cap, which skips longer lines without decoding them. Decoding every line, as `jsonlLines`
   does, peaks at ~500MB RSS; skipping them takes ~120MB.
 - **Kept by shape.** Acronyms used mostly in caps, and identifier-shaped words. The
   identifier spelling is canonical ("CustomerOS", not the "customeros" you type).
