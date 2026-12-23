@@ -32,7 +32,7 @@ Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send s
   held stash (below). A used shell draft is cut earlier, in step 4 — C-e C-u empties its
   one-row `!` prompt, since `killInput` can't see shell mode — so step 5 then sees `none`.
 - `stash` — a real Mac-side draft, set aside with Claude's own Ctrl+S (`stashInput`), shell
-  drafts included. A failed stash aborts the send with `draft-stash-failed`, a pane that closed under it with `no-pane`.
+  drafts included. A failed stash aborts the send with `draft-stash-failed`; a pane that closes at a later step, with `no-pane`.
 
 A phone send leaves the Mac's draft stashed, not in the box, for one send: the next message
 send that finds the box empty with a stash held pops it (Ctrl+S) and cuts it into the kill
