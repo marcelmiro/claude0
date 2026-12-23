@@ -175,6 +175,10 @@ export function markPanesRead(paneIds: Iterable<string>): void {
   updateState(({ sessions }) => [...paneIds].map((id) => markRead(sessions[id])).some(Boolean));
 }
 
+/** The alert a pane had up, or was holding back: what reading it answers. */
+const alertOf = (entry?: SessionNotificationState) =>
+  entry?.held ? "turnComplete" : entry?.needsAttention ? entry.attentionType : undefined;
+
 const attentionOf = ({ needsAttention, attentionType, held }: Partial<SessionNotificationState> = {}): string =>
   JSON.stringify([needsAttention ?? false, attentionType, held]);
 
@@ -182,15 +186,18 @@ const attentionOf = ({ needsAttention, attentionType, held }: Partial<SessionNot
  * The sessions a monitor tick saves. `tick` was worked out from `before`, the state the tick
  * loaded; `now` is what's on disk at the save. Status and window are the monitor's alone. The
  * attention on a pane is shared: where another process changed it during the tick (read on the
- * phone, `claude0 next`, a snooze wake), that change wins, or the tick would undo it. A push the
- * tick sent stays recorded either way, so it's never sent twice.
+ * phone, `claude0 next`, a snooze wake), that change wins, or the tick would undo it. Unless the
+ * tick raised a new alert: a read answers the one that was up, and the tick saves the status
+ * that raised it, so no later tick would raise it again. A push the tick sent stays recorded
+ * either way, so it's never sent twice.
  */
 export function mergeTick(before: State["sessions"], now: State["sessions"], tick: State["sessions"]): State["sessions"] {
   const merged = { ...tick };
   for (const [key, current] of Object.entries(now)) {
     if (attentionOf(before[key]) === attentionOf(current)) continue;
-    const { needsAttention, attentionType, held, lastTransition, phonePushed } = current;
     const mine = tick[key];
+    if (mine?.needsAttention && mine.attentionType !== alertOf(before[key])) continue;
+    const { needsAttention, attentionType, held, lastTransition, phonePushed } = current;
     merged[key] = {
       ...(mine ?? current),
       needsAttention,

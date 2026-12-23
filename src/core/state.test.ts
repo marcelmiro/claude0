@@ -145,6 +145,13 @@ test("mergeTick: a held alert dropped during the tick isn't released by it", () 
   expect(mergeTick({ "%1": held }, { "%1": quiet }, { "%1": flagged })["%1"]?.needsAttention).toBe(false);
 });
 
+test("mergeTick: a read doesn't clear a prompt that came up during the same tick", () => {
+  const blocked: SessionNotificationState = { status: "waiting", needsAttention: true, attentionType: "blocked", phonePushed: true };
+  for (const before of [flagged, { ...quiet, held: { since: 1, sessionId: "s" } }]) {
+    expect(mergeTick({ "%1": before }, { "%1": quiet }, { "%1": blocked })["%1"]).toEqual(blocked);
+  }
+});
+
 test("mergeTick: a snooze wake's stamp survives, on a pane the tick saw and on one opened after it listed them", () => {
   const out = mergeTick({ "%1": quiet }, { "%1": flagged, "%9": flagged }, { "%1": { ...quiet, status: "running" } });
   expect([out["%1"]?.needsAttention, out["%9"]?.needsAttention]).toEqual([true, true]);
