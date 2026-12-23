@@ -195,16 +195,18 @@ export function sendNativeNotification(
       );
     } else {
       // Body and title are pane text and session names: pass them as osascript's run-handler
-      // arguments, never spliced into a shell or AppleScript string.
+      // arguments, never spliced into a shell or AppleScript string. The fixed first argument
+      // ends option parsing, so a body starting with "-" (a bullet line) is never read as a flag.
       Bun.spawn(
         [
           "osascript",
           "-e",
           "on run argv",
           "-e",
-          'display notification (item 1 of argv) with title (item 2 of argv) sound name "Ping"',
+          'display notification (item 2 of argv) with title (item 3 of argv) sound name "Ping"',
           "-e",
           "end run",
+          "claude0",
           body,
           title,
         ],
