@@ -44,7 +44,7 @@ async function findTranscriptCopies(sessionId: string, projectsDir: string): Pro
  * directory to resume `claude` in.
  *
  * Claude Code keys each transcript's project folder off the *cwd* it runs in
- * (`~/.claude/projects/<cwd with "/" → "-">`) and resolves `--resume=<id>` only within the
+ * (`~/.claude/projects/<projectDirName(cwd)>`) and resolves `--resume=<id>` only within the
  * current cwd's folder. Two things follow: a session whose git worktree was deleted can't be
  * resumed from the base repo (its `<id>.jsonl` still sits under the gone worktree's folder),
  * and a session whose cwd *moved* (worktree → base) can leave the SAME id as a `<id>.jsonl` in
