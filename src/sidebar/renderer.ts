@@ -26,7 +26,8 @@ import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { seedForkName } from "../core/session-api";
 import { PATHS, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
-import { SHELL_NAMES, splitOnce } from "../core/tmux";
+import { SHELL_NAMES } from "../core/tmux";
+import { mostActive, parseTmuxRows, tmuxFormat, tmuxRows, type TmuxRow } from "../core/tmux-rows";
 import { USER_SHELL, nameArg } from "../core/launch-command";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
@@ -50,15 +51,20 @@ const AUTOSTART = `${PATHS.dir}/inbox-sidebar-autostart-default`;
 const HIDDEN = `${PATHS.dir}/inbox-sidebar-hidden-default`;
 /** start_command marker for stub panes (what discovery greps for). */
 const STUB_MARK = "sidebar-pane";
+/** What `split-window -P` prints for a new stub pane. */
+const STUB_FIELDS = ["pane_id", "pane_tty"] as const;
+/** Per window, for sizing hidden windows like the one their session shows. */
+const PREWARM_FIELDS = [
+  "session_id",
+  "window_id",
+  "window_active",
+  "session_attached",
+  "window_active_clients",
+  "window_zoomed_flag",
+  "size",
+] as const;
 /** An unfocused wheel scroll returns to the top this long after the last wheel event. */
 const GLANCE_WHEEL_HOLD_MS = 10_000;
-/**
- * Field separator for tmux -F output. NOT \t: tmux sanitizes control
- * characters to `_` when the client runs OUTSIDE tmux (no TMUX env) — which
- * is exactly how this daemon always runs. Free-text fields (start_command)
- * go LAST so a separator collision inside them can't shift the fixed fields.
- */
-const SEP = "<|>";
 /**
  * The pane stub is a SHELL line, not a bun process: a bun runtime per pane
  * costs ~30MB — more than the blessed chassis this replaces; sh+nc+cat is
@@ -448,11 +454,8 @@ export function runSidebarRenderer(): void {
   // returns some other window's id. list-panes genuinely fails on a dead pane.
   async function paneLocation(paneId: string): Promise<{ windowId: string; session: string } | null> {
     try {
-      const line = (await Bun.$`tmux list-panes -t ${paneId} -F ${`#{window_id}${SEP}#{session_name}`}`.quiet().text())
-        .trim()
-        .split("\n")[0];
-      const [windowId, session] = splitOnce(line ?? "", SEP) ?? [];
-      return windowId ? { windowId, session: session ?? "" } : null;
+      const [pane] = await tmuxRows(["list-panes", "-t", paneId], ["window_id", "session_name"]);
+      return pane?.window_id ? { windowId: pane.window_id, session: pane.session_name } : null;
     } catch (err) {
       traceCatch(err);
       return null;
@@ -569,10 +572,9 @@ export function runSidebarRenderer(): void {
     try {
       const win = await windowOf(paneId);
       if (!win) return;
-      const panes = (await Bun.$`tmux list-panes -t ${win} -F ${`#{pane_id}${SEP}#{pane_start_command}`}`.quiet().text())
-        .trim()
-        .split("\n")
-        .filter((l) => !l.startsWith(`${paneId}${SEP}`) && !l.includes(STUB_MARK));
+      const panes = (await tmuxRows(["list-panes", "-t", win], ["pane_id", "pane_start_command"])).filter(
+        (p) => p.pane_id !== paneId && !p.pane_start_command.includes(STUB_MARK),
+      );
       if (panes.length === 0) {
         if (win === from.windowId) await handOffTo(nextId ?? null, win);
         wins.delete(win);
@@ -593,14 +595,9 @@ export function runSidebarRenderer(): void {
   async function showToClients(session: string): Promise<void> {
     if (!session) return;
     try {
-      const clients = (await Bun.$`tmux list-clients -F ${`#{client_tty}${SEP}#{client_session}`}`.quiet().text())
-        .trim()
-        .split("\n")
-        .filter(Boolean);
-      for (const line of clients) {
-        const [tty, current] = splitOnce(line, SEP) ?? [];
-        if (tty && current !== session) {
-          await Bun.$`tmux switch-client -c ${tty} -t ${session}`.quiet();
+      for (const c of await tmuxRows(["list-clients"], ["client_tty", "client_session"])) {
+        if (c.client_tty && c.client_session !== session) {
+          await Bun.$`tmux switch-client -c ${c.client_tty} -t ${session}`.quiet();
         }
       }
     } catch (err) {
@@ -613,13 +610,10 @@ export function runSidebarRenderer(): void {
   // most recently active one viewing this window — not every attached client.
   async function copyToClipboard(win: WinState, text: string): Promise<boolean> {
     try {
-      const viewers = (await Bun.$`tmux list-clients -F ${`#{client_activity}${SEP}#{window_id}${SEP}#{client_tty}`}`.quiet().text())
-        .trim()
-        .split("\n")
-        .map((line) => line.split(SEP))
-        .filter(([, windowId, tty]) => windowId === win.windowId && tty)
-        .sort(([a], [b]) => Number(b) - Number(a));
-      const tty = viewers[0]?.[2];
+      const viewers = (await tmuxRows(["list-clients"], ["client_activity", "window_id", "client_tty"])).filter(
+        (c) => c.window_id === win.windowId && c.client_tty,
+      );
+      const tty = mostActive(viewers)?.client_tty;
       if (tty) await Bun.$`tmux set-buffer -w -t ${tty} -- ${text}`.quiet();
       else await Bun.$`tmux set-buffer -w -- ${text}`.quiet();
       return true;
@@ -683,13 +677,9 @@ export function runSidebarRenderer(): void {
   /** The window's first non-stub pane, or null when the window is gone. */
   async function workPaneOf(winId: string): Promise<string | null> {
     try {
-      const lines = (await Bun.$`tmux list-panes -t ${winId} -F ${`#{pane_id}${SEP}#{pane_start_command}`}`.quiet().text())
-        .trim()
-        .split("\n");
-      for (const l of lines) {
-        const [pane] = l.split(SEP);
-        if (pane && !l.includes(STUB_MARK)) return pane;
-      }
+      const panes = await tmuxRows(["list-panes", "-t", winId], ["pane_id", "pane_start_command"]);
+      const work = panes.find((p) => p.pane_id && !p.pane_start_command.includes(STUB_MARK));
+      if (work) return work.pane_id;
     } catch (err) {
       traceCatch(err);
     }
@@ -841,34 +831,23 @@ export function runSidebarRenderer(): void {
     try {
       mkdirSync(`${PATHS.dir}/preview`, { recursive: true });
       writeFileSync(previewPath(win.windowId), JSON.stringify(file));
-      const F = [
-        "#{client_name}",
-        "#{client_activity}",
-        "#{window_id}",
-        "#{client_width}",
-        "#{client_height}",
-        "#{status}",
-        "#{status-position}",
-      ].join(SEP);
-      const clients = (await Bun.$`tmux list-clients -F ${F}`.quiet().text())
-        .trim()
-        .split("\n")
-        .map((l) => l.split(SEP))
-        .filter((c) => c[2] === win.windowId)
-        .sort((a, b) => Number(b[1]) - Number(a[1]));
-      const c = clients[0];
+      const clients = await tmuxRows(
+        ["list-clients"],
+        ["client_name", "client_activity", "window_id", "client_width", "client_height", "status", "status-position"],
+      );
+      const c = mostActive(clients.filter((client) => client.window_id === win.windowId));
       if (!c) throw new Error("no client on this window");
-      const [name = "", , , cw = "", ch = "", status = "", position = ""] = c;
+      const status = c.status;
       const statusLines = status === "off" ? 0 : status === "on" ? 1 : Number(status) || 1;
       const geometry = popupGeometry({
         sidebar: win.width,
-        width: Number(cw),
-        height: Number(ch),
+        width: Number(c.client_width),
+        height: Number(c.client_height),
         statusLines,
-        statusTop: position === "top",
+        statusTop: c["status-position"] === "top",
       });
       const cmd = `${process.execPath} ${process.argv[1]} preview ${win.windowId}`;
-      Bun.spawn(["tmux", "display-popup", "-c", name, "-b", "rounded", "-S", `fg=${C.dim}`, ...geometry, "-E", cmd], {
+      Bun.spawn(["tmux", "display-popup", "-c", c.client_name, "-b", "rounded", "-S", `fg=${C.dim}`, ...geometry, "-E", cmd], {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
@@ -1509,39 +1488,35 @@ export function runSidebarRenderer(): void {
   }
 
   async function listAllPanes(): Promise<PaneRow[]> {
-    const fmt = [
-      "#{window_id}",
-      "#{pane_id}",
-      "#{pane_left}",
-      "#{pane_width}",
-      "#{pane_height}",
-      "#{pane_active}",
-      "#{window_active}",
-      "#{session_attached}",
-      "#{pane_tty}",
-      "#{pane_current_command}",
-      "#{pane_start_command}",
-    ].join(SEP);
-    const out = (await Bun.$`tmux list-panes -a -F ${fmt}`.quiet().text()).trim();
-    if (!out) return [];
-    return out.split("\n").map((l) => {
-      const parts = l.split(SEP);
-      const [windowId, paneId, left, width, height, pa, wa, att, tty, currentCmd] = parts;
-      return {
-        windowId: windowId!,
-        paneId: paneId!,
-        left: Number(left),
-        width: Number(width),
-        height: Number(height),
-        paneActive: pa === "1",
-        windowActive: wa === "1",
-        attached: Number(att) > 0,
-        tty: tty ?? "",
-        // start_command is free text — it goes last and swallows any SEP hits
-        startCmd: parts.slice(10).join(SEP),
-        currentCmd: currentCmd ?? "",
-      };
-    });
+    const rows = await tmuxRows(
+      ["list-panes", "-a"],
+      [
+        "window_id",
+        "pane_id",
+        "pane_left",
+        "pane_width",
+        "pane_height",
+        "pane_active",
+        "window_active",
+        "session_attached",
+        "pane_tty",
+        "pane_current_command",
+        "pane_start_command",
+      ],
+    );
+    return rows.map((p) => ({
+      windowId: p.window_id,
+      paneId: p.pane_id,
+      left: Number(p.pane_left),
+      width: Number(p.pane_width),
+      height: Number(p.pane_height),
+      paneActive: p.pane_active === "1",
+      windowActive: p.window_active === "1",
+      attached: Number(p.session_attached) > 0,
+      tty: p.pane_tty,
+      startCmd: p.pane_start_command,
+      currentCmd: p.pane_current_command,
+    }));
   }
 
   /**
@@ -1567,14 +1542,11 @@ export function runSidebarRenderer(): void {
           .split("\n")
           .map((s) => s.trim()),
       );
-      const pids = (await Bun.$`tmux list-panes -a -F ${`#{pane_id}${SEP}#{pane_pid}`}`.quiet().text())
-        .trim()
-        .split("\n")
-        .reduce((m, l) => {
-          const [pane, pid] = l.split(SEP);
-          if (pane && pid) m.set(pane, pid);
-          return m;
-        }, new Map<string, string>());
+      const pids = new Map(
+        (await tmuxRows(["list-panes", "-a"], ["pane_id", "pane_pid"]))
+          .filter((p) => p.pane_id && p.pane_pid)
+          .map((p) => [p.pane_id, p.pane_pid]),
+      );
       for (const p of suspects) {
         const pid = pids.get(p.paneId);
         if (pid && !ppids.has(pid)) {
@@ -1627,16 +1599,13 @@ export function runSidebarRenderer(): void {
             stub = undefined;
           }
           if (!stub) {
-            const created = (
-              await Bun.$`tmux split-window -f -h -b -d -l ${COLS} -t ${winId} -P -F ${`#{pane_id}${SEP}#{pane_tty}`} ${STUB_CMD}`
-                .quiet()
-                .text()
-            )
-              .trim()
-              .split(SEP);
+            const [created] = parseTmuxRows(
+              STUB_FIELDS,
+              await Bun.$`tmux split-window -f -h -b -d -l ${COLS} -t ${winId} -P -F ${tmuxFormat(STUB_FIELDS)} ${STUB_CMD}`.quiet().text(),
+            );
             const win = wins.get(winId) ?? freshWin(winId);
-            win.stubPane = created[0] ?? null;
-            win.stubTty = created[1] ?? null;
+            win.stubPane = created?.pane_id || null;
+            win.stubTty = created?.pane_tty || null;
             win.stubBornAt = Date.now();
             win.modesWritten = false;
             win.lastRows = [];
@@ -1662,33 +1631,20 @@ export function runSidebarRenderer(): void {
   // the unset hands it back to the global policy without resizing it.
   // Zoomed windows are skipped: resize-pane unzooms.
   async function prewarmHidden(): Promise<void> {
-    let rows: string[][];
+    let rows: TmuxRow<(typeof PREWARM_FIELDS)[number]>[];
     try {
-      const fmt = [
-        "#{session_id}",
-        "#{window_id}",
-        "#{window_active}",
-        "#{session_attached}",
-        "#{window_active_clients}",
-        "#{window_zoomed_flag}",
-        "#{window_width}x#{window_height}",
-      ].join(SEP);
-      rows = (await Bun.$`tmux list-windows -a -F ${fmt}`.quiet().text())
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => l.split(SEP));
+      rows = await tmuxRows(["list-windows", "-a"], PREWARM_FIELDS, { size: "#{window_width}x#{window_height}" });
     } catch (err) {
       traceCatch(err);
       return;
     }
     const shownSize = new Map<string, string>();
-    for (const [session, , active, attached, , , size] of rows) {
-      if (active === "1" && attached !== "0") shownSize.set(session!, size!);
+    for (const w of rows) {
+      if (w.window_active === "1" && w.session_attached !== "0") shownSize.set(w.session_id, w.size);
     }
-    for (const [session, winId, , , viewers, zoomed, size] of rows) {
-      const target = shownSize.get(session!);
-      const stub = wins.get(winId!)?.stubPane;
+    for (const { session_id: session, window_id: winId, window_active_clients: viewers, window_zoomed_flag: zoomed, size } of rows) {
+      const target = shownSize.get(session);
+      const stub = wins.get(winId)?.stubPane;
       if (!target || viewers !== "0" || zoomed === "1" || size === target || !stub) continue;
       try {
         const [x, y] = target.split("x");

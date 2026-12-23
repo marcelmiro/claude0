@@ -1772,10 +1772,6 @@ export function applyTail(payload: TranscriptPayload, tailParam: string | null):
   return { ...rest, turns: turns.slice(-n), partial: true };
 }
 
-// One source of truth for the transcript route: the FIXTURES early-return must keep
-// matching exactly what the real handler below matches, or `?tail` silently diverges
-// between demo and production.
-const TRANSCRIPT_PATH = /^\/sessions\/([^/]+)\/transcript$/;
 // An image block's bytes, by the `ref` its transcript marker carries ("<uuid>/<index>").
 const IMAGE_PATH = /^\/sessions\/([^/]+)\/image\/([^/]+\/\d+)$/;
 
@@ -1787,50 +1783,28 @@ let shellBusy = false; // one command at a time — the phone shows one pending 
 // Routing
 // ---------------------------------------------------------------------------
 
-async function route(req: Request): Promise<Response> {
-  const url = new URL(req.url);
-  const path = url.pathname;
-  const method = req.method;
+type Method = "GET" | "POST";
+/** What a route handler gets: the request and its parsed URL. */
+type RouteCtx = { req: Request; url: URL };
+type Handler = (ctx: RouteCtx) => Response | Promise<Response>;
 
-  // --- Public: static shell (carries no secret/data) ---
-  const staticFile = STATIC[path];
-  if (method === "GET" && staticFile) return await staticResponse(staticFile);
+// --- Repo-scoped read-only diff access (Portkey Layer 1) — containment-guarded to the
+// session's live repo root. 404 on no-live-repo (idle/archived) or an escaping path.
+// `relTo` re-derives the repo-relative path from the guard's validated abs (which may have
+// normalized `..`), so git only ever sees a path known to be inside the repo. ---
+const relTo = (root: string, abs: string) => relative(root, abs);
 
-  // --- Everything below is protected (request-guard.ts) ---
-  const verdict = await guard(req);
-  if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies GuardRefusal, 403);
-
-  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
-
-  // Fixture misses must never reach real actions. Only share the stream protocol and diagnostics.
-  if (FIXTURES) {
-    // The canned transcript honors `?tail` too — this branch returns before the
-    // real transcript handler below, and the design loop needs the partial paint.
-    const fixtureTx = method === "GET" ? path.match(TRANSCRIPT_PATH)?.[1] : undefined;
-    if (fixtureTx !== undefined) return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
-    const fixture = fixtureData(method, path, url.searchParams);
-    if (fixture !== undefined) return json(fixture);
-    const shared =
-      (method === "GET" && path === "/stream") ||
-      (method === "POST" &&
-        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace", "/viewport/trace"].includes(
-          path,
-        ));
-    if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
-  }
-  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
-    return json({ ok: false, reason: "push-disabled" } satisfies Refusal, 403);
-
-  if (method === "GET" && path === "/sessions") return json(await sessionsPayload());
-  if (method === "GET" && path === "/pending") return json(listPendingApprovals());
+/** Protected routes by exact path, keyed `<method> <path>`. */
+const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> = {
+  "GET /sessions": async () => json(await sessionsPayload()),
+  "GET /pending": () => json(listPendingApprovals()),
   // EventSource can't set headers, so the deviceId rides a query param here.
-  if (method === "GET" && path === "/stream") {
+  "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");
     return streamResponse(isValidDeviceId(d) ? d : undefined);
-  }
-
+  },
   // --- Web Push: per-device subscriptions (see core/web-push.ts) ---
-  if (method === "GET" && path === "/push/vapid-key") {
+  "GET /push/vapid-key": async () => {
     try {
       return json({ key: await getVapidPublicKey() } satisfies PushVapidKey);
     } catch (err) {
@@ -1839,8 +1813,8 @@ async function route(req: Request): Promise<Response> {
       // that won't survive the process (the client retries on next launch).
       return json({ ok: false, reason: "vapid-unavailable" } satisfies Refusal, 500);
     }
-  }
-  if (method === "POST" && path === "/push/subscribe") {
+  },
+  "POST /push/subscribe": async ({ req }) => {
     const body = await jsonBody<PushSubscribeRequest>(req);
     const sub: Untrusted<PushSubscribeRequest["subscription"]> | undefined = isRecord(body.subscription) ? body.subscription : undefined;
     const keys: Untrusted<PushSubscribeRequest["subscription"]["keys"]> | undefined = isRecord(sub?.keys) ? sub.keys : undefined;
@@ -1858,24 +1832,24 @@ async function route(req: Request): Promise<Response> {
       keys: { p256dh: keys.p256dh, auth: keys.auth },
     });
     return json({ ok: true });
-  }
+  },
   // Server-truth for the client's launch check — pushManager.getSubscription()
   // can't see a server-side prune (404/410/VAPID-mismatch), so the client asks.
-  if (method === "GET" && path === "/push/subscribed") {
+  "GET /push/subscribed": ({ url }) => {
     const d = url.searchParams.get("device");
     return json({ subscribed: isValidDeviceId(d) && getSubscription(d) !== null } satisfies PushSubscribed);
-  }
+  },
   // Which sessions we pushed to this device lately, so the page can tell a
   // notification tap from a manual app open (it diffs this against the shade —
   // see shared/tap-target.js). Delete-on-read: one push, one attribution.
-  if (method === "GET" && path === "/push/recent") {
+  "GET /push/recent": ({ url }) => {
     const d = url.searchParams.get("device");
     return json({ pushes: isValidDeviceId(d) ? takeRecentPushes(d) : {} } satisfies PushRecent);
-  }
+  },
   // sendBeacon target fired on visibilitychange→hidden: the client closes its
   // EventSource FIRST (so no heartbeat re-touches the marker on a lingering
   // socket), then beacons. Body is text/plain (sendBeacon can't set headers).
-  if (method === "POST" && path === "/push/goodbye") {
+  "POST /push/goodbye": async ({ req }) => {
     const d = (
       await req.text().catch((err: unknown) => {
         traceCatch(err);
@@ -1890,17 +1864,14 @@ async function route(req: Request): Promise<Response> {
       void watchSubscription(d, null);
     }
     return json({ ok: true });
-  }
-  if (method === "GET" && path === "/repos") return json(await cachedRepos(""));
-  if (method === "GET" && path === "/history") return json(await historyPayload(url.searchParams, await historyEntries()));
-
-  // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
+  },
+  "GET /repos": async () => json(await cachedRepos("")),
+  "GET /history": async ({ url }) => json(await historyPayload(url.searchParams, await historyEntries())),
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---
   // Runs are kept in memory only — a pasted line can carry a credential, so neither the
   // scrollback nor the log ever holds the command text.
-  if (method === "GET" && path === "/shell")
-    return json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" });
-  if (method === "POST" && path === "/shell") {
+  "GET /shell": () => json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" }),
+  "POST /shell": async ({ req }) => {
     const body = await jsonBody<ShellRequest>(req);
     if (typeof body.command !== "string" || !body.command.trim())
       return json({ ok: false, reason: "bad-args" } satisfies ShellRefusal, 400);
@@ -1915,9 +1886,9 @@ async function route(req: Request): Promise<Response> {
     } finally {
       shellBusy = false;
     }
-  }
-
-  if (method === "POST" && path === "/sessions/new") {
+  },
+  // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
+  "POST /sessions/new": async ({ req }) => {
     const body = await jsonBody<NewSessionRequest>(req);
     if (typeof body.path !== "string" || typeof body.name !== "string") {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
@@ -1926,11 +1897,141 @@ async function route(req: Request): Promise<Response> {
     const sid = body.sessionId ?? crypto.randomUUID();
     if (typeof sid !== "string" || !isValidSessionId(sid)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await createSession(body.path, body.name, sid));
-  }
+  },
+  // Transcript subscription (versioned state push): the device tells the bridge which
+  // ONE session it has open; the bridge pushes that session's transcript over the
+  // stream — a snapshot now (a zero-turn append when `rev` says the device already
+  // holds the current transcript revision), then append/snapshot deltas as it changes
+  // (JSONL watcher + hook events). `sessionId: null` unsubscribes.
+  "POST /stream/open": async ({ req }) => {
+    const body = await jsonBody<StreamOpenRequest>(req);
+    const sid = body.sessionId;
+    // Shape-check the id like deviceId below: it reaches resolveTranscriptPath's Glob,
+    // where metacharacters ("*", "../") would widen the scan past the named session.
+    if (sid !== null && (typeof sid !== "string" || !isValidSessionId(sid))) {
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    }
+    // Device identity rides the x-claude0-device header here (the app patches fetch);
+    // only /stream itself uses ?device=, since EventSource can't set headers.
+    const deviceId = deviceOf(req);
+    if (!deviceId) return json({ ok: false, reason: "no-device" } satisfies Refusal, 400);
+    stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
+    if (PRIMARY && sid && body.handover === true) handOverSource(sid, deviceId);
+    void watchSubscription(deviceId, sid);
+    if (sid) void pushTranscriptNow(sid);
+    return json({ ok: true });
+  },
+  // --- Dictation (ADR 37, docs/portkey.md § Dictation): transcribe returns the raw text
+  // fast; the client then asks for the cleanup, which reuses the context gathered here. ---
+  "GET /dictation": () => json({ available: !!openaiKey() } satisfies DictationAvailability),
+  // The composer button's pinned skills (config ui.composerSkills).
+  "GET /composer": async () => {
+    const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
+    return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills } satisfies ComposerConfig);
+  },
+  // Portkey's network trace (docs/portkey.md § Network trace): one `net-trace:` line per
+  // failure the device queued while the network was down, and one `wait-trace:` line per
+  // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
+  "POST /net/trace": async ({ req }) => {
+    // NetTraceRequest, logged as it is.
+    const entries: unknown = await req.json().catch((err: unknown) => {
+      traceCatch(err);
+      return [];
+    });
+    if (Array.isArray(entries)) {
+      const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
+      for (const e of list) {
+        const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
+        console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
+      }
+    }
+    return json({ ok: true });
+  },
+  // Portkey's uncaught errors and unhandled rejections (docs/portkey.md § Client errors):
+  // one `client-error:` line each.
+  "POST /client/errors": async ({ req }) => {
+    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
+    const device = deviceOf(req);
+    for (const e of list) {
+      const line = clientErrorLine(e, device);
+      if (line) console.error(line);
+    }
+    return json({ ok: true });
+  },
+  // Portkey's caught errors (docs/portkey.md § Caught errors): one debug.log line each while it exists.
+  "POST /client/caught": async ({ req }) => {
+    const body: Untrusted<CaughtErrorRequest> = await jsonBody<CaughtErrorRequest>(req).catch((err: unknown) => {
+      traceCatch(err);
+      return {};
+    });
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const list: unknown[] = body.errors.slice(0, CAUGHT_BATCH_CAP);
+    const device = deviceOf(req)?.slice(0, 8) ?? "?";
+    for (const e of list) {
+      const line = caughtErrorLine(e, device);
+      if (line) await debugLog(line);
+    }
+    return json({ ok: true });
+  },
+  // Rare on-device failures from dictation and the composer button (`dtrace` in dictation.js).
+  "POST /dictation/trace": async ({ req }) => {
+    console.error(
+      `dictation-trace: ${(
+        await req.text().catch((err: unknown) => {
+          traceCatch(err);
+          return "";
+        })
+      ).slice(0, 1000)}`,
+    );
+    return json({ ok: true });
+  },
+  // Temporary viewport diagnostics for the layout-clipping bug (the trail script in index.html).
+  "POST /viewport/trace": async ({ req }) => {
+    const text = (
+      await req.text().catch((err: unknown) => {
+        traceCatch(err);
+        return "";
+      })
+    ).slice(0, 8000);
+    console.error(`viewport-trace: ${JSON.stringify({ device: deviceOf(req), text })}`);
+    return json({ ok: true });
+  },
+  "POST /dictation/outcome": async ({ req }) => {
+    const b = await jsonBody<DictationOutcomeRequest>(req);
+    const items: unknown[] = Array.isArray(b.dictations) ? b.dictations : [];
+    const dictations = items.filter(
+      (d): d is Untrusted<DictatedText> & Pick<DictatedText, "raw" | "final"> =>
+        isRecord(d) && typeof d.raw === "string" && typeof d.final === "string",
+    );
+    if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length)
+      return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
+    logDictationOutcome({
+      sessionId: b.sessionId,
+      dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })),
+      sent: b.sent,
+    });
+    // Awaited (a claude -p check per candidate, usually none) so portkey can show what was learned, with an Undo.
+    return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) } satisfies DictationOutcome);
+  },
+  "POST /dictation/forget": async ({ req }) => {
+    const b = await jsonBody<DictationForgetRequest>(req);
+    const items: unknown[] = Array.isArray(b.pairs) ? b.pairs : [];
+    const pairs = items.filter(
+      (p): p is DictationForgetRequest["pairs"][number] => isRecord(p) && typeof p.heard === "string" && typeof p.meant === "string",
+    );
+    if (!pairs.length) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
+    return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" } satisfies Refusal, 500);
+  },
+};
 
-  const transcript = path.match(TRANSCRIPT_PATH);
-  if (method === "GET" && transcript) {
-    const id = decodeURIComponent(transcript[1]!);
+/** `/sessions/<id>/<verb>` routes, keyed `<method> <verb>`; the dispatcher decodes the id. */
+const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: RouteCtx) => Response | Promise<Response>>> = {
+  "GET transcript": async (id, { url }) => {
     // Same shape check as /stream/open (and enforced again inside the resolver): a
     // metacharacter id must 400, not glob its way into other sessions' transcripts.
     if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
@@ -1976,176 +2077,11 @@ async function route(req: Request): Promise<Response> {
     // `delta` is the client's opt-in: a shell cached from before it would read an append as
     // an empty thread.
     return json(stream.transcriptGetBody(id, payload, url.searchParams.has("delta") ? wantRev : null));
-  }
-
-  const report = path.match(/^\/reports\/([^/]+)(?:\/([1-9]\d?))?$/); // readReport validates the id
-  if (method === "GET" && report) {
-    const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
-    const id = report[1]!;
-    if (report[2]) {
-      const image = await reportImage(id, Number(report[2]));
-      if (!image) return json({ ok: false }, 404, headers);
-      return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
-    }
-    const saved = await readReport(id);
-    if (!saved) return json({ ok: false }, 404, headers);
-    const { images } = saved;
-    if (url.searchParams.has("images")) return json({ images } satisfies ReportImages, 200, headers);
-    const { turns } = await getTranscript(saved.sessionId);
-    const origin = new URL(saved.url).origin;
-    const found = reportReply(
-      exchanges(
-        turns.map((turn, i) => ({ turn, i })),
-        isPromptTurn,
-      ),
-      saved.url,
-      origin,
-    );
-    const prompt = found?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
-    return json({ images, prompt, reply: found?.reply, origin } satisfies ReportResponse, 200, headers);
-  }
-
-  const image = path.match(IMAGE_PATH);
-  if (method === "GET" && image) {
-    const id = decodeURIComponent(image[1]!);
-    const txId = (await parkedJobSessions()).get(id) ?? id;
-    const img = await readTranscriptImage(txId, decodeURIComponent(image[2]!));
-    if (!img) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    // A ref names one record's block, which Claude Code never rewrites — cache for good.
-    return new Response(img.bytes, {
-      headers: { "content-type": img.mediaType, "cache-control": "private, max-age=31536000, immutable" },
-    });
-  }
-
-  // Transcript subscription (versioned state push): the device tells the bridge which
-  // ONE session it has open; the bridge pushes that session's transcript over the
-  // stream — a snapshot now (a zero-turn append when `rev` says the device already
-  // holds the current transcript revision), then append/snapshot deltas as it changes
-  // (JSONL watcher + hook events). `sessionId: null` unsubscribes.
-  if (method === "POST" && path === "/stream/open") {
-    const body = await jsonBody<StreamOpenRequest>(req);
-    const sid = body.sessionId;
-    // Shape-check the id like deviceId below: it reaches resolveTranscriptPath's Glob,
-    // where metacharacters ("*", "../") would widen the scan past the named session.
-    if (sid !== null && (typeof sid !== "string" || !isValidSessionId(sid))) {
-      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    }
-    // Device identity rides the x-claude0-device header here (the app patches fetch);
-    // only /stream itself uses ?device=, since EventSource can't set headers.
-    const deviceId = deviceOf(req);
-    if (!deviceId) return json({ ok: false, reason: "no-device" } satisfies Refusal, 400);
-    stream.subscribe(deviceId, sid, typeof body.rev === "string" ? body.rev : null);
-    if (PRIMARY && sid && body.handover === true) handOverSource(sid, deviceId);
-    void watchSubscription(deviceId, sid);
-    if (sid) void pushTranscriptNow(sid);
-    return json({ ok: true });
-  }
-
-  // Drill into ONE subagent's full conversation. Anchored like `…/transcript$` so it isn't
-  // shadowed; getSubagentTranscript validates the agentId (traversal guard) and 404s on a
-  // bad id / missing file.
-  const subagent = path.match(/^\/sessions\/([^/]+)\/subagents\/([^/]+)$/);
-  if (method === "GET" && subagent) {
-    const id = decodeURIComponent(subagent[1]!);
-    const agentId = decodeURIComponent(subagent[2]!);
-    const tx = await getSubagentTranscript(id, agentId);
-    if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    return json(tx);
-  }
-
-  const skills = path.match(/^\/sessions\/([^/]+)\/skills$/);
-  if (method === "GET" && skills) {
-    return json(await sessionSkills(decodeURIComponent(skills[1]!)));
-  }
-
-  // --- Dictation (ADR 37, docs/portkey.md § Dictation): transcribe returns the raw text
-  // fast; the client then asks for the cleanup, which reuses the context gathered here. ---
-  if (method === "GET" && path === "/dictation") return json({ available: !!openaiKey() } satisfies DictationAvailability);
-  // The composer button's pinned skills (config ui.composerSkills).
-  if (method === "GET" && path === "/composer") {
-    const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
-    return json({ skills: cfg.ui.composerSkills ?? DEFAULT_CONFIG.ui.composerSkills } satisfies ComposerConfig);
-  }
-  // Portkey's network trace (docs/portkey.md § Network trace): one `net-trace:` line per
-  // failure the device queued while the network was down, and one `wait-trace:` line per
-  // timed wait (§ Load timing) — a separate tag so `grep net-trace` stays failures only.
-  if (method === "POST" && path === "/net/trace") {
-    // NetTraceRequest, logged as it is.
-    const entries: unknown = await req.json().catch((err: unknown) => {
-      traceCatch(err);
-      return [];
-    });
-    if (Array.isArray(entries)) {
-      const list: unknown[] = entries.slice(0, NET_TRACE_CAP);
-      for (const e of list) {
-        const tag = isRecord(e) && e.kind === "wait" ? "wait-trace" : "net-trace";
-        console.error(`${tag}: ${JSON.stringify({ device: deviceOf(req), entry: e }).slice(0, 500)}`);
-      }
-    }
-    return json({ ok: true });
-  }
-
-  // Portkey's uncaught errors and unhandled rejections (docs/portkey.md § Client errors):
-  // one `client-error:` line each.
-  if (method === "POST" && path === "/client/errors") {
-    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch((err: unknown) => {
-      traceCatch(err);
-      return {};
-    });
-    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
-    const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
-    const device = deviceOf(req);
-    for (const e of list) {
-      const line = clientErrorLine(e, device);
-      if (line) console.error(line);
-    }
-    return json({ ok: true });
-  }
-
-  // Portkey's caught errors (docs/portkey.md § Caught errors): one debug.log line each while it exists.
-  if (method === "POST" && path === "/client/caught") {
-    const body: Untrusted<CaughtErrorRequest> = await jsonBody<CaughtErrorRequest>(req).catch((err: unknown) => {
-      traceCatch(err);
-      return {};
-    });
-    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
-    const list: unknown[] = body.errors.slice(0, CAUGHT_BATCH_CAP);
-    const device = deviceOf(req)?.slice(0, 8) ?? "?";
-    for (const e of list) {
-      const line = caughtErrorLine(e, device);
-      if (line) await debugLog(line);
-    }
-    return json({ ok: true });
-  }
-
-  // Rare on-device failures from dictation and the composer button (`dtrace` in dictation.js).
-  if (method === "POST" && path === "/dictation/trace") {
-    console.error(
-      `dictation-trace: ${(
-        await req.text().catch((err: unknown) => {
-          traceCatch(err);
-          return "";
-        })
-      ).slice(0, 1000)}`,
-    );
-    return json({ ok: true });
-  }
-
-  // Temporary viewport diagnostics for the layout-clipping bug (the trail script in index.html).
-  if (method === "POST" && path === "/viewport/trace") {
-    const text = (
-      await req.text().catch((err: unknown) => {
-        traceCatch(err);
-        return "";
-      })
-    ).slice(0, 8000);
-    console.error(`viewport-trace: ${JSON.stringify({ device: deviceOf(req), text })}`);
-    return json({ ok: true });
-  }
-
-  const dictate = path.match(/^\/sessions\/([^/]+)\/dictate$/);
-  if (method === "POST" && dictate) {
-    const id = decodeURIComponent(dictate[1]!);
+  },
+  "GET skills": async (id) => {
+    return json(await sessionSkills(id));
+  },
+  "POST dictate": async (id, { req }) => {
     if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
     if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
@@ -2174,86 +2110,23 @@ async function route(req: Request): Promise<Response> {
     const takeId = rememberDictation({ sessionId: id, raw: r.text, ctx, mic });
     void keepDictationAudio(takeId, audio);
     return json({ ok: true, id: takeId, text: r.text } satisfies DictateResponse);
-  }
-
-  const dictClean = path.match(/^\/dictation\/([^/]+)\/clean$/);
-  if (method === "POST" && dictClean) {
-    const takeId = decodeURIComponent(dictClean[1]!);
-    const p = takeDictation(takeId);
-    if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    const t0 = performance.now();
-    const r = await cleanDictation(p.raw, p.ctx);
-    const ms = Math.round(performance.now() - t0);
-    logDictationTake({
-      id: takeId,
-      sessionId: p.sessionId,
-      mic: p.mic,
-      raw: p.raw,
-      ms,
-      ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
-    });
-    if ("error" in r) {
-      console.error(`dictation: cleanup failed: ${r.error}`);
-      return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
-    }
-    if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
-    return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
-  }
-
-  if (method === "POST" && path === "/dictation/outcome") {
-    const b = await jsonBody<DictationOutcomeRequest>(req);
-    const items: unknown[] = Array.isArray(b.dictations) ? b.dictations : [];
-    const dictations = items.filter(
-      (d): d is Untrusted<DictatedText> & Pick<DictatedText, "raw" | "final"> =>
-        isRecord(d) && typeof d.raw === "string" && typeof d.final === "string",
-    );
-    if (typeof b.sessionId !== "string" || typeof b.sent !== "string" || !dictations.length)
-      return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
-    logDictationOutcome({
-      sessionId: b.sessionId,
-      dictations: dictations.map(({ id, raw, final }) => ({ id: typeof id === "string" ? id : null, raw, final })),
-      sent: b.sent,
-    });
-    // Awaited (a claude -p check per candidate, usually none) so portkey can show what was learned, with an Undo.
-    return json({ ok: true, learned: await learnFromOutcome(dictations, b.sent) } satisfies DictationOutcome);
-  }
-
-  if (method === "POST" && path === "/dictation/forget") {
-    const b = await jsonBody<DictationForgetRequest>(req);
-    const items: unknown[] = Array.isArray(b.pairs) ? b.pairs : [];
-    const pairs = items.filter(
-      (p): p is DictationForgetRequest["pairs"][number] => isRecord(p) && typeof p.heard === "string" && typeof p.meant === "string",
-    );
-    if (!pairs.length) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
-    return forgetCorrections(pairs) ? json({ ok: true }) : json({ ok: false, reason: "write-failed" } satisfies Refusal, 500);
-  }
-
-  // --- Repo-scoped read-only diff access (Portkey Layer 1) — containment-guarded to the
-  // session's live repo root. 404 on no-live-repo (idle/archived) or an escaping path.
-  // `relTo` re-derives the repo-relative path from the guard's validated abs (which may have
-  // normalized `..`), so git only ever sees a path known to be inside the repo. ---
-  const relTo = (root: string, abs: string) => relative(root, abs);
-
+  },
   // Files this branch changed vs its base branch (committed + uncommitted) — the changed-files
   // card + full list. Only changed files, never the whole repo. Carries `tiers`, the same work
   // split by how far it has travelled (pushed / committed-not-pushed / uncommitted), on the
   // same payload so the card and the list can never disagree about it.
-  const changes = path.match(/^\/sessions\/([^/]+)\/changes$/);
-  if (method === "GET" && changes) {
-    const data = await cachedBranchChanges(decodeURIComponent(changes[1]!));
+  "GET changes": async (id) => {
+    const data = await cachedBranchChanges(id);
     if (!data) return json({ ok: false, reason: "no-repo" } satisfies Refusal, 404);
     return json(data);
-  }
-
+  },
   // Single-file diff, branch vs its base (committed + uncommitted, + untracked). `path` =
   // repo-relative, sent by a changed-files row; git calls use
   // `-- <rel>` so a leading-dash path can't be read as a flag. `from`/`to` scope the patch to
   // one tier of the sync chain — the row's LOC and its patch then measure the same range.
-  const diff = path.match(/^\/sessions\/([^/]+)\/diff$/);
-  if (method === "GET" && diff) {
+  "GET diff": async (id, { url }) => {
     const rel = url.searchParams.get("path");
     if (!rel) return json({ ok: false, reason: "no-path" } satisfies Refusal, 400);
-    const id = decodeURIComponent(diff[1]!);
     const root = await repoRootForSession(id);
     if (!root) return json({ ok: false, reason: "no-repo" } satisfies Refusal, 404);
     const abs = safeRepoPath(root, decodeURIComponent(rel));
@@ -2282,17 +2155,13 @@ async function route(req: Request): Promise<Response> {
     // fallback and pathspec normalization — only its start ref moves.
     if (tier) return json(await fileDiff(root, abs, relPath, orig, { ref: tier.from, label: tier.from }));
     return json(await fileDiff(root, abs, relPath, orig));
-  }
-
+  },
   // The session's PRs (core/session-prs.ts) — the thread's PR card and the changed-files list's
   // exits to the real review surface — plus the measured branch's own no-pr / local-only state.
-  const pr = path.match(/^\/sessions\/([^/]+)\/pr$/);
-  if (method === "GET" && pr) {
-    return json(await sessionPrs(decodeURIComponent(pr[1]!)));
-  }
-
-  const handoff = path.match(/^\/sessions\/([^/]+)\/handoff$/);
-  if (method === "POST" && handoff) {
+  "GET pr": async (id) => {
+    return json(await sessionPrs(id));
+  },
+  "POST handoff": async (id, { req }) => {
     // A JSON null refuses as bad-decision here (400), where other routes answer it with the 500.
     const body: Untrusted<SessionVerbBodies["handoff"]> = await jsonBody<SessionVerbBodies["handoff"]>(req).catch((err: unknown) => {
       traceCatch(err);
@@ -2303,34 +2172,27 @@ async function route(req: Request): Promise<Response> {
     }
     const store = getInboxStore();
     if (!store) return json({ ok: false, reason: "inbox-unavailable" } satisfies Refusal, 503);
-    const id = decodeURIComponent(handoff[1]!);
     const result = await decideHandoff(store, id, body.offerId, body.decision);
     kickSessionsPush(id);
     return json(result satisfies ActionReply, result.ok ? 200 : 409);
-  }
-
-  const decision = path.match(/^\/sessions\/([^/]+)\/decision$/);
-  if (method === "POST" && decision) {
+  },
+  "POST decision": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["decision"]>(req);
     if (body.decision !== "allow" && body.decision !== "deny") {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined; // the card's tool
-    const id = decodeURIComponent(decision[1]!);
     const txId = (await parkedJobSessions()).get(id) ?? id;
     const r = await decideSessionApproval(id, txId, body.decision, { reason, toolUseId });
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
-  }
-
+  },
   // Answer the dialog covering a session's input box: `{option, label}` picks the option
   // the phone rendered (label-pinned against a dialog that changed underneath),
   // `{dismiss: true}` presses Escape.
-  const dialog = path.match(/^\/sessions\/([^/]+)\/dialog$/);
-  if (method === "POST" && dialog) {
+  "POST dialog": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["dialog"]>(req);
-    const id = decodeURIComponent(dialog[1]!);
     // The card's dialog lines: the bridge refuses a tap from a card for another dialog (staleDialog).
     const lines: unknown[] | undefined = Array.isArray(body.text) ? body.text : undefined;
     const text = lines && lines.every((s) => typeof s === "string") ? lines.map(String) : undefined;
@@ -2338,23 +2200,17 @@ async function route(req: Request): Promise<Response> {
     if (typeof body.option !== "number" || !Number.isInteger(body.option) || typeof body.label !== "string")
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     return sendResult(await answerDialog(id, { option: body.option, label: body.label }, text));
-  }
-
-  const rewind = path.match(/^\/sessions\/([^/]+)\/rewind$/);
-  if (method === "POST" && rewind) {
+  },
+  "POST rewind": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["rewind"]>(req);
     if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
-    const id = decodeURIComponent(rewind[1]!);
     const r = await rewindSession(id, body.upCount, body.text, body.mode);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: body.text }); // rewind re-sends text → attributes by text-match
     return sendResult(r);
-  }
-
-  const message = path.match(/^\/sessions\/([^/]+)\/message$/);
-  if (method === "POST" && message) {
-    const id = decodeURIComponent(message[1]!);
+  },
+  "POST message": async (id, { req }) => {
     // Multipart = a message with attachments; JSON = the original text-only path.
     if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
       const form = await req.formData().catch((err: unknown) => {
@@ -2389,10 +2245,8 @@ async function route(req: Request): Promise<Response> {
     const r = await sendTracked(id, () => sendMessage(id, text, [], used), text);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text });
     return sendResult(r);
-  }
-
-  const answer = path.match(/^\/sessions\/([^/]+)\/answer$/);
-  if (method === "POST" && answer) {
+  },
+  "POST answer": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["answer"]>(req);
     const sels: unknown[] | undefined = Array.isArray(body.selections) ? body.selections : undefined;
     // Optional pin to the question the client rendered — a stale card must not answer
@@ -2408,43 +2262,34 @@ async function route(req: Request): Promise<Response> {
       )
     )
       return json({ ok: false, reason: "bad-selection" } satisfies Refusal<AnswerRefusalCode>, 400);
-    const id = decodeURIComponent(answer[1]!);
     // A parked job's open question lives in the JOB session's hook state; its pane
     // resolves back through the parent (resolveSessionPane's parked-job join).
     const txId = (await parkedJobSessions()).get(id) ?? id;
     const r = await answerSessionQuestion(txId, sels, toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
-  }
-
+  },
   // "Chat about this": decline the open question so the agent yields and waits for the
   // user's next message (the composer takes over on the phone). Works held (decision
   // file) and un-held (drives the native picker's own chat row).
-  const clarify = path.match(/^\/sessions\/([^/]+)\/clarify$/);
-  if (method === "POST" && clarify) {
-    const id = decodeURIComponent(clarify[1]!);
+  "POST clarify": async (id, { req }) => {
     // Same parked-job routing as /answer: the held question is keyed by the job's id.
     const r = await clarifySessionQuestion((await parkedJobSessions()).get(id) ?? id);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
-  }
-
+  },
   // Mark read (cleared the unread glow on open) — clears the monitor's ⚡ on both devices.
-  const read = path.match(/^\/sessions\/([^/]+)\/read$/);
-  if (method === "POST" && read) {
-    await markSessionRead(decodeURIComponent(read[1]!));
+  "POST read": async (id) => {
+    await markSessionRead(id);
     return json({ ok: true });
-  }
-
+  },
   // Archive (kill the tmux pane, ending the Claude process; conversation stays resumable).
   // Also writes the inbox's Done fact — but only when the kill succeeded OR the row is
   // already pane-less per our own discovery. Never blanket-treat no-pane as success on a
   // live row: archiveSession's failure exists because a swallowed pane-resolution race
   // once marked live sessions archived while their process kept running (see
   // core/session-api.ts) — a store-archive on that race would orphan a live pane invisibly.
-  const archive = path.match(/^\/sessions\/([^/]+)\/archive$/);
-  if (method === "POST" && archive) {
-    const id = decodeURIComponent(archive[1]!);
+  "POST archive": async (id) => {
     const result = await archiveSession(id);
     // Discovery-never-ran is UNKNOWN, not pane-less: a null lastDiscovered would
     // otherwise classify every id as pane-less and let the store write through a
@@ -2466,15 +2311,12 @@ async function route(req: Request): Promise<Response> {
     kickSessionsPush(id); // the killed pane drops from the next pushed list
     // A pane-less inbox row (parked/woken) archives successfully via the store alone.
     return result.ok || stored ? json({ ok: true } satisfies ActionReply) : sendResult(result);
-  }
-
+  },
   // Inbox verbs (ADR 0013): park / unpark / un-archive from the phone. The store is the
   // authored layer (the section brain reads it); the pane-kill mirrors the sidebar's
   // dispositions — parking kills the pane, and only the wake or re-engagement resurrects
   // it. Kills are best-effort: a pane-less row (re-snoozing a parked session) still parks.
-  const snooze = path.match(/^\/sessions\/([^/]+)\/snooze$/);
-  if (method === "POST" && snooze) {
-    const id = decodeURIComponent(snooze[1]!);
+  "POST snooze": async (id, { req }) => {
     // Phone: {preset}. An agent snoozing its own session (dotfiles `snooze-self`): {until, prompt}
     // — until is epoch ms or an ISO time, prompt the message the session resumes with.
     const body = await jsonBody<SessionVerbBodies["snooze"]>(req);
@@ -2503,11 +2345,8 @@ async function route(req: Request): Promise<Response> {
     kickSessionsPush(id);
     // wakeAt lets the client toast the resolved moment without re-deriving it
     return json({ ok: true, wakeAt } satisfies ActionReply);
-  }
-
-  const block = path.match(/^\/sessions\/([^/]+)\/block$/);
-  if (method === "POST" && block) {
-    const id = decodeURIComponent(block[1]!);
+  },
+  "POST block": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["block"]>(req);
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const store = getInboxStore();
@@ -2519,14 +2358,11 @@ async function route(req: Request): Promise<Response> {
     });
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
-  }
-
+  },
   // Explicit unpark (unblock / unsnooze): the row returns to Needs You pane-less; no pane
   // is spawned — only re-engagement resumes (ADR 0013: undo does not resurrect the pane).
   // Reason "manual" is what discovery's preserve rule keys on to keep the pane-less row.
-  const unpark = path.match(/^\/sessions\/([^/]+)\/unpark$/);
-  if (method === "POST" && unpark) {
-    const id = decodeURIComponent(unpark[1]!);
+  "POST unpark": (id) => {
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
     if (store.unpark(id, Date.now()) === null) {
@@ -2534,24 +2370,18 @@ async function route(req: Request): Promise<Response> {
     }
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
-  }
-
-  const unarchive = path.match(/^\/sessions\/([^/]+)\/unarchive$/);
-  if (method === "POST" && unarchive) {
-    const id = decodeURIComponent(unarchive[1]!);
+  },
+  "POST unarchive": (id) => {
     const store = getInboxStore();
     if (!store) return inboxUnavailable();
     if (!store.unarchive(id, Date.now())) return json({ ok: false, reason: "not-archived" } satisfies Refusal, 409);
     historyCache = null;
     kickSessionsPush(id);
     return json({ ok: true } satisfies ActionReply);
-  }
-
+  },
   // Restore (resume an archived session in a new tmux window; blocks until its prompt is
   // live so a send right after opening lands). repoPath comes from discovery, not the client.
-  const restore = path.match(/^\/sessions\/([^/]+)\/restore$/);
-  if (method === "POST" && restore) {
-    const id = decodeURIComponent(restore[1]!);
+  "POST restore": async (id) => {
     // Full discovery (NOT skipArchived — that drops the archived sessions the phone DID
     // list → spurious not-found).
     const { sessions } = await discover();
@@ -2579,14 +2409,11 @@ async function route(req: Request): Promise<Response> {
     historyCache = null; // the row's isActive/restorable just changed
     kickSessionsPush(id); // re-derive + push the now-live status
     return sendResult(result);
-  }
-
+  },
   // Fork (mint a new session that resumes this one's history in a new tmux window; blocks
   // until the fork's prompt is live so the phone can open straight into it). The parent is
   // untouched. repoPath/name come from discovery, not the client, mirroring restore.
-  const fork = path.match(/^\/sessions\/([^/]+)\/fork$/);
-  if (method === "POST" && fork) {
-    const id = decodeURIComponent(fork[1]!);
+  "POST fork": async (id) => {
     const { sessions } = await discover();
     const s = sessions.find((x) => x.id === id);
     const paths = await sessionPaths(id, s);
@@ -2604,40 +2431,31 @@ async function route(req: Request): Promise<Response> {
     // The fork is a new session — surface it on the next pushed list.
     kickSessionsPush(result.ok ? result.sessionId : undefined);
     return sendResult(result);
-  }
-
+  },
   // Interrupt (send Escape to stop a running turn). Interrupt fires no Stop hook, so the
   // event-sourced status stays "running"; nativeStatus de-latches it to "ready" ~1.5s
   // later but emits no SSE. So on success we poll nativeStatus and broadcast once it
   // leaves "running", pushing the flip to the list + other clients. The poll runs
   // un-awaited (fire-and-forget) so the response returns immediately.
-  const interrupt = path.match(/^\/sessions\/([^/]+)\/interrupt$/);
-  if (method === "POST" && interrupt) {
-    const id = decodeURIComponent(interrupt[1]!);
+  "POST interrupt": async (id) => {
     await typing.get(id)?.catch((err: unknown) => {
       traceCatch(err);
     });
     const result = await interruptSession(id);
     if (result.ok) reconcileAfterInterrupt(id);
     return sendResult(result);
-  }
-
+  },
   // Clear the pane's input box. Called by the phone after a confirmed interrupt-revert:
   // Claude Code parked the interrupted prompt back in the pane's input, the composer has
   // restored it phone-side, and the pane copy would otherwise flip future interrupts from
   // revert to keep and pollute the draft guard (ADR 9). Recoverable at the Mac via C-y.
-  const clearInput = path.match(/^\/sessions\/([^/]+)\/clear-input$/);
-  if (method === "POST" && clearInput) {
-    const id = decodeURIComponent(clearInput[1]!);
+  "POST clear-input": async (id) => {
     return sendResult(await clearPaneInput(id));
-  }
-
+  },
   // Switch model or reasoning effort. Body carries EXACTLY ONE of `model`/`effort`, each
   // validated against the allowlist before anything reaches the pane. Response includes
   // Claude's verbatim confirmation `line` (states the applied value + scope).
-  const config = path.match(/^\/sessions\/([^/]+)\/config$/);
-  if (method === "POST" && config) {
-    const id = decodeURIComponent(config[1]!);
+  "POST config": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["config"]>(req);
     const model = typeof body.model === "string" ? body.model : undefined;
     const effort = typeof body.effort === "string" ? body.effort : undefined;
@@ -2647,8 +2465,155 @@ async function route(req: Request): Promise<Response> {
     if (effort !== undefined && model === undefined && isEffortArg(effort))
       return sendResult(await setSessionModelEffort(id, "effort", effort));
     return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-  }
+  },
+};
 
+/** Routes with more than a session id in the path, by pattern; the handler gets the match. */
+const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArray, ctx: RouteCtx) => Response | Promise<Response> }[] = [
+  // readReport validates the id
+  {
+    method: "GET",
+    path: /^\/reports\/([^/]+)(?:\/([1-9]\d?))?$/,
+    handle: async (m, { url }) => {
+      const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
+      const id = m[1]!;
+      if (m[2]) {
+        const image = await reportImage(id, Number(m[2]));
+        if (!image) return json({ ok: false }, 404, headers);
+        return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
+      }
+      const saved = await readReport(id);
+      if (!saved) return json({ ok: false }, 404, headers);
+      const { images } = saved;
+      if (url.searchParams.has("images")) return json({ images } satisfies ReportImages, 200, headers);
+      const { turns } = await getTranscript(saved.sessionId);
+      const origin = new URL(saved.url).origin;
+      const found = reportReply(
+        exchanges(
+          turns.map((turn, i) => ({ turn, i })),
+          isPromptTurn,
+        ),
+        saved.url,
+        origin,
+      );
+      const prompt = found?.prompt?.turn.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+      return json({ images, prompt, reply: found?.reply, origin } satisfies ReportResponse, 200, headers);
+    },
+  },
+  {
+    method: "GET",
+    path: IMAGE_PATH,
+    handle: async (m) => {
+      const id = decodeURIComponent(m[1]!);
+      const txId = (await parkedJobSessions()).get(id) ?? id;
+      const img = await readTranscriptImage(txId, decodeURIComponent(m[2]!));
+      if (!img) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+      // A ref names one record's block, which Claude Code never rewrites — cache for good.
+      return new Response(img.bytes, {
+        headers: { "content-type": img.mediaType, "cache-control": "private, max-age=31536000, immutable" },
+      });
+    },
+  },
+  // Drill into ONE subagent's full conversation. Anchored like `…/transcript$` so it isn't
+  // shadowed; getSubagentTranscript validates the agentId (traversal guard) and 404s on a
+  // bad id / missing file.
+  {
+    method: "GET",
+    path: /^\/sessions\/([^/]+)\/subagents\/([^/]+)$/,
+    handle: async (m) => {
+      const id = decodeURIComponent(m[1]!);
+      const agentId = decodeURIComponent(m[2]!);
+      const tx = await getSubagentTranscript(id, agentId);
+      if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+      return json(tx);
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/dictation\/([^/]+)\/clean$/,
+    handle: async (m) => {
+      const takeId = decodeURIComponent(m[1]!);
+      const p = takeDictation(takeId);
+      if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+      const t0 = performance.now();
+      const r = await cleanDictation(p.raw, p.ctx);
+      const ms = Math.round(performance.now() - t0);
+      logDictationTake({
+        id: takeId,
+        sessionId: p.sessionId,
+        mic: p.mic,
+        raw: p.raw,
+        ms,
+        ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
+      });
+      if ("error" in r) {
+        console.error(`dictation: cleanup failed: ${r.error}`);
+        return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
+      }
+      if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
+      return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
+    },
+  },
+];
+
+/** `/sessions/<id>/<verb>`: the id and the verb. The fixtures early-return reads its transcript through it too, so `?tail` can't diverge between demo and production. */
+const SESSION_PATH = /^\/sessions\/([^/]+)\/([a-z-]+)$/;
+
+async function route(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const method = req.method;
+
+  // --- Public: static shell (carries no secret/data) ---
+  const staticFile = STATIC[path];
+  if (method === "GET" && staticFile) return await staticResponse(staticFile);
+
+  // --- Everything below is protected (request-guard.ts) ---
+  const verdict = await guard(req);
+  if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies GuardRefusal, 403);
+
+  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
+
+  // Fixture misses must never reach real actions. Only share the stream protocol and diagnostics.
+  if (FIXTURES) {
+    // The canned transcript honors `?tail` too — this branch returns before the
+    // real transcript handler below, and the design loop needs the partial paint.
+    const [, fixtureTx, verb] = (method === "GET" && path.match(SESSION_PATH)) || [];
+    if (fixtureTx !== undefined && verb === "transcript")
+      return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
+    const fixture = fixtureData(method, path, url.searchParams);
+    if (fixture !== undefined) return json(fixture);
+    const shared =
+      (method === "GET" && path === "/stream") ||
+      (method === "POST" &&
+        ["/stream/open", "/push/goodbye", "/net/trace", "/client/errors", "/client/caught", "/dictation/trace", "/viewport/trace"].includes(
+          path,
+        ));
+    if (!shared) return json({ ok: false, reason: "no-fixture" } satisfies Refusal, 404);
+  }
+  if (!PRIMARY && path.startsWith("/push/") && path !== "/push/goodbye")
+    return json({ ok: false, reason: "push-disabled" } satisfies Refusal, 403);
+
+  if (method !== "GET" && method !== "POST") return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+  const ctx: RouteCtx = { req, url };
+  const exact = ROUTES[`${method} ${path}`];
+  if (exact) return await exact(ctx);
+  const [, rawId, verb] = path.match(SESSION_PATH) ?? [];
+  const sessionRoute = rawId !== undefined && verb !== undefined ? SESSION_ROUTES[`${method} ${verb}`] : undefined;
+  if (rawId !== undefined && sessionRoute) {
+    let id: string;
+    try {
+      id = decodeURIComponent(rawId);
+    } catch (err) {
+      traceCatch(err); // a malformed %-escape: the request's fault, whichever verb it names
+      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    }
+    return await sessionRoute(id, ctx);
+  }
+  for (const r of PATTERN_ROUTES) {
+    const m = r.method === method ? path.match(r.path) : null;
+    if (m) return await r.handle(m, ctx);
+  }
   return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
 }
 

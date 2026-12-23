@@ -7,6 +7,7 @@
  */
 
 import { listPanes, capturePane, renameWindow } from "./core/tmux";
+import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
 import { detectStatus, type SessionStatus } from "./core/status";
 import { eventSourcedStatus } from "./core/hook-events";
@@ -262,33 +263,24 @@ async function main(): Promise<void> {
   let readDwellMet = false;
   try {
     // Most recently active client decides presence AND supplies the viewed window.
-    // With 2+ clients attached (desk + a stray phone SSH), an arbitrary pick could
-    // read an idle client's activity as the user's — presence is max across clients.
-    const clients = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .sort((a, b) => Number(b.split(" ")[0]) - Number(a.split(" ")[0]));
-    const client = clients[0]?.slice(clients[0].indexOf(" ") + 1);
-    if (client) {
-      // client_activity leads the format (window_name may itself contain colons, so it
-      // must stay the greedy tail) and rides the same display-message call — no extra fork.
-      const info = (
-        await Bun.$`tmux display-message -c ${client} -p '#{client_activity}:#{pane_id}:#{m:*sidebar-pane*,#{pane_start_command}}:#{window_index}:#{session_name}:#{window_name}'`
-          .quiet()
-          .text()
-      ).trim();
-      const colonIdx0 = info.indexOf(":");
-      const colonIdx1 = info.indexOf(":", colonIdx0 + 1);
-      const colonIdx2 = info.indexOf(":", colonIdx1 + 1);
-      const colonIdx3 = info.indexOf(":", colonIdx2 + 1);
-      const colonIdx4 = info.indexOf(":", colonIdx3 + 1);
-      const clientActivity = info.slice(0, colonIdx0);
-      activePaneId = info.slice(colonIdx0 + 1, colonIdx1);
-      const inSidebar = info.slice(colonIdx1 + 1, colonIdx2) === "1";
-      activeWindow = info.slice(colonIdx2 + 1, colonIdx3);
-      activeSession = info.slice(colonIdx3 + 1, colonIdx4);
-      const activeWindowName = info.slice(colonIdx4 + 1);
+    const client = await mostActiveClient();
+    // client_activity rides the same display-message call: no extra fork.
+    const info = client
+      ? (
+          await tmuxRows(
+            ["display-message", "-c", client],
+            ["client_activity", "pane_id", "in_sidebar", "window_index", "session_name", "window_name"],
+            { in_sidebar: "#{m:*sidebar-pane*,#{pane_start_command}}" },
+          )
+        )[0]
+      : undefined;
+    if (client && info) {
+      const clientActivity = info.client_activity;
+      activePaneId = info.pane_id;
+      const inSidebar = info.in_sidebar === "1";
+      activeWindow = info.window_index;
+      activeSession = info.session_name;
+      const activeWindowName = info.window_name;
 
       // Presence = this client's last keystroke inside the window. "unknown" maps to
       // focused — a broken probe must not spray attention/pushes at the active pane.
@@ -297,15 +289,10 @@ async function main(): Promise<void> {
       viewedPaneId = activePaneId;
       if (inSidebar) {
         // tmux records no last pane in a window never switched within: then its first work pane
-        const panes = (
-          await Bun.$`tmux list-panes -t ${activePaneId} -F '#{pane_last} #{m:*sidebar-pane*,#{pane_start_command}} #{pane_id}'`
-            .quiet()
-            .text()
-        )
-          .trim()
-          .split("\n")
-          .map((l) => l.split(" "));
-        viewedPaneId = (panes.find((p) => p[0] === "1") ?? panes.find((p) => p[1] === "0"))?.[2] ?? activePaneId;
+        const panes = await tmuxRows(["list-panes", "-t", activePaneId], ["pane_last", "in_sidebar", "pane_id"], {
+          in_sidebar: "#{m:*sidebar-pane*,#{pane_start_command}}",
+        });
+        viewedPaneId = (panes.find((p) => p.pane_last === "1") ?? panes.find((p) => p.in_sidebar === "0"))?.pane_id ?? activePaneId;
       }
       // The dwell's two ends are runs tmux starts on cue — a switch runs one (hooks in
       // config/tmux.conf), the redraw below ends it — so the process start is the

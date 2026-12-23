@@ -1,4 +1,5 @@
 import { traceCatch } from "./debug";
+import { tmuxRows } from "./tmux-rows";
 /**
  * "Is the user at the terminal?" — the answer on every platform, shared by every
  * process that asks (monitor, TUI, bridge, and — inlined as bash — the hook scripts).
@@ -49,14 +50,11 @@ export function classifyActivity(epochsSec: number[], nowMs: number): Presence {
  */
 export async function clientActivityPresence(tmuxSession?: string): Promise<Presence> {
   try {
-    const args = tmuxSession ? ["-t", tmuxSession] : [];
-    const out = await Bun.$`tmux list-clients ${args} -F ${"#{client_activity}"}`.quiet().text();
-    const epochs = out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map(Number);
-    return classifyActivity(epochs, Date.now());
+    const clients = await tmuxRows(["list-clients", ...(tmuxSession ? ["-t", tmuxSession] : [])], ["client_activity"]);
+    return classifyActivity(
+      clients.map((c) => Number(c.client_activity)),
+      Date.now(),
+    );
   } catch (err) {
     traceCatch(err);
     return "unknown";

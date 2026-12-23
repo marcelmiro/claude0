@@ -20,7 +20,8 @@ import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { loadState, saveState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
-import { capturePane, listPanes, splitOnce } from "./tmux";
+import { capturePane, listPanes } from "./tmux";
+import { parseTmuxRows, tmuxFormat } from "./tmux-rows";
 import type { PaneInfo } from "../types";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
@@ -67,15 +68,16 @@ export async function liveSessionIds(): Promise<Set<string>> {
 
 export type WakeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex">;
 
-/** `new-window -P` output in `WAKE_WINDOW_FORMAT`: session_name is the free-text tail. */
-export const WAKE_WINDOW_FORMAT = "#{pane_id}<|>#{window_index}<|>#{session_name}";
+const WAKE_WINDOW_FIELDS = ["pane_id", "window_index", "session_name"] as const;
+
+/** `new-window -P` output in this format: session_name is the free-text tail. */
+export const WAKE_WINDOW_FORMAT = tmuxFormat(WAKE_WINDOW_FIELDS);
 
 /** `new-window -P` output (one `WAKE_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
 export function parseWakeWindow(out: string): WakeWindow | null {
-  const pane = splitOnce(out.replace(/\n$/, ""), "<|>");
-  const index = pane && splitOnce(pane[1], "<|>");
-  if (!pane || !pane[0] || !index || !index[0] || !index[1]) return null;
-  return { paneId: pane[0], sessionName: index[1], windowIndex: Number(index[0]) };
+  const [row] = parseTmuxRows(WAKE_WINDOW_FIELDS, out);
+  if (!row?.pane_id || !row.window_index || !row.session_name) return null;
+  return { paneId: row.pane_id, sessionName: row.session_name, windowIndex: Number(row.window_index) };
 }
 
 /**
