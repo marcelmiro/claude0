@@ -2429,7 +2429,8 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
       traceCatch(err);
     });
     const result = await interruptSession(id);
-    if (result.ok) reconcileAfterInterrupt(id);
+    // Also when Claude hadn't stopped in time: the Escape was sent, and no event says when it lands.
+    if (result.ok || result.reason === "still-running") reconcileAfterInterrupt(id);
     return json(result, result.ok ? 200 : 409);
   },
   // Clear the pane's input box. Called by the phone after a confirmed interrupt-revert:
