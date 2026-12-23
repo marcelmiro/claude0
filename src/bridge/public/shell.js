@@ -6,6 +6,7 @@ import { html } from "./markup.js";
 import { error, showShell, tick } from "./state.js";
 import { NO_RESPONSE } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
+import { post } from "./request.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 import { traceCatch } from "./trace.js";
@@ -16,10 +17,7 @@ import { SHELL_RUN_LIMIT_MS } from "/shell-limit.js";
 const SHELL_REPLY_TIMEOUT_MS = SHELL_RUN_LIMIT_MS + 15_000;
 
 /**
- * @typedef {import("../../types").ShellRefusal} ShellRefusal
- * @typedef {import("../../types").ShellRequest} ShellRequest
  * @typedef {import("../../types").ShellRun} ShellRun
- * @typedef {import("../../types").ShellRunReply} ShellRunReply
  * @typedef {import("../../types").ShellScrollback} ShellScrollback
  */
 
@@ -94,29 +92,10 @@ export function Shell() {
     shellPending.value = command;
     el.value = "";
     setHasText(false);
-    try {
-      const r = await fetch("/shell", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(SHELL_REPLY_TIMEOUT_MS),
-        body: JSON.stringify(/** @satisfies {ShellRequest} */ ({ command })),
-      });
-      /** @type {ShellRunReply | Partial<ShellRefusal>} */
-      let data;
-      try {
-        data = await bridgeJson(r);
-      } catch (err) {
-        traceCatch(err);
-        data = {};
-      }
-      if (r.ok && data.ok === true) shellRuns.value = [...(shellRuns.value || []), data.run];
-      else error.value = data.ok === false && data.reason === "busy" ? "a command is still running" : "command failed to run";
-    } catch (err) {
-      traceCatch(err);
-      error.value = NO_RESPONSE;
-    } finally {
-      shellPending.value = "";
-    }
+    const reply = await post("/shell", { command }, { signal: AbortSignal.timeout(SHELL_REPLY_TIMEOUT_MS) });
+    if (reply.ok) shellRuns.value = [...(shellRuns.value || []), reply.run];
+    else error.value = reply.code === "busy" ? "a command is still running" : reply.status ? "command failed to run" : reply.reason;
+    shellPending.value = "";
   }
   return html`
     <div class="screen" ref=${rootRef}>

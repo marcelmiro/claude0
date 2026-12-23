@@ -62,7 +62,7 @@ import {
   macDraft,
   type SendResult,
 } from "../core/session-api";
-import { nativeStatus, parkedJobSessions } from "../core/session-state";
+import { nativeStatus, parkedJobSessions, shownSessionId } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
@@ -165,7 +165,6 @@ import type {
   PushSubscribed,
   PushVapidKey,
   Refusal,
-  RouteRefusalCode,
   RepoEntry,
   ReportImages,
   ReportResponse,
@@ -180,9 +179,13 @@ import type {
   ShellRunReply,
   ShellScrollback,
   SlashCommand,
+  BridgePosts,
+  SessionRead,
+  SessionVerb,
   SessionVerbBodies,
   StreamOpenRequest,
   StreamPing,
+  TranscriptLive,
   TranscriptPayload,
   TranscriptUnchanged,
   Untrusted,
@@ -221,6 +224,7 @@ const STATIC: Record<string, string> = {
   "/charts.js": "charts.js",
   "/state.js": "state.js",
   "/bridge-json.js": "bridge-json.js",
+  "/request.js": "request.js",
   "/repos.js": "repos.js",
   "/transcript.js": "transcript.js",
   "/net.js": "net.js",
@@ -400,23 +404,27 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
   });
 }
 
+/** A request the bridge can't read: the server answers it 400 with `reason`, whichever route it reached. */
+class BadRequest extends Error {
+  constructor(readonly reason: "bad-args" | "bad-request") {
+    super(reason);
+  }
+}
+
 /**
  * A route's JSON body (docs/portkey.md § Typed bridge requests): `T`'s keys, every value
- * unchecked until the route narrows it. A body that isn't JSON, or is an array or a
- * primitive (no field to read), reads as `{}`. A JSON `null` throws (the unhandled-error
- * 500), as a field read on it always did: `/block` would otherwise block with an empty note.
+ * unchecked until the route narrows it. A body that isn't a JSON object is refused: read as an
+ * empty one, it would `/block` a session with an empty note.
  */
-function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
-  return req.json().then(
-    (v: unknown) => {
-      if (v === null) throw new TypeError("request body is JSON null");
-      return isRecord(v) ? v : {};
-    },
-    (err: unknown) => {
-      traceCatch(err);
-      return {};
-    },
-  );
+async function jsonBody<T>(req: Request): Promise<Untrusted<T>> {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch (err) {
+    traceCatch(err);
+  }
+  if (!isRecord(body)) throw new BadRequest("bad-request");
+  return body;
 }
 
 // Large full transcripts justify Brotli's extra CPU on a mobile link. Run it
@@ -1015,7 +1023,7 @@ async function sessionsPayload(): Promise<SessionsPayload> {
 // from the search index (ADR 36); their snippets are fetched for the returned page only.
 const HISTORY_PAGE = 50;
 const HISTORY_TTL_MS = 15_000;
-let historyCache: { ts: number; entries: SearchEntry[] } | null = null;
+let historyCache: { ts: number; entries: Promise<SearchEntry[]> } | null = null;
 
 /**
  * A session's repo and base-repo paths: discovery's row, else (older than discovery's 24h
@@ -1027,15 +1035,24 @@ async function sessionPaths(id: string, s: Session | undefined): Promise<{ repoP
   return entry ? { repoPath: entry.projectPath, basePath: entry.baseRepoPath } : null;
 }
 
-async function historyEntries(): Promise<SearchEntry[]> {
+/** One load at a time: a request arriving mid-load waits for the same one, unless something dropped the cache meanwhile. */
+function historyEntries(): Promise<SearchEntry[]> {
   if (historyCache && Date.now() - historyCache.ts < HISTORY_TTL_MS) return historyCache.entries;
+  const load = { ts: Date.now(), entries: loadHistory() };
+  historyCache = load;
+  load.entries.catch((err: unknown) => {
+    traceCatch(err); // the request itself still fails; the next one loads again
+    if (historyCache === load) historyCache = null;
+  });
+  return load.entries;
+}
+
+async function loadHistory(): Promise<SearchEntry[]> {
   const nameCache = await loadNameCache();
   // isActive should mean "has a live pane to switch to" — discovery's archived entries
   // carry ids too and must not count.
   const live = (lastDiscovered ?? []).filter((s) => s.tmuxPane);
-  const entries = await loadAllSessions(nameCache, live);
-  historyCache = { ts: Date.now(), entries };
-  return entries;
+  return loadAllSessions(nameCache, live);
 }
 
 export async function historyPayload(params: URLSearchParams, entries: SearchEntry[]): Promise<HistoryPayload> {
@@ -1563,7 +1580,7 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
   }
   if (!sessionId || FIXTURES) return;
   try {
-    const txId = (await parkedJobSessions()).get(sessionId) ?? sessionId;
+    const txId = await shownSessionId(sessionId);
     const path = await resolveTranscriptPath(txId);
     if (!path) return; // no file yet — hook-event pushes still cover it
     const cut = path.lastIndexOf("/");
@@ -1696,14 +1713,6 @@ function resolveDialog(status: SessionStatus | null, approval: unknown, pt: Retu
   return liveDialog(status, capture);
 }
 
-/**
- * The full transcript payload for a session — the whole active branch
- * (reconstructed leaf→root; a rewind can shrink the conversation) plus the
- * volatile pane/hook state (approval, statusline, permission mode). While a live
- * parked job (kind:"bg") owns this session's pane, the conversation on screen
- * belongs to the JOB session — answer with its transcript + hook state.
- * Pane-scoped fields (capture, statusline) stay on the listed id, whose pane it is.
- */
 // `compacting: true` while a compaction runs — the transcript shows nothing of it until it
 // ends — plus `compactingSince` (ISO), when its PreCompact was logged, for the elapsed.
 // Shipped only while true: an omitted volatile field means cleared.
@@ -1713,30 +1722,46 @@ async function compactingField(txId: string): Promise<Pick<TranscriptPayload, "c
   return { compacting: true, compactingSince: inFlight.since ? new Date(inFlight.since).toISOString() : undefined };
 }
 
-async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> {
-  const txId = (await parkedJobSessions()).get(id) ?? id;
-  // Transcript read and pane resolution share no state — overlap them.
-  const [tx, pane] = await Promise.all([getTranscript(txId), resolveSessionPane(id)]);
-  // One capture serves the permission-prompt check, the dialog scrape and the statusline.
+/**
+ * The live fields of session `id`, whose pane shows the conversation of `txId`
+ * (`shownSessionId`): hook state is the shown session's, screen state the pane's.
+ */
+async function liveState(
+  id: string,
+  txId: string,
+  pane: string | null,
+  scripts: TranscriptLive["pendingScripts"],
+): Promise<TranscriptLive> {
+  // One capture serves the permission-prompt check, the dialog scrape, the workflow totals and the statusline.
   const capture = pane ? await capturePane(pane) : "";
   const pt = pendingToolCall(txId);
   const approval = resolveApproval(txId, id, pt, pane, capture);
-  const dialog = pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null;
   // The live statusline + permission mode, scraped from the pane (the only faithful
   // source for the user's custom statusline and the auto/plan mode).
   const statusline = pane ? await readPaneStatusline(pane, capture) : {};
-  if (tx.pendingScripts) tx.pendingScripts = withScreenTotals(tx.pendingScripts, capture);
-  const draft = pane ? await macDraft(txId, pane) : null;
   return {
-    ...tx,
+    ...pendingToolFields(pt),
+    pendingScripts: scripts?.length ? withScreenTotals(scripts, capture) : undefined,
     approval,
-    dialog,
+    dialog: pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
     ...statusline,
-    macDraft: draft,
+    macDraft: pane ? await macDraft(txId, pane) : null,
     ...(await compactingField(txId)),
     autoCompactWindow: await autoCompactWindow(),
     contextWindow: contextWindow(txId, statusline.statusline),
   };
+}
+
+/**
+ * The full transcript payload for a session: the whole active branch (reconstructed
+ * leaf→root; a rewind can shrink the conversation) of the conversation its pane shows, plus
+ * the live fields.
+ */
+async function composeTranscriptPayload(id: string): Promise<TranscriptPayload> {
+  const txId = await shownSessionId(id);
+  // Transcript read and pane resolution share no state — overlap them.
+  const [tx, pane] = await Promise.all([getTranscript(txId), resolveSessionPane(id)]);
+  return { ...tx, ...(await liveState(id, txId, pane, tx.pendingScripts)) };
 }
 
 /**
@@ -1778,7 +1803,7 @@ type Handler = (ctx: RouteCtx) => Response | Promise<Response>;
 const relTo = (root: string, abs: string) => relative(root, abs);
 
 /** Protected routes by exact path, keyed `<method> <path>`. */
-const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> = {
+const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${keyof BridgePosts}`, Handler> = {
   "GET /sessions": async () => json(await sessionsPayload()),
   "GET /pending": () => json(listPendingApprovals()),
   // EventSource can't set headers, so the deviceId rides a query param here.
@@ -1933,11 +1958,8 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> = {
   // Portkey's uncaught errors and unhandled rejections (docs/portkey.md § Client errors):
   // one `client-error:` line each.
   "POST /client/errors": async ({ req }) => {
-    const body: Untrusted<ClientErrorRequest> = await jsonBody<ClientErrorRequest>(req).catch((err: unknown) => {
-      traceCatch(err);
-      return {};
-    });
-    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const body = await jsonBody<ClientErrorRequest>(req);
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
     const list: unknown[] = body.errors.slice(0, CLIENT_ERROR_QUEUE_CAP);
     const device = deviceOf(req);
     for (const e of list) {
@@ -1948,11 +1970,8 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> = {
   },
   // Portkey's caught errors (docs/portkey.md § Caught errors): one debug.log line each while it exists.
   "POST /client/caught": async ({ req }) => {
-    const body: Untrusted<CaughtErrorRequest> = await jsonBody<CaughtErrorRequest>(req).catch((err: unknown) => {
-      traceCatch(err);
-      return {};
-    });
-    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal<RouteRefusalCode>, 400);
+    const body = await jsonBody<CaughtErrorRequest>(req);
+    if (!Array.isArray(body.errors)) return json({ ok: false, reason: "bad-request" } satisfies Refusal, 400);
     const list: unknown[] = body.errors.slice(0, CAUGHT_BATCH_CAP);
     const device = deviceOf(req)?.slice(0, 8) ?? "?";
     for (const e of list) {
@@ -2012,12 +2031,11 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> = {
   },
 };
 
-/** `/sessions/<id>/<verb>` routes, keyed `<method> <verb>`; the dispatcher decodes the id. */
-const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: RouteCtx) => Response | Promise<Response>>> = {
+type SessionHandler = (id: string, ctx: RouteCtx) => Response | Promise<Response>;
+
+/** Every `/sessions/<id>/<verb>` route, keyed `<method> <verb>`; the dispatcher decodes and checks the id. */
+const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, SessionHandler> = {
   "GET transcript": async (id, { url }) => {
-    // Same shape check as /stream/open (and enforced again inside the resolver): a
-    // metacharacter id must 400, not glob its way into other sessions' transcripts.
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     // Fast path: the client holds this exact transcript revision (`?rev=`), so skip rebuilding
     // and re-shipping the turns — the payload that scales with thread length. Everything
     // that can change WITHOUT the file changing still ships fresh: the pending
@@ -2027,7 +2045,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     // run dirs, the screen-read workflow total). The client merges these over its held turns.
     const wantRev = url.searchParams.get("rev");
     if (wantRev) {
-      const txId = (await parkedJobSessions()).get(id) ?? id;
+      const txId = await shownSessionId(id);
       const at = await transcriptRevAt(txId);
       if (at && at.rev === wantRev) {
         const [pane, subagents, pendingScripts] = await Promise.all([
@@ -2035,23 +2053,11 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
           listSubagents(at.paths),
           pendingScriptsFor(at.paths, at.liveSince),
         ]);
-        const capture = pane ? await capturePane(pane) : "";
-        const pt = pendingToolCall(txId);
-        const statusline = pane ? await readPaneStatusline(pane, capture) : {};
-        const approval = resolveApproval(txId, id, pt, pane, capture);
         return json({
           unchanged: true,
           rev: at.rev,
-          ...pendingToolFields(pt),
           subagents, // always present here ([] clears) — the client overwrites its copy
-          pendingScripts: pendingScripts.length > 0 ? withScreenTotals(pendingScripts, capture) : undefined, // omitted clears, as in the full payload
-          approval,
-          dialog: pane ? resolveDialog(await nativeStatus(id), approval, pt, capture) : null,
-          ...statusline,
-          macDraft: pane ? await macDraft(txId, pane) : null,
-          ...(await compactingField(txId)),
-          autoCompactWindow: await autoCompactWindow(),
-          contextWindow: contextWindow(txId, statusline.statusline),
+          ...(await liveState(id, txId, pane, pendingScripts)),
         } satisfies TranscriptUnchanged);
       }
     }
@@ -2065,7 +2071,6 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     return json(await sessionSkills(id));
   },
   "POST dictate": async (id, { req }) => {
-    if (!isValidSessionId(id)) return json({ ok: false, reason: "bad-id" } satisfies DictateRefusal, 400);
     const key = openaiKey();
     if (!key) return json({ ok: false, reason: "dictation-unavailable" } satisfies DictateRefusal, 409);
     const form = await req.formData().catch((err: unknown) => {
@@ -2112,7 +2117,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     if (!rel) return json({ ok: false, reason: "no-path" } satisfies Refusal, 400);
     const root = await repoRootForSession(id);
     if (!root) return json({ ok: false, reason: "no-repo" } satisfies Refusal, 404);
-    const abs = safeRepoPath(root, decodeURIComponent(rel));
+    const abs = safeRepoPath(root, rel);
     if (!abs) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     const relPath = relTo(root, abs);
     const changed = await cachedBranchChanges(id);
@@ -2130,7 +2135,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     // param still wins. Within a tier the lookup is scoped to THAT tier — a rename
     // committed but not pushed is a rename in one range and an ordinary file in the next.
     const origParam = url.searchParams.get("orig");
-    const origAbs = origParam ? safeRepoPath(root, decodeURIComponent(origParam)) : null;
+    const origAbs = origParam ? safeRepoPath(root, origParam) : null;
     let orig = origAbs ? relTo(root, origAbs) : undefined;
     if (!orig) orig = (tier?.files ?? changed?.files ?? []).find((f) => f.path === relPath)?.orig;
     if (tier?.to) return json(await rangeDiff(root, tier.from, tier.to, relPath, orig));
@@ -2145,11 +2150,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     return json(await sessionPrs(id));
   },
   "POST handoff": async (id, { req }) => {
-    // A JSON null refuses as bad-decision here (400), where other routes answer it with the 500.
-    const body: Untrusted<SessionVerbBodies["handoff"]> = await jsonBody<SessionVerbBodies["handoff"]>(req).catch((err: unknown) => {
-      traceCatch(err);
-      return {};
-    });
+    const body = await jsonBody<SessionVerbBodies["handoff"]>(req);
     if (typeof body.offerId !== "string" || (body.decision !== "approve" && body.decision !== "decline")) {
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
@@ -2165,9 +2166,9 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
-    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal<"bad-args">, 400);
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     const toolUseId = body.toolUseId; // the card's tool
-    const txId = (await parkedJobSessions()).get(id) ?? id;
+    const txId = await shownSessionId(id);
     const r = await decideSessionApproval(id, txId, body.decision, { reason, toolUseId });
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
@@ -2248,7 +2249,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
       return json({ ok: false, reason: "bad-selection" } satisfies Refusal<AnswerRefusalCode>, 400);
     // A parked job's open question lives in the JOB session's hook state; its pane
     // resolves back through the parent (resolveSessionPane's parked-job join).
-    const txId = (await parkedJobSessions()).get(id) ?? id;
+    const txId = await shownSessionId(id);
     const r = await answerSessionQuestion(txId, sels, toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
@@ -2260,7 +2261,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     const body = await jsonBody<SessionVerbBodies["clarify"]>(req);
     if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies ClarifyReply, 400);
     // Same parked-job routing as /answer: the held question is keyed by the job's id.
-    const r = await clarifySessionQuestion((await parkedJobSessions()).get(id) ?? id, body.toolUseId);
+    const r = await clarifySessionQuestion(await shownSessionId(id), body.toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
   },
@@ -2454,17 +2455,18 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
   },
 };
 
-/** Routes with more than a session id in the path, by pattern; the handler gets the match. */
-const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArray, ctx: RouteCtx) => Response | Promise<Response> }[] = [
+const sessionRoutes = new Map<string, SessionHandler>(Object.entries(SESSION_ROUTES));
+
+/** Routes that match a path by pattern; the handler gets its first two groups decoded (`pathParts`). */
+const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (parts: PathParts, ctx: RouteCtx) => Response | Promise<Response> }[] = [
   // readReport validates the id
   {
     method: "GET",
     path: /^\/reports\/([^/]+)(?:\/([1-9]\d?))?$/,
-    handle: async (m, { url }) => {
+    handle: async ([id, imageNumber], { url }) => {
       const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
-      const id = m[1]!;
-      if (m[2]) {
-        const image = await reportImage(id, Number(m[2]));
+      if (imageNumber) {
+        const image = await reportImage(id, Number(imageNumber));
         if (!image) return json({ ok: false }, 404, headers);
         return new Response(image.file, { headers: { ...headers, "content-type": image.type } });
       }
@@ -2489,10 +2491,8 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArr
   {
     method: "GET",
     path: IMAGE_PATH,
-    handle: async (m) => {
-      const id = decodeURIComponent(m[1]!);
-      const txId = (await parkedJobSessions()).get(id) ?? id;
-      const img = await readTranscriptImage(txId, decodeURIComponent(m[2]!));
+    handle: async ([id, ref]) => {
+      const img = await readTranscriptImage(await shownSessionId(checkedSessionId(id)), ref);
       if (!img) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       // A ref names one record's block, which Claude Code never rewrites — cache for good.
       return new Response(img.bytes, {
@@ -2506,10 +2506,8 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArr
   {
     method: "GET",
     path: /^\/sessions\/([^/]+)\/subagents\/([^/]+)$/,
-    handle: async (m) => {
-      const id = decodeURIComponent(m[1]!);
-      const agentId = decodeURIComponent(m[2]!);
-      const tx = await getSubagentTranscript(id, agentId);
+    handle: async ([id, agentId]) => {
+      const tx = await getSubagentTranscript(await shownSessionId(checkedSessionId(id)), agentId);
       if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       return json(tx);
     },
@@ -2517,8 +2515,7 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArr
   {
     method: "POST",
     path: /^\/dictation\/([^/]+)\/clean$/,
-    handle: async (m) => {
-      const takeId = decodeURIComponent(m[1]!);
+    handle: async ([takeId]) => {
       const p = takeDictation(takeId);
       if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       const t0 = performance.now();
@@ -2545,6 +2542,26 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (m: RegExpMatchArr
 /** `/sessions/<id>/<verb>`: the id and the verb. The fixtures early-return reads its transcript through it too, so `?tail` can't diverge between demo and production. */
 const SESSION_PATH = /^\/sessions\/([^/]+)\/([a-z-]+)$/;
 
+type PathParts = [first: string, second: string];
+
+/** The two groups `pattern` captures in a request path, %-decoded once ("" for one that matched nothing), or null when it doesn't match. */
+function pathParts(path: string, pattern: RegExp): PathParts | null {
+  const m = path.match(pattern);
+  if (!m) return null;
+  try {
+    return [decodeURIComponent(m[1] ?? ""), decodeURIComponent(m[2] ?? "")];
+  } catch (err) {
+    traceCatch(err); // a malformed %-escape
+    throw new BadRequest("bad-args");
+  }
+}
+
+/** `id` when it has a session id's shape. Any other reaches no route: a metacharacter would glob its way into other sessions' transcripts. */
+function checkedSessionId(id: string): string {
+  if (!isValidSessionId(id)) throw new BadRequest("bad-args");
+  return id;
+}
+
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -2564,9 +2581,9 @@ async function route(req: Request): Promise<Response> {
   if (FIXTURES) {
     // The canned transcript honors `?tail` too — this branch returns before the
     // real transcript handler below, and the design loop needs the partial paint.
-    const [, fixtureTx, verb] = (method === "GET" && path.match(SESSION_PATH)) || [];
-    if (fixtureTx !== undefined && verb === "transcript")
-      return json(applyTail(fixtureTranscript(fixtureTx), url.searchParams.get("tail")));
+    const [fixtureId, noun] = (method === "GET" && pathParts(path, SESSION_PATH)) || [];
+    if (fixtureId !== undefined && noun === "transcript")
+      return json(applyTail(fixtureTranscript(fixtureId), url.searchParams.get("tail")));
     const fixture = fixtureData(method, path, url.searchParams);
     if (fixture !== undefined) return json(fixture);
     const shared =
@@ -2584,21 +2601,12 @@ async function route(req: Request): Promise<Response> {
   const ctx: RouteCtx = { req, url };
   const exact = ROUTES[`${method} ${path}`];
   if (exact) return await exact(ctx);
-  const [, rawId, verb] = path.match(SESSION_PATH) ?? [];
-  const sessionRoute = rawId !== undefined && verb !== undefined ? SESSION_ROUTES[`${method} ${verb}`] : undefined;
-  if (rawId !== undefined && sessionRoute) {
-    let id: string;
-    try {
-      id = decodeURIComponent(rawId);
-    } catch (err) {
-      traceCatch(err); // a malformed %-escape: the request's fault, whichever verb it names
-      return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    }
-    return await sessionRoute(id, ctx);
-  }
+  const session = pathParts(path, SESSION_PATH);
+  const sessionRoute = session && sessionRoutes.get(`${method} ${session[1]}`);
+  if (sessionRoute) return await sessionRoute(checkedSessionId(session[0]), ctx);
   for (const r of PATTERN_ROUTES) {
-    const m = r.method === method ? path.match(r.path) : null;
-    if (m) return await r.handle(m, ctx);
+    const parts = r.method === method ? pathParts(path, r.path) : null;
+    if (parts) return await r.handle(parts, ctx);
   }
   return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
 }
@@ -2740,6 +2748,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
         return await compressJson(req, await route(req));
       } catch (e) {
         traceCatch(e);
+        if (e instanceof BadRequest) return json({ ok: false, reason: e.reason } satisfies Refusal, 400);
         const url = new URL(req.url);
         console.error(`unhandled error on ${req.method} ${url.pathname}:`, e);
         return json({ ok: false, reason: "internal-error" } satisfies Refusal, 500);

@@ -21,10 +21,11 @@ import {
   transcript,
 } from "./state.js";
 import { bangKey, isSlashCommand } from "./transcript.js";
-import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, NO_RESPONSE, slowTimeout } from "./net.js";
+import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
-import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
+import { FailureNotice, flashError, flashNotice, warningIcon } from "./feedback.js";
 import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
+import { post, postVerb } from "./request.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
 import { archivedSession, listTitle } from "./session-format.js";
 import {
@@ -58,14 +59,7 @@ import {
 import { traceCatch } from "./trace.js";
 
 /**
- * @typedef {import("../../types").ActionReply} ActionReply
- * @typedef {import("../../types").DictationCleanup} DictationCleanup
- * @typedef {import("../../types").DictationForgetRequest} DictationForgetRequest
- * @typedef {import("../../types").DictationOutcome} DictationOutcome
- * @typedef {import("../../types").DictationOutcomeRequest} DictationOutcomeRequest
  * @typedef {import("../../types").HistoryPayload} HistoryPayload
- * @typedef {import("../../types").MessageRequest} MessageRequest
- * @typedef {import("../../types").Refusal} Refusal
  * @typedef {import("../../types").SlashCommand} SlashCommand
  * @typedef {import("./failed-sends.js").FailedSend} FailedMessage
  * @typedef {import("./failed-sends.js").SendableMessage} SendableMessage
@@ -443,9 +437,9 @@ export function Composer({ disabled, status, retry }) {
   // OVERLAY so the button becomes Send this frame — the
   // overlay is applied over every incoming payload, so a snapshot computed pre-interrupt
   // can't flicker Stop back; it retires when the server shows non-running, or expires.
-  // A bare POST (not action(), which would immediately refetch) sends the interrupt; the
+  // `postVerb` (not action(), which would immediately refetch) sends the interrupt; the
   // server's reconciler pushes the real "ready" ~1.5-3s later.
-  function onStop() {
+  async function onStop() {
     if (!stopArmed.current) {
       stopArmed.current = true;
       rerender();
@@ -490,42 +484,21 @@ export function Composer({ disabled, status, retry }) {
     // box. If the restore never fires, the raised keyboard is still where an interrupting
     // user is headed next.
     if (lastSentText.get(id)?.text && ref.current) ref.current.focus();
-    const restore = (/** @type {string} */ reason) => {
-      flashError(`✗ ${reason}`);
+    const reply = await postVerb(id, "interrupt", {});
+    if (!reply.ok) {
+      flashError(`✗ ${reply.reason}`);
       clearStatusOverlay(id); // failed → the true "running" resurfaces (Stop returns)
       interruptRestore.value = null; // the turn keeps running — nothing was handed back
-    };
-    fetch(`/sessions/${encodeURIComponent(id)}/interrupt`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    })
-      .then(async (r) => {
-        /** @type {Partial<ActionReply>} */
-        let d;
-        try {
-          d = await bridgeJson(r);
-        } catch (err) {
-          traceCatch(err);
-          d = {};
-        }
-        return d;
-      })
-      .then((d) => {
-        if (d && d.ok === false) return restore(d.reason || "interrupt failed");
-        if (typeof d?.queued !== "boolean") return; // no read of Claude's queue — keep the guess
-        // A send confirmed queued before the tap was already in the file at the bridge's
-        // read, so its "not queued" means Claude took it. One confirmed after may postdate it.
-        const nowQueued = d.queued || (!sentAtTap && sentQueued());
-        if (nowQueued === queued) return;
-        if (!nowQueued) return arm();
-        if (interruptRestore.value?.sessionId === id) interruptRestore.value = null;
-        clearStatusOverlay(id); // the queue auto-submits — the session keeps running
-      })
-      .catch((err) => {
-        traceCatch(err);
-        return restore(NO_RESPONSE);
-      });
+      return;
+    }
+    if (typeof reply.queued !== "boolean") return; // no read of Claude's queue — keep the guess
+    // A send confirmed queued before the tap was already in the file at the bridge's
+    // read, so its "not queued" means Claude took it. One confirmed after may postdate it.
+    const nowQueued = reply.queued || (!sentAtTap && sentQueued());
+    if (nowQueued === queued) return;
+    if (!nowQueued) return arm();
+    if (interruptRestore.value?.sessionId === id) interruptRestore.value = null;
+    clearStatusOverlay(id); // the queue auto-submits — the session keeps running
   }
   function closeSlash() {
     if (!slash.current.open) return;
@@ -792,43 +765,23 @@ export function Composer({ disabled, status, retry }) {
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
     // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
-    /** @type {import("../../types").DictateResponse | import("../../types").DictateRefusal | { ok: false, reason: typeof NO_RESPONSE | `${number}` }} */
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
     // response at all keeps retrying for DICTATION_OFFLINE_MS.
     const t0 = Date.now();
     for (let attempt = 1; ; attempt++) {
-      let status = 0;
-      try {
-        const r = await fetch(`/sessions/${encodeURIComponent(forSid)}/dictate`, {
-          method: "POST",
-          body: fd,
-          signal: AbortSignal.timeout(60_000),
-        });
-        status = r.status;
-        try {
-          res = await bridgeJson(r);
-        } catch (err) {
-          traceCatch(err);
-          res = { ok: false, reason: `${r.status}` };
-        }
-      } catch (err) {
-        traceCatch(err);
-        res = {
-          ok: false,
-          reason: err instanceof Object && "name" in err && err.name === "TimeoutError" ? "transcribe-failed" : NO_RESPONSE,
-        };
-      }
-      const reason = "reason" in res ? res.reason : undefined;
-      const offline = reason === NO_RESPONSE && Date.now() - t0 < DICTATION_OFFLINE_MS;
-      if (res.ok || (status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
+      res = await postVerb(forSid, "dictate", fd, { signal: AbortSignal.timeout(60_000) });
+      if (res.ok) break;
+      const { status, reason } = res;
+      const offline = status === 0 && !res.timedOut && Date.now() - t0 < DICTATION_OFFLINE_MS;
+      if ((status >= 400 && status < 500) || (attempt >= DICTATION_ATTEMPTS && !offline)) break;
       if (attempt === DICTATION_ATTEMPTS) flashNotice("No connection — the recording is kept and retried");
       dtrace("retry", { attempt, status, reason });
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
-    if (!res.ok) return flashError(`✗ ${reasonText(res, "")}`);
+    if (!res.ok) return flashError(`✗ ${res.timedOut ? "transcription failed — try again" : res.reason}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
     if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
     const prev = (readDrafts()[forSid] || {}).text || "";
@@ -868,22 +821,14 @@ export function Composer({ disabled, status, retry }) {
   // "finished, nothing to fix" never looks like "still running".
   /** @param {string} forSid @param {string} id @param {Dictated} entry */
   async function cleanDictation(forSid, id, entry) {
-    /** @type {DictationCleanup | Refusal | null} */
-    let res;
     setCleaning((n) => n + 1);
-    try {
-      const r = await fetch(`/dictation/${encodeURIComponent(id)}/clean`, { method: "POST", signal: AbortSignal.timeout(45_000) });
-      res = await bridgeJson(r);
-    } catch (err) {
-      traceCatch(err);
-      res = null; // the raw transcript stays — cleanup is an improvement, not a requirement
-    } finally {
-      setCleaning((n) => n - 1);
-    }
+    // A failure keeps the raw transcript: cleanup is an improvement, not a requirement.
+    const res = await post(`/dictation/${encodeURIComponent(id)}/clean`, {}, { signal: AbortSignal.timeout(45_000) });
+    setCleaning((n) => n - 1);
     const el = ref.current;
     // Sent already, or dictated into another session's draft: nothing here to report on.
     if (!dictations.current.includes(entry) || selectedId.value !== forSid || !el) return;
-    if (!res || !res.ok || !res.text) return flashNotice("Cleanup failed — kept as dictated");
+    if (!res.ok || !res.text) return flashNotice("Cleanup failed — kept as dictated");
     if (res.guarded) return flashNotice("Cleanup dropped words — kept as dictated");
     if (res.text === entry.raw) return flashNotice("✓ Cleanup: nothing to fix");
     const at = el.value.indexOf(entry.raw);
@@ -908,34 +853,18 @@ export function Composer({ disabled, status, retry }) {
   // What dictation inserted vs what was finally sent (tuning signal). Hand fixes it learned
   // as mis-hearings come back a few seconds later; a wrong one is undone from the notice.
   /** @param {string} forSid @param {string} sent @param {Dictated[]} list */
-  function logDictations(forSid, sent, list) {
+  async function logDictations(forSid, sent, list) {
     if (!list.length) return;
-    fetch("/dictation/outcome", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(/** @satisfies {DictationOutcomeRequest} */ ({ sessionId: forSid, dictations: list, sent })),
-      signal: slowTimeout(), // the bridge answers after its term checks (≤20s); the default 12s would read as offline
-    })
-      .then(/** @returns {Promise<DictationOutcome | Refusal>} */ (r) => bridgeJson(r))
-      .then((reply) => {
-        const learned = "reason" in reply ? undefined : reply.learned;
-        if (!learned?.length) return;
-        const forget = () =>
-          void fetch("/dictation/forget", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(/** @satisfies {DictationForgetRequest} */ ({ pairs: learned })),
-          })
-            .then((r) => (r.ok ? flashNotice("Forgotten") : flashError("✗ Couldn't forget it")))
-            .catch((err) => {
-              traceCatch(err);
-              return flashError("✗ Couldn't forget it");
-            });
-        flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, forget);
-      })
-      .catch((err) => {
-        traceCatch(err);
-      });
+    // Slow: the bridge answers after its term checks (≤20s).
+    const reply = await post("/dictation/outcome", { sessionId: forSid, dictations: list, sent }, { signal: slowTimeout() });
+    if (!reply.ok || !reply.learned.length) return;
+    const { learned } = reply;
+    const forget = async () => {
+      const forgotten = await post("/dictation/forget", { pairs: learned });
+      if (forgotten.ok) flashNotice("Forgotten");
+      else flashError("✗ Couldn't forget it");
+    };
+    flashNotice(`Learned: ${learned.map((p) => `${p.heard} → ${p.meant}`).join(", ")}`, () => void forget());
   }
   function send() {
     const el = ref.current;
@@ -984,8 +913,6 @@ export function Composer({ disabled, status, retry }) {
   /** @param {SendableMessage} message */
   async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
     const { sid, text, items, usedDraft, dictated } = message;
-    /** @type {`/sessions/${string}/message`} */
-    const url = `/sessions/${encodeURIComponent(sid)}/message`;
     // Optimistic status: a delivered message means the turn is (about to be) running —
     // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
     // A prompt to an idle session opens a new exchange; until it lands the thread's live
@@ -1000,7 +927,7 @@ export function Composer({ disabled, status, retry }) {
     }
     function onSuccess() {
       forgetFailed(message);
-      logDictations(sid, text, dictated);
+      void logDictations(sid, text, dictated);
     }
     if (items.length === 0) {
       /** @type {import("./state.js").PendingSend} */
@@ -1010,7 +937,7 @@ export function Composer({ disabled, status, retry }) {
       pendingSends.value = [...pendingSends.value, entry];
       const candidate = { text, after, queued: false };
       lastSentText.set(sid, candidate);
-      const ok = await action(url, /** @satisfies {MessageRequest} */ ({ text, usedDraft }), { pushed: true, onFailure });
+      const ok = await action(sid, "message", { text, usedDraft }, { pushed: true, onFailure });
       if (!ok) {
         pendingSends.value = pendingSends.value.filter((p) => p !== entry);
         if (lastSentText.get(sid) === candidate) lastSentText.delete(sid);
@@ -1053,7 +980,7 @@ export function Composer({ disabled, status, retry }) {
     pendingImageSends.value = [...pendingImageSends.value, entry];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
     // the message, or the restored draft invites a second, duplicate send.
-    const ok = await action(url, fd, {
+    const ok = await action(sid, "message", fd, {
       pushed: true,
       signal: files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
       onFailure,

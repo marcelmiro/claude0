@@ -5,6 +5,7 @@ import { tapTarget } from "/tap-target.js";
 import { selectedId, sessions } from "./state.js";
 import { DEVICE_ID } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
+import { post } from "./request.js";
 import { flashError } from "./feedback.js";
 import { markRead, open } from "./data.js";
 import { watchShellUpdates } from "./update.js";
@@ -12,7 +13,6 @@ import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").PushRecent} PushRecent
- * @typedef {import("../../types").PushSubscribeRequest} PushSubscribeRequest
  * @typedef {import("../../types").PushSubscribed} PushSubscribed
  * @typedef {import("../../types").PushVapidKey} PushVapidKey
  * @typedef {import("../../types").Refusal} Refusal
@@ -42,16 +42,7 @@ async function subscribePush(reg) {
     applicationServerKey: b64urlToBytes(vapid.key),
   });
   const keys = sub.toJSON().keys;
-  await fetch("/push/subscribe", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(
-      /** @satisfies {PushSubscribeRequest} */ ({
-        deviceId: DEVICE_ID,
-        subscription: { endpoint: sub.endpoint, keys },
-      }),
-    ),
-  });
+  await post("/push/subscribe", { deviceId: DEVICE_ID, subscription: { endpoint: sub.endpoint, keys } });
 }
 
 // Runs after auth. Registers the SW (also wiring the notification-tap deep link),

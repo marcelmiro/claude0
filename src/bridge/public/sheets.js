@@ -5,16 +5,7 @@ import { configSheet, menuText, selectedId, sessionMenu, sessions, transcript } 
 import { notify } from "./feedback.js";
 import { activityAt, dotStyle, formatAge, listTitle, subLine } from "./session-format.js";
 import { open } from "./data.js";
-import {
-  actionJson,
-  archiveSession,
-  blockSession,
-  forkSession,
-  rewind,
-  snoozeSession,
-  unarchiveSession,
-  unparkSession,
-} from "./actions.js";
+import { action, archiveSession, blockSession, forkSession, rewind, snoozeSession, unarchiveSession, unparkSession } from "./actions.js";
 import { copyMessage, copyText } from "./clipboard.js";
 
 // Long-press action sheet for a user message: copy, or rewind to before it via Claude's
@@ -323,7 +314,7 @@ export function ConfigSheet() {
     const sid = selectedId.value;
     close();
     if (!sid) return;
-    const data = await actionJson(`/sessions/${encodeURIComponent(sid)}/config`, body);
+    const data = await action(sid, "config", body);
     if (data && data.line) notify(data.line); // Claude's verbatim confirmation (states the scope)
   };
   return html`

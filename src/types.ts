@@ -930,22 +930,29 @@ export interface TranscriptPayload extends SessionTranscript, PaneStatusline {
   partial?: true;
 }
 
-/** A `?rev=` GET whose transcript hasn't changed: only the fields that move without the file, merged over the held copy. */
-export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: SubagentSummary[] } & Pick<
-  TranscriptPayload,
-  | "pendingTool"
-  | "openQuestion"
-  | "openQuestions"
-  | "pendingScripts"
-  | "approval"
-  | "dialog"
-  | "macDraft"
-  | "compacting"
-  | "compactingSince"
-  | "autoCompactWindow"
-  | "contextWindow"
-> &
-  PaneStatusline;
+/**
+ * What moves without the transcript file changing: the pane's screen, the hook state, the
+ * background scripts and Claude Code's settings. Both transcript answers carry it whole, and an
+ * omitted field means cleared.
+ */
+export type TranscriptLive = PaneStatusline &
+  Pick<
+    TranscriptPayload,
+    | "pendingTool"
+    | "openQuestion"
+    | "openQuestions"
+    | "pendingScripts"
+    | "approval"
+    | "dialog"
+    | "macDraft"
+    | "compacting"
+    | "compactingSince"
+    | "autoCompactWindow"
+    | "contextWindow"
+  >;
+
+/** A `?rev=` GET whose transcript hasn't changed: only the live fields, merged over the held copy. */
+export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: SubagentSummary[] } & TranscriptLive;
 
 /** The turns after `fromIndex` of the revision `baseRev`, which the client holds. */
 export interface TranscriptAppendCut {
@@ -1010,8 +1017,13 @@ export type StreamFrame = { seq: number; computedAt: number } & (
 /** The request guard's 403 (`bridge/request-guard.ts`). */
 export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
 
-/** What every protected route can answer besides its own codes: the guard's 403, an unhandled throw's 500, and the fixtures bridge's 404 for a route it doesn't fake. */
-export type AnyRouteRefusalCode = GuardRefusalCode | "internal-error" | "no-fixture";
+/**
+ * What every protected route can answer besides its own codes: the guard's 403, the 400 for a
+ * path or argument it can't read (`bad-args`) or a body that isn't a JSON object
+ * (`bad-request`), an unhandled throw's 500, and the fixtures bridge's 404 for a route it
+ * doesn't fake.
+ */
+export type AnyRouteRefusalCode = GuardRefusalCode | "bad-args" | "bad-request" | "internal-error" | "no-fixture";
 
 /** What `core/session-api.ts`'s session verbs refuse with (`SendResult`); the bridge sends them as they are. */
 export type SendRefusalCode =
@@ -1050,17 +1062,15 @@ export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selectio
 export type ClarifyRefusalCode = "no-question" | "stale-question" | "no-pane" | "not-presented";
 
 /** `POST /sessions/:id/dictate`'s own codes. */
-export type DictateRefusalCode = "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
+export type DictateRefusalCode = "dictation-unavailable" | "no-audio" | "transcribe-failed";
 
 /** The codes `bridge/server.ts`'s routes answer themselves, an unmatched path's `not-found` among them. */
 export type RouteRefusalCode =
   | "vapid-unavailable"
-  | "bad-args"
   | "busy"
   | "not-found"
   | "no-device"
   | "clean-failed"
-  | "bad-request"
   | "write-failed"
   | "no-repo"
   | "no-path"
@@ -1094,7 +1104,7 @@ export interface Refusal<R extends RefusalCode = RefusalCode> {
 export type GuardRefusal = Refusal<GuardRefusalCode>;
 
 /** `POST /shell` when it refuses. */
-export type ShellRefusal = Refusal<"bad-args" | "busy" | AnyRouteRefusalCode>;
+export type ShellRefusal = Refusal<"busy" | AnyRouteRefusalCode>;
 
 /** `core/handoff.ts`'s `decideHandoff` refusals: a sentence portkey shows as it is, not a code. */
 export type HandoffRefusalText =
@@ -1132,10 +1142,10 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
 }
 
 /** `POST /sessions/:id/answer`'s reply. */
-export type AnswerReply = ActionReply<AnswerRefusalCode | "bad-args" | AnyRouteRefusalCode>;
+export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
 
 /** `POST /sessions/:id/clarify`'s reply. */
-export type ClarifyReply = ActionReply<ClarifyRefusalCode | "bad-args" | AnyRouteRefusalCode>;
+export type ClarifyReply = ActionReply<ClarifyRefusalCode | AnyRouteRefusalCode>;
 
 /** One row of `GET /repos`: the new-session picker and History's repo chips. */
 export interface RepoEntry {
@@ -1498,10 +1508,14 @@ export type EffortArg = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode
 /** `POST /sessions/:id/config`: exactly one of a model or an effort to switch to. */
 export type ConfigRequest = { model: ModelArg } | { effort: EffortArg };
 
+/** A verb with no arguments. */
+type NoArgs = Record<string, never>;
+
 /**
- * Each `POST /sessions/:id/<verb>` JSON body, by verb. Portkey's `action()` takes the one its
- * path ends in and each route reads its own, so the two sides can't pair a verb with
- * different types. A verb with no arguments sends `{}`.
+ * Every `POST /sessions/:id/<verb>`, with its body. The bridge's route table has exactly these
+ * verbs (`SESSION_ROUTES`), each reading its own body, and portkey's `postVerb` sends the body
+ * its verb names, so a verb missing or misspelled on either side fails the typecheck. The two
+ * that carry files take form data: `dictate` always, `message` when it has attachments.
  */
 export interface SessionVerbBodies {
   message: MessageRequest;
@@ -1514,8 +1528,41 @@ export interface SessionVerbBodies {
   snooze: SnoozeRequest;
   block: BlockRequest;
   config: ConfigRequest;
-  archive: Record<string, never>;
-  unpark: Record<string, never>;
-  unarchive: Record<string, never>;
-  fork: Record<string, never>;
+  dictate: FormData;
+  archive: NoArgs;
+  unpark: NoArgs;
+  unarchive: NoArgs;
+  restore: NoArgs;
+  fork: NoArgs;
+  interrupt: NoArgs;
+  read: NoArgs;
+  "clear-input": NoArgs;
 }
+
+export type SessionVerb = keyof SessionVerbBodies;
+
+/** What a session verb answers. */
+export type SessionVerbReply<V extends SessionVerb> = V extends "answer"
+  ? AnswerReply
+  : V extends "clarify"
+    ? ClarifyReply
+    : V extends "dictate"
+      ? DictateResponse | DictateRefusal
+      : ActionReply;
+
+/**
+ * Every other POST portkey waits on, with its body and its reply: portkey's `post` and the
+ * bridge's `ROUTES` both take their paths from here.
+ */
+export interface BridgePosts {
+  "/sessions/new": { body: NewSessionRequest; reply: ActionReply };
+  "/stream/open": { body: StreamOpenRequest; reply: ActionReply };
+  "/push/subscribe": { body: PushSubscribeRequest; reply: ActionReply };
+  "/shell": { body: ShellRequest; reply: ShellRunReply | ShellRefusal };
+  "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
+  "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
+  [clean: `/dictation/${string}/clean`]: { body: NoArgs; reply: DictationCleanup | Refusal };
+}
+
+/** What `GET /sessions/:id/<noun>` reads. */
+export type SessionRead = "transcript" | "skills" | "changes" | "diff" | "pr";

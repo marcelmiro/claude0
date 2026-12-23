@@ -54,6 +54,7 @@ import {
   traceNet,
 } from "./net.js";
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
+import { post, postVerb } from "./request.js";
 import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 import { traceCatch } from "./trace.js";
@@ -67,7 +68,6 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("../../types").TranscriptEvent} TranscriptEvent
  * @typedef {import("../../types").GuardRefusal} GuardRefusal
  * @typedef {import("../../types").SessionTranscript} SessionTranscript
- * @typedef {import("../../types").StreamOpenRequest} StreamOpenRequest
  */
 
 // Last-fetched payloads per session, so re-opening a session paints instantly
@@ -296,9 +296,7 @@ export function setStatusOverlay(sid, status, ms = 10000, unblock = false) {
 /** @param {string} sid */
 export function setUnblockOverlay(sid) {
   setStatusOverlay(sid, "running", 4000, true);
-  fetch(`/sessions/${encodeURIComponent(sid)}/read`, { method: "POST" }).catch((err) => {
-    traceCatch(err);
-  });
+  void postVerb(sid, "read", {});
 }
 
 /** @param {string} sid */
@@ -633,9 +631,7 @@ function applyTranscript(id, data) {
         // text now lives in this composer): a lingering occupied input silently flips
         // every future pre-stream interrupt from revert to keep, and feeds the next
         // send's draft guard a phantom draft. Recoverable at the Mac via C-y.
-        fetch(`/sessions/${encodeURIComponent(id)}/clear-input`, { method: "POST" }).catch((err) => {
-          traceCatch(err);
-        });
+        void postVerb(id, "clear-input", {});
       }
       composerPrefill.value = { text: ir.text, sessionId: id, keepDraft: true };
       pendingSends.value = pendingSends.value.filter((p) => p.text !== ir.text);
@@ -757,15 +753,7 @@ let openSubChain = Promise.resolve();
 // `handover`: the user opened this thread, so this device takes the session's push
 // (handOverSource). Reconnects and rebases re-post without it — they aren't a look.
 const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null, handover = false) =>
-  fetch("/stream/open", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(/** @satisfies {StreamOpenRequest} */ ({ sessionId, rev, handover: handover ? true : undefined })),
-  }).catch((err) => {
-    traceCatch(err);
-
-    /* the fallback GET path still keeps the thread alive */
-  });
+  post("/stream/open", { sessionId, rev, handover: handover ? true : undefined }); // a failed one: the fallback GET path still keeps the thread alive
 /** @param {string | null} sessionId */
 function openSubscription(sessionId) {
   openSubChain = openSubChain.then(() => postSubscription(sessionId));
@@ -1110,9 +1098,7 @@ export function markRead(id) {
       // copy still flagged unread would resurrect the glow until the server's own clear.
       if (rawSessions) rawSessions = rawSessions.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
       sessions.value = sessions.value.map((x) => (x.id === id ? { ...x, unread: false, held: false } : x));
-      fetch(`/sessions/${encodeURIComponent(id)}/read`, { method: "POST" }).catch((err) => {
-        traceCatch(err);
-      });
+      void postVerb(id, "read", {});
     }, 2000),
   );
 }

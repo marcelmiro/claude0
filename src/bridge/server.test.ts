@@ -64,6 +64,17 @@ test("a saved send can find its exact session beyond the first page of History",
   expect(await ids("id=old-")).toEqual([]);
 });
 
+test("two History requests at once share one read of the transcripts", async () => {
+  await post("/sessions/history-once/archive", {}); // drops the cached History
+  const glob = spyOn(Bun, "Glob");
+  try {
+    for (const res of await Promise.all([get("/history"), get("/history")])) expect(res.status).toBe(200);
+    expect(glob.mock.calls.map(String).filter((pattern) => pattern === "*/*.jsonl")).toHaveLength(1);
+  } finally {
+    glob.mockRestore();
+  }
+});
+
 test("the guard refuses a foreign Host and cross-origin browser requests; the shell stays public", async () => {
   const status = async (path: string, headers: Record<string, string>, method = "GET") =>
     (await fetch(`${base}${path}`, { method, headers })).status;
@@ -515,17 +526,47 @@ test("routing: a session verb answers only its own method, an unknown one or ano
   await notFound(await fetch(`${base}/sessions`, { method: "DELETE" }));
   await notFound(await get("/sessions/rt-id/snooze"));
   await notFound(await post("/sessions/rt-id/frobnicate", {}));
+  await notFound(await get("/sessions/rt-id/constructor"));
   const { InboxStore } = await import("../core/inbox-store");
   const store = new InboxStore();
+  const before = store.dispositions().size;
   try {
-    // %252D decodes once to %2D; a second decode would make it "-".
-    expect((await post("/sessions/rt%252Denc/snooze", { preset: "4h" })).status).toBe(200);
-    expect(store.dispositions().get("rt%2Denc")?.kind).toBe("snoozed");
-    // A malformed escape is the request's fault on every verb: 400, never the decoder's throw.
-    for (const res of [await get("/sessions/%/diff"), await post("/sessions/%E0%A4%A/snooze", { preset: "4h" })]) {
+    expect((await post("/sessions/rt%2Denc/snooze", { preset: "4h" })).status).toBe(200);
+    expect(store.dispositions().get("rt-enc")?.kind).toBe("snoozed");
+    // Refused before any route runs, whichever it names: a malformed escape, and an id no
+    // session has (%252D decodes once to %2D; a second decode would make it "-").
+    for (const res of [
+      await get("/sessions/%/diff"),
+      await post("/sessions/%E0%A4%A/snooze", { preset: "4h" }),
+      await post("/sessions/rt%252Denc/snooze", { preset: "4h" }),
+      await get("/sessions/*/skills"),
+      await get("/sessions/%/subagents/a1"),
+      await get("/sessions/*/subagents/a1"),
+      await get("/sessions/%/image/u/0"),
+      await get("/reports/%"),
+      await post("/dictation/%/clean", {}),
+    ]) {
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ ok: false, reason: "bad-args" });
     }
+    expect(store.dispositions().size).toBe(before + 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("a body that isn't a JSON object is refused, never read as an empty one", async () => {
+  const { InboxStore } = await import("../core/inbox-store");
+  const store = new InboxStore();
+  try {
+    for (const body of ["", "not json", "null", "[]", '"text"']) {
+      for (const path of ["/sessions/bad-body/block", "/sessions/bad-body/handoff", "/sessions/new", "/client/errors"]) {
+        const res = await fetch(`${base}${path}`, { method: "POST", body });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ ok: false, reason: "bad-request" });
+      }
+    }
+    expect(store.dispositions().get("bad-body")).toBeUndefined(); // an empty body once blocked it with no note
   } finally {
     store.close();
   }

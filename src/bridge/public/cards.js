@@ -4,26 +4,18 @@ import { formatWakeAbs } from "/wake-abs.js";
 import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
 import { dialogSig, editedPath } from "./transcript.js";
-import { NO_RESPONSE } from "./net.js";
-import { bridgeJson } from "./bridge-json.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
+import { postVerb } from "./request.js";
 import { action } from "./actions.js";
-import { traceCatch } from "./trace.js";
 
 /**
  * @typedef {import("../../types").PendingQuestion} PendingQuestion
  * @typedef {Set<number> | number | null} QuestionPick a question's answer so far: a multi-select
  *   question's chosen option indices, else the one chosen index, or null before a choice
  */
-/** @typedef {import("../../types").AnswerReply} AnswerReply */
 /** @typedef {import("../../types").AnswerRequest} AnswerRequest */
-/** @typedef {import("../../types").ClarifyReply} ClarifyReply */
-/** @typedef {import("../../types").ClarifyRequest} ClarifyRequest */
-/** @typedef {import("../../types").DecisionRequest} DecisionRequest */
 /** @typedef {import("../../types").DialogChoice} DialogChoice */
-/** @typedef {import("../../types").DialogRequest} DialogRequest */
-/** @typedef {import("../../types").HandoffRequest} HandoffRequest */
 
 // The initial scroll belongs to Detail (including search and restored reading positions).
 // Only an explicit change of step or expanded command should move the reader here.
@@ -50,14 +42,14 @@ function DecisionHeading({ label, hint, title }) {
 /** @param {{ questions: PendingQuestion[], toolUseId: string, onResize: () => void }} props */
 export function QuestionCard({ questions, toolUseId, onResize }) {
   // Optimistic: unlock the composer on answer, before the POST and refetch. Reverts with
-  // a bespoke message on failure. Raw fetch (not action(), which auto-flashes the raw
+  // a bespoke message on failure. `postVerb` (not action(), which auto-flashes the raw
   // reason code). After a SUCCESSFUL answer there is no idle transcript poll and a
   // swallowed answer produces no SSE event, so a verify timer drives the refetch: if
   // the SAME question is still open ~8s after the server accepted, the answer didn't
   // land — re-show the card so the user can retry, instead of hiding it forever.
   // (The old blind 5s timer re-showed the card during ordinarily-slow successful
   // resolutions, inviting the double-tap this replaced.)
-  const post = (/** @type {AnswerRequest["selections"]} */ selections) => {
+  const post = async (/** @type {AnswerRequest["selections"]} */ selections) => {
     const id = selectedId.value;
     if (!id) return;
     decidingQuestion.value = { id, toolUseId };
@@ -67,114 +59,63 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       const dq = decidingQuestion.value;
       return dq && dq.id === id && dq.toolUseId === toolUseId;
     };
-    fetch(`/sessions/${encodeURIComponent(id)}/answer`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(/** @satisfies {AnswerRequest} */ ({ selections, toolUseId })),
-    })
-      .then(async (r) => {
-        /** @type {Partial<AnswerReply>} */
-        let d;
-        try {
-          d = await bridgeJson(r);
-        } catch (err) {
-          traceCatch(err);
-          d = {};
-        }
-        return d;
-      })
-      .then((d) => {
-        if (!active()) return; // reconciled or superseded while the POST was in flight
-        if (d && d.ok) {
-          refreshTranscriptSoon();
-          refreshSessionsSoon();
-          setTimeout(() => {
-            if (!active()) return;
-            if (selectedId.value !== id) return void (decidingQuestion.value = null); // left the session
-            void refreshTranscript().then(() => {
-              if (!active()) return; // the refetch reconciled it — answer landed
-              decidingQuestion.value = null;
-              flashError("✗ answer may not have landed — try again");
-            });
-          }, 8000);
-        } else {
-          decidingQuestion.value = null;
-          clearStatusOverlay(id); // the answer didn't land — no turn is resuming
-          const reason = (d && d.reason) || "answer failed";
-          if (reason === "stale-question") {
-            flashError("✗ question changed — refreshing");
-            void refreshTranscript();
-          } else if (reason === "not-presented") {
-            flashError("✗ couldn't reach the prompt — check the Mac");
-          } else {
-            flashError(`✗ ${reason}`);
-          }
-        }
-      })
-      .catch((err) => {
-        traceCatch(err);
-
-        if (active()) decidingQuestion.value = null;
-        clearStatusOverlay(id);
-        flashError(`✗ ${NO_RESPONSE}`);
+    const reply = await postVerb(id, "answer", { selections, toolUseId });
+    if (!active()) return; // reconciled or superseded while the POST was in flight
+    if (!reply.ok) {
+      decidingQuestion.value = null;
+      clearStatusOverlay(id); // the answer didn't land — no turn is resuming
+      if (reply.code === "stale-question") {
+        flashError("✗ question changed — refreshing");
+        void refreshTranscript();
+      } else {
+        flashError(`✗ ${reply.code === "not-presented" ? "couldn't reach the prompt — check the Mac" : reply.reason}`);
+      }
+      return;
+    }
+    refreshTranscriptSoon();
+    refreshSessionsSoon();
+    setTimeout(() => {
+      if (!active()) return;
+      if (selectedId.value !== id) return void (decidingQuestion.value = null); // left the session
+      void refreshTranscript().then(() => {
+        if (!active()) return; // the refetch reconciled it — answer landed
+        decidingQuestion.value = null;
+        flashError("✗ answer may not have landed — try again");
       });
+    }, 8000);
   };
   // "Chat about this": decline the whole prompt (regardless of wizard step) so the agent
   // yields and waits for a typed message. Optimistically flip to the composer + focus it;
-  // a bare fetch (not action(), whose refreshTranscript would flicker the card back before
+  // `postVerb` (not action(), whose refreshTranscript would flicker the card back before
   // the deny resolves) drives the server, reverting only on failure.
-  const chat = () => {
+  const chat = async () => {
     const id = selectedId.value;
     if (!id) return;
     clarifying.value = id;
     composerPrefill.value = { text: "", sessionId: id }; // focus composer → raise keyboard
-    const revert = (/** @type {string} */ reason) => {
-      flashError(`✗ ${reason}`);
+    const reply = await postVerb(id, "clarify", { toolUseId });
+    if (!reply.ok) {
+      // not-presented = the question isn't answerable right now (picker not on
+      // screen, a permission prompt is up, or someone's typing in it at the desk) —
+      // say so rather than echo the code.
+      flashError(`✗ ${reply.code === "not-presented" ? "question is busy on the desk — try again" : reply.reason}`);
       if (clarifying.value === id) clarifying.value = null;
-    };
-    fetch(`/sessions/${encodeURIComponent(id)}/clarify`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(/** @satisfies {ClarifyRequest} */ ({ toolUseId })),
-    })
-      .then(async (r) => {
-        /** @type {Partial<ClarifyReply>} */
-        let d;
-        try {
-          d = await bridgeJson(r);
-        } catch (err) {
-          traceCatch(err);
-          d = {};
-        }
-        return d;
-      })
-      .then((d) => {
-        // not-presented = the question isn't answerable right now (picker not on
-        // screen, a permission prompt is up, or someone's typing in it at the desk) —
-        // say so rather than echo the code.
-        if (d && d.ok === false) {
-          revert(d.reason === "not-presented" ? "question is busy on the desk — try again" : d.reason || "clarify failed");
-          return;
-        }
-        // The deny resolving produces no reliable broadcast, so drive the reconcile
-        // ourselves — same shape as the answer path's verify timer. The old blind 5s
-        // timeout re-showed the card from STALE data whenever nothing had refetched in
-        // between; only a question still open in a fresh transcript may re-show it.
-        refreshTranscriptSoon();
-        setTimeout(() => {
-          if (clarifying.value !== id) return; // reconciled — the question resolved
-          if (selectedId.value !== id) return void (clarifying.value = null); // left the session
-          void refreshTranscript().then(() => {
-            if (clarifying.value !== id) return; // the refetch reconciled it — deny landed
-            clarifying.value = null;
-            flashError("✗ chat about this may not have landed — try again");
-          });
-        }, 8000);
-      })
-      .catch((err) => {
-        traceCatch(err);
-        return revert(NO_RESPONSE);
+      return;
+    }
+    // The deny resolving produces no reliable broadcast, so drive the reconcile
+    // ourselves — same shape as the answer path's verify timer. The old blind 5s
+    // timeout re-showed the card from STALE data whenever nothing had refetched in
+    // between; only a question still open in a fresh transcript may re-show it.
+    refreshTranscriptSoon();
+    setTimeout(() => {
+      if (clarifying.value !== id) return; // reconciled — the question resolved
+      if (selectedId.value !== id) return void (clarifying.value = null); // left the session
+      void refreshTranscript().then(() => {
+        if (clarifying.value !== id) return; // the refetch reconciled it — deny landed
+        clarifying.value = null;
+        flashError("✗ chat about this may not have landed — try again");
       });
+    }, 8000);
   };
 
   const [step, setStep] = useState(0);
@@ -188,7 +129,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   const q = current;
   /** @param {number} i */
   function choose(i) {
-    if (!wizard && !q.multiSelect) return post([i]);
+    if (!wizard && !q.multiSelect) return void post([i]);
     const next = picks.slice();
     if (pick instanceof Set) {
       const chosen = new Set(pick);
@@ -203,7 +144,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   const ready = wizard ? picks.every((p) => p != null) : !!(pick instanceof Set && pick.size);
   const submit = () => {
     const selections = picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p));
-    if (selections.every((s) => s != null)) post(selections); // holds whenever Submit is enabled (`ready`); narrows out the nulls
+    if (selections.every((s) => s != null)) void post(selections); // holds whenever Submit is enabled (`ready`); narrows out the nulls
   };
   const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
   return html`
@@ -324,10 +265,7 @@ export function ApprovalCard({ approval, onResize }) {
     // the turn with the refusal.)
     setUnblockOverlay(id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
-    void action(
-      `/sessions/${encodeURIComponent(id)}/decision`,
-      /** @satisfies {DecisionRequest} */ ({ decision, toolUseId: approval.tool_use_id }),
-    ).then((ok) => {
+    void action(id, "decision", { decision, toolUseId: approval.tool_use_id }).then((ok) => {
       if (!ok) {
         clearStatusOverlay(id);
         if (deciding.value === id) deciding.value = null;
@@ -373,8 +311,9 @@ export function HandoffCard({ current, sessionId }) {
     setPending({ offer, decision });
     const report = (/** @type {string} */ message) => notify(sessionId === selectedId.value ? message : `${message} · ${offer.task}`);
     const result = await action(
-      `/sessions/${encodeURIComponent(sessionId)}/handoff`,
-      /** @satisfies {HandoffRequest} */ ({ offerId: offer.id, decision }),
+      sessionId,
+      "handoff",
+      { offerId: offer.id, decision },
       { onFailure: ({ reason }) => report(`Handoff: ${reason}`) },
     );
     setPending(null);
@@ -412,13 +351,11 @@ export function DialogCard({ dialog }) {
     const clear = () => {
       if (decidingDialog.value === pin) decidingDialog.value = null;
     };
-    void action(`/sessions/${encodeURIComponent(pin.id)}/dialog`, /** @satisfies {DialogRequest} */ ({ ...body, text: dialog.text })).then(
-      (ok) => {
-        if (ok) return;
-        clear();
-        void refreshTranscript(); // a refused card is stale or gone: show the dialog up now
-      },
-    );
+    void action(id, "dialog", { ...body, text: dialog.text }).then((ok) => {
+      if (ok) return;
+      clear();
+      void refreshTranscript(); // a refused card is stale or gone: show the dialog up now
+    });
     setTimeout(clear, 5000);
   }
   // A prompt taller than the pane has its header (the title) off screen.
