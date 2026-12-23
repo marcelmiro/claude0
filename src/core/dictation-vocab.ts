@@ -13,9 +13,8 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import { parseRecord } from "./claude-formats";
-import { humanInput } from "./human-input";
+import { humanInput, maybeInput } from "./human-input";
 import { completeLines } from "./jsonl-reader";
-import { maybeInput } from "./last-turn";
 import { has, isRecord, parseJson, strings } from "./parse";
 import { traceCatch } from "./debug";
 

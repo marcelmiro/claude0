@@ -18,6 +18,12 @@ export interface HumanInput {
 /** Injected text with no turn kind of its own: reminders, and the prompts T3 Code's agents send each other. */
 const INJECTED = /^(?:<system-reminder>|\[T3 Code: the agent in )/;
 
+/** Whether a transcript line can hold input: spares `humanInput` the parse of every other line. A quoted
+ *  marker inside typed text is escaped, so it never matches. */
+export function maybeInput(line: string): boolean {
+  return (line.includes('"type":"user"') || line.includes('"queued_command"')) && !line.includes('"type":"tool_result"');
+}
+
 /**
  * The input a transcript record holds, or null. Built on the turn the thread draws for the
  * record, so a command, a delivery or a notice is one in both. A message queued mid-turn counts: it

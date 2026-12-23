@@ -16,7 +16,7 @@
 import { Glob } from "bun";
 import { homedir } from "os";
 import type { TranscriptRecord } from "../types";
-import { humanInput } from "./human-input";
+import { humanInput, maybeInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
@@ -110,9 +110,6 @@ export function isConversationalRecord(rec: TranscriptRecord): rec is Transcript
 export function readLastTurnAt(transcriptPath: string): Promise<number | null> {
   return newestMatchAt(transcriptPath, () => true, isConversationalRecord, turnCache);
 }
-
-/** Queued-prompt attachments don't carry `"type":"user"`; both spare a parse of everything else. */
-export const maybeInput = (line: string) => line.includes('"type":"user"') || line.includes('"queued_command"');
 
 /** Epoch ms of the newest prompt or `!` command you entered, or null. A slash command doesn't count. */
 export function readLastPromptAt(transcriptPath: string): Promise<number | null> {
