@@ -141,9 +141,11 @@ import { bindHostHeader, guardRequest, parseTailscaleStatus, tailnetIdentity, ty
 import type {
   ActionReply,
   AnswerRefusalCode,
+  AnswerReply,
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  ClarifyReply,
   ComposerConfig,
   DictationAvailability,
   DictationCleanup,
@@ -2250,7 +2252,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
     const body = await jsonBody<SessionVerbBodies["answer"]>(req);
     const sels: unknown[] | undefined = Array.isArray(body.selections) ? body.selections : undefined;
     // Pin to the question the client rendered — a stale card must not answer the question that replaced it.
-    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal<"bad-args">, 400);
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies AnswerReply, 400);
     const toolUseId = body.toolUseId;
     // One entry per question: each is a number (single-select) or number[] (multi-select).
     if (
@@ -2274,7 +2276,7 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
   // file) and un-held (drives the native picker's own chat row).
   "POST clarify": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["clarify"]>(req);
-    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal<"bad-args">, 400);
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies ClarifyReply, 400);
     // Same parked-job routing as /answer: the held question is keyed by the job's id.
     const r = await clarifySessionQuestion((await parkedJobSessions()).get(id) ?? id, body.toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
