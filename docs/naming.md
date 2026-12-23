@@ -8,7 +8,7 @@ bridge's naming loop.
 
 `~/.config/claude0/names.json` v6: `names`, `sources` (the `lastPrompt || summary ||
 firstPrompt` each name was generated from), optional `sizes` (transcript bytes at naming
-time). Written atomically, pruned of dead-transcript entries past ~500 entries. Two forms:
+time). Written only through `updateNameCache` ([shared-files](shared-files.md)), pruned of dead-transcript entries past ~500 entries. Two forms:
 the stored **title form** ("Fix Auth", `normalizeName`, ≤30 chars) and the derived **slug
 form** (`fix-auth`, `slugify` + `ABBREV`, ≤24 chars, a trailing number kept through the
 cut), used only on tmux windows, where `reverseNameMap` resolves panes back to session ids.
@@ -52,7 +52,8 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
   minutes; never-named sessions retry after ~60s.
 - **Timeouts**: haiku draws take 5–35s even for small prompts. The bridge's
   fire-and-forget loop gives 60s; the monitor keeps 15s because a hung draw stalls its
-  poll. The naming lock's staleness window is 2× the budget.
+  poll. The naming lock (`takeNamingLock`) is freed by the kernel when its holder dies, so no
+  budget has to outlast it.
 
 ## Forks
 

@@ -1,10 +1,10 @@
-import { statSync, readFileSync, writeFileSync } from "node:fs";
+import { statSync, readFileSync } from "node:fs";
 import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent } from "../types";
 import type { SessionStatus } from "./status";
 import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
 import { clientActivityPresence } from "./presence";
-import { configCache, DEFAULT_CONFIG } from "./config";
+import { configCache, DEFAULT_CONFIG, writeAtomic } from "./config";
 import { sourceForSession } from "./input-source";
 import { pendingToolCall } from "./hook-events";
 import { listPendingApprovals, PENDING_DIR } from "./approval";
@@ -351,7 +351,7 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
     };
     if (!(await sendWebPush(src.deviceId, pushPayloadFor(event, session, nameCache)))) continue;
     try {
-      writeFileSync(sidecar, holdKey);
+      writeAtomic(sidecar, holdKey);
     } catch (err) {
       traceCatch(err);
       /* worst case: a duplicate push next tick */

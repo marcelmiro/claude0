@@ -110,22 +110,21 @@ import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../co
 import {
   loadNameCache,
   nameOrder,
-  saveNameCache,
+  saveNames,
   generateAIName,
   getSessionName,
-  acquireNamingLock,
+  takeNamingLock,
   BACKGROUND_NAMING_TIMEOUT_MS,
-  releaseNamingLock,
   loadNamingSkips,
   setNamingSkip,
   inNamingCooldown,
   needsNaming,
-  pruneNameCacheIfLarge,
+  type NewName,
   shouldRebaseline,
   type NameCache,
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
-import { loadState, saveState } from "../core/state";
+import { loadState, markRead, updateState } from "../core/state";
 import { InboxStore } from "../core/inbox-store";
 import { decideHandoff, pendingHandoff } from "../core/handoff";
 import { composeSessions, sessionGroups, isWakePreset, presetWakeAt, type InboxSession } from "../core/inbox-model";
@@ -689,15 +688,9 @@ async function attentionPanes(): Promise<{ unread: Set<string>; held: Set<string
 async function markSessionRead(sessionId: string): Promise<void> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return;
-  const state = await loadState();
-  const entry = state.sessions[paneId];
-  if (!entry?.needsAttention && !entry?.held) return;
-  entry.needsAttention = false;
-  delete entry.attentionType;
-  delete entry.held;
-  state.lastUpdatedBy = "bridge";
-  state.lastUpdatedAt = Date.now();
-  await saveState(state);
+  let cleared = false;
+  updateState(({ sessions }) => (cleared = markRead(sessions[paneId])));
+  if (!cleared) return;
   kickSessionsPush(sessionId);
 }
 
@@ -1291,7 +1284,7 @@ const PROJECTS_DIR = `${homedir()}/.claude/projects`;
 function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
   if (namingActive) return;
   namingActive = true;
-  let locked = false;
+  let release: (() => void) | null = null;
   void (async () => {
     try {
       const skips = await loadNamingSkips();
@@ -1305,9 +1298,9 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
         )
         .slice(0, NAMING_BATCH);
       if (todo.length === 0) return;
-      locked = await acquireNamingLock();
-      if (!locked) return; // monitor is naming — skip this cycle
-      const named: Array<[id: string, name: string, source: string, bytes: number]> = [];
+      release = takeNamingLock();
+      if (!release) return; // monitor is naming — skip this cycle
+      const named: NewName[] = [];
       await Promise.all(
         todo.map(async (s) => {
           const { transcriptBytes, ...extras } = await readNamingExtras(s.repoPath, s.id);
@@ -1332,29 +1325,18 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
           });
           // Cooldown on success too — the post-rename guard against drift-thrash.
           await setNamingSkip(s.id);
-          if (name) named.push([s.id, name, s.lastPrompt || s.summary || s.firstPrompt, transcriptBytes]);
+          if (name) named.push({ sessionId: s.id, name, source: s.lastPrompt || s.summary || s.firstPrompt, bytes: transcriptBytes });
         }),
       );
       if (named.length > 0) {
-        // Reload under the lock so we merge onto any names the monitor wrote meanwhile.
-        const fresh = await loadNameCache();
-        fresh.sizes ??= {};
-        for (const [id, name, source, bytes] of named) {
-          fresh.names[id] = name;
-          // Written so the monitor's drift check agrees on what this name was
-          // based on — without it, the monitor re-names every bridge-named session.
-          fresh.sources[id] = source;
-          fresh.sizes[id] = bytes;
-        }
-        await pruneNameCacheIfLarge(fresh, PROJECTS_DIR);
-        await saveNameCache(fresh);
+        await saveNames(named, PROJECTS_DIR);
         kickSessionsPush(); // re-project + push with the new names
       }
     } catch (err) {
       traceCatch(err);
       // naming is best-effort — never let it crash the server
     } finally {
-      if (locked) await releaseNamingLock();
+      release?.();
       namingActive = false;
     }
   })();

@@ -1,7 +1,7 @@
 # 25. Forks are seeded with a copy of the parent transcript
 
 Date: 2026-08-24 (documents a decision shipped 2026-07-24 with the phone fork feature)
-Status: accepted; amended 2026-08-26, 2026-10-09 (an unprompted session keeps its process-owned id) and 2026-11-12 (the process-owned id also replaces a stale or not-yet-written mapping)
+Status: accepted; amended 2026-08-26, 2026-10-09 (an unprompted session keeps its process-owned id) and 2026-11-12 (the process-owned id also replaces a stale or not-yet-written mapping) and 2026-12-23 (Claude's native file is the first source for every pane)
 
 ## Context
 
@@ -51,6 +51,12 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
   that shared its prompt), which revived that archived session and, persisted, clobbered the
   hook's file. Discovery now also skips guessing while a process's native file is still
   pending, and persists guesses only to panes with no file.
+  _Amended 2026-12-23:_ `paneSessionId` (`core/pane-session.ts`) reads the native file first for
+  every pane and every surface, then the hook's record, then the command line. The fork's
+  dictated id used to beat everything, so a fork that was `/cleared` kept showing the session it
+  launched as. Verified in a sandbox (2.1.357): the native file follows `/clear` within 0.3s and
+  `/resume` too, in a plain session and in a fork. Discovery also corrects a pane file that has
+  disagreed with it for 5s: archives, sends and restores find panes through those files.
 - The seed is best-effort and never throws. If the parent transcript is unreadable or the
   destination dir is missing, the fork falls back to staying empty until its first turn; the
   fork itself still succeeds.

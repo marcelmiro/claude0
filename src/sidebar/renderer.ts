@@ -18,14 +18,14 @@
  * early within ~150ms of any inbox.db commit.
  * Stands down while `M-S` hides sidebars or autostart is off.
  */
-import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { InboxStore } from "../core/inbox-store";
 import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { seedForkName } from "../core/session-api";
-import { PATHS, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
+import { PATHS, writeAtomic, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
 import { SHELL_NAMES } from "../core/tmux";
 import { mostActive, parseTmuxRows, tmuxFormat, tmuxRows, type TmuxRow } from "../core/tmux-rows";
 import { USER_SHELL, nameArg } from "../core/launch-command";
@@ -830,7 +830,7 @@ export function runSidebarRenderer(): void {
   async function openPreview(win: WinState, file: PreviewFile): Promise<void> {
     try {
       mkdirSync(`${PATHS.dir}/preview`, { recursive: true });
-      writeFileSync(previewPath(win.windowId), JSON.stringify(file));
+      writeAtomic(previewPath(win.windowId), JSON.stringify(file));
       const clients = await tmuxRows(
         ["list-clients"],
         ["client_name", "client_activity", "window_id", "client_width", "client_height", "status", "status-position"],
@@ -1851,7 +1851,7 @@ export function runSidebarRenderer(): void {
       await Bun.$`tmux bind-key ${bindArgs(keys.sidebarFocus)} run-shell ${ctl("focus")}`.quiet();
       await Bun.$`tmux bind-key ${bindArgs(keys.sidebarToggle)} run-shell ${ctl("toggle")}`.quiet();
       if (previous.focus !== keys.sidebarFocus || previous.toggle !== keys.sidebarToggle) {
-        await Bun.write(marker, JSON.stringify({ focus: keys.sidebarFocus, toggle: keys.sidebarToggle } satisfies SidebarKeysMarker));
+        writeAtomic(marker, JSON.stringify({ focus: keys.sidebarFocus, toggle: keys.sidebarToggle } satisfies SidebarKeysMarker));
       }
       // cycling windows never lands you inside a sidebar — bounce to the pane
       // right of it (pure tmux, alt+[ / ] untouched)

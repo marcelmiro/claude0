@@ -14,11 +14,12 @@ import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/
 import { recordTick } from "./core/monitor-gate";
 import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
-import { loadConfig, configCache, PATHS } from "./core/config";
+import { loadConfig, configCache } from "./core/config";
 import { debugLog, traceCatch } from "./core/debug";
 import {
   loadState,
-  saveState,
+  mergeTick,
+  updateState,
   computeAggregate,
   buildSessionStates,
   loadPaneSessions,
@@ -49,14 +50,12 @@ import { getBaseRepoPath } from "./core/git";
 import { repoNameFromPath } from "./core/sessions";
 import {
   loadNameCache,
-  saveNameCache,
+  saveNames,
   generateAIName,
   getSessionName,
   nameOrder,
   slugify,
-  acquireNamingLock,
-  releaseNamingLock,
-  pruneNameCacheIfLarge,
+  takeNamingLock,
   loadNamingSkips,
   setNamingSkip,
   needsNaming,
@@ -67,12 +66,11 @@ import {
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import { homedir } from "os";
-import { readFileSync, unlinkSync, writeFileSync } from "fs";
 import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent } from "./types";
 
 /** A session found in a live tmux pane: quick discovery only builds these. */
 type PaneSession = Session & { tmuxPane: TmuxPane };
-import { has, isRecord, parseJson } from "./core/parse";
+import { takeLock } from "./core/shared-file";
 import { errorText } from "./shared/error-text.js";
 
 // ---------------------------------------------------------------------------
@@ -131,57 +129,10 @@ async function quickDiscoverActive(
 
 // tmux runs status-line `#()` jobs once PER ATTACHED CLIENT, so N clients spawn N
 // monitors in the same instant. Each would read the same pre-transition state.json
-// and dispatch the same push/notification before any of them saves — one lock file
-// (O_EXCL, so the race can't split) makes the tick single-flight; losers print the
-// saved aggregate. Held for phase 1 only: phase 2 has its own naming lock.
-const MONITOR_LOCK = `${PATHS.dir}/monitor.lock`;
-
-/** `monitor.lock`: the holder's pid and when it took the lock. */
-interface MonitorLock {
-  pid: number;
-  ts: number;
-}
-
-function acquireMonitorLock(): boolean {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      writeFileSync(MONITOR_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies MonitorLock), { flag: "wx" });
-      return true;
-    } catch (caught) {
-      traceCatch(caught);
-      // Held. Stale if the holder is dead or older than the monitor's own 20s
-      // force-exit — then reclaim once.
-      try {
-        const lock = parseJson(readFileSync(MONITOR_LOCK, "utf8"));
-        if (!isRecord(lock)) return false; // being written
-        // A lock object without both fields holds nothing: reclaim it.
-        if (has(lock, "pid", "number") && has(lock, "ts", "number")) {
-          let alive = true;
-          try {
-            process.kill(lock.pid, 0);
-          } catch (err) {
-            traceCatch(err);
-            alive = false;
-          }
-          if (alive && Date.now() - lock.ts < 20_000) return false;
-        }
-        unlinkSync(MONITOR_LOCK);
-      } catch (err) {
-        traceCatch(err);
-        return false;
-      }
-    }
-  }
-  return false;
-}
-
-function releaseMonitorLock(): void {
-  try {
-    unlinkSync(MONITOR_LOCK);
-  } catch (err) {
-    traceCatch(err);
-  }
-}
+// and dispatch the same push/notification before any of them saves — one lock makes
+// the tick single-flight; losers print the saved aggregate. Held for phase 1 only:
+// phase 2 has its own naming lock.
+const takeMonitorLock = () => takeLock("monitor");
 
 function formatStatus(aggregate: AggregateStatus): string {
   const parts: string[] = [];
@@ -192,7 +143,8 @@ function formatStatus(aggregate: AggregateStatus): string {
 
 async function main(): Promise<void> {
   const tickStart = Date.now();
-  if (!acquireMonitorLock()) {
+  const releaseMonitorLock = takeMonitorLock();
+  if (!releaseMonitorLock) {
     process.stdout.write(formatStatus(computeAggregate(await loadState())));
     return;
   }
@@ -293,13 +245,6 @@ async function main(): Promise<void> {
     `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
   );
 
-  // Seed paneSessionMap with --resume IDs as fallbacks (don't overwrite hook events,
-  // which are more authoritative — e.g. after /clear the process still has stale --resume <old-id>)
-  for (const claudePane of claude) {
-    const sessionId = paneSessionId(claudePane, paneSessionMap);
-    if (sessionId) paneSessionMap[claudePane.pane.paneId] ||= sessionId;
-  }
-
   // Process hook events early (before prefix sync) so /clear renames happen in the same cycle.
   // This prevents the prefix sync from re-applying a stale AI name from the old session.
   const { changed: hookChanged, changedPaneIds: clearPaneIds } = await processHookEvents(paneSessionMap);
@@ -307,21 +252,13 @@ async function main(): Promise<void> {
     await debugLog(`hook events processed (early), changed panes: ${[...clearPaneIds].join(", ") || "(new only)"}`);
   }
 
-  // Fork override — MUST run after processHookEvents (which just re-imposed the hook's
-  // parent id from disk onto fork panes). Force the fork's real, native-resolved id and
-  // overwrite the wrong on-disk pane file now (phase2 only fills panes with no file),
-  // self-healing `claude0 list`, the TUI and the bridge on the next read.
-  const forkFixes: Record<string, string> = {};
+  // The map holds only what the hook recorded: apply the shared rule over it, after
+  // processHookEvents, which re-reads the hook's files. In memory only: discovery is what
+  // corrects a wrong file.
   for (const claudePane of claude) {
-    const { paneId } = claudePane.pane;
-    const realId = paneSessionId(claudePane, paneSessionMap);
-    if (realId && paneSessionMap[paneId] !== realId) {
-      paneSessionMap[paneId] = realId;
-      forkFixes[paneId] = realId;
-    }
+    const sessionId = paneSessionId(claudePane, paneSessionMap);
+    if (sessionId) paneSessionMap[claudePane.pane.paneId] = sessionId;
   }
-  const forkCorrected = Object.keys(forkFixes).length > 0;
-  if (forkCorrected) await savePaneSessions(forkFixes);
 
   // Rebuild previous statuses from saved state
   const previousStatuses = new Map<string, SessionStatus>();
@@ -426,6 +363,7 @@ async function main(): Promise<void> {
   // terminal is focused — the user is actually looking at it. When unfocused,
   // the viewed pane should still get attention + notifications.
   const notable = transitions.filter((e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId));
+  const raised = new Set<string>();
   for (const event of notable) {
     if (event.classification === "none") continue; // filtered out above
     if (event.classification === "turnComplete" && (await holdsTurnEnd(sidOf(event.session)))) {
@@ -434,6 +372,7 @@ async function main(): Promise<void> {
       continue;
     }
     needsAttention.add(event.sessionKey);
+    raised.add(event.sessionKey);
     attentionTypes.set(event.sessionKey, event.classification);
   }
 
@@ -567,35 +506,21 @@ async function main(): Promise<void> {
     }
   }
 
-  // Save state — but first check if another process (claude0 next) modified state
-  // since we loaded it. If so, don't overwrite their changes.
-  const freshState = await loadState();
-  if (freshState.lastUpdatedAt !== state.lastUpdatedAt) {
-    await debugLog(`freshState bail: state modified by another process during poll`);
-    const aggregate = computeAggregate(freshState);
-    process.stdout.write(formatStatus(aggregate));
-    recordTick(focused, formatStatus(aggregate), tickStart);
-    releaseMonitorLock();
-    // Still run Phase 2 (lsof + naming) — it writes to separate files
-    phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch((err: unknown) => {
-      traceCatch(err);
-    });
-    return;
-  }
-
   await debugLog(`saving: needsAttention={${[...needsAttention].join(", ")}}`);
-  const sessionStates = buildSessionStates(sessions, needsAttention, attentionTypes, state.sessions, phonePushedKeys, holds, releasedSince);
-  const newState = { lastUpdatedBy: "monitor" as const, lastUpdatedAt: Date.now(), sessions: sessionStates };
-  await saveState(newState);
+  const tick = buildSessionStates(sessions, needsAttention, attentionTypes, state.sessions, phonePushedKeys, holds, releasedSince);
+  const saved = updateState((now) => {
+    now.sessions = mergeTick(state.sessions, now.sessions, tick, raised);
+    return true;
+  });
 
   // Output status text to stdout — tmux renders this in the status bar
-  const aggregate = computeAggregate(newState);
+  const aggregate = computeAggregate(saved ?? { sessions: tick });
   process.stdout.write(formatStatus(aggregate));
   recordTick(focused, formatStatus(aggregate), tickStart);
   releaseMonitorLock();
 
   // Phase 2: hook events + AI naming (runs after stdout, doesn't block tmux)
-  phase2(sessions, paneSessionMap, nameCache, hookChanged || forkCorrected).catch((err: unknown) => {
+  phase2(sessions, paneSessionMap, nameCache, hookChanged).catch((err: unknown) => {
     traceCatch(err);
   });
 }
@@ -666,7 +591,8 @@ async function phase2(
 
   if (unnamed?.tmuxPane) {
     const sessionId = paneSessionMap[unnamed.tmuxPane.paneId];
-    if (sessionId && (await acquireNamingLock())) {
+    const releaseNamingLock = sessionId ? takeNamingLock() : null;
+    if (sessionId && releaseNamingLock) {
       try {
         await debugLog(`phase2: generating name for session ${sessionId}`);
         const info = await findActiveSessionInfo(projectsDir, unnamed.repoPath, sessionId);
@@ -708,19 +634,10 @@ async function phase2(
             siblingNames,
           });
           if (name) {
-            // Reload: names the bridge wrote (or pruned) during the ≤15s claude -p
-            // run must not be clobbered or resurrected by this stale in-memory copy —
-            // the disk state is authoritative, plus our one new entry.
-            const fresh = await loadNameCache();
-            nameCache.names = fresh.names;
-            nameCache.sources = fresh.sources;
-            nameCache.sizes = fresh.sizes ?? {};
-            nameCache.names[sessionId] = name;
-            // Store the freshest signal we used so future drift checks compare apples-to-apples
-            nameCache.sources[sessionId] = lastPrompt || summary || firstPrompt;
-            nameCache.sizes[sessionId] = transcriptBytes;
-            await pruneNameCacheIfLarge(nameCache, projectsDir);
-            await saveNameCache(nameCache);
+            const saved = await saveNames(
+              [{ sessionId, name, source: lastPrompt || summary || firstPrompt, bytes: transcriptBytes }],
+              projectsDir,
+            );
             // Cooldown — prevents re-running claude -p on every minor summary edit
             await setNamingSkip(sessionId);
             await debugLog(`phase2: named session ${sessionId} → "${name}"`);
@@ -737,7 +654,7 @@ async function phase2(
                   ? SCRIPT_PREFIX
                   : "";
             const repo = repoNameFromPath(unnamed.baseRepoPath);
-            const dn = buildRepoDnMap(sessions, paneSessionMap, nameCache).get(sessionId) ?? name;
+            const dn = buildRepoDnMap(sessions, paneSessionMap, saved ?? nameCache).get(sessionId) ?? name;
             await renameWindow(
               unnamed.tmuxPane.sessionName,
               unnamed.tmuxPane.windowIndex,
@@ -754,7 +671,7 @@ async function phase2(
           await debugLog(`phase2: skipping session ${sessionId} (no session data)`);
         }
       } finally {
-        await releaseNamingLock();
+        releaseNamingLock();
       }
     }
   }

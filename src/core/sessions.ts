@@ -8,7 +8,7 @@ import { stripAllPrefixes, extractAIName } from "./notifications";
 import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
 import { projectDirName, projectDirNames } from "./project-dir";
-import { nativeFilePending, nativeSessionIdByPid } from "./session-state";
+import { nativeFilePending } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
 import { jsonlLines } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
@@ -28,6 +28,10 @@ export function repoNameFromPath(p: string): string {
 // Populated by hook events, --resume flag, or JSONL mtime heuristic (best-guess).
 // Once set, prevents re-running the expensive heuristic every 3s.
 const paneSessionCache = new Map<string, string>();
+
+/** A hook file this old that still disagrees with Claude's own (which follows a /clear within
+ *  0.3s) is stale, not ahead of it. */
+const HOOK_SETTLED_MS = 5_000;
 
 /**
  * Discover all Claude Code sessions using a two-phase approach:
@@ -81,23 +85,27 @@ export async function discoverSessions(opts?: {
   const bootingPaneIds = new Set<string>();
   const liveIds = new Map<string, string>();
   for (const { pane, proc } of claude) {
-    // Native first: it follows /clear, while a --session-id argv stays the launch id.
-    const liveId = (await nativeSessionIdByPid(proc.pid)) ?? dictatedSessionId(proc.command);
+    const liveId = proc.nativeId ?? dictatedSessionId(proc.command);
     if (liveId) liveIds.set(pane.paneId, liveId);
     else if (await nativeFilePending(proc.pid)) bootingPaneIds.add(pane.paneId);
   }
 
   // Phase A: Build active sessions from Claude panes. A fork's hook-map entry is its parent's id
   // (see paneSessionId): cache its real one and overwrite the wrong hook-written pane file, so
-  // every reader self-heals.
+  // every reader self-heals. Any other pane's file is wrong only if its hook never ran (a session
+  // left behind in a reused pane): sends, archives and restores find panes through these files, so
+  // left alone it would point them at another session's pane.
   const hookMap = { ...persistedPaneMap, ...Object.fromEntries(paneSessionCache) };
   const forkFixes: Record<string, string> = {};
+  const staleFixes: Record<string, string> = {};
   const activeSessionPromises = claude.map((claudePane) => {
     const { pane, proc } = claudePane;
     const resolved = paneSessionId(claudePane, hookMap);
     if (proc.isFork && resolved) {
       if (persistedPaneMap[pane.paneId] !== resolved) forkFixes[pane.paneId] = resolved;
       paneSessionCache.set(pane.paneId, resolved);
+    } else if (proc.nativeId && persistedPaneMap[pane.paneId] && persistedPaneMap[pane.paneId] !== proc.nativeId) {
+      staleFixes[pane.paneId] = proc.nativeId;
     }
     return buildActiveSession(pane, projectsDir, resolved, liveIds.get(pane.paneId));
   });
@@ -132,6 +140,7 @@ export async function discoverSessions(opts?: {
   // transient miss can't drop a live mapping).
   if (opts?.persistPanes !== false) {
     await savePaneSessions(forkFixes);
+    await savePaneSessions(staleFixes, { writtenBefore: panesListedAt - HOOK_SETTLED_MS });
     await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
     await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }

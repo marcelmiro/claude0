@@ -8,8 +8,8 @@
  * running/ready/waiting flip, so ⚡ and pushes stay as fast as before), or a ⚡ on the
  * window the present user is looking at (its auto-clear is pending).
  */
-import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { PATHS } from "./config";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { PATHS, writeAtomic } from "./config";
 import { ATTENTION_PREFIX } from "./notifications";
 import { classifyActivity } from "./presence";
 import { NATIVE_STATUS_DIR } from "./session-state";
@@ -36,9 +36,7 @@ export interface Focus {
 /** Record a full tick's output, the focused window it saw, and when it STARTED (atomic: gate runs read it concurrently). */
 export function recordTick(window: string, text: string, startedAt: number): void {
   try {
-    const tmp = `${LAST_TICK}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ts: startedAt, window, text } satisfies LastTick));
-    renameSync(tmp, LAST_TICK);
+    writeAtomic(LAST_TICK, JSON.stringify({ ts: startedAt, window, text } satisfies LastTick));
   } catch (err) {
     traceCatch(err);
   }

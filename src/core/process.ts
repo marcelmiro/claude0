@@ -12,8 +12,8 @@ import { traceCatch } from "./debug";
  * status (the symptom: a running parent makes a `ready` fork show running too).
  * So we return undefined here. The fork's real id can't come from the SessionStart
  * hook either — that fires with the PARENT id (the fork's own id isn't minted yet),
- * so the hook-owned pane map is permanently wrong for forks. `findClaudeProcesses`
- * instead recovers it from Claude's per-pid native file (`nativeSessionIdByPid`).
+ * so the hook-owned pane map is permanently wrong for forks. Claude's per-pid native
+ * file (`nativeSessionIdByPid`) has it.
  */
 export function sessionIdFromCommand(command: string): string | undefined {
   if (/--fork-session\b/.test(command)) return undefined;
@@ -26,8 +26,7 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 /** The id Claude0 dictated with `--session-id <uuid>` (create-only, so it IS the session's own id),
  *  or undefined. Authoritative for BOTH a Claude0 fork (whose hook records the parent id) and a
  *  Claude0-created session — it's on the command line the instant the pane launches, before any
- *  hook or native file exists. External forks/sessions carry no `--session-id`, so they keep
- *  the native-file / --resume resolution below. */
+ *  hook or native file exists. */
 export function dictatedSessionId(command: string): string | undefined {
   return command.match(new RegExp(`--session-id[\\s=]+(${UUID_RE.source})`))?.[1];
 }
@@ -50,8 +49,8 @@ export function isClaudeCommand(command: string): boolean {
  * command is the Claude CLI (`isClaudeCommand`), skipping entries with no
  * associated TTY.
  *
- * Session IDs are resolved via the SessionStart hook (see `processHookEvents`).
- * The --resume flag on the command line provides a fast fallback.
+ * Which session each one runs is `paneSessionId`'s call, from the ids gathered here and the
+ * SessionStart hook's record.
  */
 export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
   try {
@@ -81,20 +80,15 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       // Skip entries with no associated TTY (macOS ps prints "??", Linux prints "?")
       if (tty === "??" || tty === "?") continue;
 
-      // Prefer an id Claude0 dictated with `--session-id` — authoritative and instant for
-      // both a Claude0 fork (whose hook records the PARENT id) and a Claude0-created session,
-      // present on the command line before any hook or native file exists. Otherwise
-      // extract from --resume/-r (fast, no lsof); a fork's --resume points at its PARENT,
-      // so sessionIdFromCommand suppresses it, and the REAL id is recovered from Claude's
-      // per-pid native file (the hook only ever records the parent id — see
-      // nativeSessionIdByPid). Native recovery also lets claudePanes prefer the real
-      // `claude` binary over its `zsh -c` wrapper (both carry `--fork-session`, but only
-      // the binary has a native file), since it's the process with a resolved sessionId.
       const pid = parseInt(pidStr, 10);
-      const isFork = /--fork-session\b/.test(command);
-      const sessionId =
-        dictatedSessionId(command) ?? (isFork ? ((await nativeSessionIdByPid(pid)) ?? undefined) : sessionIdFromCommand(command));
-      results.push({ pid, tty, command, sessionId, isFork });
+      results.push({
+        pid,
+        tty,
+        command,
+        nativeId: (await nativeSessionIdByPid(pid)) ?? undefined,
+        launchId: dictatedSessionId(command) ?? sessionIdFromCommand(command),
+        isFork: /--fork-session\b/.test(command),
+      });
     }
 
     return results;

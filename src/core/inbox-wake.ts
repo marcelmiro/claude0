@@ -18,7 +18,7 @@ import { findClaudeProcesses } from "./process";
 import { resolveTranscriptPath } from "./last-turn";
 import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
-import { loadState, saveState, loadPaneSessions } from "./state";
+import { updateState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
 import { parseTmuxRows, tmuxFormat } from "./tmux-rows";
@@ -91,7 +91,8 @@ export function parseWakeWindow(out: string): WakeWindow | null {
  * the pane: the monitor clears carried attention both for unknown panes
  * ("pane gone") AND for running ones ("user already interacted") — and
  * claude's boot spinner reads as running, which ate the first live stamp.
- * Returns true once the stamp is in place.
+ * Returns whether the session came up. The caller alerts on that, not on the stamp: a stamp
+ * that couldn't be saved must not silence an alarm the user set.
  */
 async function stampWakeAttention(paneId: string): Promise<boolean> {
   let ready = false;
@@ -109,23 +110,18 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
     await Bun.sleep(1000);
   }
   if (!ready) return false; // still booting/running after 30s — a stamp would be eaten anyway
-  // write, then re-assert once — the monitor rewrites state.json wholesale
-  // each tick, and a tick that loaded before our write saves over it
-  for (const wait of [0, 3000]) {
-    if (wait) await Bun.sleep(wait);
-    const st = await loadState();
-    const prev = st.sessions[paneId];
-    if (prev?.needsAttention) continue; // stuck — monitor carried it over
-    st.sessions[paneId] = {
+  updateState(({ sessions }) => {
+    const prev = sessions[paneId];
+    if (prev?.needsAttention) return false;
+    sessions[paneId] = {
       ...(prev ?? { status: "ready" }),
       needsAttention: true,
       attentionType: "turnComplete",
       tmuxPane: paneId,
       lastTransition: Date.now(),
     };
-    st.lastUpdatedAt = Date.now();
-    await saveState(st);
-  }
+    return true;
+  });
   return true;
 }
 
@@ -228,11 +224,11 @@ export interface CheckDeps {
  */
 export function liveSessions(
   addresses: { pid: number; sessionId: string }[],
-  procs: { pid: number; tty: string; sessionId?: string }[],
+  procs: { pid: number; tty: string; launchId?: string }[],
 ): Set<string> {
   const recorded = new Set(addresses.map((a) => a.pid));
   const settled = new Set(procs.filter((p) => recorded.has(p.pid)).map((p) => p.tty));
-  const booting = procs.flatMap((p) => (p.sessionId && !settled.has(p.tty) ? [p.sessionId] : []));
+  const booting = procs.flatMap((p) => (p.launchId && !settled.has(p.tty) ? [p.launchId] : []));
   return new Set([...addresses.map((a) => a.sessionId), ...booting]);
 }
 

@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { dirname, resolve } from "path";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { link, rename, rm, writeFile } from "node:fs/promises";
 import type { Config, DeploymentRole, TmuxKeys } from "../types";
 import { WORKTREES_DIR } from "./git";
 import { isOneOf, isRecord as isObject } from "./parse";
@@ -89,6 +89,22 @@ export async function writeAtomicAsync(path: string, text: string): Promise<void
   } catch (err) {
     await rm(tmp, { force: true });
     throw err;
+  }
+}
+
+/** `writeAtomicAsync`, only when `path` doesn't exist: false, and nothing written, when it does. */
+export async function createAtomicAsync(path: string, text: string): Promise<boolean> {
+  const tmp = tmpFor(path);
+  try {
+    await writeFile(tmp, text);
+    await link(tmp, path);
+    return true;
+  } catch (err) {
+    traceCatch(err);
+    if (err instanceof Error && "code" in err && err.code === "EEXIST") return false;
+    throw err;
+  } finally {
+    await rm(tmp, { force: true });
   }
 }
 

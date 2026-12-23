@@ -67,6 +67,7 @@ notifications):
 - A session the phone drove stays attributed across harness-injected turns (a background task
   or subagent hand-back), so a task completing after the turn ended can push again. Intended:
   the session needs attention again.
-- A push can occasionally repeat (a monitor tick that bails on a concurrent `state.json`
-  write drops that tick's pushed set); the shade still converges to one notification per
-  session, so it is not worth a second sidecar to prevent.
+- A push can occasionally repeat (a monitor tick killed between sending and saving loses its
+  pushed set); the shade still converges to one notification per session, so it is not worth
+  a second sidecar to prevent. _Amended 2026-12-23:_ a concurrent `state.json` write no longer
+  causes this: the tick merges instead of dropping its save.
