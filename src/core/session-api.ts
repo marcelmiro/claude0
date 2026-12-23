@@ -2738,8 +2738,8 @@ export async function clarifySessionQuestion(sessionId: string, toolUseId: strin
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   await scrollToBottom(paneId);
-  if (!(await clarifyQuestion(paneId))) return { ok: false, reason: "not-presented" };
-  return { ok: true };
+  const refused = await clarifyQuestion(paneId);
+  return refused ? { ok: false, reason: refused } : { ok: true };
 }
 
 /**

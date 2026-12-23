@@ -461,16 +461,17 @@ export function chatRowKey(capturedOutput: string): string | null {
  * hook's clarify decision (the tool resolves as decline-and-wait, then the phone's
  * typed message continues the conversation). Pre-flights from a fresh capture: no
  * picker, or a permission prompt (also digit-actionable — a digit here would answer
- * it), or a focused free-text row → false, nothing sent. A visible picker whose chat
+ * it), or a focused free-text row → `not-presented`, nothing sent. A visible picker whose chat
  * row can't be parsed (future copy change) falls back to Escape, which declines the
  * question the blunter way but still yields the turn for the follow-up message.
+ * Returns why it declined nothing, or null once the key is sent.
  */
-export async function clarifyQuestion(paneId: string): Promise<boolean> {
+export async function clarifyQuestion(paneId: string): Promise<"not-presented" | "no-pane" | null> {
   await Bun.sleep(400); // settle, matching isQuestionPickerOpen's repaint discipline
   const captured = await capturePane(paneId);
-  if (!questionPickerVisible(captured) || isPermissionPrompt(captured)) return false;
-  if (freeTextRowFocused(captured)) return false;
-  return sendKey(paneId, chatRowKey(captured) ?? "Escape");
+  if (!questionPickerVisible(captured) || isPermissionPrompt(captured)) return "not-presented";
+  if (freeTextRowFocused(captured)) return "not-presented";
+  return (await sendKey(paneId, chatRowKey(captured) ?? "Escape")) ? null : "no-pane";
 }
 
 /**
