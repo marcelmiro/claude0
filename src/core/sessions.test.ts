@@ -10,7 +10,7 @@
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { slashCommandIntent, resolvePaneSessionId, resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession } from "./sessions";
+import { slashCommandIntent, resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession } from "./sessions";
 
 test("extracts /implement-plan with its plan path", () => {
   const msg =
@@ -38,59 +38,6 @@ test("returns null for plain text and for non-command XML (caveats)", () => {
 test("collapses whitespace in args", () => {
   const msg = "<command-name>/run</command-name><command-args>  foo   bar  </command-args>";
   expect(slashCommandIntent(msg)).toBe("/run foo bar");
-});
-
-// --- resolvePaneSessionId — the /clear pane→session precedence fix ---------------
-// The SessionStart hook is authoritative; the command-line --resume id is the LAUNCH id
-// and goes stale after /clear or /compact (new id, same process). Hook map must win.
-
-const cache = (entries: Record<string, string> = {}) => new Map(Object.entries(entries));
-
-test("resolvePaneSessionId: hook cache wins over the command-line --resume id (the /clear fix)", () => {
-  expect(resolvePaneSessionId("%651", "old", cache({ "%651": "new" }), {})).toBe("new");
-});
-
-test("resolvePaneSessionId: persisted hook map (panes/ files) wins over the command-line id", () => {
-  // The in-process cache missed the event; the monitor-maintained disk map still has it.
-  expect(resolvePaneSessionId("%651", "old", cache(), { "%651": "new" })).toBe("new");
-});
-
-test("resolvePaneSessionId: cache preferred over persisted (both hook-derived)", () => {
-  expect(resolvePaneSessionId("%651", "old", cache({ "%651": "fromCache" }), { "%651": "fromDisk" })).toBe("fromCache");
-});
-
-test("resolvePaneSessionId: unhooked pane falls back to the command-line id", () => {
-  expect(resolvePaneSessionId("%9", "cmdId", cache(), {})).toBe("cmdId");
-});
-
-test("resolvePaneSessionId: fork/fresh pane (no command-line id, no hook entry) → undefined", () => {
-  expect(resolvePaneSessionId("%9", undefined, cache(), {})).toBeUndefined();
-});
-
-test("resolvePaneSessionId: normal pane (hook == cmd) resolves unchanged — fix is a no-op", () => {
-  expect(resolvePaneSessionId("%1", "s1", cache({ "%1": "s1" }), { "%1": "s1" })).toBe("s1");
-});
-
-// --- fork override — the fork/status-sync fix ------------------------------------
-// A fork's SessionStart hook fires with the PARENT id, so the hook map (cache AND
-// persisted) points the fork at its parent → it renders the parent's running status.
-// For a fork, cmdSessionId is the REAL id (from Claude's per-pid native file) and
-// must win over the poisoned hook map.
-
-test("resolvePaneSessionId: fork's native id wins over the parent id in cache/persisted", () => {
-  expect(resolvePaneSessionId("%146", "fork-real", cache({ "%146": "parent" }), { "%146": "parent" }, true)).toBe("fork-real");
-});
-
-test("resolvePaneSessionId: fork with no native id yet falls back to the hook map (transient)", () => {
-  // Native file not written in the split second after boot — keep the hook value
-  // until nativeSessionIdByPid resolves; still better than nothing.
-  expect(resolvePaneSessionId("%146", undefined, cache({ "%146": "parent" }), {}, true)).toBe("parent");
-});
-
-test("resolvePaneSessionId: isFork=false leaves the hook-wins precedence intact (/clear path)", () => {
-  // The override is fork-scoped: a /clear'd pane (same process, new hook id) still
-  // trusts the hook map over the stale command-line id.
-  expect(resolvePaneSessionId("%651", "old", cache({ "%651": "new" }), {}, false)).toBe("new");
 });
 
 // --- pickRepoPath: restored panes that came back in $HOME ---------------------

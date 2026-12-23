@@ -1,9 +1,14 @@
 import { test, expect } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { nextCandidates, nextTier } from "./cli";
 import { detectStatus } from "./core/status";
+import { PANE_FORMAT } from "./core/tmux";
 import { fixture } from "../test/helpers/fixture";
+import { expandFormat } from "../test/helpers/tmux-format";
 
-const tier = (plain: string) => nextTier(plain, detectStatus(plain, true).status);
+const tier = (plain: string) => nextTier(plain, detectStatus(plain).status);
 
 test("tool approval ranks first", () => {
   expect(tier(fixture("viewport/permission-prompt.plain.txt"))).toBe(0);
@@ -47,4 +52,41 @@ test("a pane still waiting on its prompt stays a candidate after its flag clears
     "%4": { status: "waiting", needsAttention: false },
   };
   expect(nextCandidates(sessions, "%4").map(([k]) => k)).toEqual(["%1", "%2"]);
+});
+
+/** Run `claude0 next` over one ⚡ pane (%7) with a stand-in tmux whose captures all fail; whether the ⚡ survives. */
+async function attentionAfterNext(listPanes: string): Promise<boolean> {
+  const home = mkdtempSync(join(tmpdir(), "c0-next-"));
+  try {
+    const dir = join(home, ".config", "claude0");
+    mkdirSync(dir, { recursive: true });
+    const entry = { status: "ready", needsAttention: true, tmuxPane: "%7", tmuxSession: "main", tmuxWindow: 1 };
+    const statePath = join(dir, "state.json");
+    writeFileSync(statePath, JSON.stringify({ sessions: { "%7": entry }, lastUpdatedAt: 1, lastUpdatedBy: "monitor" }));
+    const tmux = join(home, "tmux");
+    writeFileSync(tmux, `#!/bin/sh\ncase "$1" in list-panes) ${listPanes} ;; *) exit 1 ;; esac\n`);
+    chmodSync(tmux, 0o755);
+    const run = Bun.spawn(["bun", "-e", `await (await import(${JSON.stringify(join(import.meta.dir, "cli.ts"))})).next()`], {
+      env: { ...process.env, CLAUDE0_HOME: home, PATH: `${home}:${process.env.PATH}` },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+    const state: unknown = JSON.parse(readFileSync(statePath, "utf8"));
+    expect(state).toHaveProperty(["sessions", "%7"]);
+    return JSON.stringify(state).includes('"needsAttention":true');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+const paneLine = (id: string) =>
+  `echo '${expandFormat(PANE_FORMAT, { pane_id: id, pane_tty: "/dev/pts/1", session_name: "main", window_index: "1", window_name: "repo", pane_current_path: "/repo" })}'`;
+
+test("next: a pane whose capture failed keeps its ⚡ while tmux still lists it, or can't list anything", async () => {
+  expect(await Promise.all([attentionAfterNext(paneLine("%7")), attentionAfterNext("exit 1")])).toEqual([true, true]);
+});
+
+test("next: a pane tmux no longer lists loses its ⚡", async () => {
+  expect(await attentionAfterNext(paneLine("%8"))).toBe(false);
 });

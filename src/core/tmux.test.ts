@@ -18,6 +18,11 @@ import {
   parsePaneCoordLine,
   WINDOW_FORMAT,
   parseWindowLine,
+  answerQuestion,
+  sendBracketedPaste,
+  sendKey,
+  sendLiteral,
+  sendTextAndEnter,
 } from "./tmux";
 import { questionPickerVisible } from "./status";
 import { expandFormat } from "../../test/helpers/tmux-format";
@@ -303,4 +308,13 @@ test("parseWindowLine: a spaced session name doesn't swallow the window name", (
   const line = expandFormat(WINDOW_FORMAT, { window_index: "4", session_name: "my work sess", window_name: "c0/a: b c" });
   expect(parseWindowLine(line)).toEqual({ sessionName: "my work sess", windowIndex: 4, windowName: "c0/a: b c" });
   expect(parseWindowLine("")).toBeNull();
+});
+
+test("typing into a pane that closed reports false, so an action can't claim it landed", async () => {
+  const gone = "%99999999";
+  expect(await sendKey(gone, "Enter")).toBe(false);
+  expect(await sendLiteral(gone, "hi")).toBe(false);
+  expect(await sendBracketedPaste(gone, "/tmp/x.png")).toBe(false);
+  expect(await sendTextAndEnter(gone, "hi")).toBe(false);
+  expect(await answerQuestion(gone, [0])).toBe(false);
 });

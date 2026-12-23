@@ -98,7 +98,7 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
   for (let i = 0; i < 30; i++) {
     try {
       const cap = await capturePane(paneId);
-      if (detectStatus(cap, true).status === "ready") {
+      if (detectStatus(cap).status === "ready") {
         ready = true;
         break;
       }

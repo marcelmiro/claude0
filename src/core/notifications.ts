@@ -1,5 +1,5 @@
 import { statSync, readFileSync, writeFileSync } from "node:fs";
-import type { NotificationConfig, Session, TransitionEvent } from "../types";
+import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent } from "../types";
 import type { SessionStatus } from "./status";
 import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
@@ -433,25 +433,35 @@ export function pushPayloadFor(event: TransitionEvent, session: Session, cache?:
   return { title: `✅ ${label}`, body: "", sessionId: session.id };
 }
 
+/** A pane whose ⚡ is being cleared, in its window. */
+export interface SeenPane {
+  paneId: string;
+  tmuxSession: string;
+  tmuxWindow: number;
+  /** Its status when just read off the pane; otherwise the last tick's is used. */
+  status?: SessionStatus;
+}
+
+/** The ⚡ and 🔄 a window keeps once `seen` is read: ⚡ for any other pane still waiting on you, 🔄 while any pane runs, `seen` included. */
+export function windowFlags(sessions: Record<string, SessionNotificationState>, seen: SeenPane): { attention: boolean; running: boolean } {
+  const others = Object.values(sessions).filter(
+    (s) => s.tmuxPane !== seen.paneId && s.tmuxSession === seen.tmuxSession && s.tmuxWindow === seen.tmuxWindow,
+  );
+  const status = seen.status ?? sessions[seen.paneId]?.status;
+  return {
+    attention: others.some((s) => s.needsAttention),
+    running: status === "running" || others.some((s) => s.status === "running"),
+  };
+}
+
 /**
- * Sync the prefix (⚡/🔄/⏳/none) on a tmux window to match the desired state.
- * Callers pass the window's computed attention/running flags. Only the monitor
- * computes script-wait; other callers leave `hasScriptWait` undefined and a ⏳
- * already on the window is preserved rather than stripped-then-restored next tick.
+ * Repaint a window's prefix after one of its panes was read, without waiting for the monitor's
+ * next tick. Only the monitor computes script waits, so a ⏳ already on the window stays.
  */
-export async function syncWindowPrefix(
-  sessionName: string,
-  windowIndex: number,
-  hasAttention: boolean,
-  hasRunning: boolean,
-  hasScriptWait?: boolean,
-): Promise<void> {
-  const currentName = await getWindowName(sessionName, windowIndex);
+export async function clearWindowAttention(sessions: Record<string, SessionNotificationState>, seen: SeenPane): Promise<void> {
+  const currentName = await getWindowName(seen.tmuxSession, seen.tmuxWindow);
   if (!currentName) return;
-  const baseName = stripAllPrefixes(currentName);
-  const prefix = desiredPrefix(hasAttention, hasRunning, hasScriptWait ?? currentName.startsWith(SCRIPT_PREFIX));
-  const desired = `${prefix}${baseName}`;
-  if (currentName !== desired) {
-    await renameWindow(sessionName, windowIndex, desired);
-  }
+  const { attention, running } = windowFlags(sessions, seen);
+  const desired = `${desiredPrefix(attention, running, currentName.startsWith(SCRIPT_PREFIX))}${stripAllPrefixes(currentName)}`;
+  if (currentName !== desired) await renameWindow(seen.tmuxSession, seen.tmuxWindow, desired);
 }

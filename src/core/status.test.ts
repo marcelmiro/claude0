@@ -19,12 +19,12 @@ import { fixture } from "../../test/helpers/fixture";
 
 test("scroll-up viewport is misread as ready (the scraper fallback's known misread)", () => {
   const scrolled = fixture("viewport/running-scrolled-up.plain.txt");
-  expect(detectStatus(scrolled, true).status).toBe("ready");
+  expect(detectStatus(scrolled).status).toBe("ready");
 });
 
 test("non-scrolled running viewport is correctly read as running (control)", () => {
   const running = fixture("viewport/running.plain.txt");
-  expect(detectStatus(running, true).status).toBe("running");
+  expect(detectStatus(running).status).toBe("running");
 });
 
 // isPermissionPrompt — gates surfacing an ATTACHED session's tool approval to the phone.
@@ -50,7 +50,7 @@ test("stale 'do you want to' text in scrollback (not near the bottom) does not t
 });
 
 test("an open AskUserQuestion picker reads as waiting, even with its ☐ header scrolled past the bottom 15 rows", () => {
-  expect(detectStatus(fixture("viewport/ask-user-question.plain.txt"), true).status).toBe("waiting");
+  expect(detectStatus(fixture("viewport/ask-user-question.plain.txt")).status).toBe("waiting");
 });
 
 test("a running todo list's ☐ rows are not a question picker", () => {
@@ -61,5 +61,5 @@ test("a running todo list's ☐ rows are not a question picker", () => {
     "────────────────────────────────────────\n" +
     "❯ \n" +
     "────────────────────────────────────────\n";
-  expect(detectStatus(todo, true).status).toBe("running");
+  expect(detectStatus(todo).status).toBe("running");
 });

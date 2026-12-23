@@ -42,11 +42,11 @@ import {
   SERVICE_NAME,
   type FocusedPane,
 } from "./core/image-paste";
-import { syncWindowPrefix, stripAllPrefixes, abbreviateRepo, ATTENTION_PREFIX } from "./core/notifications";
+import { clearWindowAttention, stripAllPrefixes, abbreviateRepo, ATTENTION_PREFIX, type SeenPane } from "./core/notifications";
 import { findClaudeProcesses } from "./core/process";
 import { detectStatus, questionPickerVisible, type SessionStatus } from "./core/status";
-import { eventSourcedStatus, logQuestionClosed } from "./core/hook-events";
-import { nativeStatus, resolveStatus, hasParkedJob } from "./core/session-state";
+import { logQuestionClosed } from "./core/hook-events";
+import { claudePanes, paneSessionId, paneStatus, psTty } from "./core/pane-session";
 import { loadNameCache, getSessionName, slugify } from "./core/names";
 import { PATHS, DEFAULT_CONFIG, loadConfig, saveConfig, ensureUserConfig, tmuxKeys, resolveRole } from "./core/config";
 import {
@@ -132,7 +132,7 @@ export function nextCandidates(
  * alive and genuinely needs attention before switching.
  */
 export async function next(): Promise<void> {
-  const state = await loadState();
+  const [state, panes] = await Promise.all([loadState(), listPanes()]);
 
   // Clear attention for the pane the user is currently viewing.
   // Without this, claude0-next ping-pongs: switches away from pane A (still flagged)
@@ -146,18 +146,9 @@ export async function next(): Promise<void> {
       if (activePaneId && activeSession?.needsAttention) {
         activeSession.needsAttention = false;
         activeSession.attentionType = undefined;
-        // Sync prefix on source window — may restore 🔄 if other panes are running
-        if (activeSession.tmuxSession !== undefined && activeSession.tmuxWindow !== undefined) {
-          const othersInSourceWindow = Object.values(state.sessions).filter(
-            (s) =>
-              s.tmuxPane !== activePaneId &&
-              s.tmuxSession === activeSession.tmuxSession &&
-              String(s.tmuxWindow) === String(activeSession.tmuxWindow),
-          );
-          const hasAttention = othersInSourceWindow.some((s) => s.needsAttention);
-          const hasRunning = activeSession.status === "running" || othersInSourceWindow.some((s) => s.status === "running");
-          await syncWindowPrefix(activeSession.tmuxSession, activeSession.tmuxWindow, hasAttention, hasRunning);
-        }
+        const { tmuxSession, tmuxWindow } = activeSession;
+        if (tmuxSession !== undefined && tmuxWindow !== undefined)
+          await clearWindowAttention(state.sessions, { paneId: activePaneId, tmuxSession, tmuxWindow });
       }
     }
   } catch (err) {
@@ -168,27 +159,23 @@ export async function next(): Promise<void> {
   const attentionSessions = nextCandidates(state.sessions, activePaneId);
 
   // Validate candidates from state: check pane still exists and session still needs attention
-  let target: { paneId: string; tmuxSession: string; tmuxWindow: number } | null = null;
+  let target: SeenPane | null = null;
   let targetTier = Infinity;
   for (const candidate of attentionSessions) {
     const [_, s] = candidate;
     if (!s.tmuxSession || s.tmuxWindow === undefined || !s.tmuxPane) continue;
 
-    // Capture pane to verify it exists and check current status
-    const captured = await capturePane(s.tmuxPane);
-    if (!captured) {
-      // Pane is dead — clear stale attention
+    // An empty capture can be a failed read; only the pane list says a pane is gone, and an
+    // empty list is tmux failing, not every pane closing.
+    if (panes.length > 0 && !panes.some((p) => p.paneId === s.tmuxPane)) {
       s.needsAttention = false;
       s.attentionType = undefined;
       continue;
     }
-
-    const plain = captured
-      .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
-      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-      .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "")
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-    const result = detectStatus(plain, true);
+    const captured = await capturePane(s.tmuxPane);
+    if (!captured) continue;
+    const result = detectStatus(captured);
+    const seen: SeenPane = { paneId: s.tmuxPane, tmuxSession: s.tmuxSession, tmuxWindow: s.tmuxWindow, status: result.status };
 
     // Unflagged, it's a candidate only while still blocked on its prompt.
     if (!s.needsAttention && result.status !== "waiting") continue;
@@ -197,23 +184,13 @@ export async function next(): Promise<void> {
       // Session no longer needs attention — clear stale flag, sync prefix
       s.needsAttention = false;
       s.attentionType = undefined;
-      if (s.tmuxSession !== undefined && s.tmuxWindow !== undefined) {
-        const others = Object.values(state.sessions).filter(
-          (o) => o.tmuxPane !== s.tmuxPane && o.tmuxSession === s.tmuxSession && String(o.tmuxWindow) === String(s.tmuxWindow),
-        );
-        await syncWindowPrefix(
-          s.tmuxSession,
-          s.tmuxWindow,
-          others.some((o) => o.needsAttention),
-          result.status === "running" || others.some((o) => o.status === "running"),
-        );
-      }
+      await clearWindowAttention(state.sessions, seen);
       continue;
     }
 
-    const tier = nextTier(plain, result.status);
+    const tier = nextTier(captured, result.status);
     if (tier < targetTier) {
-      target = { paneId: s.tmuxPane, tmuxSession: s.tmuxSession, tmuxWindow: s.tmuxWindow };
+      target = seen;
       targetTier = tier;
     }
   }
@@ -221,29 +198,30 @@ export async function next(): Promise<void> {
   // Fallback: if state had no valid candidates, scan tmux windows for ⚡ prefixes.
   // This handles desync where the window shows ⚡ but state.json doesn't know about it.
   if (!target) {
-    const panes = await listPanes();
-    const attentionPanes = panes.filter((p) => p.windowName.startsWith(ATTENTION_PREFIX) && p.paneId !== activePaneId);
+    // Listed again: the clears above just repainted window names.
+    const attentionPanes = (await listPanes()).filter((p) => p.windowName.startsWith(ATTENTION_PREFIX) && p.paneId !== activePaneId);
 
     for (const pane of attentionPanes) {
       const captured = await capturePane(pane.paneId);
       if (!captured) continue;
 
-      const plain = captured
-        .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
-        .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-        .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "")
-        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-      const result = detectStatus(plain, true);
+      const result = detectStatus(captured);
+      const seen: SeenPane = {
+        paneId: pane.paneId,
+        tmuxSession: pane.sessionName,
+        tmuxWindow: pane.windowIndex,
+        status: result.status,
+      };
 
       if (result.status === "running" || result.status === "idle") {
         // Not actually needing attention — sync prefix (may restore 🔄)
-        await syncWindowPrefix(pane.sessionName, pane.windowIndex, false, result.status === "running");
+        await clearWindowAttention(state.sessions, seen);
         continue;
       }
 
-      const tier = nextTier(plain, result.status);
+      const tier = nextTier(captured, result.status);
       if (tier < targetTier) {
-        target = { paneId: pane.paneId, tmuxSession: pane.sessionName, tmuxWindow: pane.windowIndex };
+        target = seen;
         targetTier = tier;
       }
     }
@@ -270,16 +248,7 @@ export async function next(): Promise<void> {
   state.lastUpdatedAt = Date.now();
   await saveState(state);
 
-  // Sync prefix on target window — may restore 🔄 if other panes are running
-  const othersInWindow = Object.values(state.sessions).filter(
-    (s) => s.tmuxPane !== target.paneId && s.tmuxSession === target.tmuxSession && String(s.tmuxWindow) === String(target.tmuxWindow),
-  );
-  await syncWindowPrefix(
-    target.tmuxSession,
-    target.tmuxWindow,
-    othersInWindow.some((s) => s.needsAttention),
-    othersInWindow.some((s) => s.status === "running"),
-  );
+  await clearWindowAttention(state.sessions, target);
 
   // Switch to the pane
   await switchToPane(target.paneId, target.tmuxSession, target.tmuxWindow);
@@ -386,44 +355,18 @@ const STATUS_ICONS: Record<string, string> = {
 export async function list(): Promise<void> {
   const [panes, processes, paneSessions] = await Promise.all([listPanes(), findClaudeProcesses(), loadPaneSessions()]);
 
-  // Map each tty to its claude process (prefer one with a resolved sessionId) so a
-  // fork pane can use its real, native-resolved id instead of the parent id the hook
-  // recorded (see resolvePaneSessionId / nativeSessionIdByPid).
-  const procByTty = new Map<string, (typeof processes)[0]>();
-  for (const proc of processes) {
-    const existing = procByTty.get(proc.tty);
-    if (!existing || proc.sessionId) procByTty.set(proc.tty, proc);
-  }
-  const claudeTtys = new Set(processes.map((p) => p.tty));
-  const claudePanes = panes.filter((pane) => {
-    const normalizedTty = pane.tty.replace(/^\/dev\//, "");
-    return claudeTtys.has(normalizedTty);
-  });
+  const claude = claudePanes(panes, processes);
 
-  if (claudePanes.length === 0) {
+  if (claude.length === 0) {
     console.log("No active sessions");
     return;
   }
 
-  // Capture and detect status for each pane. Prefer event-sourced status when a
-  // hook log exists (correct on scroll-up); else fall back to the viewport scraper.
   const sessions = await Promise.all(
-    claudePanes.map(async (pane) => {
-      const captured = await capturePane(pane.paneId);
-      const plain = captured
-        .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
-        .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-        .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "")
-        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-      const scraper = detectStatus(plain, true);
-
-      // A fork's hook-owned map entry is the PARENT id; its native-resolved id
-      // (proc.sessionId) wins so it doesn't render the parent's running status.
-      const proc = procByTty.get(pane.tty.replace(/^\/dev\//, ""));
-      const sessionId = proc?.isFork ? (proc.sessionId ?? paneSessions[pane.paneId]) : paneSessions[pane.paneId];
-      const native = sessionId ? await nativeStatus(sessionId) : null;
-      const eventStatus = sessionId ? await eventSourcedStatus(sessionId) : null;
-      const resolved = resolveStatus(native, eventStatus, scraper.status, sessionId ? await hasParkedJob(sessionId) : false);
+    claude.map(async (claudePane) => {
+      const { pane } = claudePane;
+      const sessionId = paneSessionId(claudePane, paneSessions);
+      const resolved = await paneStatus(sessionId, await capturePane(pane.paneId));
 
       const name = stripAllPrefixes(pane.windowName);
       // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every
@@ -437,7 +380,7 @@ export async function list(): Promise<void> {
         name,
         status: resolved.status,
         statusSource: resolved.source,
-        contextPercent: scraper.contextPercent,
+        contextPercent: resolved.contextPercent,
         repo,
         needsAttention: pane.windowName.startsWith(ATTENTION_PREFIX),
       };
@@ -484,13 +427,14 @@ export async function switchTo(name?: string): Promise<void> {
     process.exit(1);
   }
 
-  const [panes, processes, nameCache, state] = await Promise.all([listPanes(), findClaudeProcesses(), loadNameCache(), loadState()]);
-
-  // Build TTY→sessionId map for cached name lookup
-  const ttyToSessionId = new Map<string, string>();
-  for (const proc of processes) {
-    if (proc.sessionId) ttyToSessionId.set(proc.tty, proc.sessionId);
-  }
+  const [panes, processes, paneSessions, nameCache, state] = await Promise.all([
+    listPanes(),
+    findClaudeProcesses(),
+    loadPaneSessions(),
+    loadNameCache(),
+    loadState(),
+  ]);
+  const sessionIds = new Map(claudePanes(panes, processes).map((c) => [c.pane.paneId, paneSessionId(c, paneSessions)]));
 
   const needle = name.toLowerCase();
 
@@ -501,8 +445,7 @@ export async function switchTo(name?: string): Promise<void> {
       let score = fuzzyScore(windowName, needle);
 
       // Also try matching against the AI-generated name from the cache
-      const normalizedTty = pane.tty.replace(/^\/dev\//, "");
-      const sessionId = ttyToSessionId.get(normalizedTty);
+      const sessionId = sessionIds.get(pane.paneId);
       if (sessionId) {
         const cachedName = getSessionName(sessionId, nameCache);
         if (cachedName) {
@@ -525,16 +468,7 @@ export async function switchTo(name?: string): Promise<void> {
 
   const best = top.pane;
 
-  // Sync prefix: clear ⚡ for this pane, but preserve 🔄 if other panes are running
-  const windowPanes = Object.values(state.sessions).filter(
-    (s) => s.tmuxSession === best.sessionName && String(s.tmuxWindow) === String(best.windowIndex),
-  );
-  await syncWindowPrefix(
-    best.sessionName,
-    best.windowIndex,
-    windowPanes.some((s) => s.needsAttention && s.tmuxPane !== best.paneId),
-    windowPanes.some((s) => s.status === "running"),
-  );
+  await clearWindowAttention(state.sessions, { paneId: best.paneId, tmuxSession: best.sessionName, tmuxWindow: best.windowIndex });
 
   await switchToPane(best.paneId, best.sessionName, best.windowIndex);
 }
@@ -1564,9 +1498,7 @@ export async function receiveImage(): Promise<void> {
       const [focused] = await tmuxRows(["display-message", "-c", client], ["pane_id", "pane_tty"]);
       if (focused?.pane_id && focused.pane_tty) {
         const { pane_id: id, pane_tty: tty } = focused;
-        // Same tty correlation session discovery uses (ps "pts/3" vs tmux "/dev/pts/3").
-        const paneTty = tty.replace(/^\/dev\//, "");
-        const claude = (await findClaudeProcesses()).some((proc) => proc.tty === paneTty);
+        const claude = (await findClaudeProcesses()).some((proc) => proc.tty === psTty(tty));
         const capture = await capturePane(id, { escapes: true });
         pane = { id, claude, shellMode: shellModeInput(flattenStyled(capture, false)) !== null };
       }
@@ -1585,7 +1517,7 @@ export async function receiveImage(): Promise<void> {
     traceCatch(err);
   }
   if (!path) return refuse("could not store the image");
-  await sendBracketedPaste(target.pane.id, path);
+  if (!(await sendBracketedPaste(target.pane.id, path))) return refuse("the pane closed before the paste");
 }
 
 // ---------------------------------------------------------------------------

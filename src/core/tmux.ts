@@ -192,16 +192,13 @@ export async function displayMessage(message: string): Promise<void> {
   }
 }
 
-/**
- * Send key names (e.g. "Enter", "Down", "Escape") to a tmux pane.
- */
-async function sendKeys(paneId: string, keys: string[]): Promise<void> {
+/** Run one `tmux send-keys`. False when tmux refused it, which means the pane closed: nothing was typed. */
+function typeInto(paneId: string, args: string[]): boolean {
   try {
-    const args = ["-t", paneId, ...keys];
-    await Bun.$`tmux send-keys ${args}`.quiet();
+    return Bun.spawnSync(["tmux", "send-keys", "-t", paneId, ...args]).exitCode === 0;
   } catch (err) {
     traceCatch(err);
-    // pane may have closed
+    return false;
   }
 }
 
@@ -217,37 +214,22 @@ async function sendKeys(paneId: string, keys: string[]): Promise<void> {
  * the text, pausing, then sending a standalone Enter lets Claude commit the input
  * and interpret the Enter as a submit.
  */
-export async function sendTextAndEnter(paneId: string, text: string): Promise<void> {
-  try {
-    // `--` ends option parsing: a message starting with `-` (a bullet list) is otherwise
-    // read by tmux as a flag ("invalid flag"), and nothing is typed.
-    Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", "--", text]);
-    await Bun.sleep(250);
-    Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "Enter"]);
-  } catch (err) {
-    traceCatch(err);
-    // pane may have closed
-  }
+export async function sendTextAndEnter(paneId: string, text: string): Promise<boolean> {
+  if (!(await sendLiteral(paneId, text))) return false;
+  await Bun.sleep(250);
+  return sendKey(paneId, "Enter");
 }
 
-/** Send a single tmux key/chord (e.g. "Up", "Enter", "Escape", "C-u") to a pane. False when tmux refused it (the pane closed). */
+/** Send a single tmux key/chord (e.g. "Up", "Enter", "Escape", "C-u") to a pane. False: see `typeInto`. */
 export async function sendKey(paneId: string, key: string): Promise<boolean> {
-  try {
-    return Bun.spawnSync(["tmux", "send-keys", "-t", paneId, key]).exitCode === 0;
-  } catch (err) {
-    traceCatch(err);
-    return false; // pane may have closed
-  }
+  return typeInto(paneId, [key]);
 }
 
-/** Send literal text to a pane WITHOUT a trailing Enter (cf. sendTextAndEnter). */
-export async function sendLiteral(paneId: string, text: string): Promise<void> {
-  try {
-    Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", "--", text]);
-  } catch (err) {
-    traceCatch(err);
-    // pane may have closed
-  }
+/** Send literal text to a pane WITHOUT a trailing Enter (cf. sendTextAndEnter). False: see `typeInto`. */
+export async function sendLiteral(paneId: string, text: string): Promise<boolean> {
+  // `--` ends option parsing: a message starting with `-` (a bullet list) is otherwise
+  // read by tmux as a flag ("invalid flag"), and nothing is typed.
+  return typeInto(paneId, ["-l", "--", text]);
 }
 
 /**
@@ -258,13 +240,8 @@ export async function sendLiteral(paneId: string, text: string): Promise<void> {
  * base64-embeds the file's bytes at paste time, so the file must exist now but is safe to
  * delete after submit.
  */
-export async function sendBracketedPaste(paneId: string, text: string): Promise<void> {
-  try {
-    Bun.spawnSync(["tmux", "send-keys", "-t", paneId, "-l", `\x1b[200~${text}\x1b[201~`]);
-  } catch (err) {
-    traceCatch(err);
-    // pane may have closed
-  }
+export async function sendBracketedPaste(paneId: string, text: string): Promise<boolean> {
+  return typeInto(paneId, ["-l", `\x1b[200~${text}\x1b[201~`]);
 }
 
 /**
@@ -351,11 +328,12 @@ export async function launchForkWindow(
  * floor that reliably lands a multiSelect digit→digit→Right→Enter sequence (130ms
  * dropped keys; 250ms verified live end-to-end).
  */
-async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<void> {
+async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<boolean> {
   for (const key of keys) {
-    await sendKeys(paneId, [key]);
+    if (!(await sendKey(paneId, key))) return false;
     await Bun.sleep(gapMs);
   }
+  return true;
 }
 
 /**
@@ -375,15 +353,17 @@ async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): 
  *
  * Keyed by paneId because the caller (TUI) already holds the pane; the
  * bridge resolves sessionId→paneId before calling. Caller gates on event-status.
+ * False when the pane closed before every key landed.
  */
-export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<void> {
-  await sendKeysSequential(paneId, answerKeys(selections));
+export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<boolean> {
+  if (!(await sendKeysSequential(paneId, answerKeys(selections)))) return false;
   // Recent Claude versions add a "Review your answers" confirmation on the Submit tab
   // (❯ 1. Submit answers). The sequence above ends with an Enter that submits it — but
   // on a busy pane that Enter can arrive before the review screen has painted and get
   // dropped, leaving the answers selected but unconfirmed (the failure the bridge hit).
   // Confirm from the live pane and re-press Enter only when the review is still showing.
-  if (await isAnswerReviewOpen(paneId)) await sendKey(paneId, "Enter");
+  if (await isAnswerReviewOpen(paneId)) return sendKey(paneId, "Enter");
+  return true;
 }
 
 /**
@@ -490,8 +470,7 @@ export async function clarifyQuestion(paneId: string): Promise<boolean> {
   const captured = await capturePane(paneId);
   if (!questionPickerVisible(captured) || isPermissionPrompt(captured)) return false;
   if (freeTextRowFocused(captured)) return false;
-  await sendKey(paneId, chatRowKey(captured) ?? "Escape");
-  return true;
+  return sendKey(paneId, chatRowKey(captured) ?? "Escape");
 }
 
 /**
