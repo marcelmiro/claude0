@@ -310,6 +310,10 @@ function saveDraft(sid, text) {
   }
 }
 
+// A text handed to the composer goes above anything typed, as its own paragraph.
+/** @param {string} text @param {string} [typed] */
+const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
+
 // Free-text composer — available in any state (TUI parity: the bridge sends keys to
 // the pane regardless of status; Claude queues input while running, accepts it at the
 // prompt). Sent text shows immediately as an optimistic bubble until the transcript
@@ -371,7 +375,7 @@ export function Composer({ disabled, status, retry }) {
     setHasText(!!(el && el.value.trim()));
     // In bash mode the "!" lives in the glyph, not the value — persist the full send
     // string so the draft survives a reload as the literal `!cmd` text.
-    if (el) saveDraft(selectedId.value, bashRef.current && el.value ? "!" + el.value : el.value);
+    if (el) saveDraft(selectedId.value, boxText());
   }
   /** @param {string} text */
   function markMacUsed(text) {
@@ -407,6 +411,11 @@ export function Composer({ disabled, status, retry }) {
   /** @param {{ text?: string, focus?: boolean }} [opts] */
   function exitBash({ text = "", focus = true } = {}) {
     flipBashMode(false, text, focus);
+  }
+  // What the box holds, a bash command with its "!".
+  function boxText() {
+    const text = ref.current?.value ?? "";
+    return bashRef.current && text ? "!" + text : text;
   }
   // Assign the textarea wholesale and resync everything derived from it (height,
   // Stop⇄Send toggle, persisted draft, bash mode). A text starting with "!" re-enters
@@ -476,7 +485,7 @@ export function Composer({ disabled, status, retry }) {
     if (selectedId.value === id) {
       composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
       flashNotice("interrupted — message returned to the input box");
-    } else if (!readDrafts()[id]?.text) saveDraft(id, last.text); // you left the thread meanwhile
+    } else saveDraft(id, above(last.text, readDrafts()[id]?.text)); // you left the thread meanwhile
     // The text now lives on this phone, so clear the copy in the Mac pane's input box: left
     // there, it makes Claude keep every later turn stopped this early, and the next send
     // takes it for a draft. Recoverable at the Mac with C-y.
@@ -1094,8 +1103,7 @@ export function Composer({ disabled, status, retry }) {
   // under its own key by syncHasText, so the box is handed to the new session wholesale:
   // leftover text is replaced rather than carried over, where the next keystroke would
   // persist it under the wrong session's draft. The prefill effect below runs after and
-  // keeps precedence (a rewind's text overwrites; keepDraft yields — a draft stored for
-  // this session IS the draft restore-on-interrupt must yield to).
+  // keeps precedence (a rewind's text overwrites; a keepDraft fill goes above the draft).
   useLayoutEffect(() => {
     // A bash-mode draft round-trips: saved as the full `!cmd` send string, and
     // setComposerText re-enters bash mode for any `!`-leading text.
@@ -1134,12 +1142,11 @@ export function Composer({ disabled, status, retry }) {
     const p = composerPrefill.value;
     if (!p || p.sessionId !== sid) return;
     const el = ref.current;
-    // keepDraft (restore-on-interrupt): the fill yields to anything already typed — the
-    // user may have started the replacement message before the restore resolved.
-    if (el && !(p.keepDraft && el.value.trim())) {
+    if (el) {
       // An empty prefill ("Chat about this") exists only to focus the box and raise the
       // keyboard — writing the "" would wipe whatever is typed and delete the saved draft.
-      if (p.text) setComposerText(p.text, { focus: true });
+      // keepDraft: the user may have started a new message before a stopped one came back.
+      if (p.text) setComposerText(p.keepDraft ? above(p.text, boxText()) : p.text, { focus: true });
       el.focus();
       if (!p.text) el.setSelectionRange(el.value.length, el.value.length);
     }
@@ -1159,10 +1166,7 @@ export function Composer({ disabled, status, retry }) {
   // "use": the Mac draft goes above anything typed, as its own paragraph.
   function useMacDraft() {
     if (!macDraft) return; // the row offering "use" shows only with a draft
-    const el = ref.current;
-    const typed = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
-    const draft = (macDraft.shell ? "!" : "") + macDraft.text;
-    setComposerText(typed.trim() ? draft + "\n\n" + typed : draft, { focus: true });
+    setComposerText(above((macDraft.shell ? "!" : "") + macDraft.text, boxText()), { focus: true });
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
   }

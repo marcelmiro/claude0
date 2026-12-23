@@ -108,7 +108,7 @@ export const inboxAware = signal(false);
 export const rewindFloor = signal(/** @type {{ keepTurns: number, rev: string | undefined } | null} */ (null));
 // One-shot composer autofill: {text, sessionId}. Set on a successful rewind to drop the
 // rewound message back into the box (TUI parity); the Composer consumes and clears it.
-// `keepDraft: true` makes the fill yield to text already in the box instead of clobbering it.
+// `keepDraft: true` puts the fill above text already in the box instead of replacing it.
 export const composerPrefill = signal(/** @type {{ text: string, sessionId: string | null, keepDraft?: boolean } | null} */ (null));
 
 // Reverted prompts hidden from the thread once their text went back to the composer: each
