@@ -14,7 +14,7 @@
 import { Glob } from "bun";
 import { homedir } from "os";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
-import { lastAssistantMessage, parseActiveBranch, parseTranscript } from "./transcript";
+import { isInterruptText, lastAssistantMessage, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
@@ -47,8 +47,8 @@ import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
-import { liveProcessStartedAt, nativeStatus, parkedJobSessions, shownSessionId } from "./session-state";
-import { completeLines, jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
+import { liveProcessStartedAt, loadNativeStatuses, nativeStatus, parkedJobSessions, shownSessionId } from "./session-state";
+import { completeLines, jsonlLines, linesNewestFirst, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
   AnswerRefusalCode,
@@ -56,6 +56,8 @@ import type {
   ClarifyRefusalCode,
   ContextUsage,
   EffortArg,
+  EscapeOutcome,
+  InterruptReply,
   MacDraft,
   ModelArg,
   PaneDialog,
@@ -1357,14 +1359,75 @@ export async function archiveSession(sessionId: string): Promise<SendResult> {
  *
  * Note: an interrupt fires NO `Stop` hook, so the event-sourced status latches at
  * "running". Claude's native status file (`nativeStatus`, the primary source) de-latches
- * it to "ready" ~1.5s later; the bridge's `/interrupt` route pushes that flip via SSE.
+ * it to "ready"; the bridge's `/interrupt` route pushes that flip via SSE.
  */
-export async function interruptSession(sessionId: string): Promise<SendResult> {
+export async function interruptSession(sessionId: string): Promise<InterruptReply> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   const mark = await transcriptMark(sessionId); // last, so a dequeue just before the Escape counts
   if (!(await sendKey(paneId, "Escape"))) return { ok: false, reason: "no-pane" };
-  return { ok: true, queued: mark ? await queuedAtEscape(mark) : undefined };
+  if (mark && (await queuedAtEscape(mark))) return { ok: true, stopped: { outcome: "queued" } };
+  const stopped = await escapeOutcome(
+    async () => mark ?? { ...(await transcriptMark(sessionId)), size: 0 }, // a first turn's file may not exist yet
+    async () => (await loadNativeStatuses()).get(await shownSessionId(sessionId)), // not `nativeStatus`: its cache is ~1s old
+  );
+  return stopped ? { ok: true, stopped } : { ok: false, reason: "still-running" };
+}
+
+/**
+ * What an Escape sent just after `mark` did to the running turn, when nothing was queued; null
+ * when Claude is still running at the deadline. Claude writes the interrupt marker for a turn it
+ * keeps, and none for one it reverts. A first answer has no record until its first block ends,
+ * so a prompt with nothing after it is a revert only once Claude is idle: while it still runs,
+ * the Escape may not have stopped it. The marker lands up to ~100ms after the status goes idle
+ * (Claude Code 2.1.x, lab), hence the settle time. An idle session whose newest record isn't a
+ * prompt had finished before the Escape, or hasn't written the prompt yet: only the deadline
+ * tells them apart. No readable status counts as kept, since a wrong revert loses an answer.
+ */
+export async function escapeOutcome(
+  mark: () => Promise<{ path?: string; size: number }>,
+  status: () => Promise<SessionStatus | undefined>,
+  { settleMs = 300, deadlineMs = 3000 } = {},
+): Promise<EscapeOutcome | null> {
+  const start = Date.now();
+  let idleSince: number | null = null;
+  for (;;) {
+    const now = await status();
+    idleSince = now === "ready" ? (idleSince ?? Date.now()) : null;
+    const settled = idleSince !== null && Date.now() - idleSince >= settleMs;
+    const { path, size } = await mark();
+    if (path && (await interruptMarkerAfter(path, size))) return { outcome: "kept" };
+    const reverted = path && settled ? unansweredPrompt(path) : null;
+    if (reverted) return { outcome: "reverted", ...reverted };
+    if (Date.now() - start >= deadlineMs) return now === "running" ? null : { outcome: "kept" };
+    await Bun.sleep(75);
+  }
+}
+
+/** Whether Claude wrote its "[Request interrupted by user…]" record past byte `from`. */
+async function interruptMarkerAfter(path: string, from: number): Promise<boolean> {
+  try {
+    for await (const { line } of completeLines(path, { from })) {
+      if (!line.includes("[Request interrupted by user")) continue;
+      const rec = parseRecord(line);
+      const turn = rec && recordToTurnBody(rec);
+      if (turn?.role === "user" && turn.content.some((b) => b.type === "text" && isInterruptText(b.text))) return true;
+    }
+  } catch (err) {
+    traceCatch(err); // read again on the next poll
+  }
+  return false;
+}
+
+/** The prompt that is the main conversation's newest record, so nothing has answered it; else null. */
+function unansweredPrompt(path: string): { text: string; at: string } | null {
+  for (const line of linesNewestFirst(path, 4 * 1024 * 1024)) {
+    const rec = parseRecord(line);
+    if (!rec || rec.isSidechain || rec.isMeta || (rec.type !== "user" && rec.type !== "assistant")) continue;
+    const input = humanInput(rec);
+    return input?.kind === "prompt" && rec.timestamp ? { text: input.text, at: rec.timestamp } : null;
+  }
+  return null;
 }
 
 /**
@@ -1382,7 +1445,7 @@ export async function queuedAtEscape(mark: { path: string; size: number }): Prom
  * Whether Claude's input queue held messages at `mark`, taken just before an Escape: a
  * non-empty queue auto-submits instead of reverting (docs/pane-input.md § Interrupts). Read
  * after the Escape so it never delays it; the bound keeps out the drain the Escape causes.
- * Undefined when unreadable — "not queued" would make the phone arm a hand-back.
+ * Undefined when unreadable.
  */
 export async function queuedAtMark(mark: { path: string; size: number }): Promise<boolean | undefined> {
   try {

@@ -1,6 +1,6 @@
 // The composer: input, drafts, attachments, sends, and the composer button.
 import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { newestTurnAt } from "/sync.js";
+import { newestTurnAt, sendKey } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
 import {
@@ -8,8 +8,8 @@ import {
   composerPrefill,
   configSheet,
   dictationAvailable,
+  hiddenInterrupts,
   historySession,
-  interruptRestore,
   lightbox,
   pendingImageSends,
   pendingSends,
@@ -24,7 +24,7 @@ import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
-import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
+import { clearStatusOverlay, open, refreshSessions, setStatusOverlay } from "./data.js";
 import { post, postVerb } from "./request.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
 import { archivedSession, listTitle } from "./session-format.js";
@@ -67,14 +67,11 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
  */
 
-// Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
-// back to its own input box — the turn drops off the active branch, so the phone's thread
-// loses the message and the composer is empty, with the text stranded in the Mac pane.
-// After a Stop fires we watch the refetched transcript: if the last-sent text is no longer
-// a user turn (and not queued), it returns to the composer, mirroring the TUI. If it's
-// still in the thread (a mid-turn interrupt), the intent expires silently.
-/** @type {Map<string, { text: string, after: number, queued: boolean }>} */
-const lastSentText = new Map(); // sid → {text, after, queued}; read only inside event handlers, not reactive
+// Session id → its last text send. A Stop right after a send makes Claude Code put the prompt
+// back in its own input box, out of the phone's reach, so when the bridge says that happened to
+// this message it returns to the composer (`onStop`). Read only inside event handlers.
+/** @type {Map<string, import("./state.js").PendingSend>} */
+const lastSends = new Map();
 
 // Downscale a picked image in-browser to ≤1568px long edge (Claude's max useful
 // resolution) and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
@@ -451,54 +448,37 @@ export function Composer({ disabled, status, retry }) {
     stopArmed.current = false;
     const id = selectedId.value;
     if (!id) return;
-    // With messages in Claude's input queue, Escape never reverts: the queue auto-submits
-    // as the next prompt and the session keeps running (docs/pane-input.md § Interrupts).
-    // Its record looks like a revert (or is off-branch entirely), so arm nothing. Our copy of
-    // the queue lags a just-sent message, so its send's `queued` answer counts too until the
-    // message lands — here if it already came back, else it disarms in `send()`.
-    // The bridge's answer reads Claude's queue as it stood at the Escape, which our copy
-    // lags in both directions (a dequeue at turn end too), so it corrects this guess below.
-    const sentQueued = () => {
-      const last = lastSentText.get(id);
-      return !!last?.queued && pendingSends.value.some((p) => p.text === last.text);
-    };
-    const sentAtTap = sentQueued();
-    const queued = (transcript.value?.queuedPending?.length ?? 0) > 0 || sentAtTap;
-    // Arm restore-on-interrupt: if the refetched transcript shows the last-sent message
-    // fell off the active branch, it comes back into the composer (see interruptRestore).
-    const arm = () => {
-      setStatusOverlay(id, "ready");
-      const last = lastSentText.get(id);
-      const lastText = last?.text;
-      if (!last || !lastText) return;
-      const after = last.after;
-      interruptRestore.value = { sessionId: id, text: lastText, after, settleAt: Date.now() + 3000, until: Date.now() + 8000 };
-      // Re-check at the grace mark: a prompt that never reached the JSONL changes no file,
-      // so no push would arrive to resolve the restore before it expires.
-      setTimeout(() => interruptRestore.value?.sessionId === id && refreshTranscript(), 3100);
-    };
-    if (!queued) arm();
+    // Show "ready" at once, unless a queued message is about to run instead. Our copy of the
+    // queue lags, so the bridge's answer below has the last word.
+    const queued = (transcript.value?.queuedPending?.length ?? 0) > 0;
+    if (!queued) setStatusOverlay(id, "ready");
     // Focus NOW, inside the tap gesture — iOS only raises the keyboard for a focus that
-    // is gesture-driven, and the restore resolves ~2s too late to qualify (it may also be
-    // armed late, on the bridge's answer). The prefill then lands in an already-focused
-    // box. If the restore never fires, the raised keyboard is still where an interrupting
-    // user is headed next.
-    if (lastSentText.get(id)?.text && ref.current) ref.current.focus();
+    // is gesture-driven, and the bridge's answer comes too late to qualify. A message handed
+    // back then lands in an already-focused box. If none is, the raised keyboard is still
+    // where an interrupting user is headed next.
+    const last = lastSends.get(id);
+    if (last && ref.current) ref.current.focus();
     const reply = await postVerb(id, "interrupt", {});
     if (!reply.ok) {
       flashError(`✗ ${reply.reason}`);
       clearStatusOverlay(id); // failed → the true "running" resurfaces (Stop returns)
-      interruptRestore.value = null; // the turn keeps running — nothing was handed back
       return;
     }
-    if (typeof reply.queued !== "boolean") return; // no read of Claude's queue — keep the guess
-    // A send confirmed queued before the tap was already in the file at the bridge's
-    // read, so its "not queued" means Claude took it. One confirmed after may postdate it.
-    const nowQueued = reply.queued || (!sentAtTap && sentQueued());
-    if (nowQueued === queued) return;
-    if (!nowQueued) return arm();
-    if (interruptRestore.value?.sessionId === id) interruptRestore.value = null;
-    clearStatusOverlay(id); // the queue auto-submits — the session keeps running
+    const { stopped } = reply;
+    if (stopped.outcome === "queued") return clearStatusOverlay(id); // the next message is running
+    if (queued) setStatusOverlay(id, "ready");
+    // A prompt someone typed at the Mac goes back into the Mac's box and stays there.
+    if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
+    hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
+    pendingSends.value = pendingSends.value.filter((p) => p.text !== last.text);
+    composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
+    // The text now lives in this composer, so clear the copy in the Mac pane's input box: left
+    // there, it makes Claude keep every later turn stopped this early, and the next send
+    // takes it for a draft. Recoverable at the Mac with C-y.
+    void postVerb(id, "clear-input", {});
+    // iOS won't raise the keyboard from a programmatic focus this long after the Stop
+    // tap, so announce the restore where the user is looking.
+    flashNotice("interrupted — message returned to the input box");
   }
   function closeSlash() {
     if (!slash.current.open) return;
@@ -935,25 +915,16 @@ export function Composer({ disabled, status, retry }) {
       if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
-      const candidate = { text, after, queued: false };
-      lastSentText.set(sid, candidate);
+      lastSends.set(sid, entry);
       const ok = await action(sid, "message", { text, usedDraft }, { pushed: true, onFailure });
       if (!ok) {
         pendingSends.value = pendingSends.value.filter((p) => p !== entry);
-        if (lastSentText.get(sid) === candidate) lastSentText.delete(sid);
+        if (lastSends.get(sid) === entry) lastSends.delete(sid);
         return;
       }
       onSuccess();
       entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
       pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
-      // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
-      // and the session is still running.
-      const ir = interruptRestore.value;
-      if (ok.queued) candidate.queued = true;
-      if (ok.queued && ir?.sessionId === sid && ir.text === text) {
-        interruptRestore.value = null;
-        clearStatusOverlay(sid);
-      }
       const command = text.trim().startsWith("!") || isSlashCommand(text);
       if ((ok.queued || command) && pendingSends.value.includes(entry)) {
         const delivered = { queued: !!ok.queued, ...(command && { deliveredAt: Date.now() }) };

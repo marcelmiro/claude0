@@ -1,7 +1,7 @@
 # 9. Interrupts mirror the TUI: revert restores to the composer, keeps stay in the thread
 
 Date: 2026-07-24
-Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole)
+Status: accepted; amended 2026-09-30 (drafts ride Claude's Ctrl+S stash); amended 2026-11-18 (a message carrying the whole draft cuts it); amended 2026-12-06 (a phone send leaves the draft stashed, not back in the box; only a draft the phone used is cut; a draft over a held stash is cut, never stashed); amended 2026-12-20 (the next message send cuts a held stash, unless the cut can't take it whole); amended 2026-12-23 (the bridge says whether a turn was reverted; the phone no longer infers it from the thread)
 
 How the bridge drives the input box — the interrupt table, pre-flight, stash, the
 `killInput` walk, and the widgets that steal keystrokes — is in
@@ -25,14 +25,18 @@ stop becomes a keep — which is why the same gesture seemed to behave randomly.
 
 ## Decision
 
-Portkey mirrors the TUI exactly, keyed off the JSONL signature:
+Portkey mirrors the TUI exactly. The bridge decides what the Escape did from the JSONL
+signature together with Claude's own status, and answers the Stop with it. The signature alone
+isn't enough: until a first answer's first block ends, a turn still being written is a bare
+leaf too, and a phone that took it for a revert typed the pane clear behind the Escape, which
+made Claude miss the Escape.
 
-- **Bare leaf** (revert): the client (which alone knows the sent text — it exists
-  nowhere readable after a revert) prefills the composer, hides the dangling leaf from
-  the thread (transient, guarded by index, text and record timestamp; it self-heals when the next send forks the
+- **Bare leaf, Claude idle** (revert): if it is the message this phone sent last, the client
+  prefills the composer with it as it was sent, hides the dangling leaf from the thread
+  (transient, matched on the record's timestamp; it self-heals when the next send forks the
   branch), and POSTs `/sessions/:id/clear-input` so the pane copy is removed too. The
   composer is focused inside the Stop tap's gesture handler — iOS raises the keyboard
-  only for a gesture-driven focus, and the revert confirmation resolves ~2s too late to
+  only for a gesture-driven focus, and the bridge's answer comes too late to
   qualify; the prefill then lands in the already-focused box.
 - **Any marker shape** (keep): the message stays in the thread with the interrupt line,
   exactly like the Mac. No restore, no hide.
@@ -64,6 +68,7 @@ Two send-path rules fall out of the lab findings:
 - **Derivable "hide any unanswered prompt followed by an interrupt marker" rule** —
   hid messages the Mac TUI shows (marker = keep, not revert). Diverges from the TUI on
   every kept interrupt, including retroactively across old conversations.
-- **Server-side revert detection** — the server can see the bare leaf but not the sent
-  text after a revert (it exists only in the pane input and the phone's memory), and
-  only the client knows which device drove the send. Detection stays client-side.
+- **Revert detection on the phone, from the thread alone** (the decision until 2026-12-23) —
+  the thread can't tell a revert from a first answer still being written, and a Stop in that
+  window didn't stop Claude. The hand-back itself stays on the phone: only it knows which
+  message it sent, and exactly as typed.

@@ -16,11 +16,9 @@ import {
   error,
   filesView,
   flash,
-  hiddenInterrupts,
   historySession,
   inboxAware,
   inboxStale,
-  interruptRestore,
   launchNotice,
   openSubagent,
   pendingImageSends,
@@ -36,7 +34,7 @@ import {
   transcript,
   transcriptFresh,
 } from "./state.js";
-import { bangKey, dialogSig, isPromptTurn, sendLanded } from "./transcript.js";
+import { bangKey, dialogSig, sendLanded } from "./transcript.js";
 import { reviewFrom, stageFiles, takeFiles, withoutUrls } from "./failed-sends.js";
 import {
   API_TIMEOUT_MS,
@@ -55,7 +53,6 @@ import {
 } from "./net.js";
 import { bridgeJson, saveBody, savedBody } from "./bridge-json.js";
 import { post, postVerb } from "./request.js";
-import { flashNotice } from "./feedback.js";
 import { activityAt, attentionSessions, homeRows } from "./session-format.js";
 import { traceCatch } from "./trace.js";
 
@@ -603,46 +600,6 @@ function applyTranscript(id, data) {
   // Retire the optimistic "Chat about this" flip once the declined question is actually
   // gone from the transcript (the deny resolved → PostToolUse cleared openQuestions).
   if (clarifying.value === id && !(data.openQuestions || data.openQuestion)) clarifying.value = null;
-  // Resolve a pending restore-on-interrupt — mirroring the Mac TUI exactly (verified by
-  // driving a live claude pane through timed interrupts and reading both the pane and
-  // the JSONL). Claude Code REVERTS a prompt (moves the text back into its input box,
-  // never draws it) only when nothing of the reply was drawn yet, and that state has one
-  // JSONL signature: the prompt is the branch tip, childless — a bare leaf, NO interrupt
-  // marker. Every marker means Claude Code KEPT the message in the conversation (with an
-  // "Interrupted" line), so portkey keeps it too and restores nothing. The bare leaf
-  // stays the served branch tip until the next send forks past it, hence the transient
-  // hide; `gone` covers the post-fork state where the turn already fell off the branch.
-  const ir = interruptRestore.value;
-  if (ir && ir.sessionId === id) {
-    const txt = ir.text.trim();
-    const turns = transcript.value.turns || [];
-    const last = turns[turns.length - 1];
-    const reverted = last && isPromptTurn(last) && (last.content || []).some((b) => b.type === "text" && (b.text || "").trim() === txt);
-    const present = sendLanded(landedSends(turns), txt, ir.after) || (transcript.value.queuedPending || []).some((q) => q.trim() === txt);
-    if (present) ir.seen = true;
-    // A Stop tapped right after Send can beat the prompt into the JSONL; "absent" then
-    // means not-yet-written, and resolving it as gone skips the hide and the pane clear
-    // the bare leaf gets moments later. Absent counts once it was seen, or after the grace.
-    const gone = !present && (ir.seen || Date.now() > ir.settleAt);
-    if (reverted || gone) {
-      if (reverted) {
-        hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, index: turns.length - 1, text: txt, at: last.at }];
-        // The revert parked the same text in the Mac pane's input box. Clear it (the
-        // text now lives in this composer): a lingering occupied input silently flips
-        // every future pre-stream interrupt from revert to keep, and feeds the next
-        // send's draft guard a phantom draft. Recoverable at the Mac via C-y.
-        void postVerb(id, "clear-input", {});
-      }
-      composerPrefill.value = { text: ir.text, sessionId: id, keepDraft: true };
-      pendingSends.value = pendingSends.value.filter((p) => p.text !== ir.text);
-      interruptRestore.value = null;
-      // iOS won't raise the keyboard from a programmatic focus this long after the Stop
-      // tap, so announce the restore where the user is looking.
-      flashNotice("interrupted — message returned to the input box");
-    } else if (Date.now() > ir.until) {
-      interruptRestore.value = null; // Claude kept the message (marker shape) — mirror it
-    }
-  }
   // Drop optimistic bubbles that have now materialized as real user turns — or as
   // server-confirmed queue entries (the outlined queued bubble takes over from there).
   if (pendingSends.value.length || pendingImageSends.value.length) {

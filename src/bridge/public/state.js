@@ -111,23 +111,15 @@ export const rewindFloor = signal(/** @type {{ keepTurns: number, rev: string | 
 // `keepDraft: true` makes the fill yield to text already in the box instead of clobbering it.
 export const composerPrefill = signal(/** @type {{ text: string, sessionId: string | null, keepDraft?: boolean } | null} */ (null));
 
-export const interruptRestore = signal(
-  /** @type {{ sessionId: string, text: string, after: number, settleAt: number, until: number, seen?: boolean } | null} */ (null),
-);
-// Interrupted prompts hidden from the thread once their text was restored to the composer:
-// [{sessionId, index, text, at}]. Claude Code never deletes the turn from the JSONL — the
+// Reverted prompts hidden from the thread once their text went back to the composer: each
+// one's record timestamp, as the bridge's `/interrupt` named it. Claude Code never deletes the turn from the JSONL — the
 // revert only materializes as branch abandonment at the NEXT send, and sometimes not even
 // then — so without this the thread keeps showing the very message the user is re-editing.
-// Entries are index+text+timestamp guarded at render: if that index no longer holds the
-// exact reverted record, the entry is inert (never hides an unrelated turn). The timestamp
-// is what separates an unchanged resend — same parent, so same index and text — from the
-// reverted prompt it replaces. This covers ONLY the reverted bare-leaf shape (prompt
-// dangling at the tip, no interrupt marker) — indistinguishable from a just-sent message
-// by structure alone, so it needs this moment-of-interrupt knowledge. It self-heals: the
-// next send forks the branch and the turn drops out server-side. Marker-shaped interrupts
-// are never hidden — the Mac TUI keeps those messages in the conversation, and portkey
-// mirrors the TUI.
-export const hiddenInterrupts = signal(/** @type {{ sessionId: string, index: number, text: string, at?: string }[]} */ ([]));
+// The timestamp also separates an unchanged resend from the reverted prompt it replaces.
+// Only a reverted prompt is ever hidden: it looks like a just-sent message, so the thread
+// alone can't tell, and the next send forks past it. A turn Claude kept stays in the thread,
+// as it does in the terminal.
+export const hiddenInterrupts = signal(/** @type {{ sessionId: string, at: string }[]} */ ([]));
 // Optimistic "Chat about this": holds the sessionId whose open question we just declined,
 // so the dock flips to the composer instantly (before the hook's deny resolves and the
 // transcript poll drops openQuestions). Cleared on reconcile (poll shows no question), on

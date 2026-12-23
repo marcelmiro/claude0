@@ -126,18 +126,23 @@ whether the input box was occupied:
   That start time is part of the transcript `rev`, so the next read after a resume re-ships
   the thread. A resume writes no transcript line and logs no hook event, so an open phone
   only refetches on its next poll or push.
-- Portkey's Stop arms no revert-restore and no "ready" overlay while `queuedPending` is
-  non-empty (`onStop`, `composer.js`). The queue auto-submits, so nothing comes back. The
-  phone's copy of the queue lags a just-sent message, and Claude flushes the queue entry a
-  beat after taking it. So a text `/message` sent while Claude is busy answers `queued` only once
-  that entry is in the transcript (`userEnqueueAfter`), and the client disarms on that answer.
-  `/interrupt` waits for a send still typing into the pane (`sendTracked`, `server.ts`), so
-  an Escape never splits one. It also answers `queued`: whether Claude's queue held
-  messages at the Escape (`queuedAtEscape`: the queue up to a byte mark taken just before
-  it, or the user's enqueue written right after it — Claude sometimes flushes the enqueue only
-  with the Escape's auto-submit, after the send's own check gave up).
-  The phone's copy lags a turn-end dequeue too — Claude takes a queued message as the next
-  prompt, and an Escape before it streams reverts it — so the client re-decides on that.
+- `/interrupt` answers what the Escape did to the turn (`EscapeOutcome`, `types.ts`), and the
+  phone acts on that alone. The thread can't tell it: a first answer has no record until its
+  first block ends, so a turn that is still being written ends in the prompt, like a revert.
+  `interruptSession` (`core/session-api.ts`) settles it in this order:
+  - `queued`: Claude's queue held messages at the Escape (`queuedAtEscape`: the queue up to a
+    byte mark taken just before it, or the user's enqueue written right after it — Claude
+    sometimes flushes the enqueue only with the Escape's auto-submit). The queue auto-submits,
+    so nothing comes back and the session keeps running.
+  - `kept`: the interrupt marker landed past the mark. It lands up to ~100ms after Claude's own
+    status goes idle (2.1.x), so idle without a marker counts only after a settle time.
+  - `reverted`: idle, no marker, and the prompt is the newest main-thread record
+    (`escapeOutcome`). The reply names the prompt's text and timestamp.
+  - Claude still running 3s later: the request fails with `still-running`, so a Stop that
+    didn't take is never silent.
+- `/interrupt` waits for a send still typing into the pane (`sendTracked`, `server.ts`), so an
+  Escape never splits one. The phone sends nothing else to the pane until the answer: keys
+  typed right behind an Escape made Claude miss it, and it went on writing.
 - Escape during a compaction cancels it ("Compaction canceled.") and a queued message
   auto-submits ~0.3s later (2.1.329, lab run). A message queued during a compaction is
   enqueued with no text, so `queuedAtMark` can't see it; `queuedAtEscape` answers queued
@@ -146,8 +151,7 @@ whether the input box was occupied:
 - `/rewind` lists every sent prompt, including several submitted together with no reply
   in between and back-to-back `!cmd` turns. It never lists a prompt followed only by an
   interrupt marker before the next prompt (`promptCheckpointIndices`, `transcript.js`).
-- On a revert the client prefills the composer, hides the bare leaf (`hiddenInterrupts`,
-  `state.js`), and calls `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`).
-  A Stop right after Send can beat the prompt into the JSONL, so "the text is absent"
-  resolves the restore only once the text was seen or a 3s grace passed. Otherwise it
-  would skip the hide and the clear.
+- On a revert of the message this phone sent last, the client prefills the composer, hides the
+  bare leaf by its timestamp (`hiddenInterrupts`, `state.js`), and calls
+  `POST /sessions/:id/clear-input` (`clearPaneInput` → `killInput`). A prompt typed at the Mac
+  stays in the Mac's box.

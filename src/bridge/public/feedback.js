@@ -95,6 +95,7 @@ const REASON_TEXT = {
   "dictation-unavailable": "dictation isn't set up on the host",
   "transcribe-failed": "transcription failed — try again",
   "no-audio": "the recording came out empty",
+  "still-running": "Claude is still running — tap Stop again",
 };
 /** Any reason a reply carries, free text included, looked up in `REASON_TEXT`. @type {Partial<Record<string, string>>} */
 const REASON_WORDS = REASON_TEXT;
