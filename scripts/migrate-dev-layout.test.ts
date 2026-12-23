@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, renameSync, symlinkSync, writeFileSync, existsSync, readFileSync, readlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, symlinkSync, writeFileSync, existsSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +42,25 @@ describe("dev-layout migration path handling", () => {
 
   test("uses Claude's slash-to-dash project encoding", () => {
     expect(projectDirName("/Users/marcel/dev/claude0")).toBe("-Users-marcel-dev-claude0");
+  });
+
+  test("a project folder an older Claude named (dots and underscores kept) moves to today's name", async () => {
+    const root = mkdtempSync(`${realpathSync(tmpdir())}/c0-layout-`);
+    const sourceHome = join(root, "old-user");
+    const targetHome = join(root, "new-user");
+    const repo = join(sourceHome, "Documents", "my_repo");
+    mkdirSync(repo, { recursive: true });
+    runGit(repo, "init", "-q", "-b", "main");
+    const legacyName = repo.replace(/\//g, "-"); // keeps the "_"
+    mkdirSync(join(sourceHome, ".claude", "projects", legacyName), { recursive: true });
+    const manifest = await buildManifest({
+      sourceHome,
+      targetHome,
+      sourceRoot: join(sourceHome, "Documents"),
+      targetRoot: join(targetHome, "dev"),
+    });
+    expect(manifest.projectDirs).toContainEqual({ sourceName: legacyName, targetName: projectDirName(join(targetHome, "dev", "my_repo")) });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("applies a manifest after a simulated home rename and repairs the linked worktree", async () => {
