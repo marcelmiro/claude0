@@ -1130,10 +1130,10 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
 }
 
 /** `POST /sessions/:id/answer`'s reply. */
-export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
+export type AnswerReply = ActionReply<AnswerRefusalCode | "bad-args" | AnyRouteRefusalCode>;
 
 /** `POST /sessions/:id/clarify`'s reply. */
-export type ClarifyReply = ActionReply<ClarifyRefusalCode | AnyRouteRefusalCode>;
+export type ClarifyReply = ActionReply<ClarifyRefusalCode | "bad-args" | AnyRouteRefusalCode>;
 
 /** One row of `GET /repos`: the new-session picker and History's repo chips. */
 export interface RepoEntry {
