@@ -17,14 +17,14 @@ import { branchPullRequest, repoSlug } from "./pull-request";
 import { scanEditDir, workPullRequest } from "./edit-dir";
 import { detectScriptWaits, type ScriptWait } from "./script-wait";
 import { readLastInputAt, readLastPromptAt, resolveTranscriptPath } from "./last-turn";
-import { pendingToolCall, typedPromptAfter } from "./hook-events";
+import { sessionPendingToolCall, typedPromptAfter } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
 import { parseInboxSession, stripOverlay, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
-import { loadNativeAddresses } from "./session-state";
+import { loadNativeAddresses, parkedJobSessions } from "./session-state";
 import { linkForks } from "./fork-origin";
 import { traceCatch } from "./debug";
 
@@ -43,6 +43,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // Listed BEFORE dispositions load: park/snooze verbs write the disposition before
   // killing the pane, so a kill seen here has its disposition visible below.
   const livePanes = new Set((await listPanes()).map((p) => p.paneId));
+  const parkedJobs = await parkedJobSessions();
   // ⏳ tier: `ready` with a live run_in_background script. A wait (CI, a
   // deploy, a review) hasn't handed you anything yet, so it holds the row in
   // RUNNING; a session whose only live scripts are services (a dev server, a
@@ -117,10 +118,10 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       const typed = typedPromptAfter(s.id, since);
       if (typed !== null && typed > since) since = typed;
     }
-    // an open AskUserQuestion outranks the coarse status read — same hook-log
-    // source as the bridge's pendingKind, so the two inboxes agree on the
-    // row's reason glyph
-    const pending = pendingToolCall(s.id);
+    // an open AskUserQuestion outranks the coarse status read — same read as the
+    // bridge's pendingKind (a parked job's question included), so the two inboxes
+    // agree on the row's reason glyph
+    const pending = sessionPendingToolCall(s.id, parkedJobs);
     const row: LiveRow = {
       id: s.id,
       repo: s.repo,

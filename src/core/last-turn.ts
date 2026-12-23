@@ -242,10 +242,13 @@ async function readLastMatchAt(
     let scannedTo = stat.size; // lines at/after this offset were covered by a previous window
     for (let window = TAIL_SIZE; ; window *= 2) {
       const start = Math.max(0, stat.size - window);
-      const chunk = await file.slice(start, scannedTo).text();
-      const lines = chunk.split("\n");
-      const first = start > 0 ? 1 : 0; // leading line may be a partial record
-      for (let i = lines.length - 1; i >= first; i--) {
+      // Cut the leading partial record at a newline BYTE: `scannedTo` is a byte offset,
+      // and a decoded string's length counts UTF-16 units, not bytes.
+      const bytes = new Uint8Array(await file.slice(start, scannedTo).arrayBuffer());
+      const firstNl = start > 0 ? bytes.indexOf(10) : -1;
+      const whole = start === 0 ? bytes : firstNl === -1 ? bytes.subarray(0, 0) : bytes.subarray(firstNl + 1);
+      const lines = new TextDecoder().decode(whole).split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i]!.trim();
         // Queued-prompt attachments don't carry `"type":"user"` — match their own marker.
         if (!line || (!line.includes('"type":"user"') && !line.includes('"queued_command"'))) continue;
@@ -258,8 +261,8 @@ async function readLastMatchAt(
         break;
       }
       if (at !== null || start === 0) break;
-      // Re-scan window overlap is bounded: the next pass reads [newStart, start+partial).
-      scannedTo = start + (lines[0]?.length ?? 0) + 1;
+      // The next, doubled window re-reads only the partial record: [newStart, start+partial).
+      if (firstNl !== -1) scannedTo = start + firstNl + 1;
     }
     memo.set(transcriptPath, { mtimeMs: stat.mtimeMs, at });
     return at;

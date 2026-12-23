@@ -2,13 +2,9 @@ import { homedir } from "os";
 import { mkdir, rename, rm, stat } from "fs/promises";
 import { Glob } from "bun";
 import { traceCatch } from "./debug";
+import { projectDirName } from "./project-dir";
 
 const DEFAULT_PROJECTS_DIR = `${homedir()}/.claude/projects`;
-
-/** Encode an absolute path to Claude Code's project-folder name (every "/" → "-"). */
-function encodeProjectDir(absPath: string): string {
-  return absPath.replace(/\//g, "-");
-}
 
 /** True iff `path` exists and is a directory (guarded). */
 export async function isDirectory(path: string): Promise<boolean> {
@@ -71,7 +67,7 @@ export async function recoverWorktreeTranscript(
     return worktreeProjectPath;
   }
 
-  const baseDir = `${projectsDir}/${encodeProjectDir(baseRepoPath)}`;
+  const baseDir = `${projectsDir}/${projectDirName(baseRepoPath)}`;
   const baseFile = `${baseDir}/${sessionId}.jsonl`;
   const copies = await findTranscriptCopies(sessionId, projectsDir);
 

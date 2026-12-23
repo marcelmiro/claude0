@@ -1,4 +1,5 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
+import { projectDirName } from "./project-dir";
 import { mkdtemp, mkdir, rm, writeFile, utimes } from "fs/promises";
 import { tmpdir } from "os";
 import { recoverWorktreeTranscript } from "./recover";
@@ -7,9 +8,7 @@ const SID = "11111111-2222-3333-4444-555555555555";
 const BASE = "/Users/dev/Documents/repo";
 const WORKTREE = "/Users/dev/Documents/repo-feature";
 
-function enc(p: string): string {
-  return p.replace(/\//g, "-");
-}
+const enc = projectDirName;
 
 let projectsDir: string;
 

@@ -17,6 +17,7 @@ import {
   eventsNewestFirst,
   eventSourcedStatus,
   pendingToolCall,
+  sessionPendingToolCall,
   eventLogPath,
   EVENTS_DIR,
   logQuestionClosed,
@@ -218,6 +219,16 @@ test("pendingToolCall: an open PreToolUse in .old with no Stop since is still pe
     ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "tu_done" }, "x"),
   ]);
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_open");
+});
+
+test("sessionPendingToolCall: a parked job's open question is the listed parent's, its own call first", () => {
+  writeLog("job-1", [ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q_job" }, "x")]);
+  const parked = new Map([["parent-1", "job-1"]]);
+  expect(pendingToolCall("parent-1")).toBeNull();
+  expect(sessionPendingToolCall("parent-1", parked)?.toolUseId).toBe("q_job");
+  writeLog("parent-1", [ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_own" }, "x")]);
+  expect(sessionPendingToolCall("parent-1", parked)?.toolUseId).toBe("tu_own");
+  expect(sessionPendingToolCall("other", parked)).toBeNull();
 });
 
 test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over once a newer main-thread call opens", () => {

@@ -580,7 +580,7 @@ test("the bridge binds loopback only — a tailnet bind would take identity head
   for (const no of ["100.77.206.39", "100.64.0.1", "0.0.0.0", "192.168.1.5", "::"]) expect(isAllowedHost(no)).toBe(false);
 });
 
-test("/decision refuses a card for a different tool than the one waiting now", async () => {
+test("/decision refuses a card for a different tool than the one waiting now, and /decision, /answer, /clarify one naming no tool", async () => {
   const id = "0b9f2c1e-7d4a-4e1b-9c3d-5a6f7e8d9c0b";
   mkdirSync(PENDING_DIR, { recursive: true });
   // A live hold (this process's pid) for the tool waiting now.
@@ -595,6 +595,13 @@ test("/decision refuses a card for a different tool than the one waiting now", a
       pid: process.pid,
     }),
   );
+  // A card that doesn't name its tool is refused outright — it could approve whatever is up.
+  for (const verb of ["decision", "answer", "clarify"]) {
+    const unpinned = await post(`/sessions/${id}/${verb}`, { decision: "allow", selections: [0] });
+    expect(unpinned.status).toBe(400);
+    expect(await unpinned.json()).toEqual({ ok: false, reason: "bad-args" });
+  }
+  expect(existsSync(`${DECISIONS_DIR}/${id}.json`)).toBe(false);
   const stale = await post(`/sessions/${id}/decision`, { decision: "allow", toolUseId: "tu_earlier" });
   expect(stale.status).toBe(409);
   expect(await stale.json()).toMatchObject({ reason: "stale-approval" });

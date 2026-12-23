@@ -7,6 +7,7 @@ import { getBaseRepoPath } from "./git";
 import { stripAllPrefixes, extractAIName } from "./notifications";
 import { slugify } from "./names";
 import { processHookEvents, savePaneSessions, reconcilePaneFiles } from "./state";
+import { projectDirName, projectDirNames } from "./project-dir";
 import { eventSourcedStatus } from "./hook-events";
 import { nativeFilePending, nativeSessionIdByPid, nativeStatus, resolveStatus, hasParkedJob } from "./session-state";
 import { isPromptRecord, readLastTurnAt, resolveTranscriptPath, latestTranscriptCwd } from "./last-turn";
@@ -287,27 +288,32 @@ async function enrichUnmatchedSessions(
 
   for (const [repoPath, repoSessions] of byRepo) {
     try {
-      const encodedPath = repoPath.replace(/\//g, "-");
-      const projectDir = `${projectsDir}/${encodedPath}`;
       const repoName = repoNameFromPath(repoPath);
 
       // Scan JSONL files and rank by actual file mtime (most recently written = active)
       const jsonlGlob = new Bun.Glob("*.jsonl");
-      const candidates: Array<{ sessionId: string; mtime: number }> = [];
+      const candidates: Array<{ sessionId: string; mtime: number; projectDir: string }> = [];
 
-      for await (const path of jsonlGlob.scan({ cwd: projectDir, absolute: true })) {
-        const sessionId = path
-          .split("/")
-          .pop()!
-          .replace(/\.jsonl$/, "");
-        if (claimedIds.has(sessionId)) continue;
-
+      for (const dirName of projectDirNames(repoPath)) {
+        const projectDir = `${projectsDir}/${dirName}`;
         try {
-          const stat = await Bun.file(path).stat();
-          if (stat) candidates.push({ sessionId, mtime: stat.mtimeMs });
+          for await (const path of jsonlGlob.scan({ cwd: projectDir, absolute: true })) {
+            const sessionId = path
+              .split("/")
+              .pop()!
+              .replace(/\.jsonl$/, "");
+            if (claimedIds.has(sessionId)) continue;
+
+            try {
+              const stat = await Bun.file(path).stat();
+              if (stat) candidates.push({ sessionId, mtime: stat.mtimeMs, projectDir });
+            } catch (err) {
+              traceCatch(err);
+              continue;
+            }
+          }
         } catch (err) {
-          traceCatch(err);
-          continue;
+          traceCatch(err); // this name's folder doesn't exist — the other may
         }
       }
 
@@ -349,7 +355,8 @@ async function enrichUnmatchedSessions(
           if (!candidateSet.has(sessionId)) continue;
 
           const candidate = candidates.find((c) => c.sessionId === sessionId);
-          await enrichSession(session, sessionId, candidate?.mtime, projectDir);
+          if (!candidate) continue;
+          await enrichSession(session, sessionId, candidate.mtime, candidate.projectDir);
           claimedIds.add(sessionId);
 
           // Cache window-name matches — these are reliable (Claude0 set the name)
@@ -370,7 +377,7 @@ async function enrichUnmatchedSessions(
         const candidateMessages = await Promise.all(
           unclaimedForContent.map(async (c) => ({
             ...c,
-            snippets: await extractRecentUserMessages(`${projectDir}/${c.sessionId}.jsonl`),
+            snippets: await extractRecentUserMessages(`${c.projectDir}/${c.sessionId}.jsonl`),
           })),
         );
 
@@ -402,7 +409,7 @@ async function enrichUnmatchedSessions(
 
         for (const { session, candidateIdx } of scores) {
           if (assignedSessions.has(session) || assignedCandidates.has(candidateIdx)) continue;
-          const { sessionId, mtime } = candidateMessages[candidateIdx]!;
+          const { sessionId, mtime, projectDir } = candidateMessages[candidateIdx]!;
           await enrichSession(session, sessionId, mtime, projectDir);
           claimedIds.add(sessionId);
           assignedSessions.add(session);
@@ -433,7 +440,7 @@ async function enrichUnmatchedSessions(
       const newestUnclaimed = unclaimed[0];
 
       if (soleUnmatched && newestUnclaimed && !hookClaimedPane) {
-        const { sessionId, mtime } = newestUnclaimed;
+        const { sessionId, mtime, projectDir } = newestUnclaimed;
         const session = soleUnmatched;
 
         await enrichSession(session, sessionId, mtime, projectDir);
@@ -605,8 +612,7 @@ export async function findActiveSessionInfo(
   // Try the expected project dir first, then fall back to searching all dirs.
   // The pane CWD can diverge from the project dir Claude was launched in
   // (e.g. user cd'd after starting Claude), so the JSONL may live elsewhere.
-  const encodedPath = repoPath.replace(/\//g, "-");
-  const projectDir = await resolveProjectDir(projectsDir, encodedPath, knownSessionId);
+  const projectDir = await resolveProjectDir(projectsDir, projectDirName(repoPath), knownSessionId);
   if (!projectDir) return null;
 
   return readSessionInfo(projectDir, knownSessionId);
@@ -632,8 +638,7 @@ export async function readNamingExtras(
 }> {
   const none = { firstAssistant: "", lastAssistant: "", middlePrompts: [], compactIntent: "", transcriptBytes: 0, dominantBranch: "" };
   try {
-    const encodedPath = repoPath.replace(/\//g, "-");
-    const projectDir = await resolveProjectDir(projectsDir, encodedPath, sessionId);
+    const projectDir = await resolveProjectDir(projectsDir, projectDirName(repoPath), sessionId);
     if (!projectDir) return none;
     const jsonlPath = `${projectDir}/${sessionId}.jsonl`;
     const { middlePrompts, dominantBranch } = await scanTranscriptForNaming(jsonlPath);

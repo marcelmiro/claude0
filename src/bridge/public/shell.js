@@ -10,6 +10,10 @@ import { useSwipeBack } from "./swipe-back.js";
 import { BASH_CLAMP_LINES } from "./turn.js";
 import { traceCatch } from "./trace.js";
 
+// Past the host's 30s run limit (`SHELL_TIMEOUT_MS`, core/shell-run.ts) plus the reply's
+// trip back: the default 12s request timeout would give up on a command still running.
+const SHELL_REPLY_TIMEOUT_MS = 45_000;
+
 /**
  * @typedef {import("../../types").ShellRefusal} ShellRefusal
  * @typedef {import("../../types").ShellRequest} ShellRequest
@@ -93,6 +97,7 @@ export function Shell() {
       const r = await fetch("/shell", {
         method: "POST",
         headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(SHELL_REPLY_TIMEOUT_MS),
         body: JSON.stringify(/** @satisfies {ShellRequest} */ ({ command })),
       });
       /** @type {ShellRunReply | Partial<ShellRefusal>} */

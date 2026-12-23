@@ -2,18 +2,10 @@ import { homedir } from "os";
 import { readdir, stat } from "fs/promises";
 import { WORKTREES_DIR } from "./git";
 import { traceCatch } from "./debug";
+import { projectDirNames } from "./project-dir";
 
 const RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const RECENT_LIMIT = 6;
-
-/**
- * Claude Code's project-folder name for a cwd. Current versions turn every
- * non-alphanumeric into "-"; older ones turned only "/" (both still sit on disk,
- * e.g. `-home-u--dotfiles` and `-home-u-.dotfiles`), so match either.
- */
-function projectDirNames(path: string): string[] {
-  return [...new Set([path.replace(/[^a-zA-Z0-9]/g, "-"), path.replace(/\//g, "-")])];
-}
 
 /**
  * The base repos you've worked in lately, most-used first: counts transcripts touched

@@ -33,10 +33,22 @@ export function dictatedSessionId(command: string): string | undefined {
 }
 
 /**
+ * Whether a `ps` command line is the Claude Code CLI itself, not an MCP server or other
+ * helper under `~/.claude/` paths, and not a `grep`/`pgrep claude` probe. Matches "claude",
+ * "/usr/local/bin/claude --flag", "node .../claude-code/cli.mjs"; rejects
+ * "node /Users/x/.claude/local/mcp-server-foo/index.js". Judge grep by the program
+ * name only: the rest of the line carries the session's AI name (`-n …`), free text.
+ */
+export function isClaudeCommand(command: string): boolean {
+  if (/^(?:\S*\/)?[ep]?grep\s/.test(command)) return false;
+  return /(?:^|\s|\/)claude(?:\s|$)/.test(command) || /\/claude-code\//.test(command);
+}
+
+/**
  * Finds running Claude Code CLI processes and maps them to TTYs.
  * Parses `ps -eo pid,tty,command` output to locate processes whose
- * command contains "claude", filtering out grep artifacts and entries
- * with no associated TTY.
+ * command is the Claude CLI (`isClaudeCommand`), skipping entries with no
+ * associated TTY.
  *
  * Session IDs are resolved via the SessionStart hook (see `processHookEvents`).
  * The --resume flag on the command line provides a fast fallback.
@@ -64,17 +76,7 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       const tty = match[2]!;
       const command = match[3]!;
 
-      // Only match the actual Claude Code CLI process, not MCP servers or
-      // other helpers that happen to live under ~/.claude/ paths.
-      // Matches: "claude", "/usr/local/bin/claude --flag", "node .../claude-code/cli.mjs"
-      // Rejects: "node /Users/x/.claude/local/mcp-server-foo/index.js"
-      const isClaude =
-        /(?:^|\s|\/)claude(?:\s|$)/.test(command) || // "claude" as binary name
-        /\/claude-code\//.test(command); // npm package path (requires dir context)
-      if (!isClaude) continue;
-
-      // Filter out the grep process itself (if somehow captured)
-      if (command.includes("grep")) continue;
+      if (!isClaudeCommand(command)) continue;
 
       // Skip entries with no associated TTY (macOS ps prints "??", Linux prints "?")
       if (tty === "??" || tty === "?") continue;

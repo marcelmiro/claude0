@@ -7,6 +7,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, u
 import { isRecord, parseJson, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
 import { errorText } from "../src/shared/error-text.js";
+import { projectDirName } from "../src/core/project-dir";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -50,10 +51,6 @@ function git(args: string[], cwd?: string): { ok: boolean; stdout: string; stder
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString().trim(),
   };
-}
-
-export function encodeClaudeProjectPath(path: string): string {
-  return path.replace(/\//g, "-");
 }
 
 export function replacePathPrefix(path: string, from: string, to: string): string {
@@ -150,9 +147,9 @@ async function projectDirPlans(
   pathMappings: Array<[string, string]>,
 ): Promise<ProjectDirPlan[]> {
   if (!(await isDirectory(projectsDir))) return [];
-  const exact = new Map(pathMappings.map(([from, to]) => [encodeClaudeProjectPath(from), encodeClaudeProjectPath(to)]));
-  const sourcePrefix = encodeClaudeProjectPath(sourceHome);
-  const targetPrefix = encodeClaudeProjectPath(targetHome);
+  const exact = new Map(pathMappings.map(([from, to]) => [projectDirName(from), projectDirName(to)]));
+  const sourcePrefix = projectDirName(sourceHome);
+  const targetPrefix = projectDirName(targetHome);
   const plans: ProjectDirPlan[] = [];
   for (const entry of await readdir(projectsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

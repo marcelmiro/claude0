@@ -1,4 +1,5 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
+import { projectDirName } from "./project-dir";
 import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import {
@@ -15,9 +16,7 @@ import {
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
-function enc(p: string): string {
-  return p.replace(/\//g, "-");
-}
+const enc = projectDirName;
 
 let root: string; // stands in for the home dir in these tests
 let projectsDir: string;

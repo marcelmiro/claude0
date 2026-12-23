@@ -466,12 +466,8 @@ function turnItems(t: SlimTurn, o: RenderOpts): { lines: Line[]; prompt?: boolea
   const items: { lines: Line[] }[] = [];
   for (const b of t.content) {
     if (b.type === "text" && b.text.trim()) {
-      items.push({
-        lines: prefixed(
-          [{ t: "● " }],
-          markdown(b.text, o.width - 2).map((l) => l.spans),
-        ),
-      });
+      // indentLines keeps each markdown line's band (a code block's surface).
+      items.push({ lines: indentLines(markdown(b.text, o.width - 2), [{ t: "● " }], [{ t: "  " }]) });
     } else if (b.type === "tool_use") items.push({ lines: toolLines(b, o) });
     else if (b.type === "image") items.push({ lines: [{ spans: [{ t: "● [image]", fg: C.dim }] }] });
   }
