@@ -471,14 +471,16 @@ export function Composer({ disabled, status, retry }) {
     if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
     hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
     pendingSends.value = pendingSends.value.filter((p) => p.text !== last.text);
-    composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
-    // The text now lives in this composer, so clear the copy in the Mac pane's input box: left
+    // iOS won't raise the keyboard from a programmatic focus this long after the Stop
+    // tap, so the notice says where the text went.
+    if (selectedId.value === id) {
+      composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
+      flashNotice("interrupted — message returned to the input box");
+    } else if (!readDrafts()[id]?.text) saveDraft(id, last.text); // you left the thread meanwhile
+    // The text now lives on this phone, so clear the copy in the Mac pane's input box: left
     // there, it makes Claude keep every later turn stopped this early, and the next send
     // takes it for a draft. Recoverable at the Mac with C-y.
     void postVerb(id, "clear-input", {});
-    // iOS won't raise the keyboard from a programmatic focus this long after the Stop
-    // tap, so announce the restore where the user is looking.
-    flashNotice("interrupted — message returned to the input box");
   }
   function closeSlash() {
     if (!slash.current.open) return;
