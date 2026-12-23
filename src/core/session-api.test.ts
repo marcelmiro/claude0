@@ -1241,7 +1241,7 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   const marker = rec("user", [{ type: "text", text: "[Request interrupted by user]" }]);
   const reply = rec("assistant", [{ type: "text", text: "Once" }]);
   const fast = { settleMs: 80, deadlineMs: 400 };
-  let status: SessionStatus | undefined = "ready";
+  let status: SessionStatus | null = "ready";
   const run = (size = prompt.length) =>
     escapeOutcome(
       async () => ({ path, size }),
@@ -1260,7 +1260,7 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   status = "running";
   expect(await run()).toBeNull();
   // No status to go by: never hand back a message that may be getting its answer.
-  status = undefined;
+  status = null;
   expect(await run()).toEqual({ outcome: "kept" });
 
   // Idle first, the marker a beat later.

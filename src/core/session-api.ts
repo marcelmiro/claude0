@@ -47,7 +47,7 @@ import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
-import { liveProcessStartedAt, loadNativeStatuses, nativeStatus, parkedJobSessions, shownSessionId } from "./session-state";
+import { liveProcessStartedAt, nativeStatus, parkedJobSessions, shownSessionId } from "./session-state";
 import { completeLines, jsonlLines, linesNewestFirst, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
@@ -1369,7 +1369,7 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
   if (mark && (await queuedAtEscape(mark))) return { ok: true, stopped: { outcome: "queued" } };
   const stopped = await escapeOutcome(
     async () => mark ?? { ...(await transcriptMark(sessionId)), size: 0 }, // a first turn's file may not exist yet
-    async () => (await loadNativeStatuses()).get(await shownSessionId(sessionId)), // not `nativeStatus`: its cache is ~1s old
+    async () => nativeStatus(await shownSessionId(sessionId), { fresh: true }),
   );
   return stopped ? { ok: true, stopped } : { ok: false, reason: "still-running" };
 }
@@ -1386,7 +1386,7 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
  */
 export async function escapeOutcome(
   mark: () => Promise<{ path?: string; size: number }>,
-  status: () => Promise<SessionStatus | undefined>,
+  status: () => Promise<SessionStatus | null>,
   { settleMs = 300, deadlineMs = 3000 } = {},
 ): Promise<EscapeOutcome | null> {
   const start = Date.now();
