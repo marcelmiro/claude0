@@ -6,7 +6,7 @@
  */
 
 import type { TranscriptRecord } from "../types";
-import { isInterruptText, recordToTurnBody } from "./transcript";
+import { isInterruptText, opensDelivery, recordToTurnBody } from "./transcript";
 
 export interface HumanInput {
   /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */
@@ -15,13 +15,8 @@ export interface HumanInput {
   text: string;
 }
 
-/**
- * How text Claude Code puts under the user role opens. The turn kind catches most of it first;
- * this adds reminders, a message cut short of its closing tag, and the prompts T3 Code's agents
- * send each other.
- */
-const INJECTED =
-  /^(?:<(?:system-reminder|task-notification|agent-message|teammate-message|cross-session-message)\b|Another Claude session sent a message:|\[T3 Code: the agent in )/;
+/** Injected text with no turn kind of its own: reminders, and the prompts T3 Code's agents send each other. */
+const INJECTED = /^(?:<system-reminder>|\[T3 Code: the agent in )/;
 
 /**
  * The input a transcript record holds, or null. Built on the turn the thread draws for the
@@ -40,7 +35,7 @@ export function humanInput(record: TranscriptRecord): HumanInput | null {
     .join("\n")
     .trim();
   if (!text) return turn.content.some((b) => b.type === "image") ? { kind: "prompt", text } : null;
-  return isInterruptText(text) || INJECTED.test(text) ? null : { kind: "prompt", text };
+  return isInterruptText(text) || opensDelivery(text) || INJECTED.test(text) ? null : { kind: "prompt", text };
 }
 
 /** Whether prompt text from a hook event or Claude's input queue was put there by Claude Code,

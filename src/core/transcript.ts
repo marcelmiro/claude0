@@ -67,13 +67,20 @@ const BASH_OUTPUT_OPEN = /^\s*<bash-(?:stdout|stderr)>/;
  * (idle_notification records use the latter).
  */
 const TEAMMATE_PREFIX = /^\s*Another Claude session sent a message:/;
-const TEAMMATE_MESSAGE = /<(teammate-message|agent-message|cross-session-message)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+const DELIVERY_TAG = "teammate-message|agent-message|cross-session-message";
+const TEAMMATE_MESSAGE = new RegExp(`<(${DELIVERY_TAG})\\b([^>]*)>([\\s\\S]*?)</\\1>`, "g");
 // A direct report delivered with no prefix at all: the record is exactly one tagged block
 // (observed for `SendMessage` to "main" from a named subagent, and for every peer-session
 // message on the input queue: its `queue-operation` and its mid-turn `queued_command`
 // attachment). Nothing surrounds the tag, so a pasted quote — which sits inside the
 // user's own prose — still can't match.
-const BARE_DELIVERY = /^\s*<(teammate-message|agent-message|cross-session-message)\b[^>]*>[\s\S]*<\/\1>\s*$/;
+const BARE_DELIVERY = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b[^>]*>[\\s\\S]*</\\1>\\s*$`);
+const DELIVERY_OPENING = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b`);
+
+/** Text that opens like another session's message, one cut short of its closing tag included. */
+export function opensDelivery(text: string): boolean {
+  return TEAMMATE_PREFIX.test(text) || DELIVERY_OPENING.test(text);
+}
 
 /** The line Claude Code writes as a `user` record when you stop a turn ("[Request interrupted by user…]"). */
 export function isInterruptText(text: string): boolean {
