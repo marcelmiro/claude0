@@ -13,7 +13,7 @@
  * discovery hot path (the log is bounded to 200–400 lines).
  */
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import { linesNewestFirst, rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
@@ -38,24 +38,9 @@ export function readEvents(sessionId: string): HookEvent[] {
   // Current half FIRST: a rotation landing between the two reads then duplicates a
   // generation (harmless) instead of skipping one. Each half is read on its own —
   // just after a rotation only `.old` exists.
-  const read = (path: string): string => {
-    try {
-      return readFileSync(path, "utf8");
-    } catch (err) {
-      traceCatch(err);
-      return ""; // absent — no log yet (opt-in fallback handles it) or not rotated yet
-    }
-  };
+  const read = (path: string) => [...linesNewestFirst(path)].reverse();
   const current = read(eventLogPath(sessionId));
-  const raw = read(`${eventLogPath(sessionId)}.old`) + current;
-
-  const events: HookEvent[] = [];
-  for (const line of raw.split("\n")) {
-    if (!line.trim()) continue;
-    const e = parseHookEvent(line);
-    if (e) events.push(e); // else a corrupt/half-written line
-  }
-  return events;
+  return [...read(`${eventLogPath(sessionId)}.old`), ...current].flatMap((line) => parseHookEvent(line) ?? []); // null: a half-written line
 }
 
 /**
