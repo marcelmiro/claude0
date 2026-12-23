@@ -273,3 +273,20 @@ test("an opening prompt that runs past the first 32KB, behind a record with a cw
   const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
   expect(row?.firstPrompt).toStartWith("read this log: xxx");
 });
+
+test("loading every session leaves the event loop free between batches: the bridge does it while the phone waits", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  for (let i = 0; i < 100; i++) {
+    const record = { type: "user", cwd: "/home/x/dev/repo", sessionId: `s${i}`, message: { role: "user", content: "hi" } };
+    writeFileSync(`${project}/s${i}.jsonl`, JSON.stringify(record) + "\n");
+  }
+  let turns = 0;
+  const other = setInterval(() => turns++, 0);
+  try {
+    expect(await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir)).toHaveLength(100);
+  } finally {
+    clearInterval(other);
+  }
+  expect(turns).toBeGreaterThanOrEqual(4);
+});
