@@ -5,7 +5,7 @@
 import { uncertainFailure } from "./failed-sends.js";
 import { reasonText } from "./feedback.js";
 import { bridgeJson } from "./bridge-json.js";
-import { NO_RESPONSE } from "./net.js";
+import { API_TIMEOUT_MS, NO_RESPONSE } from "./net.js";
 import { traceCatch } from "./trace.js";
 
 /**
@@ -39,10 +39,10 @@ import { traceCatch } from "./trace.js";
  * @template R
  * @param {string} path
  * @param {unknown} body form data, or anything JSON can carry
- * @param {AbortSignal} [signal] default: net.js's 12s
+ * @param {AbortSignal} [signal] the timeout; default 12s, as for every request
  * @returns {Promise<PostResult<R>>}
  */
-async function send(path, body, signal) {
+async function send(path, body, signal = AbortSignal.timeout(API_TIMEOUT_MS)) {
   try {
     // The browser supplies the multipart boundary for form data.
     const form = body instanceof FormData;
@@ -70,8 +70,8 @@ async function send(path, body, signal) {
     };
   } catch (err) {
     traceCatch(err);
-    const timedOut = err instanceof Object && "name" in err && err.name === "TimeoutError";
-    return { ok: false, reason: NO_RESPONSE, status: 0, timedOut, uncertain: true };
+    // Read off the signal: iOS rejects a timed-out fetch as a plain AbortError.
+    return { ok: false, reason: NO_RESPONSE, status: 0, timedOut: signal.aborted, uncertain: true };
   }
 }
 

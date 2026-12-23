@@ -56,6 +56,12 @@ test("only the bridge's own ok:true is a success: a page, a cut-off body or a ba
 test("no response never rejects: status 0, and whether the wait ran out", async () => {
   fetched.mockRejectedValueOnce(new TypeError("Load failed"));
   expect(await request.postVerb("s", "read", {})).toMatchObject({ ok: false, status: 0, timedOut: false, uncertain: true });
-  fetched.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
-  expect(await request.postVerb("s", "read", {})).toMatchObject({ ok: false, status: 0, timedOut: true, uncertain: true });
+  // iOS names it AbortError, not TimeoutError.
+  fetched.mockRejectedValueOnce(new DOMException("Fetch is aborted", "AbortError"));
+  expect(await request.postVerb("s", "read", {}, { signal: AbortSignal.abort() })).toMatchObject({
+    ok: false,
+    status: 0,
+    timedOut: true,
+    uncertain: true,
+  });
 });

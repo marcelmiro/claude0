@@ -23,7 +23,7 @@ import {
 import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
-import { FailureNotice, flashError, flashNotice, warningIcon } from "./feedback.js";
+import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
 import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
 import { post, postVerb } from "./request.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
@@ -781,7 +781,7 @@ export function Composer({ disabled, status, retry }) {
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
     done(); // the mic is free again while cleanup runs
-    if (!res.ok) return flashError(`✗ ${res.timedOut ? "transcription failed — try again" : res.reason}`);
+    if (!res.ok) return flashError(`✗ ${res.timedOut ? reasonText({ reason: "transcribe-failed" }, 0) : res.reason}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
     if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
     const prev = (readDrafts()[forSid] || {}).text || "";
