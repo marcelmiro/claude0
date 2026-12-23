@@ -117,8 +117,6 @@ export interface HeldAlert {
 }
 
 export interface State {
-  lastUpdatedBy: "tui" | "monitor" | "bridge";
-  lastUpdatedAt: number;
   sessions: Record<string, SessionNotificationState>;
 }
 

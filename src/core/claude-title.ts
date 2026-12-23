@@ -3,7 +3,7 @@
  * `ListAgents` and address with `SendMessage` is the one in the sidebar and portkey.
  * docs/naming.md § Claude Code title.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { CLAUDE_TITLES_DIR } from "./launch-command";
 import { loadNativeTitles, type NativeTitle } from "./session-state";
@@ -70,7 +70,7 @@ function remember(sessionId: string, name: string): void {
   }
   try {
     mkdirSync(CLAUDE_TITLES_DIR, { recursive: true });
-    writeFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, name);
+    writeAtomic(`${CLAUDE_TITLES_DIR}/${sessionId}`, name);
   } catch (err) {
     traceCatch(err);
   }

@@ -7,7 +7,7 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { rmSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 import { PATHS } from "./config";
 import { recordOf } from "./parse";
 import {
@@ -97,6 +97,18 @@ test("VAPID keypair persists — same public key across loads", async () => {
   const first = await getVapidPublicKey();
   expect(await getVapidPublicKey()).toBe(first);
   expect(fromB64url(first).length).toBe(65);
+});
+
+test("a keypair or subscription file that can't be read is never replaced: that would end every device's pushes", async () => {
+  const key = await getVapidPublicKey();
+  saveSubscription("dev-a", SUB);
+  const files = [`${PATHS.dir}/push-vapid.json`, `${PATHS.dir}/push-subscriptions.json`];
+  for (const f of files) chmodSync(f, 0o000);
+  await expect(getVapidPublicKey()).rejects.toThrow();
+  saveSubscription("dev-b", SUB);
+  for (const f of files) chmodSync(f, 0o600);
+  expect(await getVapidPublicKey()).toBe(key);
+  expect(getSubscription("dev-a")?.endpoint).toBe(SUB.endpoint);
 });
 
 // --- deviceId validation (ids land in file paths — must be traversal-proof) ---

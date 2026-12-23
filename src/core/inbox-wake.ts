@@ -18,7 +18,7 @@ import { findClaudeProcesses } from "./process";
 import { resolveTranscriptPath } from "./last-turn";
 import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
-import { loadState, saveState, loadPaneSessions } from "./state";
+import { updateState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
 import { capturePane, listPanes } from "./tmux";
 import { parseTmuxRows, tmuxFormat } from "./tmux-rows";
@@ -109,23 +109,18 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
     await Bun.sleep(1000);
   }
   if (!ready) return false; // still booting/running after 30s — a stamp would be eaten anyway
-  // write, then re-assert once — the monitor rewrites state.json wholesale
-  // each tick, and a tick that loaded before our write saves over it
-  for (const wait of [0, 3000]) {
-    if (wait) await Bun.sleep(wait);
-    const st = await loadState();
-    const prev = st.sessions[paneId];
-    if (prev?.needsAttention) continue; // stuck — monitor carried it over
-    st.sessions[paneId] = {
+  updateState(({ sessions }) => {
+    const prev = sessions[paneId];
+    if (prev?.needsAttention) return false;
+    sessions[paneId] = {
       ...(prev ?? { status: "ready" }),
       needsAttention: true,
       attentionType: "turnComplete",
       tmuxPane: paneId,
       lastTransition: Date.now(),
     };
-    st.lastUpdatedAt = Date.now();
-    await saveState(st);
-  }
+    return true;
+  });
   return true;
 }
 

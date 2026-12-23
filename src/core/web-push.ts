@@ -17,10 +17,11 @@
  * them and get fresh randomness per push.
  */
 
-import { readFileSync, mkdirSync, rmSync } from "node:fs";
-import { configCache, PATHS, writeAtomic } from "./config";
+import { readFileSync } from "node:fs";
+import { configCache, PATHS } from "./config";
+import { updateFile } from "./shared-file";
 import type { StoredSubscription, PushPayload, EncryptSeams } from "../types";
-import { has, isRecord, recordOf } from "./parse";
+import { has, isRecord, parseJson, recordOf } from "./parse";
 import { traceCatch } from "./debug";
 
 /** Bytes backed by a plain ArrayBuffer: what WebCrypto and fetch accept as a BufferSource. */
@@ -70,17 +71,11 @@ function readJson(path: string): unknown {
   }
 }
 
-function writeJson(path: string, value: unknown): void {
-  mkdirSync(PATHS.dir, { recursive: true });
-  writeAtomic(path, JSON.stringify(value, null, 2));
-}
-
 // ---------------------------------------------------------------------------
 // Subscription store
 // ---------------------------------------------------------------------------
 
-function readSubscriptions(): Record<string, StoredSubscription> {
-  const v = readJson(SUBS_PATH);
+function parseSubscriptions(v: unknown): Record<string, StoredSubscription> {
   const subs: Record<string, StoredSubscription> = {};
   if (isRecord(v))
     for (const [deviceId, s] of Object.entries(v)) {
@@ -91,11 +86,20 @@ function readSubscriptions(): Record<string, StoredSubscription> {
   return subs;
 }
 
+const readSubscriptions = () => parseSubscriptions(readJson(SUBS_PATH));
+
+/** Change the subscriptions as they are on disk now: the bridge adds one while a push from the monitor can drop another. */
+function updateSubscriptions(change: (subs: Record<string, StoredSubscription>) => void): void {
+  updateFile(SUBS_PATH, (text) => {
+    const subs = parseSubscriptions(text === null ? null : parseJson(text));
+    change(subs);
+    return { save: JSON.stringify(subs, null, 2), result: undefined };
+  });
+}
+
 export function saveSubscription(deviceId: string, sub: StoredSubscription): void {
   try {
-    const subs = readSubscriptions();
-    subs[deviceId] = sub;
-    writeJson(SUBS_PATH, subs);
+    updateSubscriptions((subs) => (subs[deviceId] = sub));
   } catch (err) {
     traceCatch(err);
     // Non-fatal — the device just won't receive pushes until it resubscribes.
@@ -113,10 +117,7 @@ export function listDeviceIds(): string[] {
 
 export function removeSubscription(deviceId: string): void {
   try {
-    const subs = readSubscriptions();
-    if (!(deviceId in subs)) return;
-    delete subs[deviceId];
-    writeJson(SUBS_PATH, subs);
+    updateSubscriptions((subs) => delete subs[deviceId]);
   } catch (err) {
     traceCatch(err);
     // Non-fatal
@@ -144,18 +145,20 @@ const PUSHED_TTL_MS = 120_000;
 
 const pushedPath = (deviceId: string) => `${PUSHED_DIR}/${deviceId}.json`;
 
+/** The ledger's entries still inside the TTL. */
+function recentPushes(text: string | null, now: number): Record<string, number> {
+  const all = (text === null ? undefined : recordOf(parseJson(text), "number")) ?? {};
+  return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at <= PUSHED_TTL_MS));
+}
+
 /** Append `sessionId` to the device's ledger, dropping entries past the TTL. */
 export function recordSentPush(deviceId: string, sessionId: string, now = Date.now()): void {
   if (!isValidDeviceId(deviceId) || !sessionId) return;
   try {
-    mkdirSync(PUSHED_DIR, { recursive: true });
-    const prev = recordOf(readJson(pushedPath(deviceId)), "number") ?? {};
-    const kept: Record<string, number> = {};
-    for (const [id, at] of Object.entries(prev)) {
-      if (now - at <= PUSHED_TTL_MS) kept[id] = at;
-    }
-    kept[sessionId] = now;
-    writeAtomic(pushedPath(deviceId), JSON.stringify(kept));
+    updateFile(pushedPath(deviceId), (text) => ({
+      save: JSON.stringify({ ...recentPushes(text, now), [sessionId]: now }),
+      result: undefined,
+    }));
   } catch (err) {
     traceCatch(err);
     // Non-fatal — the tap just won't be attributable to a session.
@@ -163,25 +166,17 @@ export function recordSentPush(deviceId: string, sessionId: string, now = Date.n
 }
 
 /**
- * Read the device's ledger and clear it. Delete-on-read so one push can never be
+ * Read the device's ledger and clear it. Emptied on read so one push can never be
  * attributed to two different foregrounds — a tap is consumed exactly once.
  */
 export function takeRecentPushes(deviceId: string, now = Date.now()): Record<string, number> {
   if (!isValidDeviceId(deviceId)) return {};
-  const path = pushedPath(deviceId);
-  const prev = recordOf(readJson(path), "number");
-  if (!prev) return {};
   try {
-    rmSync(path, { force: true });
+    return updateFile(pushedPath(deviceId), (text) => ({ save: text === null ? null : "{}", result: recentPushes(text, now) }));
   } catch (err) {
     traceCatch(err);
-    // Non-fatal — a re-read would just re-offer the same (TTL-bounded) entries.
+    return {};
   }
-  const fresh: Record<string, number> = {};
-  for (const [id, at] of Object.entries(prev)) {
-    if (now - at <= PUSHED_TTL_MS) fresh[id] = at;
-  }
-  return fresh;
 }
 
 // ---------------------------------------------------------------------------
@@ -205,17 +200,26 @@ export async function getVapidPublicKey(): Promise<string> {
  * swallows it; the `/push/vapid-key` route turns it into a 500).
  */
 async function loadOrCreateVapid(): Promise<VapidFile> {
-  const existing = readJson(VAPID_PATH);
-  // The JWK object is passed to importKey as written, so its fields stay WebCrypto's to check.
-  if (isRecord(existing) && has(existing, "publicKey", "string") && existing.publicKey && isRecord(existing.privateJwk))
-    return { publicKey: existing.publicKey, privateJwk: existing.privateJwk };
+  const existing = parseVapid(readJson(VAPID_PATH));
+  if (existing) return existing;
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
   const created: VapidFile = {
     publicKey: b64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))),
     privateJwk: await crypto.subtle.exportKey("jwk", pair.privateKey),
   };
-  writeJson(VAPID_PATH, created);
-  return created;
+  // Kept over the new pair when it turns out to exist: another process just created it, or the
+  // read above failed. A second keypair would silently end every device's subscription.
+  return updateFile(VAPID_PATH, (text) => {
+    const onDisk = text === null ? null : parseVapid(parseJson(text));
+    return onDisk ? { save: null, result: onDisk } : { save: JSON.stringify(created, null, 2), result: created };
+  });
+}
+
+/** The JWK object is passed to importKey as written, so its fields stay WebCrypto's to check. */
+function parseVapid(v: unknown): VapidFile | null {
+  return isRecord(v) && has(v, "publicKey", "string") && v.publicKey && isRecord(v.privateJwk)
+    ? { publicKey: v.publicKey, privateJwk: v.privateJwk }
+    : null;
 }
 
 /** `Authorization: vapid t=<ES256 JWT>, k=<public key>` for the endpoint's origin. */

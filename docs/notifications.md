@@ -81,8 +81,9 @@ no single file shows:
   transition exemption above), the phone's read-on-open (the payload's `held`,
   `markRead` in `data.js`, `markSessionRead` in `server.ts`), and `claude0 reset`.
 - A parked job's turn lives in the job's transcript, so a pane with one never holds.
-- `saveState` replaces `state.json` by rename: a torn read loads as empty state, which
-  would drop held records for good (an already-`ready` pane raises no new edge).
+- `state.json` changes only through `updateState`, and the monitor's save merges
+  (`mergeTick`): a lost held record would be gone for good (an already-`ready` pane raises
+  no new edge). See [shared-files](shared-files.md).
 
 `claude0 next` (prefix a) jumps to the attention session whose reply is quickest — tool
 approval, then AskUserQuestion, then plan approval, then a finished turn — oldest first

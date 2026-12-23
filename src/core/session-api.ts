@@ -40,7 +40,7 @@ import { isPermissionPrompt, type SessionStatus } from "./status";
 import { isDirectory, recoverWorktreeTranscript } from "./recover";
 import { projectDirName } from "./project-dir";
 import { buildBaseName } from "./notifications";
-import { inheritName, loadNameCache, saveNameCache, slugify } from "./names";
+import { inheritName, updateNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
 import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
@@ -323,8 +323,7 @@ export async function seedForkName(parentId: string, sourceId: string, forkId: s
   try {
     const path = await resolveTranscriptPath(sourceId);
     const signal = path ? await getLatestUserPrompt(path) : "";
-    const cache = await loadNameCache();
-    if (inheritName(cache, parentId, forkId, signal)) await saveNameCache(cache);
+    updateNameCache((cache) => inheritName(cache, parentId, forkId, signal));
   } catch (err) {
     traceCatch(err);
   }

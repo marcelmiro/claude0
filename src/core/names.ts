@@ -1,12 +1,9 @@
 import { homedir } from "os";
 import { TICKET_ID_SOURCE } from "./git";
-import { has, isRecord, parseJson, recordOf } from "./parse";
+import { isRecord, parseJson, recordOf } from "./parse";
 import { traceCatch } from "./debug";
-
-// Config root honors the CLAUDE0_HOME test seam (matches config.ts); unset in prod → real home.
-const CLAUDE0_ROOT = process.env.CLAUDE0_HOME ?? homedir();
-
-const NAMING_LOCK = `${CLAUDE0_ROOT}/.config/claude0/naming.lock`;
+import { PATHS } from "./config";
+import { takeLock, updateFile } from "./shared-file";
 
 /** Resolve the full path to `claude` CLI, searching common install locations beyond PATH. */
 export function resolveClaudePath(): string {
@@ -26,47 +23,9 @@ const CLAUDE_PATH = resolveClaudePath();
 
 /** Per-draw budget for the bridge's naming loop, which nothing awaits. */
 export const BACKGROUND_NAMING_TIMEOUT_MS = 60_000;
-// A live holder's lock must not read as stale while its draws can still be running.
-const NAMING_LOCK_STALE_MS = 2 * BACKGROUND_NAMING_TIMEOUT_MS;
 
-/** `naming.lock`: the holder's pid and when it took the lock. */
-interface NamingLock {
-  pid: number;
-  ts: number;
-}
-
-export async function acquireNamingLock(): Promise<boolean> {
-  try {
-    const file = Bun.file(NAMING_LOCK);
-    if (await file.exists()) {
-      const lock = parseJson(await file.text());
-      if (!isRecord(lock)) return false; // being written
-      // A lock object without both fields holds nothing: reclaim it.
-      if (has(lock, "pid", "number") && has(lock, "ts", "number") && Date.now() - lock.ts < NAMING_LOCK_STALE_MS) {
-        try {
-          process.kill(lock.pid, 0);
-          return false;
-        } catch (err) {
-          traceCatch(err);
-        } // dead → stale
-      }
-    }
-    await Bun.write(NAMING_LOCK, JSON.stringify({ pid: process.pid, ts: Date.now() } satisfies NamingLock));
-    return true;
-  } catch (err) {
-    traceCatch(err);
-    return false;
-  }
-}
-
-export async function releaseNamingLock(): Promise<void> {
-  try {
-    const { unlink } = await import("fs/promises");
-    await unlink(NAMING_LOCK);
-  } catch (err) {
-    traceCatch(err);
-  }
-}
+/** One process names at a time, so the monitor and the bridge don't both pay for the same session. Null: another is naming. */
+export const takeNamingLock = (): (() => void) | null => takeLock("naming");
 
 // ---------------------------------------------------------------------------
 // Naming skip/cooldown — shared by the monitor and the bridge so a failed or
@@ -76,7 +35,7 @@ export async function releaseNamingLock(): Promise<void> {
 // just-set cooldown and defeat the drift-thrash guard.
 // ---------------------------------------------------------------------------
 
-const NAMING_SKIP_DIR = `${CLAUDE0_ROOT}/.config/claude0/naming-skip`;
+const NAMING_SKIP_DIR = `${PATHS.dir}/naming-skip`;
 const NAMING_SKIP_TTL = 5 * 60_000; // renames: the drift-thrash guard
 // A failed attempt on a NEVER-named session is usually "transcript not ready yet"
 // (fresh /compact or /clear) — there's no name to churn, so back off briefly
@@ -374,7 +333,7 @@ export function slugify(name: string): string {
   return slug.slice(0, 24).replace(/-+$/, "");
 }
 
-const CACHE_PATH = `${CLAUDE0_ROOT}/.config/claude0/names.json`;
+const CACHE_PATH = `${PATHS.dir}/names.json`;
 
 /**
  * Extract a meaningful title from structured prompts like:
@@ -546,7 +505,7 @@ export async function generateAIName(ctx: NamingContext): Promise<string> {
   return name;
 }
 
-const NAMING_LOG = `${CLAUDE0_ROOT}/.config/claude0/naming.log`;
+const NAMING_LOG = `${PATHS.dir}/naming.log`;
 const NAMING_LOG_MAX = 256 * 1024;
 
 /** A file, not stderr: the monitor's tmux `#()` stderr is discarded. Rotates to `.1`
@@ -632,6 +591,9 @@ export function parseNameCache(text: string): NameCache | null {
     : null;
 }
 
+const emptyNameCache = (): NameCache => ({ version: 6, names: {}, sources: {} });
+
+/** A copy to read. A change goes through `updateNameCache`, never back from this copy. */
 export async function loadNameCache(): Promise<NameCache> {
   try {
     const cache = parseNameCache(await Bun.file(CACHE_PATH).text());
@@ -640,28 +602,55 @@ export async function loadNameCache(): Promise<NameCache> {
     traceCatch(err);
     // No cache or malformed
   }
-  return { version: 6, names: {}, sources: {} };
+  return emptyNameCache();
 }
 
-export async function saveNameCache(cache: NameCache): Promise<void> {
+/**
+ * Change `names.json`: the only way to write it. `change` edits the cache as it is on disk now
+ * and returns whether to save it. Returns that cache, or null when the update failed: a file
+ * that couldn't be read is left alone, never replaced by an empty one.
+ */
+export function updateNameCache(change: (cache: NameCache) => boolean): NameCache | null {
   try {
-    const dir = CACHE_PATH.replace(/\/[^/]+$/, "");
-    await Bun.$`mkdir -p ${dir}`.quiet();
-    // Atomic temp+rename: monitor, bridge, and TUI all write this file concurrently.
-    const tmp = `${CACHE_PATH}.tmp-${process.pid}`;
-    await Bun.write(tmp, JSON.stringify(cache, null, 2));
-    const { rename } = await import("fs/promises");
-    await rename(tmp, CACHE_PATH);
+    return updateFile(CACHE_PATH, (text) => {
+      const cache = (text === null ? null : parseNameCache(text)) ?? emptyNameCache();
+      return { save: change(cache) ? JSON.stringify(cache, null, 2) : null, result: cache };
+    });
   } catch (err) {
     traceCatch(err);
-    // Non-fatal
+    return null;
   }
+}
+
+/** A generated name, with what later ticks compare against to decide on a rename. */
+export interface NewName {
+  sessionId: string;
+  name: string;
+  /** The prompt or summary it was generated from: the drift check's baseline. */
+  source: string;
+  /** Transcript size at naming time (`shouldRebaseline`). */
+  bytes: number;
+}
+
+/** Save freshly generated names, pruning a large cache of sessions whose transcripts are gone. Returns the saved cache, null when it couldn't be saved. */
+export async function saveNames(named: NewName[], projectsDir: string): Promise<NameCache | null> {
+  const large = Object.keys((await loadNameCache()).names).length > PRUNE_ABOVE;
+  const live = large ? await transcriptIds(projectsDir) : null;
+  return updateNameCache((cache) => {
+    const sizes = (cache.sizes ??= {});
+    for (const { sessionId, name, source, bytes } of named) {
+      cache.names[sessionId] = name;
+      cache.sources[sessionId] = source;
+      sizes[sessionId] = bytes;
+    }
+    if (live) pruneNameCache(cache, live);
+    return true;
+  });
 }
 
 /**
  * Drop cache entries whose session no longer exists on disk (transcripts age out on
- * Claude's retention). Returns true when anything was removed. Callers gate on cache
- * size so the transcript scan doesn't run on every tick.
+ * Claude's retention). Returns true when anything was removed.
  */
 export function pruneNameCache(cache: NameCache, liveSessionIds: Set<string>): boolean {
   let pruned = false;
@@ -675,21 +664,20 @@ export function pruneNameCache(cache: NameCache, liveSessionIds: Set<string>): b
   return pruned;
 }
 
-/**
- * Prune once the cache is large — drop entries whose transcript no longer exists
- * (transcripts age out on Claude's retention). Gated on size so the projects scan
- * doesn't run on every naming write; callers invoke this right before saving.
- */
-export async function pruneNameCacheIfLarge(cache: NameCache, projectsDir: string): Promise<void> {
-  if (Object.keys(cache.names).length <= 500) return;
+/** Prune past this many names: the scan of every project dir isn't worth it for fewer. */
+const PRUNE_ABOVE = 500;
+
+/** Every session id with a transcript on disk; null when the scan fails, so a partial list never prunes. */
+async function transcriptIds(projectsDir: string): Promise<Set<string> | null> {
   try {
-    const liveIds = new Set<string>();
+    const ids = new Set<string>();
     for await (const p of new Bun.Glob("*/*.jsonl").scan({ cwd: projectsDir })) {
-      liveIds.add(p.slice(p.lastIndexOf("/") + 1, -".jsonl".length));
+      ids.add(p.slice(p.lastIndexOf("/") + 1, -".jsonl".length));
     }
-    pruneNameCache(cache, liveIds);
+    return ids;
   } catch (err) {
     traceCatch(err);
+    return null;
   }
 }
 

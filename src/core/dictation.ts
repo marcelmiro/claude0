@@ -5,7 +5,8 @@
  * § Dictation).
  */
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
-import { PATHS, writeAtomic } from "./config";
+import { PATHS } from "./config";
+import { updateFile } from "./shared-file";
 import { claudePrint } from "./claude-print";
 import type { DictationOutcome, TranscriptTurn } from "../types";
 import { has, isRecord, parseJson, str } from "./parse";
@@ -382,15 +383,19 @@ interface LearnedFile {
   corrections: Correction[];
 }
 
+function parseLearned(text: string): Correction[] {
+  const v = parseJson(text);
+  if (!isRecord(v) || !Array.isArray(v.corrections)) return [];
+  return v.corrections.flatMap((c) =>
+    isRecord(c) && has(c, "heard", "string") && has(c, "meant", "string") && has(c, "count", "number") && has(c, "at", "number")
+      ? [{ heard: c.heard, meant: c.meant, count: c.count, at: c.at }]
+      : [],
+  );
+}
+
 export function readLearned(): Correction[] {
   try {
-    const v = parseJson(readFileSync(LEARNED_PATH, "utf8"));
-    if (!isRecord(v) || !Array.isArray(v.corrections)) return [];
-    return v.corrections.flatMap((c) =>
-      isRecord(c) && has(c, "heard", "string") && has(c, "meant", "string") && has(c, "count", "number") && has(c, "at", "number")
-        ? [{ heard: c.heard, meant: c.meant, count: c.count, at: c.at }]
-        : [],
-    );
+    return parseLearned(readFileSync(LEARNED_PATH, "utf8"));
   } catch (err) {
     traceCatch(err);
     return [];
@@ -437,11 +442,14 @@ export async function learnFromOutcome(dictations: { final: string }[], sent: st
  */
 export function recordCorrections(confirmed: { heard: string; meant: string }[]): { heard: string; meant: string }[] {
   try {
-    mkdirSync(PATHS.dir, { recursive: true });
-    const prev = readLearned();
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: mergeCorrections(prev, confirmed) } satisfies LearnedFile));
-    const known = new Set(prev.map(pairKey));
-    return confirmed.filter((c) => !known.has(pairKey(c)));
+    return updateFile(LEARNED_PATH, (text) => {
+      const prev = text === null ? [] : parseLearned(text);
+      const known = new Set(prev.map(pairKey));
+      return {
+        save: JSON.stringify({ corrections: mergeCorrections(prev, confirmed) } satisfies LearnedFile),
+        result: confirmed.filter((c) => !known.has(pairKey(c))),
+      };
+    });
   } catch (err) {
     traceCatch(err);
     return [];
@@ -452,7 +460,10 @@ export function recordCorrections(confirmed: { heard: string; meant: string }[])
 export function forgetCorrections(pairs: { heard: string; meant: string }[]): boolean {
   const keys = new Set(pairs.map(pairKey));
   try {
-    writeAtomic(LEARNED_PATH, JSON.stringify({ corrections: readLearned().filter((c) => !keys.has(pairKey(c))) } satisfies LearnedFile));
+    updateFile(LEARNED_PATH, (text) => {
+      const corrections = (text === null ? [] : parseLearned(text)).filter((c) => !keys.has(pairKey(c)));
+      return { save: JSON.stringify({ corrections } satisfies LearnedFile), result: undefined };
+    });
     return true;
   } catch (err) {
     traceCatch(err);

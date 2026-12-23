@@ -62,7 +62,7 @@ async function attentionAfterNext(listPanes: string): Promise<boolean> {
     mkdirSync(dir, { recursive: true });
     const entry = { status: "ready", needsAttention: true, tmuxPane: "%7", tmuxSession: "main", tmuxWindow: 1 };
     const statePath = join(dir, "state.json");
-    writeFileSync(statePath, JSON.stringify({ sessions: { "%7": entry }, lastUpdatedAt: 1, lastUpdatedBy: "monitor" }));
+    writeFileSync(statePath, JSON.stringify({ sessions: { "%7": entry } }));
     const tmux = join(home, "tmux");
     writeFileSync(tmux, `#!/bin/sh\ncase "$1" in list-panes) ${listPanes} ;; *) exit 1 ;; esac\n`);
     chmodSync(tmux, 0o755);

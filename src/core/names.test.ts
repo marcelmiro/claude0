@@ -1,7 +1,7 @@
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   getSessionName,
@@ -20,10 +20,8 @@ import {
   nameOrder,
   pickConsensusName,
   buildNamingPrompt,
-  saveNameCache,
-  acquireNamingLock,
-  releaseNamingLock,
-  BACKGROUND_NAMING_TIMEOUT_MS,
+  saveNames,
+  updateNameCache,
   type NameCache,
 } from "./names";
 
@@ -281,14 +279,33 @@ test("pruneNameCache: drops the size baseline alongside the name", () => {
   expect(c.sizes).toEqual({});
 });
 
-test("saveNameCache: round-trips atomically with no temp file left behind", async () => {
-  const c = cache({ names: { s1: "Fix Auth" }, sources: { s1: "sig" } });
-  await saveNameCache(c);
+test("updateNameCache: round-trips atomically with no temp file left behind", async () => {
+  updateNameCache((c) => {
+    c.names["s1"] = "Fix Auth";
+    c.sources["s1"] = "sig";
+    return true;
+  });
   const loaded = await loadNameCache();
-  expect(loaded.names).toEqual({ s1: "Fix Auth" });
-  const { readdirSync } = await import("node:fs");
-  expect(readdirSync(CONFIG_DIR).filter((f) => f.includes("names.json.tmp"))).toEqual([]);
-  rmSync(CACHE_FILE, { force: true });
+  expect(loaded.names["s1"]).toBe("Fix Auth");
+  expect(readdirSync(CONFIG_DIR).filter((f) => f.startsWith("names.json") && f !== "names.json")).toEqual([]);
+});
+
+test("a name cache that can't be read is left alone, never replaced by one holding only the new name", async () => {
+  updateNameCache((c) => !!(c.names["old"] = "Old Name"));
+  chmodSync(CACHE_FILE, 0o000);
+  const saved = await saveNames([{ sessionId: "new", name: "New Name", source: "p", bytes: 1 }], CONFIG_DIR);
+  chmodSync(CACHE_FILE, 0o600);
+  expect(saved).toBeNull();
+  expect((await loadNameCache()).names["old"]).toBe("Old Name");
+});
+
+test("saveNames: adds to the names on disk, not to a copy loaded earlier", async () => {
+  const stale = await loadNameCache();
+  updateNameCache((c) => !!(c.names["bridge"] = "Named Meanwhile"));
+  expect(stale.names["bridge"]).toBeUndefined();
+  const saved = await saveNames([{ sessionId: "mine", name: "Mine", source: "p", bytes: 9 }], CONFIG_DIR);
+  expect(saved?.names["bridge"]).toBe("Named Meanwhile");
+  expect([saved?.names["mine"], saved?.sources["mine"], saved?.sizes?.["mine"]]).toEqual(["Mine", "p", 9]);
 });
 
 test("inNamingCooldown: unnamed sessions retry early, named ones hold the full TTL", () => {
@@ -302,24 +319,6 @@ test("inNamingCooldown: unnamed sessions retry early, named ones hold the full T
   expect(inNamingCooldown(skips, "s2", named)).toBe(false); // unnamed: 90s > 60s retry
   expect(inNamingCooldown(skips, "s3", named)).toBe(true); // unnamed: 30s < 60s
   expect(inNamingCooldown(skips, "s4", named)).toBe(false); // no cooldown at all
-});
-
-test("acquireNamingLock: a live holder still inside its draw budget keeps the lock", async () => {
-  mkdirSync(CONFIG_DIR, { recursive: true });
-  const lock = join(CONFIG_DIR, "naming.lock");
-  // This process stands in for a live bridge whose draws ran the full budget, plus
-  // the transcript reads before them.
-  writeFileSync(lock, JSON.stringify({ pid: process.pid, ts: Date.now() - (BACKGROUND_NAMING_TIMEOUT_MS + 5_000) }));
-  expect(await acquireNamingLock()).toBe(false);
-  // A dead holder's lock is taken over at any age.
-  writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, ts: Date.now() }));
-  expect(await acquireNamingLock()).toBe(true);
-  // A lock object without its fields holds nothing; only unparseable text reads as mid-write.
-  writeFileSync(lock, "{}");
-  expect(await acquireNamingLock()).toBe(true);
-  writeFileSync(lock, '{"pid":');
-  expect(await acquireNamingLock()).toBe(false);
-  await releaseNamingLock();
 });
 
 // --- fork name inheritance ------------------------------------------------------------
