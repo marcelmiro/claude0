@@ -7,18 +7,16 @@
  * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
  */
 import { parseRecord } from "./claude-formats";
+import { completeLines } from "./jsonl-reader";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
-/** Whether transcript lines hold the session's `enqueue` record for `text`. */
-export function enqueued(chunk: string, text: string): boolean {
-  return chunk.split("\n").some((line) => {
-    if (!line.includes('"enqueue"')) return false;
-    const r = parseRecord(line);
-    return r?.type === "queue-operation" && r.operation === "enqueue" && r.content === text;
-  });
+/** Whether a transcript line is the session's `enqueue` record for `text`. */
+export function enqueues(line: string, text: string): boolean {
+  const r = line.includes('"enqueue"') ? parseRecord(line) : null;
+  return r?.type === "queue-operation" && r.operation === "enqueue" && r.content === text;
 }
 
 function writeLine(socket: string, line: string, timeoutMs: number): Promise<void> {
@@ -55,10 +53,9 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
  * sent but unconfirmed is not: the session may have it, and a second send would run it twice.
  */
 export async function sendToSession(socket: string, transcript: string, text: string, confirmMs = 5_000): Promise<SocketSend> {
-  const file = Bun.file(transcript);
   let from: number;
   try {
-    from = (await file.stat()).size;
+    from = (await Bun.file(transcript).stat()).size;
   } catch (err) {
     traceCatch(err);
     return { sent: false, reason: "no transcript" };
@@ -73,8 +70,7 @@ export async function sendToSession(socket: string, transcript: string, text: st
   for (const end = Date.now() + confirmMs; Date.now() < end;) {
     await Bun.sleep(100);
     try {
-      const size = (await file.stat()).size;
-      if (size > from && enqueued(await file.slice(from, size).text(), text)) return { sent: true, confirmed: true };
+      for await (const { line } of completeLines(transcript, { from })) if (enqueues(line, text)) return { sent: true, confirmed: true };
     } catch (err) {
       traceCatch(err);
     }
