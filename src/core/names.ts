@@ -381,7 +381,7 @@ const CACHE_PATH = `${CLAUDE0_ROOT}/.config/claude0/names.json`;
  * "Implement the following plan: # Plan: Claude0 UI Improvements ## Context..."
  * → "Claude0 UI Improvements"
  */
-export function extractPlanTitle(prompt: string): string {
+function extractPlanTitle(prompt: string): string {
   if (!prompt) return "";
 
   // Find first # heading (not ## or deeper)

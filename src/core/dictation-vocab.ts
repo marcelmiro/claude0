@@ -16,8 +16,8 @@ import { parseRecord } from "./claude-formats";
 import { has, isRecord, parseJson, strings } from "./parse";
 import { traceCatch } from "./debug";
 
-export const VOCAB_PATH = `${PATHS.dir}/dictation-vocab.json`;
-export const VOCAB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const VOCAB_PATH = `${PATHS.dir}/dictation-vocab.json`;
+const VOCAB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MIN_USES = 15;
 const MAX_CANDIDATES = 3000;
 const BATCH = 300;
@@ -202,7 +202,7 @@ function transcriptFiles(root: string): string[] {
   return files;
 }
 
-export async function mineVocab(root = join(homedir(), ".claude/projects")): Promise<PersonalVocab> {
+async function mineVocab(root = join(homedir(), ".claude/projects")): Promise<PersonalVocab> {
   const stats: TermStats = new Map();
   let prompts = 0;
   for (const f of transcriptFiles(root)) {

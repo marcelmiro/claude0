@@ -93,7 +93,7 @@ export function parseWakeWindow(out: string): WakeWindow | null {
  * claude's boot spinner reads as running, which ate the first live stamp.
  * Returns true once the stamp is in place.
  */
-export async function stampWakeAttention(paneId: string): Promise<boolean> {
+async function stampWakeAttention(paneId: string): Promise<boolean> {
   let ready = false;
   for (let i = 0; i < 30; i++) {
     try {

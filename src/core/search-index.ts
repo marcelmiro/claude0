@@ -97,7 +97,7 @@ function openWriter(dbPath: string): Database {
  * with another session's id are a fork's byte-copied parent (ADR 25): the parent's
  * own file already holds that prose.
  */
-export function lineProse(line: string, sessionId: string): string {
+function lineProse(line: string, sessionId: string): string {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"queued_command"')) {
     return "";
   }
@@ -113,7 +113,7 @@ export function lineProse(line: string, sessionId: string): string {
  * newline is seen, and `end` is the byte after the last one — where the next pass
  * starts. (A decoded-string reader can't give byte offsets: lengths drift on non-ASCII.)
  */
-export async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
+async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
   const prose: string[] = [];
   const decoder = new TextDecoder();
   let carry: Uint8Array = new Uint8Array(0);

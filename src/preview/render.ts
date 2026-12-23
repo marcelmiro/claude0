@@ -297,7 +297,7 @@ function relPath(p: string, cwd: string | undefined): string {
 }
 
 /** The one argument a tool line shows — portkey's chip label order. */
-export function toolArg(b: Tool, cwd?: string): string {
+function toolArg(b: Tool, cwd?: string): string {
   const input = b.input ?? {};
   const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
   const arg =
@@ -391,7 +391,7 @@ function teammateHead(m: NonNullable<SlimTurn["teammate"]>[number]): string {
 }
 
 /** A turn that is nothing but tool calls (an answered question is conversation). */
-export function isToolOnly(t: SlimTurn): boolean {
+function isToolOnly(t: SlimTurn): boolean {
   return (
     t.role === "assistant" &&
     !t.compactSummary &&

@@ -4,10 +4,10 @@ import { tmpdir } from "os";
 import {
   loadAllSessions,
   readSearchArtifacts,
-  scoreSearchEntry,
   filterAndRankEntries,
   searchEntries,
   addContentSnippets,
+  scoreEntryDetailed,
   type SearchEntry,
 } from "./search";
 import type { ContentIndex } from "./search-index";
@@ -109,16 +109,16 @@ test("repo-name match is capped: content match in another session outranks it", 
 
 test("recency bonus discriminates across the retention horizon, zero past ~90 days", () => {
   const days = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000);
-  const at60 = scoreSearchEntry(mkEntry({ summary: "fix resurrect", modified: days(60) }), ["resurrect"]);
-  const at95 = scoreSearchEntry(mkEntry({ summary: "fix resurrect", modified: days(95) }), ["resurrect"]);
+  const at60 = scoreEntryDetailed(mkEntry({ summary: "fix resurrect", modified: days(60) }), ["resurrect"], new Map()).score;
+  const at95 = scoreEntryDetailed(mkEntry({ summary: "fix resurrect", modified: days(95) }), ["resurrect"], new Map()).score;
   expect(at60).toBeGreaterThan(at95);
   expect(at95).toBe(60); // contains-tier only — no bonus left past the horizon
 });
 
 test("all words must match somewhere (token AND)", () => {
   const e = mkEntry({ summary: "resurrect fix", branch: "cwd-poisoning" });
-  expect(scoreSearchEntry(e, ["resurrect", "cwd"])).toBeGreaterThan(0);
-  expect(scoreSearchEntry(e, ["resurrect", "zeppelin"])).toBe(0);
+  expect(scoreEntryDetailed(e, ["resurrect", "cwd"], new Map()).score).toBeGreaterThan(0);
+  expect(scoreEntryDetailed(e, ["resurrect", "zeppelin"], new Map()).score).toBe(0);
 });
 
 // --- provenance -----------------------------------------------------------------

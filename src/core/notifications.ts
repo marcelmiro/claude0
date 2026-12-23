@@ -16,7 +16,7 @@ import { traceCatch } from "./debug";
 export const ATTENTION_PREFIX = "⚡";
 export const RUNNING_PREFIX = "🔄";
 export const SCRIPT_PREFIX = "⏳";
-export const NAME_SEPARATOR = "/";
+const NAME_SEPARATOR = "/";
 
 /** Strip every leading ⚡/🔄/⏳ prefix from a window name (loops, so a racily
  *  double-prefixed name can never keep a stale marker). */
@@ -71,13 +71,6 @@ export function extractAIName(windowName: string): string | null {
   return aiName || null;
 }
 
-/** Extract repo name from a window name like "{repo}" or "{repo}/{ai-name}" */
-export function extractRepoFromWindowName(windowName: string): string {
-  const stripped = stripAllPrefixes(windowName);
-  const sepIdx = stripped.indexOf(NAME_SEPARATOR);
-  return sepIdx === -1 ? stripped : stripped.slice(0, sepIdx);
-}
-
 /**
  * Detect status transitions between refresh cycles.
  * Pure function — compares previous status map with current sessions.
@@ -111,7 +104,7 @@ export function detectTransitions(previousStatuses: Map<string, SessionStatus>, 
  * running → ready = turnComplete (Claude finished its turn)
  * anything else = none
  */
-export function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
+function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
   if (prev === "running" && current === "waiting") return "blocked";
   if (prev === "ready" && current === "waiting") return "blocked";
   if (prev === "running" && current === "ready") return "turnComplete";

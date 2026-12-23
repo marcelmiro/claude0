@@ -8,7 +8,7 @@ export const QUIET_MS = 1500;
 // A request gives up after 12s (API_TIMEOUT_MS); a stream down that long counts the same.
 export const OFFLINE_MS = 12_000;
 // A send's "sending" tag starts counting after this long.
-export const SEND_COUNT_MS = 10_000;
+const SEND_COUNT_MS = 10_000;
 
 /**
  * What the screen can claim about the data it shows: null (current, or not unconfirmed

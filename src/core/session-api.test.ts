@@ -50,7 +50,7 @@ import {
   queuedAtEscape,
   queuedAtMark,
   clearPaneInput,
-  readContextUsage,
+  contextUsageFromLines,
   contextWindow,
   pickerCursorText,
   cursorMatches,
@@ -941,25 +941,20 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
   expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
 });
 
-// --- readContextUsage (token usage for the status-bar readout) -----------------
+// --- contextUsageFromLines (tokens in context, from the transcript's newest records) ---
 
 const txLine = (usage: object) => JSON.stringify({ type: "assistant", message: { role: "assistant", usage } });
 
-test("readContextUsage: sums input + cache_creation + cache_read of the LAST assistant turn", async () => {
-  const path = join(PATHS.dir, "usage-a.jsonl");
-  writeFileSync(
-    path,
-    [
+test("contextUsageFromLines: sums input + cache_creation + cache_read of the LAST assistant turn", () => {
+  expect(
+    contextUsageFromLines([
       txLine({ input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }),
       txLine({ input_tokens: 552, cache_creation_input_tokens: 365, cache_read_input_tokens: 177862 }),
-    ].join("\n") + "\n",
-  );
-  const u = await readContextUsage(path);
-  expect(u).toEqual({ tokens: 178779 });
+    ]),
+  ).toEqual({ tokens: 178779 });
 });
 
-test("readContextUsage: skips a reply whose usage is all zeros (Claude Code's <synthetic> errors and no-response replies)", async () => {
-  const path = join(PATHS.dir, "usage-synthetic.jsonl");
+test("contextUsageFromLines: skips a reply whose usage is all zeros (Claude Code's <synthetic> errors and no-response replies)", () => {
   const synthetic = JSON.stringify({
     type: "assistant",
     message: {
@@ -968,12 +963,10 @@ test("readContextUsage: skips a reply whose usage is all zeros (Claude Code's <s
       usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     },
   });
-  writeFileSync(path, [txLine({ input_tokens: 88_370 }), synthetic].join("\n") + "\n");
-  expect(await readContextUsage(path)).toEqual({ tokens: 88_370 });
+  expect(contextUsageFromLines([txLine({ input_tokens: 88_370 }), synthetic])).toEqual({ tokens: 88_370 });
 });
 
-test("readContextUsage: a zero-usage reply Claude Code re-writes after a compaction doesn't hide its postTokens", async () => {
-  const path = join(PATHS.dir, "usage-preserved.jsonl");
+test("contextUsageFromLines: a zero-usage reply Claude Code re-writes after a compaction doesn't hide its postTokens", () => {
   const boundary = JSON.stringify({
     type: "system",
     subtype: "compact_boundary",
@@ -987,12 +980,10 @@ test("readContextUsage: a zero-usage reply Claude Code re-writes after a compact
       usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     },
   });
-  writeFileSync(path, [txLine({ input_tokens: 467_000 }), boundary, preserved].join("\n") + "\n");
-  expect(await readContextUsage(path)).toEqual({ tokens: 15_428 });
+  expect(contextUsageFromLines([txLine({ input_tokens: 467_000 }), boundary, preserved])).toEqual({ tokens: 15_428 });
 });
 
-test("readContextUsage: a compaction newer than the last reply reads its postTokens", async () => {
-  const path = join(PATHS.dir, "usage-b.jsonl");
+test("contextUsageFromLines: a compaction newer than the last reply reads its postTokens", () => {
   const boundary = (post?: number) =>
     JSON.stringify({
       type: "system",
@@ -1000,21 +991,18 @@ test("readContextUsage: a compaction newer than the last reply reads its postTok
       compactMetadata: { preTokens: 141_560, ...(post ? { postTokens: post } : {}) },
     });
   const summary = JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: 'the "usage" so far' } });
-  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary(4_640), summary].join("\n") + "\n");
-  expect(await readContextUsage(path)).toEqual({ tokens: 4_640 });
+  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary(4_640), summary])).toEqual({ tokens: 4_640 });
   // The next reply measures the context again.
-  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary(4_640), summary, txLine({ input_tokens: 9_000 })].join("\n") + "\n");
-  expect(await readContextUsage(path)).toEqual({ tokens: 9_000 });
+  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary(4_640), summary, txLine({ input_tokens: 9_000 })])).toEqual({
+    tokens: 9_000,
+  });
   // A boundary without postTokens says nothing — never the stale pre-compaction count.
-  writeFileSync(path, [txLine({ input_tokens: 141_301 }), boundary()].join("\n") + "\n");
-  expect(await readContextUsage(path)).toBeNull();
+  expect(contextUsageFromLines([txLine({ input_tokens: 141_301 }), boundary()])).toBeNull();
 });
 
-test("readContextUsage: missing file / no usage → null", async () => {
-  expect(await readContextUsage(join(PATHS.dir, "nope.jsonl"))).toBeNull();
-  const empty = join(PATHS.dir, "usage-empty.jsonl");
-  writeFileSync(empty, JSON.stringify({ type: "user", message: { role: "user", content: "hi" } }) + "\n");
-  expect(await readContextUsage(empty)).toBeNull();
+test("contextUsageFromLines: no usage → null", () => {
+  expect(contextUsageFromLines([])).toBeNull();
+  expect(contextUsageFromLines([JSON.stringify({ type: "user", message: { role: "user", content: "hi" } })])).toBeNull();
 });
 
 // --- contextWindow (the dock's and the compaction card's denominator) -----------

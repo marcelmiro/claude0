@@ -1287,7 +1287,7 @@ async function newestPromptInTail(sessionPath: string): Promise<string> {
  * A record's typed-prompt text, a slash command's intent, or a `!` command as `! <cmd>`
  * (the form Claude's `last-prompt` records use); "" for anything else, bash output included.
  */
-export function promptTextOf(rec: TranscriptRecord): string {
+function promptTextOf(rec: TranscriptRecord): string {
   if (rec.isCompactSummary) return ""; // a user-role record Claude writes after /compact
   const content = rec.message?.content;
   if (rec.type === "user" && typeof content === "string" && /^\s*<(command-|bash-)/.test(content)) {

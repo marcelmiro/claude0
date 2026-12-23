@@ -195,7 +195,7 @@ export async function displayMessage(message: string): Promise<void> {
 /**
  * Send key names (e.g. "Enter", "Down", "Escape") to a tmux pane.
  */
-export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
+async function sendKeys(paneId: string, keys: string[]): Promise<void> {
   try {
     const args = ["-t", paneId, ...keys];
     await Bun.$`tmux send-keys ${args}`.quiet();
@@ -351,7 +351,7 @@ export async function launchForkWindow(
  * floor that reliably lands a multiSelect digit→digit→Right→Enter sequence (130ms
  * dropped keys; 250ms verified live end-to-end).
  */
-export async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<void> {
+async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<void> {
   for (const key of keys) {
     await sendKeys(paneId, [key]);
     await Bun.sleep(gapMs);

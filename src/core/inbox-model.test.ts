@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDays, isDue, localMidnight, overlayAttention, snoozeSpan, wakeAt, wakeBanner } from "./inbox-model";
+import { addDays, overlayAttention, snoozeSpan, wakeAt, wakeBanner } from "./inbox-model";
 
 // A fixed local moment: 2026-08-11 14:30 local time.
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
@@ -62,17 +62,10 @@ describe("presetWakeAt", () => {
   });
 });
 
-describe("addDays / localMidnight", () => {
-  test("round-trip through YMD is local, not UTC", () => {
-    expect(localMidnight(addDays(NOW, 0))).toBe(new Date(2026, 7, 11).getTime());
-  });
-});
-
-describe("isDue", () => {
-  test("due at or before now, not after", () => {
-    expect(isDue(NOW, NOW)).toBe(true);
-    expect(isDue(NOW - 1, NOW)).toBe(true);
-    expect(isDue(NOW + 1, NOW)).toBe(false);
+describe("addDays", () => {
+  test("the YMD is the local calendar day, not UTC's", () => {
+    expect(addDays(NOW, 0)).toBe("2026-08-11");
+    expect(addDays(NOW, 1)).toBe("2026-08-12");
   });
 });
 

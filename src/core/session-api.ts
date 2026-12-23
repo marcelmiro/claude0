@@ -748,7 +748,7 @@ function slimToolUse(
  * `Your questions have been answered: "Q"="A", "Q2"="A2". …`. Empty on any other shape
  * (declined, interrupted, quotes inside a question) — the caller falls back to the chip.
  */
-export function parseQuestionAnswers(text: string): QuestionAnswer[] {
+function parseQuestionAnswers(text: string): QuestionAnswer[] {
   if (!text.startsWith("Your questions have been answered:")) return [];
   const out: QuestionAnswer[] = [];
   for (const m of text.matchAll(/"([^"]+)"="([^"]+)"/g)) {
@@ -769,7 +769,7 @@ function toolResultText(content: RecordContent | undefined): string {
 }
 
 /** Outcome + capped first line + line count — what a chip can show of a tool's result. */
-export function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_result" }>): ToolResultSummary {
+function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_result" }>): ToolResultSummary {
   const lines = toolResultText(b.content)
     .split("\n")
     .map((l) => l.trim())
@@ -1271,30 +1271,12 @@ async function lastPromptAtAcross(paths: string[]): Promise<number | null> {
 }
 
 /**
- * Tokens in context (`contextUsageFromLines`), tail-reading the JSONL (last 64KB) so it
- * stays cheap on multi-MB logs. No window: only the session's hook events carry it.
- */
-export async function readContextUsage(transcriptPath: string): Promise<ContextUsage | null> {
-  try {
-    const file = Bun.file(transcriptPath);
-    const bytes = file.size;
-    if (!bytes) return null;
-    const text = await file.slice(Math.max(0, bytes - 65536)).text();
-    return contextUsageFromLines(text.split("\n"));
-  } catch (err) {
-    traceCatch(err);
-    // missing/unreadable transcript — no usage
-  }
-  return null;
-}
-
-/**
  * Tokens in context per the newest record among `lines`, scanned back-to-front: the last
  * assistant `usage` (input + cache_creation + cache_read — what Claude Code's statusline
  * input sums), unless a compaction is newer — then its `postTokens`, since no reply has
  * measured the context yet (Claude Code's own statusline reads 0 until one does).
  */
-function contextUsageFromLines(lines: string[]): ContextUsage | null {
+export function contextUsageFromLines(lines: string[]): ContextUsage | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!.trim();
     const boundary = line.includes('"compact_boundary"');
@@ -2787,7 +2769,7 @@ export async function decideSessionApproval(
   return { ok: true };
 }
 
-export async function decideAttachedApproval(
+async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
   /** The tool the card showed: refused as `stale-approval` when another one is pending now. */
