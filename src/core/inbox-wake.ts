@@ -91,7 +91,8 @@ export function parseWakeWindow(out: string): WakeWindow | null {
  * the pane: the monitor clears carried attention both for unknown panes
  * ("pane gone") AND for running ones ("user already interacted") — and
  * claude's boot spinner reads as running, which ate the first live stamp.
- * Returns true once the stamp is in place.
+ * Returns whether the session came up. The caller alerts on that, not on the stamp: a stamp
+ * that couldn't be saved must not silence an alarm the user set.
  */
 async function stampWakeAttention(paneId: string): Promise<boolean> {
   let ready = false;

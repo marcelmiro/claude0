@@ -59,7 +59,7 @@ function readIfExists(path: string): string | null {
 export function updateFile<T>(path: string, change: (text: string | null) => { save: string | null; result: T }): T {
   mkdirSync(dirname(path), { recursive: true });
   const release = takeLock(relative(PATHS.dir, path).replaceAll("/", "-"), UPDATE_WAIT_MS);
-  if (!release) throw new Error(`${path}: another process held its lock for ${UPDATE_WAIT_MS}ms`);
+  if (!release) throw new Error(`${path}: could not take its lock within ${UPDATE_WAIT_MS}ms`);
   try {
     const { save, result } = change(readIfExists(path));
     if (save !== null) writeAtomic(path, save);
