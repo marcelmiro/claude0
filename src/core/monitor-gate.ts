@@ -13,7 +13,7 @@ import { PATHS } from "./config";
 import { ATTENTION_PREFIX } from "./notifications";
 import { classifyActivity } from "./presence";
 import { NATIVE_STATUS_DIR } from "./session-state";
-import { parseWindowLine, splitOnce, WINDOW_FORMAT } from "./tmux";
+import { mostActive, parseTmuxRows, tmuxFormat } from "./tmux-rows";
 import { has, isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
 
@@ -75,17 +75,14 @@ export function focusedClient(): Focus | null {
   }
 }
 
-/** One client per line: its last keystroke, then `WINDOW_FORMAT`. */
-export const FOCUS_FORMAT = `#{client_activity} ${WINDOW_FORMAT}`;
+const FOCUS_FIELDS = ["client_activity", "window_index", "session_name", "window_name"] as const;
+
+/** One client per line: its last keystroke and its window, the window name the free-text tail. */
+export const FOCUS_FORMAT = tmuxFormat(FOCUS_FIELDS);
 
 /** `FOCUS_FORMAT` lines → the most recently active client. */
 export function parseFocus(out: string): Focus | null {
-  const top = out
-    .split("\n")
-    .filter(Boolean)
-    .sort((a, b) => Number(b.split(" ")[0]) - Number(a.split(" ")[0]))[0];
-  const activity = top ? splitOnce(top, " ") : null;
-  const win = activity && parseWindowLine(activity[1]);
-  if (!activity || !win) return null;
-  return { activity: Number(activity[0]), window: `${win.sessionName}:${win.windowIndex}`, windowName: win.windowName };
+  const top = mostActive(parseTmuxRows(FOCUS_FIELDS, out));
+  if (!top) return null;
+  return { activity: Number(top.client_activity), window: `${top.session_name}:${top.window_index}`, windowName: top.window_name };
 }

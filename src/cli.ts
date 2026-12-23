@@ -26,6 +26,7 @@ import {
   WINDOW_FORMAT,
   parseWindowLine,
 } from "./core/tmux";
+import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { shellModeInput, flattenStyled } from "./core/session-api";
 import { isPng, saveUploadedBytes } from "./core/uploads";
 import {
@@ -138,14 +139,7 @@ export async function next(): Promise<void> {
   // to pane B, then next call picks A again because its flag was never cleared.
   let activePaneId: string | undefined;
   try {
-    // The most recently active client, as the monitor picks it — list-clients runs in
-    // attach order, so a stale second client would otherwise name the "viewed" pane.
-    const client = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split(" "))
-      .sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1];
+    const client = await mostActiveClient();
     if (client) {
       activePaneId = (await Bun.$`tmux display-message -c ${client} -p '#{pane_id}'`.quiet().text()).trim();
       const activeSession = state.sessions[activePaneId];
@@ -1564,18 +1558,12 @@ export async function receiveImage(): Promise<void> {
 
   let pane: FocusedPane | null = null;
   try {
-    // The most recently active client — a second attached terminal (rare, single
-    // operator) shouldn't capture a paste meant for the one being typed in.
-    const clients = (await Bun.$`tmux list-clients -F '#{client_activity} #{client_name}'`.quiet().text())
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split(" "))
-      .sort((a, b) => Number(b[0]) - Number(a[0]));
-    const client = clients[0]?.[1];
+    // The most recently active client: a second attached terminal shouldn't capture a paste meant for the one being typed in.
+    const client = await mostActiveClient();
     if (client) {
-      const [id, tty] = (await Bun.$`tmux display-message -c ${client} -p '#{pane_id} #{pane_tty}'`.quiet().text()).trim().split(" ");
-      if (id && tty) {
+      const [focused] = await tmuxRows(["display-message", "-c", client], ["pane_id", "pane_tty"]);
+      if (focused?.pane_id && focused.pane_tty) {
+        const { pane_id: id, pane_tty: tty } = focused;
         // Same tty correlation session discovery uses (ps "pts/3" vs tmux "/dev/pts/3").
         const paneTty = tty.replace(/^\/dev\//, "");
         const claude = (await findClaudeProcesses()).some((proc) => proc.tty === paneTty);

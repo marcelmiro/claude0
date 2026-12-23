@@ -8,6 +8,7 @@ import { has, isOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
 import { inputBoxRow } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
+import { tmuxRows } from "../core/tmux-rows";
 import { sandboxDir, sandboxPaths } from "./sandbox";
 import { traceCatch } from "../core/debug";
 
@@ -184,12 +185,9 @@ export async function dev(args: string[]) {
     // Live means a Claude process on the pane's tty: a pane whose Claude exited is a shell that
     // keeps its panes/ file and Claude's last screen, and typed text there runs as a command.
     const ttys = new Set((await findClaudeProcesses()).map((proc) => `/dev/${proc.tty}`));
-    const live = (await Bun.$`tmux -S ${p.socket} list-panes -a -F ${"#{pane_id} #{pane_tty}"}`.quiet().text())
-      .trim()
-      .split("\n")
-      .map((row) => row.split(" "))
-      .filter(([, tty]) => ttys.has(tty!))
-      .map(([pane]) => pane!);
+    const live = (await tmuxRows(["-S", p.socket, "list-panes", "-a"], ["pane_id", "pane_tty"]))
+      .filter((pane) => ttys.has(pane.pane_tty))
+      .map((pane) => pane.pane_id);
     const target = paneFor(files, live, sessionId);
     if (command === "pane") return console.log(target);
     // A dialog covering the box would take the text as answers (ADR 31).
