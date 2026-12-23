@@ -260,3 +260,16 @@ test("a session whose first record with a cwd is not its prompt still gets its f
   const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
   expect(row?.firstPrompt).toBe("the prompt after the compaction");
 });
+
+test("an opening prompt that runs past the first 32KB, behind a record with a cwd, still titles its session", async () => {
+  const project = `${dir}/-home-x-dev-repo`;
+  mkdirSync(project);
+  const id = "44444444-4444-4444-4444-444444444444";
+  const lines = [
+    { type: "attachment", cwd: "/home/x/dev/repo", gitBranch: "main", sessionId: id, attachment: { type: "hook_success" } },
+    { type: "user", cwd: "/home/x/dev/repo", sessionId: id, message: { role: "user", content: `read this log: ${"x".repeat(40_000)}` } },
+  ];
+  writeFileSync(`${project}/${id}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const [row] = await loadAllSessions({ version: 6, names: {}, sources: {} }, [], dir);
+  expect(row?.firstPrompt).toStartWith("read this log: xxx");
+});

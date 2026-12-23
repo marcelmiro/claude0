@@ -296,7 +296,7 @@ export function readSearchArtifacts(filePath: string): { lastTurnAt?: number; la
       const at = Date.parse(rec.timestamp ?? "");
       if (found.lastTurnAt === undefined && Number.isFinite(at)) found.lastTurnAt = at;
       const text = clip(assistantText(rec));
-      if (text) found.lastAssistant = text;
+      if (text) found.lastAssistant ??= text;
       if (found.lastTurnAt !== undefined && found.lastAssistant) break;
     }
   } catch (err) {
@@ -310,13 +310,11 @@ const TAIL_BYTES = 40960;
 
 /**
  * Parse the header of a JSONL session file to extract minimal metadata.
- * Reads the first 32KB, or past it to the first complete record with a cwd. Returns its TranscriptEntry, or null.
+ * Reads to the first record with a cwd, then up to 32KB on for the prompt. Returns its TranscriptEntry, or null.
  */
 async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | null> {
   try {
-    const file = Bun.file(filePath);
-    const stat = await file.stat();
-    if (!stat) return null;
+    const stat = await Bun.file(filePath).stat();
 
     let projectPath = "";
     let gitBranch = "";
@@ -339,23 +337,11 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
       return !!projectPath && !!firstPromptDisplay;
     };
 
-    // First 32KB for metadata + first user prompt
-    const chunk = await file.slice(0, Math.min(stat.size, 32768)).text();
-    for (const line of chunk.split("\n")) if (line && take(line)) break;
-
-    // The first record with a cwd is often the first prompt, and a pasted one runs past the
-    // window, cut mid-line: stream whole lines until it arrives, then look for the prompt
-    // within the 32KB after it.
-    if (!projectPath && stat.size > 32768) {
-      let read = 0;
-      let cwdAt = 0;
-      for await (const line of jsonlLines(filePath)) {
-        read += line.length + 1;
-        const had = !!projectPath;
-        if (line && take(line)) break;
-        if (!had && projectPath) cwdAt = read;
-        if (projectPath && read - cwdAt > 32768) break;
-      }
+    // Whole lines, since an opening prompt can hold a long paste.
+    let sinceCwd = 0;
+    for await (const line of jsonlLines(filePath)) {
+      if (projectPath) sinceCwd += line.length + 1;
+      if (take(line) || sinceCwd > 32768) break;
     }
 
     if (!projectPath) return null;
