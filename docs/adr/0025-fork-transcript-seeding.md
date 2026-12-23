@@ -55,7 +55,8 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
   every pane and every surface, then the hook's record, then the command line. The fork's
   dictated id used to beat everything, so a fork that was `/cleared` kept showing the session it
   launched as. Verified in a sandbox (2.1.357): the native file follows `/clear` within 0.3s and
-  `/resume` too, in a plain session and in a fork.
+  `/resume` too, in a plain session and in a fork. Discovery also corrects a pane file that has
+  disagreed with it for 5s: archives, sends and restores find panes through those files.
 - The seed is best-effort and never throws. If the parent transcript is unreadable or the
   destination dir is missing, the fork falls back to staying empty until its first turn; the
   fork itself still succeeds.

@@ -43,14 +43,20 @@ export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, 
  *  the hook never wrote, so `resolveSessionPane` (bridge sends) can find them too.
  *  `onlyNew` writes only panes with no file yet: a
  *  discovery cycle that read the map before a new pane's SessionStart hook fired must not land
- *  its fallback guess over the hook's id — every reader would then agree with the guess. */
-export async function savePaneSessions(map: Record<string, string>, { onlyNew = false }: { onlyNew?: boolean } = {}): Promise<void> {
+ *  its fallback guess over the hook's id — every reader would then agree with the guess.
+ *  `settledMs` writes only over a file at least that old: a correction must not land on what the
+ *  hook has just written. */
+export async function savePaneSessions(
+  map: Record<string, string>,
+  { onlyNew = false, settledMs = 0 }: { onlyNew?: boolean; settledMs?: number } = {},
+): Promise<void> {
   try {
     await mkdir(PANES_DIR, { recursive: true });
     await Promise.all(
       Object.entries(map).map(async ([paneId, sessionId]) => {
         if (!paneId || !sessionId) return;
         const dest = `${PANES_DIR}/${paneId}`;
+        if (settledMs && Date.now() - (await stat(dest)).mtimeMs < settledMs) return;
         await (onlyNew ? createAtomicAsync : writeAtomicAsync)(dest, sessionId);
       }),
     );

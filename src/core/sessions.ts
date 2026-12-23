@@ -29,6 +29,10 @@ export function repoNameFromPath(p: string): string {
 // Once set, prevents re-running the expensive heuristic every 3s.
 const paneSessionCache = new Map<string, string>();
 
+/** A hook file this old that still disagrees with Claude's own (which follows a /clear within
+ *  0.3s) is stale, not ahead of it. */
+const HOOK_SETTLED_MS = 5_000;
+
 /**
  * Discover all Claude Code sessions using a two-phase approach:
  * Phase A: Active sessions from tmux panes (source of truth)
@@ -88,15 +92,20 @@ export async function discoverSessions(opts?: {
 
   // Phase A: Build active sessions from Claude panes. A fork's hook-map entry is its parent's id
   // (see paneSessionId): cache its real one and overwrite the wrong hook-written pane file, so
-  // every reader self-heals.
+  // every reader self-heals. Any other pane's file is wrong only if its hook never ran (a session
+  // left behind in a reused pane): sends, archives and restores find panes through these files, so
+  // left alone it would point them at another session's pane.
   const hookMap = { ...persistedPaneMap, ...Object.fromEntries(paneSessionCache) };
   const forkFixes: Record<string, string> = {};
+  const staleFixes: Record<string, string> = {};
   const activeSessionPromises = claude.map((claudePane) => {
     const { pane, proc } = claudePane;
     const resolved = paneSessionId(claudePane, hookMap);
     if (proc.isFork && resolved) {
       if (persistedPaneMap[pane.paneId] !== resolved) forkFixes[pane.paneId] = resolved;
       paneSessionCache.set(pane.paneId, resolved);
+    } else if (proc.nativeId && persistedPaneMap[pane.paneId] && persistedPaneMap[pane.paneId] !== proc.nativeId) {
+      staleFixes[pane.paneId] = proc.nativeId;
     }
     return buildActiveSession(pane, projectsDir, resolved, liveIds.get(pane.paneId));
   });
@@ -131,6 +140,7 @@ export async function discoverSessions(opts?: {
   // transient miss can't drop a live mapping).
   if (opts?.persistPanes !== false) {
     await savePaneSessions(forkFixes);
+    await savePaneSessions(staleFixes, { settledMs: HOOK_SETTLED_MS });
     await savePaneSessions(Object.fromEntries(paneSessionCache), { onlyNew: true });
     await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }

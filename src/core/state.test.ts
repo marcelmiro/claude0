@@ -75,6 +75,14 @@ test("processHookEvents: reading is non-destructive (no truncate race)", async (
   expect(await loadPaneSessions()).toEqual({ "%1": "sess-a" });
 });
 
+test("savePaneSessions settledMs corrects a file that has been wrong for a while, never one just written", async () => {
+  await savePaneSessions({ "%1": "stale", "%2": "from-hook" });
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(PANES_DIR, "%1"), old, old);
+  await savePaneSessions({ "%1": "current", "%2": "before-clear" }, { settledMs: 5_000 });
+  expect(await loadPaneSessions()).toEqual({ "%1": "current", "%2": "from-hook" });
+});
+
 test("reconcilePaneFiles drops only files for panes absent from tmux", async () => {
   await savePaneSessions({ "%1": "live", "%2": "dead" });
   const listedAt = Date.now() + 1000;
