@@ -3,105 +3,45 @@ import { signal } from "@preact/signals";
 import { formatWakeAbs } from "/wake-abs.js";
 import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, selectedId, sessionMenu, transcript } from "./state.js";
 import { keepTurnsForUpCount } from "./transcript.js";
-import { NO_RESPONSE, slowTimeout } from "./net.js";
-import { bridgeJson } from "./bridge-json.js";
-import { flashError, notify, reasonText } from "./feedback.js";
-import { uncertainFailure } from "./failed-sends.js";
+import { slowTimeout } from "./net.js";
+import { flashError, notify } from "./feedback.js";
+import { postVerb } from "./request.js";
 import { listTitle } from "./session-format.js";
 import { back, cancelReadTimer, open, refreshSessions, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon } from "./data.js";
 import { streamLive } from "./stream.js";
-import { traceCatch } from "./trace.js";
 
 /**
- * @typedef {import("../../types").ActionReply} ActionReply
- * @typedef {import("../../types").BlockRequest} BlockRequest
  * @typedef {import("../../types").RewindRequest} RewindRequest
  * @typedef {import("../../types").SessionVerbBodies} SessionVerbBodies
- * @typedef {import("../../types").SnoozeRequest} SnoozeRequest
- * @typedef {{ [V in keyof SessionVerbBodies]: SessionVerbBodies[V] | (V extends "message" ? FormData : never) }} VerbBodies each session verb's body (a message with attachments goes as form data)
- * @typedef {{ reason: string | number, uncertain: boolean }} ActionFailure why a verb failed (an HTTP status when the bridge gave no reason), and whether it may have landed anyway
- * @typedef {{ id: string, title: string, reason: string | number, retry: (() => void) | null }} DisposalFailure
+ * @typedef {{ reason: string, uncertain: boolean }} ActionFailure why a verb failed, in words, and whether it may have landed anyway
+ * @typedef {{ id: string, title: string, reason: string, retry: (() => void) | null }} DisposalFailure
  */
 
-// Send an action and report ok/failure to the caller — the bridge gates
-// answer/decision/message server-side and returns {ok,reason}. Failures flash and return
-// false; success is silent and returns the response body (the caller updates the UI
-// optimistically).
-const flashFailure = (/** @type {ActionFailure} */ failure) => flashError(`✗ ${failure.reason}`);
 /**
- * @template {keyof VerbBodies} V
- * @param {`/sessions/${string}/${V}`} path
- * @param {VerbBodies[V]} body
+ * POST a session verb, then refresh the thread and the list. Gives back the bridge's reply, or
+ * false once `onFailure` has shown why not (a flash by default): a success shows nothing here,
+ * the caller updates the UI optimistically.
+ * @template {keyof SessionVerbBodies} V
+ * @param {string} id
+ * @param {V} verb
+ * @param {import("./request.js").VerbBody<V>} body
  * @param {{ pushed?: boolean, onFailure?: (failure: ActionFailure) => void, signal?: AbortSignal }} [opts]
  */
-export async function action(path, body, { pushed = false, onFailure = flashFailure, signal = slowTimeout() } = {}) {
-  try {
-    // The browser supplies the multipart boundary for attachments.
-    const multipart = body instanceof FormData;
-    const r = await fetch(path, {
-      method: "POST",
-      headers: multipart ? undefined : { "content-type": "application/json" },
-      body: multipart ? body : JSON.stringify(body),
-      signal,
-    });
-    /** @type {Partial<ActionReply>} */
-    let data = {};
-    try {
-      data = await bridgeJson(r);
-    } catch (err) {
-      traceCatch(err);
-    }
-    if (r.ok && data.ok === true) {
-      // `pushed`: the change lands as a transcript append the live stream pushes.
-      if (!(pushed && streamLive())) refreshTranscriptSoon();
-      refreshSessionsSoon();
-      return data;
-    }
-    onFailure({
-      reason: r.ok && !data.reason ? NO_RESPONSE : reasonText(data, r.status),
-      uncertain: uncertainFailure(r, data),
-    });
-  } catch (err) {
-    traceCatch(err);
-    onFailure({ reason: NO_RESPONSE, uncertain: true });
+export async function action(
+  id,
+  verb,
+  body,
+  { pushed = false, onFailure = ({ reason }) => flashError(`✗ ${reason}`), signal = slowTimeout() } = {},
+) {
+  const reply = await postVerb(id, verb, body, { signal });
+  if (!reply.ok) {
+    onFailure(reply);
+    return false;
   }
-  return false;
-}
-
-// Like action(), but always refreshes on success (no `pushed` gate) and returns null on
-// failure — for callers reading extra fields (the /config confirmation `line`).
-/**
- * @template {"config" | "fork"} V
- * @param {`/sessions/${string}/${V}`} path
- * @param {SessionVerbBodies[V]} body
- */
-export async function actionJson(path, body) {
-  try {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: slowTimeout(), // /config waits for Claude's own confirmation line
-    });
-    /** @type {Partial<ActionReply>} */
-    let data = {};
-    try {
-      data = await bridgeJson(r);
-    } catch (err) {
-      traceCatch(err);
-    }
-    if (r.ok && data.ok !== false) {
-      refreshTranscriptSoon();
-      refreshSessionsSoon();
-      return data;
-    }
-    flashError(`✗ ${reasonText(data, r.status)}`);
-    return null;
-  } catch (err) {
-    traceCatch(err);
-    flashError(`✗ ${NO_RESPONSE}`);
-    return null;
-  }
+  // `pushed`: the change lands as a transcript append the live stream pushes.
+  if (!(pushed && streamLive())) refreshTranscriptSoon();
+  refreshSessionsSoon();
+  return reply;
 }
 
 // Resume an archived session from the phone. The request BLOCKS until Claude's prompt is live
@@ -115,24 +55,13 @@ export async function restoreSession() {
   flash.value = "";
   try {
     // Blocks until Claude's prompt is live (~7-12s) — needs the slow tier.
-    const r = await fetch(`/sessions/${encodeURIComponent(id)}/restore`, { method: "POST", signal: slowTimeout() });
-    /** @type {Partial<ActionReply>} */
-    let data;
-    try {
-      data = await bridgeJson(r);
-    } catch (err) {
-      traceCatch(err);
-      data = {};
-    }
-    if (r.ok && data.ok !== false) {
+    const reply = await postVerb(id, "restore", {}, { signal: slowTimeout() });
+    if (reply.ok) {
       await refreshSessions();
       if (id === selectedId.value) await refreshTranscript();
     } else {
-      flash.value = `restore failed: ${data.reason || r.status}`;
+      flash.value = `restore failed: ${reply.reason}`;
     }
-  } catch (err) {
-    traceCatch(err);
-    flash.value = NO_RESPONSE;
   } finally {
     restoring.value = false;
   }
@@ -150,14 +79,7 @@ export async function rewind(mode) {
   const t = transcript.value;
   const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
   const rev0 = t ? t.rev : undefined;
-  const ok = await action(
-    `/sessions/${encodeURIComponent(sid)}/rewind`,
-    /** @satisfies {RewindRequest} */ ({
-      upCount: m.upCount,
-      text: m.text,
-      mode,
-    }),
-  );
+  const ok = await action(sid, "rewind", { upCount: m.upCount, text: m.text, mode });
   if (!ok || sid !== selectedId.value) return; // failed (action flashed) or switched away
   if (keepTurns >= 0) rewindFloor.value = { keepTurns, rev: rev0 };
   composerPrefill.value = { text: m.text, sessionId: sid };
@@ -173,7 +95,7 @@ export function dismissDisposal(failure) {
 /**
  * @template {"archive" | "snooze" | "block"} V
  * @param {V} verb
- * @param {VerbBodies[V]} body
+ * @param {SessionVerbBodies[V]} body
  */
 async function dispose(verb, body, s = sessionMenu.value) {
   sessionMenu.value = null;
@@ -181,7 +103,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
   cancelReadTimer(s.id); // a disposed session never gets a deferred read-clear
   if (selectedId.value === s.id) back();
   disposalFailures.value = disposalFailures.value.filter((f) => f.id !== s.id);
-  const data = await action(`/sessions/${encodeURIComponent(s.id)}/${verb}`, body, {
+  const data = await action(s.id, verb, body, {
     onFailure({ reason, uncertain }) {
       // A lost response can mean the change already landed. Replaying a relative snooze moves its wake time.
       if (uncertain) void refreshSessions();
@@ -205,22 +127,21 @@ async function dispose(verb, body, s = sessionMenu.value) {
 }
 
 export const archiveSession = () => dispose("archive", {});
-export const snoozeSession = (/** @type {import("../../types").WakePreset} */ preset) =>
-  dispose("snooze", /** @satisfies {SnoozeRequest} */ ({ preset }));
-export const blockSession = (/** @type {string} */ note) => dispose("block", /** @satisfies {BlockRequest} */ ({ note }));
+export const snoozeSession = (/** @type {import("../../types").WakePreset} */ preset) => dispose("snooze", { preset });
+export const blockSession = (/** @type {string} */ note) => dispose("block", { note });
 
 export async function unparkSession() {
   const s = sessionMenu.value;
   sessionMenu.value = null;
   if (!s) return;
-  await action(`/sessions/${encodeURIComponent(s.id)}/unpark`, {});
+  await action(s.id, "unpark", {});
 }
 
 export async function unarchiveSession() {
   const s = sessionMenu.value;
   sessionMenu.value = null;
   if (!s) return;
-  await action(`/sessions/${encodeURIComponent(s.id)}/unarchive`, {});
+  await action(s.id, "unarchive", {});
 }
 
 // Fork the session: close the sheet, show the same "launching …" hint the new-session flow
@@ -232,8 +153,7 @@ export async function forkSession() {
   if (!s) return;
   launching.value = listTitle(s);
   try {
-    // actionJson flashes + returns null on failure; on success it carries the new fork id.
-    const data = await actionJson(`/sessions/${encodeURIComponent(s.id)}/fork`, {});
+    const data = await action(s.id, "fork", {}); // the reply carries the new fork's id
     if (data && data.sessionId) {
       await refreshSessions();
       open(data.sessionId);

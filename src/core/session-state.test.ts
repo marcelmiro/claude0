@@ -17,6 +17,7 @@ import {
   nativeFilePending,
   nativeSessionIdByPid,
   parkedJobSessions,
+  shownSessionId,
   resolveStatus,
 } from "./session-state";
 
@@ -187,6 +188,8 @@ test("parkedJobSessions joins parent.parkedJobId to the job's own sessionId", as
   writeFile("101.json", { ...base, pid: process.pid, sessionId: "377d01ee-e1ca-4a5f", kind: "bg", jobId: "377d01ee", status: "shell" });
   const map = await parkedJobSessions(dir);
   expect(map.get("parent")).toBe("377d01ee-e1ca-4a5f");
+  expect(await shownSessionId("parent", dir)).toBe("377d01ee-e1ca-4a5f");
+  expect(await shownSessionId("another", dir)).toBe("another");
 });
 
 test("parkedJobSessions ignores a job whose process is gone", async () => {

@@ -72,7 +72,7 @@ export function notify(msg) {
  * isn't a `RefusalCode`. A code new to `RefusalCode` fails `REASON_TEXT` until it gets words
  * there or joins this list.
  * @typedef {import("../../types").Refusal<
- *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host" | "bad-id"
+ *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host"
  *   | "bad-image" | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
  *   | "cross-origin" | "draft-clear-failed" | "draft-stash-failed" | "empty" | "inbox-unavailable"
  *   | "internal-error" | "no-confirm" | "no-device" | "no-fixture" | "no-pane" | "no-path" | "no-prompt"

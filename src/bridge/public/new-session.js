@@ -5,14 +5,11 @@ import { html } from "./markup.js";
 import { error, launchNotice, pickerLaunch, sessions, showNewSession, tick } from "./state.js";
 import { refreshRepos, repos } from "./repos.js";
 import { NO_RESPONSE, slowTimeout } from "./net.js";
-import { bridgeJson } from "./bridge-json.js";
+import { post } from "./request.js";
 import { open, refreshSessions } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
-import { traceCatch } from "./trace.js";
 
 /**
- * @typedef {import("../../types").ActionReply} ActionReply
- * @typedef {import("../../types").NewSessionRequest} NewSessionRequest
  * @typedef {import("../../types").RepoEntry} RepoEntry
  * @typedef {{ base: RepoEntry, wts: RepoEntry[] }} RepoGroup a base checkout and its worktrees
  */
@@ -36,31 +33,14 @@ export async function launchSession(repo) {
   launchNotice.value = null;
   pickerLaunch.value = { path: repo.path, label: launchLabel(repo) };
   const sessionId = crypto.randomUUID();
-  try {
-    const r = await fetch("/sessions/new", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(/** @satisfies {NewSessionRequest} */ ({ path: repo.path, name: repo.name, sessionId })),
-      signal: slowTimeout(), // blocks until the new pane's prompt is live
-    });
-    /** @type {Partial<ActionReply>} */
-    let data;
-    try {
-      data = await bridgeJson(r);
-    } catch (err) {
-      traceCatch(err);
-      data = {};
-    }
-    if (!r.ok || data.ok === false) return launchFailed(repo, `launch failed: ${data.reason || r.status}`);
-    await refreshSessions();
-  } catch (err) {
-    traceCatch(err);
-    // The response was lost, not necessarily the launch: the bridge may have opened the
-    // pane before the network dropped.
-    await refreshSessions();
-    if (!sessions.value.some((s) => s.id === sessionId)) {
-      return launchFailed(repo, `${NO_RESPONSE} — it may still have launched; check Home before retrying`);
-    }
+  // Slow: blocks until the new pane's prompt is live.
+  const reply = await post("/sessions/new", { path: repo.path, name: repo.name, sessionId }, { signal: slowTimeout() });
+  if (!reply.ok && !reply.uncertain) return launchFailed(repo, `launch failed: ${reply.reason}`);
+  await refreshSessions();
+  // An uncertain failure lost the response, not necessarily the launch: the bridge may have
+  // opened the pane before the network dropped.
+  if (!reply.ok && !sessions.value.some((s) => s.id === sessionId)) {
+    return launchFailed(repo, `${reply.reason} — it may still have launched; check Home before retrying`);
   }
   pickerLaunch.value = null;
   if (showNewSession.value) {

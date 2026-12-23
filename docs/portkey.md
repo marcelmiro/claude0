@@ -13,7 +13,7 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 | Layer        | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Foundations  | `trace.js` (`traceCatch`, caught errors to the host's debug.log, § Caught errors), `bridge-json.js` (the one trusted read of a bridge body, § Typed bridge responses), `table-layout.js` (markdown tables sized to the bubble, § Tables), `charts.js` (hinted tables drawn as charts, § Charts), `markup.js` (the `html` tag, markdown), `state.js` (signals shared across modules), `repos.js`, `transcript.js` (pure turn reads), `exchanges.js`, `search-jump.js`, `reading-position.js`, `failed-sends.js`, `session-format.js` (titles, dots, ages, ordering), `swipe-back.js`, `dictation.js` |
-| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts)                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts), `request.js` (every POST, § Typed bridge requests)                                                                                                                                                                                                                                                                                                                                                                                               |
 | Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Verbs        | `actions.js` (session POSTs), `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `composer.js`, `files.js`, `sheets.js`, `agents.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                                                                                                                                                                                                     |
@@ -90,7 +90,7 @@ the worker's tap stash) is read field by field, each record of another shape dro
 and narrowed by the refusal's side (`"reason" in body`, `body.ok === false`), never by the
 success field's name: `"key" in body` on a key the type no longer has narrows to `unknown`
 instead of failing, so a renamed field would pass. The client's own fallback for a body that isn't JSON goes
-through `try { x = await bridgeJson(r) } catch { x = {} }` with `x` typed `Partial<…>`, never
+through `try { x = await bridgeJson(r) } catch { x = {} }` with `x` typed to allow it, never
 `bridgeJson(r).catch(() => fallback)`: the body type can't be inferred through `.catch`, so it
 reads as `unknown`. A response type that the client builds a
 stand-in for (a just-launched thread, a History row opened as a session) fills the fields it
@@ -124,16 +124,22 @@ the bridge): `MessageRequest`, `AnswerRequest`, `DecisionRequest`, `RewindReques
 per other route. Request bodies are untrusted network input, so the two sides hold them
 differently:
 
-- Portkey builds each body as its type before `JSON.stringify`: `/** @satisfies {X} */ ({ … })`
-  on the literal, or `/** @type {X} */` on the variable holding it, so a renamed or missing
-  field fails there. `actions.js`'s `action()` and `actionJson()` take the body type of the
-  verb their path ends in, from `SessionVerbBodies` (`src/types.ts`), the map each
-  `/sessions/:id/<verb>` route also reads its body type from, so a body sent to the wrong verb
-  fails too. A builder
-  that passes a wider object through (the dictation list, the push keys, the net-trace queue)
-  still sends an extra key unchecked, as with responses.
-- `server.ts` reads a body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of
-  every member, for a union), each value `unknown`. A route narrows each field with its own
+- Portkey POSTs through `request.js` only: `postVerb(id, verb, body)` for a session verb,
+  `post(path, body)` for the rest. `SessionVerbBodies` and `BridgePosts` (`src/types.ts`) give
+  each its body and its reply, so a field, verb or path that changed on one side fails the
+  typecheck. Neither rejects: a failure comes back as `{ ok: false }` with what to show
+  (`reason`), the bridge's own `code`, the HTTP `status` (0: no response) and whether it may
+  have landed anyway (`uncertain`). Only the bridge's `ok: true` is a success. `action()`
+  (`actions.js`) adds the refresh and the failure flash. The diagnostics (net trace, client and
+  caught errors, `dtrace`) and the goodbye beacon send on their own.
+- `server.ts` must have a route for every session verb and fixed path: `SESSION_ROUTES` and
+  `ROUTES` are keyed by the same two types. A path with an id in it (`/dictation/:id/clean`)
+  matches a pattern, which no type checks: a new POST carries its id in the body instead. The dispatcher decodes the path once and refuses a malformed escape or
+  an id without a session id's shape (`bad-args`), so a session route gets a checked id. A
+  search param arrives decoded already: decoding it again breaks a file name holding a `%`.
+- A route reads its body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of
+  every member, for a union), each value `unknown`. A body that isn't a JSON object is refused
+  (`bad-request`) before the route sees it. A route narrows each field with its own
   `typeof`/`isValidSessionId`/`isRecord` check before use, so reading a field the type no
   longer has, or passing one on unchecked, fails `bun check`. An array field is pinned to
   `unknown[]` first (`Array.isArray` alone narrows to `any[]`). Never type a body as an

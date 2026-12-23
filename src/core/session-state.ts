@@ -142,6 +142,11 @@ export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promis
   return result;
 }
 
+/** The session whose conversation is on screen in `sessionId`'s pane: its live parked job's (`parkedJobSessions`), else its own. */
+export async function shownSessionId(sessionId: string, dir?: string): Promise<string> {
+  return (await parkedJobSessions(dir)).get(sessionId) ?? sessionId;
+}
+
 /**
  * The session id Claude currently owns for a given live PID, from its
  * `<pid>.json` native file — or null when absent/malformed/non-interactive.

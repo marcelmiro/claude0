@@ -47,7 +47,7 @@ import { unwrapPastedContent } from "./pasted-content";
 import { subagentStatus } from "./agent-status";
 import { parseBackgroundTasks, liveScripts, agentScriptsAt, withWorkflowProgress, endedWorkflows } from "./background-tasks";
 import { decideApproval, decideQuestion, declineQuestion, buildAnswersMap, listPendingApprovals } from "./approval";
-import { liveProcessStartedAt, nativeStatus, parkedJobSessions } from "./session-state";
+import { liveProcessStartedAt, nativeStatus, parkedJobSessions, shownSessionId } from "./session-state";
 import { completeLines, jsonlLines, WAITS_ON_USER } from "./jsonl-reader";
 import type {
   ActionReply,
@@ -288,7 +288,7 @@ export async function forkSession(sessionId: string, repoPath: string, baseRepoP
   // While a live parked job (kind:"bg") owns this session's pane, the conversation the
   // user sees — and means to fork — is the JOB's; this id's own transcript is frozen for
   // the duration. Fork from the job's session so the fork resumes the on-screen history.
-  const sourceId = (await parkedJobSessions()).get(sessionId) ?? sessionId;
+  const sourceId = await shownSessionId(sessionId);
   if ((await resolveTranscriptPath(sourceId)) === null) return { ok: false, reason: "no-transcript" };
   const effectivePath = await recoverWorktreeTranscript(sourceId, repoPath, baseRepoPath);
   const repoName = effectivePath.split("/").filter(Boolean).pop() ?? "claude";
@@ -1397,7 +1397,7 @@ export async function queuedAtMark(mark: { path: string; size: number }): Promis
 
 /** End of the session's live transcript file — the mark `userEnqueueAfter` and `queuedAtMark` read from. */
 export async function transcriptMark(sessionId: string): Promise<{ path: string; size: number } | null> {
-  const txId = (await parkedJobSessions()).get(sessionId) ?? sessionId;
+  const txId = await shownSessionId(sessionId);
   const path = (await resolveTranscriptPaths(txId)).at(-1);
   return path ? { path, size: Bun.file(path).size } : null;
 }
