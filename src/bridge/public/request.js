@@ -2,10 +2,11 @@
 // body's and the reply's type, and one rule decides whether the request worked. Only the
 // diagnostics (net.js, crash.js, trace.js, dictation.js) and the page's goodbye beacon send on
 // their own: nothing waits on them, and one that failed must not trace itself.
+import { ranOut } from "/net-trace.js";
 import { uncertainFailure } from "./failed-sends.js";
 import { reasonText } from "./feedback.js";
 import { bridgeJson } from "./bridge-json.js";
-import { API_TIMEOUT_MS, NO_RESPONSE } from "./net.js";
+import { NO_RESPONSE } from "./net.js";
 import { traceCatch } from "./trace.js";
 
 /**
@@ -19,7 +20,7 @@ import { traceCatch } from "./trace.js";
 /**
  * Why a POST failed. `reason` is what to show: the code in words, else the code, the HTTP
  * status, or that nothing answered. `code` is the bridge's own, to compare with. `status` is 0
- * when no response came (`timedOut`: because the wait ran out). `uncertain`: it may have
+ * when no response came (`timedOut`: because the `signal` you passed ran out). `uncertain`: it may have
  * landed anyway.
  * @template R
  * @typedef {{ ok: false, reason: string, code?: CodeOf<R>, status: number, timedOut?: boolean, uncertain: boolean }} PostFailure
@@ -39,10 +40,10 @@ import { traceCatch } from "./trace.js";
  * @template R
  * @param {string} path
  * @param {unknown} body form data, or anything JSON can carry
- * @param {AbortSignal} [signal] the timeout; default 12s, as for every request
+ * @param {AbortSignal} [signal] default: net.js's 12s timeout
  * @returns {Promise<PostResult<R>>}
  */
-async function send(path, body, signal = AbortSignal.timeout(API_TIMEOUT_MS)) {
+async function send(path, body, signal) {
   try {
     // The browser supplies the multipart boundary for form data.
     const form = body instanceof FormData;
@@ -70,8 +71,7 @@ async function send(path, body, signal = AbortSignal.timeout(API_TIMEOUT_MS)) {
     };
   } catch (err) {
     traceCatch(err);
-    // Read off the signal: iOS rejects a timed-out fetch as a plain AbortError.
-    return { ok: false, reason: NO_RESPONSE, status: 0, timedOut: signal.aborted, uncertain: true };
+    return { ok: false, reason: NO_RESPONSE, status: 0, timedOut: ranOut(signal), uncertain: true };
   }
 }
 
