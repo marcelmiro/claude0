@@ -382,6 +382,36 @@ test("pendingToolCall: a question dismissed with Escape is over once the next tu
   expect(pendingToolCall(id)).toBeNull();
 });
 
+test("pendingToolCall: a question or plan whose result is in the transcript is over, with no hook event for it", () => {
+  // "Chat about this" at the picker, or an Escape there: Claude writes the call and its
+  // rejected result to the transcript, and logs nothing.
+  const id = "sess-declined";
+  const transcript = `${EVENTS_DIR}/declined-transcript.jsonl`;
+  const pre = (tool_name: string, tool_use_id: string, more = {}) =>
+    ev({ hook_event_name: "PreToolUse", tool_name, tool_use_id, transcript_path: transcript, logged_at: 1_795_000_000, ...more }, "x");
+  const at = (s: number) => new Date((1_795_000_000 + s) * 1000).toISOString();
+  const result = (tool_use_id: string, timestamp: string) =>
+    JSON.stringify({
+      type: "user",
+      timestamp,
+      message: { content: [{ type: "tool_result", tool_use_id, is_error: true, content: "no" }] },
+    });
+  const older = JSON.stringify({ type: "user", timestamp: at(-60), message: { content: "ask me" } });
+  for (const name of ["AskUserQuestion", "ExitPlanMode"]) {
+    writeLog(id, [pre("Read", "tu_beside"), pre(name, "tu_ask")]);
+    writeFileSync(transcript, older + "\n");
+    expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
+    writeFileSync(transcript, [older, result("tu_other", at(5))].join("\n") + "\n");
+    expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
+    // Its turn stopped with it, so a call it ran beside is over too.
+    writeFileSync(transcript, [older, result("tu_ask", at(9)), JSON.stringify({ type: "system", timestamp: at(9) })].join("\n") + "\n");
+    expect(pendingToolCall(id)).toBeNull();
+  }
+  // No transcript to read: still waiting.
+  rmSync(transcript);
+  expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
+});
+
 test("pendingToolCall: a held question batched with a tool that finished stays pending", () => {
   // AskUserQuestion is concurrency-safe (Claude Code 2.1.327), so it can run beside a Read.
   const id = "sess-batched-ask";
