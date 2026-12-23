@@ -1242,10 +1242,12 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   const reply = rec("assistant", [{ type: "text", text: "Once" }]);
   const fast = { settleMs: 80, deadlineMs: 400 };
   let status: SessionStatus | null = "ready";
+  let box = "";
   const run = (size = prompt.length) =>
     escapeOutcome(
       async () => ({ path, size }),
       async () => status,
+      async (prompt) => box === prompt,
       fast,
     );
 
@@ -1259,6 +1261,10 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   writeFileSync(path, prompt);
   status = "running";
   expect(await run()).toBeNull();
+  // A background agent keeps the status busy, but the prompt is back in the input box.
+  box = "write a story";
+  expect(await run()).toMatchObject({ outcome: "reverted" });
+  box = "";
   // No status to go by: never hand back a message that may be getting its answer.
   status = null;
   expect(await run()).toEqual({ outcome: "kept" });

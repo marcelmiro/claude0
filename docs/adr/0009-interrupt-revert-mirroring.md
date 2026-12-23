@@ -26,12 +26,12 @@ stop becomes a keep — which is why the same gesture seemed to behave randomly.
 ## Decision
 
 Portkey mirrors the TUI exactly. The bridge decides what the Escape did from the JSONL
-signature together with Claude's own status, and answers the Stop with it. The signature alone
+signature together with Claude's own status and input box, and answers the Stop with it. The signature alone
 isn't enough: until a first answer's first block ends, a turn still being written is a bare
 leaf too, and a phone that took it for a revert typed the pane clear behind the Escape, which
 made Claude miss the Escape.
 
-- **Bare leaf, Claude idle** (revert): if it is the message this phone sent last, the client
+- **Bare leaf, with Claude idle or the prompt back in its box** (revert): if it is the message this phone sent last, the client
   prefills the composer with it as it was sent, hides the dangling leaf from the thread
   (transient, matched on the record's timestamp; it self-heals when the next send forks the
   branch), and POSTs `/sessions/:id/clear-input` so the pane copy is removed too. The

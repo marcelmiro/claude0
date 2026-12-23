@@ -1370,6 +1370,10 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
   const stopped = await escapeOutcome(
     async () => mark ?? { ...(await transcriptMark(sessionId)), size: 0 }, // a first turn's file may not exist yet
     async () => nativeStatus(await shownSessionId(sessionId), { fresh: true }),
+    async (prompt) => {
+      const box = flattenStyled(await capturePane(paneId, { escapes: true }), true);
+      return inputPending(box) && isOutgoingEcho({ text: draftText(box), shell: false }, prompt);
+    },
   );
   return stopped ? { ok: true, stopped } : { ok: false, reason: "still-running" };
 }
@@ -1378,15 +1382,18 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
  * What an Escape sent just after `mark` did to the running turn, when nothing was queued; null
  * when Claude is still running at the deadline. Claude writes the interrupt marker for a turn it
  * keeps, and none for one it reverts. A first answer has no record until its first block ends,
- * so a prompt with nothing after it is a revert only once Claude is idle: while it still runs,
- * the Escape may not have stopped it. The marker lands up to ~100ms after the status goes idle
- * (Claude Code 2.1.x, lab), hence the settle time. An idle session whose newest record isn't a
+ * so a prompt with nothing after it is a revert only when Claude's input box holds it again, or
+ * once Claude is idle: otherwise the Escape may not have stopped it. It takes both signs: a
+ * background agent keeps the status busy, and a prompt taller than the pane hides the box. The
+ * marker lands ~100ms after the status goes idle (Claude Code 2.1.x, lab), hence the settle
+ * time. An idle session whose newest record isn't a
  * prompt had finished before the Escape, or hasn't written the prompt yet: only the deadline
  * tells them apart. No readable status counts as kept, since a wrong revert loses an answer.
  */
 export async function escapeOutcome(
   mark: () => Promise<{ path?: string; size: number }>,
   status: () => Promise<SessionStatus | null>,
+  inBox: (prompt: string) => Promise<boolean>,
   { settleMs = 300, deadlineMs = 3000 } = {},
 ): Promise<EscapeOutcome | null> {
   const start = Date.now();
@@ -1397,8 +1404,8 @@ export async function escapeOutcome(
     const settled = idleSince !== null && Date.now() - idleSince >= settleMs;
     const { path, size } = await mark();
     if (path && (await interruptMarkerAfter(path, size))) return { outcome: "kept" };
-    const reverted = path && settled ? unansweredPrompt(path) : null;
-    if (reverted) return { outcome: "reverted", ...reverted };
+    const reverted = path ? unansweredPrompt(path) : null;
+    if (reverted && (settled || (await inBox(reverted.text)))) return { outcome: "reverted", ...reverted };
     if (Date.now() - start >= deadlineMs) return now === "running" ? null : { outcome: "kept" };
     await Bun.sleep(75);
   }

@@ -136,8 +136,11 @@ whether the input box was occupied:
     so nothing comes back and the session keeps running.
   - `kept`: the interrupt marker landed past the mark. It lands up to ~100ms after Claude's own
     status goes idle (2.1.x), so idle without a marker counts only after a settle time.
-  - `reverted`: idle, no marker, and the prompt is the newest main-thread record
-    (`escapeOutcome`). The reply names the prompt's text and timestamp.
+  - `reverted`: no marker, the prompt is the newest main-thread record, and either the input
+    box holds it again or Claude is idle (`escapeOutcome`). It takes both signs: a background
+    agent keeps Claude's status `busy` after the turn stopped, and a prompt taller than the
+    pane scrolls the box's `❯` row out of the capture. The reply names the prompt's text and
+    timestamp.
   - Claude still running 3s later: the request fails with `still-running`, so a Stop that
     didn't take is never silent.
 - `/interrupt` waits for a send still typing into the pane (`sendTracked`, `server.ts`), so an
