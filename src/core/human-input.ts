@@ -41,6 +41,12 @@ export function humanInput(record: TranscriptRecord): HumanInput | null {
   return isInterruptText(text) || opensDelivery(text) || text.startsWith("<system-reminder>") ? null : { kind: "prompt", text };
 }
 
+/** Whether another T3 Code thread's agent wrote the input. It still counts as input everywhere (it
+ *  starts work and answers a session like yours does); only a reader of your own words skips it. */
+export function isAgentInput(input: HumanInput): boolean {
+  return input.kind === "prompt" && input.text.startsWith("[T3 Code: the agent in ");
+}
+
 /** Whether prompt text from a hook event or Claude's input queue was put there by Claude Code,
  *  not a person. Blank text is a person's: an image sent alone. */
 export function isInjectedText(text: string): boolean {

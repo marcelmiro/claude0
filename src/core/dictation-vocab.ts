@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
 import { claudePrint } from "./claude-print";
 import { parseRecord } from "./claude-formats";
-import { humanInput, maybeInput } from "./human-input";
+import { humanInput, isAgentInput, maybeInput } from "./human-input";
 import { completeLines } from "./jsonl-reader";
 import { has, isRecord, parseJson, strings } from "./parse";
 import { traceCatch } from "./debug";
@@ -34,8 +34,8 @@ export type TermStats = Map<string, { total: number; forms: Map<string, number> 
 export function humanPromptText(line: string): string | null {
   const rec = maybeInput(line) ? parseRecord(line) : null;
   const input = rec && humanInput(rec);
-  // Not your words: a longer one is mostly a pasted document, and T3 Code's agents prompt each other.
-  if (input?.kind !== "prompt" || input.text.length > 2500 || input.text.startsWith("[T3 Code: the agent in ")) return null;
+  // Not your words: an agent's, or a prompt so long it is mostly a pasted document.
+  if (input?.kind !== "prompt" || input.text.length > 2500 || isAgentInput(input)) return null;
   return input.text || null;
 }
 
