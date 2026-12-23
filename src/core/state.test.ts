@@ -16,7 +16,7 @@ import {
   buildSessionStates,
   loadPaneSessions,
   loadState,
-  markPanesRead,
+  markPaneRead,
   mergeTick,
   processHookEvents,
   reconcilePaneFiles,
@@ -128,12 +128,12 @@ test("a state file that can't be read is left alone, never replaced by an empty 
   expect(Object.keys((await loadState()).sessions)).toEqual(["%1"]);
 });
 
-test("markPanesRead clears the flag and the held alert of the listed panes only", async () => {
+test("markPaneRead clears a pane's flag or held alert, and no other pane's", async () => {
   updateState((s) => {
     s.sessions = { "%1": { ...flagged }, "%2": { ...quiet, held: { since: 1, sessionId: "s" } }, "%3": { ...flagged } };
     return true;
   });
-  markPanesRead(["%1", "%2", "%gone"]);
+  for (const id of ["%1", "%2", "%gone"]) markPaneRead(id);
   const { sessions } = await loadState();
   expect([sessions["%1"]?.needsAttention, sessions["%2"]?.held, sessions["%3"]?.needsAttention]).toEqual([false, undefined, true]);
 });

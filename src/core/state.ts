@@ -176,9 +176,10 @@ export function markRead(entry: SessionNotificationState | undefined): boolean {
   return true;
 }
 
-/** `markRead` every listed pane in `state.json`. */
-export function markPanesRead(paneIds: Iterable<string>): void {
-  updateState(({ sessions }) => [...paneIds].map((id) => markRead(sessions[id])).some(Boolean));
+/** `markRead` a pane in `state.json`. Call it as soon as the pane has been looked at: an alert
+ *  raised in between would be cleared unseen. */
+export function markPaneRead(paneId: string): void {
+  updateState(({ sessions }) => markRead(sessions[paneId]));
 }
 
 const attentionOf = ({ needsAttention, attentionType, held }: Partial<SessionNotificationState> = {}): string =>

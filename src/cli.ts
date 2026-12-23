@@ -11,7 +11,7 @@
  */
 
 import { homedir } from "os";
-import { loadState, loadPaneSessions, markPanesRead, markRead, updateState } from "./core/state";
+import { loadState, loadPaneSessions, markPaneRead, markRead, updateState } from "./core/state";
 import {
   switchToPane,
   listPanes,
@@ -134,8 +134,11 @@ export function nextCandidates(
 export async function next(): Promise<void> {
   const [state, panes] = await Promise.all([loadState(), listPanes()]);
 
-  // Panes to clear in state.json: `state` is this call's copy.
-  const read: string[] = [];
+  // Both this call's copy, which later picks and window names are worked out from, and the file.
+  const clear = (key: string): void => {
+    markRead(state.sessions[key]);
+    markPaneRead(key);
+  };
 
   // Clear attention for the pane the user is currently viewing.
   // Without this, claude0-next ping-pongs: switches away from pane A (still flagged)
@@ -147,8 +150,7 @@ export async function next(): Promise<void> {
       activePaneId = (await Bun.$`tmux display-message -c ${client} -p '#{pane_id}'`.quiet().text()).trim();
       const activeSession = state.sessions[activePaneId];
       if (activePaneId && activeSession?.needsAttention) {
-        markRead(activeSession);
-        read.push(activePaneId);
+        clear(activePaneId);
         const { tmuxSession, tmuxWindow } = activeSession;
         if (tmuxSession !== undefined && tmuxWindow !== undefined)
           await clearWindowAttention(state.sessions, { paneId: activePaneId, tmuxSession, tmuxWindow });
@@ -171,8 +173,7 @@ export async function next(): Promise<void> {
     // An empty capture can be a failed read; only the pane list says a pane is gone, and an
     // empty list is tmux failing, not every pane closing.
     if (panes.length > 0 && !panes.some((p) => p.paneId === s.tmuxPane)) {
-      markRead(s);
-      read.push(key);
+      clear(key);
       continue;
     }
     const captured = await capturePane(s.tmuxPane);
@@ -185,8 +186,7 @@ export async function next(): Promise<void> {
 
     if (result.status === "running" || result.status === "idle") {
       // Session no longer needs attention — clear stale flag, sync prefix
-      markRead(s);
-      read.push(key);
+      clear(key);
       await clearWindowAttention(state.sessions, seen);
       continue;
     }
@@ -232,12 +232,11 @@ export async function next(): Promise<void> {
 
   if (!target) {
     // Neither state nor window scan found anything
-    markPanesRead(read);
     await displayMessage("No sessions need attention");
     return;
   }
 
-  markPanesRead([...read, target.paneId]);
+  clear(target.paneId);
 
   await clearWindowAttention(state.sessions, target);
 
