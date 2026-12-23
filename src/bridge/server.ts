@@ -104,7 +104,7 @@ import { listPendingApprovals, loggedToolInput, snoozeSelfRequest } from "../cor
 import { handOverSource, markPortkeySource } from "../core/input-source";
 import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
 import { watchEvents } from "../core/watch";
-import { EVENTS_DIR, compactionInFlight, pendingToolCall } from "../core/hook-events";
+import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
 import { capturePane, listPanes } from "../core/tmux";
 import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../core/status";
 import {
@@ -141,9 +141,11 @@ import { bindHostHeader, guardRequest, parseTailscaleStatus, tailnetIdentity, ty
 import type {
   ActionReply,
   AnswerRefusalCode,
+  AnswerReply,
   ApprovalCard,
   BackgroundLead,
   BackgroundTask,
+  ClarifyReply,
   ComposerConfig,
   DictationAvailability,
   DictationCleanup,
@@ -282,6 +284,8 @@ const STATIC: Record<string, string> = {
   "/message-text.js": "../../shared/message-text.js",
   // Errors as log text and their call site, shared with the host's traceCatch — served unbuilt.
   "/error-text.js": "../../shared/error-text.js",
+  // The Shell screen's run limit, shared with the host's runner — served unbuilt.
+  "/shell-limit.js": "../../shared/shell-limit.js",
   "/manifest.json": "manifest.json",
   "/icon-512.png": "icon-512.png",
   "/apple-touch-icon.png": "apple-touch-icon.png",
@@ -1120,10 +1124,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   // One event-log read per session per build: the waiting-session check below and
   // projectSession both need the pending tool call.
   const pendingById = new Map(
-    tracked.map((s): [string, ReturnType<typeof pendingToolCall>] => {
-      const job = parkedJobs.get(s.id);
-      return [s.id, pendingToolCall(s.id) ?? (job ? pendingToolCall(job) : null)];
-    }),
+    tracked.map((s): [string, ReturnType<typeof pendingToolCall>] => [s.id, sessionPendingToolCall(s.id, parkedJobs)]),
   );
   // Attached sessions never get a pending-file (the PreToolUse hook exits neutral so the
   // instant desk prompt shows) — so a phone-approvable permission prompt must be sourced
@@ -2182,7 +2183,8 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
       return json({ ok: false, reason: "bad-decision" } satisfies Refusal, 400);
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
-    const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined; // the card's tool
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal<"bad-args">, 400);
+    const toolUseId = body.toolUseId; // the card's tool
     const txId = (await parkedJobSessions()).get(id) ?? id;
     const r = await decideSessionApproval(id, txId, body.decision, { reason, toolUseId });
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
@@ -2249,9 +2251,9 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
   "POST answer": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["answer"]>(req);
     const sels: unknown[] | undefined = Array.isArray(body.selections) ? body.selections : undefined;
-    // Optional pin to the question the client rendered — a stale card must not answer
-    // the question that replaced it. Older cached clients omit it; the gate is skipped.
-    const toolUseId = typeof body.toolUseId === "string" ? body.toolUseId : undefined;
+    // Pin to the question the client rendered — a stale card must not answer the question that replaced it.
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies AnswerReply, 400);
+    const toolUseId = body.toolUseId;
     // One entry per question: each is a number (single-select) or number[] (multi-select).
     if (
       !sels ||
@@ -2273,8 +2275,10 @@ const SESSION_ROUTES: Partial<Record<`${Method} ${string}`, (id: string, ctx: Ro
   // user's next message (the composer takes over on the phone). Works held (decision
   // file) and un-held (drives the native picker's own chat row).
   "POST clarify": async (id, { req }) => {
+    const body = await jsonBody<SessionVerbBodies["clarify"]>(req);
+    if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies ClarifyReply, 400);
     // Same parked-job routing as /answer: the held question is keyed by the job's id.
-    const r = await clarifySessionQuestion((await parkedJobSessions()).get(id) ?? id);
+    const r = await clarifySessionQuestion((await parkedJobSessions()).get(id) ?? id, body.toolUseId);
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text ⇒ anchors the current turn's prompt_id
     return sendResult(r);
   },

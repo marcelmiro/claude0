@@ -371,7 +371,7 @@ test("the worker tells the page its build", async () => {
 // The sw.js allowlist can't share a constant with the server's STATIC map (classic
 // import-free worker), so this test IS the sync mechanism: a path added to STATIC
 // but not to SHELL_PATHS would silently defeat the offline shell for that file.
-test("SHELL_PATHS mirrors the server's STATIC allow-map", async () => {
+test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
   const sw = await Bun.file(SW_PATH).text();
   const staticBlock = server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!;
@@ -385,6 +385,9 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map", async () => {
     if (p === "/" || p === "/sw.js") continue;
     expect(shellPaths).toContain(p);
   }
+  // And back: a path the bridge no longer serves 404s the install's shell download, which
+  // throws ("incomplete shell download") and leaves every phone on its old build.
+  for (const p of shellPaths) expect(staticPaths).toContain(p);
 });
 
 // Every path the page's modules import, as the browser requests it: public/ and shared/ are

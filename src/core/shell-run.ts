@@ -11,8 +11,8 @@ import { homedir } from "os";
 import type { ShellRun } from "../types";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
+import { SHELL_RUN_LIMIT_MS } from "../shared/shell-limit.js";
 
-const SHELL_TIMEOUT_MS = 30_000;
 const SHELL_OUTPUT_CAP = 64 * 1024;
 export const SHELL_HISTORY = 20;
 
@@ -52,7 +52,7 @@ async function drain(stream: ReadableStream<Uint8Array> | null, cap: number): Pr
  * without it (macOS) only the shell pid is killed.
  */
 export async function runShell(command: string, opts: { timeoutMs?: number; cap?: number } = {}): Promise<ShellRun> {
-  const timeoutMs = opts.timeoutMs ?? SHELL_TIMEOUT_MS;
+  const timeoutMs = opts.timeoutMs ?? SHELL_RUN_LIMIT_MS;
   const cap = opts.cap ?? SHELL_OUTPUT_CAP;
   const shell = process.env.SHELL || "/bin/sh";
   const setsid = Bun.which("setsid");

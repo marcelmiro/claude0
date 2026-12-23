@@ -230,13 +230,13 @@ export async function sendTextAndEnter(paneId: string, text: string): Promise<vo
   }
 }
 
-/** Send a single tmux key/chord (e.g. "Up", "Enter", "Escape", "C-u") to a pane. */
-export async function sendKey(paneId: string, key: string): Promise<void> {
+/** Send a single tmux key/chord (e.g. "Up", "Enter", "Escape", "C-u") to a pane. False when tmux refused it (the pane closed). */
+export async function sendKey(paneId: string, key: string): Promise<boolean> {
   try {
-    Bun.spawnSync(["tmux", "send-keys", "-t", paneId, key]);
+    return Bun.spawnSync(["tmux", "send-keys", "-t", paneId, key]).exitCode === 0;
   } catch (err) {
     traceCatch(err);
-    // pane may have closed
+    return false; // pane may have closed
   }
 }
 

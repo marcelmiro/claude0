@@ -168,7 +168,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
   if (!due.length) return;
   const config = await loadConfig();
   for (const w of due) {
-    if (!store.markAutoResumed(w.sessionId, now)) continue; // another waker claimed it
+    if (!store.markAutoResumed(w.sessionId, w.snoozedAt, now)) continue; // claimed by another waker, or re-snoozed since
     try {
       const row = snapshotRow(store, w.sessionId);
       const home = process.env.HOME ?? "/";

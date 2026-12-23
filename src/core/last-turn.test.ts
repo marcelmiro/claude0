@@ -249,3 +249,16 @@ test("isInputRecord: a prompt or a skill command counts; a local command, a remi
   expect(isInputRecord(user('<system-reminder>\nThe user named this session "X".\n</system-reminder>', { isMeta: true }))).toBe(false);
   expect(isInputRecord(user("<task-notification>done</task-notification>"))).toBe(false);
 });
+
+test("a multi-byte prompt straddling the first read window still counts as the newest prompt", async () => {
+  // The 64KB tail window starts inside the newest prompt; its "é"s are 2 bytes but 1
+  // UTF-16 unit each, so a string length taken as a byte offset cut that record short.
+  const prompt = (timestamp: string, content: string): TranscriptRecord => ({
+    type: "user",
+    timestamp,
+    message: { role: "user", content },
+  });
+  const filler = Array.from({ length: 50 }, () => ({ ...turn("assistant", "2026-01-02T00:01:00.000Z"), pad: "x".repeat(1000) }));
+  const path = transcript([prompt("2026-01-01T00:00:00.000Z", "older"), prompt("2026-01-02T00:00:00.000Z", "é".repeat(15_000)), ...filler]);
+  await expect(readLastPromptAt(path)).resolves.toBe(Date.parse("2026-01-02T00:00:00.000Z"));
+});

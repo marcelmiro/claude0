@@ -9,14 +9,23 @@ describe("verbs", () => {
   test("snooze parks with a wake time and re-arms auto_resumed", () => {
     const s = fresh();
     expect(s.snooze("a", 1000, 1)).toBe(true);
-    expect(s.markAutoResumed("a", 2)).toBe(true);
-    expect(s.markAutoResumed("a", 3)).toBe(false); // claim is at-most-once per stretch
+    expect(s.markAutoResumed("a", 1, 1000)).toBe(true);
+    expect(s.markAutoResumed("a", 1, 1001)).toBe(false); // claim is at-most-once per stretch
     expect(s.dispositions().get("a")!.autoResumed).toBe(true);
     // re-snooze re-arms the wake
     expect(s.snooze("a", 2000, 3)).toBe(true);
     const d = s.dispositions().get("a")!;
     expect(d.until).toBe(2000);
     expect(d.autoResumed).toBe(false);
+  });
+
+  test("a claim for a snooze that was replaced since it came due claims nothing", () => {
+    const s = fresh();
+    s.snooze("a", 1000, 1);
+    s.snooze("a", 9000, 1500); // re-snoozed after the waker read the old one as due
+    expect(s.markAutoResumed("a", 1, 2000)).toBe(false);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(false);
+    expect(s.markAutoResumed("a", 1500, 9000)).toBe(true); // the new snooze wakes on its own time
   });
 
   test("a snooze keeps its wake prompt; a re-snooze replaces or drops it", () => {

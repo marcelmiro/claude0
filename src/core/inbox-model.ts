@@ -166,8 +166,11 @@ function localYMD(t: number): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
+/** The local date `days` calendar days on: a clock-change day is 23 or 25 hours long, so never add 24h multiples. */
 export function addDays(now: number, days: number): string {
-  return localYMD(now + days * 86_400_000);
+  const dt = new Date(now);
+  dt.setDate(dt.getDate() + days);
+  return localYMD(dt.getTime());
 }
 
 /**

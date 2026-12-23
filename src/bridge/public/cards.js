@@ -19,6 +19,7 @@ import { traceCatch } from "./trace.js";
 /** @typedef {import("../../types").AnswerReply} AnswerReply */
 /** @typedef {import("../../types").AnswerRequest} AnswerRequest */
 /** @typedef {import("../../types").ClarifyReply} ClarifyReply */
+/** @typedef {import("../../types").ClarifyRequest} ClarifyRequest */
 /** @typedef {import("../../types").DecisionRequest} DecisionRequest */
 /** @typedef {import("../../types").DialogChoice} DialogChoice */
 /** @typedef {import("../../types").DialogRequest} DialogRequest */
@@ -134,7 +135,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     fetch(`/sessions/${encodeURIComponent(id)}/clarify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: "{}",
+      body: JSON.stringify(/** @satisfies {ClarifyRequest} */ ({ toolUseId })),
     })
       .then(async (r) => {
         /** @type {Partial<ClarifyReply>} */

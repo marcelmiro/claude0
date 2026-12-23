@@ -67,6 +67,18 @@ describe("addDays", () => {
     expect(addDays(NOW, 0)).toBe("2026-08-11");
     expect(addDays(NOW, 1)).toBe("2026-08-12");
   });
+
+  test("a clock-change day's 23 or 25 hours never lands on the same day or skips one", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      expect(addDays(new Date(2026, 9, 25, 0, 30).getTime(), 1)).toBe("2026-10-26"); // 25h day: clocks go back
+      expect(addDays(new Date(2026, 2, 29, 23, 30).getTime(), 1)).toBe("2026-03-30"); // 23h day: clocks go forward
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
 });
 
 describe("snoozeSpan", () => {

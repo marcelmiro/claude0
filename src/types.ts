@@ -1045,7 +1045,7 @@ export type SendRefusalCode =
 export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selection" | "no-pane" | "not-presented";
 
 /** `clarifySessionQuestion`'s codes: what `POST /sessions/:id/clarify` refuses with. */
-export type ClarifyRefusalCode = "no-question" | "no-pane" | "not-presented";
+export type ClarifyRefusalCode = "no-question" | "stale-question" | "no-pane" | "not-presented";
 
 /** `POST /sessions/:id/dictate`'s own codes. */
 export type DictateRefusalCode = "bad-id" | "dictation-unavailable" | "no-audio" | "transcribe-failed";
@@ -1130,10 +1130,10 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
 }
 
 /** `POST /sessions/:id/answer`'s reply. */
-export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
+export type AnswerReply = ActionReply<AnswerRefusalCode | "bad-args" | AnyRouteRefusalCode>;
 
 /** `POST /sessions/:id/clarify`'s reply. */
-export type ClarifyReply = ActionReply<ClarifyRefusalCode | AnyRouteRefusalCode>;
+export type ClarifyReply = ActionReply<ClarifyRefusalCode | "bad-args" | AnyRouteRefusalCode>;
 
 /** One row of `GET /repos`: the new-session picker and History's repo chips. */
 export interface RepoEntry {
@@ -1439,7 +1439,7 @@ export interface HandoffRequest {
 export interface DecisionRequest {
   decision: "allow" | "deny";
   reason?: string;
-  toolUseId?: string;
+  toolUseId: string;
 }
 
 /** The dialog card's tap: an option it rendered (label-pinned), or Escape. */
@@ -1464,7 +1464,13 @@ export interface MessageRequest {
 /** `POST /sessions/:id/answer`: one entry per question, an option index or (multi-select) sorted indices. */
 export interface AnswerRequest {
   selections: (number | number[])[];
-  toolUseId?: string;
+  /** The question the card rendered: a stale card must never answer the one that replaced it. */
+  toolUseId: string;
+}
+
+/** `POST /sessions/:id/clarify` ("Chat about this"), pinned to the question the card showed. */
+export interface ClarifyRequest {
+  toolUseId: string;
 }
 
 /** A snooze preset the phone offers; core/inbox-model.ts's `WAKE_PRESETS` lists every one at runtime. */
@@ -1502,6 +1508,7 @@ export interface SessionVerbBodies {
   dialog: DialogRequest;
   rewind: RewindRequest;
   answer: AnswerRequest;
+  clarify: ClarifyRequest;
   snooze: SnoozeRequest;
   block: BlockRequest;
   config: ConfigRequest;

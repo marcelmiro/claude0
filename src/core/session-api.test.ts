@@ -1090,7 +1090,7 @@ test("sendMessage: no pane mapping → no-pane, sends nothing", async () => {
 });
 
 test("answerSessionQuestion: no open question → no-question (gates before the pane check)", async () => {
-  const r = await answerSessionQuestion("ghost-session", [0]);
+  const r = await answerSessionQuestion("ghost-session", [0], "tuq_1");
   expect(r).toEqual({ ok: false, reason: "no-question" });
 });
 
@@ -1099,7 +1099,7 @@ test("answerSessionQuestion: open question, no hook holding, no pane → no-pane
   seedQuestionEvent(id, "tuq_1");
   // No pending question file → decideQuestion returns false → falls through to the pane
   // path, which has no mapping for this ghost session.
-  const r = await answerSessionQuestion(id, [0]);
+  const r = await answerSessionQuestion(id, [0], "tuq_1");
   expect(r).toEqual({ ok: false, reason: "no-pane" });
 });
 
@@ -1109,7 +1109,7 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
   // Simulate the question-hook holding this question.
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
-  const r = await answerSessionQuestion(id, [1]);
+  const r = await answerSessionQuestion(id, [1], "tuq_1");
   expect(r).toEqual({ ok: true });
   // A question decision was written carrying the selected label (keyed by question text).
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
@@ -1149,7 +1149,7 @@ test("answerSessionQuestion: abandoned hold (hook process gone) → send-keys fa
     join(PENDING_DIR, `${id}.json`),
     JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", ts: Date.now(), pid: await deadPid() }),
   );
-  expect(await answerSessionQuestion(id, [1])).toEqual({ ok: false, reason: "no-pane" });
+  expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
 
@@ -1163,12 +1163,12 @@ test("clarifySessionQuestion: abandoned hold → pane path (no decision written 
   );
   // The hook died, so the question fell through to the on-screen picker: clarify must
   // drive the pane (no mapping here → no-pane), never write a decision nobody reads.
-  expect(await clarifySessionQuestion(id)).toEqual({ ok: false, reason: "no-pane" });
+  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
 
 test("clarifySessionQuestion: no open question → no-question", async () => {
-  expect(await clarifySessionQuestion("ghost-session")).toEqual({ ok: false, reason: "no-question" });
+  expect(await clarifySessionQuestion("ghost-session", "tuq_1")).toEqual({ ok: false, reason: "no-question" });
 });
 
 test("clarifySessionQuestion: open question but no hook holding → pane path (native widget)", async () => {
@@ -1176,7 +1176,7 @@ test("clarifySessionQuestion: open question but no hook holding → pane path (n
   seedQuestionEvent(id, "tuq_1");
   // No pending file → declineQuestion returns false → drive the native picker's own
   // chat row instead (no mapping in this fixture → no-pane).
-  expect(await clarifySessionQuestion(id)).toEqual({ ok: false, reason: "no-pane" });
+  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
 });
 
 test("clarifySessionQuestion: hook holding → writes a clarify decision, no pane needed", async () => {
@@ -1184,10 +1184,19 @@ test("clarifySessionQuestion: hook holding → writes a clarify decision, no pan
   seedQuestionEvent(id, "tuq_1");
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
-  expect(await clarifySessionQuestion(id)).toEqual({ ok: true });
+  expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", clarify: true });
   expect(dec).not.toHaveProperty("answers");
+});
+
+test("clarifySessionQuestion: a stale card's question id → stale-question, the current question untouched", async () => {
+  const id = "q-clarify-stale";
+  seedQuestionEvent(id, "tuq_current");
+  mkdirSync(PENDING_DIR, { recursive: true });
+  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current" }));
+  expect(await clarifySessionQuestion(id, "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
+  expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
 
 test("interruptSession: no pane mapping → no-pane, sends nothing", async () => {

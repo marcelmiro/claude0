@@ -11,8 +11,8 @@
  * Sync (matching the contract `void` signatures); these files are tiny.
  */
 
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
-import { PATHS } from "./config";
+import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
+import { PATHS, writeAtomic } from "./config";
 import { eventsNewestFirst, EVENTS_DIR } from "./hook-events";
 import { SOURCE_DIR } from "./input-source";
 import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written } from "../types";
@@ -288,7 +288,7 @@ export function decideApproval(sessionId: string, decision: "allow" | "deny", op
       tool_use_id: opts?.toolUseId ? opts.toolUseId : undefined,
       reason: opts?.reason ? opts.reason : undefined,
     };
-    writeFileSync(`${DECISIONS_DIR}/${sessionId}.json`, JSON.stringify(payload));
+    writeAtomic(`${DECISIONS_DIR}/${sessionId}.json`, JSON.stringify(payload)); // the hook polls it: never a torn read
   } catch (err) {
     traceCatch(err);
     // Non-fatal — the hook's 600s timeout falls through to the desk TUI prompt.
@@ -306,7 +306,7 @@ function writeQuestionDecision(sessionId: string, toolUseId: string, outcome: Qu
     const raw = readOrReapHold(sessionId);
     if (raw?.kind !== "question" || raw.tool_use_id !== toolUseId) return false;
     mkdirSync(DECISIONS_DIR, { recursive: true });
-    writeFileSync(
+    writeAtomic(
       `${DECISIONS_DIR}/${sessionId}.json`,
       JSON.stringify({ sessionId, kind: "question", tool_use_id: toolUseId, ...outcome, ts: Date.now() } satisfies HoldDecision),
     );

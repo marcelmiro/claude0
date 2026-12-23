@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, renameSync, symlinkSync, writeFileSync, existsSync, readFileSync, readlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, symlinkSync, writeFileSync, existsSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildManifest, encodeClaudeProjectPath, parseWorktreePorcelain, replacePathPrefix, rewritePaths } from "./migrate-dev-layout";
+import { buildManifest, parseWorktreePorcelain, replacePathPrefix, rewritePaths } from "./migrate-dev-layout";
+import { projectDirName } from "../src/core/project-dir";
 
 function runGit(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -40,7 +41,26 @@ describe("dev-layout migration path handling", () => {
   });
 
   test("uses Claude's slash-to-dash project encoding", () => {
-    expect(encodeClaudeProjectPath("/Users/marcel/dev/claude0")).toBe("-Users-marcel-dev-claude0");
+    expect(projectDirName("/Users/marcel/dev/claude0")).toBe("-Users-marcel-dev-claude0");
+  });
+
+  test("a project folder an older Claude named (dots and underscores kept) moves to today's name", async () => {
+    const root = mkdtempSync(`${realpathSync(tmpdir())}/c0-layout-`);
+    const sourceHome = join(root, "old-user");
+    const targetHome = join(root, "new-user");
+    const repo = join(sourceHome, "Documents", "my_repo");
+    mkdirSync(repo, { recursive: true });
+    runGit(repo, "init", "-q", "-b", "main");
+    const legacyName = repo.replace(/\//g, "-"); // keeps the "_"
+    mkdirSync(join(sourceHome, ".claude", "projects", legacyName), { recursive: true });
+    const manifest = await buildManifest({
+      sourceHome,
+      targetHome,
+      sourceRoot: join(sourceHome, "Documents"),
+      targetRoot: join(targetHome, "dev"),
+    });
+    expect(manifest.projectDirs).toContainEqual({ sourceName: legacyName, targetName: projectDirName(join(targetHome, "dev", "my_repo")) });
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("applies a manifest after a simulated home rename and repairs the linked worktree", async () => {
@@ -61,7 +81,7 @@ describe("dev-layout migration path handling", () => {
     runGit(repo, "branch", "feature");
     runGit(repo, "worktree", "add", "-q", worktree, "feature");
 
-    const oldProjectName = encodeClaudeProjectPath(worktree);
+    const oldProjectName = projectDirName(worktree);
     const oldProjectDir = join(sourceHome, ".claude", "projects", oldProjectName);
     mkdirSync(oldProjectDir, { recursive: true });
     writeFileSync(join(oldProjectDir, "session.jsonl"), `${JSON.stringify({ cwd: worktree })}\n`);
@@ -94,7 +114,7 @@ describe("dev-layout migration path handling", () => {
     expect(readFileSync(join(finalRepo, ".git", "info", "exclude"), "utf8")).toContain("/.claude/worktrees/");
     expect(readFileSync(join(targetHome, ".config", "claude0", "config.json"), "utf8")).toContain('"~/dev"');
 
-    const finalProjectDir = join(targetHome, ".claude", "projects", encodeClaudeProjectPath(finalWorktree));
+    const finalProjectDir = join(targetHome, ".claude", "projects", projectDirName(finalWorktree));
     expect(readFileSync(join(finalProjectDir, "session.jsonl"), "utf8")).toContain(finalWorktree);
     expect(readlinkSync(join(targetHome, ".local", "bin", "tool"))).toBe(join(finalRepo, "bin", "tool"));
   });
@@ -118,7 +138,7 @@ describe("dev-layout migration path handling", () => {
     mkdirSync(join(repo, ".claude", "worktrees"), { recursive: true });
     runGit(repo, "worktree", "add", "-q", worktree, "feature");
 
-    const oldProjectName = encodeClaudeProjectPath(worktree);
+    const oldProjectName = projectDirName(worktree);
     const oldProjectDir = join(sourceHome, ".claude", "projects", oldProjectName);
     mkdirSync(oldProjectDir, { recursive: true });
     writeFileSync(join(oldProjectDir, "session.jsonl"), `${JSON.stringify({ cwd: worktree })}\n`);
@@ -142,7 +162,7 @@ describe("dev-layout migration path handling", () => {
     const finalRepo = join(targetRoot, "repo");
     const finalWorktree = join(finalRepo, ".claude", "worktrees", "feature");
     expect(runGit(finalRepo, "worktree", "list", "--porcelain")).toContain(`worktree ${finalWorktree}`);
-    const finalProjectDir = join(targetHome, ".claude", "projects", encodeClaudeProjectPath(finalWorktree));
+    const finalProjectDir = join(targetHome, ".claude", "projects", projectDirName(finalWorktree));
     expect(readFileSync(join(finalProjectDir, "session.jsonl"), "utf8")).toContain(finalWorktree);
   });
 });

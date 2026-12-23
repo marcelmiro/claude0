@@ -4,8 +4,8 @@
  * or a forked pane aliases onto its parent and renders the parent's status.
  */
 
-import { test, expect } from "bun:test";
-import { sessionIdFromCommand, dictatedSessionId } from "./process";
+import { describe, test, expect } from "bun:test";
+import { sessionIdFromCommand, dictatedSessionId, isClaudeCommand } from "./process";
 
 const UUID = "0076f009-6a87-4ba8-b9dc-31c548c227bb";
 const FORK = "11111111-2222-3333-4444-555555555555";
@@ -42,4 +42,19 @@ test("dictatedSessionId on a fork prefers the dictated id, not the --resume pare
 test("dictatedSessionId → undefined when no --session-id", () => {
   expect(dictatedSessionId("claude")).toBeUndefined();
   expect(dictatedSessionId(`claude --resume ${UUID}`)).toBeUndefined();
+});
+
+describe("isClaudeCommand", () => {
+  test("a session whose AI name contains 'grep' is still Claude", () => {
+    expect(isClaudeCommand("claude --resume=abc -n Ripgrep Search Speedup")).toBe(true);
+  });
+  test("a grep or pgrep probe for claude is not", () => {
+    expect(isClaudeCommand("grep claude")).toBe(false);
+    expect(isClaudeCommand("/usr/bin/grep -r claude")).toBe(false);
+    expect(isClaudeCommand("pgrep -f claude")).toBe(false);
+  });
+  test("helpers under ~/.claude are not Claude; the package path is", () => {
+    expect(isClaudeCommand("node /Users/x/.claude/local/mcp-server-foo/index.js")).toBe(false);
+    expect(isClaudeCommand("node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.mjs")).toBe(true);
+  });
 });

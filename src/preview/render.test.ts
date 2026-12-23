@@ -119,6 +119,12 @@ describe("renderTranscript grammar", () => {
     expect(labels).toEqual([fmtGap(NOW - 60 * 60_000, NOW), fmtGap(NOW - 10 * 60_000, NOW)]);
   });
 
+  test("a reply's code block keeps its band under the ● indent", () => {
+    const doc = render([{ role: "assistant", content: [{ type: "text", text: "see:\n\n```\nx = 1\n```" }] }]);
+    const code = doc.lines.find((l) => plain(l).includes("x = 1"));
+    expect(code?.band).toBe(C.surface);
+  });
+
   test("thinking is hidden", () => {
     expect(lines([{ role: "assistant", content: [{ type: "thinking", text: "hmm" }] }])).toEqual([]);
   });

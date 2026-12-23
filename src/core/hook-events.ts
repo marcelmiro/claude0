@@ -289,3 +289,13 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   }
   return call;
 }
+
+/**
+ * A listed session's pending tool call: its own, else its parked job's (`parkedJobSessions`),
+ * whose hook holds under the job's id while the parent's pane shows the job's prompt.
+ * The phone and the sidebar both read the row's waiting reason through this.
+ */
+export function sessionPendingToolCall(sessionId: string, parkedJobs: Map<string, string>): PendingToolCall | null {
+  const job = parkedJobs.get(sessionId);
+  return pendingToolCall(sessionId) ?? (job ? pendingToolCall(job) : null);
+}

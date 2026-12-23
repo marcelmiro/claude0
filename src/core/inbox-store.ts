@@ -368,11 +368,15 @@ export class InboxStore {
    * Claim the wake auto-reopen for this snooze stretch — at most one caller
    * wins (the WHERE is the lock), so overlapping wakers can't double-spawn a
    * pane. Returns false when already claimed. A re-snooze re-arms the claim.
+   * `snoozedAt` names the stretch the caller saw as due: a re-snooze since then
+   * (a new `created_at`, a later wake) is not claimed, so it wakes on its own time.
    */
-  markAutoResumed(sessionId: string, now: number): boolean {
+  markAutoResumed(sessionId: string, snoozedAt: number, now: number): boolean {
     const hit = this.db
-      .query("UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed' AND auto_resumed = 0")
-      .run(sessionId).changes;
+      .query(
+        "UPDATE dispositions SET auto_resumed = 1 WHERE session_id = ? AND kind = 'snoozed' AND auto_resumed = 0 AND created_at = ? AND until <= ?",
+      )
+      .run(sessionId, snoozedAt, now).changes;
     if (!hit) return false;
     this.event(sessionId, now, "auto_resume");
     return true;

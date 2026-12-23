@@ -37,6 +37,7 @@ import {
 } from "./tmux";
 import { isPermissionPrompt, type SessionStatus } from "./status";
 import { isDirectory, recoverWorktreeTranscript } from "./recover";
+import { projectDirName } from "./project-dir";
 import { buildBaseName } from "./notifications";
 import { inheritName, loadNameCache, saveNameCache, slugify } from "./names";
 import { getLatestUserPrompt } from "./sessions";
@@ -338,7 +339,7 @@ async function seedForkTranscript(parentId: string, forkId: string, effectivePat
   try {
     const parentPath = await resolveTranscriptPath(parentId);
     if (!parentPath) return;
-    const dest = `${homedir()}/.claude/projects/${effectivePath.replace(/\//g, "-")}/${forkId}.jsonl`;
+    const dest = `${homedir()}/.claude/projects/${projectDirName(effectivePath)}/${forkId}.jsonl`;
     await Bun.write(dest, Bun.file(parentPath));
   } catch (err) {
     traceCatch(err);
@@ -2687,19 +2688,18 @@ export function shellModeInput(capture: string): { text: string } | null {
  * (native-widget) case — not tracked, no live phone, or focused — falls through to
  * send-keys, which does need a pane. Rejects when no question is open or the length is off.
  *
- * `toolUseId` (when the client sends it) pins the answer to the question the client
- * actually rendered: a card can go stale on the phone (the question was answered
+ * `toolUseId` pins the answer to the question the client actually rendered: a card can go stale on the phone (the question was answered
  * elsewhere and a NEW one is pending), and without the pin the selections would
  * silently answer a question the user never saw.
  */
 export async function answerSessionQuestion(
   sessionId: string,
   selections: (number | number[])[],
-  toolUseId?: string,
+  toolUseId: string,
 ): Promise<SendResult<AnswerRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
-  if (toolUseId && toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
+  if (toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
   // One selection per question — a length mismatch means the client is out of sync
   // with the live prompt; reject before sending any keystroke to a wrong tab.
   const questions = pending.questions ?? [pending.question];
@@ -2727,11 +2727,13 @@ export async function answerSessionQuestion(
  * question fired at the desk or the hold released/expired) → drive the picker's own
  * "Chat about this" row via `clarifyQuestion`, which pre-flights the capture and
  * refuses (`not-presented`) rather than fire a key at a permission prompt, a focused
- * free-text row, or a pane that isn't showing the picker.
+ * free-text row, or a pane that isn't showing the picker. `toolUseId` is the question the
+ * card showed: a different one pending now is refused as `stale-question`, never declined.
  */
-export async function clarifySessionQuestion(sessionId: string): Promise<SendResult<ClarifyRefusalCode>> {
+export async function clarifySessionQuestion(sessionId: string, toolUseId: string): Promise<SendResult<ClarifyRefusalCode>> {
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
+  if (toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
   if (declineQuestion(sessionId, pending.toolUseId)) return { ok: true };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
@@ -2760,11 +2762,11 @@ export async function decideSessionApproval(
   sessionId: string,
   txId: string,
   decision: "allow" | "deny",
-  { reason, toolUseId }: { reason?: string; toolUseId?: string } = {},
+  { reason, toolUseId }: { reason?: string; toolUseId: string },
 ): Promise<SendResult> {
   const blocked = listPendingApprovals().find((a) => a.sessionId === sessionId || a.sessionId === txId);
   if (!blocked) return decideAttachedApproval(sessionId, decision, toolUseId, txId);
-  if (toolUseId && toolUseId !== blocked.tool_use_id) return { ok: false, reason: "stale-approval" };
+  if (toolUseId !== blocked.tool_use_id) return { ok: false, reason: "stale-approval" };
   decideApproval(blocked.sessionId, decision, { reason, toolUseId: blocked.tool_use_id });
   return { ok: true };
 }
@@ -2773,18 +2775,19 @@ async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
   /** The tool the card showed: refused as `stale-approval` when another one is pending now. */
-  toolUseId?: string,
+  toolUseId: string,
   /** Where the pending tool is recorded — a parked job's id differs from the session's. */
   txId: string = sessionId,
 ): Promise<SendResult> {
   const pending = pendingToolCall(txId);
-  if (toolUseId && toolUseId !== pending?.toolUseId) return { ok: false, reason: "stale-approval" };
+  if (toolUseId !== pending?.toolUseId) return { ok: false, reason: "stale-approval" };
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   const capture = await capturePane(paneId);
   if (!isPermissionPrompt(capture)) return { ok: false, reason: "no-prompt" };
   // Another prompt over the pending tool (a subagent's): Enter would approve a tool the card never showed.
   if (pending && !promptIsFor(capture, pending)) return { ok: false, reason: "stale-approval" };
-  await sendKey(paneId, decision === "allow" ? "Enter" : "Escape");
+  // tmux refuses the key when the pane closed between the capture and now.
+  if (!(await sendKey(paneId, decision === "allow" ? "Enter" : "Escape"))) return { ok: false, reason: "no-pane" };
   return { ok: true };
 }

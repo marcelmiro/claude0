@@ -12,6 +12,7 @@ import { CONSUMERS_DIR, sendWebPush } from "./web-push";
 import { getSessionName, type NameCache } from "./names";
 import type { PushPayload } from "../types";
 import { traceCatch } from "./debug";
+import { shellQuote } from "./launch-command";
 
 export const ATTENTION_PREFIX = "⚡";
 export const RUNNING_PREFIX = "🔄";
@@ -177,7 +178,8 @@ export function sendNativeNotification(
       // Absent key ⇒ the shipped default; an explicit "" means "no -activate" — the
       // click still runs the tmux switch, but the terminal app isn't raised.
       const bundleId = terminalBundleId ?? DEFAULT_CONFIG.notifications.terminalBundleId;
-      const switchCmd = `tmux select-window -t '${pane.sessionName}:${pane.windowIndex}' && tmux select-pane -t '${pane.paneId}'`;
+      // terminal-notifier's -execute runs this through a shell: quote the user-named session.
+      const switchCmd = `tmux select-window -t ${shellQuote(`${pane.sessionName}:${pane.windowIndex}`)} && tmux select-pane -t ${shellQuote(pane.paneId)}`;
       const activate = bundleId ? ` -activate "$CLAUDE0_BUNDLE"` : "";
       Bun.spawn(
         [
@@ -192,11 +194,24 @@ export function sendNativeNotification(
         },
       );
     } else {
-      const escaped = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      Bun.spawn(["bash", "-c", `osascript -e 'display notification "${escaped(body)}" with title "${escaped(title)}" sound name "Ping"'`], {
-        stdout: "ignore",
-        stderr: "ignore",
-      });
+      // Body and title are pane text and session names: pass them as osascript's run-handler
+      // arguments, never spliced into a shell or AppleScript string. The fixed first argument
+      // ends option parsing, so a body starting with "-" (a bullet line) is never read as a flag.
+      Bun.spawn(
+        [
+          "osascript",
+          "-e",
+          "on run argv",
+          "-e",
+          'display notification (item 2 of argv) with title (item 3 of argv) sound name "Ping"',
+          "-e",
+          "end run",
+          "claude0",
+          body,
+          title,
+        ],
+        { stdout: "ignore", stderr: "ignore" },
+      );
     }
   })().catch((err: unknown) => {
     traceCatch(err); // non-fatal

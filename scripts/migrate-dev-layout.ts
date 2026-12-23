@@ -7,6 +7,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, readlink, rename, symlink, u
 import { isRecord, parseJson, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
 import { errorText } from "../src/shared/error-text.js";
+import { projectDirName, projectDirNames } from "../src/core/project-dir";
 
 export type WorktreePlan = {
   sourcePath: string;
@@ -50,10 +51,6 @@ function git(args: string[], cwd?: string): { ok: boolean; stdout: string; stder
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString().trim(),
   };
-}
-
-export function encodeClaudeProjectPath(path: string): string {
-  return path.replace(/\//g, "-");
 }
 
 export function replacePathPrefix(path: string, from: string, to: string): string {
@@ -150,17 +147,19 @@ async function projectDirPlans(
   pathMappings: Array<[string, string]>,
 ): Promise<ProjectDirPlan[]> {
   if (!(await isDirectory(projectsDir))) return [];
-  const exact = new Map(pathMappings.map(([from, to]) => [encodeClaudeProjectPath(from), encodeClaudeProjectPath(to)]));
-  const sourcePrefix = encodeClaudeProjectPath(sourceHome);
-  const targetPrefix = encodeClaudeProjectPath(targetHome);
+  // A folder an older Claude wrote keeps "." and "_" ("/"-only encoding): match both names a
+  // source path can have, and always land on today's name, the one `claude --resume` reads.
+  const exact = new Map(
+    pathMappings.flatMap(([from, to]) => projectDirNames(from).map((name): [string, string] => [name, projectDirName(to)])),
+  );
+  const sourcePrefixes = projectDirNames(sourceHome);
+  const targetPrefix = projectDirName(targetHome);
   const plans: ProjectDirPlan[] = [];
   for (const entry of await readdir(projectsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
+    const prefix = sourcePrefixes.find((p) => entry.name === p || entry.name.startsWith(`${p}-`));
     const targetName =
-      exact.get(entry.name) ??
-      (entry.name === sourcePrefix || entry.name.startsWith(`${sourcePrefix}-`)
-        ? `${targetPrefix}${entry.name.slice(sourcePrefix.length)}`
-        : entry.name);
+      exact.get(entry.name) ?? (prefix === undefined ? entry.name : projectDirName(`${targetPrefix}${entry.name.slice(prefix.length)}`));
     if (targetName !== entry.name) plans.push({ sourceName: entry.name, targetName });
   }
   return plans;
