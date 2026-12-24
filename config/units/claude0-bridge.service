@@ -4,10 +4,9 @@ After=network-online.target tailscaled.service
 # Wants= makes the bridge's enablement carry the whole stack: tmux.service's own enable symlink has
 # been seen removed at shutdown while this unit's survived.
 Wants=tmux.service claude0-monitor.service
-# systemd gives up for good after StartLimitBurst starts within the interval. With RestartSec=5s, a
-# bridge that keeps crashing at once (a port already bound) reaches that in under a minute.
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# 0 turns the start limit off. With any limit, systemd stops restarting for good once a bridge that
+# keeps crashing at once (a port already bound) has used it up.
+StartLimitIntervalSec=0
 
 [Service]
 # claude0's shebang finds bun through env, so the unit must carry the PATH (see tmux.service).

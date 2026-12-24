@@ -362,8 +362,7 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () =>
 });
 
 // public/ and shared/ are both served at the root, so "./x.js" in either is "/x.js".
-async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }> {
-  const local = new Set<string>();
+async function importedPaths(): Promise<Set<string>> {
   const all = new Set<string>();
   for (const dir of [import.meta.dir, `${import.meta.dir}/../../shared`]) {
     for (const file of new Bun.Glob("*.js").scanSync(dir)) {
@@ -373,18 +372,17 @@ async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }
         const spec = (m[1] ?? m[2])!;
         const path = spec.replace(/^\.\//, "/");
         all.add(path);
-        if (dir === import.meta.dir && spec.startsWith("./")) local.add(path);
       }
     }
   }
-  return { local, all };
+  return all;
 }
 
 // The server 404s a path missing from STATIC, which would break the app on load.
 test("every module the page imports is in the server's STATIC allow-map", async () => {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
   const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
-  const { all } = await importedPaths();
+  const all = await importedPaths();
 
   expect(all.size).toBeGreaterThan(20); // regex actually found the imports
   for (const p of all) expect(staticPaths).toContain(p);
@@ -395,8 +393,8 @@ test("every module the page imports is in the server's STATIC allow-map", async 
 test("every portkey module has a modulepreload link", async () => {
   const page = await Bun.file(`${import.meta.dir}/index.html`).text();
   const preloads = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]!);
-  const { local } = await importedPaths();
+  const all = await importedPaths();
 
-  expect(local.size).toBeGreaterThan(20);
-  for (const p of local) expect(preloads).toContain(p);
+  expect(all.size).toBeGreaterThan(20);
+  for (const p of all) expect(preloads).toContain(p);
 });

@@ -1,7 +1,7 @@
 # 29. A session's transcript spans project dirs — readers stitch, never pick one file
 
 Date: 2026-09-01
-Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts)
+Status: accepted; amended 2026-11-18 (`rev` also carries the live process's start, `count:totalSize:maxMtime:liveSince` — see docs/pane-input.md § Interrupts), 2026-12-24 (restoring into the base repo joins the files)
 
 ## Context
 
@@ -65,13 +65,20 @@ between a cwd move and the user's next prompt).
 
 ## What stays single-file, and why
 
-Age (`readLastTurnAt`), mark-read, restore, script-wait counts, and the changed-files
+Age (`readLastTurnAt`), mark-read, script-wait counts, and the changed-files
 cwd all keep reading the live file: their question is "what is happening now", which
 only the live file answers. The per-subscription JSONL watcher also watches the live
 file resolved at subscribe time — after a mid-subscription flip it watches a frozen
 file, but hook-event pushes and safety polls still drive updates, and the next
 subscribe re-resolves. The search/history corpus likewise still indexes per file;
 history's unit is the file, not the stitched session.
+
+## Restoring a session whose worktree is gone
+
+Claude resumes only from the current cwd's project dir, so the transcript moves to the base
+repo's (`recoverWorktreeTranscript`, core/recover.ts). When several files hold the session, they
+are joined there, oldest first, without the lines a later file repeats, and removed only once
+the joined file is in place. Keeping just the newest would delete everything before the last move.
 
 ## Costs accepted
 

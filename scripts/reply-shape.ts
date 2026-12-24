@@ -12,6 +12,7 @@
  * groups.
  */
 import { Glob } from "bun";
+import { humanInput } from "../src/core/human-input";
 import { jsonlLines } from "../src/core/jsonl-reader";
 import { parseRecord } from "../src/core/claude-formats";
 import type { TranscriptRecord } from "../src/types";
@@ -47,10 +48,7 @@ const group = (name: string) => {
 };
 
 function isPrompt(r: TranscriptRecord): boolean {
-  if (r.type !== "user" || r.isMeta || r.isSidechain || r.isCompactSummary) return false;
-  const c = r.message?.content;
-  if (typeof c === "string") return !c.startsWith("<");
-  return Array.isArray(c) && c.some((b: Block) => b.type === "text") && !c.some((b: Block) => b.type === "tool_result");
+  return r.type === "user" && humanInput(r)?.kind === "prompt";
 }
 
 function tally(g: Group, blocks: Block[]) {

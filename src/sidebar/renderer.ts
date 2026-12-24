@@ -16,7 +16,7 @@ import { resolveRestoreTarget } from "../core/resurrect";
 import { openFork } from "../core/session-api";
 import { closeOut, type CloseVerb } from "../core/inbox-verbs";
 import { PATHS, writeAtomic, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
-import { openClaudeWindow, SHELL_NAMES } from "../core/tmux";
+import { openClaudeWindow, SHELL_NAMES, SIDEBAR_STUB_MARK } from "../core/tmux";
 import { mostActive, parseTmuxRows, tmuxFormat, tmuxRows, type TmuxRow } from "../core/tmux-rows";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
@@ -36,8 +36,6 @@ const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 const COLS = Number(process.env.CLAUDE0_SIDEBAR_COLS ?? 30);
 // Exists while M-S hides the sidebar.
 const HIDDEN = `${PATHS.dir}/inbox-sidebar-hidden-default`;
-/** In a stub pane's start_command: how the renderer and the monitor tell a stub from a work pane. */
-const STUB_MARK = "sidebar-pane";
 const STUB_FIELDS = ["pane_id", "pane_tty"] as const;
 const PREWARM_FIELDS = [
   "session_id",
@@ -52,9 +50,9 @@ const GLANCE_WHEEL_HOLD_MS = 10_000;
 /**
  * A shell line because a bun runtime per pane costs ~30MB; sh+nc+cat is ~1MB. The loop survives
  * daemon restarts: nc dies with the socket, the next keypress SIGPIPEs cat, and it reconnects.
- * `: sidebar-pane` puts `STUB_MARK` in pane_start_command.
+ * `: ${SIDEBAR_STUB_MARK}` puts the mark in pane_start_command.
  */
-const STUB_CMD = `: sidebar-pane; stty raw -echo; while :; do (printf 'hello %s\\n' "$TMUX_PANE"; exec cat) | nc -U ${PATHS.sidebarSock} 2>/dev/null; sleep 1; done`;
+const STUB_CMD = `: ${SIDEBAR_STUB_MARK}; stty raw -echo; while :; do (printf 'hello %s\\n' "$TMUX_PANE"; exec cat) | nc -U ${PATHS.sidebarSock} 2>/dev/null; sleep 1; done`;
 
 interface WinState extends ViewState {
   windowId: string;
@@ -515,7 +513,7 @@ export function runSidebarRenderer(): void {
       const win = await windowOf(paneId);
       if (!win) return;
       const panes = (await tmuxRows(["list-panes", "-t", win], ["pane_id", "pane_start_command"])).filter(
-        (p) => p.pane_id !== paneId && !p.pane_start_command.includes(STUB_MARK),
+        (p) => p.pane_id !== paneId && !p.pane_start_command.includes(SIDEBAR_STUB_MARK),
       );
       if (panes.length === 0) {
         if (win === from.windowId) await handOffTo(nextId ?? null, win);
@@ -637,7 +635,7 @@ export function runSidebarRenderer(): void {
   async function workPaneOf(winId: string): Promise<string | null> {
     try {
       const panes = await tmuxRows(["list-panes", "-t", winId], ["pane_id", "pane_start_command"]);
-      const work = panes.find((p) => p.pane_id && !p.pane_start_command.includes(STUB_MARK));
+      const work = panes.find((p) => p.pane_id && !p.pane_start_command.includes(SIDEBAR_STUB_MARK));
       if (work) return work.pane_id;
     } catch (err) {
       traceCatch(err);
@@ -1397,8 +1395,8 @@ export function runSidebarRenderer(): void {
     await Promise.all(
       [...byWindow.entries()].map(async ([winId, winPanes]) => {
         if (onlyWindow && winId !== onlyWindow) return;
-        const stubs = winPanes.filter((p) => p.startCmd.includes(STUB_MARK));
-        const work = winPanes.filter((p) => !p.startCmd.includes(STUB_MARK));
+        const stubs = winPanes.filter((p) => p.startCmd.includes(SIDEBAR_STUB_MARK));
+        const work = winPanes.filter((p) => !p.startCmd.includes(SIDEBAR_STUB_MARK));
         try {
           // The grace period covers the split-window creation race.
           if (work.length === 0 && stubs.length) {
@@ -1410,13 +1408,9 @@ export function runSidebarRenderer(): void {
             }
             return;
           }
-          for (const extra of stubs.slice(1)) {
-            await Bun.$`tmux kill-pane -t ${extra.paneId}`.quiet();
-          }
-          let stub: PaneRow | undefined = stubs.find((p) => p.left === 0) ?? stubs[0];
-          if (stub && stub.left !== 0) {
-            await Bun.$`tmux kill-pane -t ${stub.paneId}`.quiet();
-            stub = undefined;
+          const stub = stubs.find((p) => p.left === 0);
+          for (const extra of stubs) {
+            if (extra !== stub) await Bun.$`tmux kill-pane -t ${extra.paneId}`.quiet();
           }
           if (!stub) {
             const [created] = parseTmuxRows(
@@ -1477,7 +1471,7 @@ export function runSidebarRenderer(): void {
   async function respawnRelays(): Promise<void> {
     try {
       for (const p of await listAllPanes()) {
-        if (!p.startCmd.includes(STUB_MARK)) continue;
+        if (!p.startCmd.includes(SIDEBAR_STUB_MARK)) continue;
         await Bun.$`tmux respawn-pane -k -t ${p.paneId} ${STUB_CMD}`.quiet();
       }
     } catch (err) {
@@ -1494,7 +1488,7 @@ export function runSidebarRenderer(): void {
       else byWindow.set(p.windowId, [p]);
     }
     for (const [winId, winPanes] of byWindow) {
-      const stub = winPanes.find((p) => p.startCmd.includes(STUB_MARK));
+      const stub = winPanes.find((p) => p.startCmd.includes(SIDEBAR_STUB_MARK));
       if (!stub) continue;
       seen.add(winId);
       const win = wins.get(winId) ?? freshWin(winId);
@@ -1515,7 +1509,7 @@ export function runSidebarRenderer(): void {
       }
       // The pin: this window's active work pane, kept while the sidebar is active. With nothing
       // remembered (a daemon restart), a window's only work pane is the one.
-      const work = winPanes.filter((p) => !p.startCmd.includes(STUB_MARK));
+      const work = winPanes.filter((p) => !p.startCmd.includes(SIDEBAR_STUB_MARK));
       const activeWork = work.find((p) => p.paneActive) ?? (!win.activePaneId && work.length === 1 ? work[0] : undefined);
       if (activeWork) win.activePaneId = activeWork.paneId;
       const shown = stub.windowActive && stub.attached;
@@ -1651,16 +1645,16 @@ export function runSidebarRenderer(): void {
         writeAtomic(marker, JSON.stringify({ focus: keys.sidebarFocus, toggle: keys.sidebarToggle } satisfies SidebarKeysMarker));
       }
       // Cycling windows never lands you inside a sidebar: bounce to the pane right of it.
-      await Bun.$`tmux set-hook -g after-select-window ${`if -F "#{&&:#{m:*${STUB_MARK}*,#{pane_start_command}},#{e|>:#{window_panes},1}}" "select-pane -t '{right-of}'"`}`.quiet();
+      await Bun.$`tmux set-hook -g after-select-window ${`if -F "#{&&:#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}},#{e|>:#{window_panes},1}}" "select-pane -t '{right-of}'"`}`.quiet();
       // A window resize splits the delta across panes, so restore the sidebar's width in-server (ms)
       // rather than on the next tick (≤1s). '{left}' must stay quoted: bare, tmux parses it as a
       // block. Not when zoomed: resize-pane unzooms.
-      await Bun.$`tmux set-hook -g window-resized ${`if -F "#{&&:#{?window_zoomed_flag,,1},#{P:#{?#{&&:#{==:#{pane_left},0},#{m:*${STUB_MARK}*,#{pane_start_command}}},1,}}}" "resize-pane -t '{left}' -x ${COLS}"`}`.quiet();
+      await Bun.$`tmux set-hook -g window-resized ${`if -F "#{&&:#{?window_zoomed_flag,,1},#{P:#{?#{&&:#{==:#{pane_left},0},#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}},1,}}}" "resize-pane -t '{left}' -x ${COLS}"`}`.quiet();
       // Copy mode on a sidebar is only ever accidental, and it freezes the frame and hijacks j/k, so
       // eject at once. after-copy-mode, not pane-mode-changed, which doesn't fire on mode enter
       // (tmux 3.7b). No -t on the cancel: if-shell format-expands only its condition, and the hook
       // context already targets the pane.
-      await Bun.$`tmux set-hook -g after-copy-mode ${`if -F "#{&&:#{m:*${STUB_MARK}*,#{pane_start_command}},#{pane_in_mode}}" "send-keys -X cancel"`}`.quiet();
+      await Bun.$`tmux set-hook -g after-copy-mode ${`if -F "#{&&:#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}},#{pane_in_mode}}" "send-keys -X cancel"`}`.quiet();
     } catch (err) {
       traceCatch(err);
     }

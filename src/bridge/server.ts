@@ -118,6 +118,7 @@ import {
   type NewName,
   shouldRebaseline,
   type NameCache,
+  namingSource,
 } from "../core/names";
 import { buildSessionLabel, disambiguateByRepo, snippet } from "../core/session-label";
 import { loadState, markRead, updateState } from "../core/state";
@@ -132,6 +133,7 @@ import { loadAllSessions, filterAndRankEntries, addContentSnippets, type SearchE
 import { fixtureData, fixtureSessions, fixtureTranscript } from "./fixtures";
 import { runShell, SHELL_HISTORY } from "../core/shell-run";
 import { probe } from "../core/doctor";
+import { inOrder } from "./key-queue";
 import { bindHostHeader, guardRequest, parseTailscaleStatus, tailnetIdentity, type GuardVerdict } from "./request-guard";
 import type {
   ActionReply,
@@ -507,24 +509,17 @@ function sendResult(r: SendResult): Response {
   return json(r, r.ok ? 200 : 409);
 }
 
-// Session id → its send still typing into the pane. Stop waits for it: the phone fires Stop without
-// waiting for its send to return, and an Escape landing mid-typing splits the message.
-const typing = new Map<string, Promise<unknown>>();
-
 /**
  * When Claude was busy, also answers whether it queued the message, and remembers the text in case
  * the enqueue record carries none (`rememberQueuedSend`). Null `text` (a send with attachments)
  * skips both: the phone hands back only text sends on Stop.
  */
 async function sendTracked(id: string, send: () => Promise<SendResult>, text: string | null): Promise<SendResult> {
-  // Registered before the status read, so a Stop arriving at once still waits for the typing.
-  const typed = (async () => {
+  const { r, mark, from } = await inOrder(id, async () => {
     const from = Date.now();
     const mark = text !== null && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
     return { r: await send(), mark, from };
-  })();
-  typing.set(id, typed);
-  const { r, mark, from } = await typed.finally(() => typing.get(id) === typed && typing.delete(id));
+  });
   if (!r.ok || !mark) return r;
   const queued = await userEnqueueAfter(mark, 600);
   if (queued && text !== null) rememberQueuedSend(mark.path, from, Date.now(), text);
@@ -1236,7 +1231,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
           });
           // On success too, so a drifting session isn't renamed over and over.
           await setNamingSkip(s.id);
-          if (name) named.push({ sessionId: s.id, name, source: s.lastPrompt || s.firstPrompt, bytes: transcriptBytes });
+          if (name) named.push({ sessionId: s.id, name, source: namingSource(s), bytes: transcriptBytes });
         }),
       );
       if (named.length > 0) {
@@ -1981,9 +1976,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     }
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    const toolUseId = body.toolUseId; // the card's tool
+    const { decision, toolUseId } = body; // the card's tool
     const txId = await shownSessionId(id);
-    const r = await decideSessionApproval(id, txId, body.decision, { reason, toolUseId });
+    const r = await inOrder(id, () => decideSessionApproval(id, txId, decision, { reason, toolUseId }));
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) });
     return sendResult(r);
   },
@@ -1993,17 +1988,19 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     // The card's dialog lines: a tap from a card for another dialog is refused (staleDialog).
     const lines: unknown[] | undefined = Array.isArray(body.text) ? body.text : undefined;
     const text = lines && lines.every((s) => typeof s === "string") ? lines.map(String) : undefined;
-    if (body.dismiss === true) return sendResult(await answerDialog(id, "dismiss", text));
+    if (body.dismiss === true) return sendResult(await inOrder(id, () => answerDialog(id, "dismiss", text)));
     if (typeof body.option !== "number" || !Number.isInteger(body.option) || typeof body.label !== "string")
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
-    return sendResult(await answerDialog(id, { option: body.option, label: body.label }, text));
+    const choice = { option: body.option, label: body.label };
+    return sendResult(await inOrder(id, () => answerDialog(id, choice, text)));
   },
   "POST rewind": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["rewind"]>(req);
     if (typeof body.upCount !== "number" || typeof body.text !== "string" || (body.mode !== "conversation" && body.mode !== "both")) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
-    const r = await rewindSession(id, body.upCount, body.text, body.mode);
+    const { upCount, text, mode } = body;
+    const r = await inOrder(id, () => rewindSession(id, upCount, text, mode));
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req), text: body.text }); // rewind re-sends text → attributes by text-match
     return sendResult(r);
   },
@@ -2060,7 +2057,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     // A parked job's open question is in the job's hook state; its pane resolves back through the
     // parent.
     const txId = await shownSessionId(id);
-    const r = await answerSessionQuestion(txId, sels, toolUseId);
+    const r = await inOrder(id, () => answerSessionQuestion(txId, sels, toolUseId));
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text: anchors the current turn's prompt_id
     return sendResult(r);
   },
@@ -2070,7 +2067,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const body = await jsonBody<SessionVerbBodies["clarify"]>(req);
     if (typeof body.toolUseId !== "string") return json({ ok: false, reason: "bad-args" } satisfies ClarifyReply, 400);
     // As in /answer: a parked job's question is keyed by the job's id.
-    const r = await clarifySessionQuestion(await shownSessionId(id), body.toolUseId);
+    const { toolUseId } = body;
+    const txId = await shownSessionId(id);
+    const r = await inOrder(id, () => clarifySessionQuestion(txId, toolUseId));
     if (r.ok) markPortkeySource(id, { deviceId: deviceOf(req) }); // no text: anchors the current turn's prompt_id
     return sendResult(r);
   },
@@ -2161,10 +2160,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     return sendResult(result);
   },
   "POST interrupt": async (id) => {
-    await typing.get(id)?.catch((err: unknown) => {
-      traceCatch(err);
-    });
-    const result = await interruptSession(id);
+    const result = await inOrder(id, () => interruptSession(id));
     // Also when Claude hadn't stopped in time: the Escape was sent, and no event says when it
     // lands.
     if (result.ok || result.reason === "still-running") reconcileAfterInterrupt(id);
@@ -2174,7 +2170,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   // and the composer restored it on the phone, so the pane's copy would flip later interrupts from
   // revert to keep and pollute the draft guard (ADR 9). C-y brings it back at the Mac.
   "POST clear-input": async (id) => {
-    return sendResult(await clearPaneInput(id));
+    return sendResult(await inOrder(id, () => clearPaneInput(id)));
   },
   "POST config": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["config"]>(req);
@@ -2182,9 +2178,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const effort = typeof body.effort === "string" ? body.effort : undefined;
     // exactly one of the two, from its allowlist
     if (model !== undefined && effort === undefined && isModelArg(model))
-      return sendResult(await setSessionModelEffort(id, "model", model));
+      return sendResult(await inOrder(id, () => setSessionModelEffort(id, "model", model)));
     if (effort !== undefined && model === undefined && isEffortArg(effort))
-      return sendResult(await setSessionModelEffort(id, "effort", effort));
+      return sendResult(await inOrder(id, () => setSessionModelEffort(id, "effort", effort)));
     return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
   },
 };
