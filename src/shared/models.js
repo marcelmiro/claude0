@@ -1,7 +1,7 @@
 /**
  * The models a session can switch to: portkey's menu (served as `/models.js`), and the version the
  * bridge's statusline reader takes for the current Opus (`parseStatusline`, core/session-api.ts).
- * A model release changes this file alone.
+ * A new version of a model changes this file alone; a new alias is also a `ModelArg` (types.ts).
  */
 export const CURRENT_OPUS = "5.6";
 

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { traceCatch } from "./debug";
 
 /** Resolve the full path to `claude` CLI, searching common install locations beyond PATH. */
-export function resolveClaudePath(): string {
+function resolveClaudePath(): string {
   const found = Bun.which("claude");
   if (found) return found;
   // tmux #() inherits a limited PATH — check common install locations
