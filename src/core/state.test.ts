@@ -121,7 +121,10 @@ const quiet: SessionNotificationState = { status: "ready", needsAttention: false
 
 test("a state file that can't be read is left alone, never replaced by an empty one", async () => {
   const file = join(CONFIG_DIR, "state.json");
-  updateState((s) => !!(s.sessions["%1"] = { ...flagged }));
+  updateState((s) => {
+    s.sessions = { "%1": { ...flagged } };
+    return true;
+  });
   chmodSync(file, 0o000);
   expect(updateState((s) => !!(s.sessions["%2"] = { ...flagged }))).toBeNull();
   chmodSync(file, 0o600);

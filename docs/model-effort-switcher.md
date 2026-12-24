@@ -28,8 +28,8 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
   `~/.claude/sessions/<pid>.json` carries no model or effort field.
 - Token-scan rules and Opus version mapping (the current Opus marks the `opus[1m]` row; an
   older Opus keeps its full id and marks none): `parseStatusline`'s docblock.
-- Family aliases are version-free, so a family's version bump is a sub-label edit; an Opus
-  bump also moves `CURRENT_OPUS` (`core/session-api.ts`), which decides which Opus marks the row.
+- Family aliases are version-free, so a version bump is one edit in `shared/models.js`: the
+  menu's sub-label, or for Opus `CURRENT_OPUS`, which also decides which Opus marks the row.
 
 ## Applying a change (`setSessionModelEffort`)
 

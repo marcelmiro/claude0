@@ -1274,7 +1274,7 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
       id: "fx-dictation",
       text: "Run the PR triage skill on this branch, then do a clean up of the work tree.",
     } satisfies DictateResponse;
-  if (method === "POST" && path === "/dictation/fx-dictation/clean")
+  if (method === "POST" && path === "/dictation/clean")
     return {
       ok: true,
       text: "Run the pr-triage skill on this branch, then do a cleanup of the worktree.",

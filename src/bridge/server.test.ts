@@ -545,7 +545,7 @@ test("routing: a session verb answers only its own method, an unknown one or ano
       await get("/sessions/*/subagents/a1"),
       await get("/sessions/%/image/u/0"),
       await get("/reports/%"),
-      await post("/dictation/%/clean", {}),
+      await post("/dictation/clean", {}),
     ]) {
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ ok: false, reason: "bad-args" });
@@ -597,7 +597,7 @@ test("dictation is off without an OpenAI key, and validates input before any net
   expect(await (await get("/dictation")).json()).toEqual({ available: true });
   expect((await dictate("bad%20id")).status).toBe(400);
   expect(await (await dictate("abc")).json()).toEqual({ ok: false, reason: "no-audio" }); // 10 bytes: not a recording
-  expect((await post("/dictation/unknown/clean", {})).status).toBe(404);
+  expect((await post("/dictation/clean", { id: "unknown" })).status).toBe(404);
 });
 
 test("/dictation/outcome logs what was dictated against what was sent", async () => {

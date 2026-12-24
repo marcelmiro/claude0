@@ -147,6 +147,7 @@ import type {
   ClarifyReply,
   ComposerConfig,
   DictationAvailability,
+  DictationCleanRequest,
   DictationCleanup,
   DictationOutcome,
   DictateRefusal,
@@ -1957,6 +1958,29 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   // --- Dictation (ADR 37, docs/portkey.md § Dictation): transcribe returns the raw text
   // fast; the client then asks for the cleanup, which reuses the context gathered here. ---
   "GET /dictation": () => json({ available: !!openaiKey() } satisfies DictationAvailability),
+  "POST /dictation/clean": async ({ req }) => {
+    const { id } = await jsonBody<DictationCleanRequest>(req);
+    if (typeof id !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    const p = takeDictation(id);
+    if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+    const t0 = performance.now();
+    const r = await cleanDictation(p.raw, p.ctx);
+    const ms = Math.round(performance.now() - t0);
+    logDictationTake({
+      id,
+      sessionId: p.sessionId,
+      mic: p.mic,
+      raw: p.raw,
+      ms,
+      ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
+    });
+    if ("error" in r) {
+      console.error(`dictation: cleanup failed: ${r.error}`);
+      return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
+    }
+    if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
+    return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
+  },
   // The composer button's pinned skills (config ui.composerSkills).
   "GET /composer": async () => {
     const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
@@ -2479,31 +2503,6 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (parts: PathParts,
       const tx = await getSubagentTranscript(await shownSessionId(checkedSessionId(id)), agentId);
       if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       return json(tx);
-    },
-  },
-  {
-    method: "POST",
-    path: /^\/dictation\/([^/]+)\/clean$/,
-    handle: async ([takeId]) => {
-      const p = takeDictation(takeId);
-      if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      const t0 = performance.now();
-      const r = await cleanDictation(p.raw, p.ctx);
-      const ms = Math.round(performance.now() - t0);
-      logDictationTake({
-        id: takeId,
-        sessionId: p.sessionId,
-        mic: p.mic,
-        raw: p.raw,
-        ms,
-        ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
-      });
-      if ("error" in r) {
-        console.error(`dictation: cleanup failed: ${r.error}`);
-        return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
-      }
-      if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
-      return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
     },
   },
 ];

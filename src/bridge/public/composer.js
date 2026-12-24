@@ -814,7 +814,7 @@ export function Composer({ disabled, status, retry }) {
   async function cleanDictation(forSid, id, entry) {
     setCleaning((n) => n + 1);
     // A failure keeps the raw transcript: cleanup is an improvement, not a requirement.
-    const res = await post(`/dictation/${encodeURIComponent(id)}/clean`, {}, { signal: AbortSignal.timeout(45_000) });
+    const res = await post("/dictation/clean", { id }, { signal: AbortSignal.timeout(45_000) });
     setCleaning((n) => n - 1);
     const el = ref.current;
     // Sent already, or dictated into another session's draft: nothing here to report on.

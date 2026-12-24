@@ -133,10 +133,10 @@ differently:
   (`actions.js`) adds the refresh and the failure flash. The diagnostics (net trace, client and
   caught errors, `dtrace`) and the goodbye beacon send on their own.
 - `server.ts` must have a route for every session verb and fixed path: `SESSION_ROUTES` and
-  `ROUTES` are keyed by the same two types. A path with an id in it (`/dictation/:id/clean`)
-  matches a pattern, which no type checks: a new POST carries its id in the body instead. The dispatcher decodes the path once and refuses a malformed escape or
-  an id without a session id's shape (`bad-args`), so a session route gets a checked id. A
-  search param arrives decoded already: decoding it again breaks a file name holding a `%`.
+  `ROUTES` are keyed by the same two types, so every other POST carries its id in the body: a
+  path with an id in it matches a pattern, which no type checks (`PATTERN_ROUTES`, reads only).
+  The dispatcher decodes the path once and refuses a malformed escape or an id without a
+  session id's shape (`bad-args`), so a session route gets a checked id. A search param arrives decoded already: decoding it again breaks a file name holding a `%`.
 - A route reads its body through `jsonBody<X>(req)`, typed `Untrusted<X>`: `X`'s keys (of
   every member, for a union), each value `unknown`. A body that isn't a JSON object is refused
   (`bad-request`) before the route sees it. A route narrows each field with its own
@@ -455,7 +455,7 @@ Order of one dictation:
    re-opening the thread before the transcript arrived left the box empty, and its next
    keystroke saved over the draft. Starting a take leaves bash mode, and a
    take can always be stopped, even with the composer disabled.
-5. **Clean.** `POST /dictation/:id/clean` runs `claude -p` (haiku) with the session's terms,
+5. **Clean.** `POST /dictation/clean` runs `claude -p` (haiku) with the session's terms,
    its recent prose, the personal vocabulary and the learned mis-hearings (`cleanDictation`
    in `core/dictation.ts`). It took a median 3.9s and up to 10.7s over 51 takes. The time is
    mostly the model, not CLI start-up: pre-starting the process while you talk saved only

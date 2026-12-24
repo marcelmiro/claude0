@@ -1204,7 +1204,7 @@ export interface DictationAvailability {
   available: boolean;
 }
 
-/** `POST /dictation/:id/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
+/** `POST /dictation/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
 export interface DictationCleanup {
   ok: true;
   text: string;
@@ -1450,6 +1450,11 @@ export interface DictationOutcomeRequest {
   sent: string;
 }
 
+/** `POST /dictation/clean`: the take to clean up, by the id `dictate` returned. */
+export interface DictationCleanRequest {
+  id: string;
+}
+
 /** `POST /dictation/forget`: learned mis-hearings to drop again (the Undo on the "Learned" notice). */
 export interface DictationForgetRequest {
   pairs: DictationOutcome["learned"];
@@ -1577,8 +1582,7 @@ export interface BridgePosts {
   "/shell": { body: ShellRequest; reply: ShellRunReply | ShellRefusal };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
-  // Matched by pattern on the bridge (`PATTERN_ROUTES`), so nothing but this comment ties its route to it.
-  [clean: `/dictation/${string}/clean`]: { body: NoArgs; reply: DictationCleanup | Refusal };
+  "/dictation/clean": { body: DictationCleanRequest; reply: DictationCleanup | Refusal };
 }
 
 /** What `GET /sessions/:id/<noun>` reads. */
