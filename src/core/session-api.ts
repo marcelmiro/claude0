@@ -1464,13 +1464,15 @@ async function stashInput(paneId: string): Promise<boolean> {
 }
 
 /**
- * Claude's stash marker shares the row above the box's top rule with other hints. Claude 2.1.326
- * renders it as `draft stashed`; earlier releases as `› stashed`.
+ * Claude 2.1.358 ends a row under the box with its `draft stashed` marker: the status line, or a row of
+ * its own in a narrow pane. Earlier releases put it above the box's top rule, before 2.1.326 as `› stashed`.
  */
 export function stashPresent(capture: string): boolean {
   const lines = capture.split("\n");
   const box = inputBoxRow(lines);
-  return box >= 2 && /(?:›|draft) stashed/.test(lines[box - 2]!);
+  if (box < 2) return false;
+  const under = lines.slice(lines.findIndex((l, i) => i > box && BOTTOM_RULE.test(l)) + 1);
+  return /(?:›|draft) stashed/.test(lines[box - 2]!) || under.some((l) => /\bdraft stashed\s*$/.test(l));
 }
 
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;

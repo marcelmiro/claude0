@@ -1727,7 +1727,10 @@ test("footerFocused: the background-task item selected under the box, with or wi
   expect(footerFocused(notif)).toBe(false);
 });
 
-test("stashPresent: the marker shares the slot above the box with other hints", () => {
+test("stashPresent: the marker is under the box, or above it on older releases", () => {
+  // Claude 2.1.358: at the end of the status line, or on its own row when the pane is narrow.
+  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below.txt"), false))).toBe(true);
+  expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below-narrow.txt"), false))).toBe(true);
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker.txt"), false))).toBe(true);
   // Claude 2.1.326 reworded the marker to `draft stashed`.
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-draft.txt"), false))).toBe(true);
