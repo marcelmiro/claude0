@@ -14,7 +14,7 @@ const text = (html: string) =>
 
 test("a code block wraps line by line, each line knowing its own indent", () => {
   expect(fence("if (a) {\n    go();\n}", "ts")).toBe(
-    '<pre><code class="language-ts"><span class="ln" style="--in:0">if (a) {\n</span><span class="ln" style="--in:4">    go();\n</span><span class="ln" style="--in:0">}\n</span></code></pre>\n',
+    '<pre><code><span class="ln" style="--in:0">if (a) {\n</span><span class="ln" style="--in:4">    go();\n</span><span class="ln" style="--in:0">}\n</span></code></pre>\n',
   );
 });
 

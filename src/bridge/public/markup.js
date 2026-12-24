@@ -27,14 +27,13 @@ const escapeCode = (/** @type {string} */ t) => escapeHtml(t).replace(/"/g, "&qu
 // A code block wraps to the bubble (docs/portkey.md § Code blocks): one `.ln` per source line,
 // carrying its own indent so a wrapped part hangs past it. The newlines stay in the text, so a
 // copy gets the source back. A block laid out in columns (`.cols`) keeps its lines and pans.
-/** @param {string} source @param {string} lang */
-function codeBlock(source, lang) {
-  const attr = lang ? ` class="language-${escapeCode(lang)}"` : "";
-  if (inColumns(source)) return `<pre class="cols"><code${attr}>${escapeCode(source)}\n</code></pre>\n`;
+/** @param {string} source */
+function codeBlock(source) {
+  if (inColumns(source)) return `<pre class="cols"><code>${escapeCode(source)}\n</code></pre>\n`;
   const lines = source
     .split("\n")
     .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${wholeWords(escapeCode(l))}\n</span>`);
-  return `<pre><code${attr}>${lines.join("")}</code></pre>\n`;
+  return `<pre><code>${lines.join("")}</code></pre>\n`;
 }
 const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
 
@@ -65,8 +64,7 @@ function inColumns(source) {
 export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: {
-    code: (/** @type {string} */ code, /** @type {string | undefined} */ info) =>
-      codeBlock(code.replace(/\n$/, ""), (info || "").split(/\s/)[0] ?? ""),
+    code: (/** @type {string} */ code) => codeBlock(code.replace(/\n$/, "")),
     html: (/** @type {string | { text: string }} */ token) => {
       const t = typeof token === "string" ? token : token.text;
       return HINT.test(t) ? "" : escapeHtml(t);
