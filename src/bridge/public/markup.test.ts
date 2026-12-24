@@ -18,8 +18,14 @@ test("a code block wraps line by line, each line knowing its own indent", () => 
   );
 });
 
+test("a flag or a date stays whole, a long path may break", () => {
+  const long = "/a/path/too-long/for-one-phone-line/file.ts";
+  const html = fence(`run --older-than 2026-12-22 ${long}`);
+  expect(html).toContain('run <span class="nb">--older-than</span> <span class="nb">2026-12-22</span> ' + long);
+});
+
 test("a copied block is its source: escaped once, blank lines and columns kept", () => {
-  for (const body of [`a && b < "c" 'd' &amp;\n\n  <script>x</script>`, "id    name\n1     one\n2     <two>"]) {
+  for (const body of [`a && b < "c" 'd' &amp;\n\n  <script>x</script> --y-z`, "id    name\n1     one\n2     <two>"]) {
     const html = fence(body);
     expect(html).not.toContain("<script>");
     expect(text(html)).toBe(body + "\n\n");

@@ -33,10 +33,16 @@ function codeBlock(source, lang) {
   if (inColumns(source)) return `<pre class="cols"><code${attr}>${escapeCode(source)}\n</code></pre>\n`;
   const lines = source
     .split("\n")
-    .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${escapeCode(l)}\n</span>`);
+    .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${wholeWords(escapeCode(l))}\n</span>`);
   return `<pre><code${attr}>${lines.join("")}</code></pre>\n`;
 }
 const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
+
+// A browser breaks a line after any hyphen, which splits `--flag` and dates. A word short enough
+// to fit a phone line at the deepest indent stays whole; a longer one may break anywhere.
+const wholeWords = (/** @type {string} */ safe) =>
+  safe.replace(/\S+/g, (w) => (w.length <= MAX_WHOLE && w.includes("-") ? `<span class="nb">${w}</span>` : w));
+const MAX_WHOLE = 24;
 
 // Wrapping would garble it: box drawing, or two lines with a word after a 2+ space gap that
 // starts or ends (right-aligned numbers) at the same character. One character before the gap
