@@ -87,7 +87,8 @@ async function flush() {
 }
 
 /**
- * `fetchFn` must be unwrapped by net.js, so a trace post is never itself traced or timed.
+ * `fetchFn` must be the original fetch, not net.js's wrapper, so a trace post is never itself traced or
+ * timed.
  * @param {PostFetch} fetchFn
  * @param {string} [device]
  */

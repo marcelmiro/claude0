@@ -204,8 +204,8 @@ const DEV = !!process.env.CLAUDE0_DEV;
 const SANDBOX = DEV && !!process.env.CLAUDE0_SANDBOX;
 // Only the installed bridge takes push subscriptions, names sessions and runs maintenance.
 const PRIMARY = !FIXTURES && !DEV;
-// A live dev bridge shares the installed bridge's state, so it only reads it: no markers, no panes/
-// files, no inbox of its own.
+// Whether this bridge's claude0 state is its own. A live dev bridge shares the installed one's: it
+// writes no markers or panes/ files and never migrates the inbox, but its verbs act on real sessions.
 const OWNS_HOME = !FIXTURES && (!DEV || SANDBOX);
 // Never call discoverSessions directly: a live dev bridge's discovery must not write panes/.
 const discover = (opts: Omit<NonNullable<Parameters<typeof discoverSessions>[0]>, "persistPanes"> = {}) =>

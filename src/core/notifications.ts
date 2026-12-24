@@ -33,8 +33,8 @@ export function stripAllPrefixes(name: string): string {
   return out;
 }
 
-/** ⏳: the turn is over but the session waits on a live background script. It is visibility only and never
- *  feeds notifications, attention or the status-right counts (ADR 26). */
+/** ⏳: the turn is over but the session waits on a live background script. It never raises
+ *  notifications, attention or the status-right counts; it can only delay a turn's ⚡ (`core/turn-hold.ts`, ADR 26). */
 export function desiredPrefix(hasAttention: boolean, isRunning: boolean, hasScriptWait = false): string {
   if (hasAttention) return ATTENTION_PREFIX;
   if (isRunning) return RUNNING_PREFIX;

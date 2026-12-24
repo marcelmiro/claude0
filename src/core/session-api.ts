@@ -2013,7 +2013,9 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  * wrapped on a narrow pane) is never the pending tool's, and a pending Agent call is the subagent
  * itself. Command rows framed in dashed rules must all be part of the pending command: a prompt
  * taller than the pane has its header scrolled off, and there a pending tool with no command can't
- * be matched. Anything unreadable fails closed: the dialog card shows the pane.
+ * be matched. With no dialog on the pane it fails closed. But it passes whenever nothing on screen
+ * contradicts the pending tool: no dashed frame or no cursor row, or a tool with no command under a
+ * prompt that isn't clipped.
  */
 export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
   const dialog = parseDialog(capture);

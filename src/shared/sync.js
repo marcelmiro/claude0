@@ -1,5 +1,6 @@
 // Applies the bridge's versioned state push (docs/sync.md). The browser loads this file unbuilt, so
-// it may import only another unbuilt shared module, by the /<name>.js route it is served under.
+// it may import only another unbuilt shared module, as "./name.js": the browser resolves that to the
+// route that module is served under, and Bun to the file.
 
 import { stripAttachmentPrefix } from "./message-text.js";
 

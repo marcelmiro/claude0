@@ -19,7 +19,8 @@ const ATTACHMENT_PREFIX = /^(?:\[(?:Image #\d+|File: [^\]\n]+)\]\s*)+/;
 export const stripAttachmentPrefix = (t) => String(t || "").replace(ATTACHMENT_PREFIX, "");
 
 /**
- * A client filename made safe but still readable for Claude: spaces and brackets would break the
+ * A client filename made safe but still readable for Claude. The bridge saves the upload under it, so
+ * it must never hold a path. Spaces and brackets would break the
  * `[File: …]` ref, and a leading dot or dash would make a hidden file or an option-looking
  * argument.
  * @param {string} name

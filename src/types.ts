@@ -469,8 +469,8 @@ export interface TranscriptTurn<Input = ToolInput> {
   /** The record's `timestamp` (ISO). */
   at?: string;
   /**
-   * The post-compaction summary (`isCompactSummary`), which Claude Code writes as a `user` turn: the
-   * UI shows it as a divider, not a giant user bubble.
+   * The post-compaction summary (`isCompactSummary`). Claude Code writes it as a `user` turn, though
+   * nobody typed it: portkey draws a card, the desk preview a divider.
    */
   compactSummary?: boolean;
   /**
@@ -1106,7 +1106,7 @@ export type GitFileStatus = "A" | "M" | "D" | "R" | "T" | "C" | "U" | "X" | "B";
 
 export interface FileDiff {
   branch: string;
-  base: string; // default branch, "" when it falls back to HEAD or is empty
+  base: string; // what it is diffed against: the default branch, "HEAD" without one, "" with no commits, or one tier's own refs
   status?: GitFileStatus; // absent when empty
   orig?: string; // for a rename (R), the OLD path
   add: number;

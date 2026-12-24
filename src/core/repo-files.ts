@@ -1,4 +1,5 @@
-/** Every `git` call here uses `.nothrow()` and branches on `exitCode`: `git diff --no-index` exits non-zero when a diff exists. */
+/** Every `git` call here uses `.nothrow()`: `git diff --no-index` exits non-zero when a diff exists. The
+ *  `diff` and `ls-files` calls read stdout only, so a failed one reads as no changes. */
 
 import { statSync, realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
