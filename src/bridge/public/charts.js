@@ -1,25 +1,21 @@
-// Charts in assistant markdown (docs/portkey.md § Charts): a GFM table under a
-// `<!-- chart: bar|hbar|line [stacked] -->` hint draws as an SVG chart with the table one
-// tap away. The terminal shows the plain table; the hint is an HTML comment it ignores.
-// Claude learns the convention from the SessionStart hook (src/session-context.md).
+// docs/portkey.md § Charts. Claude learns the hint from the SessionStart hook (src/session-context.md).
 import { browserMetrics, isTable, tableHtml } from "./table-layout.js";
 
-/** A hint line: the whole html token is the comment. */
 export const HINT = /^\s*<!--\s*chart:\s*(bar|hbar|line)\b([^>]*)-->\s*$/i;
 
 const esc = (/** @type {unknown} */ t) =>
   String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
- * marked options that draw each top-level hinted table as a chart for the width `width()`
- * returns (0 leaves the table to the next table renderer). Register AFTER `sizedTables`:
- * marked tries the later extension first, and an unchartable table falls through to it.
+ * Draws each hinted top-level table at the width `width()` returns; 0 leaves it to the next table
+ * renderer. Register AFTER `sizedTables`: marked tries the later extension first, and an
+ * unchartable table falls through to it.
  * @param {() => number} width
- * @param {typeof browserMetrics} [metrics] for the table behind the chart's "Table" disclosure
+ * @param {typeof browserMetrics} [metrics]
  * @returns {import("marked").MarkedExtension}
  */
 export function chartedTables(width, metrics = browserMetrics) {
-  // Each hinted table by the token marked later hands the renderer, typed only as a token.
+  // marked hands the renderer this same object, typed only as a token.
   /** @type {WeakMap<object, { table: import("marked").Tokens.Table, type: string, stacked: boolean }>} */
   const hinted = new WeakMap();
   return {
@@ -50,14 +46,12 @@ export function chartedTables(width, metrics = browserMetrics) {
   };
 }
 
-// Categorical slots, fixed order. Not mint/peach/red: those are portkey's status colours
-// (running / needs you / error). Validated on #1c1c1c with the dataviz skill's
-// validate_palette.js: lightness band, chroma, adjacent CVD ΔE ≥ 14.6, normal ΔE ≥ 22, 3:1.
+// Fixed order. Not mint, peach or red: those are portkey's status colours. Validated on #1c1c1c
+// with the dataviz skill's validate_palette.js.
 const SERIES = ["#338ced", "#e24d8b", "#d28e05", "#9887ef"];
 
 /**
- * Gridlines on round steps (1/2/5 × 10^k), about three of them: 0, 10, 20, 30 rather
- * than 0, 12.5, 25.
+ * Round steps (1/2/5 × 10^k), about three of them.
  * @param {number} max
  */
 export function scale(max) {
@@ -73,8 +67,7 @@ export function scale(max) {
 }
 
 /**
- * Value labels are the data: exact up to 99,999 (1,290, not 1.3k). Axis ticks are round
- * numbers in a 34px gutter, so they abbreviate.
+ * Value labels stay exact up to 99,999; axis ticks abbreviate to fit a 34px gutter.
  * @param {number} v
  */
 export function fmt(v, unit = "", tick = false) {
@@ -89,8 +82,7 @@ export function fmt(v, unit = "", tick = false) {
   return s + unit;
 }
 
-// SVG text never wraps: labels are fitted to the plot with canvas text metrics (an
-// average advance outside a browser).
+// SVG text never wraps, so labels are fitted by measured width.
 const FONT = '-apple-system, BlinkMacSystemFont, "Inter", sans-serif';
 /** @type {CanvasRenderingContext2D | null} */
 let ctx2d = null;
@@ -112,17 +104,14 @@ function fitText(t, w, px) {
   return cut();
 }
 
-// A cell's plain text: code ticks, stars and wrapping _emphasis_ go; underscores inside
-// names (inbox_state.ts, MAX_AGE) stay.
+// Underscores inside names (inbox_state.ts, MAX_AGE) stay; only wrapping _emphasis_ goes.
 const cellText = (/** @type {{ text?: string } | undefined} */ c) =>
   String(c?.text || "")
     .replace(/[`*]/g, "")
     .replace(/(^|[\s(])(_{1,2})(\S(?:.*?\S)?)\2(?=[\s.,:;!?%)]|$)/g, "$1$3")
     .trim();
-// A cell is a number only when the whole cell is one: optional currency, digits with
-// optional thousands commas and decimals, an optional k/M/B multiplier, an optional %.
-// Hashes (f4b1911), "ADR 34" and prose never parse; lowercase m and b are minutes and
-// bytes, not millions and billions.
+// The whole cell must be the number, so hashes (f4b1911) and prose never parse. A lowercase m or b
+// is minutes or bytes, not millions or billions.
 const NUM = /^([+-]?)[$€£]?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKMB])?\s*(%)?$/;
 /** @type {Record<string, number>} */
 const MULTIPLIER = { k: 1e3, m: 1e6, b: 1e9 };
@@ -140,24 +129,22 @@ export function num(t) {
  */
 
 /**
- * The chart a hinted table draws as, from its cells, or null when it can't be charted
- * honestly (then the table renders as usual).
+ * Null when the table can't be charted honestly; it then renders as a table.
  * @param {import("marked").Tokens.Table} token
  * @param {{ type: string, stacked: boolean }} hint
- * @returns {Spec[] | null} one spec per chart: measures on different scales get one each
+ * @returns {Spec[] | null} one per chart: measures on different scales get one each
  */
 export function chartSpecs(token, hint) {
-  // Only bars stack; a stacked hint on hbar or line reads as a plain one.
   const stacked = hint.stacked && hint.type === "bar";
-  // A total row is on another scale: it stays in the table, not the chart. Only a cell that
-  // is nothing but the word marks one ("All-hands" and "Sum of squares" are data).
+  // A total row is on another scale. Only a cell that is nothing but the word marks one
+  // ("All-hands" is data).
   const rows = token.rows.filter((r) => !r.some((c) => /^(grand total|total|subtotal|sum|all|overall):?$/i.test(cellText(c))));
   if (rows.length < 2) return null;
   /** @type {Series[]} */
   const series = [];
   const col = (/** @type {number} */ k) => rows.map((r) => (r[k] ? num(cellText(r[k])) : null));
-  // Labels: the first column, as Claude is told (src/session-context.md), unless it is a 1, 2, 3…
-  // rank column, which the next column labels.
+  // The first column holds the labels, as Claude is told (src/session-context.md), unless it is a
+  // 1, 2, 3… rank column beside a column with no numbers.
   const rank = (/** @type {number} */ k) => col(k).every((c, i) => !!c && c.v === i + 1);
   const labelCol = token.header.length > 2 && rank(0) && col(1).every((c) => !c) ? 1 : 0;
   let partial = false;
@@ -173,8 +160,7 @@ export function chartSpecs(token, hint) {
     const pct = cells.some((c) => c.pct) || /%/.test(cellText(h));
     series.push({ name: cellText(h).replace(/\s*%$/, ""), values: cells.map((c) => c.v), pct });
   });
-  // No numeric column, or a negative value the bars can't show honestly. A stack missing a
-  // part (a column with a gap) would draw wrong totals.
+  // Bars can't show a negative value honestly, and a stack missing a part would draw wrong totals.
   const first = series[0];
   if (!first || series.some((sr) => sr.values.some((v) => v < 0)) || (stacked && partial)) return null;
   let x = rows.map((r) => cellText(r[labelCol]));
@@ -184,9 +170,8 @@ export function chartSpecs(token, hint) {
     x = order.map((i) => x[i] ?? "");
     for (const sr of series) sr.values = order.map((i) => sr.values[i] ?? 0);
   }
-  // One axis per chart: measures on different scales (commits vs lines changed) get a
-  // chart each rather than one squashed or dual axis. A stack is parts of one whole, so
-  // one unit: it never splits (split, a small part would get its own magnified axis).
+  // Measures on different scales get a chart each rather than one squashed axis. A stack never
+  // splits on scale: a small part would get its own magnified axis.
   const tops = series.map((sr) => Math.max(1e-9, ...sr.values));
   // A % column and a count column are two units, so two charts, whatever the hint.
   const mixed = series.some((sr) => sr.pct) && !series.every((sr) => sr.pct);
@@ -219,8 +204,7 @@ function chartHtml(s, w) {
   // chartSpecs caps a chart at the palette's four series.
   const series = s.series.map((x, i) => ({ ...x, color: SERIES[i] ?? "currentColor" }));
   const only = series.length === 1 ? series[0] : undefined;
-  // One series: its column header names the metric. More: a legend, which doubles as the
-  // tap readout (`chartTap`).
+  // The legend doubles as the tap readout (`chartTap`).
   const head = only
     ? `<div class="ch-title">${esc(only.name)}</div>`
     : `<div class="ch-legend">${series.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.name)}<b></b></span>`).join("")}</div>`;
@@ -231,7 +215,6 @@ function chartHtml(s, w) {
 const T = (/** @type {number} */ x, /** @type {number} */ y, /** @type {string} */ t, a = "start", cls = "") =>
   `<text x="${x}" y="${y}" text-anchor="${a}" class="${cls}">${esc(t)}</text>`;
 
-// A bar whose data end (top) is rounded and whose baseline end is square.
 const topRounded = (
   /** @type {number} */ x,
   /** @type {number} */ y,
@@ -265,7 +248,7 @@ function bar(s, series, W) {
   const slot = pw / n,
     bw = Math.min(40, slot - Math.max(2, Math.min(10, slot * 0.25)));
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(pw / (Math.max(...s.x.map((l) => textW(l, 11))) + 12)))));
-  // Selective direct labels: the peak and the latest bar; a tap reveals any other.
+  // Labelled without a tap: the peak and the latest bar.
   const keep = new Set([totals.indexOf(Math.max(...totals)), n - 1]);
   const pctStack = s.stacked && unit === "%";
   s.x.forEach((lab, i) => {
@@ -276,7 +259,7 @@ function bar(s, series, W) {
       const last = series.reduce((k, x, j) => ((x.values[i] || 0) > 0 ? j : k), -1);
       series.forEach((x, j) => {
         const v = x.values[i] || 0;
-        // 2px surface gap between stacked fills; only the top segment gets the rounded end.
+        // 2px gap between stacked fills.
         const h = Math.max(0, y(acc) - y(acc + v) - (j === last ? 0 : 2));
         if (h > 0)
           marks +=
@@ -296,13 +279,11 @@ function bar(s, series, W) {
         marks += T(x0 + k * sw + sw / 2, y(v) - 5, fmt(v, unit), "middle", keep.has(i) && series.length === 1 ? "val" : "val tap");
       });
     }
-    // The x label lives in the bar's group: selecting a bar shows only its label, so a
-    // label normally skipped for room still appears without colliding. A label that would
-    // run past the figure's 12px padding ends there instead of centring under its bar.
+    // The x label sits in the bar's group, so selecting a bar also shows a label skipped for room.
+    // One that would run past the figure's 12px padding ends there instead of centring.
     const cx = x0 + bw / 2,
       past = cx + textW(lab, 11) / 2 > W + 12;
     const xl = T(past ? W + 12 : cx, H - 6, lab, past ? "end" : "middle", (n - 1 - i) % labelEvery === 0 ? "tick x" : "tick x tap");
-    // A full-height hit area wider than the bar: tapping anywhere in the column selects it.
     const vals = esc(series.map((x) => fmt(x.values[i] || 0, unit)).join("|"));
     g += `<g class="b" data-v="${vals}"><rect x="${left + i * slot}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${marks}${xl}</g>`;
   });
@@ -313,7 +294,7 @@ function bar(s, series, W) {
 function hbar(s, series, W) {
   const rowH = series.length > 1 ? 20 + series.length * 12 : 34;
   const H = s.x.length * rowH;
-  // No axis is drawn, so the longest bar takes the full width left after its value label.
+  // 46px is left for the longest bar's value label.
   const max = Math.max(1e-9, ...series.flatMap((x) => x.values));
   const pw = W - 46;
   let g = "";
@@ -363,7 +344,7 @@ function line(s, series, W) {
       ends.push({ y: y(v) + 4, v, li });
     }
   }
-  // End labels: push apart so two series ending close together stay readable.
+  // Push apart the labels of series that end close together.
   ends.sort((a, b) => a.y - b.y);
   ends.forEach((e, i) => {
     const prev = ends[i - 1];
@@ -376,8 +357,7 @@ function line(s, series, W) {
 }
 
 /**
- * A tap inside rendered markdown: selects (or clears) the tapped bar, and the chart's
- * legend reads out each series' value for it. True when the tap was a bar's.
+ * True when the tap was on a bar.
  * @param {MouseEvent} e
  */
 export function chartTap(e) {
@@ -395,10 +375,7 @@ export function chartTap(e) {
   return true;
 }
 
-/**
- * Right-align each table column whose every body cell is a number (and its header).
- * @param {Element | null} root
- */
+/** @param {Element | null} root */
 export function alignNumbers(root) {
   for (const table of root ? root.querySelectorAll("table") : []) {
     const rows = [...table.querySelectorAll("tbody tr")];

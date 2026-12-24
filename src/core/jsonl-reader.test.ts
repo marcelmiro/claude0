@@ -11,8 +11,7 @@ async function collect(path: string): Promise<string[]> {
 
 describe("jsonlLines", () => {
   test("round-trips lines exactly, including multi-byte characters split across chunk boundaries", async () => {
-    // Big enough to guarantee multiple stream chunks, with multi-byte characters
-    // densely packed so some inevitably straddle a chunk boundary.
+    // Several stream chunks, packed with multi-byte characters so some straddle a chunk boundary.
     const lines: string[] = [];
     for (let i = 0; i < 20_000; i++) {
       lines.push(JSON.stringify({ i, text: `héllo — ⚡日本語テキスト ${i} 🚀` }));

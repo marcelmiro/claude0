@@ -1,10 +1,7 @@
 /**
- * `claude0 search-worker` — the sidebar's search engine, in its own process
- * (docs/inbox.md, "Search and new session"). Loading every session's entry plateaus near
- * 210MB RSS (allocator retention, not live heap) while the daemon idles
- * near 73MB, so the renderer spawns this on the first `/`, talks JSON lines
- * over stdio, and the worker exits after IDLE_MS without a query — its memory
- * leaves with it. stdin closing (the daemon died) also ends it.
+ * The sidebar's search in its own process (docs/inbox.md, "Search and new session"): loading every
+ * session's entry plateaus near 210MB RSS (allocator retention, not live heap), so the worker exits
+ * after IDLE_MS without a query. stdin closing (the daemon died) also ends it.
  */
 import { addContentSnippets, loadAllSessions, searchEntries, type SearchEntry } from "../core/search";
 import { parseSearchRequest, type SearchHit, type SearchRequest, type SearchResponse } from "./search-protocol";
@@ -12,7 +9,7 @@ import { indexProgress } from "../core/search-index";
 import { loadNameCache } from "../core/names";
 import { traceCatch } from "../core/debug";
 
-/** Entries older than this are reloaded — after answering, never before. */
+/** Older entries are reloaded in the background, never before answering. */
 const STALE_MS = 15_000;
 const IDLE_MS = 10 * 60_000;
 
@@ -41,7 +38,7 @@ export async function searchWorker(): Promise<void> {
 
   async function load(): Promise<void> {
     const t0 = performance.now();
-    // live state is the renderer's to overlay — it holds the inbox
+    // Live state is the renderer's to overlay: it holds the inbox.
     const next = await loadAllSessions(await loadNameCache(), []);
     entries = next;
     loadedAt = Date.now();
@@ -88,8 +85,7 @@ export async function searchWorker(): Promise<void> {
   let buf = "";
   for await (const chunk of Bun.stdin.stream()) {
     buf += decoder.decode(chunk, { stream: true });
-    // Only the newest request in a burst is answered: keystrokes typed while a
-    // load or query ran arrive together, and the renderer drops older seqs anyway.
+    // Answer only the newest request of a burst: the renderer drops older seqs anyway.
     let latest: SearchRequest | null = null;
     let nl: number;
     while ((nl = buf.indexOf("\n")) !== -1) {

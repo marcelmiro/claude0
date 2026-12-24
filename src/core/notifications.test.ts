@@ -1,12 +1,4 @@
-/**
- * Tier-4 push path (portkey Web Push). Covers the non-sensitive label, the
- * tool→category map, per-device SSE liveness, and the exact push payload the
- * service worker renders. Delivery itself (encryption + POST) is pinned in
- * web-push.test.ts. No phone needed.
- *
- * `home` helper first — freezes EVENTS_DIR under a temp HOME (pushAction reads it).
- */
-
+// The `home` helper comes first: EVENTS_DIR is fixed at import, under its temp HOME.
 import "../../test/helpers/home";
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, utimesSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -26,8 +18,7 @@ import { markPortkeySource, SOURCE_DIR } from "./input-source";
 import { EVENTS_DIR, eventLogPath } from "./hook-events";
 import type { HookEvent, Session, SessionNotificationState, TransitionEvent } from "../types";
 
-// dev-1 is subscribed and the push service answers `pushStatus` (201 unless a test
-// sets it), so "marked pushed" means a delivery the push service accepted.
+// The push service answers `pushStatus`, so "marked pushed" in a test means a delivery it accepted.
 const realFetch = globalThis.fetch;
 let pushStatus = 201;
 let pushPosts = 0;
@@ -64,8 +55,6 @@ function mkSession(over: Partial<Session> = {}): Session {
     baseRepoPath: "/x",
     branch: "",
     status: "waiting",
-    messageCount: 0,
-    summary: "",
     modified: new Date(0),
     firstPrompt: "",
     lastPrompt: "",
@@ -84,8 +73,6 @@ function writePreToolUse(id: string, tool: string): void {
   writeFileSync(eventLogPath(id), JSON.stringify(e) + "\n");
 }
 
-// --- pushLabel ---------------------------------------------------------------
-
 test('pushLabel humanizes the ai-name → "claude0 · Fix Auth"', () => {
   expect(pushLabel(mkSession({ name: "claude0/fix-auth" }))).toBe("claude0 · Fix Auth");
 });
@@ -94,15 +81,13 @@ test("pushLabel prefers the cache's title form over the lossy window slug", () =
   const cache = { version: 6 as const, names: { s1: "Notifications Config" }, sources: {} };
   const s = mkSession({ id: "s1", name: "claude0/notif-cfg" });
   expect(pushLabel(s, cache)).toBe("claude0 · Notifications Config");
-  // Unresolved session falls back to un-slugging the window name.
+  // Not in the cache: the window slug.
   expect(pushLabel(mkSession({ id: "s2", name: "claude0/notif-cfg" }), cache)).toBe("claude0 · Notif Cfg");
 });
 
 test("pushLabel falls back to repo alone when the window name has no ai-name", () => {
   expect(pushLabel(mkSession({ name: "claude0", repo: "claude0" }))).toBe("claude0");
 });
-
-// --- pushAction (tool → category) -------------------------------------------
 
 test("pushAction maps the pending tool NAME to a non-sensitive category", () => {
   writePreToolUse("bash-s", "Bash");
@@ -118,22 +103,18 @@ test("pushAction maps the pending tool NAME to a non-sensitive category", () => 
   expect(pushAction("no-log")).toBe("needs permission"); // no pending tool
 });
 
-// --- deviceConnected (per-device consumer marker freshness) -------------------
-
 test("deviceConnected: fresh marker → true, stale (>40s) → false, missing → false", () => {
   const marker = `${CONSUMERS_DIR}/dev-a`;
-  expect(deviceConnected("dev-a")).toBe(false); // missing
+  expect(deviceConnected("dev-a")).toBe(false);
 
   writeFileSync(marker, "");
-  expect(deviceConnected("dev-a")).toBe(true); // fresh
-  expect(deviceConnected("dev-b")).toBe(false); // other devices unaffected
+  expect(deviceConnected("dev-a")).toBe(true);
+  expect(deviceConnected("dev-b")).toBe(false);
 
   const stale = (Date.now() - 41_000) / 1000;
   utimesSync(marker, stale, stale);
-  expect(deviceConnected("dev-a")).toBe(false); // stale
+  expect(deviceConnected("dev-a")).toBe(false);
 });
-
-// --- pushPayloadFor (exact payload the service worker renders) ----------------
 
 test("blocked payload: label + category body, sessionId deep link, no capture text", () => {
   writePreToolUse("sess-1", "Bash");
@@ -148,7 +129,7 @@ test("blocked payload: label + category body, sessionId deep link, no capture te
   expect(p.title).toBe("⚡ claude0 · Fix Auth");
   expect(p.body).toBe("run a command?");
   expect(p.sessionId).toBe("sess-1");
-  expect(JSON.stringify(p)).not.toContain("SECRET"); // never leaks pane capture
+  expect(JSON.stringify(p)).not.toContain("SECRET");
 });
 
 test("turnComplete payload: title only — iOS adds its own attribution line", () => {
@@ -165,12 +146,6 @@ test("turnComplete payload: title only — iOS adds its own attribution line", (
   expect(p.sessionId).toBe("sess-1");
 });
 
-// --- dispatchHeldApprovalPushes (hook-held approvals never transition) -----------
-// A held approval renders no pane picker, so the status stays `running` and the
-// transition dispatch can't fire. These pin the gating: once per hold, source-device
-// only, suppressed-while-watching re-arms on background. The sidecar write doubles as
-// the observable "push delivered" signal.
-
 function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void {
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(
@@ -179,9 +154,9 @@ function writeHold(sessionId: string, toolUseId: string, ts = Date.now()): void 
   );
 }
 
+// The sidecar stands for "push delivered": it is written only once the push service accepts.
 const sidecar = (sessionId: string) => `${PENDING_DIR}/${sessionId}.pushed`;
 
-/** A phone-driven turn: the UserPromptSubmit event + a text-matching source marker. */
 function driveFromPhone(sessionId: string, deviceId: string): void {
   writeFileSync(
     eventLogPath(sessionId),
@@ -195,7 +170,6 @@ test("held approval from a portkey turn pushes once and remembers the hold", asy
   driveFromPhone("sess-1", "dev-1");
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
-  // Same hold again: sidecar unchanged (mtime not what we pin — content is).
   const first = readFileSync(sidecar("sess-1"), "utf8");
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(readFileSync(sidecar("sess-1"), "utf8")).toBe(first);
@@ -211,8 +185,6 @@ test("a NEW hold (different tool_use_id) pushes again", async () => {
 });
 
 test("a new hold with an EMPTY tool_use_id still pushes (ts disambiguates)", async () => {
-  // The shell-side tool_use_id grep can miss; an id-only dedupe key would match
-  // every later hold on the session and mute it permanently.
   const t1 = Date.now() - 1000;
   const t2 = Date.now();
   writeHold("sess-1", "", t1);
@@ -231,26 +203,21 @@ test("watching device suppresses the push but does NOT spend the hold", async ()
   writeFileSync(`${CONSUMERS_DIR}/dev-1`, ""); // fresh SSE marker = watching
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(existsSync(sidecar("sess-1"))).toBe(false);
-  // Device backgrounds (marker gone) → next tick pushes.
+  // The device goes to the background.
   rmSync(`${CONSUMERS_DIR}/dev-1`);
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(readFileSync(sidecar("sess-1"), "utf8")).toMatch(/^tu_1:\d+$/);
 });
 
 test("no push for desk-driven turns or unknown sessions", async () => {
-  writeHold("sess-1", "tu_1"); // no source marker at all (desk turn)
+  writeHold("sess-1", "tu_1"); // no source marker: a desk turn
   await dispatchHeldApprovalPushes([mkSession()]);
   expect(existsSync(sidecar("sess-1"))).toBe(false);
   writeHold("sess-gone", "tu_9");
   driveFromPhone("sess-gone", "dev-1");
-  await dispatchHeldApprovalPushes([mkSession()]); // sess-gone not in the list
+  await dispatchHeldApprovalPushes([mkSession()]);
   expect(existsSync(sidecar("sess-gone"))).toBe(false);
 });
-
-// --- dispatchAttentionPushes (tier 4 retries off the attention set) --------------
-// The returned key set is the observable "push delivered" signal. The retry is the point: a
-// push suppressed while the device still looked connected would otherwise be lost for good,
-// because detectTransitions never fires that edge again.
 
 function paneSession(paneId: string, sessionId: string): Session {
   return mkSession({
@@ -276,9 +243,6 @@ test("attention + portkey + device not watching ⇒ pushes and reports the pane 
 });
 
 test("a push suppressed while the device watched RETRIES once it backgrounds", async () => {
-  // The defect this exists for: an app-switch's goodbye beacon can be lost, and then the
-  // consumer marker only ages out — the suppressed window is exactly when the user
-  // walks away. One-shot dispatch would lose that notification permanently.
   driveFromPhone("sess-1", "dev-1");
   connect("dev-1");
   const tick1 = await dispatchAttentionPushes(
@@ -287,9 +251,9 @@ test("a push suppressed while the device watched RETRIES once it backgrounds", a
     new Map([["%1", "turnComplete"]]),
     () => false,
   );
-  expect([...tick1]).toEqual([]); // suppressed, and NOT marked as pushed
+  expect([...tick1]).toEqual([]);
 
-  rmSync(`${CONSUMERS_DIR}/dev-1`); // marker aged out / beacon finally landed
+  rmSync(`${CONSUMERS_DIR}/dev-1`);
   const tick2 = await dispatchAttentionPushes(
     [paneSession("%1", "sess-1")],
     new Set(["%1"]),

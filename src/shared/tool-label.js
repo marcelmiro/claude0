@@ -1,28 +1,23 @@
 /**
- * What a tool call reads as on one line, shared by portkey (served as `/tool-label.js`) and the
- * desk preview (preview/render.ts).
- *
+ * What a label reads: a tool_use input, or the hook's pending call (`filePath`).
  * @typedef {Partial<Pick<import("../types").ToolArgs, "command" | "description" | "file_path" | "notebook_path" | "pattern" | "skill" | "args" | "url" | "query" | "summary">> & { filePath?: string }} LabelledCall
- *   what the label reads: a tool_use input, or the hook's pending call (`filePath`)
  */
 
-/** The path a tool call edited, whichever field carries it; the approval card passes raw input. @param {{ file_path?: unknown, notebook_path?: unknown }} input */
+/** The approval card passes raw input, so the fields can hold anything. @param {{ file_path?: unknown, notebook_path?: unknown }} input */
 export const editedPath = ({ file_path, notebook_path }) =>
   (typeof file_path === "string" && file_path) || (typeof notebook_path === "string" && notebook_path) || "";
 
 /**
- * A path as a label shows it: repo-relative inside the session's cwd (a worktree's absolute path
- * is all prefix noise), else with the home dir shortened to ~. Display-only.
+ * For display only: a worktree's absolute path is all prefix noise.
  * @param {string} path @param {string | undefined} cwd
  */
 export function relPath(path, cwd) {
   if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
-  return path.replace(/^\/(?:Users|home)\/[^/]+\//, "~/"); // a macOS or a Linux host's home
+  return path.replace(/^\/(?:Users|home)\/[^/]+\//, "~/");
 }
 
 /**
- * Its command, else the path (skipped by an Edit or Read chip, which draws the path itself),
- * pattern, skill, description, url, query, summary.
+ * `withPath` false: an Edit or Read chip draws the path itself.
  * @param {LabelledCall} input @param {string | undefined} cwd
  */
 export function toolLabel(input, cwd, withPath = true) {

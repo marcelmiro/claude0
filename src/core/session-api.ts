@@ -1,14 +1,12 @@
 /**
- * What a session can be asked and told: read its transcript and terminal, and start, fork,
- * restore, message, answer, interrupt, rewind and configure it. The bridge's routes are thin
- * wrappers over these; the sidebar and peer wakes use some too. Reads come from Claude Code's and
- * the hooks' files; a send types into the session's pane (docs/pane-input.md).
+ * Reads come from Claude Code's and the hooks' files; a send types into the session's pane
+ * (docs/pane-input.md).
  */
 
 import { Glob } from "bun";
 import { link, rm } from "fs/promises";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
-import { isInterruptText, lastAssistantMessage, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
+import { isInterruptText, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
@@ -27,6 +25,7 @@ import {
   sendKey,
   sendLiteral,
   sendBracketedPaste,
+  KEY_GAP,
 } from "./tmux";
 import { isPermissionPrompt } from "./status";
 import { CURRENT_OPUS } from "../shared/models.js";
@@ -80,22 +79,17 @@ import { isRecord } from "./parse";
 import { traceCatch } from "./debug";
 import { PATHS } from "./config";
 
-// The model/effort arg forms Claude accepts (`/model <x>`, `/effort <x>`) — the switcher's
-// allowlists. Note the `[1m]` suffix, NOT the bare alias: the picker's "Opus" and "Default"
-// both select `opus[1m]`, while bare `opus` is a different model id. Every entry is
-// an alias, never a versioned model id: Claude saves the arg verbatim as the new-session
-// default, so an id would pin every future session to that version, while `opus[1m]` keeps
-// tracking the current Opus.
+// Aliases only, never a versioned id: Claude saves the arg verbatim as the new-session default, so
+// an id would pin every future session to that version. `opus[1m]`, not bare `opus`: the picker's
+// "Opus" and "Default" both select it, and bare `opus` is a different model id.
 export const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
 export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
-// Compile-time completeness assertions, not dead code: an arg type member left out above fails here.
+// Compile-time checks, not dead code: an arg type member left out above fails here.
 const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
 const _EFFORT_ARGS_COMPLETE: Exclude<EffortArg, (typeof EFFORT_ARGS)[number]> extends never ? true : false = true;
 export const isModelArg = (v: string): v is ModelArg => MODEL_ARGS.some((a) => a === v);
 export const isEffortArg = (v: string): v is EffortArg => EFFORT_ARGS.some((a) => a === v);
 
-// Non-Opus families map display → arg key directly. Opus is special (1M vs base variant) and
-// is handled inline in parseStatusline.
 const MODEL_FAMILIES: Array<[RegExp, string]> = [
   [/sonnet/i, "sonnet"],
   [/haiku/i, "haiku"],
@@ -106,19 +100,14 @@ const MODEL_FAMILIES: Array<[RegExp, string]> = [
 const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
 
 /**
- * Parse the current model (as an arg key) and effort level out of the rendered statusline
- * (`tokens • branch • model (<effort>)`), by TOKEN-SCAN not fixed index — the effort is
- * absent for models without reasoning effort, and its position shifts. It's read as a
- * segment's final word, bare or parenthesized, so `model (high)`, `model high` and a
- * separate `• high` segment all parse. Returns only the fields it can identify; a
- * garbled/foreign statusline yields `{}` (never throws).
+ * The model (as an arg key) and effort of a rendered statusline
+ * (`tokens • branch • model (<effort>)`). Scans the segments rather than a fixed index, since a
+ * model without reasoning effort has none. The effort is a segment's final word, bare or
+ * parenthesized. A foreign statusline yields `{}`.
  *
- * Opus renders its version in the display name ("Opus 5.6", "Opus 5"), plus a "(1M context)"
- * suffix only when selected as `opus[1m]`. The current Opus always maps to the menu's
- * `opus[1m]`: plain `opus` also runs with a 1M window (Claude Code 2.1.288) but renders
- * without the suffix, so the suffix tells apart nothing the menu offers. Any other Opus
- * version becomes its full id (`claude-opus-<major>-<minor>`, `[1m]` when suffixed), so an
- * older model never marks the current row.
+ * The current Opus always maps to the menu's `opus[1m]`: plain `opus` also runs with a 1M window
+ * (Claude Code 2.1.288) but renders without the "(1M context)" suffix. Any other Opus becomes its
+ * full id, so an older model never marks the current row.
  */
 export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "effort"> {
   const out: Pick<PaneStatusline, "model" | "effort"> = {};
@@ -141,10 +130,8 @@ export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "e
 }
 
 /**
- * Read the live statusline + mode straight from the pane — the only faithful source
- * for the user's CUSTOM statusline (its context-window %, branch, model), which is in no
- * file; the current permission mode (auto/plan) comes off the same capture. The statusline
- * is anchored by its token `X/Y (Z%)` fragment; the mode by its ⏵⏵/⏸ marker.
+ * The user's custom statusline is in no file, so it is read off the pane: found by its `X/Y (Z%)`
+ * token fragment, and the permission mode by its ⏵⏵/⏸ marker.
  */
 export async function readPaneStatusline(paneId: string, capture?: string): Promise<PaneStatusline> {
   const cap = capture ?? (await capturePane(paneId));
@@ -170,11 +157,9 @@ export async function readPaneStatusline(paneId: string, capture?: string): Prom
 }
 
 /**
- * The session's context window in tokens: what Claude Code reported on its newest tool or
- * Stop event (`contextWindowSize`), else the `/<size> (N%)` of a statusline that renders one —
- * that event can lack it (a Claude Code that stopped sending it) or be missing (no tool call
- * since the session started, or its log was reaped) while the pane still shows it. Undefined
- * when neither has it.
+ * In tokens: Claude Code's own figure from its newest tool or Stop event, else the `/<size> (N%)`
+ * of a statusline that renders one. The event can lack it or be missing (no tool call yet, or its
+ * log was reaped). Undefined when neither has it.
  */
 export function contextWindow(sessionId: string, statusline: string | undefined): number | undefined {
   const hooked = contextWindowSize(sessionId);
@@ -185,22 +170,20 @@ export function contextWindow(sessionId: string, statusline: string | undefined)
   return size > 0 ? size : undefined;
 }
 
-/** Outcome of a send; `reason` is set only on failure, which can come after some keys went in (`no-confirm`). `R` narrows it to one verb's codes. */
+/** `reason` is set only on failure, which can come after some keys went in (`no-confirm`). */
 export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
   ActionReply<R>,
   "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
 >;
 
-// Claude Code's one-time "Is this a project you trust?" gate for an untrusted
-// folder (`hasTrustDialogAccepted:false` in ~/.claude.json). It blocks boot and
-// suppresses the SessionStart hook, so the pane→session id never registers and the
-// launch silently hangs — most commonly for the `~` home dir. The caller explicitly
-// chose this folder, so we accept it. The default cursor is NOT a given: Claude Code
-// 2.1.281 opens on "No, exit" (so a bare Enter quits claude), older builds on "Yes".
+// Claude Code's one-time trust gate for an untrusted folder. It blocks boot and suppresses the
+// SessionStart hook, so the launch hangs silently, most often in `~`. The caller chose this folder,
+// so we accept. Never assume the cursor's start: Claude Code 2.1.281 opens on "No, exit", where a
+// bare Enter quits claude; older builds open on "Yes".
 const TRUST_PROMPT = "Is this a project you created or one you trust";
 const TRUST_YES = "Yes, I trust this folder";
 
-/** The trust gate's selected option (its `❯` row), or null when the gate isn't shown. */
+/** The gate's selected option (its `❯` row), or null when no gate is shown. */
 export function trustCursor(screen: string): string | null {
   const legacy = screen.indexOf(TRUST_PROMPT);
   const start = legacy >= 0 ? legacy : screen.search(/^ *Trust this folder\? *$/m);
@@ -212,10 +195,7 @@ export function trustCursor(screen: string): string | null {
   return null;
 }
 
-/**
- * Move the trust gate's cursor onto "Yes" by reading it, then confirm. Never presses
- * Enter unless the cursor verifiably sits on "Yes". Returns whether it confirmed.
- */
+/** Never presses Enter unless the cursor was read on "Yes". Returns whether it confirmed. */
 async function acceptTrustPrompt(paneId: string): Promise<boolean> {
   for (let i = 0; i < 4; i++) {
     const cursor = trustCursor(await capturePane(paneId));
@@ -231,10 +211,9 @@ async function acceptTrustPrompt(paneId: string): Promise<boolean> {
 }
 
 /**
- * Start a new session in `repoPath` from the phone, ready to message once this returns. Refuses
- * when no tmux session is running. The caller minted the id, so it opens exactly this session,
- * without waiting on the SessionStart hook or on discovery, which can take a booting pane for a
- * recently changed session (the mtime fallback in `enrichUnmatchedSessions`).
+ * Returns once the session can take a message. The caller mints the id, so this opens exactly that
+ * session without waiting on the SessionStart hook or on discovery, which can take a booting pane
+ * for a recently changed session (the mtime fallback in `enrichUnmatchedSessions`).
  */
 export async function createSession(repoPath: string, name: string, sessionId: string): Promise<SendResult> {
   // tmux falls back to $HOME for a missing directory, and the trust prompt there gets accepted.
@@ -242,25 +221,20 @@ export async function createSession(repoPath: string, name: string, sessionId: s
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
   const { paneId } = await openClaudeWindow({ kind: "new", sessionId }, { dir: repoPath, after: target, name });
-  // The id was chosen before launch, so the pane→session map is known now — write it ourselves so a phone
-  // send resolves the pane immediately, without waiting on the SessionStart hook's write.
+  // Not left to the SessionStart hook: a phone send must find the pane at once.
   await savePaneSessions({ [paneId]: sessionId });
   await waitForPromptLive(paneId);
   return { ok: true, sessionId };
 }
 
 /**
- * Poll a freshly-launched pane until its statusline renders — the prompt is then live and
- * sendable, so an instant phone message doesn't drop into the boot window. Clears the
- * one-time "trust this folder?" gate once if it appears. ~12s cap; on timeout the session
- * is still launched (statusline just slow to render), so callers that already know
- * the id return `ok` regardless. Used after `createSession`/`openFork` write the
- * pane→session map, where registration is a given and only the prompt's readiness gates.
+ * Waits for the statusline to render: a message sent before that drops into the boot window. Gives
+ * up after ~12s, when the session is launched but slow to render.
  */
 async function waitForPromptLive(paneId: string): Promise<void> {
   let trusted = false;
   for (let i = 0; i < 24; i++) {
-    await Bun.sleep(500); // up to ~12s for claude to boot and render its prompt
+    await Bun.sleep(500);
     if ((await readPaneStatusline(paneId)).statusline) return;
     if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
@@ -269,9 +243,8 @@ async function waitForPromptLive(paneId: string): Promise<void> {
 }
 
 /**
- * Open a fork of a session: the phone's fork and the sidebar's `f`. The fork copies the parent's
- * history up to now and diverges from there; the parent is untouched. Returns the new id and its
- * window at once. `ready` resolves when the prompt is live and the fork can be read.
+ * Returns the new id and its window at once; `ready` resolves when the prompt is live and the fork
+ * can be read.
  */
 export async function openFork(
   store: InboxStore | null,
@@ -281,9 +254,8 @@ export async function openFork(
 ): Promise<
   { ok: true; sessionId: string; window: ClaudeWindow; linked: boolean; ready: Promise<void> } | Refusal<"no-repo" | "no-transcript">
 > {
-  // While a live parked job (kind:"bg") owns this session's pane, the conversation the
-  // user sees — and means to fork — is the JOB's; this id's own transcript is frozen for
-  // the duration. Fork from the job's session so the fork resumes the on-screen history.
+  // While a live parked job (kind:"bg") owns this pane, the user sees, and means to fork, the job's
+  // conversation; this id's own transcript is frozen meanwhile.
   const sourceId = await shownSessionId(sessionId);
   const dir = (await resolveRestoreTarget(sourceId, repoPath)) ?? repoPath;
   if (!(await isDirectory(dir))) return { ok: false, reason: "no-repo" }; // for `createSession`'s reason
@@ -304,7 +276,6 @@ export async function openFork(
   return { ok: true, sessionId: forkId, window, linked, ready };
 }
 
-/** Fork from the phone: beside the active window, unfocused, and ready to open once this returns. */
 export async function forkSession(store: InboxStore | null, sessionId: string, repoPath: string, name?: string): Promise<SendResult> {
   const after = await getMainSession();
   if (!after) return { ok: false, reason: "no-session" };
@@ -319,12 +290,10 @@ export async function forkSession(store: InboxStore | null, sessionId: string, r
 }
 
 /**
- * Name the fork after its parent (see `inheritName`) so the two read as "<name>" and
- * "<name> 2" on every surface until the fork's own first prompt renames it. Call it before
- * the fork's window exists: a namer that lists the fork while it is still unnamed starts its
- * 5-minute rename cooldown, which then blocks the rename on its first prompt. The name is
- * the listed session's; the naming signal is the transcript the fork was copied from
- * (`sourceId`, which differs while a parked job owns the pane). Never throws.
+ * Makes the two read as "<name>" and "<name> 2" until the fork's own first prompt renames it. Call
+ * it before the fork's window exists: a namer that lists the fork unnamed starts its 5-minute
+ * rename cooldown, which then blocks that rename. `sourceId` is the transcript the fork was copied
+ * from; it differs from `parentId`, the listed session, while a parked job owns the pane.
  */
 async function seedForkName(parentId: string, sourceId: string, forkId: string): Promise<void> {
   try {
@@ -337,11 +306,9 @@ async function seedForkName(parentId: string, sourceId: string, forkId: string):
 }
 
 /**
- * Copy the parent's transcript to the fork's path, so the fork can be read and discovered before
- * its first turn: Claude writes the file only then, and appends to one that is already there
- * (ADR 25). Runs after boot. Never
- * replaces a file: someone at the desk can send the first prompt before this runs, and Claude's
- * own copy then holds the history. Never throws.
+ * Lets the fork be read and discovered before its first turn: Claude writes the file only then, and
+ * appends to one that is already there (ADR 25). Never replaces a file: someone at the desk can
+ * send the first prompt before this runs, and Claude's own copy then holds the history.
  */
 export async function seedForkTranscript(parentId: string, forkId: string, dir: string, projectsDir = PATHS.transcripts): Promise<void> {
   const dest = `${projectsDir}/${projectDirName(dir)}/${forkId}.jsonl`;
@@ -353,7 +320,6 @@ export async function seedForkTranscript(parentId: string, forkId: string, dir: 
     await link(copy, dest); // atomic, and fails when the file exists
   } catch (err) {
     traceCatch(err);
-    // The fork stays empty until its first turn, or already has its own file.
   } finally {
     await rm(copy, { force: true }).catch((err: unknown) => {
       traceCatch(err);
@@ -362,13 +328,9 @@ export async function seedForkTranscript(parentId: string, forkId: string, dir: 
 }
 
 /**
- * Whether — and where — an archived session can be resumed from the phone. "yes": its
- * original dir still exists, resume lands in place. "relocated": the original dir (a
- * worktree) is gone but the base repo survives — the restore route already relocates
- * there via recoverWorktreeTranscript, so the phone shows "restore in <repo>" instead
- * of hiding the button. "no": base repo gone too (or the transcript is), so there is
- * nowhere to resume; the thread stays readable. Cheap disk checks (`isDirectory`
- * — NOT `Bun.file().exists()`, which is false for directories). Never throws.
+ * "relocated": the original dir (a worktree) is gone but the base repo survives, and the restore
+ * route moves the session there (`recoverWorktreeTranscript`). `isDirectory`, not
+ * `Bun.file().exists()`, which is false for directories.
  */
 export async function restoreState(sessionId: string, repoPath: string, baseRepoPath: string): Promise<RestoreState> {
   if ((await resolveTranscriptPath(sessionId)) === null) return "no";
@@ -378,15 +340,10 @@ export async function restoreState(sessionId: string, repoPath: string, baseRepo
 }
 
 /**
- * Resume a session with no live pane (the phone's restore, a peer message waking it): launch
- * `claude --resume=<id>` in `repoPath` as a new tmux window and BLOCK until it's ready to drive. Registration (the
- * SessionStart hook writing paneId→sessionId) is the SUCCESS signal — a resume that never
- * registers within the cap failed (bad id / boot error) and returns `resume-failed` rather
- * than a false `ok`. Once registered, we keep polling until the pane's statusline renders
- * (prompt live / sendable) so a message the phone sends the instant it opens the session
- * lands instead of dropping into the boot window (verified: a send at registration-time,
- * before the prompt, is silently swallowed). `repoPath` is the directory the caller
- * resolved, already relocated to the base repo if the worktree is gone.
+ * Blocks until the resumed pane is ready to drive. Success is the SessionStart hook registering the
+ * pane: a resume that never registers failed (bad id, boot error). Then it waits for the
+ * statusline, because a message sent before the prompt is live is silently swallowed. The caller
+ * has already relocated `repoPath` to the base repo if the worktree is gone.
  */
 export async function restoreSession(sessionId: string, repoPath: string): Promise<SendResult> {
   if (!(await isDirectory(repoPath))) return { ok: false, reason: "no-repo" };
@@ -399,37 +356,29 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
   let registered = false;
   let trusted = false;
   for (let i = 0; i < 24; i++) {
-    await Bun.sleep(500); // up to ~12s for claude to boot, fire SessionStart, and reach the prompt
+    await Bun.sleep(500); // up to ~12s in all
     if (!registered && (await loadPaneSessions())[paneId] === sessionId) registered = true;
     if (registered && (await readPaneStatusline(paneId)).statusline) return { ok: true, sessionId };
-    // Clear the one-time "trust this folder?" gate. On RESUME (unlike a new session) the
-    // SessionStart hook can fire — registering the pane — while the trust prompt is still up
-    // and blocking the statusline/input, so this is NOT gated on `!registered`: check every
-    // cycle until the statusline confirms the prompt is live.
+    // Not gated on `!registered`: on a resume the SessionStart hook can fire while the trust gate
+    // is still up and blocking the input.
     if (!trusted && trustCursor(await capturePane(paneId)) !== null) {
       trusted = await acceptTrustPrompt(paneId);
     }
   }
-  // Registered but the prompt never rendered in time → launched, just slow (small residual
-  // send-drop risk, matches createSession). Never registered → the resume itself failed.
+  // Registered but not rendered in time: launched, just slow.
   return registered ? { ok: true, sessionId } : { ok: false, reason: "resume-failed" };
 }
 
-// --- Rewind: drive Claude's interactive /rewind picker via tmux --------------
-// Claude exposes no rewind-by-message API; the picker is a two-stage Ink overlay.
-// We drive it by KEYS but READ the screen at each step and abort (Esc) on any
-// mismatch — never blind-pressing the destructive option. Calibrated live against
-// claude 2.1.x: stage 1 lists user prompts oldest→newest with the cursor on
-// "(current)"; `Up` walks toward older entries. Stage 2 is a numbered menu whose
+// Claude has no rewind-by-message API, so this drives its /rewind picker by keys, reads the screen
+// at each step and aborts (Esc) on any mismatch. Calibrated on claude 2.1.x: stage 1 lists the
+// prompts oldest to newest with the cursor on "(current)"; stage 2 is a numbered menu whose
 // "Restore code …" options appear only when that checkpoint changed files.
 
 const PICKER_DONE = "Enter to continue";
 const PICKER_HEAD = "Restore the code and/or conversation";
-const KEY_GAP = 250; // ms — the verified floor for Claude's TUI to register arrow keys
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The selected entry's text within the picker block (the line carrying `❯`). */
 export function pickerCursorText(screen: string): string | null {
   const start = screen.indexOf(PICKER_HEAD);
   if (start === -1) return null;
@@ -440,7 +389,7 @@ export function pickerCursorText(screen: string): string | null {
   return null;
 }
 
-/** True when the cursor text (possibly truncated with …) is a prefix of expected. */
+/** The picker truncates a long prompt with …, so a prefix counts. */
 export function cursorMatches(cursorText: string, expected: string): boolean {
   const c = cursorText
     .replace(/[…]+$/, "")
@@ -450,7 +399,6 @@ export function cursorMatches(cursorText: string, expected: string): boolean {
   return norm(expected).startsWith(c.slice(0, Math.min(c.length, 40)));
 }
 
-/** Parse the stage-2 numbered menu into {num,label} entries. */
 export function parseModeMenu(screen: string): Array<{ num: number; label: string }> {
   const out: Array<{ num: number; label: string }> = [];
   for (const line of screen.split("\n")) {
@@ -460,12 +408,12 @@ export function parseModeMenu(screen: string): Array<{ num: number; label: strin
   return out;
 }
 
-/** Down-presses from the default (option 1) to the requested restore mode, or -1. */
+/** -1 when the menu doesn't offer the mode. */
 export function modeDowns(menu: Array<{ num: number; label: string }>, mode: "conversation" | "both"): number {
   const want = mode === "both" ? "Restore code and conversation" : "Restore conversation";
   const exact = menu.find((o) => o.label === want);
   if (exact) return exact.num - 1;
-  // "both" requested but no code changed → "Restore conversation" is the equivalent action
+  // No code changed: "Restore conversation" does the same.
   if (mode === "both") {
     const conv = menu.find((o) => o.label === "Restore conversation");
     if (conv) return conv.num - 1;
@@ -479,11 +427,9 @@ async function captureAfter(paneId: string, ms: number): Promise<string> {
 }
 
 /**
- * Rewind a session to the point BEFORE a specific user message. `upCount` is how many
- * `Up` presses from "(current)" reach that checkpoint (the caller computes it from the
- * message's position); `expectedText` is that message's text, used to VERIFY the cursor
- * landed correctly before committing. `mode`: "conversation" (safe) or "both" (also
- * restores files — destructive). Aborts cleanly on any mismatch.
+ * Rewinds to the point BEFORE a user message: `upCount` Ups from "(current)" reach it, and
+ * `expectedText` is checked against the cursor before committing. `mode` "both" also restores
+ * files, which is destructive.
  */
 export async function rewindSession(
   sessionId: string,
@@ -496,21 +442,19 @@ export async function rewindSession(
   }
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
-  // `/rewind` typed onto leftover input submits `<text>/rewind` as a message. A real draft
-  // has no safe home here (the rewind puts the rewound prompt into the input), so refuse.
+  // `/rewind` typed onto leftover text submits `<text>/rewind` as a message. A real draft has
+  // nowhere to go: the rewind puts the rewound prompt into the input.
   const input = await prepareInput(sessionId, paneId);
   if (!input.ok) return input;
   if (input.draft === "stash") return { ok: false, reason: "draft-present" };
-  // A completed rewind overwrites the input with the rewound prompt, and Claude's stash is
-  // lost with it (lab-verified).
+  // A completed rewind loses Claude's stash.
   if (stashPresent(await capturePane(paneId))) return { ok: false, reason: "stash-occupied" };
   if (input.draft === "discard" && !(await killInput(paneId))) return { ok: false, reason: "draft-clear-failed" };
   return rewindByPane(paneId, upCount, expectedText, mode);
 }
 
-/** The pane-level picker driver — expects an empty prompt (`rewindSession` ensures it). */
+/** Expects an empty prompt. */
 async function rewindByPane(paneId: string, upCount: number, expectedText: string, mode: "conversation" | "both"): Promise<SendResult> {
-  // Open the picker: type /rewind, submit.
   if (!(await sendLiteral(paneId, "/rewind"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(KEY_GAP);
   await sendKey(paneId, "Enter");
@@ -522,10 +466,9 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   }
   if (!screen.includes(PICKER_DONE)) {
     await sendKey(paneId, "Escape");
-    return { ok: false, reason: "rewind-unavailable" }; // not at prompt / picker didn't open
+    return { ok: false, reason: "rewind-unavailable" };
   }
 
-  // Stage 1: walk up to the target checkpoint, then VERIFY before selecting.
   for (let n = 0; n < upCount; n++) {
     await sendKey(paneId, "Up");
     await Bun.sleep(KEY_GAP);
@@ -538,7 +481,6 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   }
   await sendKey(paneId, "Enter");
 
-  // Stage 2: pick the restore mode by reading the numbered menu.
   screen = await captureAfter(paneId, 400);
   const downs = modeDowns(parseModeMenu(screen), mode);
   if (downs < 0) {
@@ -554,36 +496,22 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   return { ok: true };
 }
 
-// ---------------------------------------------------------------------------
-// Subagents — drill-in conversations for `Agent`/`Task` fan-out. Read-only over the
-// `<sessionId>/subagents/` directory that sits beside the main transcript JSONL.
-// The directory is the only 100%-coverage source: Workflow-/nested-spawned agents
-// have no main-transcript chip, so we list from disk, never from the active branch.
-// ---------------------------------------------------------------------------
-
-/** The `subagents/` directory beside a session's transcript (`…/<id>.jsonl` → `…/<id>/subagents`). */
+/** `…/<id>.jsonl` → `…/<id>/subagents`. */
 export function subagentsDir(transcriptPath: string): string {
   const base = transcriptPath.endsWith(".jsonl") ? transcriptPath.slice(0, -6) : transcriptPath;
   return `${base}/subagents`;
 }
 
-// agentIds are hex filename stems today; the charset rejects `/`,`.`,`_` so a decoded
-// path segment can never traverse out of the subagents dir (the only `_`-bearing files,
-// `aside_question-*`, have no meta and are never listed).
+// No `/`, `.` or `_`, so a decoded path segment can't leave the subagents dir.
 const AGENT_ID_RE = /^[a-z0-9-]+$/;
 
-/** Guard for a path-segment agentId — blocks traversal (`/`,`.`,`_`); see AGENT_ID_RE. */
 export function isValidAgentId(agentId: string): boolean {
   return AGENT_ID_RE.test(agentId);
 }
 
 /**
- * List a session's subagents from its `subagents/` directories: one entry per
- * `agent-<id>.meta.json`, with `status` read from the agent's own jsonl. A session that
- * moved project dirs (see `resolveTranscriptPaths`) has one such dir per transcript file
- * — agents spawned before the move live under the old dir — so pass every path and the
- * union is returned. Sorted by `(spawnDepth ?? 1, description)` for a stable order.
- * Never throws — a missing dir or unreadable meta yields [] / a skipped row.
+ * Read from disk, not from the transcript, where Workflow-spawned and nested agents have no chip. Pass
+ * every transcript path: agents spawned before the session moved project dirs live beside the old file.
  */
 export async function listSubagents(transcriptPaths: string[]): Promise<SubagentSummary[]> {
   const out: SubagentSummary[] = [];
@@ -592,8 +520,7 @@ export async function listSubagents(transcriptPaths: string[]): Promise<Subagent
   return out;
 }
 
-// An agent's meta file is written once, at spawn, so its parse is kept for the process:
-// Home lists every live session's agents on each refresh.
+// A meta file is written once, at spawn, and Home lists every live session's agents on each refresh.
 const metaCache = new Map<string, SubagentMeta>();
 
 async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
@@ -606,11 +533,11 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
       if (!meta) {
         try {
           const parsed = parseSubagentMeta(await Bun.file(`${dir}/${name}`).text());
-          if (!parsed) continue; // half-written meta — skip this row
+          if (!parsed) continue; // half-written
           meta = parsed;
         } catch (err) {
           traceCatch(err);
-          continue; // corrupt/unreadable (or half-written) meta — skip this row
+          continue;
         }
         metaCache.set(`${dir}/${name}`, meta);
       }
@@ -628,8 +555,7 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
         if (spawned) summary.startedAt = new Date(spawned).toISOString();
       }
       if (status !== "running") {
-        // A done agent's jsonl is immutable, so its mtime IS the completion instant —
-        // the phone groups "finished since your last prompt" vs older with it.
+        // A done agent's jsonl never changes again, so its mtime is when it finished.
         try {
           const stat = await Bun.file(jsonlPath).stat();
           if (stat) summary.finishedAt = new Date(stat.mtimeMs).toISOString();
@@ -641,17 +567,16 @@ async function listSubagentsIn(dir: string): Promise<SubagentSummary[]> {
     }
   } catch (err) {
     traceCatch(err);
-    return []; // missing dir / scan failure
+    return [];
   }
   return out;
 }
 
-// The opening user turn of a subagent is the (often huge) task brief; cap it so the
-// drill-in payload stays small — the body (the agent's actual work) is what matters.
+// The task brief is often huge; capping it keeps the drill-in payload small.
 const OPENING_TURN_CAP = 2048;
 
-// A fork's transcript opens on the parent's own `Agent` call, inherited with its context,
-// and its brief is the turn after: that call is dropped so the brief is the opening turn.
+// A fork's transcript opens on the parent's own `Agent` call, inherited with its context; dropping
+// that makes the brief the opening turn.
 export function capOpeningTurn(turns: TranscriptTurn[]): void {
   const lead = turns[0];
   if (
@@ -670,12 +595,8 @@ export function capOpeningTurn(turns: TranscriptTurn[]): void {
 }
 
 /**
- * A subagent's full conversation for the drill-in view: `slimTurns(parseTranscript(...))`
- * over `subagents/agent-<agentId>.jsonl`. Linear parse (every subagent record is
- * `isSidechain`, so `parseActiveBranch` falls back to linear anyway). The agent's file
- * lives under whichever project dir was live when it spawned, so every transcript file's
- * dir is tried (newest first — the common case). Returns null on a bad agentId
- * (traversal guard), an unresolvable session, or a missing/unreadable file.
+ * Null on a bad agentId or when no file is found. An agent's file lives under whichever project dir
+ * was live when it spawned, so every transcript's dir is tried, newest first.
  */
 export async function getSubagentTranscript(sessionId: string, agentId: string): Promise<SessionTranscript | null> {
   if (!isValidAgentId(agentId)) return null;
@@ -687,7 +608,7 @@ export async function getSubagentTranscript(sessionId: string, agentId: string):
       for await (const line of jsonlLines(agentPath)) lines.push(line);
     } catch (err) {
       traceCatch(err);
-      continue; // not under this dir — try the next-older one
+      continue;
     }
     const turns = slimTurns(parseTranscript(lines));
     capOpeningTurn(turns);
@@ -696,10 +617,8 @@ export async function getSubagentTranscript(sessionId: string, agentId: string):
   return null;
 }
 
-// The tool_use chip shows a one-line label plus, when tapped open, the other short
-// string fields that describe the call. Ship only these, capped — never the full `input`
-// (Write contents, Edit strings, Agent prompts), which is never rendered and is ~half
-// the payload.
+// Ship only the fields a chip shows, capped. The full `input` (Write contents, Edit strings, Agent
+// prompts) is never rendered and is about half the payload.
 const TOOL_ARG_CAP = 200;
 const TOOL_ARG_FIELDS = [
   "command",
@@ -715,14 +634,12 @@ const TOOL_ARG_FIELDS = [
   "to",
   "summary",
 ] as const satisfies readonly ToolArgField[];
-// Compile-time completeness assertion, not dead code: a ToolArgs field left out above fails
-// here (the phone would never get it).
+// Compile-time check, not dead code: a ToolArgs field left out above fails here.
 const _TOOL_ARG_FIELDS_COMPLETE: Exclude<ToolArgField, (typeof TOOL_ARG_FIELDS)[number]> extends never ? true : false = true;
 // Same kind: a raw turn must not pass as a SlimTurn, or unslimmed input could ship to the phone.
 const _RAW_TURN_IS_NOT_SLIM: TranscriptTurn extends SlimTurn ? false : true = true;
-// The chip renders a path whole (dim dir, bright filename), and a capped one would cut the
-// filename off. Absolute worktree paths in a monorepo do reach the cap. Paths are tens of
-// bytes; the cap exists to stop Write contents and long Bash command lines.
+// The chip shows a path whole, and a cut one would lose the filename: worktree paths in a monorepo
+// do reach the cap.
 const UNCAPPED_FIELDS: ReadonlySet<string> = new Set(["file_path", "notebook_path"]);
 const RESULT_HEAD_CAP = 120;
 
@@ -739,8 +656,7 @@ function slimToolUse(
       input[k] = UNCAPPED_FIELDS.has(k) || v.length <= TOOL_ARG_CAP ? v : v.slice(0, TOOL_ARG_CAP) + "…";
     }
   }
-  // An AskUserQuestion's input has none of the generic arg fields — lift the first
-  // question's text into `description` so even the fallback chip says what was asked.
+  // A question has none of the generic fields, so the fallback chip gets its text.
   if (b.name === "AskUserQuestion" && !input.description) {
     const qs = raw.questions;
     const q0 = Array.isArray(qs) ? qs[0] : undefined;
@@ -749,8 +665,7 @@ function slimToolUse(
       input.description = first.length <= TOOL_ARG_CAP ? first : first.slice(0, TOOL_ARG_CAP) + "…";
     }
   }
-  // A SendMessage between agents is often a whole report (a team agent's findings), and
-  // nowhere else on the phone shows it — ship the body uncapped for the chip to expand.
+  // Uncapped: often a whole report that nowhere else on the phone shows.
   if (b.name === "SendMessage" && typeof raw.message === "string" && raw.message) input.message = raw.message;
   const slim: TranscriptBlock<SlimToolInput> = { type: "tool_use", id: b.id, name: b.name, input };
   if (result) slim.result = result;
@@ -759,9 +674,8 @@ function slimToolUse(
 }
 
 /**
- * Question→answer pairs from an answered AskUserQuestion's result text, which reads
- * `Your questions have been answered: "Q"="A", "Q2"="A2". …`. Empty on any other shape
- * (declined, interrupted, quotes inside a question) — the caller falls back to the chip.
+ * The result reads `Your questions have been answered: "Q"="A", "Q2"="A2". …`. Empty on any other
+ * shape (declined, interrupted, quotes inside a question).
  */
 function parseQuestionAnswers(text: string): QuestionAnswer[] {
   if (!text.startsWith("Your questions have been answered:")) return [];
@@ -773,7 +687,6 @@ function parseQuestionAnswers(text: string): QuestionAnswer[] {
   return out;
 }
 
-/** The text of a tool_result's content: a string, or the text parts of a block array. */
 function toolResultText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -783,7 +696,6 @@ function toolResultText(content: RecordContent | undefined): string {
     .join("\n");
 }
 
-/** Outcome + capped first line + line count — what a chip can show of a tool's result. */
 function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_result" }>): ToolResultSummary {
   const lines = toolResultText(b.content)
     .split("\n")
@@ -798,13 +710,10 @@ function summarizeToolResult(b: Extract<TranscriptBlock, { type: "tool_result" }
 }
 
 /**
- * Keep only what the bridge UI renders — text, image markers and tool_use chips — and shrink
- * each to its displayed form. `thinking` is hidden and `tool_result` content is
- * frequently enormous (file reads, command output); both are dropped, but each result is
- * first reduced to a summary attached to its tool_use (paired by id across turns — Claude
- * records results as the NEXT user turn). tool_use inputs are trimmed to the capped
- * string fields the chip shows. A turn left empty purely by stripping is dropped; a
- * genuinely empty turn is preserved (mirrors `parseTranscript`).
+ * Keep only what the phone renders. `thinking` and `tool_result` content (file reads, command
+ * output) are dropped, each result first reduced to a summary on its tool_use, absent until the
+ * result lands. Claude records results in the NEXT user turn. A turn left empty by stripping is
+ * dropped; one that was already empty stays.
  */
 export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
   const results = new Map<string, Extract<TranscriptBlock, { type: "tool_result" }>>();
@@ -823,25 +732,22 @@ export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
     for (const b of t.content) {
       if (b.type === "text" || b.type === "image") content.push(b);
       else if (b.type === "tool_use" && b.name === "SubagentHandback") {
-        // The agent's final report travels as this call's `message` — show it as the
-        // agent's closing words, not as a chip.
+        // The agent's final report travels as this call's `message`: show it as its closing words.
         const message = b.input?.message;
         if (typeof message === "string" && message) content.push({ type: "text", text: message });
       } else if (b.type === "tool_use") {
         const res = results.get(b.id);
         const qa = res && b.name === "AskUserQuestion" && !res.is_error ? parseQuestionAnswers(toolResultText(res.content)) : undefined;
         const slim = slimToolUse(b, res && summarizeToolResult(res), qa);
-        // A question or plan approval waits on the user from its call to its result: the
-        // phone leaves that stretch out of "Worked" (docs/portkey.md § The thread as reports).
+        // It waits on the user until its result, and the phone leaves that stretch out of "Worked"
+        // (docs/portkey.md § The thread as reports).
         const answeredAt = resultAt.get(b.id);
         if (answeredAt && slim.type === "tool_use" && WAITS_ON_USER.has(b.name)) slim.answeredAt = answeredAt;
         content.push(slim);
       }
     }
     if (content.length === 0 && t.content.length > 0) continue;
-    // Rebuild with only the fields the client uses — the per-turn flags must ride along
-    // (the compact-summary divider, the queued/rewind-skip handling, and the command
-    // and bash turns all key on them).
+    // The client keys on these per-turn flags: one left out here never reaches it.
     const slim: SlimTurn = { role: t.role, content };
     if (t.at) slim.at = t.at;
     if (t.compactSummary) slim.compactSummary = true;
@@ -858,23 +764,15 @@ export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
   return out;
 }
 
-/**
- * Pure assembly of the transcript view from its already-read inputs. `openQuestion` is the pending tool's question when it is an
- * `AskUserQuestion`; otherwise only `pendingTool` is set.
- */
 export function buildSessionTranscript(turns: SlimTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
   const result: SessionTranscript = { turns };
-  const lastAssistant = lastAssistantMessage(turns);
-  if (lastAssistant !== undefined) result.lastAssistant = lastAssistant;
   Object.assign(result, pendingToolFields(pendingTool));
   return result;
 }
 
 /**
- * Shape a pending tool call into the transcript payload's pendingTool/openQuestion(s)
- * fields — shared by the full response (buildSessionTranscript) and the `?rev=`
- * unchanged fast path, which must keep shipping these: they come from the hook events
- * log and change while the transcript file doesn't.
+ * The `?rev=` unchanged reply ships these too: they come from the hook log and change while the
+ * transcript file doesn't.
  */
 export function pendingToolFields(
   pendingTool: PendingToolCall | null,
@@ -887,13 +785,9 @@ export function pendingToolFields(
 }
 
 /**
- * One revision string over EVERY file of a session's transcript (a cwd move re-homes the
- * JSONL, so one session can span several — see `resolveTranscriptPaths`). Only the live
- * (newest) file ever grows, so `count:totalSize:maxMtime:liveSince:epoch` moves on any append,
- * rewind, or file flip; the count term covers the flip instant itself, when a brand-new file
- * could otherwise leave size+mtime looking unchanged. `liveSince` (the live process's start,
- * see `parseActiveBranch`) changes the parsed turns without touching the files, so a resume
- * still reads as a new revision.
+ * One revision over every file of the transcript (`resolveTranscriptPaths`). The count covers the
+ * moment a cwd move opens a new file, when size and mtime could look unchanged. `liveSince` changes
+ * the parsed turns without touching the files (`parseActiveBranch`), so a resume is a new revision.
  */
 function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: number | null): string {
   let size = 0;
@@ -904,15 +798,12 @@ function combinedRev(stats: { size: number; mtimeMs: number }[], liveSince: numb
   }
   return `${stats.length}:${size}:${mtime}:${liveSince}:${REV_EPOCH}`;
 }
-// This process's start: a restart (new parser code) moves every rev, so a copy a phone holds
-// or saved re-downloads instead of keeping the old rendering on an `unchanged` reply. Revs
-// are only compared within the bridge process and against copies it handed out.
+// A restart can bring new parser code, so it moves every rev and a phone's held copy re-downloads.
 const REV_EPOCH = Date.now().toString(36);
 
 /**
- * Stat each path, dropping the ones that vanished between the glob and the stat
- * (retention cleanup of an old project dir). Order is preserved — oldest→newest in,
- * oldest→newest out — so the live file stays last.
+ * Drops paths that vanished between the glob and the stat (retention cleanup). Keeps the order: the
+ * live file is last.
  */
 async function statSurvivors(paths: string[]): Promise<{ path: string; stat: { size: number; mtimeMs: number } }[]> {
   const stats = await Promise.all(
@@ -932,10 +823,8 @@ async function statSurvivors(paths: string[]): Promise<{ path: string; stat: { s
 }
 
 /**
- * The transcript's current revision — its files' stats plus the live process's start
- * (matching the `rev` a full response carries), or null when no transcript exists. The
- * `/transcript?rev=` fast path compares this against the client's held rev — one memoized
- * path lookup, one stat per file, and a read of the native session files for `liveSince`.
+ * The `rev` a full response carries, without reading the transcript: the `/transcript?rev=` fast
+ * path compares it with the client's. Null when no transcript exists.
  */
 export async function transcriptRevAt(sessionId: string): Promise<{ paths: string[]; rev: string; liveSince: number | null } | null> {
   const files = await statSurvivors(await resolveTranscriptPaths(sessionId));
@@ -952,32 +841,28 @@ export async function transcriptRevAt(sessionId: string): Promise<{ paths: strin
 }
 
 /**
- * The live background scripts and workflows for a session's transcript files — the
- * transcript payload's `pendingScripts`, for the `?rev=` fast path to ship fresh: a
- * runner dying, an agent launching a script and a workflow's progress all change it
- * while the files don't.
+ * For the `?rev=` fast path to ship fresh: a runner dying, an agent launching a script and a
+ * workflow's progress change these while the files don't.
  */
 export async function pendingScriptsFor(paths: string[], liveSince: number | null): Promise<BackgroundTask[]> {
   return (await readActiveBranchCached(paths, liveSince)).pendingScripts;
 }
 
-/** A message still in Claude's input queue: its text, or when Claude Code enqueued it without one. */
+/** The message's text, or its enqueue time when Claude Code wrote none. */
 type QueuedEntry = string | { enqueuedAt: number };
 
-// Sends the bridge saw Claude queue, oldest first: `from`..`to` brackets the enqueue (the
-// pre-send mark to the read that found it). Only the bridge process records any.
+// Oldest first. `from`..`to` brackets the enqueue: the pre-send mark to the read that found it.
 const queuedSends: { path: string; from: number; to: number; text: string; enqueuedAt?: number }[] = [];
 
-/** Record a send confirmed queued, so `namedQueued` can name a text-less enqueue it wrote. Kept an hour. */
+/** Lets `namedQueued` name the text-less enqueue this send wrote. Kept an hour. */
 export function rememberQueuedSend(path: string, from: number, to: number, text: string): void {
   while (queuedSends.length > 0 && queuedSends[0]!.to < Date.now() - 3_600_000) queuedSends.shift();
   queuedSends.push({ path, from, to, text });
 }
 
 /**
- * The queue's texts, a text-less entry taking the text of the recorded send in the same
- * transcript whose window holds its enqueue time. One typed in the terminal has no text
- * anywhere, so it drops.
+ * A text-less entry takes the text of the recorded send in the same transcript whose window holds
+ * its enqueue time. One typed in the terminal has no text anywhere, so it drops.
  */
 export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
   return entries.flatMap((e) => {
@@ -994,27 +879,15 @@ export function namedQueued(entries: QueuedEntry[], paths: string[]): string[] {
 }
 
 /**
- * Replay a transcript's `queue-operation` records into the messages still queued at EOF.
- * These are op-log lines, not tree nodes (no `uuid`), so this cannot be derived from the
- * active-branch turns — it mirrors `parseBackgroundTasks`'s linear scan instead. Observed
- * ops (validated against real history): `enqueue` carries the text (none when queued
- * during a compaction — such an entry returns as its enqueue time, `namedQueued` names it,
- * and its delivery record's `sentAtMs` falls 0–16ms before that time), `dequeue` carries
- * null (a FIFO shift), `remove` carries the text of the entry Claude consumed mid-turn,
- * `popAll` drains everything (one record per drained entry — clearing is idempotent).
- * Task-notification payloads ride the same queue and must be replayed (a dequeue shifts
- * whatever is at the head) but are filtered from the returned survivors — they are
- * harness plumbing, not something the phone should show as a queued message.
+ * The messages still queued at the end of the file, replayed from its `queue-operation` records.
+ * `enqueue` carries the text, or none when queued during a compaction (its delivery record's `sentAtMs`
+ * then falls 0–16ms before the enqueue time). `dequeue` carries null and shifts the head, `remove`
+ * carries the text of the entry Claude took mid-turn, `popAll` writes one record per drained entry.
+ * Task notifications ride the same queue, so they are replayed, then left out of the result.
  *
- * The op log is NOT self-contained: `dequeue` carries null, so when the queue holds more
- * than one entry the replay cannot know which one Claude actually took (observed in real
- * history: enqueue A, enqueue B, dequeue, then `remove A` — proving the dequeue consumed
- * B, not the head). One such mismatch desyncs the model permanently and a long-delivered
- * message survives as a phantom "queued" bubble. So each survivor is reconciled against
- * delivery evidence (`deliveryNeedles`): if it later appears as a real conversational
- * record (`user` turn at turn-end, or `queued_command` attachment mid-turn), it was
- * consumed — drop it.
- * A genuinely queued message has landed nowhere yet, so it always survives this check.
+ * The log alone can't be trusted: with several entries queued, Claude's `dequeue` can take one that
+ * isn't the head, which would leave a delivered message queued here for good. So an entry that
+ * later appears as a real conversation record (`deliveryNeedles`) is dropped.
  */
 export function parseQueuedPending(jsonl: string | string[]): QueuedEntry[] {
   const replay = queueReplay();
@@ -1023,11 +896,8 @@ export function parseQueuedPending(jsonl: string | string[]): QueuedEntry[] {
 }
 
 /**
- * `parseQueuedPending`'s replay, fed one line at a time so a streamed read holds only the
- * queue, never the file. Each line is first checked as delivery evidence for the entries
- * already queued (a later conversational record carrying the text: only `user` and
- * `attachment` count, never a queue-operation on re-sent text or a torn line), then applied
- * as a queue op.
+ * Fed one line at a time, so a streamed read holds only the queue, never the file. Only `user` and
+ * `attachment` records count as delivery, never a queue-operation on re-sent text.
  */
 function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
   const queue: { text: string | null; at: number; needles: string[][]; delivered: boolean }[] = [];
@@ -1045,12 +915,11 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
           } else if (rec.type === "user" || rec.type === "attachment") e.delivered = true;
         } catch (err) {
           traceCatch(err);
-          // torn/partial line
         }
       }
       if (!line.includes('"queue-operation"')) return;
       const rec = parseRecord(line);
-      if (!rec) return; // torn/partial line
+      if (!rec) return;
       if (rec.type !== "queue-operation" || !rec.operation) return;
       switch (rec.operation) {
         case "enqueue":
@@ -1084,10 +953,8 @@ function queueReplay(): { feed(line: string): void; pending(): QueuedEntry[] } {
 }
 
 /**
- * What a queued entry's delivery looks like inside a later JSONL line: alternative sets of
- * JSON-escaped substrings, delivered when every needle of one set appears. Its own text
- * (a turn-end user record, a mid-turn `queued_command` attachment), or, for a slash
- * command, the `<command-name>`/`<command-args>` tags it lands as at turn end — under its
+ * Alternative sets of JSON-escaped substrings: a later line holding every needle of one set is the
+ * delivery. A slash command lands as its `<command-name>`/`<command-args>` tags, under its
  * plugin-namespaced name when queued bare (`/grill-me` lands as `/plugin:grill-me`).
  */
 function deliveryNeedles(text: string): string[][] {
@@ -1101,12 +968,8 @@ function deliveryNeedles(text: string): string[][] {
   return sets;
 }
 
-// Per-session cache of the parsed active branch, keyed by the joined file paths and
-// validated by every file's size+mtime plus `liveSince` (it gates the interrupt splice).
-// Any change — append OR rewind (which still appends a new branch), or a cwd move opening
-// a new file — grows a file, bumps an mtime, or changes the path set, so an unchanged key
-// means an unchanged parse:
-// re-use the parse instead of re-reading and re-parsing multi-MB logs on every refresh.
+// Saves re-parsing multi-MB logs on every refresh. Valid while every file's size and mtime stay the
+// same (a rewind appends too) and so does `liveSince`, which gates the interrupt splice.
 const branchCache = new Map<
   string,
   {
@@ -1121,14 +984,13 @@ const branchCache = new Map<
 >();
 
 /**
- * Drop every cached parse. For a reader that keeps its own slimmed copy (the preview
- * popup flipping through search results) — the cache holds the unslimmed turns.
+ * For a reader that keeps its own slimmed copy (the preview popup): the cache holds the unslimmed turns.
  */
 export function forgetTranscripts(): void {
   branchCache.clear();
 }
 
-/** The newest record's `cwd` — scan a few lines from the tail (nearly every record has one). */
+/** Nearly every record has a `cwd`, so the last few lines are enough. */
 function lastCwd(lines: string[]): string | null {
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 20; i--) {
     const cwd = parseRecord(lines[i]!)?.cwd;
@@ -1147,37 +1009,26 @@ interface BranchRead {
   cwd: string | null;
 }
 
-// Fresh object per call — callers hold and slim these arrays, so no shared singleton.
+// A new object per call: callers hold these arrays.
 function emptyBranch(): BranchRead {
   return { turns: [], pendingScripts: [], endedWorkflows: [], queuedPending: [], usage: null, rev: null, cwd: null };
 }
 
 /**
- * Read + parse a session's transcript across EVERY file it spans (oldest→newest —
- * a cwd move re-homes the JSONL to another project dir, chaining `parentUuid` across
- * files; see `resolveTranscriptPaths`). One merged line array feeds all four parsers:
- * the branch walk needs the cross-file uuid index, and the linear parsers (queue replay,
- * background tasks, usage) see the records in true write order because only the newest
- * file was ever appended to. Frozen older files are re-streamed when the live file
- * changes — bounded by what a single large live file already costs.
+ * Streams every file the session spans, oldest to newest (ADR 29), into one line array for all four
+ * parsers. That is true write order, because only the newest file was ever appended to.
  */
 async function readActiveBranchCached(allPaths: string[], liveSince: number | null): Promise<BranchRead> {
   try {
-    // An older (frozen) file can vanish between the glob and the stat — retention
-    // cleanup, a deleted project dir. Read the survivors rather than blanking the
-    // whole session; the 3s resolve TTL heals the path list right after.
+    // An older file can vanish before the stat (retention cleanup): read the survivors rather than
+    // blank the whole session.
     const files = await statSurvivors(allPaths);
     if (files.length === 0) return emptyBranch();
-    // liveSince changes the parse (see parseActiveBranch); it moves when the live process does.
     const statKey = files.map((f) => `${f.path}:${f.stat.size}:${f.stat.mtimeMs}`).join(";") + `|${liveSince}`;
     const cacheKey = files.map((f) => f.path).join(";");
     const hit = branchCache.get(cacheKey);
-    // pendingScripts is derived per READ, not cached: the runner-liveness probe must
-    // keep running while the files — and thus the cache entry — sit still, or a wait
-    // whose runner died would stay visible until the transcript next changes. The
-    // agents' scripts join here for the same reason: their launches are in the agents'
-    // own files (`scanAgentScripts`), which change without these files changing, and so
-    // does a workflow's progress (its run dir).
+    // Derived on every read, never cached: a runner dying, an agent launching a script and a
+    // workflow's progress all happen while these files sit still.
     const live = async (tasks: BackgroundTask[]) =>
       withWorkflowProgress(await liveScripts([...tasks, ...(await agentScriptsAt(files[files.length - 1]!.path))]));
     if (hit && hit.statKey === statKey)
@@ -1190,9 +1041,8 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
         rev: hit.rev,
         cwd: hit.cwd,
       };
-    // One streamed pass builds the line array all four parsers share: no contiguous
-    // multi-MB string, and no re-splitting per parser (each split re-copies every line —
-    // on macOS the freed copies ratchet the process RSS permanently).
+    // One array for all the parsers: each splitting its own string would re-copy every line, and on
+    // macOS the freed copies ratchet the process RSS for good.
     const lines: string[] = [];
     for (const f of files) for await (const line of jsonlLines(f.path)) lines.push(line);
     const entry = {
@@ -1202,9 +1052,6 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
         liveSince,
       ),
       turns: parseActiveBranch(lines, liveSince),
-      // Piggybacked on the same read: background tasks, the queued-message replay, and
-      // context usage change only when the files do (all are transcript records), so
-      // one cache covers all of them.
       backgroundTasks: parseBackgroundTasks(lines),
       queuedPending: parseQueuedPending(lines),
       usage: contextUsageFromLines(lines),
@@ -1222,25 +1069,15 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
     };
   } catch (err) {
     traceCatch(err);
-    return emptyBranch(); // missing/unreadable transcript
+    return emptyBranch();
   }
 }
 
-/**
- * Aggregate a live session's transcript view: ordered turns + last assistant text +
- * the pending tool/question (sourced from the hook log — pending interactions
- * are not in the transcript before they resolve).
- */
+/** The pending tool comes from the hook log: it isn't in the transcript before it resolves. */
 export async function getTranscript(sessionId: string): Promise<SessionTranscript> {
   const paths = await resolveTranscriptPaths(sessionId);
-  // Reconstruct the ACTIVE conversation branch (see `parseActiveBranch`): the JSONL is a
-  // tree, and a rewind/edit can SHRINK the logical conversation, so an append-only
-  // byte-delta would leak abandoned-branch turns. We read every file the session spans
-  // and rebuild the leaf→root path each time, always returning a full replacement (no
-  // cursor). The full re-parse is gated behind a per-file size+mtime cache plus the live
-  // process's start (a resume changes it without writing), so an idle session re-uses
-  // the prior parse instead of re-reading multi-MB logs every refresh. Subagent listing
-  // and the last-prompt boundary only need the paths — overlap them with the branch read.
+  // A full replacement every time, never a byte delta: the JSONL is a tree, and a rewind or edit
+  // can SHRINK the conversation.
   const [branch, subagents, lastPromptAt] = await Promise.all([
     readActiveBranchCached(paths, await liveProcessStartedAt(sessionId)),
     listSubagents(paths),
@@ -1252,20 +1089,14 @@ export async function getTranscript(sessionId: string): Promise<SessionTranscrip
   const queuedPending = namedQueued(branch.queuedPending, paths);
   if (queuedPending.length > 0) result.queuedPending = queuedPending;
   if (branch.rev) result.rev = branch.rev;
-  // Usage rides the same cached read — no separate tail read of the file.
   if (branch.usage) result.usage = branch.usage;
   if (branch.cwd) result.cwd = branch.cwd;
-  // Omitted entirely when the session fanned out to no subagents.
   if (subagents.length > 0) result.subagents = subagents;
   if (lastPromptAt !== null) result.lastPromptAt = new Date(lastPromptAt).toISOString();
   return result;
 }
 
-/**
- * The newest real prompt across the session's files: almost always in the live (last)
- * file; older files are only consulted when the live one holds no prompt yet — i.e.
- * right after a cwd move, before the user types again in the new file.
- */
+/** Older files matter only right after a cwd move, before the user types again in the new one. */
 async function lastPromptAtAcross(paths: string[]): Promise<number | null> {
   for (let i = paths.length - 1; i >= 0; i--) {
     const at = await readLastPromptAt(paths[i]!);
@@ -1275,10 +1106,8 @@ async function lastPromptAtAcross(paths: string[]): Promise<number | null> {
 }
 
 /**
- * Tokens in context per the newest record among `lines`, scanned back-to-front: the last
- * assistant `usage` (input + cache_creation + cache_read — what Claude Code's statusline
- * input sums), unless a compaction is newer — then its `postTokens`, since no reply has
- * measured the context yet (Claude Code's own statusline reads 0 until one does).
+ * The newest record wins: an assistant `usage` (input + cache_creation + cache_read, as Claude Code's
+ * statusline sums it), or a compaction's `postTokens` when no reply has measured the context since.
  */
 export function contextUsageFromLines(lines: string[]): ContextUsage | null {
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -1286,7 +1115,7 @@ export function contextUsageFromLines(lines: string[]): ContextUsage | null {
     const boundary = line.includes('"compact_boundary"');
     if (!boundary && !line.includes('"usage"')) continue;
     const rec = parseRecord(line);
-    if (!rec) continue; // half-written last line — skip it
+    if (!rec) continue;
     if (boundary && rec?.subtype === "compact_boundary") {
       const post = rec.compactMetadata?.postTokens;
       return typeof post === "number" ? { tokens: post } : null;
@@ -1302,10 +1131,8 @@ export function contextUsageFromLines(lines: string[]): ContextUsage | null {
 }
 
 /**
- * Among live panes mapping to `sessionId`, return the LAST matching entry in
- * `paneMap` iteration order; null if none. That order isn't write order:
- * `loadPaneSessions` adds each pane as its file read finishes, so with two live panes
- * recorded for one session, either can be picked.
+ * With two live panes recorded for one session either can win: `loadPaneSessions` adds each pane as
+ * its file read finishes.
  */
 export function pickPane(sessionId: string, paneMap: Record<string, string>, livePaneIds: Set<string>): string | null {
   let pick: string | null = null;
@@ -1316,10 +1143,8 @@ export function pickPane(sessionId: string, paneMap: Record<string, string>, liv
 }
 
 /**
- * Resolve a session's live tmux pane. Primary source is the SessionStart-hook map
- * (per-pane files under `panes/`), reverse-looked-up against live panes: no `ps` for a
- * session found there. A session the hook never recorded resolves through the rule discovery lists it by
- * (`paneSessionId`), so whatever the phone shows, it can send to.
+ * The SessionStart hook's map first, which needs no `ps`. A session the hook never recorded resolves by
+ * the rule discovery lists it by (`paneSessionId`), so whatever the phone shows, it can send to.
  */
 export async function resolveSessionPane(sessionId: string): Promise<string | null> {
   const [paneMap, panes] = await Promise.all([loadPaneSessions(), listPanes()]);
@@ -1331,10 +1156,8 @@ export async function resolveSessionPane(sessionId: string): Promise<string | nu
   const byRule = claude.find((c) => paneSessionId(c, paneMap) === sessionId);
   if (byRule) return byRule.pane.paneId;
 
-  // A parked job (kind:"bg") renders into its PARENT's pane and never gets a pane of
-  // its own: `panes/` holds the parent's id and its process carries no --resume id. Resolve
-  // through the parent so job-addressed actions (a held question's answer, sends
-  // retiring against the job transcript) land on the pane actually showing them.
+  // A parked job (kind:"bg") renders into its PARENT's pane and never gets its own, so resolve
+  // through the parent.
   for (const [parent, job] of await parkedJobSessions()) {
     if (job === sessionId && parent !== sessionId) {
       const parentPane = pickPane(parent, paneMap, livePaneIds);
@@ -1345,14 +1168,9 @@ export async function resolveSessionPane(sessionId: string): Promise<string | nu
 }
 
 /**
- * Interrupt a running turn by sending `Escape` to the pane — the TUI's own stop key
- * (also used by `rewindByPane`) — and report what it did to the turn (`escapeOutcome`).
- * Fails on no-pane, like `sendMessage`, and with `still-running` when Claude hasn't
- * stopped by the deadline.
- *
- * Note: an interrupt fires NO `Stop` hook, so the event-sourced status latches at
- * "running". Claude's native status file (`nativeStatus`, the primary source) de-latches
- * it to "ready"; the bridge's `/interrupt` route pushes that flip via SSE.
+ * `still-running`: Claude hadn't stopped by the deadline. An interrupt fires NO `Stop` hook, so the
+ * event-sourced status stays "running"; Claude's native status file (`nativeStatus`) turns it to
+ * "ready", and the bridge's `/interrupt` route pushes that.
  */
 export async function interruptSession(sessionId: string): Promise<InterruptReply> {
   const paneId = await resolveSessionPane(sessionId);
@@ -1369,16 +1187,18 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
 }
 
 /**
- * What an Escape sent just after `mark` did to the running turn, when nothing was queued; null
- * when Claude is still running at the deadline. Claude writes the interrupt marker for a turn it
- * keeps, and none for one it reverts. A first answer has no record until its first block ends,
- * so a prompt with nothing after it is a revert only when Claude's input box holds it again, or
- * once Claude is idle: otherwise the Escape may not have stopped it. It takes both signs: a
- * background agent keeps the status busy, and a prompt taller than the pane hides the box. The
- * marker lands ~100ms after the status goes idle (Claude Code 2.1.x, lab), hence the settle
- * time. An idle session whose newest record isn't a
- * prompt had finished before the Escape, or hasn't written the prompt yet: only the deadline
- * tells them apart. No readable status counts as kept, since a wrong revert loses an answer.
+ * What an Escape sent just after `mark` did to the running turn, when nothing was queued
+ * (docs/pane-input.md § Interrupts); null when Claude is still running at the deadline.
+ *
+ * Claude writes the interrupt marker for a turn it keeps, up to ~100ms after the status goes idle
+ * (2.1.x), hence `settleMs`. A first answer has no record until its first block ends, so an
+ * unanswered prompt is a revert only when the input box holds it again or Claude is idle. Either
+ * sign can be missing: a background agent keeps the status busy, and a prompt taller than the pane
+ * hides the box.
+ *
+ * An idle session whose newest record isn't a prompt had finished before the Escape, or hasn't
+ * written the prompt yet: only the deadline tells them apart. No readable status counts as kept,
+ * since a wrong revert loses an answer.
  */
 export async function escapeOutcome(
   mark: () => Promise<{ path?: string; size: number }>,
@@ -1401,13 +1221,12 @@ export async function escapeOutcome(
   }
 }
 
-/** Whether the input box holds all of `prompt`: a draft that only starts like it, or a pasted image alone, doesn't count. */
+/** A draft that only starts like the prompt, or a pasted image alone, doesn't count. */
 function holdsPrompt(box: string, prompt: string): boolean {
   const bare = bareText(box);
   return bare !== "" && bare === bareText(prompt);
 }
 
-/** Whether Claude wrote its "[Request interrupted by user…]" record past byte `from`. */
 async function interruptMarkerAfter(path: string, from: number): Promise<boolean> {
   try {
     for await (const { line } of completeLines(path, { from })) {
@@ -1417,12 +1236,12 @@ async function interruptMarkerAfter(path: string, from: number): Promise<boolean
       if (turn?.role === "user" && turn.content.some((b) => b.type === "text" && isInterruptText(b.text))) return true;
     }
   } catch (err) {
-    traceCatch(err); // read again on the next poll
+    traceCatch(err);
   }
   return false;
 }
 
-/** The prompt that is the main conversation's newest record, so nothing has answered it; else null. */
+/** The newest record of the main conversation if it is a prompt; null once anything answered it. */
 function unansweredPrompt(path: string): { text: string; at: string } | null {
   for (const line of linesNewestFirst(path, 4 * 1024 * 1024)) {
     const rec = parseRecord(line);
@@ -1434,9 +1253,8 @@ function unansweredPrompt(path: string): { text: string; at: string } | null {
 }
 
 /**
- * Whether Claude's queue held messages at an Escape sent just after `mark`: queued at the
- * mark, or — when Claude hadn't flushed the enqueue yet — the user's enqueue the Escape's
- * auto-submit writes past it, or the compaction the Escape canceled. A revert writes none.
+ * Claude sometimes flushes the enqueue only with the Escape's auto-submit, so one written past the
+ * mark counts too, and so does the compaction the Escape canceled. A revert writes none.
  */
 export async function queuedAtEscape(mark: { path: string; size: number }): Promise<boolean | undefined> {
   const atMark = await queuedAtMark(mark);
@@ -1445,10 +1263,9 @@ export async function queuedAtEscape(mark: { path: string; size: number }): Prom
 }
 
 /**
- * Whether Claude's input queue held messages at `mark`, taken just before an Escape: a
- * non-empty queue auto-submits instead of reverting (docs/pane-input.md § Interrupts). Read
- * after the Escape so it never delays it; the bound keeps out the drain the Escape causes.
- * Undefined when unreadable.
+ * `mark` is taken just before an Escape: a non-empty queue auto-submits instead of reverting
+ * (docs/pane-input.md § Interrupts). Read after the Escape so it never delays it; the bound keeps
+ * out the drain the Escape causes. Undefined when unreadable.
  */
 export async function queuedAtMark(mark: { path: string; size: number }): Promise<boolean | undefined> {
   try {
@@ -1461,7 +1278,6 @@ export async function queuedAtMark(mark: { path: string; size: number }): Promis
   }
 }
 
-/** End of the session's live transcript file — the mark `userEnqueueAfter` and `queuedAtMark` read from. */
 export async function transcriptMark(sessionId: string): Promise<{ path: string; size: number } | null> {
   const txId = await shownSessionId(sessionId);
   const path = (await resolveTranscriptPaths(txId)).at(-1);
@@ -1469,18 +1285,14 @@ export async function transcriptMark(sessionId: string): Promise<{ path: string;
 }
 
 /**
- * Whether an enqueue of a user message is appended past `mark` within `timeoutMs`. A send
- * to a busy session was queued iff one lands past the pre-send mark — look for the record,
- * not the queue's state, since an Escape right after the send drains it at once. Claude
- * flushes the line a beat late, sometimes only with the auto-submit an Escape triggers, so
- * poll; a send that started a turn instead times out as false. Harness entries (a Monitor's
- * notifications) don't count: they arrive any time. An enqueue with no text does: Claude
- * Code writes a message queued during a compaction without it (93 of the 97 text-less
- * enqueues in a week came just before a compaction ended).
+ * A send to a busy session was queued iff a user message's enqueue lands past the pre-send mark.
+ * Look for the record, not the queue's state: an Escape right after the send drains it at once.
+ * Claude flushes the line late, sometimes only with the auto-submit an Escape triggers, so poll.
+ * Harness entries (a Monitor's notifications) don't count: they arrive any time. An enqueue with no
+ * text does: Claude Code writes a message queued during a compaction without it.
  *
- * `canceledCompaction` also counts a dequeue plus a "Compaction canceled." record: an
- * Escape during a compaction cancels it and the queue auto-submits, the entry having been
- * enqueued (with no text, so `queuedAtMark` can't see it) before the mark.
+ * `canceledCompaction` also counts a dequeue plus a "Compaction canceled." record: an Escape during a
+ * compaction cancels it and the queue auto-submits an entry enqueued, with no text, before the mark.
  */
 export async function userEnqueueAfter(
   mark: { path: string; size: number },
@@ -1488,7 +1300,7 @@ export async function userEnqueueAfter(
   { canceledCompaction = false } = {},
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  let offset = mark.size; // past the complete lines already scanned — each poll reads only new bytes
+  let offset = mark.size;
   let dequeued = false;
   let canceled = false;
   for (;;) {
@@ -1507,7 +1319,6 @@ export async function userEnqueueAfter(
       }
     } catch (err) {
       traceCatch(err);
-      // unreadable file — retry until the deadline
     }
     if (Date.now() >= deadline) return false;
     await Bun.sleep(50);
@@ -1515,13 +1326,9 @@ export async function userEnqueueAfter(
 }
 
 /**
- * Clear the pane's input box — called by the phone after a confirmed interrupt-revert.
- * A pre-stream interrupt on an empty input makes Claude Code move the prompt text back
- * into its own input box (ADR 9). Once the phone composer has restored that text, the
- * copy left in the pane is a trap: an occupied input flips every FUTURE pre-stream
- * interrupt from revert to keep, and feeds the next send's draft guard a phantom draft.
- * Killed, not erased — the text lands in Claude's kill-ring, so C-y at the Mac still
- * recovers it. Fails on no-pane like the other send-keys ops.
+ * Clears the prompt text a pre-stream interrupt moved back into Claude's input box (ADR 9), once
+ * the phone has restored it. Left there, it flips every FUTURE pre-stream interrupt from revert to
+ * keep and reads as a draft on the next send. C-y at the Mac still recovers it.
  */
 export async function clearPaneInput(sessionId: string): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
@@ -1529,23 +1336,18 @@ export async function clearPaneInput(sessionId: string): Promise<SendResult> {
   return (await killInput(paneId)) ? { ok: true } : { ok: false, reason: "clear-failed" };
 }
 
-/** True when an AskUserQuestion is open (vs. a permission prompt or no pending tool). */
 export function hasOpenQuestion(pending: PendingToolCall | null): pending is PendingToolCall & { question: PendingQuestion } {
   return pending?.name === "AskUserQuestion" && !!pending.question;
 }
 
-/** One keystroke action in a composed message — image paste, caption text, or submit. */
 type MessageStep =
-  | { kind: "paste"; text: string } // bracketed-paste an image path → becomes [Image #N]
-  | { kind: "literal"; text: string } // type caption text literally
-  | { kind: "enter" }; // submit
+  | { kind: "paste"; text: string } // bracketed paste of an image path, which becomes [Image #N]
+  | { kind: "literal"; text: string }
+  | { kind: "enter" };
 
 /**
- * Pure builder for the keystroke sequence of a message (extracted for testability,
- * mirroring `questionAnswerKeys`). Images are pasted FIRST — each becomes its own
- * `[Image #N]` in the prompt — then the caption (with a leading space to separate it from
- * the trailing marker), then a single terminal Enter to submit. Empty caption / no images
- * are both fine: text-only → `[literal, enter]`; image-only → `[paste…, enter]`.
+ * Images go FIRST: each becomes an `[Image #N]`, then the caption with a leading space to separate
+ * it from the last marker.
  */
 export function composeMessageSteps(text: string, imagePaths: string[] = []): MessageStep[] {
   const steps: MessageStep[] = imagePaths.map((p) => ({ kind: "paste", text: p }));
@@ -1556,39 +1358,24 @@ export function composeMessageSteps(text: string, imagePaths: string[] = []): Me
 }
 
 /**
- * What a send does with text already in the pane's input: nothing (empty), `stash` a real
- * Mac-side draft, or `discard` (cut, never restored) a leftover of an already-submitted prompt
- * (see `isSubmittedText`), a draft the phone copied into the message, or a draft on top of a
- * held stash (`prepareInput`).
+ * `stash` keeps a real Mac-side draft. `discard` cuts text that is never restored: a leftover of a
+ * submitted prompt (`isSubmittedText`), a draft the phone copied into the message, or a draft on
+ * top of a held stash (`prepareInput`).
  */
 type DraftAction = "none" | "stash" | "discard";
 
-/** One step in the full send plan — the message steps plus the draft guard. */
 type SendStep =
-  | { kind: "stash" } // Claude's own Ctrl+S stash of a Mac-side draft; Claude pops it on our submit, `restashAfterSubmit` puts it back
-  | { kind: "discard" } // cut the draft (killInput), never brought back
-  | { kind: "text"; text: string } // text-only: the proven coalescing-safe literal+Enter
-  | { kind: "paste"; text: string } // bracketed-paste an image path → [Image #N]
-  | { kind: "literal"; text: string } // type caption text literally
-  | { kind: "submit"; held?: boolean }; // verify-retry Enter after image paste(s); `held`: a stash pops into the box on submit
+  | { kind: "stash" } // Claude's own Ctrl+S; Claude pops it on our submit and `restashAfterSubmit` puts it back
+  | { kind: "discard" }
+  | { kind: "text"; text: string }
+  | { kind: "paste"; text: string }
+  | { kind: "literal"; text: string }
+  | { kind: "submit"; held?: boolean }; // verify-retry Enter; `held`: a stash pops into the box on submit
 
 /**
- * Pure builder for the complete tmux interaction of a send (extracted for testability,
- * mirroring `composeMessageSteps` / `questionAnswerKeys`). This is where the keystroke
- * ORDER and the draft-guard GATING live — the part worth locking down — leaving
- * `runSendStep` a thin map from step → tmux call.
- *
- * Body: text-only stays the single coalescing-safe `text` step (NOT the image submit-loop,
- * whose paste-ingestion retry is unnecessary for plain text and would change proven
- * behavior). With images, `composeMessageSteps`' paste/literal steps pass through and its
- * terminal `enter` becomes the verify-retry `submit`.
- *
- * Draft guard: the Mac may be attached with a half-typed draft in the prompt. A bare send
- * types our message onto the END of that draft and submits BOTH as one turn. So when a
- * draft is present the body starts with `stash` (Claude's own Ctrl+S — see `stashInput`).
- * Claude puts the draft back into the input after our submit, and the sender stashes it
- * again (`restashAfterSubmit`), so it waits, unsubmitted, for when the user returns to the
- * Mac. A `discard` draft is cut instead (`DraftAction` lists which).
+ * Without the draft guard, a send types the message onto the END of a half-typed Mac draft and
+ * submits BOTH as one turn. Text-only stays the single `text` step (`sendTextAndEnter`): the image
+ * submit's retry is only for paste ingestion.
  */
 export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAction, held = false): SendStep[] {
   const body: SendStep[] =
@@ -1601,19 +1388,18 @@ export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAc
   return draft === "stash" ? [{ kind: "stash" }, ...body] : body;
 }
 
-/** The bound on each of `killInput`'s walks (Downs to the last row, then C-u kills). */
+/** Bounds each of `killInput`'s walks. */
 const KILL_STEPS = 12;
 
 /**
- * Whether `killInput` can clear the live box within its bounded walk: a hard newline can
- * cost a second C-u, so a box taller than half the kill budget may be left half-cut.
+ * A hard newline can cost a second C-u, so a box taller than half the kill budget may be left half-cut.
  */
 export function fitsKillInput(lines: string[]): boolean {
   const rows = inputBoxRows(lines);
   return rows > 0 && rows * 2 <= KILL_STEPS;
 }
 
-/** How many rows the live input box spans (0 when no box is on screen). */
+/** 0 when no box is on screen. */
 function inputBoxRows(lines: string[]): number {
   const top = inputBoxRow(lines);
   if (top === -1) return 0;
@@ -1623,27 +1409,21 @@ function inputBoxRows(lines: string[]): number {
 }
 
 /**
- * Kill the pane's ENTIRE input into Claude's kill-ring, from any cursor position.
- * Claude's input editor is display-row scoped: one C-u kills only from the cursor to the
- * start of its row, and repeated C-u walks upward — rows BELOW the cursor and wrapped
- * continuation rows survive a single C-u. A reverted prompt (see `clearPaneInput`) leaves
- * the cursor mid-text, which is how sends used to splice the message into leftover draft
- * rows. So: walk to the last row first, then C-e to the row end, then kill row by row until
- * the input reads empty. The walk is one Down at a time and must not leave the input: from
- * the last row Down selects the footer's background-task item, and a second Down opens the
- * task manager over the box. It stops on the last row when the cursor cell shows; Claude
- * hides that cell while its terminal is unfocused, so otherwise it stops when focus has left
- * the input and hands it back with Up, which lands on the last row (lab-verified). Up must
- * NEVER be sent from inside the input: at the top row it RECALLS history and replaces it.
- * Consecutive kills accumulate into ONE kill-ring chain, so a later single C-y restores
- * the whole draft, newlines included — but ANY motion (or typing) between kills RESETS
- * the chain (verified: the earlier chunk drops out of the yank). Hence the strict shape
- * here: all motions first, then only kills — never retry with a second walk. The Downs
- * are gapped (100ms — the input editor registered arrows reliably at 60-80ms in the same
- * lab; the picker's 250ms KEY_GAP floor is a different widget). Returns whether an empty
- * input box is on screen; callers fail loud on false — proceeding would splice the message
- * into the remnant, or type it into whatever covers the box.
- * All verified against a live pane (ADR 9).
+ * Kill the pane's ENTIRE input into Claude's kill ring, from any cursor position (verified against
+ * a live pane, ADR 9). Returns whether an empty input box is on screen. On false, callers must not
+ * type: the message would be spliced into what is left, or typed into whatever covers the box.
+ *
+ * C-u kills only from the cursor to the start of its display row, then walks upward, so rows BELOW
+ * the cursor survive it: walk to the last row first. That walk goes one Down at a time and must not
+ * leave the input: from the last row Down selects the footer's background-task item, and a second
+ * Down opens the task manager over the box. It stops on the last row when the cursor cell shows.
+ * Claude hides that cell while its terminal is unfocused; then it stops when focus has left the
+ * input and hands it back with Up. NEVER send Up from inside the input: at the top row it RECALLS
+ * history and replaces the draft.
+ *
+ * Consecutive kills form ONE kill-ring chain, so a single C-y restores the whole draft, but ANY motion
+ * or typing between kills resets it: all motions first, then only kills, and never a second walk. The
+ * input registered Downs reliably at 60-80ms, hence 100ms; KEY_GAP is the /rewind picker's floor.
  */
 async function killInput(paneId: string): Promise<boolean> {
   for (let i = 0; i < KILL_STEPS; i++) {
@@ -1668,13 +1448,10 @@ async function killInput(paneId: string): Promise<boolean> {
 }
 
 /**
- * Stash the pane's draft with Claude's own Ctrl+S (`chat:stash`): the whole input from any
- * cursor position, pasted images included, and Claude puts it back into the input after the
- * next submit — a message, a slash command, a send queued mid-turn (lab-verified). The stash
- * has one slot, so callers check `stashPresent` first: a second Ctrl+S destroys the first
- * stash — no Ctrl+Y or Meta+Y brings it back (2.1.337 lab). Ctrl+S on an EMPTY box pops the
- * stash instead. A shell-mode draft stashes too, leaving shell mode. Returns whether the box
- * emptied under the stash marker.
+ * Ctrl+S takes the whole input from any cursor position, pasted images included, and Claude puts it
+ * back after the next submit. One slot: a second Ctrl+S destroys the first stash (2.1.337), so
+ * callers check `stashPresent` first. On an EMPTY box it pops the stash instead. Returns whether
+ * the box emptied under the stash marker.
  */
 async function stashInput(paneId: string): Promise<boolean> {
   await sendKey(paneId, "C-s");
@@ -1683,17 +1460,16 @@ async function stashInput(paneId: string): Promise<boolean> {
     const styled = await capturePane(paneId, { escapes: true });
     const typed = flattenStyled(styled, true);
     const plain = flattenStyled(styled, false);
-    // A shell draft's stash must also leave shell mode (2.1.337 does): the message typed next
-    // into an empty `! ` prompt would run as bash.
+    // A shell draft's stash must also leave shell mode: the message typed next into an empty `! `
+    // prompt would run as bash.
     if (inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed) && stashPresent(plain) && !shellModeInput(plain)) return true;
   }
   return false;
 }
 
 /**
- * Whether Claude holds a stashed draft: its marker in the slot above the input box, where it
- * shares the row with other hints (`Ctrl+Y to paste deleted text · › stashed`). Claude
- * 2.1.326 renders it as `draft stashed`; earlier releases as `› stashed`.
+ * Claude's stash marker shares the row above the box's top rule with other hints. Claude 2.1.326
+ * renders it as `draft stashed`; earlier releases as `› stashed`.
  */
 export function stashPresent(capture: string): boolean {
   const lines = capture.split("\n");
@@ -1704,10 +1480,9 @@ export function stashPresent(capture: string): boolean {
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
 
 /**
- * A draft too tall to cut (`fitsKillInput`) or holding a paste/image placeholder: the capture
- * has only the placeholder, so a copy would send that rather than the content. A shell draft
- * must fit one row: `shellModeInput` reads only the `!` row, so a copy of a wrapped command
- * would run it truncated, and C-u cuts only the cursor's row.
+ * A draft too tall to cut (`fitsKillInput`), or one holding a paste or image, which the capture has
+ * only as a placeholder. A shell draft must fit one row: `shellModeInput` reads only the `!` row,
+ * so a copy of a wrapped command would run it truncated, and C-u cuts only the cursor's row.
  */
 function macOnly(plain: string, draft: string, shell: boolean): boolean {
   const lines = plain.split("\n");
@@ -1715,9 +1490,7 @@ function macOnly(plain: string, draft: string, shell: boolean): boolean {
 }
 
 /**
- * Read a styled (`escapes`) capture the way `prepareInput` does: ghost text is not a draft,
- * a pasted block reads as its `[Pasted text #N]` placeholder. Null when the box is empty and
- * nothing is stashed, or when no box is on screen (a dialog covers it).
+ * Null when the box is empty and nothing is stashed, or when no box is on screen (a dialog covers it).
  */
 export function parseMacDraft(styled: string): MacDraft | null {
   const plain = flattenStyled(styled, false);
@@ -1731,10 +1504,8 @@ export function parseMacDraft(styled: string): MacDraft | null {
 }
 
 /**
- * The pane's draft and stash, minus a leftover of a submitted prompt (a send discards it
- * rather than stashing it; a shell-mode draft is never a leftover) and minus a message
- * the bridge is mid-sending (`isOutgoingEcho`). `sessionId` is the conversation on screen.
- * Null on any error.
+ * Leaves out a leftover of a submitted prompt, which a send discards, and a message the bridge is
+ * mid-sending (`isOutgoingEcho`). `sessionId` is the conversation on screen.
  */
 export async function macDraft(sessionId: string, paneId: string): Promise<MacDraft | null> {
   try {
@@ -1751,34 +1522,28 @@ export async function macDraft(sessionId: string, paneId: string): Promise<MacDr
   }
 }
 
-// Messages `sendMessage` is typing, per pane: a push composed between its keystrokes and
-// Claude clearing the box after Enter (a busy session's hook events trigger these) would
-// otherwise report the phone's own message as a Mac draft. Held a grace past the send for
-// Claude's redraw; text still in the box after it is a real draft (e.g. a dropped Enter).
+// Messages being typed, per pane: a push composed between the keystrokes and Claude clearing the
+// box would otherwise report the phone's own message as a Mac draft. Held a grace past the send for
+// Claude's redraw; text still in the box after that is a real draft (e.g. a dropped Enter).
 const inFlightSends = new Map<string, { text: string; until: number }>();
 const OUTGOING_GRACE_MS = 2000;
 
 /**
- * Whether a box draft is (the start of) a message being sent: its text minus the
- * `[Image #N]`/`[Pasted text #N …]` placeholders the send's pastes and a long typed
- * message turn into, compared whitespace-free since the capture's row wraps don't match the message's.
- * A `!cmd` send puts the pane in shell mode, whose draft reads without the `!`; a real
- * shell draft isn't up while a message is typed, since the send stashes or cuts one first.
+ * Whether a box draft is (the start of) the message being sent. Compared whitespace-free: the
+ * capture's row wraps don't match the message's. A `!cmd` send puts the pane in shell mode, whose
+ * draft reads without the `!`.
  */
 export function isOutgoingEcho(draft: Pick<MacDraft, "text" | "shell">, message: string): boolean {
   if (draft.shell) message = message.replace(/^!/, "");
   return message.replace(/\s+/g, "").startsWith(bareText(draft.text));
 }
 
-/** Text without Claude's `[Image #N]`/`[Pasted text #N …]` placeholders or any whitespace. */
 function bareText(text: string): string {
   return text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, "").replace(/\s+/g, "");
 }
 
-// Each session's submitted prompts while its box holds a draft, until the next submitted
-// prompt (its UserPromptSubmit hook event) adds one. `submittedPrompts` streams every
-// transcript file (seconds on a 100MB+ session) and `macDraft` runs on every transcript
-// push and poll, while the box text changes with each keystroke at the Mac.
+// Kept while the box holds a draft, until the next submitted prompt: `submittedPrompts` streams every
+// transcript file (seconds on a 100MB+ session), and `macDraft` runs on every transcript push and poll.
 const promptsMemo = new Map<string, { promptId: string; prompts: Promise<string[]> }>();
 
 async function isLeftoverDraft(sessionId: string, text: string): Promise<boolean> {
@@ -1798,12 +1563,7 @@ async function isLeftoverDraft(sessionId: string, text: string): Promise<boolean
   return isSubmittedText(text, await hit.prompts);
 }
 
-/**
- * Execute one `SendStep` against the pane — the thin, effectful tmux wrapper.
- * Returns why the remaining steps must not run, or null: `draft-stash-failed` when the draft
- * wouldn't fully clear (typing into the remnant would splice the message into it), `no-pane`
- * when the pane closed under the send.
- */
+/** Returns why the remaining steps must not run, or null. */
 async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash-failed" | "no-pane" | null> {
   switch (step.kind) {
     case "stash":
@@ -1821,11 +1581,9 @@ async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash
       await Bun.sleep(KEY_GAP);
       return null;
     case "submit":
-      // The Enter after an image paste is dropped if the TUI is still ingesting the pasted
-      // image (base64-embedded at paste time) — reliably so on a session's first message
-      // right after boot. Settle, press Enter, confirm the input cleared; resend if pending.
-      // With a stash held, the box refills with it on submit: the marker going away is the
-      // submit taking, and a retry Enter would send the Mac's draft as a second message.
+      // Claude drops an Enter while it is still ingesting a pasted image, reliably so on a session's
+      // first message. With a stash held, the box refills with it on submit: the marker going away is
+      // the submit taking, and a retry Enter would send the Mac's draft as a second message.
       await Bun.sleep(KEY_GAP);
       for (let i = 0; i < 4; i++) {
         // Refused on a retry, the earlier Enter may have been the one that sent it.
@@ -1840,11 +1598,9 @@ async function runSendStep(paneId: string, step: SendStep): Promise<"draft-stash
 }
 
 /**
- * Pre-flight for anything that types into the pane's prompt: hand focus back from the
- * agent list, dismiss notification rows, leave an empty shell mode, and classify any
- * text already in the input (`DraftAction`). Fails loud rather than typing into a state
- * it can't clear. `held`: a stash is held when the box submits — one already there, or the
- * one this draft becomes — so the box refills with it (`buildSendPlan`, `restashAfterSubmit`).
+ * Run this before anything that types into the prompt; the order of its steps matters
+ * (docs/pane-input.md § Pre-flight). `held`: a stash is held when the box submits, so the box
+ * refills with it.
  */
 async function prepareInput(
   sessionId: string,
@@ -1852,37 +1608,27 @@ async function prepareInput(
   outgoing?: string,
   usedDraft?: string,
 ): Promise<{ ok: true; draft: DraftAction; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
-  // A dialog REPLACES the input box (model-switch confirm, /model picker, permission
-  // prompt). Every key below would land in it: Up/Down move its cursor, a digit in the
-  // message picks an option, Enter confirms. Refuse before sending anything.
+  // A dialog REPLACES the input box, and every key below would land in it: a digit in the message
+  // picks an option, Enter confirms.
   if (inputBoxRow((await capturePane(paneId)).split("\n")) === -1) return { ok: false, reason: "no-input-box" };
-  // Focus parked in the agent list (a Mac-side ↓) would take every key below — `x` included.
+  // Focus in the agent list would take every key below, `x` included.
   if (!(await releaseAgentList(paneId))) return { ok: false, reason: "agent-list-focused" };
-  // Notification rows eat every key below — dismiss them before any input choreography.
   if (!(await clearNotificationRows(paneId))) return { ok: false, reason: "notification-clear-failed" };
-  // One styled capture, two views: shell detection needs the dim "! for shell mode"
-  // hint kept; draft detection needs dim ghost text dropped (see flattenStyled).
+  // Shell detection needs the dim "! for shell mode" hint; draft detection needs dim ghost text dropped.
   let styled = await capturePane(paneId, { escapes: true });
-  // Shell-mode guard, BEFORE the `❯` draft guard (mutually exclusive prompts — shell mode
-  // has no live `❯` line, so killInput can neither see nor clear it). The case this
-  // catches: after a QUEUED `!cmd` executes, the pane's prompt STAYS in shell mode, and a
-  // plain send typed into it would execute as bash.
+  // After a QUEUED `!cmd` runs, the prompt STAYS in shell mode, and a plain send typed into it
+  // would execute as bash. The draft guard below can't see it: shell mode has no `❯` line.
   const shell = shellModeInput(flattenStyled(styled, false));
   if (shell) {
-    // Text on the shell prompt is a Mac-side command mid-composition. One the phone copied
-    // with "use" and still sends is cut like a plain used draft — a stashed copy would pop
-    // back one Enter from running twice. killInput is blind to shell mode, but C-e C-u empties
-    // the one-row `!` prompt and C-y recovers it (lab, 2.1.337); the Backspace below then
-    // leaves shell mode. Any other shell draft is stashed: Ctrl+S leaves shell mode too —
-    // but never over a held stash, which Ctrl+S destroys.
+    // A command the phone copied with "use" and still sends is cut: a stashed copy would pop back one Enter
+    // from running twice. Any other is stashed, but never over a held stash, which Ctrl+S destroys.
     if (shell.text && !macOnly(flattenStyled(styled, false), shell.text, true) && isUsedDraft(shell.text, outgoing, usedDraft)) {
       if (!(await cutShellRow(paneId))) return { ok: false, reason: "draft-clear-failed" };
     } else if (shell.text) {
       if (stashPresent(flattenStyled(styled, false))) return { ok: false, reason: "stash-occupied" };
       return { ok: true, draft: "stash", held: true };
     }
-    // Empty shell prompt: Backspace exits shell mode (lab-verified). Require the shell
-    // prompt to actually be gone before typing — never send into an unknown state.
+    // Backspace leaves an empty shell mode. Never type before it verifiably has.
     await sendKey(paneId, "BSpace");
     await Bun.sleep(KEY_GAP);
     styled = await capturePane(paneId, { escapes: true });
@@ -1892,8 +1638,7 @@ async function prepareInput(
   const held = stashPresent(plain);
   const typed = flattenStyled(styled, true);
   if (!inputPending(typed)) {
-    // A message send that finds a stash already held — left by an earlier send, or by Ctrl+S
-    // at the Mac — cuts it rather than carrying it on (`cutHeldStash`).
+    // A message send cuts a stash it finds rather than carrying it on (`cutHeldStash`).
     if (held && outgoing !== undefined) {
       const cut = await cutHeldStash(paneId);
       return cut.ok ? { ok: true, draft: "none", held: cut.held } : cut;
@@ -1902,18 +1647,15 @@ async function prepareInput(
   }
   const draft = draftText(typed);
   const cuttable = fitsKillInput(plain.split("\n"));
-  // A draft the phone copied with "use" (`usedDraft`, the text portkey showed) is cut rather
-  // than stashed when the message still carries it — stashing would keep a copy of what was
-  // just sent. C-y recovers it. A copy edited out of the message keeps the draft stashed.
+  // Stashing a draft the phone copied with "use" would keep a copy of what was just sent. One
+  // edited out of the message stays stashed.
   if (cuttable && isUsedDraft(draft, outgoing, usedDraft)) {
     return { ok: true, draft: "discard", held };
   }
   const prompts = await submittedPrompts(sessionId);
   if (isSubmittedText(draft, prompts)) return { ok: true, draft: "discard", held };
-  // Claude's stash has one slot, and Ctrl+S over a held stash destroys it (2.1.337 lab: no
-  // Ctrl+Y or Meta+Y brings it back). So a draft on top of one is cut instead — a cut
-  // without a yank leaves the stash intact (lab-verified), and C-y recovers the draft —
-  // unless the cut can't take it whole or it holds a paste/image the cut text only names.
+  // Ctrl+S over a held stash destroys it, so a draft on top of one is cut: a cut leaves the stash
+  // intact, and C-y recovers the draft.
   if (held) {
     if (macOnly(plain, draft, false)) return { ok: false, reason: "stash-occupied" };
     return { ok: true, draft: "discard", held };
@@ -1921,7 +1663,9 @@ async function prepareInput(
   return { ok: true, draft: "stash", held: true };
 }
 
-/** C-e C-u on a one-row shell prompt: killInput is blind to shell mode; C-y recovers the cut (lab, 2.1.337). True once the `!` prompt reads empty. */
+/**
+ * `killInput` is blind to shell mode. C-y recovers the cut (2.1.337). True once the `!` prompt reads empty.
+ */
 async function cutShellRow(paneId: string): Promise<boolean> {
   await sendKey(paneId, "C-e");
   await Bun.sleep(KEY_GAP);
@@ -1931,11 +1675,10 @@ async function cutShellRow(paneId: string): Promise<boolean> {
 }
 
 /**
- * Pop a held stash into the empty box (Ctrl+S) and cut it into the kill ring, so a stash
- * lives through one phone send, not every later one; C-y at the Mac recovers it. A stash
- * the cut can't take whole (`macOnly`: a paste/image placeholder, too tall to cut, a
- * wrapped shell command) goes back with Ctrl+S. `held`: whether a stash is still held.
- * A failure sends nothing; the draft is in the box, still stashed, or cut (C-y).
+ * Pops a held stash (Ctrl+S) and cuts it into the kill ring, so a stash lives through one phone
+ * send, not every later one; C-y at the Mac recovers it. One the cut can't take whole (`macOnly`)
+ * goes back. `held`: whether a stash is still held. A failure sends nothing; the draft is in the
+ * box, still stashed, or cut.
  */
 async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   await sendKey(paneId, "C-s");
@@ -1948,8 +1691,8 @@ async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean }
     const shell = shellModeInput(plain);
     const typed = flattenStyled(styled, true);
     if (!shell?.text && !inputPending(typed)) continue;
-    // Classify only once two captures agree on the draft: one taken mid-redraw could miss a
-    // placeholder on a later row and cut a paste whose content C-y can't bring back.
+    // Wait for two captures to agree: one taken mid-redraw could miss a placeholder on a later row
+    // and cut a paste whose content C-y can't bring back.
     const text = shell ? shell.text : draftText(typed);
     if (text !== last) {
       last = text;
@@ -1960,7 +1703,7 @@ async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean }
     }
     if (shell) {
       if (!(await cutShellRow(paneId))) return { ok: false, reason: "stash-cut-failed" };
-      // The empty `!` prompt: Backspace leaves shell mode, as in prepareInput.
+      // Backspace leaves the empty shell mode.
       await sendKey(paneId, "BSpace");
       await Bun.sleep(KEY_GAP);
       const after = flattenStyled(await capturePane(paneId, { escapes: true }), false);
@@ -1971,7 +1714,7 @@ async function cutHeldStash(paneId: string): Promise<{ ok: true; held: boolean }
   return { ok: false, reason: "stash-cut-failed" };
 }
 
-/** Whether `draft` is the one the phone copied with "use" (`usedDraft`) and the outgoing message still carries it. */
+/** `usedDraft`: the draft the phone copied with "use". */
 function isUsedDraft(draft: string, outgoing: string | undefined, usedDraft: string | undefined): boolean {
   return (
     outgoing !== undefined &&
@@ -1985,18 +1728,17 @@ function whitespaceFree(s: string): string {
   return s.replace(/\s+/g, "");
 }
 
-/** Whether two captures of the input box hold the same text (line breaks are inferred, so ignored). */
+/** Line breaks in a capture are inferred, so they don't count. */
 function sameText(a: string, b: string): boolean {
   const x = whitespaceFree(a);
   return x.length > 0 && x === whitespaceFree(b);
 }
 
 /**
- * After a submit with a stash held: Claude pops the stash back into the box within ~150ms of
- * any submit, an enqueue mid-turn included (2.1.337 lab), so put it back with Ctrl+S — a
- * phone send leaves the Mac's draft stashed, not in the box. Only once the marker is gone and
- * the box holds text: Ctrl+S while a stash is still held would destroy it. A dialog over the
- * box gets no key. False when a pop was seen and the re-stash failed (the draft stays in the box).
+ * Claude pops the stash back into the box within ~150ms of any submit, an enqueue mid-turn included
+ * (2.1.337), so put it back with Ctrl+S. Only once the marker is gone and the box holds text:
+ * Ctrl+S over a held stash would destroy it. False when a pop was seen and the re-stash failed,
+ * which leaves the draft in the box.
  */
 async function restashAfterSubmit(paneId: string): Promise<boolean> {
   for (let i = 0; i < 8; i++) {
@@ -2011,14 +1753,8 @@ async function restashAfterSubmit(paneId: string): Promise<boolean> {
 }
 
 /**
- * Send a message (optional images + optional text) to a session's pane — in any status (Claude Code queues input while
- * running, accepts it at the prompt). The status never gates it: it needs a live pane and,
- * on screen, an input box `prepareInput` can clear. A picker or permission prompt covering
- * the box refuses it (`no-input-box`).
- *
- * Thin executor over `buildSendPlan` (where the ordering + draft-guard logic is tested):
- * resolve the pane, clear its input for typing (`prepareInput`), run each planned step, then
- * stash again what Claude popped back (`restashAfterSubmit`).
+ * Works in any status: Claude Code queues input while running. A picker or permission prompt
+ * covering the box refuses it (`no-input-box`).
  */
 export async function sendMessage(sessionId: string, text: string, imagePaths: string[] = [], usedDraft?: string): Promise<SendResult> {
   const paneId = await resolveSessionPane(sessionId);
@@ -2028,9 +1764,8 @@ export async function sendMessage(sessionId: string, text: string, imagePaths: s
   inFlightSends.set(paneId, { text, until: Infinity });
   try {
     for (const step of buildSendPlan(text, imagePaths, input.draft, input.held)) {
-      // A failed stash aborts BEFORE the message is typed: proceeding would splice it into
-      // the remnant draft and submit both as one turn. The phone surfaces the failure and
-      // the partially-killed draft stays recoverable at the Mac (C-y).
+      // Typing on after a failed stash would splice the message into the remnant draft and submit
+      // both as one turn.
       const failed = await runSendStep(paneId, step);
       if (failed) return { ok: false, reason: failed };
     }
@@ -2042,12 +1777,8 @@ export async function sendMessage(sessionId: string, text: string, imagePaths: s
 }
 
 /**
- * Pull Claude's `Set model to …` / `Set effort level to …` confirmation out of a pane
- * capture, JOINING wrapped continuation lines first (a long confirmation wraps on a narrow
- * pane — see the width caveat in tmux.ts — and would otherwise truncate the toast). A
- * continuation sits under the `⎿`'s text (5 columns in) and doesn't open a new block
- * (`⎿`/`❯`) or a glyph/status line; the right-aligned effort indicator (`◐ medium · /effort`)
- * right under it is not one. Returns the whitespace-collapsed sentence, or null if none is present.
+ * Joins wrapped rows: a continuation sits under the `⎿`'s text, 5 columns in. The right-aligned
+ * effort indicator (`◐ medium · /effort`) right under it is not one.
  */
 export function extractConfirmation(capture: string): string | null {
   const lines = capture.split("\n");
@@ -2057,9 +1788,9 @@ export function extractConfirmation(capture: string): string | null {
     let text = m[0];
     for (let j = i + 1; j < lines.length; j++) {
       const next = lines[j]!;
-      if (!next.trim()) break; // blank line ends the block
-      if (/^\s*[❯⎿│•·>]/.test(next)) break; // new block / statusline / hint glyph
-      if (!/^ {5}\S/.test(next)) break; // continuations align under the ⎿'s text
+      if (!next.trim()) break;
+      if (/^\s*[❯⎿│•·>]/.test(next)) break;
+      if (!/^ {5}\S/.test(next)) break;
       text += " " + next.trim();
     }
     return text.replace(/\s+/g, " ").trim();
@@ -2068,14 +1799,9 @@ export function extractConfirmation(capture: string): string | null {
 }
 
 /**
- * Switch a live session's model or reasoning effort from the phone. Sends the arg-form
- * slash command (`/model <x>`, `/effort <x>`) through the same draft-safe send path as
- * `sendMessage`, then POLLS the pane for Claude's confirmation line (variable latency,
- * mirroring `rewindByPane`) and returns it verbatim for the caller to surface. Scope is
- * Claude's to decide — a saved default for model + normal effort, session-only for
- * `ultracode` — so we report its exact wording rather than asserting a scope ourselves.
- * Claude runs both at once even mid-turn, and they apply from its next API call. `value`
- * is typed by its allowlist: narrow untrusted input with `isModelArg`/`isEffortArg` first.
+ * Returns Claude's own confirmation line, because the scope is Claude's to decide: a saved default
+ * for model and normal effort, session-only for `ultracode`. Claude runs both commands at once even
+ * mid-turn, and they apply from its next API call.
  */
 export async function setSessionModelEffort(
   sessionId: string,
@@ -2099,7 +1825,6 @@ export async function setSessionModelEffort(
   const command = `/${kind} ${value}`;
   const staleToast = toastConfirmation(await capturePane(paneId));
   for (const step of buildSendPlan(command, [], input.draft, input.held)) {
-    // Same abort-on-failed-stash as sendMessage: never type into a remnant draft.
     const failed = await runSendStep(paneId, step);
     if (failed) return { ok: false, reason: failed };
   }
@@ -2120,9 +1845,8 @@ async function awaitModelEffortConfirmation(
     const capture = await captureAfter(paneId, 200);
     const dialog = parseDialog(capture);
     if (dialog) {
-      // A switch on a warm cache asks "Switch model?" first. The phone tap already chose, as
-      // a pick in Claude's own /model picker does without asking; the phone's sheet states
-      // the cost instead. Any other dialog goes to the phone's dialog card.
+      // A switch on a warm cache asks "Switch model?" first. The phone tap already chose, and its
+      // sheet states the cost. Any other dialog goes to the phone's dialog card.
       if (kind !== "model" || !isModelSwitchConfirm(dialog)) return { ok: true, dialog: true };
       if (!accepted) await sendKey(paneId, "Enter");
       accepted = true;
@@ -2135,12 +1859,10 @@ async function awaitModelEffortConfirmation(
 }
 
 /**
- * Claude's confirmation of `command`, or null. An earlier switch's confirmation can still be
- * on screen, and reading the whole capture reported it as this command's. At the prompt the
- * line prints under the command's echo, which must be the newest echo: an identical earlier
- * command's stays in scrollback. Mid-turn nothing is echoed and the line is a toast in the
- * slot above the input box that lingers ~7s, so it counts only if it isn't `staleToast`,
- * the toast already up when the command was typed.
+ * An earlier switch's confirmation can still be on screen. At the prompt the line prints under the
+ * command's echo, which must be the newest echo. Mid-turn nothing is echoed and the line is a toast
+ * above the input box that lingers ~7s, so it counts only if it isn't `staleToast`, the one already
+ * up when the command was typed.
  */
 export function commandConfirmation(capture: string, command: string, staleToast: string | null = null): string | null {
   const lines = capture.split("\n");
@@ -2156,7 +1878,7 @@ export function commandConfirmation(capture: string, command: string, staleToast
   return toast === staleToast ? null : toast;
 }
 
-/** A mid-turn `/model` or `/effort` confirmation: the toast in the slot right above the input box's top rule. */
+/** The mid-turn toast, in the row right above the input box's top rule. */
 function toastConfirmation(capture: string): string | null {
   const lines = capture.split("\n");
   const box = inputBoxRow(lines);
@@ -2164,7 +1886,7 @@ function toastConfirmation(capture: string): string | null {
   return m ? m[1]! : null;
 }
 
-/** Claude's "Switch model?" confirm with its cursor on "Yes, switch to …", the option Enter picks. */
+/** Its cursor must sit on "Yes, switch to …", the option Enter picks. */
 export function isModelSwitchConfirm(dialog: PaneDialog): boolean {
   return dialog.cursor >= 0 && dialog.options[dialog.cursor]!.startsWith("Yes, switch to ");
 }
@@ -2175,8 +1897,8 @@ const CURSOR_ROW = /^(\s*)❯\s+(\d+\.\s+)?(\S.*)$/;
 const OPTION_ROW = /^(\s*(?:❯\s+)?)\d+\.\s+(.*)$/;
 
 /**
- * A dialog's cursor row. At column 0 only a numbered one counts: echoed prompts are
- * column-0 `❯` rows too, while AskUserQuestion's options are the only column-0 cursors.
+ * At column 0 only a numbered row counts: echoed prompts are column-0 `❯` rows too, and only
+ * AskUserQuestion's options put a cursor there.
  */
 const cursorMatch = (l: string) => {
   const m = l.match(CURSOR_ROW);
@@ -2185,16 +1907,13 @@ const cursorMatch = (l: string) => {
 const isCursorRow = (l: string) => cursorMatch(l) !== null;
 
 /**
- * Parse the dialog covering the input box, or null when the box is on screen (no dialog)
- * or no dialog border is found. The dialog starts under its `▔` border; the rule-bordered
- * kinds (permission prompt, AskUserQuestion, trust gate) start under the lowest `─` rule with
- * a cursor row below it. A permission prompt can frame its command or file content in dashed
- * `╌` rules below that; when it is taller than the pane and that `─` rule scrolled off, it
- * starts at what is left on screen and is marked `clipped`. Options are the run of rows around the cursor row: numbered rows
- * whose number sits in the cursor row's number column (deeper-indented description and
- * wrap rows in between skipped), or for an unnumbered list (the trust gate) the rows
- * aligned with the cursor row's label. Numbered prose above the list (a plan's steps, a
- * command's lines) stays text.
+ * Null while the input box is on screen or when no dialog border is found. The dialog starts under
+ * its `▔` border, or, for the rule-bordered kinds (permission prompt, AskUserQuestion, trust gate),
+ * under the lowest `─` rule with a cursor row below it.
+ *
+ * A numbered option's number must sit in the cursor row's number column, so numbered prose above
+ * the list (a plan's steps, a command's lines) stays text. An unnumbered list (the trust gate) is
+ * the run of rows aligned with the cursor row's label.
  */
 export function parseDialog(capture: string): PaneDialog | null {
   const lines = capture.split("\n").map((l) => l.replace(/\s+$/, ""));
@@ -2212,13 +1931,12 @@ export function parseDialog(capture: string): PaneDialog | null {
       if (lines.slice(i + 1, last + 1).some(isCursorRow)) start = i + 1;
     }
     if (start < 0) start = lowestRule;
-    // A permission prompt frames its command or file content in dashed rules below the
-    // header naming the tool and any subagent asking: the dialog starts at its solid top rule.
-    // No top rule on screen: a prompt taller than the pane, its header scrolled off. What's
-    // left of the command may sit above the dashed rule in a `│` gutter.
+    // A permission prompt frames its command in dashed rules below the header naming the tool and
+    // any subagent: start at its solid top rule. With no top rule on screen the prompt is taller
+    // than the pane, and what is left of the command may sit above the dashed rule in a `│` gutter.
     if (start > 0 && lines[start - 1]!.startsWith("╌")) {
       const top = lines.slice(0, start - 1).findLastIndex((l) => l.startsWith("──"));
-      let gutter = start - 1; // the dashed rule; then up through the gutter rows above it
+      let gutter = start - 1;
       while (gutter > 0 && GUTTER_ROW.test(lines[gutter - 1]!)) gutter--;
       if (top >= 0) start = top + 1;
       else {
@@ -2229,7 +1947,7 @@ export function parseDialog(capture: string): PaneDialog | null {
   }
   if (start < 0) return null;
   const region = lines.slice(start, last + 1);
-  // Nothing under the border yet: a dialog caught mid-paint. Not a dialog until it has a row.
+  // A dialog caught mid-paint has nothing under its border yet.
   if (!region.length) return null;
 
   let cursorRow = -1;
@@ -2276,29 +1994,28 @@ export function parseDialog(capture: string): PaneDialog | null {
     }
   }
   const tail = region[region.length - 1]!.trim();
-  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /Esc to |Enter to /.test(tail) ? tail : undefined;
+  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /Esc to |Enter to /.test(tail);
   const first = rows.length ? rows[0]! : region.length - (hint ? 1 : 0);
   const text = region
     .slice(0, first)
     .filter((l) => l.trim() && !DIALOG_RULE.test(l))
     .map(unGutter);
   if (!text.length && !labels.length) return null;
-  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint, clipped: clipped ? true : undefined };
+  return { text, options: labels, cursor: rows.indexOf(cursorRow), clipped: clipped ? true : undefined };
 }
 
 const GUTTER_ROW = /^\s*│/;
 const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
 
 /**
- * Whether the permission prompt on the pane asks about `tool`, the session's pending tool
- * call. The hook log keeps subagents' tools out, so a subagent's prompt is never the
- * pending tool's — a pending Agent call is the subagent itself, and a main-thread tool can
- * still be running under the prompt: its header reads "<tool> · from the <type> agent"
- * (wrapped over two rows on a narrow pane). Command rows framed in dashed rules must all be
- * part of the pending command: a prompt taller than the pane has its header scrolled off, and
- * there a pending tool with no command can't be matched. With the header in view naming no
- * subagent and no command to compare, or no frame at all, nothing on screen contradicts
- * the pending tool. Anything unreadable fails closed: the dialog card shows the pane.
+ * Guards against the card showing one tool while Enter approves another. The hook log skips
+ * subagents' tools, so a subagent's prompt (its header reads "<tool> · from the <type> agent",
+ * wrapped on a narrow pane) is never the pending tool's, and a pending Agent call is the subagent
+ * itself. Command rows framed in dashed rules must all be part of the pending command: a prompt
+ * taller than the pane has its header scrolled off, and there a pending tool with no command can't
+ * be matched. With no dialog on the pane it fails closed. But it passes whenever nothing on screen
+ * contradicts the pending tool: no dashed frame or no cursor row, or a tool with no command under a
+ * prompt that isn't clipped.
  */
 export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
   const dialog = parseDialog(capture);
@@ -2318,11 +2035,9 @@ export function promptIsFor(capture: string, tool: { name: string; command?: str
 }
 
 /**
- * The dialog a session is blocked on, given Claude's native status; the phone's card and
- * `answerDialog` share it. A hidden input box alone also means boot or portkey driving
- * /rewind, so it needs `waiting`, or `running` for a dialog opened over a running turn (a
- * /model switch confirm). Mid-turn Ctrl+O's transcript view hides the box too, so there
- * only a dialog with options counts.
+ * A hidden input box alone also means boot or portkey driving /rewind, so this needs `waiting`, or
+ * `running` for a dialog opened over a running turn (a /model switch confirm). Mid-turn, Ctrl+O's
+ * transcript view hides the box too, so there only a dialog with options counts.
  */
 export function liveDialog(status: SessionStatus | null, capture: string): PaneDialog | null {
   if (status !== "waiting" && status !== "running") return null;
@@ -2330,11 +2045,7 @@ export function liveDialog(status: SessionStatus | null, capture: string): PaneD
   return dialog && (status === "waiting" || dialog.options.length) ? dialog : null;
 }
 
-/**
- * Whether a dialog card's tap no longer matches the dialog up now: a different text (`text`, the
- * card's dialog lines — two prompts can both offer "Yes" first) or, for an option, a different
- * label at that position.
- */
+/** `text` is the card's dialog lines: two prompts can both offer "Yes" first. */
 export function staleDialog(dialog: PaneDialog, choice: { option: number; label: string } | "dismiss", text?: string[]): boolean {
   // Whitespace-normalized: a pane resize re-wraps the text without a new dialog.
   const flat = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ").trim();
@@ -2343,21 +2054,16 @@ export function staleDialog(dialog: PaneDialog, choice: { option: number; label:
 }
 
 /**
- * Whether the dialog re-read after the cursor walk is the one the card showed, with the cursor on
- * the tapped option — the check right before Enter. The walk takes a key gap per row, long enough
- * for the desk to answer the tapped dialog and Claude to raise another offering the same label.
+ * The check right before Enter. The cursor walk takes a key gap per row, long enough for the desk
+ * to answer the tapped dialog and Claude to raise another offering the same label.
  */
 export function landedOnChoice(dialog: PaneDialog | null, choice: { option: number; label: string }, text?: string[]): boolean {
   return dialog !== null && dialog.cursor === choice.option && !staleDialog(dialog, choice, text);
 }
 
 /**
- * Answer the dialog on a session's pane from the phone: pick `option` (pinned to the
- * `label` the phone rendered and, with `text`, to the card's dialog — `staleDialog` — so a
- * dialog that changed underneath is never confirmed), or `dismiss` it with Escape. Picks walk
- * the cursor and re-read it before Enter: digits only work on numbered lists (the trust
- * gate's aren't), and lists wrap, so the walk moves by the exact delta and verifies the
- * landing row.
+ * Walks the cursor and re-reads it before Enter: digits only work on numbered lists (the trust
+ * gate's isn't one), and lists wrap, so the walk moves by the exact delta.
  */
 export async function answerDialog(
   sessionId: string,
@@ -2382,27 +2088,19 @@ export async function answerDialog(
 }
 
 /**
- * While a message sits in Claude's input queue the empty prompt renders this placeholder —
- * hint text, not a draft. Claude draws it dim, so `flattenStyled` already drops it from the
- * typed view; the exact match covers a capture that kept it.
+ * Shown in the empty box while a message is queued. Claude draws it dim, so `flattenStyled` already
+ * drops it; this covers a capture that kept it.
  */
 const QUEUED_PLACEHOLDER = "Press up to edit queued messages";
 
 /**
- * Flatten a styled (`escapes: true`) pane capture to text, optionally dropping every
- * DIM (SGR 2) span. Claude Code renders ghost text dim inside the EMPTY input box —
- * placeholder hints, and a held/queued message shown verbatim where the old
- * "Press up to edit queued messages" placeholder used to be (lab capture:
- * `❯ ESC[2mcommit that batchESC[0m` with the box genuinely empty — typing replaced
- * it, backspace brought it back). A plain capture flattens that into something
- * indistinguishable from a real draft, which made `killInput` "fail" to clear an
- * already-empty box and every send abort with draft-stash-failed. Real typed input
- * never renders dim, so dim-vs-not is the discriminator. Dim state carries across
- * newlines (a wrapped span doesn't re-emit its SGR on the continuation row).
+ * `dropDim` drops every DIM (SGR 2) span. Claude Code draws ghost text dim inside the EMPTY input
+ * box (placeholder hints, a queued message shown verbatim) and never draws typed input dim; read as
+ * a draft, a ghost makes every send abort. Dim carries across newlines: a wrapped span doesn't
+ * re-emit its SGR.
  *
- * Claude draws its cursor as a reverse-video cell (SGR 7). In an empty box that cell sits
- * on the ghost's first char and is NOT dim — `❯ ESC[7mP ESC[0;2mress up…` read as the
- * draft "P". A reverse cell followed directly by dim text is part of the ghost.
+ * Claude draws its cursor as a reverse-video cell (SGR 7). In an empty box that cell sits on the ghost's
+ * first char and is NOT dim, so a reverse cell followed directly by dim text is part of the ghost.
  */
 export function flattenStyled(styled: string, dropDim: boolean): string {
   let out = "";
@@ -2422,11 +2120,7 @@ export function flattenStyled(styled: string, dropDim: boolean): string {
   return out + held;
 }
 
-/**
- * The live input's cursor: the display row of Claude's reverse-video cursor cell within the
- * input box (0 = the `❯` row) and the box's row count. Null when no box is on screen or no
- * cursor cell sits inside it.
- */
+/** `row` 0 is the `❯` row. Null when no box is on screen or no cursor cell sits inside it. */
 export function inputCursor(styled: string): { row: number; rows: number } | null {
   const lines = flattenStyled(styled, false).split("\n");
   const box = inputBoxRow(lines);
@@ -2442,7 +2136,6 @@ export function inputCursor(styled: string): { row: number; rows: number } | nul
   return at === -1 ? null : { row: at - box, rows: end - box };
 }
 
-/** Walk a styled capture's visible characters (newlines included) with the SGR dim/reverse state each is drawn in. */
 function eachStyledChar(styled: string, visit: (ch: string, dim: boolean, reverse: boolean) => void): void {
   let dim = false;
   let reverse = false;
@@ -2461,14 +2154,14 @@ function eachStyledChar(styled: string, visit: (ch: string, dim: boolean, revers
             dim = false; // "normal intensity" — ends dim without a full reset
           else if (p === "7") reverse = true;
           else if (p === "27") reverse = false;
-          // Extended color: 38/48 consume sub-params (5;n or 2;r;g;b). Without
-          // skipping them, the "2" in a truecolor sequence reads as SGR dim.
+          // 38/48 take sub-params (5;n or 2;r;g;b). Unskipped, the "2" of a truecolor sequence
+          // reads as dim.
           else if (p === "38" || p === "48") j += params[j + 1] === "2" ? 4 : params[j + 1] === "5" ? 2 : 0;
         }
         i += sgr[0].length - 1;
         continue;
       }
-      // OSC (hyperlinks etc.), then any other CSI/short escape — skip whole sequence.
+      // OSC (hyperlinks etc.), then any other CSI or short escape.
       const other = rest.match(/^\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/) ?? rest.match(/^\x1b\[[0-9;?]*[A-Za-z]/) ?? rest.match(/^\x1b./);
       if (other) i += other[0].length - 1;
       continue;
@@ -2477,31 +2170,23 @@ function eachStyledChar(styled: string, visit: (ch: string, dim: boolean, revers
   }
 }
 
-/** The pane's typed-input view: styled capture with ghost (dim) text dropped. */
+/** The input as typed, without ghost text. */
 async function captureTyped(paneId: string): Promise<string> {
   return flattenStyled(await capturePane(paneId, { escapes: true }), true);
 }
 
 /**
- * Claude Code renders background-task notification rows BELOW the statusline —
- * `❯ ⧉  <task-name> · Enter to open · x to dismiss` — a `❯` line UNDER the live
- * input, like a selected agent-list row (`agentListFocused`). It's colored (not dim), so the ghost-text drop keeps it, and
- * reading it as a draft made killInput "fail" forever and every send abort with
- * draft-stash-failed. Worse, while a row is visible it CAPTURES plain keystrokes —
- * lab-verified: `x` dismissed the row without touching a draft in the input box, and
- * a dozen C-u kill attempts left the draft intact — so any send choreography must
- * dismiss the rows first (`clearNotificationRows`). The `⧉` right after the prompt
- * glyph is the discriminator; the `❯`-keyed scans skip these rows. The `m` flag lets
- * the same regex probe a whole capture.
+ * Claude Code's background-task notification rows, BELOW the statusline:
+ * `❯ ⧉  <task-name> · Enter to open · x to dismiss`. They aren't dim, so a scan for `❯` reads one as a
+ * draft. A visible row CAPTURES plain keystrokes: `x` dismisses it, and C-u never reaches the input.
+ * Dismiss the rows before typing (`clearNotificationRows`). The `m` flag lets it probe a whole capture.
  */
 const NOTIFICATION_ROW = /^❯\s?⧉/m;
 
 /**
- * Whether keyboard focus sits in Claude Code's background-agent list (rendered under the
- * statusline while agents run). `Down` from the input's last row moves focus there
- * (lab-verified); then C-e/C-u are no-ops, `x` stops the selected agent and Enter opens
- * it. The tell is the selection glyph on a `●`/`◯` agent row, read only BELOW the input
- * box's bottom rule — transcript text above may contain the same shape.
+ * `Down` from the input's last row moves focus into the background-agent list; there C-e and C-u do
+ * nothing, `x` stops the selected agent and Enter opens it. Read only BELOW the input box's bottom
+ * rule: transcript text above may contain the same shape.
  */
 export function agentListFocused(capture: string): boolean {
   const lines = capture.split("\n");
@@ -2511,11 +2196,9 @@ export function agentListFocused(capture: string): boolean {
 }
 
 /**
- * Whether keyboard focus sits in the footer under the input box. `Down` from the input's
- * last row selects its background-task item, drawn in reverse video like the input's own
- * cursor cell (`1 shell`); there `Enter` opens the task and `x` stops it. `❯`-led rows
- * below the box are other widgets (notification rows, the agent list) with their own
- * handling, and a false positive here costs an `Up` into the input.
+ * `Down` from the input's last row selects the footer's background-task item, drawn in reverse
+ * video like the input's own cursor cell; there `Enter` opens the task and `x` stops it. `❯`-led
+ * rows below the box are other widgets, and a false positive here costs an `Up` into the input.
  */
 export function footerFocused(styled: string): boolean {
   const lines = flattenStyled(styled, false).split("\n");
@@ -2533,11 +2216,10 @@ export function footerFocused(styled: string): boolean {
 }
 
 /**
- * Hand focus back from the agent list, or the footer's background-task item, to the input:
- * `Up` from the list's top row (or the item) returns to the input with the cursor on its
- * last row and the kill-ring chain intact (lab-verified). One Up per re-capture — an extra Up in the input recalls history. Never
- * Escape: from the list it interrupts a running turn and leaves focus where it was.
- * Returns whether focus is out.
+ * `Up` from the list's top row, or from the footer item, returns to the input's last row with the
+ * kill-ring chain intact. One Up per re-capture: an extra Up in the input recalls history. Never
+ * Escape: from the list it interrupts a running turn and leaves focus where it was. Returns whether
+ * focus is out.
  */
 async function releaseAgentList(paneId: string): Promise<boolean> {
   const focused = async () => {
@@ -2553,11 +2235,8 @@ async function releaseAgentList(paneId: string): Promise<boolean> {
 }
 
 /**
- * Dismiss any visible notification rows with their own `x` key before typing into the
- * pane — while one shows, the input box never sees our keys. Gated on detection (a bare
- * `x` with no row present would type into the input) and re-captured each round so
- * stacked rows drain one by one. Returns whether the pane is actually clear of rows;
- * callers fail loud on false rather than typing into a key-eating widget.
+ * One `x` per re-capture, and only while a row shows: with none, `x` types into the input. On false
+ * callers must not type: the row would eat the keys.
  */
 async function clearNotificationRows(paneId: string): Promise<boolean> {
   let cap = flattenStyled(await capturePane(paneId, { escapes: true }), false);
@@ -2569,17 +2248,15 @@ async function clearNotificationRows(paneId: string): Promise<boolean> {
   return !NOTIFICATION_ROW.test(cap);
 }
 
-// Input-box borders. The top one may carry a label (`─── History 2/3 ───` while recalling
-// history); the bottom one is a bare rule, so a draft's own box-drawing row can't end it.
+// The top one may carry a label (`─── History 2/3 ───` while recalling history). The bottom one is
+// a bare rule, so a draft's own box-drawing row can't end it.
 const TOP_RULE = /^─{2,}/;
 const BOTTOM_RULE = /^─{3,}\s*$/;
 
 /**
- * The live input box's prompt row (`❯`, or `!` in shell mode): the one prompt-glyph row
- * with a rule directly above it and a rule below. "The last `❯` row" is not enough — a
- * dialog replaces the box, and then the last `❯` row is an echoed prompt or a dialog
- * option (AskUserQuestion's "Chat about this" even sits right under a rule). -1 when no
- * box is on screen.
+ * The live prompt's row (`❯`, or `!` in shell mode): the one with a rule directly above it and one
+ * below; -1 when no box is on screen. Not "the last `❯` row": a dialog replaces the box, leaving
+ * echoed prompts and its own options as `❯` rows.
  */
 export function inputBoxRow(lines: string[]): number {
   for (let i = lines.length - 1; i > 0; i--) {
@@ -2594,10 +2271,8 @@ export function inputBoxRow(lines: string[]): number {
 }
 
 /**
- * Whether the pane's prompt holds unsubmitted input: a draft before a send, or our own message
- * while its Enter hasn't landed. The live input is the framed `❯` row (`inputBoxRow`); any
- * non-whitespace after the glyph counts, except the queued-message placeholder. Pass a capture
- * with ghost text dropped (`captureTyped`).
+ * True for a draft before a send, and for our own message while its Enter hasn't landed. Pass a
+ * capture with ghost text dropped (`captureTyped`).
  */
 export function inputPending(capture: string): boolean {
   const lines = capture.split("\n");
@@ -2608,15 +2283,11 @@ export function inputPending(capture: string): boolean {
 }
 
 /**
- * The live input box's full text: its `❯` row plus continuation rows down to the bottom
- * rule, typed newlines kept. Only meaningful when `inputPending` is true.
- *
- * The capture can't mark a wrap, so it's inferred: Claude wraps the input at the top rule's
- * width minus 4 (the 2-col prompt, a 2-col margin), between words, and mid-word only for a
- * word wider than what's left of the row. So when the next row's first word would have fit
- * on this row, this row ended on a typed newline. A full row ending mid-word (a long URL)
- * joins with no space — as, wrongly, does a full row ending on a word boundary before a
- * row-wide word.
+ * Only meaningful when `inputPending` is true. The capture can't mark a wrap, so it's inferred:
+ * Claude wraps the input at the top rule's width minus 4, between words, and mid-word only for a
+ * word wider than what's left of the row. So when the next row's first word would have fit on this
+ * row, this row ended on a typed newline. A full row ending mid-word (a long URL) joins with no
+ * space, as, wrongly, does a full row ending on a word boundary before a row-wide word.
  */
 export function draftText(capture: string): string {
   const lines = capture.split("\n");
@@ -2638,16 +2309,14 @@ export function draftText(capture: string): string {
   return text.trim();
 }
 
-/** Below this many non-space chars a draft is too generic to call a leftover. */
+/** In non-space characters: a shorter draft is too generic to call a leftover. */
 const MIN_LEFTOVER_CHARS = 15;
 
 /**
- * Whether input-box text is a leftover of an already-submitted prompt rather than a
- * draft being composed: equal to, or a prefix of, one of the session's prompts. Claude
- * puts submitted text back into the input on /rewind and on a pre-stream interrupt,
- * and a partial kill leaves a prefix. Discarding such text loses nothing — the prompt is
- * still in the transcript — while stashing it would bring it back as a draft of the user's.
- * Compared with all whitespace removed: the capture's row wraps don't match the prompt's.
+ * Claude puts submitted text back into the input on /rewind and on a pre-stream interrupt, and a
+ * partial kill leaves a prefix. Discarding it loses nothing, since the prompt is still in the
+ * transcript; stashing it would bring it back as a draft of the user's. Compared without
+ * whitespace: the capture's row wraps don't match the prompt's.
  */
 export function isSubmittedText(draft: string, prompts: string[]): boolean {
   const d = draft.replace(/\s+/g, "");
@@ -2656,9 +2325,8 @@ export function isSubmittedText(draft: string, prompts: string[]): boolean {
 }
 
 /**
- * Every typed prompt the session ever submitted, on every branch — a rewound-away
- * prompt is exactly the one /rewind puts back into the input. Streams the JSONL; only
- * read when the input actually holds text. On an error, the ones read so far (→ an unmatched draft is stashed).
+ * On every branch: a rewound-away prompt is exactly the one /rewind puts back into the input. On an
+ * error, the ones read so far, so an unmatched draft is stashed.
  */
 async function submittedPrompts(sessionId: string): Promise<string[]> {
   const out: string[] = [];
@@ -2678,16 +2346,12 @@ async function submittedPrompts(sessionId: string): Promise<string[]> {
 }
 
 /**
- * Whether the pane's input is in SHELL MODE (a `!` bash command being composed), and the
- * text it holds. In shell mode the live input line renders `! …` where the `❯` line would
- * be, with a "! for shell mode" hint under the input box (both lab-verified). The hint
- * requirement disambiguates from ordinary output lines that happen to start with `!`;
- * a `❯` found first (scanning bottom-up) means the normal prompt is live — echoed
- * `❯ message` lines only ever sit ABOVE the live input.
+ * In shell mode the input row renders `! …` instead of `❯ …`, with a "! for shell mode" hint under
+ * the box. The hint tells it from output lines that start with `!`. A `❯` found first, scanning up,
+ * means the normal prompt is live: echoed `❯` lines only ever sit ABOVE it.
  *
- * This exists because `inputPending`/`killInput` are `❯`-keyed and blind to a shell
- * prompt: killInput's C-u loop would no-op yet report the input empty, and the send
- * would type a plain message into a prompt that executes it as bash.
+ * `inputPending` and `killInput` are `❯`-keyed and read a shell prompt as empty, so without this
+ * check a plain message would execute as bash.
  */
 export function shellModeInput(capture: string): { text: string } | null {
   const lines = capture.split("\n");
@@ -2704,17 +2368,10 @@ export function shellModeInput(capture: string): { text: string } | null {
 }
 
 /**
- * Answer an open AskUserQuestion by option index (0-based). Gates on an open question
- * being present — NOT bare `waiting`, which also covers permission prompts (those
- * route to `decideApproval`, never here). The decision-file channel is tried FIRST:
- * when the focus-aware PreToolUse hook is holding this question, `decideQuestion`
- * resolves it via `updatedInput.answers` (no live pane needed). Only the un-intercepted
- * (native-widget) case — not tracked, no live phone, or focused — falls through to
- * send-keys, which does need a pane. Rejects when no question is open or the length is off.
- *
- * `toolUseId` pins the answer to the question the client actually rendered: a card can go stale on the phone (the question was answered
- * elsewhere and a NEW one is pending), and without the pin the selections would
- * silently answer a question the user never saw.
+ * The decision file comes first: while the question hook holds the question, no pane is needed.
+ * Otherwise the native picker gets keys. Gated on an open question, not on bare `waiting`, which
+ * also covers permission prompts. `toolUseId` is the question the card showed: without it, a stale
+ * card would answer one the user never saw.
  */
 export async function answerSessionQuestion(
   sessionId: string,
@@ -2724,18 +2381,14 @@ export async function answerSessionQuestion(
   const pending = pendingToolCall(sessionId);
   if (!hasOpenQuestion(pending)) return { ok: false, reason: "no-question" };
   if (toolUseId !== pending.toolUseId) return { ok: false, reason: "stale-question" };
-  // One selection per question — a length mismatch means the client is out of sync
-  // with the live prompt; reject before sending any keystroke to a wrong tab.
+  // A length mismatch means the client is out of sync with the prompt: refuse before keying a wrong tab.
   const questions = pending.questions ?? [pending.question];
   if (selections.length !== questions.length) return { ok: false, reason: "bad-selection" };
-  // Intercepted by the hook → answer via the decision file, no pane required.
   if (decideQuestion(sessionId, pending.toolUseId, buildAnswersMap(questions, selections))) {
     return { ok: true };
   }
-  // Un-intercepted (native widget) → drive the live pane, but only when the picker is
-  // actually on-screen: keystrokes fired at a spinner or bare composer are silently
-  // swallowed, and reporting ok for them is exactly the accepted-but-inert answer the
-  // phone experienced as "tapping does nothing".
+  // Only with the picker on screen: keys sent to a spinner or a bare composer are silently
+  // swallowed, and this would report ok for them.
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return { ok: false, reason: "no-pane" };
   await scrollToBottom(paneId);
@@ -2744,14 +2397,9 @@ export async function answerSessionQuestion(
 }
 
 /**
- * Decline an open AskUserQuestion (the phone's "Chat about this") so the agent yields
- * the turn and waits for the user's next message. Hook-held → the clarify decision
- * file (the hook denies the tool). Un-intercepted (native picker on screen, e.g. the
- * question fired at the desk or the hold released/expired) → drive the picker's own
- * "Chat about this" row via `clarifyQuestion`, which pre-flights the capture and
- * refuses (`not-presented`) rather than fire a key at a permission prompt, a focused
- * free-text row, or a pane that isn't showing the picker. `toolUseId` is the question the
- * card showed: a different one pending now is refused as `stale-question`, never declined.
+ * Declines the question so Claude waits for the user's next message: through the hook's decision file
+ * while it holds, else through the picker's own row. `clarifyQuestion` refuses (`not-presented`) rather
+ * than key a permission prompt or a focused free-text row. `toolUseId` as in `answerSessionQuestion`.
  */
 export async function clarifySessionQuestion(sessionId: string, toolUseId: string): Promise<SendResult<ClarifyRefusalCode>> {
   const pending = pendingToolCall(sessionId);
@@ -2766,11 +2414,8 @@ export async function clarifySessionQuestion(sessionId: string, toolUseId: strin
 }
 
 /**
- * Answer a session's pending approval from the phone. A detached (blocking-hook) approval
- * resolves through its decision file; an attached one is driven on the pane
- * (`decideAttachedApproval`). A parked job's hook holds under the job's id (`txId`), so the
- * hold is matched under either id. `toolUseId` is the tool the card showed: both paths answer
- * whatever prompt is up now, so another pending tool is refused as `stale-approval`.
+ * A parked job's hook holds under the job's id (`txId`), so either id matches. Both paths answer whatever
+ * prompt is up now, so a pending tool other than `toolUseId`, the one the card showed, is refused.
  */
 export async function decideSessionApproval(
   sessionId: string,
@@ -2786,20 +2431,15 @@ export async function decideSessionApproval(
 }
 
 /**
- * Approve/deny an ATTACHED session's on-screen tool permission prompt by driving the pane
- * directly — the detached decision-file channel doesn't exist for attached sessions (the
- * PreToolUse hook exits neutral so the instant desk prompt shows). Claude's own
- * keys: allow presses Enter (option 1 "Yes" is pre-selected), deny presses Escape.
- * Guards on the prompt still being up so a resolved/absent prompt no-ops instead of
- * injecting a stray key into the composer (the caller routes here only when no file-pending
- * approval exists, so a race where the desk already answered lands on `no-prompt`).
+ * An ATTACHED session has no decision file: the PreToolUse hook exits neutral so the desk prompt
+ * shows at once. Allow presses Enter ("Yes" is pre-selected), deny Escape, and only while the
+ * prompt is up: otherwise the key would land in the composer.
  */
 async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",
-  /** The tool the card showed: refused as `stale-approval` when another one is pending now. */
   toolUseId: string,
-  /** Where the pending tool is recorded — a parked job's id differs from the session's. */
+  /** Where the pending tool is recorded: a parked job's id differs from the session's. */
   txId: string = sessionId,
 ): Promise<SendResult> {
   const pending = pendingToolCall(txId);

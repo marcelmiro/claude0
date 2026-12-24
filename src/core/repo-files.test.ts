@@ -3,16 +3,14 @@ import { realpathSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { fileDiff, safeRepoPath, changedFiles, baseRef, syncTiers, rangeDiff } from "./repo-files";
 
-// --- safeRepoPath: the containment guard the /diff, /changes routes lean on ---
-
 let guardRoot: string;
 beforeAll(() => {
   guardRoot = realpathSync(mkdtempSync(`${tmpdir()}/rf-guard-`));
   mkdirSync(`${guardRoot}/src`);
   writeFileSync(`${guardRoot}/src/app.ts`, "ok");
   writeFileSync(`${guardRoot}/.env`, "SECRET=1");
-  symlinkSync("/etc/passwd", `${guardRoot}/escape`); // symlink FILE out of repo
-  symlinkSync("/etc", `${guardRoot}/etcdir`); // symlink DIR out of repo
+  symlinkSync("/etc/passwd", `${guardRoot}/escape`);
+  symlinkSync("/etc", `${guardRoot}/etcdir`);
 });
 afterAll(() => rmSync(guardRoot, { recursive: true, force: true }));
 
@@ -40,8 +38,6 @@ test("path THROUGH a symlinked dir escaping the repo is rejected", () => {
 test("non-existent target INSIDE root is allowed (deleted/renamed file)", () => {
   expect(safeRepoPath(guardRoot, "src/gone.ts")).toBe(`${guardRoot}/src/gone.ts`);
 });
-
-// --- fileDiff / changedFiles / baseRef on a throwaway repo ---
 
 async function tempRepo(): Promise<string> {
   const root = realpathSync(mkdtempSync(`${tmpdir()}/rf-repo-`));
@@ -116,14 +112,12 @@ test("binary file is flagged, not shipped", async () => {
 test("unborn HEAD (no commits) diffs against empty tree without throwing", async () => {
   const root = await tempRepo();
   writeFileSync(`${root}/first.txt`, "hello\n");
-  await Bun.$`git -C ${root} add -A`.quiet(); // staged but never committed
+  await Bun.$`git -C ${root} add -A`.quiet();
   const d = await fileDiff(root, `${root}/first.txt`, "first.txt");
   expect(d.add).toBe(1);
   expect(d.patch).toContain("hello");
   rmSync(root, { recursive: true, force: true });
 });
-
-// --- baseRef + changedFiles: the "PR view" (branch vs base, committed + uncommitted) ---
 
 test("baseRef picks the default branch; changedFiles shows committed + uncommitted + untracked", async () => {
   const root = await tempRepo();
@@ -132,29 +126,24 @@ test("baseRef picks the default branch; changedFiles shows committed + uncommitt
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm base`.quiet();
   await Bun.$`git -C ${root} branch -M main`.quiet(); // deterministic default branch
-  // Feature branch: a committed new file + a committed modification to a tracked file.
   await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
   writeFileSync(`${root}/committed.txt`, "added on branch\n");
   writeFileSync(`${root}/base.txt`, "one\ntwo\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  // An uncommitted working-tree edit + an untracked new file.
   writeFileSync(`${root}/keep.txt`, "keep\nCHANGED\n");
   writeFileSync(`${root}/untracked.txt`, "u\n");
 
   const { ref, label } = await baseRef(root);
-  expect(label).toBe("main"); // no origin → falls back to local main
+  expect(label).toBe("main"); // no origin: falls back to the local main
   const files = await changedFiles(root, ref);
   const paths = files.map((f) => f.path).sort();
-  // committed-new + committed-modify + uncommitted + untracked all appear vs the base.
   expect(paths).toEqual(["base.txt", "committed.txt", "keep.txt", "untracked.txt"]);
-  // status letters vs base: new files A, modified M.
   const byPath = Object.fromEntries(files.map((f) => [f.path, f.status]));
   expect(byPath["committed.txt"]).toBe("A");
   expect(byPath["untracked.txt"]).toBe("A");
   expect(byPath["base.txt"]).toBe("M");
   expect(byPath["keep.txt"]).toBe("M");
-  // Only the file git doesn't know is flagged untracked; the committed new file is not.
   expect(files.filter((f) => f.untracked).map((f) => f.path)).toEqual(["untracked.txt"]);
   rmSync(root, { recursive: true, force: true });
 });
@@ -165,19 +154,17 @@ test("non-ASCII filename: real UTF-8 path (not git's C-quoted form), and its dif
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm init`.quiet();
   await Bun.$`git -C ${root} branch -M main`.quiet();
-  // An accented committed file + an accented untracked file — both would be C-quoted by
-  // default git output ("caf\303\251.txt"), which used to render as garbage and be untappable.
+  // git quotes and escapes non-ASCII names by default ("caf\303\251.txt").
   writeFileSync(`${root}/café.txt`, "hello\n");
   await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm accented`.quiet();
-  writeFileSync(`${root}/naïve.txt`, "u\n"); // untracked, also accented
+  writeFileSync(`${root}/naïve.txt`, "u\n");
 
   const { ref } = await baseRef(root);
   const files = await changedFiles(root, ref);
   const paths = files.map((f) => f.path).sort();
-  expect(paths).toEqual(["café.txt", "naïve.txt"]); // real UTF-8, not "caf\303\251.txt"
-  // The path round-trips to a reachable diff (this is what the phone's tap does).
+  expect(paths).toEqual(["café.txt", "naïve.txt"]);
   const abs = safeRepoPath(root, "café.txt");
   expect(abs).toBe(`${root}/café.txt`);
   const d = await fileDiff(root, abs!, "café.txt");
@@ -195,19 +182,18 @@ test("rename is one R row (new path + real churn), not a delete+add pair", async
   await Bun.$`git -C ${root} branch -M main`.quiet();
   await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
   await Bun.$`git -C ${root} mv old.txt new.txt`.quiet();
-  writeFileSync(`${root}/new.txt`, "line1\nCHANGED\nline3\nline4\nline5\n"); // rename + small edit
+  writeFileSync(`${root}/new.txt`, "line1\nCHANGED\nline3\nline4\nline5\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm "rename+edit"`.quiet();
 
   const { ref } = await baseRef(root);
   const files = await changedFiles(root, ref);
-  expect(files.length).toBe(1); // ONE row, not old.txt(D) + new.txt(A)
+  expect(files.length).toBe(1);
   const f = files[0]!;
   expect(f.status).toBe("R");
   expect(f.path).toBe("new.txt");
   expect(f.orig).toBe("old.txt");
-  expect(f.add).toBeLessThan(5); // real churn, NOT the whole 5-line file re-added
-  // Tapping it renders the true rename diff (the CHANGED hunk), not a fresh add of new.txt.
+  expect(f.add).toBeLessThan(5);
   const d = await fileDiff(root, `${root}/new.txt`, "new.txt", "old.txt");
   expect(d.status).toBe("R");
   expect(d.patch).toContain("CHANGED");
@@ -220,13 +206,13 @@ test("baseRef discovers a non-standard default branch (develop)", async () => {
   writeFileSync(`${root}/base.txt`, "one\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M develop`.quiet(); // default branch is neither main nor master
+  await Bun.$`git -C ${root} branch -M develop`.quiet();
   await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
   writeFileSync(`${root}/committed.txt`, "added\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm feat`.quiet();
   const { label } = await baseRef(root);
-  expect(label).toBe("develop"); // committed branch work is now visible vs develop
+  expect(label).toBe("develop");
   const paths = (await changedFiles(root, (await baseRef(root)).ref)).map((f) => f.path);
   expect(paths).toContain("committed.txt");
   rmSync(root, { recursive: true, force: true });
@@ -238,16 +224,14 @@ test("changedFiles: on the default branch with no divergence → only uncommitte
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm base`.quiet();
   await Bun.$`git -C ${root} branch -M main`.quiet();
-  writeFileSync(`${root}/a.txt`, "x\ny\n"); // uncommitted only
+  writeFileSync(`${root}/a.txt`, "x\ny\n");
   const { ref } = await baseRef(root); // merge-base(HEAD, main) == HEAD
   const paths = (await changedFiles(root, ref)).map((f) => f.path);
   expect(paths).toEqual(["a.txt"]);
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- pathspec magic: a filename can contain glob metacharacters ---
-
-/** Repo with a bracketed path (Next.js dynamic segment) and a sibling the glob would match. */
+/** A Next.js dynamic segment, and a sibling it would match as a glob. */
 async function bracketRepo(): Promise<string> {
   const root = await tempRepo();
   mkdirSync(`${root}/app/[slug]`, { recursive: true });
@@ -261,10 +245,8 @@ async function bracketRepo(): Promise<string> {
 
 test("bracketed path: unchanged file is empty even when the glob's sibling changed", async () => {
   const root = await bracketRepo();
-  writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 2\n"); // only the SIBLING changes
+  writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 2\n");
   const d = await fileDiff(root, `${root}/app/[slug]/page.tsx`, "app/[slug]/page.tsx");
-  // As a glob, `app/[slug]/page.tsx` matches `app/s/page.tsx` — which would render the
-  // sibling's patch under the bracketed file's name.
   expect(d.empty).toBe(true);
   expect(d.patch).toBeUndefined();
   rmSync(root, { recursive: true, force: true });
@@ -276,7 +258,7 @@ test("bracketed path: shows its OWN patch, not the sibling's, when both changed"
   writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 2\n");
   const d = await fileDiff(root, `${root}/app/[slug]/page.tsx`, "app/[slug]/page.tsx");
   expect(d.patch).toContain("dynamic = 2");
-  expect(d.patch).not.toContain("sibling"); // no second file's hunks appended
+  expect(d.patch).not.toContain("sibling");
   expect(d.add).toBe(1);
   expect(d.del).toBe(1);
   rmSync(root, { recursive: true, force: true });
@@ -308,8 +290,6 @@ test("changedFiles path round-trips into a reachable diff for a bracketed name",
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- baseRef: a dangling origin/HEAD must not collapse the PR view ---
-
 test("dangling origin/HEAD symref falls through to a local default branch", async () => {
   const root = await tempRepo();
   writeFileSync(`${root}/a.txt`, "x\n");
@@ -323,15 +303,13 @@ test("dangling origin/HEAD symref falls through to a local default branch", asyn
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm feat`.quiet();
   const { label, ref } = await baseRef(root);
-  expect(label).toBe("main"); // not "HEAD" — the branch's committed work stays visible
+  expect(label).toBe("main");
   const paths = (await changedFiles(root, ref)).map((f) => f.path);
   expect(paths).toContain("committed.txt");
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- syncTiers: the chain base → origin/<branch> → HEAD → working tree ---
-
-/** Repo with a real bare `origin`, `main` pushed, one committed file (`base.txt`). */
+/** With a real bare `origin` and `main` pushed. */
 async function remoteRepo(): Promise<{ root: string; bare: string; clean: () => void }> {
   const root = await tempRepo();
   const bare = realpathSync(mkdtempSync(`${tmpdir()}/rf-bare-`));
@@ -370,12 +348,12 @@ test("syncTiers: one file touched in all three ranges appears in each, with THAT
   for (const key of ["uncommitted", "unpushed", "pushed"]) {
     const t = tierByKey(sync, key)!;
     expect(t.files.map((f) => f.path)).toEqual(["base.txt"]);
-    expect(t.add).toBe(1); // that range's churn, NOT the branch's cumulative +3
+    expect(t.add).toBe(1);
     expect(t.del).toBe(0);
-    expect(t.add).toBe(t.files.reduce((s, f) => s + f.add, 0)); // header total == sum of its rows
+    expect(t.add).toBe(t.files.reduce((s, f) => s + f.add, 0));
   }
   expect(sync.pushed).toBe(true);
-  expect(sync.unpushedCount).toBe(1); // one FILE not yet pushed, not two tier entries
+  expect(sync.unpushedCount).toBe(1);
   clean();
 });
 
@@ -406,15 +384,12 @@ test("syncTiers measures against origin/<branch> by NAME, ignoring a misleading 
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm pushed`.quiet();
   await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  // The state two live repos are actually in: a feature branch tracking origin/main.
   await Bun.$`git -C ${root} branch --set-upstream-to=origin/main feature`.quiet();
   writeFileSync(`${root}/local.txt`, "y\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm local`.quiet();
 
   const sync = await tiersOf(root);
-  // Measured against origin/feature: only the second commit is unpushed. Against @{upstream}
-  // (origin/main) BOTH files would be, reporting pushed work as unpushed.
   expect(tierByKey(sync, "unpushed")!.files.map((f) => f.path)).toEqual(["local.txt"]);
   expect(tierByKey(sync, "pushed")!.files.map((f) => f.path)).toEqual(["pushed.txt"]);
   clean();
@@ -430,8 +405,7 @@ test("remote ahead of local: no phantom deletions in the unpushed tier (three-do
   await Bun.$`git -C ${root} reset -q --hard HEAD~1`.quiet(); // local behind its own remote
 
   const sync = await tiersOf(root);
-  // `git diff origin/feature HEAD` (two-dot) invents `D theirs.txt` — a file this branch never
-  // deleted, reported as un-landed local work.
+  // Two-dot would report `D theirs.txt`.
   expect(tierByKey(sync, "unpushed")).toBeUndefined();
   expect(sync.unpushedCount).toBe(0);
   expect(tierByKey(sync, "pushed")!.files.map((f) => f.path)).toEqual(["theirs.txt"]);
@@ -445,8 +419,7 @@ test("branch rebased after a force-push: the On-GitHub tier has no phantom delet
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm feat`.quiet();
   await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  // main moves on and the branch is rebased onto it — `base` is no longer an ancestor of
-  // origin/feature, which still points at the pre-rebase commit.
+  // main moves on and the branch is rebased onto it, so `base` is no longer an ancestor of origin/feature.
   await Bun.$`git -C ${root} checkout -q main`.quiet();
   writeFileSync(`${root}/mainonly.txt`, "m\n");
   await Bun.$`git -C ${root} add -A`.quiet();
@@ -457,7 +430,7 @@ test("branch rebased after a force-push: the On-GitHub tier has no phantom delet
 
   const pushedTier = tierByKey(await tiersOf(root), "pushed")!;
   expect(pushedTier.files.map((f) => f.path)).toEqual(["feat.txt"]);
-  expect(pushedTier.files.some((f) => f.status === "D")).toBe(false); // not `D mainonly.txt`
+  expect(pushedTier.files.some((f) => f.status === "D")).toBe(false);
   clean();
 });
 
@@ -488,11 +461,10 @@ test("rename inside an unpushed commit is one R row carrying its old path, and i
   expect(t.files.length).toBe(1);
   expect(t.files[0]!.status).toBe("R");
   expect(t.files[0]!.orig).toBe("old.txt");
-  // Tapping the row asks for the same range the row's LOC was measured over.
   const d = await rangeDiff(root, t.from, t.to, "new.txt", "old.txt");
   expect(d.status).toBe("R");
   expect(d.patch).toContain("CHANGED");
-  expect(d.add).toBeLessThan(4); // real churn, not the whole file re-added
+  expect(d.add).toBeLessThan(4);
   clean();
 });
 
@@ -509,7 +481,7 @@ test("rangeDiff shows only the segment's churn, not the branch's cumulative diff
   const landed = tierByKey(sync, "pushed")!;
   const d = await rangeDiff(root, landed.from, landed.to, "base.txt");
   expect(d.patch).toContain("PUSHED");
-  expect(d.patch).not.toContain("LOCAL"); // the unpushed commit belongs to the next tier
+  expect(d.patch).not.toContain("LOCAL");
   clean();
 });
 
@@ -532,12 +504,12 @@ test("unpushedCount is the distinct union: a file both committed-unpushed and di
   writeFileSync(`${root}/other.txt`, "o\n");
   await Bun.$`git -C ${root} add -A`.quiet();
   await Bun.$`git -C ${root} commit -qm local`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\nthree\n"); // same file, now also dirty
+  writeFileSync(`${root}/base.txt`, "one\ntwo\nthree\n");
 
   const sync = await tiersOf(root);
   const sizes = tierByKey(sync, "uncommitted")!.files.length + tierByKey(sync, "unpushed")!.files.length;
   expect(sizes).toBe(3); // base.txt twice + other.txt
-  expect(sync.unpushedCount).toBe(2); // base.txt, other.txt
+  expect(sync.unpushedCount).toBe(2);
   clean();
 });
 
@@ -558,8 +530,6 @@ test("untracked numstat: last line without newline counts, empty is 0, NUL is bi
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- untracked nested repos are not files ---
-
 test("untracked nested git repo does not become a changed-file row", async () => {
   const root = await tempRepo();
   writeFileSync(`${root}/a.txt`, "x\n");
@@ -570,7 +540,7 @@ test("untracked nested git repo does not become a changed-file row", async () =>
   writeFileSync(`${root}/vendored/inner.txt`, "y\n");
   const { ref } = await baseRef(root);
   const paths = (await changedFiles(root, ref)).map((f) => f.path);
-  expect(paths.some((p) => p.endsWith("/"))).toBe(false); // no nameless, un-openable row
+  expect(paths.some((p) => p.endsWith("/"))).toBe(false);
   expect(paths).not.toContain("vendored/");
   rmSync(root, { recursive: true, force: true });
 });

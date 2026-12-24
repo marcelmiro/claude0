@@ -1,7 +1,6 @@
-// The one way portkey POSTs (docs/portkey.md § Typed bridge requests): the path picks the
-// body's and the reply's type, and one rule decides whether the request worked. Only the
-// diagnostics (net.js, crash.js, trace.js, dictation.js) and the page's goodbye beacon send on
-// their own: nothing waits on them, and one that failed must not trace itself.
+// The one way portkey POSTs (docs/portkey.md § Typed bridge requests). Only the diagnostics
+// (net.js, crash.js, trace.js, dictation.js) and the page's goodbye beacon send on their own:
+// nothing waits on them, and one that failed must not trace itself.
 import { ranOut } from "/net-trace.js";
 import { uncertainFailure } from "./failed-sends.js";
 import { reasonText } from "./feedback.js";
@@ -18,9 +17,8 @@ import { traceCatch } from "./trace.js";
  * @typedef {R extends { reason?: infer C } ? NonNullable<C> : never} CodeOf the refusal codes a reply can carry
  */
 /**
- * Why a POST failed. `reason` is what to show: the code in words, else the code, the HTTP
- * status, or that nothing answered. `code` is the bridge's own, to compare with. `status` is 0
- * when no response came (`timedOut`: because the `signal` you passed ran out). `uncertain`: it may have
+ * `reason` is what to show; `code` is the bridge's own, to compare with. `status` is 0 when no
+ * response came (`timedOut`: because the `signal` you passed ran out). `uncertain`: it may have
  * landed anyway.
  * @template R
  * @typedef {{ ok: false, reason: string, code?: CodeOf<R>, status: number, timedOut?: boolean, uncertain: boolean }} PostFailure
@@ -35,8 +33,8 @@ import { traceCatch } from "./trace.js";
  */
 
 /**
- * Never rejects: a request that got no answer is a failure like any other. It worked only when
- * the bridge said `ok: true`, so a proxy's page or a cut-off body reads as uncertain, not done.
+ * Never rejects. It worked only when the bridge said `ok: true`, so a proxy's page or a cut-off
+ * body reads as uncertain, not done.
  * @template R
  * @param {string} path
  * @param {unknown} body form data, or anything JSON can carry
@@ -85,7 +83,6 @@ async function send(path, body, signal) {
 export const post = (path, body, { signal } = {}) => send(path, body, signal);
 
 /**
- * `POST /sessions/:id/<verb>`.
  * @template {keyof SessionVerbBodies} V
  * @param {string} id
  * @param {V} verb

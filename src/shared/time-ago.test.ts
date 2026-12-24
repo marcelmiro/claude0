@@ -11,16 +11,15 @@ test("sub-minute reads as now", () => {
 });
 
 test("rounds to the nearest unit instead of truncating", () => {
-  // The old formatter floored: 1h59m rendered as "1h", a 59-minute under-report.
   expect(ago(119 * 60)).toBe("2h");
-  expect(ago(90 * 60)).toBe("2h"); // 1.5h → nearest is 2h
+  expect(ago(90 * 60)).toBe("2h");
   expect(ago(80 * 60)).toBe("1h");
 });
 
 test("rounding up carries into the next tier", () => {
-  expect(ago(59.6 * 60)).toBe("1h"); // not "60m"
-  expect(ago(23.9 * 3600)).toBe("1d"); // not "24h"
-  expect(ago(6.9 * 86400)).toBe("1w"); // not "7d"
+  expect(ago(59.6 * 60)).toBe("1h");
+  expect(ago(23.9 * 3600)).toBe("1d");
+  expect(ago(6.9 * 86400)).toBe("1w");
 });
 
 test("compact form stays within the sidebar's 5-column budget", () => {
@@ -33,9 +32,9 @@ test("verbose adds the remainder unit at hour and day scale", () => {
   expect(ago(119 * 60, { verbose: true })).toBe("1h 59m");
   expect(ago(3600, { verbose: true })).toBe("1h");
   expect(ago(2 * 86400 + 3 * 3600, { verbose: true })).toBe("2d 3h");
-  // Remainder rounding up carries rather than emitting "1h 60m"
+  // Carries instead of "1h 60m".
   expect(ago(7199, { verbose: true })).toBe("2h");
-  // Above a week, verbose falls back to the compact tiers
+  // Above a week, verbose falls back to the compact tiers.
   expect(ago(20 * 86400, { verbose: true })).toBe("3w");
 });
 

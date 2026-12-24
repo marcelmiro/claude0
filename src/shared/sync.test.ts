@@ -12,7 +12,6 @@ import {
 import type { PendingQuestion, TranscriptPayload, SlimTurn } from "../types";
 
 const turn = (text: string): SlimTurn => ({ role: "user", content: [{ type: "text", text }] });
-// A transcript payload's non-turn fields, with the ones it always carries cleared.
 const rest = (fields: Partial<TranscriptPayload> = {}): Omit<TranscriptPayload, "turns"> => ({
   approval: null,
   dialog: null,
@@ -30,7 +29,7 @@ test("snapshot replaces wholesale", () => {
   });
   if ("needsFetch" in r) throw new Error("expected data");
   expect(r.data.turns).toEqual([turn("new")]);
-  // omitted field = cleared: the old openQuestion must not survive
+  // an omitted field means cleared
   expect("openQuestion" in r.data).toBe(false);
 });
 
@@ -92,8 +91,6 @@ test("append from 0 works with nothing held", () => {
   expect(r.data.turns).toEqual([turn("a")]);
 });
 
-// --- overlayResolved -------------------------------------------------------
-
 test("running overlay: a stale 'ready' snapshot does NOT retire it (no backwards clobber)", () => {
   const o = { status: "running" as const, until: 1000 };
   expect(overlayResolved(o, "ready", 500)).toBe(false);
@@ -109,9 +106,9 @@ test("unblock overlay: a stale pre-tap snapshot (waiting, still pending) does NO
   const o = { status: "running" as const, until: 1000, unblock: true };
   expect(overlayResolved(o, "waiting", 500, "approval")).toBe(false);
   expect(overlayResolved(o, "ready", 500, "question")).toBe(false);
-  // pending trails status: running with the block still reported is not confirmation yet
+  // pending trails status
   expect(overlayResolved(o, "running", 500, "approval")).toBe(false);
-  // a row can report the prompt by status alone (pending null) — still pre-tap state
+  // a row can report the prompt by status alone
   expect(overlayResolved(o, "waiting", 500, null)).toBe(false);
 });
 
@@ -134,8 +131,6 @@ test("ready overlay (interrupt) retires once the server leaves running", () => {
   expect(overlayResolved(o, "waiting", 500)).toBe(true);
 });
 
-// --- displaySection ----------------------------------------------------------
-
 test("a needs-you row whose status is running renders under Running", () => {
   expect(displaySection("needs-you", "running", 0)).toBe("running");
 });
@@ -157,7 +152,7 @@ test("script-waiters keep their Running placement (the deliberate ⏳ contradict
 test("authored sections are never rerouted", () => {
   expect(displaySection("parked", "running", 0)).toBe("parked");
   expect(displaySection("done", "running", 0)).toBe("done");
-  // pane-less projected rows carry non-live statuses — untouched
+  // a pane-less row
   expect(displaySection("needs-you", "archived", 0)).toBe("needs-you");
 });
 
@@ -175,8 +170,8 @@ describe("optimistic send landing", () => {
   });
 
   test("a second /compact retires on its own late-written record, not the earlier compaction's", () => {
-    // Shape from a real compaction: the /compact record keeps its submit time but is written
-    // after the summary, so it sits out of timestamp order.
+    // From a real compaction: the /compact record keeps its submit time but is written after the
+    // summary.
     const held = [
       user("2026-11-18T10:14:46.066Z", { command: "/compact" }),
       { role: "assistant", at: "2026-11-19T08:41:05.000Z", content: [] },
@@ -201,7 +196,6 @@ describe("optimistic send landing", () => {
   });
 
   test("a bare /skill send retires on its plugin-qualified command turn", () => {
-    // Claude Code records a typed "/retro …" under the resolving plugin's name.
     const held = [user("2026-12-01T13:29:54.801Z", { command: "/mattpocock-skills:retro do you think" })];
     expect(landedAfter(held, "/retro do you think", 0)).toBe(true);
     expect(landedAfter(held, "/mattpocock-skills:retro do you think", 0)).toBe(true);
@@ -209,7 +203,6 @@ describe("optimistic send landing", () => {
   });
 
   test("a send retires on the turn the pane recorded without its tabs and zero-width characters", () => {
-    // Recorded shapes from a live pane: tab, U+200B and U+FEFF dropped, U+2028 written as "\n".
     const sent = "/fix\tthis \u200bnow\ufeff please line one\u2028second";
     const held = [user("2026-12-02T14:45:53.000Z", { command: "/fixthis now please line one\nsecond" })];
     expect(landedAfter(held, sent, 0)).toBe(true);
@@ -243,7 +236,6 @@ describe("compaction sends", () => {
   });
 
   test("withBangPrefix restores the ! on queue entries this client sent as !cmd", () => {
-    // Observed: `!echo after-compact` sent during a compaction is enqueued as "echo after-compact".
     const sent = new Set(["echo after-compact"]);
     expect(withBangPrefix(["which two files?", "echo after-compact"], sent)).toEqual(["which two files?", "!echo after-compact"]);
     expect(withBangPrefix(undefined, sent)).toEqual([]);

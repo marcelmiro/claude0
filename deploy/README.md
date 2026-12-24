@@ -37,10 +37,10 @@ something is wrong.
 - **State from another machine.** Starting fresh is fine. To replicate an
   existing install, copy `~/.claude` and `~/.config/claude0` over. Claude Code
   encodes the absolute home path into transcript directory names, so state
-  from a machine with a different home needs a rename pass before sessions
-  resume: run `scripts/migrate-dev-layout.ts preflight` on the source machine
-  with its real `--source-root`/`--target-root`, copy the state, then run
-  `apply` on the host.
+  from a machine with a different home needs those folders renamed, and the
+  paths inside `~/.config/claude0` rewritten, before sessions resume. The
+  script that did this for the August 2026 move is in git history:
+  `git show 9888d2ee:scripts/migrate-dev-layout.ts`.
 
 Claude0 requires no dotfiles: setup installs everything it needs under
 `~/.config/claude0/`, and personal dotfiles are never required, replaced, or

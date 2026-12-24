@@ -1,22 +1,15 @@
 /**
- * Where a session's work actually lands: the checkout of its most recent file edit.
+ * Which checkout a session works in, and which PR is its own.
  *
- * A session that runs `git worktree add` and then edits by absolute path keeps its tmux
- * pane in the base checkout, so pane cwd reports the default branch and every branch-keyed
- * lookup (the PR chip) goes blind. Edits are the ownership signal — reading or listing a
- * worktree is not — so this follows the last Edit/Write/MultiEdit/NotebookEdit whose path
- * sits under the base repo. Any edit inside a worktree counts, its `.plans/` included (a
- * session that moves on to a new worktree plans there first); a `.plans/` edit in the base
- * checkout does not (planning before the worktree exists, or moving the plan back on
- * cleanup, both trail the code they belong to).
+ * A session that runs `git worktree add` and then edits by absolute path keeps its tmux pane
+ * in the base checkout, so the pane's cwd can't tell where it works; its last file edit can.
+ * Reading or listing a worktree doesn't count. An edit in a worktree's `.plans/` does (a session
+ * that moves on to a new worktree plans there first), but one in the base's `.plans/` doesn't:
+ * plans are written there before the worktree exists and moved back on cleanup.
  *
- * The scan also keeps the session's own PR — the last same-repo one it created or edited
- * (Claude Code tags those Bash results with `gitOperation.pr`), or the one found for its
- * live worktree: once a worktree is removed after its PR landed there is no checkout left
- * to key on. A PR URL that is only mentioned (a skill body, a citation) is not the session's.
- *
- * Incremental: the transcript is streamed once from the cached byte offset, so a multi-MB
- * log costs one full pass ever and a tail read thereafter.
+ * The PR is the last same-repo one the session created or edited (Claude Code tags those Bash
+ * results with `gitOperation.pr`), or its live worktree's: once that worktree is removed after
+ * the PR landed, no checkout is left to look it up by.
  */
 import { stat } from "node:fs/promises";
 import { completeLines } from "./jsonl-reader";
@@ -29,22 +22,19 @@ import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 
 export interface EditScan {
-  /** Transcript the offset belongs to — a session whose live file moves rescans from 0. */
+  /** The transcript `offset` belongs to: a session whose live file moves is rescanned from 0. */
   path: string;
   offset: number;
-  /** Checkout of the last in-repo edit; absent when the scan found none yet. */
+  /** Absent until the scan finds an in-repo edit. */
   dir?: string;
-  /** Last PR of this repo the session created or edited, or its worktree's PR. */
   lastPr?: number;
 }
 
-// What counts as a session working in a checkout / owning a PR — shared with core/session-prs.ts,
-// so the sidebar chip and portkey's PR card agree on ownership.
 export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 export const PR_ACTIONS = new Set(["created", "edited"]);
 
-/** The worktree (by the `<base>/${WORKTREES_DIR}/<name>` convention) or base checkout a path falls in. */
+/** Null outside the repo, and for the base checkout's own `.plans/`. */
 export function editCheckout(filePath: string, base: string): string | null {
   if (!filePath.startsWith(`${base}/`)) return null;
   const rest = filePath.slice(base.length);
@@ -93,7 +83,6 @@ export async function scanEditDir(
   }
 }
 
-/** `scan.dir` if that checkout still exists on disk, else `fallback`. */
 export async function liveEditDir(scan: EditScan | null | undefined, fallback: string): Promise<string> {
   if (!scan?.dir || scan.dir === fallback) return fallback;
   try {
@@ -105,9 +94,8 @@ export async function liveEditDir(scan: EditScan | null | undefined, fallback: s
 }
 
 /**
- * The PR a base-checkout session is working on: its live worktree's (pinned into
- * `scan.lastPr` so it survives cleanup), else its own last PR, else the pane's branch.
- * `dir` is the live checkout: after cleanup the PR is a landed one, its branch no longer the session's.
+ * A live worktree's PR is pinned into `scan.lastPr` so it survives the worktree's cleanup.
+ * `dir` is the live checkout: after that cleanup, the PR's branch is no longer the session's.
  */
 export async function workPullRequest(
   scan: EditScan | undefined,

@@ -46,7 +46,7 @@ export async function readDocument(file: string) {
   }
 }
 
-/** The receiver's first prompt. `authorizeLaunch` refuses it as authorization by its shape (KICKOFF). */
+/** The receiver's first prompt. `authorizeLaunch` knows it by its shape (KICKOFF) and never takes it as approval. */
 export function kickoff(file: string, doc: { address: string | null; handback: boolean }): string {
   return `Continue from ${file}. Origin session: ${doc.address ?? "unavailable"}. Handback ${doc.handback ? "approved" : "not approved"}.`;
 }
@@ -89,7 +89,7 @@ export async function offerHandoff(args: string[]) {
         wakePrompts: [],
       });
       if (auth.ok && store.claimLaunch(auth.key, auth.cap)) {
-        // Like a newer offer, a launch replaces the origin's pending one: approving it would start a second receiver.
+        // Like a newer offer, a launch replaces the pending one: approving that would start a second receiver.
         const stale = store.pendingHandoffs().get(parent);
         if (stale) store.takeHandoff(parent, stale.id);
         const launch = await launchReceiver(store, parent, repo, doc);
@@ -147,9 +147,8 @@ type Launch =
   | { status: "failed"; reason: HandoffRefusalText };
 
 /**
- * Open the receiver in a new detached window with a private copy of the document as its
- * kickoff, and link it once it registers. Never retried: an unconfirmed window may already
- * be working, and the kickoff hook links it if it registers later (linkManualKickoff).
+ * Never retried: an unconfirmed window may already be working, and `linkManualKickoff` links
+ * it if it registers later.
  */
 async function launchReceiver(
   store: InboxStore,
@@ -162,7 +161,7 @@ async function launchReceiver(
   const child = crypto.randomUUID();
   // A later /handoff may reuse the slug before the receiver opens its file.
   const file = `/tmp/handoff-${child}.md`;
-  // Bun.write ignores mode on creation. The copy must be private from the first byte.
+  // Bun.write ignores mode on creation, and the copy must be private from the first byte.
   await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
   const { paneId: pane } = await openClaudeWindow(
     { kind: "new", sessionId: child, prompt: kickoff(file, doc) },
@@ -193,8 +192,7 @@ function launchReport(task: string, repo: string, launch: Launch, handback: bool
   return `Started “${task}” in ${repo} as a linked session (tmux pane ${launch.pane}).${handback ? " It reports back here when done." : ""}`;
 }
 
-// claude0's copy of the Origin section the /handoff helper writes, so readDocument and
-// linkManualKickoff read a spawned session's document like a handoff's.
+// Keep the Origin section in the /handoff helper's format: readDocument parses both.
 export function spawnDocument(context: string, parent: string, address: string | null, words: string): string {
   const working = address
     ? `Use \`SendMessage\` to the reply address above for context the origin holds, or when your work changes something the origin owns (its files, branch or plan). Ask the user here for decisions and approvals: this session owns its work.
@@ -216,10 +214,7 @@ ${working}
 `;
 }
 
-/**
- * `claude0 spawn`: a session starts a linked session because the user's message in this
- * turn asked for separate sessions (authorizeLaunch). The kickoff Markdown comes on stdin.
- */
+/** `claude0 spawn`, kickoff Markdown on stdin. `authorizeLaunch` checks that the user asked for it this turn. */
 export async function spawnSession(args: string[]) {
   try {
     const at = args.indexOf("--because");
@@ -275,8 +270,8 @@ export async function spawnSession(args: string[]) {
   }
 }
 
-// UserPromptSubmit runs before Claude appends this input. A later reference to
-// the same file, even after a worktree move, must not adopt the conversation.
+// Runs before Claude writes this prompt to the transcript, so any earlier turn there means the
+// conversation was under way: a later mention of the file, even after a worktree move, must not adopt it.
 export async function linkManualKickoff(store: InboxStore, child: string, prompt: string, projectsDir?: string) {
   const file = prompt.match(/^(?:Continue from )?(\/tmp\/handoff-[a-zA-Z0-9._-]+\.md)(?:\. Origin session: .+)?$/)?.[1];
   if (!file || !uuid.test(child) || store.parentOf(child)) return;
@@ -286,7 +281,7 @@ export async function linkManualKickoff(store: InboxStore, child: string, prompt
   for (const path of await resolveTranscriptPaths(child, projectsDir)) {
     for await (const line of jsonlLines(path)) {
       const rec = parseRecord(line);
-      if (rec && (rec.type === "assistant" || humanInput(rec))) return; // already under way
+      if (rec && (rec.type === "assistant" || humanInput(rec))) return;
     }
   }
   store.linkHandoff(child, doc.parent, doc.address, file);

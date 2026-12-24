@@ -58,7 +58,7 @@ test("a pane still waiting on its prompt stays a candidate after its flag clears
 type Sessions = Record<string, unknown>;
 const readyAlert = { status: "ready", needsAttention: true, tmuxSession: "main", tmuxWindow: 1 };
 
-/** The sessions in state.json after `claude0 next` ran over `before` with a stand-in tmux; `tmux` gets the config dir and returns its `case "$1"` arms. */
+/** Runs `claude0 next` over `before` with a stand-in tmux; `tmux` gets the config dir and returns its `case "$1"` arms. */
 async function sessionsAfterNext(before: Sessions, tmux: (dir: string) => string): Promise<Sessions> {
   const home = mkdtempSync(join(tmpdir(), "c0-next-"));
   try {
@@ -102,8 +102,7 @@ test("next: a pane tmux no longer lists loses its ⚡", async () => {
 
 test("next: a prompt the monitor raises on a pane already checked keeps its ⚡", async () => {
   const before = { "%7": { ...readyAlert, tmuxPane: "%7", lastTransition: 1 }, "%8": { ...readyAlert, tmuxPane: "%8", lastTransition: 2 } };
-  // %7 has moved on to running, so its ⚡ is stale. While %8 is being read, %7 stops on a prompt
-  // and the monitor saves that.
+  // %7 has moved on to running, so its ⚡ is stale; while %8 is being read, the monitor saves a new prompt on %7.
   const raised = { ...before, "%7": { ...before["%7"], status: "waiting", attentionType: "blocked" } };
   const screens = join(import.meta.dir, "../test/fixtures/viewport");
   const after = await sessionsAfterNext(before, (dir) => {

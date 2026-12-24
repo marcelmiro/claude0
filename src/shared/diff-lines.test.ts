@@ -21,8 +21,6 @@ test("splits a hunk into add / del / ctx and keeps the @@ header", () => {
   expect(text(parseDiffLines(patch))).toEqual(["hunk:@@ -1,3 +1,3 @@", "ctx:one", "del:two", "add:TWO", "ctx:three"]);
 });
 
-// --- the regression this module exists for ---
-
 test("a deleted line starting with `-- ` survives (reads as `--- ` once marked)", () => {
   const patch = ["@@ -1,2 +1,2 @@", "-- a SQL comment", "+-- a better SQL comment", " SELECT 1"].join("\n");
   expect(text(parseDiffLines(patch))).toEqual([
@@ -42,8 +40,6 @@ test("a deleted markdown `---` rule survives", () => {
   const patch = ["@@ -1,3 +1,2 @@", " intro", "----", " outro"].join("\n");
   expect(text(parseDiffLines(patch))).toEqual(["hunk:@@ -1,3 +1,2 @@", "ctx:intro", "del:---", "ctx:outro"]);
 });
-
-// --- metadata handling ---
 
 test("drops file headers, mode/rename/binary markers and the no-newline note", () => {
   const patch = [
@@ -89,8 +85,6 @@ test("a metadata-only patch (pure rename) yields no display lines", () => {
   expect(parseDiffLines(patch)).toEqual([]);
 });
 
-// --- edge cases ---
-
 test("a blank context line inside a hunk is kept, the trailing one is dropped", () => {
   const patch = ["@@ -1,3 +1,3 @@", " top", "", " bottom", ""].join("\n");
   expect(text(parseDiffLines(patch))).toEqual(["hunk:@@ -1,3 +1,3 @@", "ctx:top", "ctx:", "ctx:bottom"]);
@@ -101,8 +95,6 @@ test("empty / missing input yields no lines", () => {
   expect(parseDiffLines(null)).toEqual([]);
   expect(parseDiffLines(undefined)).toEqual([]);
 });
-
-// --- against a patch git actually produced ---
 
 test("real `git diff` output: a replaced `--` comment line round-trips", async () => {
   const root = realpathSync(mkdtempSync(`${tmpdir()}/dl-repo-`));
@@ -116,26 +108,19 @@ test("real `git diff` output: a replaced `--` comment line round-trips", async (
   const patch = (await Bun.$`git -C ${root} diff -- q.sql`.nothrow().quiet()).stdout.toString();
 
   const lines = parseDiffLines(patch);
-  // Both sides of the comment swap must be present; the deletion is the one that used to
-  // disappear into the `--- ` file-header pattern.
-  // The raw patch line is `--- old comment` (content `-- old comment` + the `-` marker) —
-  // byte-for-byte the `--- ` file-header pattern that used to swallow it.
+  // The deleted `-- old comment` arrives looking exactly like a `--- ` file header.
   expect(patch).toContain("\n--- old comment");
   expect(text(lines)).toContain("del:-- old comment");
   expect(text(lines)).toContain("add:-- new comment");
   expect(lines.filter((l) => l.t === "del")).toHaveLength(1);
   expect(lines.filter((l) => l.t === "add")).toHaveLength(1);
-  // ...and no metadata leaked through as content.
   expect(text(lines).some((s) => s.includes("diff --git") || s.includes("index "))).toBe(false);
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- indentUnit / narrowIndent ---
-
 const L = (...pairs: string[]) => pairs.map((s) => ({ t: "ctx" as const, s }));
 
 test("indentUnit reads the dominant step, not the GCD", () => {
-  // A 4-space file with a continuation line at 6: GCD is 2, but the step is 4.
   expect(indentUnit(L("a", "    b", "        c", "      cont", "    d"))).toEqual({ unit: 4, tabs: false });
 });
 
@@ -158,14 +143,12 @@ test("narrowIndent turns each tab into one 2-space level", () => {
 });
 
 test("narrowIndent never touches interior spacing", () => {
-  // An aligned trailing comment and an ASCII table must survive re-indentation.
   const out = narrowIndent(L("x", "    a = 1    # one", "        | a | b |"));
   expect(out.map((l) => l.s)).toEqual(["x", "  a = 1    # one", "    | a | b |"]);
 });
 
 test("narrowIndent carries a sub-unit remainder through as alignment, not a level", () => {
-  // 6 spaces in a 4-space file = one level + 2 columns of alignment padding. The 4-steps have
-  // to outnumber the 2-step, or the file genuinely is 2-space indented.
+  // The 4-steps have to outnumber the 2-step, or the file genuinely is 2-space indented.
   const lines = L("x", "    a", "        b", "            c", "      cont");
   expect(narrowIndent(lines).map((l) => l.s)).toEqual(["x", "  a", "    b", "      c", "    cont"]);
 });

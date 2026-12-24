@@ -1,18 +1,17 @@
 #!/usr/bin/env bun
 /**
  * Replays logged dictations through cleanup prompts and scores them against the messages
- * actually sent (docs/portkey.md § Dictation). Runs the production call (`cleanDictation`:
- * same flags, guard and context builder) with each variant's prompt.
+ * actually sent (docs/portkey.md § Dictation).
  *
  *   bun scripts/dictation-backtest.ts head=HEAD work=working [--runs 3] [--only id8,id8] [--since ISO]
  *
  * A variant is name=<git ref> (the prompt in that commit's core/dictation.ts), name=working
- * (the file on disk), or name=/abs/path to a copy of dictation.ts holding a trial prompt. Results are cached per variant/take/run in
- * /tmp/dictation-backtest/<name>.jsonl, so re-running resumes; delete a file to redo it.
+ * (the file on disk), or name=/abs/path to a copy of dictation.ts holding a trial prompt.
+ * Results are cached per variant/take/run in /tmp/dictation-backtest/<name>.jsonl, so
+ * re-running resumes; delete a file to redo it.
  *
- * Context is rebuilt the way the bridge builds it — the session's transcript up to the
- * take's time, the personal vocabulary and today's learned mis-hearings — minus the repo,
- * branch and skills, which the log doesn't record.
+ * The context lacks the repo, branch and skills, which the log doesn't record, and uses the
+ * mis-hearings learned up to today, not up to the take.
  */
 import { $ } from "bun";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -35,7 +34,6 @@ import {
 
 type Result = { id: string; run: number; ms: number; final: string; guarded: boolean; error?: string };
 
-/** A line this script appended to its results file, or null. */
 const parseResult = (line: string): Result | null => {
   const r = parseJson(line);
   return isRecord(r) &&
@@ -77,14 +75,12 @@ const promptOf = async (ref: string) => {
 
 const { takes, sents } = readLog({ since: SINCE, only: ONLY });
 
-// --- context, as the bridge builds it at the take's time ---
 const learned = readLearned();
 const personal = readPersonalVocab()?.terms ?? [];
 async function contextFor(t: Take): Promise<DictationContext> {
   return buildContext({ skills: [], turns: await turnsBefore(t), personal, learned });
 }
 
-// --- run ---
 for (const [name, ref] of variants) {
   const system = await promptOf(ref);
   const file = `${OUT}/${name}.jsonl`;
@@ -114,7 +110,6 @@ for (const [name, ref] of variants) {
   );
 }
 
-// --- score ---
 const truth = groundTruth(sents);
 
 // Edits the prompt forbids. Heuristic, so each hit is printed for a human to judge.
@@ -184,7 +179,6 @@ for (const [name] of variants) {
 for (const [name, vs] of allViolations)
   if (vs.length) console.log(`\n${name} violations:\n` + vs.map(({ id, v }) => `  ${id.slice(0, 8)}  ${v}`).join("\n"));
 
-// Learned mis-hearings: does the output carry the meant term wherever the heard form occurs?
 console.log("\nlearned mis-hearings (takes with the heard form whose output has the meant term):");
 for (const c of learned) {
   const ts = takes.filter((t) => t.raw.toLowerCase().includes(c.heard.toLowerCase()));
@@ -199,7 +193,6 @@ for (const c of learned) {
           .join("  "),
     );
 }
-// Where the first two variants disagree, for reading side by side.
 if (variants.length >= 2) {
   const [a, b] = [variants[0]![0], variants[1]![0]];
   const diff = takes.filter((t) => {

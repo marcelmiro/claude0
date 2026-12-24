@@ -1,4 +1,4 @@
-/** Done, snooze and block, as the phone and the sidebar both run them (docs/inbox.md). */
+/** Done, snooze and block (docs/inbox.md). */
 import type { InboxStore } from "./inbox-store";
 
 export type CloseVerb =
@@ -7,10 +7,9 @@ export type CloseVerb =
   | { kind: "block"; note: string };
 
 /**
- * File a session as done, snoozed or blocked, then close its pane. In that order: discovery
- * archives a session whose pane closed with nothing filed, and a snooze or block is refused on an
- * archived one. False, with the pane left open, when that refusal is the answer. Done on a session
- * already archived still closes its pane.
+ * Filed before the pane closes: discovery archives a session whose pane closed with nothing
+ * filed, and a snooze or block is refused on an archived one. That refusal returns false and
+ * leaves the pane open. Done on an archived session still closes its pane.
  */
 export async function closeOut(
   store: InboxStore,

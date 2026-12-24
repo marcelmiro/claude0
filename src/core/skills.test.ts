@@ -1,10 +1,3 @@
-/**
- * Slash-command enumeration. Exercised through the public `listSlashCommands` with a
- * throwaway project dir as the `project` source — this covers frontmatter parsing,
- * command namespacing, source precedence, and builtins without depending on whatever
- * happens to live in the real `~/.claude`.
- */
-
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,34 +14,24 @@ beforeAll(() => {
   mkdirSync(skills, { recursive: true });
   mkdirSync(join(cmds, "git"), { recursive: true });
 
-  // (a) normal skill with frontmatter
   mkdirSync(join(skills, "my-skill"));
   writeFileSync(join(skills, "my-skill", "SKILL.md"), "---\nname: my-skill\ndescription: Do a specific thing\n---\n\nbody\n");
-  // (e) missing description → "" ; (a) name still parses
   mkdirSync(join(skills, "bare-skill"));
   writeFileSync(join(skills, "bare-skill", "SKILL.md"), "---\nname: bare-skill\n---\nbody\n");
-  // multi-line description → only the first line is kept (locks line-based behavior)
   mkdirSync(join(skills, "wordy"));
   writeFileSync(join(skills, "wordy", "SKILL.md"), "---\nname: wordy\ndescription: First line here\n  continued second line\n---\nbody\n");
-  // lowercase filename is still recognized; bundled ref .md in a subdir is ignored
   mkdirSync(join(skills, "lower"));
   writeFileSync(join(skills, "lower", "skill.md"), "---\nname: lower\ndescription: lc\n---\n");
   mkdirSync(join(skills, "lower", "references"));
   writeFileSync(join(skills, "lower", "references", "extra.md"), "not a skill\n");
-  // dot-prefixed skill folder must be enumerated (default glob skips dotfiles)
   mkdirSync(join(skills, ".dotted"));
   writeFileSync(join(skills, ".dotted", "SKILL.md"), "---\nname: .dotted\ndescription: hidden dir\n---\n");
-  // (c) project skill named "compact" shadows the builtin of the same name
   mkdirSync(join(skills, "compact"));
   writeFileSync(join(skills, "compact", "SKILL.md"), "---\nname: compact\ndescription: PROJECT compact\n---\n");
 
-  // (b) namespaced command → dir:name ; flat command
   writeFileSync(join(cmds, "sync.md"), "---\nname: sync\ndescription: sync it\n---\nprompt\n");
   writeFileSync(join(cmds, "git", "amend.md"), "---\ndescription: amend last commit\n---\nprompt\n");
 
-  // Plugins: a throwaway claudeHome with one plugin per enablement case. `demo` has a
-  // default-dir skill, a manifest-listed nested skill and a command; `off` is disabled in
-  // user settings; `proj-off` is enabled for the user but disabled by the project.
   HOME = mkdtempSync(join(tmpdir(), "c0-home-"));
   const plugin = (id: string, files: Record<string, string>) => {
     const root = join(HOME, "plugins", "cache", id);
@@ -141,5 +124,5 @@ test("a plugin disabled in user settings, or by the project's, contributes nothi
   const names = (await listSlashCommands(PROJ, HOME)).map((c) => c.name);
   expect(names).not.toContain("off:gone");
   expect(names).not.toContain("proj-off:hidden");
-  expect(names).toContain("my-skill"); // unchanged: project skills still listed alongside plugins
+  expect(names).toContain("my-skill");
 });

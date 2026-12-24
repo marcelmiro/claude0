@@ -1,23 +1,13 @@
 /**
- * Absolute wake moment — shared by the sidebar (snooze-form preview,
- * commit flash, detail line via `sidebar/ansi.ts`) and the mobile bridge UI
- * (served as `/wake-abs.js`), so one wake never renders two
- * ways. Fixed English format, by decision: the project is
- * English-only, and a hard-coded pattern is deterministic across machines
- * and ICU versions (Intl was tried — Bun ignores LANG for its default
- * locale, and ICU builds disagree on locale data like en-GB's hour cycle).
- *
- * - same local calendar day  → time only          ("9AM", "10:32PM")
- * - < 7 calendar days ahead  → weekday + time     ("Tue 9AM")
- * - ≥ 7 calendar days ahead  → dd/MM + time       ("26/09 9AM")
- * Minutes are omitted when the time falls on the hour.
+ * An absolute wake moment: "9AM" on the same local day, "Tue 9AM" within 7 days, else "26/09 9AM".
+ * Hard-coded, not Intl: Bun ignores LANG for its default locale, and ICU builds disagree on locale
+ * data such as en-GB's hour cycle.
  */
 
 const DAY = 86_400_000;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
- * Calendar-day distance in LOCAL days (0 = same day), independent of clock time.
  * @param {number} now
  * @param {number} until
  */

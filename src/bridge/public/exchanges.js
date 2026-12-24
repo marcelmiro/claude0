@@ -1,27 +1,20 @@
-// The thread as exchanges (docs/portkey.md § The thread as reports): a human prompt and
-// everything up to the next one. Background notices and peer messages don't open one: they
-// start further Claude turns inside it (`Seg`), each with its own reply, rendered as a
-// document, and its own active time. All the work (tool calls, the notes between them,
-// routine notices) folds behind one footer row. Pure: report.js renders it; tests drive it.
-// `isPrompt` is transcript.js's isPromptTurn, passed in so this module imports nothing.
+// The thread as exchanges: docs/portkey.md § The thread as reports. Background notices and peer
+// messages don't open an exchange: they start further Claude turns (`Seg`) inside it. `isPrompt` is
+// transcript.js's isPromptTurn, passed in so this module imports nothing.
 
 /**
  * @typedef {import("../../types").SlimTurn} Turn
- * @typedef {{ turn: Turn, i: number }} Item a turn and its index in the full branch
+ * @typedef {{ turn: Turn, i: number }} Item `i`: its index in the full branch
  * @typedef {{ body: Item[], work: Item[], convo: Item[], replyItems: Item[], reply: string, start: number, end: number }} Seg
  *   one Claude turn: `body` minus its trailing reply splits into `work` (folds) and `convo`
- *   (stays visible); `start`/`end` are its first and last records' times, epoch ms
+ *   (stays visible); `start`/`end` in epoch ms
  * @typedef {{ prompt: Item | null, body: Item[], segs: Seg[], work: Item[], reply: string,
  *   start: number }} Exchange
- *   `work` across all segs; `reply` the newest seg's that has one (the report a reader
- *   resumes); `start` the first record's time
+ *   `reply`: the newest seg's that has one; `start` in epoch ms
  */
 
-// Conversation inside the work never folds: an answered question, and every user turn
-// with something in it — a message you sent mid-turn (`queued`), a teammate's report, a
-// `!` command, an interrupt marker, a compaction — and a background notice that failed.
-// (Tool results ride on their calls, so a user turn left in the work is never plumbing
-// with content.)
+// Never folds: an answered question, a failed background notice, and every user turn with something in
+// it (a message sent mid-turn, a teammate's report, a `!` command, an interrupt, a compaction).
 const isConvo = (/** @type {Turn} */ t) =>
   t.role === "user"
     ? !!(t.bash || t.teammate || (t.content || []).length || t.taskFailed)
@@ -35,12 +28,10 @@ export const countFailed = (items) => toolUses(items).filter((b) => b.result && 
 const ms = (/** @type {string | undefined} */ iso) => (iso ? Date.parse(iso) : NaN);
 
 /**
- * Whether a Claude turn begins at this turn: it carries a turn number other than the current
- * seg's (none yet, after a slash command, counts as other), or, on a transcript older than
- * the field, a notice arrives after Claude has spoken. A compaction's number can't
- * place it: one that follows a finished reply (the session sat idle) starts its own turn,
- * so the reply stays a document and the wait isn't work; any other is a divider in the
- * running turn.
+ * A Claude turn begins where the turn number differs from the current seg's, or, on a transcript
+ * older than the field, where a notice arrives after Claude has spoken. A compaction's number can't
+ * place it: after a finished reply it starts its own turn, so the reply stays a document and the
+ * idle wait isn't work.
  * @param {Turn} t @param {number | undefined} label the current seg's number @param {boolean} spoke
  * @param {Turn | undefined} prev the turn before it
  */
@@ -58,8 +49,7 @@ function seg(body, start) {
     const t = it.turn;
     const blocks = t.content || [];
     if (t.role === "assistant" && blocks.length && blocks.every((b) => b.type === "text")) k--;
-    else if (!blocks.length && !t.bash && !t.teammate && !t.taskNotice)
-      k--; // empty plumbing
+    else if (!blocks.length && !t.bash && !t.teammate && !t.taskNotice) k--;
     else break;
   }
   const work = body.slice(0, k);
@@ -126,9 +116,8 @@ export function exchanges(items, isPrompt) {
 }
 
 /**
- * The exchange's active time: each Claude turn from its first record to its last, minus the
- * waits on you inside it. The idle gaps between turns — a background job running, nobody
- * at the pane — count for nothing. NaN without the prompt: the turns before it aren't in view.
+ * Active time: the idle gaps between Claude turns and the waits on you count for nothing. NaN without
+ * the prompt, since the turns before it aren't in view.
  * @param {Exchange} ex @param {[number, number][]} spans `waitSpans`
  */
 export function workedMs(ex, spans) {
@@ -146,16 +135,13 @@ const noteOf = (/** @type {Turn} */ t) =>
         .join("\n")
     : "";
 
-/** ToolSearch is the harness loading tool schemas: never something to read. @param {{ type: string, name?: string }} b */
+/** ToolSearch is Claude Code loading tool schemas. @param {{ type: string, name?: string }} b */
 export const isHarnessCall = (b) => b.type === "tool_use" && b.name === "ToolSearch";
 const harnessOnly = (/** @type {Turn} */ t) => t.role === "assistant" && !!(t.content || []).length && t.content.every(isHarnessCall);
 
 /**
- * The fold as an outline: each note starts a step holding the calls after it, until the
- * next note; calls before any note make a step with no note. A step never crosses a Claude
- * turn (one run per seg, `end` its last record's time), so its time — to the next step's
- * start, or the run's end — leaves out the idle gaps between turns, and `spans`, the
- * exchange's waits on you (an answered question stays in view, so isn't among the items).
+ * Each note starts a step holding the calls after it; calls before any note make a step with no note.
+ * One run per seg, so a step's time leaves out the idle gaps between Claude turns.
  * @param {{ items: Item[], end: number }[]} runs @param {[number, number][]} spans
  * @returns {{ note: string, items: Item[], ms: number }[]}
  */
@@ -184,10 +170,9 @@ export function buildSteps(runs, spans) {
 }
 
 /**
- * How many of the session's live background tasks this exchange started: a script or
- * workflow by its launching call, else (a running agent, a script an agent launched) by
- * its start falling inside the exchange, before `until` (the next exchange's start).
- * Callers pass only work Claude waits on, not services.
+ * How many live background tasks this exchange started. A script or workflow is known by its launching
+ * call; a running agent, or a script an agent launched, only by a start inside the exchange, before
+ * `until` (the next exchange's start). Callers leave out services.
  * @param {Exchange} ex @param {number} until @param {{ id?: string, at: number }[]} tasks
  */
 export function waitingOn(ex, until, tasks) {
@@ -195,12 +180,12 @@ export function waitingOn(ex, until, tasks) {
   return tasks.filter((task) => (task.id && ids.has(task.id)) || (task.at >= ex.start && task.at < until)).length;
 }
 
-// A tail paint and a full branch number the same report differently. Its last reply
-// timestamp survives both, and a text fingerprint distinguishes unstamped reports.
+// A tail paint and a full branch number the same report differently. Its last reply's timestamp
+// survives both, and a text hash tells unstamped reports apart.
 /** @param {Exchange} ex */
 export function reportKey(ex) {
   if (!ex.reply) return null;
-  // The reply's own turn: a later turn that ended without one mustn't move the key.
+  // A later turn that ended without a reply mustn't move the key.
   const last = ex.segs.findLast((sg) => sg.reply)?.replyItems.at(-1);
   let hash = 2166136261;
   for (let i = 0; i < ex.reply.length; i++) hash = Math.imul(hash ^ ex.reply.charCodeAt(i), 16777619);
@@ -208,10 +193,8 @@ export function reportKey(ex) {
 }
 
 /**
- * What an exchange shows of its turns: the newest reply in full, and every turn before it in
- * `earlier`, which folds into one row, but only when an earlier reply exists. Turns with nothing
- * to show drop out; a turn after the newest reply that has conversation but no reply of its own
- * stays in `latest`.
+ * `earlier` folds into one row, but only when an earlier reply exists. A turn after the newest reply
+ * with conversation but no reply of its own stays in `latest`.
  * @param {Seg[]} segs
  */
 export function foldEarlier(segs) {
@@ -223,12 +206,10 @@ export function foldEarlier(segs) {
 }
 
 /**
- * Stretches spent waiting on the user, sorted and merged, epoch ms: every answered question
- * and plan approval in the turns, from its call to its result (`answeredAt`), plus the
- * open one, if any (`open`: [its start, now]). A permission prompt isn't one: Claude Code
- * records no moment of approval, so its wait counts as work.
+ * Stretches spent waiting on the user, sorted and merged, epoch ms: from a question or plan approval's
+ * call to its answer. A permission prompt isn't one: Claude Code records no moment of approval.
  * @param {Turn[]} turns
- * @param {[number, number] | null} [open]
+ * @param {[number, number] | null} [open] the unanswered one: [its start, now]
  * @returns {[number, number][]}
  */
 export function waitSpans(turns, open = null) {
@@ -247,7 +228,7 @@ export function waitSpans(turns, open = null) {
   return merged;
 }
 
-/** Milliseconds of `spans` inside [from, to]. @param {[number, number][]} spans @param {number} from @param {number} to */
+/** @param {[number, number][]} spans @param {number} from @param {number} to */
 export function waitedWithin(spans, from, to) {
   let sum = 0;
   for (const [a, b] of spans) sum += Math.max(0, Math.min(to, b) - Math.max(from, a));
@@ -255,12 +236,8 @@ export function waitedWithin(spans, from, to) {
 }
 
 /**
- * A typed prompt, a `!` command, a slash command or a `/compact` opens an exchange; so do a
- * teammate delivery and a compaction on a transcript older than Claude Code's turn numbers.
- * A numbered teammate delivery is a turn inside the exchange, like a background notice, and
- * a numbered autocompaction stays inside the exchange (`startsSeg` places it): Claude Code
- * stamps a compaction with the running turn's number, or the one before, idle or not. The
- * thread's render window starts on an opener too, so it never splits an exchange (`Detail`).
+ * A numbered teammate delivery or autocompaction stays inside the exchange (`startsSeg` places it);
+ * unnumbered ones, on a transcript older than Claude Code's turn numbers, open one.
  * @param {Turn} t @param {(t: Turn) => boolean} isPrompt
  */
 export function startsExchange(t, isPrompt) {
@@ -269,17 +246,15 @@ export function startsExchange(t, isPrompt) {
 }
 
 /**
- * Whether the session's current turn belongs to the thread's last exchange. Not while a
- * prompt sent from here to an idle session hasn't landed (the last exchange is then the
- * previous, finished one: the send flips status to running at once), not while only a
- * dialog holds an idle session (`/model` and other pickers, ADR 31), and not while a
- * compaction runs (its own row is the indicator). A permission prompt too tall for the pane
- * also arrives as a dialog: while the hook's pending call has no result in the thread, the
- * dialog is the turn's own. (A failed, denied or interrupted call has one, so it is stale.)
+ * Whether the session's current turn belongs to the thread's last exchange. Not while a prompt sent
+ * from here to an idle session hasn't landed: the status is already running, but the last exchange is
+ * the finished one. Not while only a dialog holds an idle session (`/model`, ADR 31). A permission
+ * prompt too tall for the pane also arrives as a dialog but is the turn's own: the hook's pending call
+ * has no result in the thread yet. A failed, denied or interrupted call has one, so it is stale.
  * @param {Turn[]} turns
  * @param {{ status: string, asked: boolean, dialog: boolean, compacting: boolean, sending: boolean, pendingId?: string }} s
- *   `asked`: a question or approval is open; `sending`: a prompt to an idle session is in
- *   flight; `pendingId`: the hook's pending call
+ *   `asked`: a question or approval is open; `sending`: a prompt to an idle session is in flight;
+ *   `pendingId`: the hook's pending call
  * @param {(t: Turn) => boolean} isPrompt
  */
 export function liveOwned(turns, s, isPrompt) {
@@ -290,7 +265,7 @@ export function liveOwned(turns, s, isPrompt) {
   return turns.some((t) => isPrompt(t) || !!t.command);
 }
 
-/** "14s", "6m", "1h 12m"; "" when unknown. @param {number} v */
+/** "14s", "6m", "1h 12m"; "" for NaN. @param {number} v */
 export function dur(v) {
   if (Number.isNaN(v)) return "";
   const s = Math.round(v / 1000);
@@ -299,7 +274,7 @@ export function dur(v) {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** Markdown flattened to one line of prose, for a note's preview. @param {string} md */
+/** One line of prose. @param {string} md */
 export function plainText(md) {
   return md
     .replace(/```[\s\S]*?```/g, " ")

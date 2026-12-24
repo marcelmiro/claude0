@@ -1,10 +1,7 @@
 /**
- * The one parser per file format Claude Code writes and claude0 only reads (types in src/types.ts).
- * Each checks the text is an object carrying the fields its type requires. Every other field is
- * optional, and TypeScript lets an object of unknown values stand for optional fields without a
- * cast, so their value types are trusted, not checked: they are Claude Code's, as its real files
- * show them (src/types.ts). This module is that trust's one place. Null when the text isn't JSON
- * (a torn line) or isn't that shape.
+ * The one parser per file format Claude Code writes and claude0 only reads. Each checks only the
+ * fields its type requires; the optional ones' value types are trusted, as its real files show
+ * them (src/types.ts). Null when the text isn't JSON (a torn line) or isn't that shape.
  */
 import type {
   ClaudeSettings,
@@ -53,13 +50,13 @@ export function parseSubagentMeta(text: string): SubagentMeta | null {
   return isRecord(v) ? v : null;
 }
 
-/** Whether `claude auth status` output says the CLI is logged in. */
+/** `text` is `claude auth status` output. */
 export function claudeLoggedIn(text: string): boolean {
   const v = parseJson(text);
   return isRecord(v) && v.loggedIn === true;
 }
 
-/** `settings.json`; the object keeps every key, so a rewrite of it preserves the ones claude0 doesn't type. */
+/** `settings.json`. Keeps every key, so a rewrite preserves the ones claude0 doesn't type. */
 export function parseClaudeSettings(text: string): ClaudeSettings | null {
   const v = parseJson(text);
   return isRecord(v) ? v : null;

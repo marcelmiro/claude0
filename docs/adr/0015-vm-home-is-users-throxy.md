@@ -7,9 +7,8 @@ Status: superseded by ADR 17; the home-path constraint itself was retired 2026-0
 > prefix — any `$HOME` works, and provision/doctor no longer check it. The
 > constraint only ever mattered at migration boundaries: moving `~/.claude`
 > state between hosts with different homes requires the rename pass
-> (`scripts/migrate-dev-layout.ts`, manifest-driven `sourceHome` → `targetHome`),
-> which was rejected below as a _recurring_ cost but is the supported path for a
-> one-time move.
+> rejected below as a _recurring_ cost. The script for a one-time move was removed on
+> 2026-12-24 and stays in git history (`deploy/README.md`, State from another machine).
 
 ## Context
 

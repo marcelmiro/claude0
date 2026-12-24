@@ -34,8 +34,6 @@ const turn = (type: "user" | "assistant", text: string, timestamp: string) => ({
   message: { role: type, content: text },
 });
 
-// --- readSearchArtifacts ------------------------------------------------------
-
 test("a large transcript's last reply and turn time come from its tail", async () => {
   const filler = Array.from({ length: 700 }, (_, i) =>
     turn("assistant", `filler block ${i} ${"x".repeat(80)}`, "2026-07-01T10:00:00.000Z"),
@@ -75,8 +73,6 @@ test("missing file yields empty artifacts", async () => {
   expect(readSearchArtifacts(`${dir}/nope.jsonl`)).toEqual({});
 });
 
-// --- scoring / ranking --------------------------------------------------------
-
 function mkEntry(over: Partial<SearchEntry>): SearchEntry {
   const base: SearchEntry = {
     sessionId: `s${n++}`,
@@ -109,7 +105,7 @@ test("recency bonus discriminates across the retention horizon, zero past ~90 da
   const at60 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(60) }), ["resurrect"], new Map()).score;
   const at95 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(95) }), ["resurrect"], new Map()).score;
   expect(at60).toBeGreaterThan(at95);
-  expect(at95).toBe(60); // contains-tier only — no bonus left past the horizon
+  expect(at95).toBe(60); // the contains tier alone
 });
 
 test("all words must match somewhere (token AND)", () => {
@@ -117,8 +113,6 @@ test("all words must match somewhere (token AND)", () => {
   expect(scoreEntryDetailed(e, ["resurrect", "cwd"], new Map()).score).toBeGreaterThan(0);
   expect(scoreEntryDetailed(e, ["resurrect", "zeppelin"], new Map()).score).toBe(0);
 });
-
-// --- provenance -----------------------------------------------------------------
 
 test("first-prompt match carries field + snippet around the hit", () => {
   const e = mkEntry({ firstPrompt: "a very long summary about the pickSavedCwd home poisoning bug and more" });
@@ -134,7 +128,6 @@ test("repo-only match carries field but no snippet (repo is already on the row)"
   expect(hit!.matchSnippet).toBeUndefined();
 });
 
-/** A content index holding `prose` per session id. */
 function fakeIndex(prose: Record<string, string>): ContentIndex & { snippetCalls: number } {
   const idx = {
     snippetCalls: 0,
@@ -152,7 +145,6 @@ test("a word only in the conversation matches through the index, at the content 
   const other = mkEntry({ firstPrompt: "xylophone tuning" });
   const index = fakeIndex({ [e.sessionId]: "and then we fixed the Xylophone bug" });
   const { results } = searchEntries([e, other], "xylophone", 50, index);
-  // the first-prompt hit (contains tier) outranks the conversation-only one
   expect(results.map((r) => r.sessionId)).toEqual([other.sessionId, e.sessionId]);
   expect(results[1]!.matchField).toBe("content");
 });
@@ -174,21 +166,16 @@ test("content snippets are fetched only for the rows passed in, not while rankin
   expect(results[0]!.matchSnippet).toContain("Xylophone");
 });
 
-// --- repo: scope + total ----------------------------------------------------
-
 test("repo: token scopes to that repo; a bare word does not exclude other repos", () => {
   const inClaude0 = mkEntry({ repo: "claude0", firstPrompt: "fix resurrect" });
   const elsewhere = mkEntry({ repo: "throxy", firstPrompt: "resurrect the claude0 bridge" });
   const scoped = searchEntries([inClaude0, elsewhere], "repo:claude0 resurrect");
   expect(scoped.results.map((e) => e.sessionId)).toEqual([inClaude0.sessionId]);
-  // Same words without the token: both repos stay in play.
   const unscoped = searchEntries([inClaude0, elsewhere], "claude0 resurrect");
   expect(unscoped.results).toHaveLength(2);
 });
 
 test("repo: matches by prefix and a bare scope browses that repo in given order", () => {
-  // Entries arrive pre-sorted by recency from loadAllSessions; a word-less scope
-  // must keep that order, only filtered.
   const newer = mkEntry({ repo: "claude0", modified: new Date("2026-07-01") });
   const other = mkEntry({ repo: "throxy" });
   const older = mkEntry({ repo: "claude0", modified: new Date("2026-01-01") });
@@ -221,8 +208,6 @@ test("empty query returns recency order untouched", () => {
   const ranked = filterAndRankEntries([newer, older], "");
   expect(ranked.map((e) => e.sessionId)).toEqual([newer.sessionId, older.sessionId]);
 });
-
-// --- loadAllSessions ------------------------------------------------------------
 
 test("a transcript whose first record with a cwd is longer than 32KB is still listed", async () => {
   const project = `${dir}/-home-x-dev-repo`;

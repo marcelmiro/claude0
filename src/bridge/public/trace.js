@@ -1,7 +1,6 @@
-// Errors portkey's own catches swallow on purpose (docs/portkey.md § Caught errors). A catch that
-// carries on calls traceCatch(err); while the host's debug.log exists the bridge says so and the
-// entries go there. Apart from crash.js's reports, so routine misses can't use up the crash cap or
-// evict a crash from its queue. Imports only constants and pure helpers: every module can trace through it.
+// Errors portkey's own catches swallow on purpose (docs/portkey.md § Caught errors). Kept apart
+// from crash.js's reports, so routine misses can't use up the crash cap or evict a crash from its
+// queue. Imports only constants and pure helpers: every module can trace through it.
 import { callerSite, describe } from "/error-text.js";
 import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS } from "./client-errors.js";
 
@@ -11,8 +10,8 @@ import { CAUGHT_BATCH_CAP, CAUGHT_FIELD_CAPS } from "./client-errors.js";
  * @typedef {(url: string, init: RequestInit) => Promise<Response>} PostFetch
  */
 
-const REPEAT_MS = 60_000; // one entry per site and error name a minute, like the host's traceCatch
-const SITE_CAP = 200; // distinct sites and error names a page life: a site already seen keeps its one a minute
+const REPEAT_MS = 60_000; // one entry per site and error name a minute
+const SITE_CAP = 200; // distinct sites and error names a page life
 const SEND_TIMEOUT_MS = 12_000;
 /** @type {CaughtError[]} */
 let held = [];
@@ -23,18 +22,17 @@ let tracing = null;
 /** @type {{ fetch: PostFetch, device: string | undefined } | null} */
 let sender = null;
 let sending = false;
-/** Errors another trace already recorded: net.js's failed fetches. @type {WeakSet<object>} */
+/** @type {WeakSet<object>} */
 const recorded = new WeakSet();
 
-/** Marks an error another trace already recorded, so traceCatch skips it. @param {unknown} err */
+/** For an error another trace already recorded: traceCatch then skips it. @param {unknown} err */
 export function markRecorded(err) {
   if (err !== null && typeof err === "object") recorded.add(err);
 }
 
 /**
- * Records an error a catch swallows on purpose. Synchronous and never throws, so it fits any
- * catch; skips a failure net.js already traced, which covers the app's own cancels. A timed-out
- * body read never reached that trace (WebKit names it AbortError too), so it is recorded here.
+ * Never throws, so it fits any catch. Skips a failure net.js already traced, the app's own cancels
+ * included. A body read that times out never reached that trace, so it is recorded here.
  * @param {unknown} err
  */
 export function traceCatch(err) {
@@ -64,7 +62,7 @@ export function traceCatch(err) {
   }
 }
 
-/** Posts what's held. A batch the bridge answered is done whatever the status; one with no answer waits for the next try. */
+/** A batch the bridge answered is done whatever the status; one with no answer waits for the next try. */
 async function flush() {
   if (sending || !sender || !held.length) return;
   sending = true;
@@ -89,8 +87,8 @@ async function flush() {
 }
 
 /**
- * How entries reach the bridge: net.js passes the fetch it wraps (so a trace post is never itself
- * traced or timed by the wrapper), the report page the plain one.
+ * `fetchFn` must be the original fetch, not net.js's wrapper, so a trace post is never itself traced or
+ * timed.
  * @param {PostFetch} fetchFn
  * @param {string} [device]
  */
@@ -98,20 +96,20 @@ export function sendCaughtWith(fetchFn, device) {
   sender = { fetch: fetchFn, device };
 }
 
-/** What the bridge said about debug.log: off drops what's held, on sends it. @param {boolean} on */
+/** @param {boolean} on */
 export function setTracing(on) {
   tracing = on;
   if (!on) held = [];
   else void flush();
 }
 
-/** Reads the bridge's `x-claude0-trace` header, which every JSON answer carries. @param {Response} r */
+/** Every JSON answer of the bridge carries the header. @param {Response} r */
 export function noteTraceHeader(r) {
   const t = r.headers.get("x-claude0-trace");
   if (t !== null) setTracing(t === "1");
 }
 
-/** Back to a fresh page life, for tests. */
+/** For tests. */
 export function resetTrace() {
   held = [];
   lastAt.clear();

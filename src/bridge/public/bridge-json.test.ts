@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { saveBody, savedBody } from "./bridge-json.js";
 
-/** A page whose index.html carries `build` as its claude0-build meta. */
 function onBuild(build: string) {
   const meta = { getAttribute: (name: string) => (name === "content" ? build : null) };
   const querySelector = (selector: string) => (selector === 'meta[name="claude0-build"]' ? meta : null);

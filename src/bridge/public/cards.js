@@ -1,4 +1,3 @@
-// Questions, approvals and terminal dialogs end the report.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
 import { editedPath } from "/tool-label.js";
@@ -12,14 +11,12 @@ import { action } from "./actions.js";
 
 /**
  * @typedef {import("../../types").PendingQuestion} PendingQuestion
- * @typedef {Set<number> | number | null} QuestionPick a question's answer so far: a multi-select
- *   question's chosen option indices, else the one chosen index, or null before a choice
+ * @typedef {Set<number> | number | null} QuestionPick option indices (multi-select) or one index; null before a choice
  */
 /** @typedef {import("../../types").AnswerRequest} AnswerRequest */
 /** @typedef {import("../../types").DialogChoice} DialogChoice */
 
-// The initial scroll belongs to Detail (including search and restored reading positions).
-// Only an explicit change of step or expanded command should move the reader here.
+// Not on mount: the first scroll belongs to Detail (search, a restored reading position).
 /** @param {unknown} value @param {() => void} onResize */
 function useDecisionResize(value, onResize) {
   const previous = useRef(value);
@@ -42,18 +39,14 @@ function DecisionHeading({ label, hint, title }) {
 
 /** @param {{ questions: PendingQuestion[], toolUseId: string, onResize: () => void }} props */
 export function QuestionCard({ questions, toolUseId, onResize }) {
-  // Optimistic: unlock the composer on answer, before the POST and refetch. Reverts with
-  // a bespoke message on failure. `postVerb` (not action(), which flashes its own
-  // wording). After a SUCCESSFUL answer there is no idle transcript poll and a
-  // swallowed answer produces no SSE event, so a verify timer drives the refetch: if
-  // the SAME question is still open ~8s after the server accepted, the answer didn't
-  // land — re-show the card so the user can retry, instead of hiding it forever. Never
-  // on a timer alone: an ordinarily-slow successful resolution would invite a double-tap.
+  // Unlocks the composer before the POST and refetch. An accepted answer can still be swallowed,
+  // and that produces no SSE event, so a refetch checks 8s later. Never re-show the card on the
+  // timer alone: a slow success would invite a double-tap. `postVerb`, not action(), which flashes
+  // its own wording.
   const post = async (/** @type {AnswerRequest["selections"]} */ selections) => {
     const id = selectedId.value;
     if (!id) return;
     decidingQuestion.value = { id, toolUseId };
-    // An answered question resumes the turn — optimistic running, like a send.
     setUnblockOverlay(id);
     const active = () => {
       const dq = decidingQuestion.value;
@@ -63,7 +56,7 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     if (!active()) return; // reconciled or superseded while the POST was in flight
     if (!reply.ok) {
       decidingQuestion.value = null;
-      clearStatusOverlay(id); // the answer didn't land — no turn is resuming
+      clearStatusOverlay(id);
       if (reply.code === "stale-question") {
         flashError("✗ question changed — refreshing");
         void refreshTranscript();
@@ -76,18 +69,16 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     refreshSessionsSoon();
     setTimeout(() => {
       if (!active()) return;
-      if (selectedId.value !== id) return void (decidingQuestion.value = null); // left the session
+      if (selectedId.value !== id) return void (decidingQuestion.value = null);
       void refreshTranscript().then(() => {
-        if (!active()) return; // the refetch reconciled it — answer landed
+        if (!active()) return; // the refetch cleared it: the answer landed
         decidingQuestion.value = null;
         flashError("✗ answer may not have landed — try again");
       });
     }, 8000);
   };
-  // "Chat about this": decline the whole prompt (regardless of wizard step) so the agent
-  // yields and waits for a typed message. Optimistically flip to the composer + focus it;
-  // `postVerb` (not action(), whose refreshTranscript would flicker the card back before
-  // the deny resolves) drives the server, reverting only on failure.
+  // Declines the whole prompt, whatever the step. `postVerb`, not action(), whose refetch would
+  // flicker the card back before the deny resolves.
   const chat = async () => {
     const id = selectedId.value;
     if (!id) return;
@@ -95,22 +86,19 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     composerPrefill.value = { text: "", sessionId: id }; // focus composer → raise keyboard
     const reply = await postVerb(id, "clarify", { toolUseId });
     if (!reply.ok) {
-      // not-presented = the question isn't answerable right now (picker not on
-      // screen, a permission prompt is up, or someone's typing in it at the desk) —
-      // say so rather than echo the code.
+      // not-presented: the picker is off screen, a permission prompt is up, or someone is typing in it.
       flashError(`✗ ${reply.code === "not-presented" ? "question is busy on the desk — try again" : reply.reason}`);
       if (clarifying.value === id) clarifying.value = null;
       return;
     }
-    // The deny resolving produces no reliable broadcast, so drive the reconcile
-    // ourselves — same shape as the answer path's verify timer: only a question still
-    // open in a fresh transcript may re-show the card, never the STALE copy held here.
+    // No reliable event follows the deny. Only a refetch that still has the question may re-show
+    // the card, never the stale copy held here.
     refreshTranscriptSoon();
     setTimeout(() => {
-      if (clarifying.value !== id) return; // reconciled — the question resolved
-      if (selectedId.value !== id) return void (clarifying.value = null); // left the session
+      if (clarifying.value !== id) return;
+      if (selectedId.value !== id) return void (clarifying.value = null);
       void refreshTranscript().then(() => {
-        if (clarifying.value !== id) return; // the refetch reconciled it — deny landed
+        if (clarifying.value !== id) return;
         clarifying.value = null;
         flashError("✗ chat about this may not have landed — try again");
       });
@@ -138,12 +126,11 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
     setPicks(next);
   }
 
-  // /answer takes one index or sorted set of indices per question. In a wizard
-  // only the single-select questions are required.
+  // In a wizard only the single-select questions are required.
   const ready = wizard ? picks.every((p) => p != null) : !!(pick instanceof Set && pick.size);
   const submit = () => {
     const selections = picks.map((p) => (p instanceof Set ? [...p].sort((a, b) => a - b) : p));
-    if (selections.every((s) => s != null)) void post(selections); // holds whenever Submit is enabled (`ready`); narrows out the nulls
+    if (selections.every((s) => s != null)) void post(selections); // always true once `ready`; this narrows out the nulls
   };
   const hint = q.multiSelect ? (wizard ? "Choose any" : "Choose one or more") : "Choose one";
   return html`
@@ -178,13 +165,11 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
   `;
 }
 
-// Commands that can lose data / escalate / hit the network — surfaced loudly so a
-// remote, eyes-off approval isn't a same-looking tap as a harmless one.
 const DESTRUCTIVE =
   /\b(rm\s+-[a-z]*[rf]|rmdir|git\s+(push|reset|clean)|sudo|dd\b|mkfs|chmod\s+-R|chown\s+-R|truncate|shutdown|reboot|kill(all)?)\b|>\s*\/|:\(\)\s*\{/;
 
-// Colour just the shell preview. Heredocs may contain any language. Keep every
-// token as text so selecting the expanded code copies the exact original command.
+// Every token stays text, so a selection copies the exact command. Only the first line is coloured:
+// a heredoc may hold any language.
 /** @param {string} line */
 function shellLine(line) {
   let start = true;
@@ -203,7 +188,6 @@ function Command({ command, onResize }) {
   useDecisionResize(open, onResize);
   const lines = command.split("\n");
   const long = lines.length > 4 || command.length > 160;
-  // A setup line like "cd" can hide the action. Skip blank leading lines only in a clipped preview.
   const start =
     long && !open
       ? Math.max(
@@ -235,15 +219,13 @@ function Command({ command, onResize }) {
 /** @param {{ approval: import("../../types").ApprovalCard, onResize: () => void }} props */
 export function ApprovalCard({ approval, onResize }) {
   const input = approval.input || {};
-  // A snooze-self call reads as its wake time and prompt (the bridge parses the command).
+  // Set for a snooze-self call: the bridge parses the command.
   const snooze = approval.snooze;
   const command = !snooze && typeof input.command === "string" ? input.command : "";
   const detail = snooze ? "" : command || editedPath(input);
-  // Any other tool (MCP mostly) shows its arguments, so the card never reads as a bare tool
-  // name: a `message` (Slack's send) as its raw text, the rest as `key: value` lines. The message
-  // is Slack mrkdwn, not GFM: rendered as markdown, `~7k … ~5k` struck through and `*bold*` went
-  // italic. Nested values print as JSON: dropping them would hide what a write sends (a Linear
-  // save_issue's `patch`).
+  // Any other tool (MCP mostly) shows its arguments. `message` is Slack mrkdwn, not GFM, so it
+  // stays raw: markdown would strike through `~7k … ~5k`. Nested values print as JSON: dropping
+  // them would hide what a write sends.
   const message = !detail && !snooze && typeof input.message === "string" ? input.message : "";
   const args =
     detail || snooze
@@ -253,15 +235,13 @@ export function ApprovalCard({ approval, onResize }) {
           .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v, null, 2) : v}`)
           .join("\n");
   const risky = typeof input.command === "string" && DESTRUCTIVE.test(input.command);
-  // Unlock the editor on tap. Revert on failure or if the prompt stays up.
+  // Unlocks the editor at once; the timer below brings the card back if the prompt is still up.
   /** @param {"allow" | "deny"} decision */
   function decide(decision) {
     const id = selectedId.value;
     if (!id) return;
     deciding.value = id;
-    // Allow unblocks the tool — the turn resumes running; the overlay says so now
-    // rather than after the server's recompute. (Deny also resumes: Claude continues
-    // the turn with the refusal.)
+    // Deny resumes the turn too: Claude goes on with the refusal.
     setUnblockOverlay(id);
     // The tool this card shows: the bridge refuses if another one is waiting now.
     void action(id, "decision", { decision, toolUseId: approval.tool_use_id }).then((ok) => {
@@ -293,11 +273,11 @@ export function ApprovalCard({ approval, onResize }) {
   `;
 }
 
-// A handoff is optional. Leave the composer and any native decision in place.
+// Optional, so the composer and any native decision stay in place.
 /** @param {{ current: import("../../types").PendingHandoff | undefined, sessionId: string }} props */
 export function HandoffCard({ current, sessionId }) {
-  // The server claims the offer before starting Claude. A push can clear
-  // current while we're still waiting for the new pane to register.
+  // The server claims the offer before it starts Claude, so a push can clear `current` while we
+  // still wait for the new pane to register.
   const [pending, setPending] = useState(
     /** @type {{ offer: import("../../types").PendingHandoff, decision: "approve" | "decline" } | null} */ (null),
   );
@@ -335,10 +315,8 @@ export function HandoffCard({ current, sessionId }) {
   </section>`;
 }
 
-// A Claude Code dialog covering the input box (e.g. the "Switch model?" confirm), scraped
-// from the pane. Tapping an option walks the pane's cursor there and confirms; the label
-// rides along so the bridge refuses if the dialog changed underneath. Optimistic like
-// ApprovalCard: the card clears on tap, reverts on failure.
+// A Claude Code dialog covering the input box (docs/questions-and-dialogs.md). The label rides
+// along so the bridge refuses if the dialog changed underneath.
 /** @param {{ dialog: import("../../types").PaneDialog }} props */
 export function DialogCard({ dialog }) {
   /** @param {DialogChoice} body */

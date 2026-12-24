@@ -10,10 +10,8 @@ import { markRecorded, noteTraceHeader, sendCaughtWith, traceCatch } from "./tra
 
 /** @typedef {import("../../types").NetTraceRequest} NetTraceRequest */
 
-// --- Device identity (per-device Web Push routing) ---------------------------
-// A stable per-device id: the bridge records which device drove a session's
-// turn (opening the session on another one hands it over), and its pushes go only there (and
-// only while that device isn't watching live via SSE).
+// The bridge records which device drove a session's turn, and pushes only to that one
+// (docs/notifications.md § Who drove the turn).
 export const DEVICE_ID = (() => {
   try {
     let id = localStorage.getItem("claude0-device");
@@ -27,15 +25,10 @@ export const DEVICE_ID = (() => {
     return crypto.randomUUID(); // private mode — a per-load id still routes correctly
   }
 })();
-// Every request carries the device header AND a default abort timeout — patched
-// once here rather than threading a wrapper through every call site. Headers()
-// normalizes whatever shape the call site passed (plain object, Headers, or
-// none). The SSE URL uses a query param instead (EventSource can't set headers).
-// The timeout exists because a waking Tailscale tunnel black-holes traffic: an
-// untimed fetch then hangs for the platform default (60s+ on iOS), pinning stale
-// UI long past the point retrying would have worked. Call sites that are
-// legitimately slow (endpoints shelling out to git/gh, session launches, image
-// uploads) pass their own longer signal, which wins.
+// Patched once here, so every request carries the device header and a timeout: a waking
+// Tailscale tunnel black-holes traffic, and an untimed fetch hangs for the platform default
+// (60s+ on iOS). A call site's own longer signal wins. The SSE URL carries the device id as a
+// query param instead: EventSource can't set headers.
 export const API_TIMEOUT_MS = 12_000;
 const SLOW_API_TIMEOUT_MS = 30_000;
 export const slowTimeout = () => AbortSignal.timeout(SLOW_API_TIMEOUT_MS);
@@ -43,17 +36,16 @@ export const FILE_SEND_TIMEOUT_MS = 5 * 60_000;
 export const MAX_FILE_BYTES = 30 * 1024 * 1024; // under the bridge's 32MB request cap, with room for the rest
 const rawFetch = window.fetch.bind(window);
 sendCaughtWith(rawFetch, DEVICE_ID);
-// A rejected request got no HTTP response at all — the tunnel, not the bridge (a dead
-// bridge behind Tailscale serve answers 502).
+// A rejected request got no HTTP response at all: that is the tunnel, not the bridge (a dead
+// bridge behind Tailscale Serve answers 502).
 export const NO_RESPONSE = "no response (network)";
-// When a request last got no response at all, with nothing answered since (0 = the link
-// works): the evidence the "offline" pill needs (shared/wait-state.js). Cleared by any
-// answered request or stream frame.
+// When a request last got no response at all, with nothing answered since; 0 = the link works.
+// An answered request or a stream frame clears it. The "offline" pill reads it.
 export const linkDeadSince = signal(0);
-export let apiInFlight = 0; // gates transcript images (pumpImages) until the app's own requests settle
+export let apiInFlight = 0;
 export let apiSettledAt = 0;
 /** @type {Set<() => void>} */
-const settleListeners = new Set(); // e.g. the transcript image loader's pump
+const settleListeners = new Set();
 export const onRequestSettled = (/** @type {() => void} */ fn) => settleListeners.add(fn);
 window.fetch = (input, init = {}) => {
   const headers = new Headers(init.headers || {});
@@ -84,9 +76,9 @@ window.fetch = (input, init = {}) => {
         return r;
       },
       (/** @type {unknown} */ error) => {
-        // null only for the app's own cancel — WebKit rejects a timed-out fetch as AbortError too.
-        // A request from before the last foreground rejects just after resync cleared the
-        // evidence; it says nothing about the link now.
+        // null only for the app's own cancel: WebKit rejects a timed-out fetch as AbortError too.
+        // A request from before the last foreground can reject just after resync cleared the
+        // evidence, and says nothing about the link now.
         if (traced({ error }) && startedAt >= foregroundAt) linkDeadSince.value ||= Date.now();
         markRecorded(error); // the net trace has it: a catch of this rejection needn't trace it again
         throw error;
@@ -99,9 +91,8 @@ window.fetch = (input, init = {}) => {
     });
 };
 
-// Network trace (docs/portkey.md § Network trace): failures can't be reported while the
-// network is down, so they queue in localStorage (surviving iOS evicting the page) and
-// flush to the bridge log on the next request that gets through.
+// Network trace (docs/portkey.md § Network trace): failures can't be reported while the network
+// is down, so they queue in localStorage, which survives iOS evicting the page.
 const NET_TRACE_KEY = "claude0-net-trace";
 export let foregroundAt = Date.now();
 document.addEventListener("visibilitychange", () => {
@@ -136,7 +127,6 @@ export function traceNet(entry) {
     localStorage.setItem(NET_TRACE_KEY, JSON.stringify(appendCapped(readNetTrace(), entry)));
   } catch (err) {
     traceCatch(err);
-    /* private mode / quota — tracing is best-effort */
   }
 }
 let netTraceFlushing = false;
@@ -156,18 +146,15 @@ async function flushNetTrace() {
     if (r.ok) localStorage.setItem(NET_TRACE_KEY, JSON.stringify(withoutSent(readNetTrace(), sent)));
   } catch (err) {
     traceCatch(err);
-    /* still down — the queue waits for the next success */
   } finally {
     netTraceFlushing = false;
   }
 }
 
-// Load timing (docs/portkey.md § Load timing): how long each wait the user sits through
-// takes — opening a session, coming back to the app, the first launch, a send — riding
-// the trace queue above as `kind: "wait"` entries. A wait cut short (another screen, the
-// app backgrounded) is recorded with that outcome, so abandoned slow waits still count.
+// Load timing (docs/portkey.md § Load timing). A wait cut short is recorded with that outcome,
+// so abandoned slow waits still count.
 /** @type {Map<string, { startedAt: number, ctx: Record<string, unknown>, marks: Record<string, number> }>} */
-const waits = new Map(); // what → { startedAt, ctx, marks }
+const waits = new Map();
 /**
  * @param {string} what
  * @param {Record<string, unknown>} [ctx]
@@ -182,7 +169,7 @@ export function markWait(what, step) {
   const w = waits.get(what);
   if (w && !(step in w.marks)) w.marks[step] = Date.now() - w.startedAt;
 }
-// Context learned mid-wait (what a request returned, how big the thread is); first value wins.
+// For context learned mid-wait. The first value wins.
 /** @param {string} what @param {Record<string, unknown>} fields */
 export function noteWait(what, fields) {
   const w = waits.get(what);
@@ -207,17 +194,15 @@ export function endWait(what, outcome = "ok") {
     }),
   );
 }
-// End once the frame after the current render is on screen, so `ms` counts drawing; a
-// newer wait of the same kind started meanwhile is left alone.
+// Ends once the next frame is on screen, so `ms` counts drawing. A newer wait of the same kind
+// started meanwhile is left alone.
 /** @param {string} what */
 export function endWaitAfterPaint(what) {
   const w = waits.get(what);
   if (!w) return;
   requestAnimationFrame(() => requestAnimationFrame(() => waits.get(what) === w && endWait(what)));
 }
-// A send from tap to the thread showing it (`outcome` "queued": to Claude's queue showing
-// it instead). `ack`: the bridge had typed it. `queued`: Claude queued it behind a running
-// turn, so `ms` includes that wait. Never the text.
+// A send, from tap to the thread showing it (docs/portkey.md § Load timing). Never the text.
 /** @param {import("./state.js").PendingSend} p @param {string} outcome */
 export function sendWait(p, outcome) {
   if (!p.sentAt) return;
@@ -237,10 +222,9 @@ export function sendWait(p, outcome) {
     }),
   );
 }
-// Why a send never retired, against the transcript still held (call before swapping it):
-// `landed` is its key's newest turn `at` minus the send's anchor (null: the key never
-// landed), and `near` is the landed key sharing the longest prefix with it — where they
-// part, as a few codepoints from each side, not the text.
+// Why a send never retired, read from the transcript still held: call it before swapping that.
+// `landed` is its key's newest turn time minus the send's anchor (null: it never landed). `near`
+// is the landed key sharing the longest prefix, as codepoints where the two part, not the text.
 /** @param {import("./state.js").PendingSend} p */
 function sendMiss(p) {
   const key = sendKey(bangKey(p.text));

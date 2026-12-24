@@ -4,9 +4,8 @@ import { traceCatch } from "./debug";
 import { PATHS } from "./config";
 
 /**
- * Claude Code's `autoCompactWindow` user setting: the context size autocompaction works
- * within, firing a little under it (467k–471k on a 500000 setting). Portkey ticks it on a
- * compaction's context bar. Absent, unreadable or not a positive number → undefined.
+ * The context size Claude Code's autocompaction works within, firing a little under it
+ * (467k–471k on a 500000 setting).
  */
 export async function autoCompactWindow(claudeHome = PATHS.claude): Promise<number | undefined> {
   try {

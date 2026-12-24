@@ -2,19 +2,14 @@ import { extractTicketId } from "./git";
 import type { Session } from "../types";
 
 /**
- * Given a set of {id, name}, return a map id→display name where any name shared
- * by more than one item is disambiguated with a ` 2`/` 3`… suffix. Within a colliding
- * group the earliest-named session (lowest `order`, see `nameOrder`) keeps the base name,
- * so a newcomer takes the suffix and an existing session is never renamed under you;
- * unranked ids follow, by `id`. Deterministic and independent of caller iteration order
- * or session status, so the same session gets the same suffix on every surface
- * (sidebar, tmux window, phone). Empty names are never suffixed.
+ * Adds ` 2`, ` 3`… to a name several sessions share. The earliest-named one (lowest `order`, see
+ * `nameOrder`) keeps the base name, so an existing session is never renamed under you; ids without an
+ * order follow, by id. Input order and status must not matter, or surfaces would show different suffixes.
  */
 export function disambiguateNames(items: Array<{ id: string; name: string }>, order?: Map<string, number>): Map<string, string> {
   const out = new Map<string, string>();
-  for (const { id, name } of items) out.set(id, name); // default: identity
-  // Group ids by name, deduping repeated ids — the same session can appear on
-  // multiple panes; that is NOT a name collision and must not earn a suffix.
+  for (const { id, name } of items) out.set(id, name);
+  // The same session can appear on several panes; that is not a collision.
   const byName = new Map<string, string[]>(); // name → distinct sessionIds
   const seenPerName = new Map<string, Set<string>>();
   for (const { id, name } of items) {
@@ -31,8 +26,7 @@ export function disambiguateNames(items: Array<{ id: string; name: string }>, or
     seen.add(id);
     ids.push(id);
   }
-  // Reserve every base name FIRST so a ` N` suffix can't collide with a name that
-  // already exists literally (e.g. an AI name that happens to be "Foo 2").
+  // Reserve every base name first, so a suffix can't produce a name that already exists (an AI name can be "Foo 2").
   const used = new Set(byName.keys());
   for (const [name, ids] of byName) {
     if (ids.length < 2) continue;
@@ -49,17 +43,15 @@ export function disambiguateNames(items: Array<{ id: string; name: string }>, or
   return out;
 }
 
-/** One-line cut of free text for use as a temporary session title. */
-export function snippet(text: string, max = 80): string {
+const SNIPPET_MAX = 80;
+
+/** One line, for use as a temporary session title. */
+export function snippet(text: string): string {
   const one = (text || "").replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+  return one.length > SNIPPET_MAX ? `${one.slice(0, SNIPPET_MAX - 1)}…` : one;
 }
 
-/**
- * Per-repo disambiguation: group by repo, suffix collisions within each group.
- * Every surface (tmux windows, sidebar, phone) feeds the same shape through
- * this, so the same colliding pair gets the same suffixes everywhere.
- */
+/** Suffixes collisions within each repo. Every surface must go through this, so a colliding pair gets the same suffixes everywhere. */
 export function disambiguateByRepo(
   items: Array<{ id: string; name: string; repo: string }>,
   order?: Map<string, number>,
@@ -77,9 +69,6 @@ export function disambiguateByRepo(
   return out;
 }
 
-/**
- * Build a display label: ticket+name > ticket+suffix > name > branch.
- */
 export function buildSessionLabel(session: Session): string {
   const ticket = extractTicketId(session.branch);
   const name = session.name;

@@ -163,11 +163,10 @@ describe("renderView", () => {
   test("sections and rowAtLine cover both lines of a two-line row", () => {
     const view = renderView(SAMPLE, vs(), DIMS, NOW);
     expect(view.visible.map((v) => v.section)).toEqual(["needs-you", "needs-you", "running", "parked", "done"]);
-    // two-line rows map both content lines to the id
     const n1Lines = view.rowAtLine.filter((id) => id === "n1").length;
     expect(n1Lines).toBe(2);
     const p1Lines = view.rowAtLine.filter((id) => id === "p1").length;
-    expect(p1Lines).toBe(1); // parked is one-line
+    expect(p1Lines).toBe(1);
   });
 
   test("RECENT lists its 5 newest, counts the rest on a non-row line pointing at search", () => {
@@ -220,13 +219,11 @@ describe("renderView", () => {
     const units = view.rows[view.rows.length - 2]!;
     const entry = view.rows[view.rows.length - 1]!;
     for (const label of ["8am", "day", "hr"]) expect(units).toContain(label);
-    // active unit (default t) carries the selection bg
+    // The active unit carries the selection bg.
     const highlighted = units.slice(units.indexOf("\x1b[48;2;64;64;64m"), units.indexOf("\x1b[49m"));
     expect(highlighted).toContain("8am");
-    // empty amount renders the overwritable default as dim 1; preview resolves it
     expect(entry).toContain("\x1b[38;2;80;80;80m1");
-    // caret sits BEFORE the placeholder (insertion point — the 1 is untyped);
-    // right-edge bar ▕ so the ink hugs the placeholder digit
+    // The caret sits before the placeholder: the 1 is untyped.
     expect(entry.indexOf("▕")).toBeLessThan(entry.indexOf("\x1b[38;2;80;80;80m1"));
     expect(entry).toContain(fmtWakeAbs(wakeAt(NOW, 1, "t"), NOW));
     expect(entry).toContain("↵ ⎋");
@@ -245,11 +242,9 @@ describe("renderView", () => {
     const entry = view.rows[view.rows.length - 1]!;
     const highlighted = units.slice(units.indexOf("\x1b[48;2;64;64;64m"), units.indexOf("\x1b[49m"));
     expect(highlighted).toContain("day");
-    expect(entry).not.toContain("\x1b[38;2;80;80;80m1"); // no dim placeholder once typed
-    // caret immediately after the typed digits (white 3, then peach caret)
+    expect(entry).not.toContain("\x1b[38;2;80;80;80m1");
     expect(entry).toContain("3\x1b[39m\x1b[38;2;255;199;153m▏");
-    // typed digit sits in the placeholder's column: one pad cell replaces the
-    // old caret cell, so the digit doesn't hop left when typing starts
+    // The digit takes the placeholder's column, so it doesn't hop left when typing starts.
     expect(entry.replace(/\x1b\[[0-9;]*m/g, "")).toContain("☾  3▏");
     expect(entry).toContain(fmtWakeAbs(NOW + 3 * 86_400_000, NOW));
   });
@@ -261,7 +256,6 @@ describe("renderView", () => {
 
   test("selected parked row gets a detail line with the exact wake", () => {
     const view = renderView(SAMPLE, vs({ focused: true, selectedId: "p1" }), DIMS, NOW);
-    // same string the shared formatter produces, wired via detailFor
     expect(view.rows[view.rows.length - 2]).toContain(`until ${fmtWakeAbs(NOW + 3 * H, NOW)}`);
   });
 

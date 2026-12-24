@@ -1,10 +1,7 @@
 /**
- * Opt-in debug logging — active only while `~/.config/claude0/debug.log` exists (create
- * the file to enable, delete to disable; a running process notices within DEBUG_RECHECK_MS).
- * Every process appends to the one file — monitor, daemon, bridge, CLI — so each line names
- * its writer, and lines are appended: a read-modify-write per line would drop the other
- * processes' lines. Past DEBUG_MAX_BYTES the older half is cut, which can lose a line another
- * process appends during the cut. All IO in try/catch so logging never throws.
+ * Opt-in debug logging, on only while `~/.config/claude0/debug.log` exists. Every process appends to the
+ * one file, so each line names its writer; a read-modify-write per line would drop the others' lines.
+ * The trim past DEBUG_MAX_BYTES can still lose a line another process appends during it.
  */
 
 import { closeSync, constants, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
@@ -22,12 +19,12 @@ const TRUNCATE_EXISTING = constants.O_WRONLY | constants.O_TRUNC;
 const WRITER = `${process.argv[2] ?? basename(process.argv[1] ?? "bun")} ${process.pid}`;
 let enabledAt = 0;
 let enabled = false;
-// Many catches fire on a normal path every tick (a missing file, another user's /proc/<pid>/fd):
-// one line per call site and error kind per TRACE_REPEAT_MS, so they can't push everything else past the trim.
+// Many catches fire on a normal path every tick (a missing file, another user's /proc/<pid>/fd), so
+// they get one line per call site and error kind per window, or they'd push the rest past the trim.
 const TRACE_REPEAT_MS = 60_000;
 const lastTrace = new Map<string, { at: number; skipped: number }>();
 
-/** Whether debug.log exists, rechecked at most every DEBUG_RECHECK_MS, and at once after the clock steps back. */
+/** Rechecked at most every DEBUG_RECHECK_MS, and at once after the clock steps back. */
 export function debugEnabled(): boolean {
   const now = Date.now();
   if (now - enabledAt > DEBUG_RECHECK_MS || now < enabledAt) {
@@ -71,9 +68,8 @@ export async function debugLog(msg: string): Promise<void> {
 }
 
 /**
- * Records an error a catch swallows on purpose — its call site and message — in the opt-in
- * debug log. Synchronous and never throws, so it fits any catch; costs one cached check when
- * debug logging is off. `bun run lint` fails a catch that drops its error (scripts/quiet-catches.ts).
+ * Records an error a catch swallows on purpose. Synchronous and never throws, so it fits any catch.
+ * `bun run lint` fails a catch that drops its error (scripts/quiet-catches.ts).
  */
 export function traceCatch(err: unknown): void {
   if (!debugEnabled()) return;
@@ -94,11 +90,7 @@ export function traceCatch(err: unknown): void {
   }
 }
 
-/**
- * Keeps a long-lived process (the daemon, the bridge) running past a promise nobody handled: Bun
- * exits on one, and a voided call whose callee throws is easy to write. Each one goes to stderr
- * (the journal) with its stack, and to the debug log.
- */
+/** Bun exits on a promise nobody handled, and a voided call whose callee throws is easy to write. */
 export function surviveUnhandledRejections(name: string): void {
   process.on("unhandledRejection", (reason) => {
     console.error(`[${name}] unhandled rejection, kept running:`, reason);

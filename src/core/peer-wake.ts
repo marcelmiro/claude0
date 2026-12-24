@@ -1,11 +1,8 @@
 /**
  * A peer message to a session that has exited wakes it (docs/inbox.md § Peer messages wake
- * sessions). Claude addresses a session through its running process — `uds:<socket>` or the
- * `name` in `~/.claude/sessions/<pid>.json` — and deletes both when the process exits, so a
- * parked or archived session can't be messaged and a resume gets a new socket. The daemon
- * keeps each live address in `peers/<pid>.json`; the SendMessage PreToolUse hook maps a dead
- * address back to its session, resumes it, and rewrites `to` to the new socket, so the
- * message still arrives through Claude's own peer protocol (sender identity, reply address).
+ * sessions). Claude addresses a session by its socket or name and deletes both when the process
+ * exits. So the daemon keeps each live address in `peers/<pid>.json`, and the SendMessage hook
+ * resumes the session a dead address belonged to and rewrites `to` to its new socket.
  */
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
@@ -18,22 +15,21 @@ import { errorText } from "../shared/error-text.js";
 
 const PEERS_DIR = `${PATHS.dir}/peers`;
 const KEEP_MS = 30 * 86_400_000;
-/** How long the hook waits for a woken session's socket; its registered timeout adds the kill grace. */
+/** How long the hook waits for a woken session's socket; its registered timeout must be longer. */
 export const PEER_WAIT_MS = 45_000;
-// A waker that died mid-resume leaves its claim behind; past this it's taken over.
+// A waker that died leaves its claim behind; past this it's taken over.
 const STALE_CLAIM_MS = 120_000;
 const LOG = `${PATHS.dir}/peer-wake.log`;
 
 export type PeerRecord = NativeAddress & { seenAt: number };
 
 /**
- * Keep every live session's address on disk, past its process: one file per pid, atomic.
- * An unchanged record is touched instead of rewritten: its mtime is when the session was
- * last seen live, which pruning and the name tie-break both read.
- * Headless runs are skipped: they're never resumed, and claude0's own `claude -p` calls
- * would otherwise add a record each.
+ * An unchanged record is touched instead of rewritten: its mtime is when the session was last seen
+ * live. Headless runs are skipped: they're never resumed, and each of claude0's own `claude -p`
+ * calls would add a record.
  */
-export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now = Date.now()): void {
+export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR): void {
+  const now = Date.now();
   try {
     mkdirSync(dir, { recursive: true });
     const livePids = new Set(live.map((a) => a.pid));
@@ -60,7 +56,6 @@ export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now 
   }
 }
 
-/** A `peers/<pid>.json` as `recordPeerAddresses` wrote it, or null. */
 function parseAddress(text: string): NativeAddress | null {
   const v = parseJson(text);
   return isRecord(v) &&
@@ -74,7 +69,7 @@ function parseAddress(text: string): NativeAddress | null {
     : null;
 }
 
-/** Every recorded address; `seenAt` is when its session was last seen live. */
+/** `seenAt` is when the session was last seen live. */
 export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
   try {
     return readdirSync(dir).flatMap((f) => {
@@ -95,10 +90,8 @@ export function readPeerRecords(dir = PEERS_DIR): PeerRecord[] {
 }
 
 /**
- * The session a SendMessage `to` names when no live process answers to it, and its socket
- * if it is live again under a new process. Null leaves the call alone: the address is live,
- * or it was never a recorded session (a subagent, a teammate, a typo). A name several dead
- * sessions held goes to the one that held it last.
+ * The exited session `to` names, and its socket if it is live again under a new process. Null leaves
+ * the call alone: the address is live, or was never a recorded session's (a subagent, a teammate, a typo).
  */
 export function resolvePeerTarget(
   to: string,
@@ -113,7 +106,7 @@ export function resolvePeerTarget(
   return { sessionId: hit.sessionId, cwd: hit.cwd, socket: live.find((a) => a.sessionId === hit.sessionId)?.socket ?? null };
 }
 
-/** Guard the kickoff address and any replacement we gave Claude. Other peers keep their usual wake behavior. */
+/** Why the send must not go out, or null. Only for a handoff's kickoff address and its replacements; other peers keep the usual wake. */
 export function handoffRefusal(store: InboxStore, child: string, to: string, live: NativeAddress[]): string | null {
   const parent = store.handoffOrigin(child, to);
   if (!parent) return null;
@@ -128,8 +121,8 @@ export function handoffRefusal(store: InboxStore, child: string, to: string, liv
   }
   const current = `uds:${inbox.socket}`;
   if (current === to) return null;
-  // Auto mode reviews the original destination. A rewritten call can be rejected after
-  // review. Let Claude make a fresh native call and check it again if the origin moved.
+  // Deny instead of rewriting `to`: auto mode reviewed the original destination and can reject a call
+  // rewritten after that. Claude makes a fresh call, which is checked again.
   store.rememberHandoffAddress(child, current);
   return `Claude0 stopped the send before delivery. The origin restarted. Its new inbox is ${current} (verified against the same origin session ID ${parent}). Use SendMessage to this current address for normal permission review.`;
 }
@@ -149,7 +142,7 @@ async function checkHandoff(child: string, to: string, live: NativeAddress[]): P
   }
 }
 
-/** At most one waker per session: an exclusive create, taken over once stale. */
+/** An exclusive create, so at most one waker per session. */
 function claim(file: string): boolean {
   try {
     if (Date.now() - statSync(file).mtimeMs > STALE_CLAIM_MS) rmSync(file, { force: true });
@@ -165,7 +158,6 @@ function claim(file: string): boolean {
   }
 }
 
-/** Append to peer-wake.log, the record of every peer wake, reroute and check delivery. */
 export function log(line: string): void {
   try {
     appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`);
@@ -175,12 +167,9 @@ export function log(line: string): void {
 }
 
 /**
- * Resume `sessionId` the way portkey's restore does (detached window, trust prompt cleared),
- * clear its snooze, block or archive once it is live, and return its new socket.
- * A concurrent wake of the same session only waits for the socket. Once a resume launched,
- * the claim is held until the socket appears (else it goes stale): `restoreSession` can give
- * up on a resume that is still booting, and a second resume would put two processes on one
- * transcript.
+ * The session's new socket, or null. Once a resume launched, the claim is held until the socket
+ * appears (else it goes stale): `restoreSession` can give up on a resume that is still booting, and
+ * a second resume would put two processes on one transcript.
  */
 async function wake(sessionId: string, cwd: string, deadline: number): Promise<string | null> {
   mkdirSync(PEERS_DIR, { recursive: true });
@@ -189,7 +178,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
   if (mine) {
     let launched = false;
     try {
-      // Loaded here, not at the top: every SendMessage runs this hook, and only a wake needs them.
+      // Loaded only here: every SendMessage runs this hook, and only a wake needs them.
       const [{ resolveRestoreTarget }, { restoreSession }, { InboxStore }] = await Promise.all([
         import("./resurrect"),
         import("./session-api"),
@@ -205,11 +194,10 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       const result = await restoreSession(sessionId, dir);
       log(`wake ${sessionId} in ${dir}: ${result.ok ? "ok" : `failed ${result.reason}`}`);
       launched = result.ok || result.reason === "resume-failed";
-      // Retried, and never allowed to cancel the reroute: the new session's first status
-      // write starts a discovery pass that can hold the store past its busy timeout, and a
-      // live session left parked would keep its finished turns out of Needs You. Unparked only once
-      // live: `ok` means the pane registered (claude can still exit after), and `resume-failed`
-      // can be a slow boot or a resume that never comes up.
+      // Unpark only once live: `ok` means the pane registered (claude can still exit after), and
+      // `resume-failed` can be a slow boot. The inbox update is retried, because the session's first
+      // status write starts a discovery pass that can hold the store past its busy timeout, and a live
+      // session left parked would keep its finished turns out of Needs You.
       let live = false;
       while (launched && Date.now() < deadline) {
         live = (await loadNativeAddresses()).some((a) => a.sessionId === sessionId);
@@ -235,8 +223,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
       traceCatch(e);
       log(`wake ${sessionId}: ${errorText(e)}`);
     }
-    // Nothing launched (no repo, transcript or tmux session, or an error): fail the send now,
-    // and let the next one retry.
+    // Nothing launched: free the claim so the next send can retry.
     if (!launched) {
       rmSync(lock, { force: true });
       return null;
@@ -255,11 +242,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
   return null;
 }
 
-/**
- * `claude0 peer-hook` — the SendMessage PreToolUse hook. A handoff can only reach a live
- * origin. For ordinary peers a dead address can wake a session and redirect to its new
- * socket. Both paths leave permission to Claude.
- */
+/** The SendMessage PreToolUse hook. A reroute sets no permission decision, so that stays with Claude. */
 export async function peerHook(): Promise<void> {
   try {
     const started = Date.now();

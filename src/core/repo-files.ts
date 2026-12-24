@@ -1,11 +1,5 @@
-/**
- * Repo-scoped, read-only diff access for the mobile bridge. Backs the
- * `/changes` and `/diff` routes, containment-guarded to the session's repo root. Diffs use a
- * "PR view" baseline — the merge-base with the repo's default branch — so a branch's COMMITTED
- * work shows, not just uncommitted edits. Every `git` call uses `.nothrow().quiet()` and
- * branches on `exitCode`: `git diff --no-index` returns non-zero WHEN A DIFF EXISTS, which
- * `Bun.$` would otherwise throw on.
- */
+/** Every `git` call here uses `.nothrow()`: `git diff --no-index` exits non-zero when a diff exists. The
+ *  `diff` and `ls-files` calls read stdout only, so a failed one reads as no changes. */
 
 import { statSync, realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
@@ -17,18 +11,13 @@ import type { BranchChanges, ChangedFile, ChangeTier, FileDiff, GitFileStatus, T
 import { isOneOf } from "./parse";
 import { traceCatch } from "./debug";
 
-// git's empty-tree object — diff target for an unborn HEAD (repo with no commits).
+// git's empty tree, the diff target when the repo has no commits.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-// Ship at most this much per file: a lockfile/minified diff or huge blob isn't worth
-// pushing whole over Tailscale to a phone.
+// Per file: a lockfile or minified diff isn't worth sending whole to a phone.
 const SIZE_CAP = 512 * 1024;
 
-/**
- * Resolve a session's live repo root: session cwd → `git rev-parse --show-toplevel`.
- * The cwd prefers the transcript's last-recorded `cwd` (which tracks `/cd`) over the tmux
- * pane's cwd — `/cd` moves Claude's directory forward but not the launching shell's, so the
- * pane still reports the original dir. Falls back to the pane cwd when no transcript is found.
- */
+/** Prefers the transcript's last `cwd` to the pane's: `/cd` moves Claude but not the shell that launched it,
+ *  so the pane still reports the original directory. */
 export async function repoRootForSession(sessionId: string): Promise<string | null> {
   const paneId = await resolveSessionPane(sessionId);
   if (!paneId) return null;
@@ -41,8 +30,8 @@ export async function repoRootForSession(sessionId: string): Promise<string | nu
   if (r.exitCode !== 0) return null;
   const root = r.stdout.toString().trim();
   if (!root) return null;
-  // Canonicalize so paths from `safeRepoPath` (which realpaths the root) are relative to the
-  // same base — otherwise a symlinked repo path (e.g. /tmp → /private/tmp) desyncs the two.
+  // `safeRepoPath` resolves symlinks in the root too, and paths must be relative to the same base
+  // (/tmp is /private/tmp on macOS).
   try {
     return realpathSync(root);
   } catch (err) {
@@ -52,11 +41,9 @@ export async function repoRootForSession(sessionId: string): Promise<string | nu
 }
 
 /**
- * Containment guard: resolve `rel` under `root` and require the result to stay inside the
- * repo. Tolerates a non-existent target (deleted/renamed files must still validate) by
- * realpath-ing the DEEPEST EXISTING ANCESTOR — the non-existent tail can't hold a symlink,
- * so this stays safe against `../`, absolute paths, and symlink escapes. Returns the
- * resolved absolute path, or null if it escapes.
+ * The absolute path of `rel`, or null if it leaves the repo by `../`, an absolute path or a symlink.
+ * A deleted or renamed file must still pass, so this resolves the deepest ancestor that exists: the
+ * missing tail can't hold a symlink.
  */
 export function safeRepoPath(root: string, rel: string): string | null {
   let realRoot: string;
@@ -67,11 +54,8 @@ export function safeRepoPath(root: string, rel: string): string | null {
     return null;
   }
   const abs = resolve(realRoot, rel);
-  // Walk up to the deepest ancestor that exists on disk, realpath it (resolves any symlink
-  // in the existing prefix), then re-attach the non-existent tail.
   let existing = abs;
   const tail: string[] = [];
-  // Guard against an unbounded loop on a malformed path — dirname eventually fixes at "/".
   while (existing !== dirname(existing)) {
     try {
       existing = realpathSync(existing);
@@ -87,21 +71,17 @@ export function safeRepoPath(root: string, rel: string): string | null {
   return real;
 }
 
-/**
- * Wrap a path as a LITERAL git pathspec. Git pathspecs are wildmatch globs by default, so a
- * real filename containing `[`, `*` or `?` (e.g. Next.js's `app/[slug]/page.tsx`) matches
- * some OTHER file — or nothing — and the diff renders the wrong file's patch under the
- * requested name. `:(literal)` turns off all magic for that pathspec.
- */
+/** Git pathspecs are globs, so a real name like `app/[slug]/page.tsx` would match another file, or nothing,
+ *  and show the wrong patch. `:(literal)` turns that off. */
 const literal = (p: string) => `:(literal)${p}`;
 
-/** Current branch (empty on detached HEAD). */
+/** "" on a detached HEAD. */
 async function currentBranch(root: string): Promise<string> {
   const r = await Bun.$`git -C ${root} branch --show-current`.nothrow().quiet();
   return r.exitCode === 0 ? r.stdout.toString().trim() : "";
 }
 
-/** Parse `--numstat` output: `add\tdel\tpath`, with `-\t-` marking a binary file. */
+/** `add\tdel\tpath`, with `-\t-` for a binary file. */
 function parseNumstat(out: string): { add: number; del: number; binary: boolean } {
   const line = out.trim().split("\n").filter(Boolean)[0];
   if (!line) return { add: 0, del: 0, binary: false };
@@ -111,9 +91,8 @@ function parseNumstat(out: string): { add: number; del: number; binary: boolean 
 }
 
 /**
- * Numstat for an untracked file without a subprocess: every line is an addition. Mirrors
- * git's rules — a NUL in the first 8000 bytes makes it binary, a last line with no newline
- * still counts, a symlink diffs as its one-line target. Unreadable → 0/0, like a failed diff.
+ * Without a subprocess (docs/changed-files.md). Follows git's rules: a NUL in the first 8000 bytes makes
+ * it binary, a last line with no newline still counts, a symlink diffs as its one-line target.
  */
 async function untrackedNumstat(abs: string): Promise<{ add: number; del: number; binary: boolean }> {
   try {
@@ -136,12 +115,9 @@ async function untrackedNumstat(abs: string): Promise<{ add: number; del: number
 }
 
 /**
- * The commit to diff a branch against for a "PR view": the merge-base of HEAD and the repo's
- * default branch (origin/HEAD, else the first of main/master/develop/trunk on origin, else
- * locally). Diffing from here to the working tree captures the branch's committed AND uncommitted
- * changes. Falls back to the empty tree (unborn HEAD) or HEAD itself (no discoverable
- * base → uncommitted-only). `label` is the short base-branch name for the UI ("HEAD" when
- * falling back to HEAD, "" for the empty tree).
+ * Where a "PR view" diff starts: the merge-base of HEAD and the default branch, so committed work shows
+ * as well as uncommitted. Without a base it is HEAD (uncommitted only), without commits the empty tree.
+ * `label` names the base in the UI: "HEAD" and "" for those two.
  */
 export async function baseRef(root: string): Promise<{ ref: string; label: string }> {
   const headOk = (await Bun.$`git -C ${root} rev-parse --verify HEAD`.nothrow().quiet()).exitCode === 0;
@@ -152,11 +128,9 @@ export async function baseRef(root: string): Promise<{ ref: string; label: strin
     const named = sym.stdout
       .toString()
       .trim()
-      .replace(/^refs\/remotes\//, ""); // e.g. "origin/main"
-    // The symref survives a default-branch rename (master → main) pointing at a ref that no
-    // longer exists. Trusting it blind makes `merge-base` fail and silently collapses the PR
-    // view to uncommitted-only — every commit the agent made vanishes from the phone. Verify
-    // before use, and fall through to the candidates when it's dangling.
+      .replace(/^refs\/remotes\//, "");
+    // After a default-branch rename (master → main) the symref can point at a ref that is gone. Trusting
+    // it makes `merge-base` fail, and every commit on the branch vanishes from the phone.
     if (named && (await Bun.$`git -C ${root} rev-parse --verify --quiet ${named}`.nothrow().quiet()).exitCode === 0) {
       def = named;
     }
@@ -169,24 +143,17 @@ export async function baseRef(root: string): Promise<{ ref: string; label: strin
       }
     }
   }
-  // No discoverable base branch → diff vs HEAD (uncommitted-only). Label "HEAD" (not "")
-  // so the UI honestly shows "vs HEAD" rather than silently implying a full branch diff.
+  // "HEAD", not "", so the UI says "vs HEAD" instead of implying a full branch diff.
   if (!def) return { ref: "HEAD", label: "HEAD" };
   const mb = await Bun.$`git -C ${root} merge-base HEAD ${def}`.nothrow().quiet();
-  if (mb.exitCode !== 0) return { ref: "HEAD", label: "HEAD" }; // unrelated histories → uncommitted-only
+  if (mb.exitCode !== 0) return { ref: "HEAD", label: "HEAD" }; // unrelated histories
   return { ref: mb.stdout.toString().trim(), label: def.replace(/^origin\//, "") };
 }
 
 /**
- * Diff for one file: branch vs its base (committed + uncommitted). Handles: unborn HEAD /
- * no-base (falls back to empty-tree / HEAD via `baseRef`), untracked new files (fall back to
- * `--no-index` vs `/dev/null` so they render as all-additions), binary files, and an oversized
- * patch. `--no-renames` keeps paths literal so numstat parses cleanly. `abs` is the
- * pre-validated absolute path (from `safeRepoPath`); `rel` is repo-relative. Every pathspec
- * goes through `literal()` — a real filename can contain glob metacharacters.
- *
- * `refOverride` replaces the base with another ref-vs-worktree endpoint — the "uncommitted"
- * tier passes `HEAD` so the patch shown is the one that tier's LOC was measured over.
+ * One file, branch vs its base. `abs` must come from `safeRepoPath`; `rel` is repo-relative.
+ * `--no-renames` keeps numstat's paths literal so they parse. `refOverride` replaces the base: the
+ * "uncommitted" tier passes `HEAD`, so the patch covers the range its line counts came from.
  */
 export async function fileDiff(
   root: string,
@@ -198,8 +165,7 @@ export async function fileDiff(
   const branch = await currentBranch(root);
   const { ref, label } = refOverride ?? (await baseRef(root));
 
-  // Rename: diff BOTH endpoints (`-M`) so the true content churn shows, not the whole new file
-  // as a fresh add. `changedFiles` supplies `orig` (the old path) for its status-R rows.
+  // Diff both endpoints, so a rename shows its real churn instead of a whole new file.
   if (orig && orig !== rel) {
     const [origSpec, relSpec] = [literal(orig), literal(rel)];
     const patch = (await Bun.$`git -C ${root} diff -M ${ref} -- ${origSpec} ${relSpec}`.nothrow().quiet()).stdout.toString();
@@ -212,13 +178,10 @@ export async function fileDiff(
     }
   }
 
-  // Resolve the ref-vs-worktree diff for ONE pathspec form, or null if it yields no diff.
-  // Empty patch is ambiguous: unchanged, OR an untracked new file (never in `git diff <ref>`)
-  // — only the latter gets the `--no-index` vs /dev/null fallback (renders as all-additions).
-  // Exit 1 = has-diff, not an error (hence `.nothrow()`).
+  // An empty patch is ambiguous: an unchanged file, or an untracked one, which `git diff <ref>` never shows.
+  // Only the second gets the `--no-index` fallback.
   const resolve = async (pathspec: string, absPath: string) => {
-    // `literal()` here rather than at the call sites: the NFD/NFC retry below feeds this a
-    // re-normalized path, and the pathspec magic has to wrap whichever form is actually used.
+    // Wrapped here, not by the callers: the NFD/NFC retry below passes a re-normalized path.
     const spec = literal(pathspec);
     let patch = (await Bun.$`git -C ${root} diff --no-renames ${ref} -- ${spec}`.nothrow().quiet()).stdout.toString();
     let numstat = (await Bun.$`git -C ${root} diff --no-renames --numstat ${ref} -- ${spec}`.nothrow().quiet()).stdout.toString();
@@ -234,11 +197,8 @@ export async function fileDiff(
     return patch.trim() ? { patch, numstat, untracked } : null;
   };
 
-  // macOS keeps the committed tree and the working copy in DIFFERENT Unicode forms (tree NFC
-  // via core.precomposeUnicode, working copy NFD on disk), and `git diff <ref> -- <path>`
-  // matches the pathspec against the WORKING COPY — so the path `changedFiles` emitted (NFC)
-  // can miss and return an empty diff. Try the given form, then the alternate normalizations,
-  // and use whichever actually matches. No-op cost for ASCII paths (first form always matches).
+  // On macOS the committed tree is NFC and the working copy NFD, and `git diff <ref> -- <path>` matches
+  // the pathspec against the working copy, so the NFC path `changedFiles` gave can miss.
   let resolved = await resolve(rel, abs);
   for (const form of ["NFD", "NFC"] as const) {
     if (resolved) break;
@@ -248,8 +208,6 @@ export async function fileDiff(
   if (!resolved) return { branch, base: label, add: 0, del: 0, empty: true };
   const { patch, numstat, untracked } = resolved;
 
-  // Status letter from the patch's file header (`--no-renames`, so renames split into D+A):
-  // an untracked or "new file mode" is Added, "deleted file mode" is Deleted, else Modified.
   const status = untracked || /^new file mode/m.test(patch) ? "A" : /^deleted file mode/m.test(patch) ? "D" : "M";
   const { add, del, binary } = parseNumstat(numstat);
   if (binary) return { branch, base: label, status, add, del, binary: true };
@@ -257,15 +215,12 @@ export async function fileDiff(
   return { branch, base: label, status, add, del, patch };
 }
 
-/** Shorten a raw commit sha for a UI label; named refs pass through untouched. */
 const shortRef = (r: string) => (/^[0-9a-f]{40}$/.test(r) ? r.slice(0, 7) : r);
 
 /**
- * Diff for one file over a REF-TO-REF range — the "committed, not pushed" and "on GitHub"
- * tiers. Same three-dot rule as `changedFiles`'s range mode, so the patch is measured over
- * exactly the range its row's LOC came from. None of `fileDiff`'s working-tree machinery
- * applies here (an untracked file is by definition in neither ref, and the NFD/NFC pathspec
- * retry exists because git matches the pathspec against the working copy, not a ref).
+ * One file between two refs, for the "unpushed" and "pushed" tiers. Three-dot like `changedFiles`, so
+ * the patch covers the range its row's line counts came from. `fileDiff`'s untracked fallback and
+ * NFD/NFC retry are only needed against the working copy.
  */
 export async function rangeDiff(root: string, from: string, to: string, rel: string, orig?: string): Promise<FileDiff> {
   const branch = await currentBranch(root);
@@ -293,25 +248,17 @@ export async function rangeDiff(root: string, from: string, to: string, rel: str
 
 const GIT_FILE_STATUSES: Record<GitFileStatus, true> = { A: true, M: true, D: true, R: true, T: true, C: true, U: true, X: true, B: true };
 
-/** A name-status token's letter; "M" for none. */
 function gitFileStatus(letter: string | undefined): GitFileStatus {
   return isOneOf(letter, GIT_FILE_STATUSES) ? letter : "M";
 }
 
 /**
- * Every file changed from `ref` to the working tree (committed on the branch + uncommitted),
- * plus untracked new files as all-additions. Each carries a status letter vs base (A/M/D/R) —
- * consistent with the diff, NOT `git status --porcelain` (which would be blank for committed
- * branch files). Renames are DETECTED (`-M`) and collapsed to one `R` row (new path + real
- * churn), instead of a misleading delete+add pair. `-z` gives NUL-delimited, raw (unquoted,
- * un-normalized) UTF-8 paths so non-ASCII names parse cleanly and round-trip to a reachable
- * diff. Deduped/keyed by the new path.
+ * Files changed from `ref` to the working tree, untracked ones as all-additions. The status letter is
+ * against `ref`; `git status` would be blank for a committed file. `-z` gives raw UTF-8 paths, where
+ * git would otherwise quote and escape non-ASCII names.
  *
- * With `to`, this is a REF-TO-REF range instead (a tier of the sync chain): the working tree
- * isn't an endpoint, so the untracked pass is skipped. The two refs are passed as ONE
- * three-dot revspec, never as two arguments — `git diff A B` means `A..B`, which compares the
- * tips directly and reports everything the far side has and this side lacks as a *deletion*,
- * inventing phantom `D` rows for files that only ever existed on the remote.
+ * With `to`, the range is ref to ref. The refs go in as one three-dot revspec: `git diff A B` means
+ * `A..B`, which reports everything only the far side has as a deletion.
  */
 export async function changedFiles(root: string, ref: string, to?: string): Promise<ChangedFile[]> {
   const range = to ? `${ref}...${to}` : ref;
@@ -319,9 +266,8 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
     Bun.$`git -C ${root} diff -M -z --numstat ${range}`.nothrow().quiet(),
     Bun.$`git -C ${root} diff -M -z --name-status ${range}`.nothrow().quiet(),
   ]);
-  // `-z` records are NUL-separated. A rename spans THREE tokens: the status/counts token, then
-  // the old path, then the new path (numstat's counts token ends with an empty path field;
-  // name-status's token is `R<score>`). Everything else is a two-token (meta, path) pair.
+  // `-z` separates tokens with NUL. A rename takes three: status or counts, old path, new path.
+  // Any other file takes two in name-status, and one in numstat with the path inline.
   const nsTokens = numstatR.stdout.toString().split("\0").filter(Boolean);
   const stTokens = statusR.stdout.toString().split("\0").filter(Boolean);
 
@@ -343,12 +289,11 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
   for (let i = 0; i < nsTokens.length;) {
     const parts = nsTokens[i++]!.split("\t");
     const [a, d] = parts;
-    // A rename's counts token has an EMPTY third field, with the old + new paths as the next
-    // two tokens; a normal entry carries its path inline as the third field.
+    // A rename's counts have an empty path field; the old and new paths follow.
     let path = parts[2] || "";
     if (!path) {
-      i++; // skip the old path token
-      path = nsTokens[i++] || ""; // the new path
+      i++;
+      path = nsTokens[i++] || "";
     }
     if (!path) continue;
     const binary = a === "-" && d === "-";
@@ -361,32 +306,29 @@ export async function changedFiles(root: string, ref: string, to?: string): Prom
       binary,
     });
   }
-  if (to) return [...map.values()]; // ref-to-ref range: the working tree isn't an endpoint
-  // Untracked new files aren't in `git diff <ref>`; add them as all-additions (status A).
+  if (to) return [...map.values()];
   const untracked = (await Bun.$`git -C ${root} ls-files -z --others --exclude-standard`.nothrow().quiet()).stdout
     .toString()
     .split("\0")
     .filter(Boolean);
-  // In-process and one at a time on purpose: a subprocess per untracked file fans out to
-  // thousands of concurrent shells in a worktree full of generated output (docs/changed-files.md).
+  // One at a time and in-process: a subprocess per untracked file means thousands of concurrent shells
+  // in a worktree full of generated output (docs/changed-files.md).
   for (const path of untracked) {
     if (map.has(path)) continue;
-    // A nested git repo (vendored clone, a package with its own .git) is reported as a
-    // single DIRECTORY token, `sub/`. It has no basename to render and no diff to open,
-    // so it would show as a nameless row that opens to nothing.
+    // A nested git repo is listed as one directory, `sub/`, with no name to show and no diff to open.
     if (path.endsWith("/")) continue;
     map.set(path, { path, status: "A", untracked: true, ...(await untrackedNumstat(`${root}/${path}`)) });
   }
   return [...map.values()];
 }
 
-/** Most-recently-modified first, so the phone's card previews the latest edits. */
+/** Latest edits first, deleted files last. */
 function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
   return files
     .map((f) => {
       let mtime = 0;
       try {
-        mtime = statSync(`${root}/${f.path}`).mtimeMs; // deleted files sort last (mtime 0)
+        mtime = statSync(`${root}/${f.path}`).mtimeMs;
       } catch (err) {
         traceCatch(err);
       }
@@ -397,26 +339,19 @@ function sortByMtime(root: string, files: ChangedFile[]): ChangedFile[] {
 }
 
 /**
- * How far this branch's work has travelled, as a CHAIN of three adjacent ranges rather than a
- * set of overlapping filters:
+ * How far this branch's work has travelled, as a chain of three adjacent ranges:
  *
  *     base ──────► origin/<branch> ──────► HEAD ──────► working tree
  *           pushed          committed,          uncommitted
  *                           not pushed
  *
- * Each link is a real diff range, so each has its own file list, its own per-file LOC and its
- * own openable patch. A file pushed and then edited again appears in more than one tier, with
- * the LOC of THAT segment in each — the same way an editor's SCM panel lists a file under both
- * staged and unstaged. Empty tiers are dropped.
+ * A file pushed and then edited again is in more than one tier, with that range's line counts in each.
  *
- * The comparison ref is `origin/<branch>` BY NAME, not `@{upstream}` and not `@{push}`: two
- * repos on this machine point a feature branch's upstream at `origin/main` (which would report
- * the branch as hundreds of files out of sync with itself), and `@{push}` fails outright on
- * those same two ("cannot resolve 'simple' push to a single destination").
+ * The remote end is `origin/<branch>` by name, not `@{upstream}` or `@{push}`: some repos point a
+ * feature branch's upstream at `origin/main`, which would report the branch as out of sync with
+ * itself, and `@{push}` fails in those.
  *
- * `base` is the caller's already-resolved `baseRef` ref (threaded in rather than re-derived —
- * `baseRef` costs several git calls). Null on a detached HEAD or an unborn HEAD: neither has a
- * branch to push, so there is no chain to draw and the flat list stands alone.
+ * Null on a detached or unborn HEAD, where there is no branch to push.
  */
 export async function syncTiers(
   root: string,
@@ -428,12 +363,11 @@ export async function syncTiers(
 
   const remote = `origin/${branch}`;
   const pushed = (await Bun.$`git -C ${root} rev-parse --verify --quiet ${remote}`.nothrow().quiet()).exitCode === 0;
-  // Never pushed → the "committed, not pushed" tier starts at the base instead: every commit
-  // on this branch is unpushed, and the pushed tier is empty. Same chain, one link missing.
+  // Never pushed: every commit on the branch is unpushed, so that tier starts at the base.
   const landed = pushed ? remote : base;
 
   const [uncommitted, unpushed, pushedFiles] = await Promise.all([
-    changedFiles(root, "HEAD"), // includes untracked, as all-additions
+    changedFiles(root, "HEAD"),
     changedFiles(root, landed, "HEAD"),
     pushed ? changedFiles(root, base, remote) : Promise.resolve<ChangedFile[]>([]),
   ]);
@@ -452,27 +386,19 @@ export async function syncTiers(
     tier("pushed", base, remote, pushedFiles),
   ].filter((t) => t.files.length > 0);
 
-  // The DISTINCT union of the two un-landed tiers — a file that is both committed-unpushed and
-  // dirty is one file not yet pushed, not two. Summing the tier sizes would say otherwise.
+  // A file both committed and dirty is one file not yet pushed, so count distinct paths.
   const notLanded = new Set([...uncommitted, ...unpushed].map((f) => f.path));
   return { tiers, pushed, unpushedCount: notLanded.size };
 }
 
-/**
- * The files this branch changed vs its base — the "PR view" (committed + uncommitted). Uses
- * `baseRef` (merge-base with the default branch), so committed work shows, not just
- * working-tree edits. Ordered most-recently-modified first so the phone's card previews the
- * latest edits. `base` is the base-branch name for the UI. `tiers` splits the same work by how
- * far it has travelled (see `syncTiers`); the flat `files` list stays authoritative for the
- * card's totals and `/diff`'s rename lookup. Null when the session has no live repo.
- */
+/** Null when the session has no live repo. The flat `files` stays the authority for the card's totals and
+ *  `/diff`'s rename lookup; `tiers` splits the same work by how far it has travelled. */
 export async function branchChanges(sessionId: string): Promise<BranchChanges | null> {
   const root = await repoRootForSession(sessionId);
   if (!root) return null;
   const { ref, label } = await baseRef(root);
   const [files, sync] = await Promise.all([changedFiles(root, ref), syncTiers(root, ref)]);
   return {
-    root,
     branch: await currentBranch(root),
     base: label,
     files: sortByMtime(root, files),

@@ -1,5 +1,5 @@
-// History shows a single snippet for the word that won ranking (docs/search.md).
-// Resolve that same passage in the active branch, even when the query has other words.
+// Finds, in the active branch, the passage History's snippet showed. The snippet is for the one
+// word that won ranking (docs/search.md), even when the query has others.
 /**
  * @param {string} snippet
  * @param {string} query
@@ -10,7 +10,7 @@ export function snippetHit(snippet, query, field) {
   for (const term of query.split(/\s+/)) {
     if (!term || /^repo:/i.test(term)) continue;
     if (field === "content") {
-      // Mirror cutSnippet: "eng-2687" can match "ENG 2687", "auth" can't match "oauth".
+      // Must match like cutSnippet: "eng-2687" can match "ENG 2687", "auth" can't match "oauth".
       const tokens = term.match(/[\p{L}\p{N}]+/gu);
       const lastToken = tokens?.at(-1);
       if (!tokens || !lastToken || (tokens.length === 1 && lastToken.length < 2)) continue;

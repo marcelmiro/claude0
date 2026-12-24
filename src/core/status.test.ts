@@ -1,16 +1,8 @@
 /**
- * Characterization test for the scroll-up status bug.
- *
- * This PINS the current buggy behavior; it does NOT fix it. When the user
- * scrolls up mid-run, Claude's TUI keeps the `❯` prompt but swaps the spinner
- * line for "Jump to bottom (ctrl+End) ↓", so `detectStatus` finds no spinner and
- * falls through to `ready` even though the process is running.
- *
- * `fixture()` returns RAW file text; `detectStatus` needs ANSI-stripped input,
- * so the `.plain.txt` variants are used.
- *
- * Keep it while `detectStatus` is the per-session fallback for sessions with neither
- * a native status file nor a hook event log (`paneStatus`): the scroll-up misread is still live there.
+ * Pins a known misread, not the wanted behavior: when the user scrolls up mid-run, Claude's TUI
+ * replaces the spinner line with "Jump to bottom (ctrl+End) ↓", so `detectStatus` reads `ready`. It
+ * is still live for sessions with neither a native status file nor a hook event log (`paneStatus`).
+ * `detectStatus` needs ANSI-stripped input, hence the `.plain.txt` fixtures.
  */
 
 import { test, expect } from "bun:test";
@@ -27,7 +19,6 @@ test("non-scrolled running viewport is correctly read as running (control)", () 
   expect(detectStatus(running).status).toBe("running");
 });
 
-// isPermissionPrompt — gates surfacing a tool approval the hook doesn't hold to the phone.
 test("detects an on-screen tool permission prompt", () => {
   const prompt = fixture("viewport/permission-prompt.plain.txt");
   expect(isPermissionPrompt(prompt)).toBe(true);
@@ -39,7 +30,6 @@ test("a running viewport is not a permission prompt (no false approve card)", ()
 });
 
 test("AskUserQuestion checkbox UI is excluded (it has its own answer path)", () => {
-  // The ← ☐ → bar is the AskUserQuestion tell; Enter/Escape must not hijack it.
   const question = "Do you want to proceed?\n ☐ Option A\n ☐ Option B\n ← ☐ → to select";
   expect(isPermissionPrompt(question)).toBe(false);
 });

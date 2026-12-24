@@ -4,14 +4,14 @@ import { tmpdir } from "os";
 import { enqueues, sendToSession } from "./session-socket";
 import { isRecord, parseJson } from "./parse";
 
-// What a Claude session writes the moment a socket message arrives (captured from 2.1.352).
+// What a Claude session (2.1.352) writes the moment a socket message arrives.
 const record = (content: string) =>
   JSON.stringify({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-18T15:56:35.809Z", sessionId: "s", content });
 
 let dir = "";
 afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
 
-/** A fake session: reads the line, then (if `records`) writes its enqueue record. */
+/** `records`: whether it writes the enqueue record. */
 function fakeSession(records: boolean) {
   dir = mkdtempSync(`${tmpdir()}/c0-sock-`);
   const socket = `${dir}/s.sock`;

@@ -42,7 +42,7 @@ boundary gets this: an arbitrary dangling parent still stops the walk (the
 deepest-intact-suffix behavior is deliberate; generalizing the splice could resurrect
 abandoned branches).
 
-**One revision over all files.** `rev` becomes `count:totalSize:maxMtime`
+**One revision over all files.** `rev` starts with `count:totalSize:maxMtime`
 (`combinedRev`), computed identically by the full payload and the `/transcript?rev=`
 fast path — a single-file rev would go stale-blind at the flip instant, when the
 brand-new file is smaller than the frozen one. The count term covers the flip itself.

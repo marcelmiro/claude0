@@ -1,7 +1,6 @@
 /**
- * Read one image back out of a session's transcript. The transcript payload carries only
- * a byte-free marker with a `ref` ("<record uuid>/<block index>", `toBlock` in
- * core/transcript.ts); Claude Code keeps the image itself base64-inlined in that record.
+ * Claude Code keeps an image base64-inlined in its transcript record. The phone gets only a `ref`
+ * to it, "<record uuid>/<block index>" (`toBlock` in core/transcript.ts).
  */
 import { jsonlLines } from "./jsonl-reader";
 import { isValidSessionId, resolveTranscriptPaths } from "./last-turn";
@@ -15,7 +14,6 @@ export interface TranscriptImage {
   mediaType: string;
 }
 
-/** The image block at `ref` in this session's transcript files, or null when absent or not an image. */
 export async function readTranscriptImage(sessionId: string, ref: string, projectsDir?: string): Promise<TranscriptImage | null> {
   const m = ref.match(/^([A-Za-z0-9-]{1,100})\/(\d{1,3})$/);
   if (!m || !isValidSessionId(sessionId)) return null;
@@ -25,7 +23,7 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
     // Newest file first: an image is most often in the live file.
     for (const path of [...(await resolveTranscriptPaths(sessionId, projectsDir))].reverse()) {
       for await (const line of jsonlLines(path)) {
-        if (!line.includes(uuid)) continue; // skip the parse for every other record
+        if (!line.includes(uuid)) continue;
         const record = parseRecord(line);
         if (!record) continue;
         if (record.uuid !== uuid) continue; // a child naming it as parentUuid
@@ -40,7 +38,6 @@ export async function readTranscriptImage(sessionId: string, ref: string, projec
     }
   } catch (err) {
     traceCatch(err);
-    // unreadable file — same as not found
   }
   return null;
 }

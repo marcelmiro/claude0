@@ -1,7 +1,6 @@
 /**
- * Files several claude0 processes change: the monitor, the daemon, the bridge and the CLI. Each
- * is read, changed and saved under a lock, so no save is computed from a copy another process
- * has replaced since (docs/shared-files.md).
+ * Files several claude0 processes change: each is read, changed and saved under a lock, so no save
+ * is computed from a copy another process has since replaced (docs/shared-files.md).
  */
 
 import { Database, SQLiteError } from "bun:sqlite";
@@ -14,10 +13,9 @@ import { traceCatch } from "./debug";
 const UPDATE_WAIT_MS = 2_000;
 
 /**
- * Take the machine-wide lock `name`, waiting up to `waitMs` (blocking): its release, or null when
- * another holder, this process included, has it. The kernel frees it when the holder dies, so
- * there is no stale lock to detect. Keep the release reachable while holding it: a collected
- * connection drops the lock.
+ * Take the machine-wide lock `name`, blocking for up to `waitMs`. Returns its release, or null when
+ * another holder, this process included, has it. The kernel frees it when the holder dies. Keep the
+ * release reachable while holding it: a collected connection drops the lock.
  */
 export function takeLock(name: string, waitMs = 0): (() => void) | null {
   const dir = `${PATHS.dir}/locks`;
@@ -39,7 +37,10 @@ export function takeLock(name: string, waitMs = 0): (() => void) | null {
   }
 }
 
-/** The file's text, null when there is no file. Throws on any other failure: "unreadable" saved back as "empty" loses it. */
+/**
+ * Null when there is no file. Any other failure throws: read as empty and saved back, the file
+ * would be lost.
+ */
 function readIfExists(path: string): string | null {
   try {
     return readFileSync(path, "utf8");
@@ -51,10 +52,10 @@ function readIfExists(path: string): string | null {
 }
 
 /**
- * Read, change and save the file at `path` with every other updater of it locked out. `change`
- * gets the current text (null: no file) and returns the new text, null to leave the file alone,
- * plus what this call returns. It must not await or update the same file: it runs under the lock.
- * Throws, with the file untouched, when the file can't be read, locked or written.
+ * Read, change and save a file with every other updater of it locked out. `change` gets the current
+ * text (null: no file); a null `save` leaves the file alone. It must not await or update the same
+ * file: it runs under the lock. Throws, with the file untouched, when it can't be read, locked or
+ * written.
  */
 export function updateFile<T>(path: string, change: (text: string | null) => { save: string | null; result: T }): T {
   mkdirSync(dirname(path), { recursive: true });

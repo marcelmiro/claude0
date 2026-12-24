@@ -26,10 +26,8 @@ Refresh for frontend edits. Restart for backend edits, keeping both URLs and the
 export type Mode = "fixtures" | "sandbox" | "live";
 
 /**
- * The live sandbox pane to drive: the one whose panes/ file (the SessionStart hook writes it)
- * names the session, or with no id the only live Claude pane, which follows a /clear's new id
- * and a restore's new pane. Several matches refuse (a fork's file names its
- * parent until discovery corrects it, ADR 25).
+ * With no id, the only live Claude pane, which follows a /clear's new id and a restore's new
+ * pane. Several matches refuse: a fork's file names its parent until discovery corrects it (ADR 25).
  */
 export function paneFor(files: Record<string, string>, live: string[], sessionId?: string): string {
   const panes = Object.keys(files).filter((pane) => live.includes(pane) && (!sessionId || files[pane] === sessionId));
@@ -94,12 +92,11 @@ export interface Dev {
 
 const LABEL: Record<Mode, string> = { fixtures: "fixtures", sandbox: "sandbox Claude", live: "LIVE sessions" };
 
-// Each checkout's serve.ts writes dev.json; one from a branch older than `mode` lacks it.
+// A dev.json from a branch older than `mode` lacks it.
 type DevFile = Omit<Dev, "mode"> & { mode?: Mode };
 
 const MODES: Record<Mode, true> = { fixtures: true, sandbox: true, live: true };
 
-/** A `dev.json` as a checkout's serve.ts wrote it, `mode` absent from one older than it, or null. */
 function parseDev(v: unknown): DevFile | null {
   return isRecord(v) && has(v, "root", "string") && has(v, "branch", "string") && has(v, "local", "string") && has(v, "phone", "string")
     ? { root: v.root, branch: v.branch, mode: isOneOf(v.mode, MODES) ? v.mode : undefined, local: v.local, phone: v.phone }
@@ -113,7 +110,6 @@ function print(dev: DevFile) {
   if (dev.mode === "sandbox") console.log('  Drive  c0 dev say TEXT · c0 dev tmux capture-pane -p -t "$(c0 dev pane)"');
 }
 
-/** `up` flags: `--live`, or `--sandbox [--with ID…] [-- CLAUDE ARGS…]`, or nothing (fixtures). */
 export function parseUp(args: string[]): { mode: Mode; withSessions: string[]; claudeArgs: string[] } {
   const dash = args.indexOf("--");
   const claudeArgs = dash < 0 ? [] : args.slice(dash + 1);
@@ -184,8 +180,8 @@ export async function dev(args: string[]) {
     const sessionId = session[0];
     if (sessionId !== undefined && !isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
     const files = await loadPaneSessions(`${p.c0}/${HOOK_FILES.panes}`);
-    // Live means a Claude process on the pane's tty: a pane whose Claude exited is a shell that
-    // keeps its panes/ file and Claude's last screen, and typed text there runs as a command.
+    // A pane whose Claude exited is a shell that keeps its panes/ file and Claude's last screen,
+    // and text typed there runs as a command.
     const ttys = new Set((await findClaudeProcesses()).map((proc) => `/dev/${proc.tty}`));
     const live = (await tmuxRows(["-S", p.socket, "list-panes", "-a"], ["pane_id", "pane_tty"]))
       .filter((pane) => ttys.has(pane.pane_tty))
@@ -197,7 +193,7 @@ export async function dev(args: string[]) {
     const row = inputBoxRow(screen);
     if (row < 0 || !screen[row]!.startsWith("❯"))
       throw new Error(`Pane ${target} shows no Claude input box. Look with c0 dev tmux capture-pane -p -t ${target}.`);
-    // -l types the text literally; Enter goes separately so a paste burst can't swallow it.
+    // Enter goes separately so a paste burst can't swallow it.
     await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${text.join(" ")}`.quiet();
     await Bun.sleep(300);
     await Bun.$`tmux -S ${p.socket} send-keys -t ${target} Enter`.quiet();

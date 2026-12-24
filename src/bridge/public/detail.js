@@ -1,4 +1,3 @@
-// A session's screen: its header, thread, cards and composer.
 import { useMemo, useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { landedSends, sendKey, withBangPrefix, isCompactCommand } from "/sync.js";
 import { stripAttachmentPrefix } from "/message-text.js";
@@ -51,7 +50,6 @@ import { Composer, FailedSend, PendingComposer, SendNotice } from "./composer.js
 import { ChangesCard, PrCard } from "./files.js";
 import { bgParts, workflowStalled } from "./agents.js";
 
-// Detail's per-open record of whether the session was unread (`opened`).
 /**
  * @typedef {{ unread: boolean, settled: boolean, fresh: boolean, returned: boolean, moved: boolean, shown: string | null | undefined }} Opened
  *   `shown`: the report the open position last went to
@@ -64,7 +62,7 @@ const OPENED = { unread: false, settled: false, fresh: false, returned: false, m
 
 export function Detail() {
   const t = transcript.value;
-  const threadFresh = transcriptFresh.value; // read in render, so a return (it going false) re-renders Detail
+  const threadFresh = transcriptFresh.value; // read in render, so its change re-renders Detail
   const review = reviewFrom.value?.id === selectedId.value ? reviewFrom.value : null;
   const session =
     sessions.value.find((s) => s.id === selectedId.value) ||
@@ -72,47 +70,39 @@ export function Detail() {
     (historySession.value && historySession.value.id === selectedId.value ? historySession.value : null);
   const missing = !!review && !session;
   const status = session ? session.status : "";
-  const turns = t ? t.turns : []; // full active branch — upCount/canCode compute over THIS
-  // Optimistic rewind: show only the turns before the rewound message until the resend lands
-  // (see rewindFloor). upCount/canCode still derive from the FULL branch (Claude's picker is
-  // un-rewound until the resend), so a second rewind mid-window still targets correctly.
+  const turns = t ? t.turns : []; // the full branch: Claude's /rewind picker counts over it
+  // The turns before the rewound message, until the resend lands. upCount/canCode still use the full
+  // branch, since Claude's picker is un-rewound until then, so a second rewind targets correctly.
   const floor = rewindFloor.value;
   const keepTurns = floor ? floor.keepTurns : turns.length;
   const displayTurns = floor ? turns.slice(0, keepTurns) : turns;
-  // Messages still sitting in Claude's input queue — sent mid-turn, not yet consumed.
-  // Gated on a running/waiting status: on an idle session a surviving entry is a stale
-  // leftover (interrupt/popAll edge), not something about to run.
+  // On an idle session a surviving queue entry is a stale leftover, not something about to run.
   const queued = t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
-  // User turns in the DISPLAYED thread, by text (landedSends). Used to suppress optimistic
-  // bubbles whose message has landed since it was sent — a
-  // render-time guard so a just-sent message never shows twice (applyTranscript sets the
-  // transcript before it drops the bubble from pendingSends). Scoped to
-  // displayTurns so a rewound-then-resent message still shows as a pending bubble.
+  // applyTranscript sets the transcript before it drops the bubble from pendingSends, so without this
+  // a just-sent message shows twice for a render. From displayTurns, so a rewound-then-resent message
+  // still shows as a pending bubble.
   const landed = landedSends(displayTurns);
-  // Queue entries count as landed too: the outlined queued bubble renders them, so the
-  // optimistic copy of the same text must stand down.
+  // Queue entries count as landed: the queued bubble shows them.
   const queuedTexts = new Set(queued.map(sendKey));
   const hasLanded = (/** @type {string} */ key, /** @type {number} */ after) =>
     queuedTexts.has(sendKey(key)) || sendLanded(landed, key, after);
-  // Claude queues an attachment send with its `[Image #N]`/`[File: …]` markers; the
-  // optimistic bubble holds only the caption (and the images). While queued, that bubble
-  // takes the queued look and the marker-prefixed queue entry stands down.
+  // Claude queues an attachment send with its `[Image #N]`/`[File: …]` markers; the optimistic bubble
+  // holds only the caption and the images. While queued, that bubble takes the queued look and the
+  // queue entry isn't drawn.
   const captionKey = (/** @type {string} */ text) => sendKey(stripAttachmentPrefix(text).trim());
   const imageSends = pendingImageSends.value.filter((e) => !sendLanded(landed, stripAttachmentPrefix(e.text).trim(), e.after));
   const imageCaptions = new Set(imageSends.map((e) => captionKey(e.text)));
   const queuedCaptions = new Set(queued.filter((q) => stripAttachmentPrefix(q) !== q).map(captionKey));
   const queuedShown = queued.filter((q) => stripAttachmentPrefix(q) === q || !imageCaptions.has(captionKey(q)));
-  // A compaction in flight renders as one live card (CompactingRow), standing in
-  // for both the /compact sent from here (until its summary lands) and the bridge's
-  // `compacting`. A summary newer than the PreCompact means it already landed.
+  // CompactingRow stands in for both the /compact sent from here and the bridge's `compacting`. A
+  // summary newer than the PreCompact means it already landed.
   const pendingCompact = pendingSends.value.find((p) => isCompactCommand(p.text) && !p.queued && !hasLanded(p.text.trim(), p.after));
   const compactingSince = t && t.compactingSince ? Date.parse(t.compactingSince) : null;
   const lastSummaryAt = Math.max(0, ...displayTurns.filter((x) => x.compactSummary && x.at).map((x) => Date.parse(x.at ?? "")));
   const compactingLive = !!(t && t.compacting && !(compactingSince && lastSummaryAt >= compactingSince)) || !!pendingCompact;
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
-  // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
-  // card so the dock flips immediately, before the server resolves and the transcript catches up.
+  // Hides the card at once, before the server resolves and the transcript catches up.
   const optimisticHide =
     clarifying.value === selectedId.value ||
     deciding.value === selectedId.value ||
@@ -122,11 +112,8 @@ export function Detail() {
   const dd = decidingDialog.value;
   const dialog =
     optimisticHide || !t || !t.dialog || (dd && dd.id === selectedId.value && dd.sig === dialogSig(t.dialog)) ? null : t.dialog;
-  // A question, approval or terminal dialog ends the report; the dock keeps the paused composer.
   const asked = questions || approval;
   const blocked = asked || dialog;
-  // The thread's live row stands in for the running-tool and working rows while the
-  // current turn sits in its last exchange.
   const sending =
     pendingSends.value.some((p) => p.fresh && p !== pendingCompact && !hasLanded(bangKey(p.text), p.after)) ||
     pendingImageSends.value.some((p) => p.fresh);
@@ -142,22 +129,19 @@ export function Detail() {
     },
     isPromptTurn,
   );
-  // The in-flight tool's own chip renders live once its tool_use record is in the thread;
-  // until then a stand-in chip (RunningTool) holds its place at the bottom.
+  // Until its tool_use record is in the thread, a stand-in chip (RunningTool) shows at the bottom.
   const liveInThread =
     !!(t && t.pendingTool) &&
     displayTurns.some((turn) => (turn.content || []).some((b) => b.type === "tool_use" && b.id === t.pendingTool?.toolUseId));
-  // An archived session has no live pane: sends/answers would fail with `no-pane`. When it's
-  // not actually blocked (discovery can mislabel a live blocked session as archived — those
-  // stay answerable), lock the composer and show a standing notice instead of a dead end.
+  // An archived session has no pane to send to. A blocked one stays answerable: discovery can mislabel
+  // a live blocked session as archived.
   const archived = status === "archived" && !blocked;
 
-  // Swipe-right-to-go-back translates the whole Detail screen (rootRef) back to the list.
   const { rootRef } = useSwipeBack(back);
-  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null)); // the thread is the ONLY scroll region (app-shell layout)
-  const follow = useRef(true); // auto-scroll only while the user is near the bottom
-  const [showJump, setShowJump] = useState(false); // floating "jump to latest" button
-  const hideJump = useRef(/** @type {number | undefined} */ (undefined)); // pending timer that hides it after reaching the bottom
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null)); // the ONLY scroll region
+  const follow = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const hideJump = useRef(/** @type {number | undefined} */ (undefined));
   const lastId = useRef(/** @type {string | null} */ (null));
   const search = searchJump.value?.id === selectedId.value ? searchJump.value : null;
   const retry = useRef(/** @type {((message: import("./failed-sends.js").FailedSend) => void) | null} */ (null));
@@ -166,12 +150,10 @@ export function Detail() {
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
-  // Thread window: a long thread draws only its newest turns (all of them took ~300ms of
-  // frozen main thread at 2,400 turns), and grows upward as the reader nears the top.
-  // `from` is an absolute turn index, so turns arriving at the bottom never pull turns out
-  // from above someone reading history. It is set when a full copy shows, set again on the
-  // first bridge-confirmed copy (the cached copy painted at open can be far behind) unless
-  // the reader grew it or scrolled up, and clamped for good when a rewind shrinks the branch.
+  // Thread window: drawing all 2,400 turns of a long thread froze the main thread for ~300ms. `from`
+  // is an absolute turn index, so turns arriving at the bottom never pull turns out from above someone
+  // reading history. It is set again on the first bridge-confirmed copy, since the cached copy painted
+  // at open can be far behind.
   /** @type {{ id: string | null, from: number, fresh: boolean, grown: boolean }} */
   const winStart = { id: null, from: 0, fresh: false, grown: false };
   const win = useRef(winStart);
@@ -183,13 +165,12 @@ export function Detail() {
     const newest = Math.max(0, keepTurns - THREAD_WINDOW);
     const w = win.current;
     if (w.id !== selectedId.value) win.current = { id: selectedId.value, from: newest, fresh: transcriptFresh.value, grown: false };
-    // Re-anchoring moves the start later, removing turns above — only safe while pinned to the bottom.
+    // Removes turns above, so only safe while pinned to the bottom.
     else if (!w.fresh && transcriptFresh.value)
       win.current = { ...w, from: w.grown || !follow.current ? Math.min(w.from, newest) : newest, fresh: true };
     else if (w.from > newest) w.from = newest;
     if (searchHit && searchHit.index < win.current.from) {
-      // Keep the match and the live tail mounted. A match years back shouldn't
-      // require laying out every intervening exchange to show its first frame.
+      // Draw the match and the live tail, not every exchange between them.
       const from = searchHit.index + THREAD_WINDOW;
       if (from + THREAD_WINDOW < win.current.from) gap.current = { search, from, to: win.current.from };
       win.current.from = searchHit.index;
@@ -197,8 +178,7 @@ export function Detail() {
     }
   }
   let start = t && !t.partial && win.current.id === selectedId.value ? win.current.from : 0;
-  // Never split an exchange: the window starts at a prompt (its work folds to one row, so
-  // a long one costs nothing until opened).
+  // Never split an exchange. A long one costs nothing until opened: its work folds to one row.
   const startsAt = (/** @type {number} */ i) => {
     const turn = turns[i];
     return !!turn && startsExchange(turn, isPromptTurn);
@@ -220,31 +200,23 @@ export function Detail() {
     else skip.from += THREAD_WINDOW_STEP;
     setWinGrown((n) => n + 1);
   }
-  // Grow only once scrolling has paused: the growth rewrites scrollTop to keep the reader's
-  // place, which would stop a fling or cut short a prev-prompt smooth scroll mid-way.
+  // Growth rewrites scrollTop to keep the reader's place, which would stop a fling or cut short a
+  // prev-prompt smooth scroll.
   const lastScrollAt = useRef(0);
   function showEarlier() {
     const quiet = Date.now() - lastScrollAt.current;
     if (quiet < SCROLL_SETTLE_MS) return void setTimeout(showEarlier, SCROLL_SETTLE_MS - quiet);
     const from = Math.max(0, start - THREAD_WINDOW_STEP);
-    if (win.current.id !== selectedId.value || from >= win.current.from) return; // switched away, or a stale retry
+    if (win.current.id !== selectedId.value || from >= win.current.from) return;
     win.current.from = from;
     win.current.grown = true;
     setWinGrown((n) => n + 1);
   }
 
-  // Attention-jump button: count of OTHER blocked sessions (the queue minus this one).
   const otherAttention = attentionSessions().filter((s) => s.id !== selectedId.value).length;
 
-  // Background work — agents the session fanned out to plus background scripts it is
-  // waiting on (run_in_background Bash, no completion notification yet). Both are the
-  // same harness machinery (tasks + task-notification) and share one surface: the
-  // navbar pill (glance) → the AgentList sheet (labels). A script wait is the case
-  // where status honestly reads "ready" while work is in flight — the mint pill is
-  // the in-detail tell, same affordance as running agents.
-  // Every slot counts live items of one kind (🧩 workflows, 🤖 agents, ⏳ waits, ◉ services:
-  // a service hands the turn back, so it isn't a ⏳). With nothing live the pill is a bare
-  // entry point to the finished list: an all-time total is noise.
+  // A service hands the turn back, so it isn't a ⏳ wait. With nothing live the pill is a bare entry
+  // point to the finished list: an all-time total is noise.
   const bgp = bgParts(t);
   const agents = bgp.agents;
   const runningAgents = agents.filter((a) => a.status === "running").length;
@@ -252,7 +224,7 @@ export function Detail() {
   const waits = bgp.scripts.filter((sc) => !sc.service).length;
   const services = bgp.scripts.length - waits;
   const activeWork = runningAgents + workflowsLive.length + bgp.scripts.length;
-  // What the thread's footer reads as "Waiting on background tasks": everything live but services.
+  // What the thread's footer reads as "Waiting on background tasks".
   const waitedOn = [
     ...[...workflowsLive, ...bgp.scripts.filter((sc) => !sc.service)].map((sc) => ({
       id: sc.toolUseId,
@@ -274,9 +246,8 @@ export function Detail() {
           .join(", ")
       : "nothing running";
 
-  // 15s safety poll while any background work is live — covers agent hard-kills (which
-  // fire no SubagentStop hook) and a script wake that produces no immediate hook edge.
-  // SSE stays the instant primary path; this stops the moment everything is done.
+  // A safety poll: a hard-killed agent fires no SubagentStop hook, and a script wake may produce no
+  // immediate hook event.
   useEffect(() => {
     if (activeWork === 0) return;
     const iv = setInterval(() => {
@@ -286,10 +257,8 @@ export function Detail() {
     return () => clearInterval(iv);
   }, [activeWork]);
 
-  // Self-heal on status change. If a turn's last transcript push is lost (dropped socket
-  // moment, failed compose) nothing refetches and the thread freezes until remount. The
-  // session's list status rides its own pushes and GETs, so a status flip still arrives: use
-  // it to refetch the open transcript.
+  // If a turn's last transcript push is lost nothing refetches, and the thread freezes until remount.
+  // The status rides the session list's own pushes and GETs, so its change still arrives.
   const prevStatus = useRef(status);
   useEffect(() => {
     if (prevStatus.current === status) return;
@@ -297,16 +266,12 @@ export function Detail() {
     refreshTranscriptSoon();
   }, [status]);
 
-  // 2.5s poll while a send is in flight (optimistic bubble up) or a message sits in
-  // Claude's queue. Both states advance WITHOUT any hook event — a mid-turn send fires
-  // no UserPromptSubmit when enqueued, and its consumption (queue remove + attachment)
-  // is a bare transcript append — so with the JSONL watcher's pushes not arriving the
-  // thread would sit on the optimistic/queued bubble until the next unrelated event or a
-  // remount. Stops the moment nothing is pending or queued.
+  // A pending send and a queued message advance WITHOUT any hook event: a mid-turn send fires no
+  // UserPromptSubmit when queued, and its consumption is a bare transcript append. If the JSONL
+  // watcher's pushes don't arrive, only this poll moves the thread on.
   const sendsInFlight = pendingSends.value.length + pendingImageSends.value.length;
   const queuedCount = (t && t.queuedPending && t.queuedPending.length) || 0;
-  // With the stream live the watcher pushes those bare appends, and a poll
-  // would re-download the whole changed thread — so it only runs while pushes are quiet.
+  // A poll re-downloads the whole changed thread, so it runs only while pushes are quiet.
   useEffect(() => {
     if (sendsInFlight === 0 && queuedCount === 0) return;
     const iv = setInterval(() => {
@@ -316,9 +281,7 @@ export function Detail() {
     return () => clearInterval(iv);
   }, [sendsInFlight > 0, queuedCount > 0]);
 
-  // Allow slack while following live output. A reading or decision target needs
-  // an exact position, even if it happens to be close to the end.
-  const lastTop = useRef(0); // scrollTop at the last syncFloat, to tell an upward scroll
+  const lastTop = useRef(0); // to tell an upward scroll
   const reading = useRef(/** @type {ReturnType<typeof reportBounds>} */ (null));
   const showOnScroll = useRef(false);
   // Only a session opened unread starts at its newest reply. Per open, or per return to it.
@@ -353,15 +316,15 @@ export function Detail() {
     const el = scrollRef.current;
     if (!el) return;
     updateJump(el);
+    // Following live output allows slack; a reading or decision target needs an exact position.
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || blocked || searchHit ? 2 : 80);
-    // Only scrolling UP stops following. Content that grows between a pin and its scroll
-    // event (an image decoding, a card landing) also reads as "off the bottom", and unpinning
-    // on that stranded a session opened from its stale cached copy at the old last message.
+    // Only scrolling UP stops following. Content that grows between a pin and its scroll event (an
+    // image decoding, a card landing) also reads as "off the bottom", and unpinning on that left a
+    // session opened from a stale cached copy at the old last message.
     if (atBottom) follow.current = true;
     else if (el.scrollTop < lastTop.current) follow.current = false;
     lastTop.current = el.scrollTop;
-    // Off the bottom the buttons sit over the text's right edge: they show while the
-    // reader scrolls and fade once they stop, never on arrival or on content growth.
+    // The buttons sit over the text's right edge, so they show only while the reader scrolls.
     if (!follow.current) {
       if (!scrolled || !showOnScroll.current) return;
       setShowJump(true);
@@ -379,10 +342,8 @@ export function Detail() {
   }
   useEffect(() => () => clearTimeout(hideJump.current), []);
 
-  // Tap the floating button: smooth-scroll to the newest message. Don't pre-arm follow or
-  // force a state change here — the post-render effect snaps `scrollTop = scrollHeight`
-  // instantly whenever follow is true, which races this smooth scroll and causes the
-  // flicker. syncFloat re-arms follow and fades the button out on its own as we land.
+  // Don't set `follow` here: the post-render effect snaps to the bottom at once while it is true,
+  // which fights this smooth scroll and flickers. syncFloat sets it on arrival.
   function jumpToBottom() {
     const el = scrollRef.current;
     if (!el) return;
@@ -390,9 +351,6 @@ export function Detail() {
     el.scrollTo({ top: el.scrollHeight, behavior: search ? "instant" : "smooth" });
   }
 
-  // Prev/next-prompt navigation: scroll to the user message just above (dir -1) or below
-  // (dir +1) the current viewport top. Offsets are measured live from the DOM so they stay
-  // correct as bubbles grow/shrink. At the ends it clamps — first prompt / thread bottom.
   /** @param {number} dir */
   function jumpPrompt(dir) {
     const el = scrollRef.current;
@@ -402,18 +360,15 @@ export function Detail() {
       (b) => el.scrollTop + b.getBoundingClientRect().top - cTop,
     );
     if (!tops.length && start === 0) return;
-    // A jumped prompt lands `pad + GAP` below the container top. The app shell clears
-    // the status-bar safe area, so the prompt never butts against the top edge. The
-    // prompt currently in focus therefore sits at offset `scrollTop + pad + GAP` — compare
-    // next/prev against THAT line, not raw scrollTop, or the focused prompt reads as "below
-    // us" and the next-search keeps re-selecting it (the stuck-button bug).
+    // A jumped prompt lands `pad + GAP` below the container top, so compare against that line. Against
+    // raw scrollTop the focused prompt reads as "below us" and next keeps selecting it.
     const GAP = 12;
     const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
     const ref = el.scrollTop + pad + GAP;
     let target;
     if (dir < 0) {
       const prev = tops.filter((y) => y < ref - 4);
-      // No earlier prompt drawn but the window holds more: go to its top, which grows it.
+      // No earlier prompt is drawn: go to the window's top, which grows it.
       target = prev.at(-1) ?? (start > 0 ? pad + GAP : (tops[0] ?? 0));
     } else {
       const next = tops.find((y) => y > ref + 4);
@@ -422,10 +377,8 @@ export function Detail() {
     el.scrollTo({ top: Math.max(0, target - pad - GAP), behavior: "smooth" });
   }
 
-  // Assistant bubbles' content width, which sizes their markdown tables (table-layout.js).
-  // A probe bubble filled past its max-width reads the cap the CSS gives it; re-read when
-  // the thread's width changes (rotation, iPad split view). Before paint, so a thread's
-  // first frame already has its tables in their final form.
+  // Sizes the markdown tables (table-layout.js). A probe bubble filled past its max-width reads the
+  // cap the CSS gives it. Before paint, so the first frame has its tables in their final form.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -452,8 +405,7 @@ export function Detail() {
     return () => resized.disconnect();
   }, []);
 
-  // Resolve the opening target before paint. A tail slice, a cached copy and a
-  // confirmed thread can all arrive in succession during the same open.
+  // A tail slice, a cached copy and a confirmed thread can all arrive in turn during one open.
   const prevPaint = useRef(/** @type {Paint | null} */ (null));
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -466,20 +418,18 @@ export function Detail() {
       follow.current = true;
       clearTimeout(hideJump.current);
       hideJump.current = undefined;
-      setShowJump(false); // the last session's controls don't linger
+      setShowJump(false);
     }
     const prev = prevPaint.current;
-    // The saved list painted at a cold open can predate the turn that made the session
-    // unread, so the flag is read from confirmed lists until the thread is confirmed too
-    // or the reader scrolls. Once the session works again, its next reply opens at the end.
-    // A foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it,
-    // which waits for the confirmed thread (the one on screen is the one you left) and moves
-    // only to a newly unread reply.
+    // The saved list painted at a cold open can predate the turn that made the session unread, so the
+    // flag is read from confirmed lists until the thread is confirmed too or the reader scrolls. A
+    // foreground or a re-tap (`resync`, `open`) unconfirms the open thread: a return to it. It waits
+    // for the confirmed thread, since the one on screen is the one you left, and moves only to a newly
+    // unread reply.
     if (opened.current.fresh && !threadFresh) opened.current = { ...OPENED, returned: true, shown: opened.current.shown };
     const o = opened.current;
     o.fresh = threadFresh;
     if (!o.settled) {
-      // `o.moved`: a reader's scroll since the open or the return.
       const left = o.moved && !follow.current;
       if (!left && session?.unread && !listUnconfirmedSince && (!o.returned || threadFresh)) o.unread = true;
       o.settled = left || (!listUnconfirmedSince && threadFresh);
@@ -491,8 +441,8 @@ export function Detail() {
     reading.current = report;
     const card = el.querySelector(".decision");
     const mark = searchHit && (el.querySelector(".search-mark") || el.querySelector(".search-target"));
-    // The cached thread can be several replies behind. A fresh copy may replace
-    // its opening position until the reader moves, even on a tall card/report.
+    // The cached thread can be several replies behind: a fresh copy may replace its opening position
+    // until the reader moves.
     const opening = follow.current || !prev?.moved;
     if (mark && prev?.matched !== search) {
       follow.current = false;
@@ -511,12 +461,11 @@ export function Detail() {
       follow.current = true;
       el.scrollTop = el.scrollHeight;
     } else if (prev && ((prev.partial && t && !t.partial) || start < prev.start || filledAbove.current)) {
-      // The full branch just replaced a tail slice, or the window grew upward, prepending
-      // history above the viewport — offset by the height delta so the turn being read doesn't move.
+      // History was added above the viewport: shift by its height so the turn being read doesn't move.
       el.scrollTop += el.scrollHeight - prev.scrollHeight;
     }
     filledAbove.current = false;
-    if (report) o.shown = report.report; // a return must not take the reply it left as new
+    if (report) o.shown = report.report; // so a return doesn't take it as new
     prevPaint.current = {
       partial: !!t?.partial,
       scrollHeight: el.scrollHeight,
@@ -529,15 +478,13 @@ export function Detail() {
       figuresSized,
       top: el.scrollTop,
     };
-    // Recompute button visibility after the DOM settles (new content can push us off the
-    // bottom without firing a scroll event), so the controls don't lag behind streaming.
+    // New content can push us off the bottom without firing a scroll event.
     syncFloat();
   });
 
-  // An illustrated reply's figures take their height once its image sizes arrive (aria-busy
-  // clears). Re-render then, so the opening position above measures the full report and
-  // re-applies its start while the reader hasn't moved; the render lands before the size
-  // observer below would pin the thread to the bottom.
+  // An illustrated reply's figures take their height once its image sizes arrive (aria-busy clears).
+  // Re-render then, so the opening position measures the full report. That render lands before the
+  // size observer below would pin the thread to the bottom.
   const [figuresSized, setFiguresSized] = useState(0);
   useEffect(() => {
     const el = scrollRef.current;
@@ -547,23 +494,21 @@ export function Detail() {
     return () => sized.disconnect();
   }, []);
 
-  // The thread also changes size without a Detail render: the changes card's fetch landing
-  // (its first element is a new child, so no observed box resizes), an image decoding, a
-  // burst expanding, the dock growing from the composer's own state. Keep the bottom pinned
-  // through those too.
+  // The thread also changes size without a Detail render: the changes card's fetch landing (its first
+  // element is a new child, so no observed box resizes), an image decoding, the dock growing.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // Only a height change re-pins: the working row's dots resize its width several times a
-    // second, which would yank back a reader still inside the 80px follow slack.
+    // Only a height change re-pins: the working row's dots change its width several times a second,
+    // which would pull back a reader still inside the 80px follow slack.
     let size = "";
     const pin = () => {
       const now = `${el.scrollHeight} ${el.clientHeight}`;
       if (now === size) return;
       size = now;
       const prev = prevPaint.current;
-      // A fold toggle keeps its header where it was (anchorFold); one in the subagent overlay
-      // isn't in this scroller, so it never moves the thread underneath.
+      // A fold toggle keeps its header in place (anchorFold). One in the subagent overlay isn't in
+      // this scroller, so it must not move the thread underneath.
       if (foldAnchor.el && Date.now() < foldAnchor.until && el.contains(foldAnchor.el)) {
         follow.current = false;
         el.scrollTop += foldAnchor.el.getBoundingClientRect().top - foldAnchor.top;
@@ -571,15 +516,15 @@ export function Detail() {
       }
       if (follow.current) {
         el.scrollTop = el.scrollHeight;
-        if (prev) prev.top = el.scrollTop; // the pin's own scroll is no reader moving
+        if (prev) prev.top = el.scrollTop; // the pin's own scroll isn't the reader moving
       } else if (prev?.card && !prev.moved && !prev.matched) {
-        // File and PR counts can arrive after a tall decision has been positioned.
+        // File and PR counts can arrive after a tall decision card was positioned.
         el.scrollTop = topIn(el, prev.card) - topInset(el);
         prev.top = el.scrollTop;
       }
       if (reading.current) reading.current = reportBounds(el);
     };
-    // `.turnlist` is `display: contents` (no box of its own), so its turns are watched directly.
+    // `.turnlist` is `display: contents`, so it has no box and its turns are watched directly.
     const list = el.querySelector(":scope > .turnlist");
     const resized = new ResizeObserver(pin);
     const watch = () => {
@@ -600,10 +545,9 @@ export function Detail() {
   }, []);
 
   const usage = t && t.usage;
-  const mode = t && t.mode; // permission mode (auto/plan), scraped from the pane
-  // Only the bare context percent shows, by the title — the token count behind it drives the
-  // color. No percent when the session's window is unknown. Mode shows only when it isn't
-  // auto: sessions run in auto, so any other mode is the anomaly worth seeing.
+  const mode = t && t.mode;
+  // No percent when the session's window is unknown. Mode shows only when it isn't auto: sessions run
+  // in auto, so any other mode is worth seeing.
   const tokens = usage ? usage.tokens : null;
   const size = t && t.contextWindow;
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
@@ -639,11 +583,9 @@ export function Detail() {
              arrays and the working line, Preact inserted the turns added when the full
              branch replaced the partial tail AFTER those siblings, stranding them mid-thread. -->
         <div class="turnlist">${(() => {
-          // Per user turn: upCount = Up-presses to reach it in the /rewind picker (0 = not a
-          // checkpoint, so no rewind offered); canCode = whether any file-editing tool ran
-          // after it (offer code-restore only when there's code to restore — Bash edits aren't
-          // checkpointed, matching Claude). Both derive from the FULL branch (Claude's picker
-          // is un-rewound until the resend), so a second rewind mid-window still targets right.
+          // upCount: Up-presses to reach the turn in the /rewind picker (0 = not a checkpoint, so no
+          // rewind). canCode: a file-editing tool ran after it. Bash edits don't count: Claude doesn't
+          // checkpoint them.
           const n = turns.length;
           const editAfter = new Array(n).fill(false);
           let sawEdit = false;
@@ -654,15 +596,14 @@ export function Detail() {
             }
           }
           const upByIndex = upCountByIndex(turns);
-          // Prompts a Stop handed back to the composer (`hiddenInterrupts`).
           const reverted = new Set(hiddenInterrupts.value.flatMap((h) => (h.sessionId === selectedId.value ? [h.at] : [])));
           /** @type {Set<number>} */
           const hiddenIdx = new Set();
           turns.forEach((t, i) => {
             if (t.at && reverted.has(t.at) && isPromptTurn(t)) hiddenIdx.add(i);
           });
-          // A /compact queued behind a running turn is written as bare text before the
-          // compaction starts; while it runs, the live row stands for it.
+          // A /compact queued behind a running turn is written as bare text before the compaction
+          // starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];
           if (compactingLive && lastTurn && lastTurn.command && isCompactCommand(lastTurn.command)) hiddenIdx.add(keepTurns - 1);
           /** @param {number} from @param {number} to */
@@ -688,10 +629,9 @@ export function Detail() {
         })()}</div>
         ${compactingLive && !blocked && html`<${CompactingRow} since=${compactingFrom} />`}
         ${[
-          // Queue entries and optimistic sends in one list, in the order they were sent from
-          // here (`sendOrder`): during a compaction a prompt stays an optimistic bubble while a
-          // `!cmd` sent after it reaches the server queue, and two separate lists showed them
-          // in the wrong order. Entries sent from elsewhere sort first.
+          // One list in send order (`sendOrder`): during a compaction a prompt stays an optimistic
+          // bubble while a `!cmd` sent after it reaches the server queue, and two lists would show
+          // them in the wrong order. Entries sent from elsewhere sort first.
           ...queuedShown.map((text, i) => ({
             at: sendOrder.get(bangKey(text)) || 0,
             el: text.trim().startsWith("!")
@@ -717,11 +657,7 @@ export function Detail() {
             .map(({ text, queued, deliveredAt, sentAt, ackMs }, i) => ({
               at: sendOrder.get(bangKey(text)) || Infinity,
               el:
-                // A `!cmd` echo renders as the bash command bubble (no output yet) so the
-                // optimistic bubble matches the folded turn it retires into.
-                // Once delivered it renders as running (the live tool chip's mint frame, full opacity).
-                // Queued ones take the queued look, exactly as a `queuedPending` entry renders.
-                // A prompt goes solid once the bridge confirms it reached the pane (`ackMs`).
+                // `deliveredAt`: running. `ackMs`: the bridge confirmed the prompt reached the pane.
                 text.trim().startsWith("!")
                   ? html`<div
                   class=${`bang-cmd ${queued ? "queued" : deliveredAt ? "running" : "pending"}`}
@@ -751,8 +687,7 @@ export function Detail() {
           .sort((x, y) => x.at - y.at)
           .map((x) => x.el)}
         ${imageSends.map(
-          // Laid out like the landed turn (Turn), faded as a whole while sending: the caption
-          // is the same stripped text the landing match uses, the file names the bridge saves under.
+          // Laid out like the landed turn (Turn).
           (entry, i) => {
             const caption = stripAttachmentPrefix(entry.text).trim();
             const isQueued = queuedCaptions.has(captionKey(entry.text));
@@ -955,13 +890,12 @@ export function Detail() {
   `;
 }
 
-const THREAD_WINDOW = 100; // turns drawn on open
-const THREAD_WINDOW_STEP = 200; // turns added each time the reader nears the top
+const THREAD_WINDOW = 100;
+const THREAD_WINDOW_STEP = 200;
 const SCROLL_SETTLE_MS = 150;
 
-// An empty trigger above a windowed thread: grows the window once it comes within ~600px
-// of view, so scrolling up rarely reaches the top of what's drawn. Keyed by the window start — a fresh observer per
-// growth step keeps growing while the reader is still near the top.
+// Keyed by the window start: a fresh observer per growth step keeps growing while the reader is still
+// near the top.
 /** @param {{ root: import("preact").RefObject<HTMLElement | null>, onNear: () => void, gap?: boolean }} props */
 function EarlierTurns({ root, onNear, gap = false }) {
   const ref = useRef(/** @type {HTMLDivElement | null} */ (null));

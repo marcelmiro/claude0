@@ -11,7 +11,7 @@ test("editCheckout: worktree edits map to the worktree, base edits to base, othe
   expect(editCheckout(`${BASE}/src/a.ts`, BASE)).toBe(BASE);
   expect(editCheckout(`${BASE}/.claude/worktrees/tf-1`, BASE)).toBe(WT);
   expect(editCheckout(`${WT}/.plans/x/plan.md`, BASE)).toBe(WT); // planning in a worktree = working there
-  expect(editCheckout(`${BASE}/.plans/x/plan.md`, BASE)).toBeNull(); // base plans trail the code (pre-worktree, or moved back on cleanup)
+  expect(editCheckout(`${BASE}/.plans/x/plan.md`, BASE)).toBeNull(); // base plans trail the code
   expect(editCheckout(`/home/u/.claude/projects/memory/x.md`, BASE)).toBeNull();
   expect(editCheckout(`${BASE}-other/src/a.ts`, BASE)).toBeNull(); // prefix, not a child
 });
@@ -40,13 +40,11 @@ test("scanEditDir: follows the last in-repo edit, ignores reads and off-repo edi
   expect(first?.dir).toBe(WT);
   expect(first?.offset).toBe(Bun.file(transcript).size);
 
-  // only the appended bytes are read: a base edit after the cursor flips the pick back
   appendFileSync(transcript, edit("Edit", "/home/u/.claude/projects/memory/note.md") + edit("MultiEdit", `${BASE}/src/a.ts`));
   const second = await scanEditDir(SID, REPO, first!, dir);
   expect(second?.dir).toBe(BASE);
   expect(second?.offset).toBeGreaterThan(first!.offset);
 
-  // nothing new → same cursor, same pick
   expect(await scanEditDir(SID, REPO, second!, dir)).toEqual(second);
 });
 
@@ -111,9 +109,9 @@ test("workPullRequest: a live worktree's PR is pinned as lastPr so it outlives t
   rmSync(dir, { recursive: true, force: true }); // landed and cleaned up
   const landed = await workPullRequest(scan, BASE, { byBranch, byNumber });
   expect(landed.pr.state === "merged" && landed.pr.number).toBe(5);
-  expect(landed.dir).toBe(BASE); // the PR outlives the worktree; the live checkout is the pane again
+  expect(landed.dir).toBe(BASE); // the PR outlives the worktree
 
-  // no edits in a worktree and no PR of its own → the pane's own branch
+  // no edits in a worktree and no PR of its own: the pane's branch
   expect((await workPullRequest({ path: "p", offset: 0 }, BASE, { byBranch, byNumber })).pr.state).toBe("none");
 });
 

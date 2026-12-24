@@ -3,11 +3,8 @@ import { mkdtemp, rm, realpath } from "fs/promises";
 import { tmpdir } from "os";
 import { getBaseRepoPath, discoverRepos } from "./git";
 
-// --- Repo-backed helpers ---
-
 let dir: string;
 
-/** Run a git command in `dir`, throwing on failure. */
 async function git(...args: string[]): Promise<string> {
   return (await Bun.$`git -C ${dir} ${args}`.quiet().text()).trim();
 }
@@ -21,7 +18,6 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Init a repo on `main` with one commit and identity configured. */
 async function initRepo(): Promise<void> {
   await Bun.$`git -C ${dir} init -b main`.quiet();
   await git("config", "user.email", "test@example.com");
@@ -40,13 +36,12 @@ describe("managed worktree layout", () => {
 
 describe("discoverRepos root entries", () => {
   test("a root that is a folder of repos is scanned; a root that is itself a repo counts as one repo", async () => {
-    // `dir` acts as a scan root containing one repo; `dir` itself is not a repo.
     const child = `${dir}/child-repo`;
     await Bun.$`git init -b main ${child}`.quiet();
     const repoRoot = await realpath(await mkdtemp(`${tmpdir()}/c0-git-selfrepo-`));
     try {
       await Bun.$`git -C ${repoRoot} init -b main`.quiet();
-      // Nested repo inside a repo-root must NOT be discovered (vendored, not yours).
+      // A repo nested in a repo root is vendored, not yours.
       await Bun.$`git init -b main ${repoRoot}/vendored`.quiet();
       const repos = await discoverRepos([], [dir, repoRoot]);
       const paths = repos.map((r) => r.path);
@@ -81,7 +76,7 @@ describe("discoverRepos session entries", () => {
 describe("base repo cache", () => {
   test("concurrent lookups of one path spawn git once", async () => {
     await initRepo();
-    // a git shim on PATH that logs each call, so the test counts real spawns
+    // a git shim on PATH that logs each call, to count real spawns
     const log = `${dir}/git-calls.log`;
     const shim = `${dir}/shim`;
     const realGit = Bun.which("git")!;

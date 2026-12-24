@@ -1,6 +1,5 @@
 /**
- * `claude0 doctor` — read-only, role-aware health checks; deliberately never
- * prints credentials. Every probe is wrapped: a failed
+ * `claude0 doctor`: read-only health checks per role. Never prints credentials, and a failed
  * probe is a failed check, never a crash.
  */
 
@@ -28,7 +27,7 @@ import { isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-/** One doctor probe outcome. Warnings never affect the exit code. */
+/** A warning never affects the exit code. */
 type DoctorStatus = "ok" | "warn" | "fail";
 
 interface DoctorResult {
@@ -36,7 +35,6 @@ interface DoctorResult {
   label: string;
 }
 
-/** Environment a doctor run probes against; tests inject role/platform/home. */
 export interface DoctorContext {
   home: string;
   role: DeploymentRole;
@@ -44,9 +42,9 @@ export interface DoctorContext {
   /** Repo config/ dir the installed fragments are compared against */
   templateDir: string;
   configPath: string;
-  /** Loaded once by the dispatcher; null when the file failed to load */
+  /** Null when the file failed to load. */
   config: Config | null;
-  /** The load failure behind a null config, for the config check to report */
+  /** Why `config` is null. */
   configError: string | null;
   hookVersion: number;
   hookScripts: readonly string[];
@@ -57,28 +55,24 @@ interface DoctorCheck {
   run(ctx: DoctorContext): Promise<DoctorResult[]>;
 }
 
-/** Tools a session-running machine needs on PATH before claude0 is usable;
- * a local machine's `claude0 setup` pre-flights exactly this list. gh/lsof/nc below
- * only degrade features. A client is only a terminal: no local tmux/claude, but
- * mosh must exist to reach the host. */
+/**
+ * What a machine that runs sessions can't do without: missing gh/lsof/nc only degrades
+ * features. A client is only a terminal, so it needs mosh to reach the host, not tmux or claude.
+ */
 export const REQUIRED_TOOLS = ["tmux", "git", "bun", "claude"] as const;
 export const CLIENT_TOOLS = ["git", "bun", "mosh"] as const;
-/** Tools claude0 functionally invokes wherever sessions run (every role but client). */
 const ESSENTIAL_TOOLS = [...REQUIRED_TOOLS, "gh", "lsof", "nc"] as const;
-/** What the host workload additionally needs. */
 const HOST_TOOLS = ["claude0", "zsh", "curl", "mosh-server", "bwrap", "socat"] as const;
-/** The product units setup installs and enables (snapshot-check is personal ops, deploy/aws/). */
 export const PRODUCT_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
 
 const ok = (label: string): DoctorResult => ({ status: "ok", label });
 const warn = (label: string): DoctorResult => ({ status: "warn", label });
 const fail = (label: string): DoctorResult => ({ status: "fail", label });
 
-// gh/claude/tailscale can all hang on exactly the wedged machine doctor exists
-// for — a probe that outlives its deadline is killed and reads as failed.
+// gh, claude and tailscale can all hang on exactly the wedged machine doctor exists for.
 const PROBE_TIMEOUT_MS = 10_000;
 
-/** Run a probe command; a throw (missing binary), non-start, or a hang reads as code -1/non-zero, empty output. */
+/** Never throws: a missing binary or a hang reads as a non-zero code. */
 export async function probe(cmd: string[], timeoutMs = PROBE_TIMEOUT_MS): Promise<{ code: number; out: string }> {
   try {
     const child = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
@@ -94,16 +88,9 @@ export async function probe(cmd: string[], timeoutMs = PROBE_TIMEOUT_MS): Promis
   }
 }
 
-// --- helpers shared with `claude0 setup` (single source, so the two can't diverge) ---
-
 /**
- * Render every token in the tmux fragment template. {{BIND_NEXT}} comes from the
- * resolved tmux.keys ("prefix X" ⇒ bind-key X, bare "M-x" ⇒ bind-key -n M-x);
- * {{RESURRECT_LOAD}} becomes a run-shell line loading the claude0-owned
- * tmux-resurrect clone, or nothing when `resurrectDir` is null (a user-managed
- * copy loads itself — a second line would double-load the plugin). Setup writes
- * this exact output; doctor re-renders and compares, so a custom binding or
- * either resurrect outcome never reads as a stale fragment.
+ * A null `resurrectDir` leaves out the line that loads tmux-resurrect: a user-managed copy
+ * loads itself, and a second line would load the plugin twice.
  */
 export function renderTmuxFragment(template: string, keys: TmuxKeys, resurrectDir: string | null): string {
   const bindFor = (spec: string) => {
@@ -116,13 +103,9 @@ export function renderTmuxFragment(template: string, keys: TmuxKeys, resurrectDi
 }
 
 /**
- * Render the terminal launcher template: the four terminal.* config values it uses are
- * baked in at install time, so the script reads no config at runtime. Every
- * value is single-quote shell-escaped — session names and hosts
- * come from user-edited config.json and must not break or inject into the
- * script. A null remoteHost renders as '' so the launcher's missing-host guard
- * fires. Setup writes this exact output; doctor re-renders and compares, so a
- * config edit without a re-run reads as a stale launcher.
+ * The values are baked in, so the script reads no config at run time. They come from the
+ * user's config.json, so each is shell-quoted. A null remoteHost renders as '' so the
+ * launcher's missing-host guard fires.
  */
 export function renderTerminalLauncher(template: string, terminal: Config["terminal"]): string {
   const quoted = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -132,21 +115,18 @@ export function renderTerminalLauncher(template: string, terminal: Config["termi
     "{{LOCAL_SESSION}}": quoted(terminal.localSession),
     "{{REMOTE_SESSION}}": quoted(terminal.remoteSession),
   };
-  // Single pass: a substituted value that itself looks like a token must not
-  // be re-substituted by a later replacement.
+  // Single pass: a substituted value that itself looks like a token must not be substituted again.
   return template.replace(/\{\{[A-Z_]+\}\}/g, (token) => values[token] ?? token);
 }
 
-/** Pure: does the fragment's resurrect run-shell line collide with a user-managed copy? */
 export function resurrectDoubleLoad(fragment: string, resolution: ResurrectResolution): boolean {
   return /^run-shell '.*\/resurrect\.tmux'$/m.test(fragment) && (resolution.source === "user" || resolution.source === "user-elsewhere");
 }
 
 /**
- * Is the fragment sourced from the entry file, or from a dotfiles layer the
- * entry point includes (e.g. ~/.config/zsh/common.zsh)? Detect by fragment
- * path, not exact line. followSymlinks: a stow-managed aux dir holds only
- * symlinks, which the scan otherwise skips entirely.
+ * Imported from the entry file, or from a dotfiles layer it includes (e.g.
+ * ~/.config/zsh/common.zsh). followSymlinks: a stow-managed dir holds only symlinks, which the
+ * scan otherwise skips.
  */
 export async function importAccepted(entry: string, aux: string, fragment: string): Promise<boolean> {
   if ((await readText(entry))?.includes(fragment)) return true;
@@ -160,13 +140,11 @@ export async function importAccepted(entry: string, aux: string, fragment: strin
   return false;
 }
 
-/** Read the HOOK_VERSION from an installed hook script. Returns 0 if missing or unreadable. */
+/** 0 when missing or unreadable. */
 export async function installedHookVersion(path: string): Promise<number> {
   const version = (await readText(path))?.match(/^# HOOK_VERSION=(\d+)/m)?.[1];
   return version ? parseInt(version, 10) : 0;
 }
-
-// --- checks ---
 
 function toolsCheck(name: string, tools: readonly string[]): DoctorCheck {
   return {
@@ -185,10 +163,8 @@ function fragmentsCheck(): DoctorCheck {
     name: "fragments",
     async run(ctx) {
       const keys = tmuxKeys(ctx.config);
-      // Same resolution path setup renders with; resurrectOptionSet already maps
-      // the CLAUDE0_HOME seam and any tmux probe failure to false.
       const resurrectDir = resurrectRenderDir(await resolveResurrect(ctx.home, await resurrectOptionSet()), ctx.role, ctx.home);
-      // `entry` etc. are absent for fragments no dotfile needs to import.
+      // No `entry`: a fragment no dotfile needs to import.
       const fragments: Array<{
         kind: string;
         installed: string;
@@ -256,7 +232,7 @@ function resurrectCheck(): DoctorCheck {
     name: "resurrect",
     async run(ctx) {
       const fragment = await readText(`${ctx.home}/.config/claude0/tmux.conf`);
-      if (fragment === null) return []; // no fragment installed — the fragments check reports that
+      if (fragment === null) return []; // the fragments check reports that
       const resolution = await resolveResurrect(ctx.home, await resurrectOptionSet());
       return [
         resurrectDoubleLoad(fragment, resolution)
@@ -302,8 +278,8 @@ function hooksCheck(): DoctorCheck {
       const installed = await Promise.all(
         ctx.hookScripts.map(async (name) => ({ name, version: await installedHookVersion(`${dir}/${name}`) })),
       );
-      // A client never installs hooks fresh (sessions live on the host) — absent is
-      // healthy there; hooks that ARE present must still be current on every role.
+      // Sessions live on the host, so a client without hooks is healthy. Hooks that are present
+      // must still be current on every role.
       if (ctx.role === "client" && installed.every((script) => script.version === 0)) {
         return [ok("no hooks installed (client role — sessions live on the host)")];
       }
@@ -332,8 +308,7 @@ function unitsCheck(): DoctorCheck {
         results.push(active === "active" ? ok(`${unit} active`) : fail(`${unit} active = ${active || "<empty>"} (expected active)`));
         results.push(enabled === "enabled" ? ok(`${unit} enabled`) : fail(`${unit} enabled = ${enabled || "<empty>"} (expected enabled)`));
       }
-      // snapshot-check is personal ops (deploy/aws/) — setup never installs it, so
-      // absent is healthy; a copy someone DID install should still be running.
+      // Personal ops (deploy/aws/), which setup never installs: absent is healthy, installed must run.
       if (existsSync(`${ctx.home}/.config/systemd/user/snapshot-check.timer`)) {
         const active = (await probe(["systemctl", "--user", "is-active", "snapshot-check.timer"])).out;
         results.push(
@@ -350,7 +325,6 @@ function unitsCheck(): DoctorCheck {
   };
 }
 
-/** Executable-at-this-path, `command -v` semantics. */
 function executable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
@@ -405,14 +379,13 @@ function tmuxCheck(): DoctorCheck {
   };
 }
 
-/** KEY=value from an EnvironmentFile, hand-quoted values unwrapped. */
+/** From a systemd EnvironmentFile, where values may be hand-quoted. */
 export function envValue(env: string, key: string): string | undefined {
   const raw = env.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1]?.trim();
   if (!raw) return undefined;
   return raw.replace(/^(["'])(.*)\1$/, "$2");
 }
 
-/** The bridge port: EnvironmentFile value wins, then the process env, then the 8473 default. */
 export async function bridgePort(home: string): Promise<string> {
   const env = await readText(`${home}/.config/claude0/bridge.env`);
   return (env !== null ? envValue(env, "CLAUDE0_BRIDGE_PORT") : undefined) ?? process.env.CLAUDE0_BRIDGE_PORT ?? "8473";
@@ -424,7 +397,7 @@ function bridgeCheck(): DoctorCheck {
     async run(ctx) {
       const port = await bridgePort(ctx.home);
       try {
-        // Loopback is the bridge's bind address, so request-guard.ts admits it.
+        // Loopback needs no login (request-guard.ts).
         const response = await fetch(`http://127.0.0.1:${port}/sessions`, { signal: AbortSignal.timeout(3000) });
         return [
           response.status === 200 ? ok("bridge GET /sessions = 200") : fail(`bridge GET /sessions = ${response.status} (expected 200)`),
@@ -438,9 +411,8 @@ function bridgeCheck(): DoctorCheck {
 }
 
 /**
- * Whether `tailscale serve status --json` output proxies tailnet https `port` to the
- * bridge on the same loopback port — the shape setup installs. Portkey keeps an
- * explicit port; the bare https://<host>/ is left to other host services.
+ * The shape setup installs: tailnet https `port` to the bridge on the same loopback port. The
+ * bare https://<host>/ is left to other host services (ADR 32).
  */
 export function servesPortkey(statusJson: string, port: string): boolean {
   return portkeyOrigin(statusJson, port) !== null;
@@ -474,7 +446,7 @@ function tailscaleCheck(): DoctorCheck {
   };
 }
 
-/** /proc carries the value even on minimal images that ship without the sysctl binary. */
+/** /proc first: minimal images ship without the sysctl binary. */
 async function sysctlValue(name: string): Promise<number | null> {
   const proc = (await readText(`/proc/sys/${name.replaceAll(".", "/")}`))?.trim();
   if (proc && /^\d+$/.test(proc)) return Number(proc);
@@ -504,22 +476,19 @@ function swapCheck(): DoctorCheck {
   return {
     name: "swap",
     async run() {
-      // swapon lives in /usr/sbin (often off the user PATH) — /proc/swaps is always readable.
+      // swapon lives in /usr/sbin, often off the user PATH.
       const swaps = await readText("/proc/swaps");
       return [swaps !== null && /^\/swapfile /m.test(swaps) ? ok("swapfile is active") : fail("swapfile is not active")];
     },
   };
 }
 
-/**
- * Is the launchd daemon agent live? Under the CLAUDE0_HOME test seam launchctl
- * is never consulted — the plist's presence stands in (mirrors setup's gating).
- */
+/** Under the CLAUDE0_HOME test seam launchctl is never consulted: the plist's presence stands in. */
 async function daemonLoaded(home: string): Promise<boolean> {
   if (!existsSync(`${home}/Library/LaunchAgents/com.claude0.daemon.plist`)) return false;
   if (process.env.CLAUDE0_HOME) return true;
   const uid = process.getuid?.();
-  if (uid === undefined) return false; // can't address gui/<uid> — report unloaded rather than guess
+  if (uid === undefined) return false; // can't address gui/<uid>
   return (await probe(["launchctl", "print", `gui/${uid}/com.claude0.daemon`])).code === 0;
 }
 
@@ -551,11 +520,6 @@ function daemonAbsentCheck(): DoctorCheck {
   };
 }
 
-/**
- * Client Mac: the image-paste Service is installed and current, its hotkey is
- * registered, the terminal leaves the chord alone, and the host answers the ssh
- * the paste rides on. Everything setup renders is re-rendered here and compared.
- */
 function imagePasteCheck(): DoctorCheck {
   return {
     name: "image-paste",
@@ -574,7 +538,7 @@ function imagePasteCheck(): DoctorCheck {
           : fail("image paste service is missing or stale — run claude0 setup"),
       );
 
-      // The pbs domain is real-machine state; under the test seam the bundle stands in.
+      // The pbs domain is real-machine state, so the test seam skips it.
       if (!process.env.CLAUDE0_HOME) {
         const status = await probe(["defaults", "read", "pbs", "NSServicesStatus"]);
         const registered = pbsHotkeyRegistered(status.out, install.keyEquivalent);
@@ -585,8 +549,7 @@ function imagePasteCheck(): DoctorCheck {
         );
       }
 
-      // Ghostty binds super+shift+v to paste_from_selection by default, which wins over
-      // the Service; the unbind line is the only way the chord reaches it.
+      // Ghostty binds super+shift+v to paste_from_selection by default, which wins over the Service.
       if (
         terminalBundleId(ctx.config) === DEFAULT_CONFIG.notifications.terminalBundleId &&
         install.key === DEFAULT_CONFIG.terminal.imagePasteKey
@@ -623,11 +586,7 @@ function imagePasteCheck(): DoctorCheck {
   };
 }
 
-/**
- * The conversation search index (ADR 36): this Bun's SQLite must have FTS5 (macOS
- * links the system SQLite — unverified there), and the daemon's indexer must be
- * passing every 30s.
- */
+/** FTS5 (ADR 36) is checked because macOS links the system SQLite, unverified there. */
 function searchIndexCheck(): DoctorCheck {
   return {
     name: "search-index",
@@ -663,10 +622,9 @@ function searchIndexCheck(): DoctorCheck {
 }
 
 /**
- * Portkey's context percent takes the window from Claude Code's hook input
- * (`contextWindowSize`), a field only the statusline docs document. Warns when a live
- * session's newest finished turn came without it, so a Claude Code change that drops it
- * shows here instead of as percents falling back to the statusline or vanishing.
+ * Portkey's context percent takes the window size from Claude Code's hook input, a field only
+ * the statusline docs document. This warns when Claude Code stops sending it, which otherwise
+ * shows only as percents falling back to the statusline or vanishing.
  */
 function contextWindowCheck(): DoctorCheck {
   return {
@@ -694,8 +652,7 @@ function contextWindowCheck(): DoctorCheck {
       };
       let checked = 0;
       let missing = 0;
-      // A rotation renames the log to .jsonl.old and the next event starts a new one, so a log
-      // can exist only as its .old half.
+      // Just after a rotation a log exists only as its .old half.
       const logs = new Set(files.filter((n) => /\.jsonl(\.old)?$/.test(n)).map((n) => n.replace(/\.old$/, "")));
       for (const f of logs) {
         const carries = stopCarriesContextWindow(read(`${f}.old`) + read(f));
@@ -728,7 +685,6 @@ export function doctorChecks(ctx: DoctorContext): DoctorCheck[] {
     authCheck(),
     hooksCheck(),
   ];
-  // the daemon (and so the indexer) runs wherever sessions do
   if (ctx.role !== "client") checks.push(searchIndexCheck(), contextWindowCheck());
   if (ctx.role === "host") {
     checks.push(
@@ -741,13 +697,11 @@ export function doctorChecks(ctx: DoctorContext): DoctorCheck[] {
       swapCheck(),
     );
   }
-  // launchd exists only on darwin — the per-role daemon checks skip cleanly elsewhere.
   if (ctx.platform === "darwin" && ctx.role === "local") checks.push(daemonPresentCheck());
   if (ctx.platform === "darwin" && ctx.role === "client") checks.push(daemonAbsentCheck(), imagePasteCheck());
   return checks;
 }
 
-/** Exit contract: 0 iff no failures; warnings never affect the exit code. */
 export function summarize(results: DoctorResult[]): { failures: number; warnings: number; exitCode: number } {
   const failures = results.filter((r) => r.status === "fail").length;
   const warnings = results.filter((r) => r.status === "warn").length;

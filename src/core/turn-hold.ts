@@ -1,8 +1,7 @@
 /**
- * Held turn-end alerts: a turn that ends while the session waits on its own background
- * script raises no ⚡ or push until the wait is over, because Claude resumes on its own
- * when the script's notification arrives. Rule, release and their data: docs/notifications.md
- * § Held turn ends; decision: ADR 26 (amended 2026-12-16).
+ * Held turn-end alerts: a turn that ends on the session's own background script raises no ⚡ or push
+ * until that wait is over, because Claude resumes by itself when the script finishes. Rule, release
+ * and data: docs/notifications.md § Held turn ends; decision: ADR 26.
  */
 import { humanInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
@@ -12,18 +11,14 @@ import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 
-/** A held alert is released once it has been held this long, whatever its wait is doing. */
 export const HOLD_CAP_MS = 60 * 60_000;
 /**
- * A held alert is released once the session has sat `ready` with no wait of its own for
- * this long. Between a script exiting and its notification flipping the session to
- * `running` there is a gap; releasing inside it would alert on every round.
+ * Between a script exiting and its notification flipping the session to `running` there is a gap;
+ * releasing a hold inside it would alert on every round.
  */
 export const WAIT_GONE_GRACE_MS = 60_000;
 
-/** The end of the session's latest turn, as the hold rule reads it. */
-export interface TurnEnd {
-  /** The turn's final assistant text. */
+interface TurnEnd {
   text: string;
   /** Started by a task notification or an agent's hand-back, and nothing typed during it. */
   harnessStarted: boolean;
@@ -34,9 +29,8 @@ const HARNESS_ORIGINS = new Set(["task_notification", "peer"]);
 const HARNESS_KINDS = new Set(["task-notification", "peer"]);
 
 /**
- * Read the latest turn backward from the transcript's end, up to the
- * record that started it (the one stamped with `turnOrigin`). Null when the turn can't be
- * read whole: no final text, no start record, or an unreadable file. Never throws.
+ * The session's latest turn, read backward to the record that started it. Null when it can't be
+ * read whole: no final text, no start record, or an unreadable file.
  */
 export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | null> {
   try {
@@ -63,8 +57,10 @@ export async function readTurnEnd(transcriptPath: string): Promise<TurnEnd | nul
   }
 }
 
-/** Code and URLs carry `?` that asks nothing. A URL stops before a closing `)` or trailing
- * punctuation, which belong to the sentence: `[PR](https://…)?` still asks. */
+/**
+ * Drops code and URLs, whose `?` asks nothing. A URL stops before a closing `)` or trailing
+ * punctuation, which belong to the sentence: `[PR](https://…)?` still asks.
+ */
 function prose(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, "")
@@ -72,45 +68,36 @@ function prose(text: string): string {
     .replace(/https?:\/\/[^\s)]*[^\s).,;:!?]/g, "");
 }
 
-/** The turn asks the user something: a `?` near its end, or a "Needs you" line anywhere. */
 export function asksUser(text: string): boolean {
   const p = prose(text);
   return p.slice(-300).includes("?") || /^[\s*>-]*Needs you\b/im.test(p);
 }
 
-/** The turn's last line is a `Running: …` status line. */
 export function endsRunning(text: string): boolean {
   const last = text.trim().split("\n").at(-1) ?? "";
   return /^[\s*>-]*Running:/.test(last);
 }
 
-/**
- * Whether a turn that just ended keeps its alert held. Only with a wait of the session's
- * own running, and only for a turn that asks nothing and that the harness started or that
- * says it is still running. An unreadable turn alerts.
- */
+/** An unreadable turn alerts. */
 export function holdsAlert(turn: TurnEnd | null, ownWait: boolean): boolean {
   if (!ownWait || !turn || asksUser(turn.text)) return false;
   return turn.harnessStarted || endsRunning(turn.text);
 }
 
 /**
- * Whether a held turn, read again, still holds. Unreadable keeps it: the next turn's start
- * record reads as null while the status still says `ready`, and the next tick drops it.
+ * Read again, an unreadable turn keeps its hold: the next turn's start record makes it read as null
+ * while the status still says `ready`, and the next tick drops it.
  */
 export function stillHolds(turn: TurnEnd | null): boolean {
   return turn === null || holdsAlert(turn, true);
 }
 
-/** What one monitor tick does with a pane's held alert. */
-export type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { kind: "release"; since: number };
+type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { kind: "release"; since: number };
 
 /**
- * Advance a held alert by one tick. Dropped when the pane holds another session, a new
- * turn started (`running`, or `waiting`, which alerts on its own), or the user is looking
- * at the pane; released at the cap, after the grace with no wait of its own, or once the
- * turn's text no longer holds (`turnHolds`: the final text can land in the transcript a
- * tick after the status reads ready).
+ * Any status but `ready` drops the hold: a new turn started, or a prompt is up, which alerts on its
+ * own. `turnHolds` can turn false late: the final text can land in the transcript a tick after the
+ * status reads ready.
  */
 export function stepHold(
   held: HeldAlert,
@@ -126,10 +113,9 @@ export function stepHold(
 }
 
 /**
- * Whether `live` (a session's live background scripts) includes a wait the session's
- * current Claude process launched. Earlier launches can't wake it: a fork's transcript
- * starts with its parent's records, and a resumed process gets no notification for the
- * previous one's tasks.
+ * Whether a live script is a wait the session's current Claude process launched. Earlier ones can't
+ * wake it: a fork's transcript starts with its parent's records, and a resumed process gets no
+ * notification for the previous one's tasks.
  */
 export function hasOwnWait(
   live: Array<Pick<ScriptWaitEntry["pending"][number], "service" | "launchedAt">>,

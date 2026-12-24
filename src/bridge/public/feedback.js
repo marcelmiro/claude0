@@ -1,5 +1,3 @@
-// Transient feedback: the error/notice flash above the composer, the copied pill and
-// the success notice.
 import { copied, flash, flashKind, flashUndo, notice } from "./state.js";
 import { html } from "./markup.js";
 
@@ -18,8 +16,7 @@ export function FailureNotice({ title, detail, label, onClick, onDismiss }) {
   </div>`;
 }
 
-// Transient FAILURE feedback that auto-hides after 5s. Successes are silent (a "✓ sent"
-// toast was just noise); only errors surface, so a silently-failed action isn't invisible.
+// Successes are silent: a toast on every one is noise.
 /** @type {number | undefined} */
 let flashTimer;
 /** @param {string} msg */
@@ -31,9 +28,8 @@ export function flashError(msg) {
   if (msg) flashTimer = setTimeout(() => (flash.value = ""), 5000);
 }
 
-// The exception to "successes are silent": an outcome that is easy to miss gets a neutral,
-// non-error toast in the same slot above the input box. A stopped message moving from the
-// thread back to the composer is one (iOS blocks the keyboard raise). `undo` adds a button.
+// For an outcome that is easy to miss, like a stopped message moving back to the composer. `undo` adds
+// a button.
 /**
  * @param {string} msg
  * @param {(() => void) | null} [undo]
@@ -46,8 +42,7 @@ export function flashNotice(msg, undo = null) {
   if (msg) flashTimer = setTimeout(() => ((flash.value = ""), (flashUndo.value = null)), 5000);
 }
 
-// Copy success IS worth a toast (unlike sends): the clipboard is invisible, so silent
-// success leaves you unsure it worked. A brief centered "✓ copied" pill, auto-hidden.
+// A copy does get a toast: the clipboard is invisible, so silence leaves you unsure it worked.
 /** @type {number | undefined} */
 let copiedTimer;
 export function flashCopied() {
@@ -56,9 +51,7 @@ export function flashCopied() {
   copiedTimer = setTimeout(() => (copied.value = false), 1100);
 }
 
-// A longer-lived success notice (vs the 1.1s copied pill) — for a result
-// worth reading, like Claude's own model/effort confirmation line, verbatim, including the
-// scope it reports (global vs session).
+// For a result worth reading, like Claude's own model/effort confirmation line.
 /** @type {number | undefined} */
 let noticeTimer;
 /** @param {string} msg */
@@ -69,9 +62,8 @@ export function notify(msg) {
 }
 
 /**
- * The refusal codes `reasonText` shows as the raw code; `Refusal`'s constraint fails one that
- * isn't a `RefusalCode`. A code new to `RefusalCode` fails `REASON_TEXT` until it gets words
- * there or joins this list.
+ * The refusal codes shown as the raw code. A code new to `RefusalCode` fails `REASON_TEXT` until it
+ * gets words there or joins this list.
  * @typedef {import("../../types").Refusal<
  *   | "agent-list-focused" | "archived" | "bad-args" | "bad-decision" | "bad-form" | "bad-host"
  *   | "bad-image" | "bad-request" | "bad-selection" | "bad-text" | "busy" | "clean-failed" | "clear-failed"
@@ -83,7 +75,6 @@ export function notify(msg) {
  *   | "shell-clear-failed" | "stale-question" | "vapid-unavailable" | "write-failed"
  * >["reason"]} RawReason
  */
-// Rejection reasons worth words over the raw code.
 /** @type {Record<Exclude<import("../../types").RefusalCode, RawReason>, string> & Partial<Record<RawReason, never>>} */
 const REASON_TEXT = {
   "no-input-box": "a dialog is open on the terminal",
@@ -98,7 +89,7 @@ const REASON_TEXT = {
   "no-audio": "the recording came out empty",
   "still-running": "Claude is still running — tap Stop again, unless it's a background agent",
 };
-/** Any reason a reply carries, free text included, looked up in `REASON_TEXT`. @type {Partial<Record<string, string>>} */
+/** Looked up by any reason a reply carries, free text included. @type {Partial<Record<string, string>>} */
 const REASON_WORDS = REASON_TEXT;
 /** @param {{ reason?: string }} data @param {number | string} status */
 export const reasonText = (data, status) => (data.reason && REASON_WORDS[data.reason]) || data.reason || status;

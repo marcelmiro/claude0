@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import type { InboxSession } from "../core/inbox-model";
 
-/** A live pane mid-turn. */
 const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
 
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
@@ -34,7 +33,7 @@ describe("orderInboxRows", () => {
     expect(rows[0]!.meta).toEqual({ section: "needs-you", since: NOW - H });
     expect(rows[2]!.meta.wakeAt).toBe(NOW + 2 * H);
     expect(rows[3]!.meta.note).toBe("waiting on keys");
-    // parked rows age from when they were parked, not from their last activity
+    // parked rows age from when they were parked
     expect(rows[2]!.meta.since).toBe(NOW - 2 * H);
     expect(rows[3]!.meta.since).toBe(NOW - 3 * H);
     expect(rows[4]!.meta.since).toBe(NOW - H); // done rows age from archivedAt

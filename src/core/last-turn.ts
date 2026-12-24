@@ -1,16 +1,8 @@
 /**
- * Last *conversational* activity for a session — the timestamp a session's age starts
- * from, until the inbox sees its status change and dates the row from that.
- *
- * Why not the JSONL's file mtime (what `Session.modified` is): Claude Code appends
- * timestamp-less bookkeeping records — `mode`, `permission-mode`, `ai-title`,
- * `last-prompt`, `file-history-snapshot` — long after the conversation stops, and a
- * bulk resume re-stamps every live transcript at once. Both bump mtime with zero
- * activity, so a session idle for weeks can read as minutes old.
- *
- * Conversational records (`type` of `user`/`assistant`, per `transcript.ts`) carry a
- * real `timestamp`; that is what we read, from the end of the file. Results are memoized on the file's mtime, so in a
- * process that stays up an unchanged transcript costs one `stat` per discovery cycle.
+ * A session's age starts from its last conversational record, not the file's mtime: Claude
+ * Code appends timestamp-less bookkeeping (`mode`, `ai-title`, `last-prompt`, …) long after the
+ * conversation stops, and a bulk resume re-stamps every live transcript at once, so a session
+ * idle for weeks can read as minutes old.
  */
 
 import { Glob } from "bun";
@@ -21,47 +13,30 @@ import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { PATHS } from "./config";
 
-/** path → {mtimeMs at read time, resolved timestamp}, one per reader. Invalidated when mtime moves. */
+/** By path; an entry holds while the file's mtime does. */
 type Memo = Map<string, { mtimeMs: number; at: number | null }>;
 const turnCache: Memo = new Map();
 const promptCache: Memo = new Map();
 const inputCache: Memo = new Map();
 
 /**
- * Absolute path to a session's transcript, or null if none is found. Globs
- * `<proj>/<id>.jsonl` under `~/.claude/projects` (matches `sessions.ts`'s projects-dir
- * resolution). `~` does NOT expand, and `Bun.Glob` yields cwd-relative matches, so we
- * rejoin the match with the dir.
- *
- * A session's cwd can move between project dirs (e.g. base repo → worktree), and Claude
- * Code RE-HOMES the transcript when it does: a new JSONL with the SAME id opens under the
- * new project dir and only new records land there, its first record parenting onto a uuid
- * that lives in the previous file. So the id can match several files, of which only the
- * newest-written is live (Claude appends nowhere else) — pick it, so every single-file
- * reader (restore, age) follows the live conversation rather than a frozen
- * copy. Readers that need the WHOLE conversation (the active-branch walk) must instead
- * read every file via `resolveTranscriptPaths` — the cross-file parent link resolves only
- * when the uuid index spans all of them.
- *
- * Memoized briefly (default projects dir only — callers passing an explicit dir get a
- * fresh scan; positive hits only, so a brand-new session's JSONL is found the moment it
- * exists): one discovery cycle resolves every session, and each glob walks every project
- * dir. The TTL also bounds how long a newest-copy flip (cwd moved worktree↔base) can go
- * unnoticed.
+ * One discovery cycle resolves every session, and each glob walks every project dir. The TTL
+ * also bounds how long a session's move to another project dir goes unnoticed. Misses aren't
+ * cached, so a brand-new session's file is found the moment it exists.
  */
 const RESOLVE_TTL = 3000;
 const resolveCache = new Map<string, { ts: number; paths: string[] }>();
 
-/**
- * Session ids are interpolated into the projects Glob below, where a metacharacter
- * (`*`, `../`) would widen the scan past the named session. Enforced inside the
- * resolver so no caller — bridge routes included — can forward a hostile id to it.
- */
+/** Ids go into the projects glob, where a metacharacter (`*`, `../`) would widen the scan past the named session. */
 export function isValidSessionId(id: string): boolean {
   return /^[A-Za-z0-9-]{1,100}$/.test(id);
 }
 
-/** Every JSONL holding this session's records, mtime-ordered oldest→newest (live file last). */
+/**
+ * Oldest first, the live file last. When a session's cwd moves between project dirs, Claude
+ * Code opens a new JSONL with the same id there and appends nowhere else, so a reader of the
+ * whole conversation needs every file (ADR 29).
+ */
 export async function resolveTranscriptPaths(sessionId: string, projectsDir?: string): Promise<string[]> {
   if (!isValidSessionId(sessionId)) return [];
   const dir = projectsDir ?? PATHS.transcripts;
@@ -75,15 +50,14 @@ export async function resolveTranscriptPaths(sessionId: string, projectsDir?: st
       const path = `${dir}/${match}`;
       found.push({ path, mtime: Bun.file(path).lastModified });
     }
-    // Path tie-break: mtime ties (coarse filesystems, preserved-timestamp copies) must
-    // not leave the order — and thus which file counts as live — to Glob yield order.
+    // Tie-break by path: equal mtimes (coarse filesystems, preserved-timestamp copies) must not
+    // leave which file counts as live to Glob yield order.
     found.sort((a, b) => a.mtime - b.mtime || a.path.localeCompare(b.path));
     const paths = found.map((f) => f.path);
     if (paths.length > 0 && !projectsDir) resolveCache.set(sessionId, { ts: Date.now(), paths });
     return paths;
   } catch (err) {
     traceCatch(err);
-    // missing projects dir or scan failure — no transcript
   }
   return [];
 }
@@ -93,25 +67,17 @@ export async function resolveTranscriptPath(sessionId: string, projectsDir?: str
   return paths[paths.length - 1] ?? null;
 }
 
-/**
- * The record types that carry conversation. This is what "last turn" means here and in
- * search's tail read (`core/search.ts`) — one definition, so the last turn can never
- * differ between the inbox and search. `isMeta` user records are Claude's own injections
- * (skill bodies, the reminder a /rename writes), never a turn.
- */
+/** `isMeta` user records are Claude's own injections (skill bodies, the reminder a /rename writes), never a turn. */
 export function isConversationalRecord(rec: TranscriptRecord): rec is TranscriptRecord & { type: "user" | "assistant" } {
   return (rec.type === "user" || rec.type === "assistant") && rec.isMeta !== true;
 }
 
-/**
- * Epoch ms of the newest conversational record in a transcript, or null when the file
- * is unreadable or holds no timestamped turn (callers fall back to the file mtime).
- */
+/** Epoch ms; null when the file is unreadable or holds no timestamped turn (callers fall back to its mtime). */
 export function readLastTurnAt(transcriptPath: string): Promise<number | null> {
   return newestMatchAt(transcriptPath, () => true, isConversationalRecord, turnCache);
 }
 
-/** Epoch ms of the newest prompt or `!` command you entered, or null. A slash command doesn't count. */
+/** Epoch ms of the newest prompt or `!` command you entered. A slash command doesn't count. */
 export function readLastPromptAt(transcriptPath: string): Promise<number | null> {
   return newestMatchAt(
     transcriptPath,
@@ -124,14 +90,15 @@ export function readLastPromptAt(transcriptPath: string): Promise<number | null>
   );
 }
 
-/** Epoch ms of the newest thing you entered, slash commands included, or null. A local command
- *  (`/model`, `/rename`) is a `system` record and never counts: it runs no turn. */
+/**
+ * Epoch ms of the newest thing you entered, slash commands included. A local command (`/model`,
+ * `/rename`) never counts: it is a `system` record and runs no turn.
+ */
 export function readLastInputAt(transcriptPath: string): Promise<number | null> {
   return newestMatchAt(transcriptPath, maybeInput, (rec) => humanInput(rec) !== null, inputCache);
 }
 
-/** The newest matching record's timestamp, memoized on the file's mtime. The last prompt can sit
- *  far behind a long turn, so this walks back as far as it takes. */
+/** Walks back as far as it takes: the last prompt can sit far behind a long turn. */
 async function newestMatchAt(
   transcriptPath: string,
   maybe: (line: string) => boolean,
@@ -155,17 +122,11 @@ async function newestMatchAt(
     return at;
   } catch (err) {
     traceCatch(err);
-    return null; // unreadable transcript
+    return null;
   }
 }
 
-/**
- * The session's CURRENT working directory as Claude sees it — the `cwd` on the last
- * transcript entry that carries one. This tracks `/cd` (which moves Claude's cwd forward
- * but leaves the launching shell — and thus the tmux pane's cwd — where it started), so
- * repo-scoped readers follow the directory the user actually switched to. Null if no line
- * carries a `cwd`.
- */
+/** Follows `/cd`, which moves Claude's cwd but leaves the tmux pane's where it started. */
 export function latestTranscriptCwd(transcriptPath: string): string | null {
   try {
     for (const line of linesNewestFirst(transcriptPath)) {
@@ -174,7 +135,6 @@ export function latestTranscriptCwd(transcriptPath: string): string | null {
     }
   } catch (err) {
     traceCatch(err);
-    // unreadable transcript — no cwd
   }
   return null;
 }

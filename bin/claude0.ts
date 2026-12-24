@@ -67,8 +67,7 @@ async function runTerminal(args: string[]): Promise<never> {
   const home = process.env.HOME;
   const installed = home ? `${home}/.config/claude0/terminal-launcher` : "";
   if (!installed || !(await Bun.file(installed).exists())) {
-    // The bundled copy is a template (terminal.* values are baked in by setup),
-    // so there is nothing runnable to fall back to.
+    // No fallback to the bundled copy: it is a template, whose terminal.* values setup fills in.
     console.error("No terminal launcher installed. Run: claude0 setup");
     process.exit(2);
   }
@@ -99,10 +98,8 @@ switch (cmd) {
     await import("../src/cli").then((m) => m.reset());
     break;
   case "status": {
-    // A client machine has no local sessions — proxy the monitor to the host over
-    // ssh so `claude0 status` reports the sessions the user actually cares about.
-    // An unloadable config degrades to the local monitor, same as the monitor's
-    // own fallback. Elsewhere (host/local), stay lean: this is tmux's 3s tick.
+    // A client machine has no local sessions, so it asks the host over ssh. An unloadable config
+    // runs the local monitor. Keep the path below lean: tmux runs it every 3s.
     const { loadConfig, resolveRole } = await import("../src/core/config");
     const config = await loadConfig().catch(async (err: unknown) => {
       (await import("../src/core/debug")).traceCatch(err);
@@ -156,9 +153,8 @@ switch (cmd) {
     await import("../src/cli").then((m) => m.switchTo(process.argv[3]));
     break;
   case "setup": {
-    // "--role client" and "--role=client"; a missing value becomes "" so the
-    // validator errors instead of silently falling back to inference. Same for
-    // the host-provisioning flags --tz and --swap-gb.
+    // A missing value becomes "", so the validator errors instead of silently falling back to
+    // inference.
     let role: string | undefined;
     let tz: string | undefined;
     let swapGb: string | undefined;
@@ -209,7 +205,6 @@ switch (cmd) {
     await import("../src/cli").then((m) => m.resurrect(process.argv[3]));
     break;
   case "question-hook":
-    // Internal — invoked by question-pretooluse.sh to hold+answer an intercepted AskUserQuestion.
     await import("../src/cli").then((m) => m.questionHook());
     break;
   case "handoff":
@@ -222,26 +217,21 @@ switch (cmd) {
     await import("../src/core/handoff").then((m) => m.handoffHook());
     break;
   case "peer-hook":
-    // Internal — the SendMessage PreToolUse hook: wakes a session a peer message addresses after it exited.
     await import("../src/core/peer-wake").then((m) => m.peerHook());
     break;
   case "daemon":
     await import("../src/cli").then((m) => m.daemon());
     break;
   case "search-worker":
-    // Internal — the sidebar renderer's search process (stdio JSON lines).
     await import("../src/sidebar/search-worker").then((m) => m.searchWorker());
     break;
   case "dictation-vocab":
-    // Internal — the bridge's daily re-mine of the personal dictation vocabulary.
     await import("../src/core/dictation-vocab").then((m) => m.runDictationVocab());
     break;
   case "preview":
-    // Internal — the sidebar's transcript preview, run inside a tmux popup.
     await import("../src/preview/viewer").then((m) => m.runPreview(process.argv[3]));
     break;
   case "sidebar-ctl":
-    // Internal — M-s/M-S bindings send focus/toggle to the renderer.
     await import("../src/cli").then((m) => m.sidebarCtl(process.argv[3], process.argv[4]));
     break;
   case "bridge":

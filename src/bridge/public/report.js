@@ -1,7 +1,5 @@
-// The thread as reports (docs/portkey.md § The thread as reports): each exchange is its
-// prompt, every finished Claude turn's reply as a document, and one footer row under the
-// newest reply folding all the work: the live row while a turn runs, then "Waiting on
-// background tasks" or "Worked". Grouping and timing live in exchanges.js.
+// The thread as reports (docs/portkey.md § The thread as reports). Grouping and timing live in
+// exchanges.js.
 import { effect } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "./markup.js";
@@ -38,8 +36,8 @@ import { fmtElapsed, isIdlePing, senderName, StepRows, Turn, useTick } from "./t
 /** @typedef {NonNullable<ReturnType<typeof import("./search-jump.js").resolveSearchHit>>} SearchHit the turn a search opened on, and the passage in it */
 /** @typedef {SearchHit | null | false | undefined} Hit a search hit, when it falls inside what a component draws */
 
-// Mark a rendered text node, never the markdown source or HTML. Links, code and the
-// source used for copying stay intact. A non-visible match (e.g. link URL) keeps its cue.
+// Marks a rendered text node, never the markdown source or HTML, so links, code and the copied
+// source stay intact. A match with no visible text (a link's URL) keeps only its label.
 /** @param {Element | null} root @param {SearchHit} hit */
 function markPassage(root, hit) {
   if (!root || root.querySelector(".search-mark")) return;
@@ -80,7 +78,6 @@ function withMatch(body, hit, kind) {
   </div>`;
 }
 
-// A run of turns as the turn list draws them.
 /** @param {{ items: Item[], searchHit: Hit, stamp?: boolean }} props */
 function Plain({ items, searchHit, stamp = false }) {
   return items.map(({ turn, i: index }) =>
@@ -92,9 +89,8 @@ function Plain({ items, searchHit, stamp = false }) {
   );
 }
 
-// Open/closed per exchange, shared by the live row and the fold it becomes, and per step.
-// Only while you stay in the session: leaving it (below) clears it, so a session always
-// opens with everything folded.
+// Open or closed per exchange (the live row and the fold it becomes share a key) and per step.
+// Cleared on leaving the session, so one always opens folded.
 /** @type {Map<string, boolean>} */
 const openByKey = new Map();
 function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
@@ -103,8 +99,8 @@ function useOpen(/** @type {string} */ key, /** @type {Hit} */ reveal) {
   return /** @type {const} */ ([open, (/** @type {boolean} */ v) => (openByKey.set(key, v), set(v))]);
 }
 
-// `waiting`: background tasks this exchange started that are still running. The time is
-// active time only, so it holds still while they run.
+// `waiting`: background tasks this exchange started that are still running. `ms` is active time
+// only, so it holds still while they run.
 /** @param {{ ex: Exchange, k: string, ms: number, spans: [number, number][], waiting: number, searchHit: Hit }} props */
 function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
@@ -128,8 +124,7 @@ function WorkFold({ ex, k, ms, spans, waiting, searchHit }) {
   </div>`;
 }
 
-// A toggle keeps its header on screen. Opening holds it where it is; closing puts
-// it back where it was when opened, so you land on what you were reading.
+// Where each header was on screen before it opened: closing puts it back there.
 /** @type {Map<string, number>} */
 const preOpen = new Map();
 // Keyed on the selected session, not on Thread unmounting: Detail remounts Thread
@@ -150,7 +145,6 @@ function anchorToggle(
   anchorFold(el, opening ? undefined : (preOpen.get(key) ?? tapped));
 }
 
-// A fold of three steps or fewer opens with its steps open: nothing to skim past.
 /** @param {{ steps: StepData[], k: string, searchHit: Hit, live?: boolean }} props */
 function Steps({ steps, k, searchHit, live = false }) {
   return steps.map((st, n) => {
@@ -164,7 +158,7 @@ function Steps({ steps, k, searchHit, live = false }) {
   });
 }
 
-// The step's calls without its note, which the step draws as a document above them.
+// Without the note, which the step draws above them.
 const callsOnly = (/** @type {Item[]} */ items) =>
   items
     .map((it) =>
@@ -180,8 +174,8 @@ const callsOnly = (/** @type {Item[]} */ items) =>
     )
     .filter((it) => it.turn.role !== "assistant" || it.turn.content.length);
 
-// Calls before any note have no words of Claude's to stand for them: their step is the call
-// card itself, titled by a tally of its tools ("Bash ×3 · Read"), so no one call is singled out.
+// A step of calls before any note is titled by a tally of its tools ("Bash ×3 · Read"), so no one
+// call is singled out.
 function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
   // A note of only a code block or table previews as nothing: show its first source line.
   if (st.note)
@@ -198,13 +192,13 @@ function stepLabel(/** @type {{ note: string, items: Item[] }} */ st) {
   return [...counts].map(([name, c], i) => html`${i ? " · " : ""}<span class="call-name">${name}</span>${c > 1 ? ` ×${c}` : ""}`);
 }
 
-// An open step shows its note once, in full, as its head. A one-line bar standing for it pins
-// under the fold header only once that head has scrolled away under the pinned rows.
+// An open step's one-line bar pins under the fold header only once the step's own head has
+// scrolled away.
 /** @param {{ st: StepData, k: string, searchHit: Hit, running: boolean, start: boolean }} props */
 function Step({ st, k, searchHit, running, start }) {
   const [override, set] = useState(/** @type {boolean | null} */ (null));
-  // Whether it starts open is settled when the step first draws: a later step arriving
-  // never closes one under the reader, nor does the live row turning into its Worked row.
+  // Settled when the step first draws: a later step arriving never closes one under the reader,
+  // nor does the live row turning into its Worked row.
   const [startOpen] = useState(() => openByKey.get(k) ?? start);
   const open = override ?? (!!searchHit || startOpen);
   openByKey.set(k, open);
@@ -214,8 +208,8 @@ function Step({ st, k, searchHit, running, start }) {
   const head = useRef(/** @type {HTMLDivElement | null} */ (null));
   const pin = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [stuck, setStuck] = useState(false);
-  // The bar shows once the head has slid under it: the bar's sticky offset follows the
-  // header above it (the live one changes height), so compare boxes rather than a fixed margin.
+  // The bar's sticky offset follows the header above it, and the live one changes height, so
+  // compare boxes rather than a fixed margin.
   useLayoutEffect(() => {
     const el = head.current;
     const root = el && el.closest(".scroll");
@@ -234,8 +228,8 @@ function Step({ st, k, searchHit, running, start }) {
   }, [open]);
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
     if (e.defaultPrevented) return; // the note's own tap: a chart bar read out, a code block or quote copied
-    // Closing from the pinned bar: anchor the step's own head, so it lands where it was opened,
-    // or, for a step that started open, where the bar was.
+    // Closing from the pinned bar anchors the step's own head. A step that started open lands
+    // where the bar was.
     const at = e.currentTarget;
     anchorToggle(k, open && head.current ? head.current : at, !open, at.getBoundingClientRect().top);
     set(!open);
@@ -278,9 +272,7 @@ function Step({ st, k, searchHit, running, start }) {
   </div>`;
 }
 
-// The running exchange: active time across its turns (waits on you and idle gaps left
-// out), the tool count, and the running turn's newest call and latest note. Waiting on you,
-// that note shows whole — it's what you decide on.
+// Waiting on you, the latest note shows whole: it's what you decide on.
 /** @param {{ ex: Exchange, k: string, needsYou: boolean, width: number, searchHit: Hit }} props */
 function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const [open, setOpen] = useOpen(k, searchHit);
@@ -292,10 +284,9 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   useTick(!Number.isNaN(start));
   const liveBody = now0 ? now0.body : [];
   const now = Date.now();
-  // The question or plan approval open right now isn't in the transcript yet: its start is
-  // when the hook logged the call (`waitingSince`).
-  // A plan rejected with feedback fires no PostToolUse, so the hook keeps reporting it open
-  // while Claude works on: its result in the thread ends the wait.
+  // The question or plan approval open now isn't in the transcript yet: its start is when the
+  // hook logged the call. A plan rejected with feedback fires no PostToolUse, so the hook keeps
+  // reporting it open; its result in the thread ends the wait.
   const pt = t && t.pendingTool;
   const answered = !!pt && toolUses(ex.body).some((b) => b.id === pt.toolUseId && !!b.result);
   const spans = waitSpans(
@@ -305,7 +296,6 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   const before = segs.length > 1 ? workedMs({ ...ex, segs: segs.slice(0, -1) }, spans) : 0;
   const running = now - start - waitedWithin(spans, start, now);
   const elapsed = Number.isNaN(start) ? "" : fmtElapsed(Math.max(0, Math.floor(((Number.isNaN(before) ? 0 : before) + running) / 1000)));
-  // The live fold is the same outline; its last step is the one running.
   const steps = buildSteps(
     [
       ...segs.slice(0, -1).map((sg) => ({ items: sg.work, end: sg.end })),
@@ -313,11 +303,9 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
     ],
     spans,
   );
-  // The newest call: in flight (the hook-reported pending tool, or no result yet), else the
-  // last finished one, dimmed — so the line never empties between calls.
+  // The newest call, or the last finished one, dimmed, so the line never empties between calls.
   /** @type {{ name: string, detail: string, desc: string, at: number, live: boolean, failed: boolean | undefined } | null} */
   let cur = null;
-  // A Bash call reads by its description, and the call in flight shows its own time.
   const desc = (/** @type {{ description?: string }} */ inp, /** @type {string} */ name) => (name === "Bash" && inp.description) || "";
   for (const it of liveBody)
     for (const b of toolUses([it]))
@@ -366,9 +354,9 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
           }${callFor >= 30 && html`<span class="lt-time">· ${fmtElapsed(callFor)}</span>`}
         </div>`);
   const noteLine = !open && note && !needsYou && html`<div class="live-note">${plainText(note)}</div>`;
-  // The header's height sets where an open step's bar pins under it, and while
-  // the running call's own row is on screen the header leaves that call out.
+  // An open step's bar pins under this header, so it needs the header's height.
   const wrap = useRef(/** @type {HTMLDivElement | null} */ (null));
+  // While the running call's own row is on screen, the header leaves that call out.
   const [rowSeen, setRowSeen] = useState(false);
   useLayoutEffect(() => {
     const w = wrap.current;
@@ -409,9 +397,8 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   </div>`;
 }
 
-// The line a turn opens with when it isn't the exchange's first: what woke it. A finished
-// background task names itself; a peer message's card names its sender and carries the time,
-// and a failed task shows its own notice line, so those draw the rule alone.
+// What woke a turn that isn't the exchange's first. A peer message's card and a failed task's
+// notice name themselves, so those draw the rule alone.
 /** @param {{ sg: Seg, newest?: boolean }} props */
 function Woke({ sg, newest = false }) {
   const t = sg.body[0]?.turn;
@@ -421,9 +408,8 @@ function Woke({ sg, newest = false }) {
   </div>`;
 }
 
-// The conversation is what stayed in view: an answered question, a teammate's report, a
-// compaction, a failed notice. `hitIn(items)`: the search hit when it falls among those items.
-/** One turn: what woke it (not on the exchange's first), its conversation, its reply. @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
+// `hitIn(items)`: the search hit when it falls among those items.
+/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
 function turnParts(sg, { woke, newest = false, width, hitIn }) {
   const k = sg.body[0]?.i ?? -1;
   return [
@@ -434,8 +420,6 @@ function turnParts(sg, { woke, newest = false, width, hitIn }) {
   ].filter(Boolean);
 }
 
-// The turns before the newest reply, as one row. Same toggle as the Worked row: the row holds
-// its place on open, pins while its replies are on screen, and closing puts it back.
 /** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
 function Earlier({ segs, k, width, hitIn }) {
   const key = `${k}:earlier`;
@@ -464,7 +448,6 @@ function Earlier({ segs, k, width, hitIn }) {
   </div>`;
 }
 
-// docs/portkey.md § The thread as reports: the newest reply in full, the turns before it folded.
 /** @param {{ segs: Seg[], k: string, width: number, hitIn: (group: Item[]) => Hit }} props */
 function Replies({ segs, k, width, hitIn }) {
   const { earlier, latest } = foldEarlier(segs);
@@ -475,17 +458,17 @@ function Replies({ segs, k, width, hitIn }) {
   ].filter(Boolean);
 }
 
-// What the live row folds while a turn runs: every finished turn's work, then all of the
-// running turn's but what stays in view above it.
+// What the live row folds: every finished turn's work, then all of the running turn's but what
+// stays in view above it.
 const liveItems = (/** @type {Exchange} */ ex) => {
   const now = ex.segs.at(-1);
   return [...ex.segs.slice(0, -1).flatMap((sg) => sg.work), ...(now ? [...now.work, ...now.replyItems] : [])];
 };
 
 /**
- * The turn list. `items` are the visible turns with their branch indices; `live` says the
- * session's current turn sits in the last exchange (exchanges.js `liveOwned`). `background`:
- * the live tasks Claude waits on, `{ id: launching call, at: start ms }` (`waitingOn`).
+ * `items` are the visible turns with their branch indices. `live`: the session's current turn sits
+ * in the last exchange (`liveOwned`). `background`: the live tasks Claude waits on, by launching
+ * call and start in ms (`waitingOn`).
  * @param {{ items: Item[], live: boolean, beforeLive: Markup | false | null, needsYou: boolean, upBy: Map<number, number>,
  *   editAfter: boolean[], partial: boolean, searchHit: SearchHit | null, background: { id?: string, at: number }[] | null }} props
  */
@@ -512,7 +495,6 @@ export function Thread({ items, live, beforeLive, needsYou, upBy, editAfter, par
     ${exs.map((ex, n) => {
       const key = `${sid}:${ex.prompt ? ex.prompt.i : `x${n}`}`;
       const isLast = n === exs.length - 1;
-      // Time-gap labels: before the first stamped exchange and after a pause over 5 minutes.
       const at = ex.prompt && ex.prompt.turn.at ? Date.parse(ex.prompt.turn.at) : NaN;
       const gap =
         !Number.isNaN(at) && (prevAt === null || at - prevAt > 5 * 60_000) ? html`<div class="timegap">${fmtGap(at)}</div>` : null;

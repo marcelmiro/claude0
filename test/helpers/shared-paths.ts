@@ -1,7 +1,6 @@
 /**
- * Portkey's modules import shared code by the path the bridge serves it at
- * (`/net-trace.js` is `src/shared/net-trace.js`, as tsconfig.web.json's `paths` maps it
- * for the typecheck). Resolve those imports the same way under bun test.
+ * Portkey's modules import shared code by the path the bridge serves it at (`/net-trace.js` is
+ * `src/shared/net-trace.js`): resolve those imports the same way under bun test.
  */
 import { plugin } from "bun";
 import { existsSync } from "node:fs";

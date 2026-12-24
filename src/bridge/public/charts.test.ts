@@ -1,7 +1,3 @@
-/**
- * Hinted tables → charts (docs/portkey.md § Charts): which tables chart and how, with a
- * fixed-pitch fake measure in place of the browser's canvas metrics.
- */
 import { test, expect } from "bun:test";
 import { Marked, type Token, type Tokens } from "marked";
 import { HINT, chartSpecs, chartedTables, fmt, num, scale } from "./charts.js";
@@ -18,7 +14,7 @@ const table = (src: string) => {
   return t;
 };
 const specs = (src: string, type = "bar", stacked = false) => chartSpecs(table(src), { type, stacked });
-// The production wiring: hint comments render as nothing, the chart extension after the sizer.
+// Wired as in production: the chart extension after the sizer.
 const render = (src: string, width = 340) => {
   const m = new Marked({ gfm: true, breaks: true });
   m.use({ renderer: { html: (t: string | { text: string }) => (HINT.test(typeof t === "string" ? t : t.text) ? "" : "<!--kept-->") } });

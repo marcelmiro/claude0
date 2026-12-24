@@ -2,31 +2,22 @@ import { homedir } from "os";
 import type { WizardRepo } from "../types";
 import { traceCatch } from "./debug";
 
-/** Repo-local directory managed worktrees live in, relative to the base repo root. */
+/** Relative to the base repo's root. */
 export const WORKTREES_DIR = ".claude/worktrees";
 
-/**
- * Ticket-ID shape (Linear/Jira, e.g. ENG-2687) — the single source for every
- * ticket regex (label extraction here, branch-prefix trims in names.ts and the
- * sidebar). Compose with local anchoring; always match case-insensitively.
- */
+/** Linear/Jira ticket ids, e.g. ENG-2687. Add your own anchors, and always match case-insensitively. */
 export const TICKET_ID_SOURCE = "[a-zA-Z]{2,6}-\\d{2,}";
 
-/** Extract a Linear/Jira-style ticket ID from a branch name (e.g. ENG-2687). */
 export function extractTicketId(branch: string): string | null {
   const match = branch.match(new RegExp(`(?:^|\\/)(${TICKET_ID_SOURCE})(?=-|\\/|$)`, "i"));
   return match ? match[1]!.toUpperCase() : null;
 }
 
-// Persistent cache: worktree path → base repo path (survives across refresh cycles).
-// Holds the in-flight promise: discovery resolves every pane at once, and a
-// result-only cache let each of N panes in one repo spawn its own git.
+// Holds the in-flight promise: discovery resolves every pane at once, and a cache of results
+// let each pane in a repo spawn its own git.
 const baseRepoCache = new Map<string, Promise<string>>();
 
-/**
- * Resolve a worktree path to its base repo path.
- * For non-worktree repos, returns the same path. Cached across refreshes.
- */
+/** `repoPath` itself when it isn't a worktree. */
 export function getBaseRepoPath(repoPath: string): Promise<string> {
   let hit = baseRepoCache.get(repoPath);
   if (!hit) {
@@ -42,13 +33,11 @@ async function resolveBaseRepoPath(repoPath: string): Promise<string> {
     return gitCommonDir.replace(/\/\.git\/?$/, "");
   } catch (err) {
     traceCatch(err);
-    // git failed — directory may be deleted (orphaned worktree). Managed worktrees
-    // encode their base structurally (`<base>/.claude/worktrees/<name>`).
+    // The directory may be deleted (an orphaned worktree); a managed one's path still names its base.
     return (await inferManagedBaseRepo(repoPath)) ?? repoPath;
   }
 }
 
-/** Infer `<base>` from a deleted `<base>/.claude/worktrees/<name>` path. */
 async function inferManagedBaseRepo(repoPath: string): Promise<string | null> {
   const marker = `/${WORKTREES_DIR}/`;
   const at = repoPath.indexOf(marker);
@@ -57,7 +46,7 @@ async function inferManagedBaseRepo(repoPath: string): Promise<string | null> {
   return (await Bun.file(`${candidate}/.git/HEAD`).exists()) ? candidate : null;
 }
 
-/** `dir`'s HEAD as a short sha, or null when `dir` isn't a git checkout. */
+/** Null when `dir` isn't a git checkout. */
 export function shortHead(dir: string): string | null {
   try {
     const r = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--short", "HEAD"]);
@@ -68,13 +57,7 @@ export function shortHead(dir: string): string | null {
   }
 }
 
-/**
- * List all worktrees for a repo via `git worktree list --porcelain`.
- * Returns `{ path, branch, head }` for every working tree, main first (`branch` is the
- * short name, or "detached"; `head` the checked-out commit). Returns null when
- * `basePath` isn't a git repo (e.g. a session running in a non-repo dir like ~) so
- * the caller can skip it.
- */
+/** Main worktree first. Null when `basePath` isn't a git repo (e.g. a session running in ~). */
 async function listWorktrees(basePath: string): Promise<Array<{ path: string; branch: string; head: string }> | null> {
   try {
     const out = await Bun.$`git -C ${basePath} worktree list --porcelain`.quiet().text();
@@ -100,13 +83,12 @@ async function listWorktrees(basePath: string): Promise<Array<{ path: string; br
   }
 }
 
-/** Base-repo ordering: repos with an active session first, then alphabetical. */
 function compareRepos(a: { name: string; hasSession?: boolean }, b: { name: string; hasSession?: boolean }): number {
   if (!!a.hasSession !== !!b.hasSession) return a.hasSession ? -1 : 1;
   return a.name.localeCompare(b.name);
 }
 
-/** Commit time (epoch ms) of each sha, in one `git log` call; empty on failure. */
+/** Epoch ms by sha; empty on failure. */
 async function commitTimes(repoPath: string, shas: string[]): Promise<Map<string, number>> {
   const times = new Map<string, number>();
   const unique = [...new Set(shas.filter(Boolean))];
@@ -119,21 +101,14 @@ async function commitTimes(repoPath: string, shas: string[]): Promise<Map<string
     }
   } catch (err) {
     traceCatch(err);
-    // unreadable repo — rows just go without an age
   }
   return times;
 }
 
-/**
- * Discover git repos from session display rows + configured paths.
- * Returns a flat, display-ordered list: each base repo followed by its linked
- * worktrees (nested rows). Order: repos with active sessions first, then
- * alphabetical. Worktrees sort alphabetically under their base.
- */
+/** In display order: repos with a session first, then alphabetical, each followed by its worktrees. */
 export async function discoverRepos(sessionRepos: Array<{ name: string; path: string }>, repositoryRoots: string[]): Promise<WizardRepo[]> {
   const bases = new Map<string, { name: string; path: string; hasSession: boolean }>();
 
-  // Base repos from current sessions (worktrees resolved to their base).
   for (const r of sessionRepos) {
     const basePath = await getBaseRepoPath(r.path);
     const baseName = basePath.split("/").filter(Boolean).pop() ?? r.name;
@@ -142,11 +117,8 @@ export async function discoverRepos(sessionRepos: Array<{ name: string; path: st
     else bases.set(basePath, { name: baseName, path: basePath, hasSession: true });
   }
 
-  // Scan configured repository roots 1-level deep (these are always base repos: a real
-  // repo has a `.git/` dir, whereas a worktree's `.git` is a file — so scanning
-  // never picks up worktree dirs; those come from `git worktree list` below).
-  // A root that is itself a git repo (e.g. `~/.dotfiles`) counts as one repo and is
-  // not scanned inside — nested repos in a checkout are vendored, not yours.
+  // Scanning never picks up a worktree: its `.git` is a file, not a dir. A root that is itself a
+  // repo (e.g. `~/.dotfiles`) isn't scanned inside: repos nested in a checkout are vendored, not yours.
   for (let rp of repositoryRoots) {
     rp = rp.replace(/^~/, homedir()).replace(/\/+$/, "");
     try {
@@ -167,18 +139,15 @@ export async function discoverRepos(sessionRepos: Array<{ name: string; path: st
       }
     } catch (err) {
       traceCatch(err);
-      // path doesn't exist or not scannable
     }
   }
 
-  // Order bases: active-session repos first, then alphabetical.
   const ordered = [...bases.values()].sort(compareRepos);
 
-  // Flatten: each base repo followed by its worktrees (nested rows).
   const repos: WizardRepo[] = [];
   for (const base of ordered) {
     const worktrees = await listWorktrees(base.path);
-    if (!worktrees) continue; // not a git repo (e.g. a session running in ~) — skip
+    if (!worktrees) continue; // not a git repo (e.g. a session running in ~)
     const main = worktrees.find((w) => w.path === base.path) ?? worktrees[0];
     const linked = worktrees.filter((w) => w !== main).sort((a, b) => a.branch.localeCompare(b.branch));
     const committed = await commitTimes(

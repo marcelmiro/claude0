@@ -1,12 +1,7 @@
 /**
- * The service worker: show the notification, on a COLD launch only stash the tapped session
- * for the booting page, and serve the app shell cache-first from its own build (ADR 38).
- *
- * iOS dispatches `notificationclick` ONLY when the PWA is force-quit, so nothing here runs
- * on a warm tap. That case is attributed server-side instead (see the recent-push ledger in
- * core/web-push.ts + shared/tap-target.js), because a warm-resumed page also reads a stale
- * CacheStorage snapshot and cannot see what the worker wrote. Runs sw.js in a fake
- * ServiceWorkerGlobalScope so the real handler is under test, not a paraphrase of it.
+ * Runs sw.js in a fake ServiceWorkerGlobalScope. iOS dispatches `notificationclick` only when the
+ * PWA was force-quit, so nothing here covers a warm tap: that one is attributed from the
+ * recent-push ledger (core/web-push.ts, shared/tap-target.js).
  */
 import { test, expect } from "bun:test";
 import { isRecord } from "../../core/parse";
@@ -22,9 +17,6 @@ function makeScope() {
   const posted: unknown[] = [];
   const opened: string[] = [];
 
-  // Named caches with keys()/delete(), matching the real CacheStorage surface —
-  // the shell-versioning prune in `activate` is untestable against a single
-  // shared store.
   const cacheStores = new Map<string, Map<string, string>>();
   const cacheFor = (name: string) => {
     let s = cacheStores.get(name);
@@ -54,7 +46,7 @@ function makeScope() {
       return cacheStores.delete(name);
     },
   };
-  const store = cacheFor("claude0-nav"); // the tap-stash cache, used by existing tests
+  const store = cacheFor("claude0-nav"); // the tap stash
 
   const scope = {
     addEventListener(t: string, fn: (ev: unknown) => void) {
@@ -66,9 +58,7 @@ function makeScope() {
     location: { origin: ORIGIN },
     registration: {
       async showNotification(title: string, o: { tag: string; data: unknown }) {
-        // Real tag semantics: one notification per tag, latest wins; close() removes
-        // from the shade (without it the worker's cleanup loop throws and is never
-        // actually under test).
+        // As in a browser: one notification per tag, latest wins.
         const i = shown.findIndex((n) => n.tag === o.tag);
         const rec = {
           title,
@@ -115,8 +105,7 @@ function makeScope() {
     await Promise.all(waits);
   }
 
-  // Fetch-event dispatch: returns what respondWith settled to (undefined when the
-  // handler fell through — the "never intercepted" assertion).
+  // Returns what respondWith settled to; undefined = never intercepted.
   async function dispatchFetch(request: Record<string, unknown>) {
     let responded: Promise<Response> | undefined;
     const ev = {
@@ -129,7 +118,6 @@ function makeScope() {
     return responded === undefined ? undefined : await responded;
   }
 
-  // Run every listener for `type` with a hand-built event (install's rejection, message ports).
   const fire = (type: string, ev: unknown) => {
     for (const fn of listeners.get(type) ?? []) fn(ev);
   };
@@ -141,9 +129,8 @@ async function loadWorker(opts: { fetch?: (req: unknown) => Promise<Response> } 
   const h = makeScope();
   // Stamped as the bridge does on every serve (`shellBuild`, server.ts).
   const src = (await Bun.file(SW_PATH).text()).replaceAll("__BUILD__", "b1");
-  // sw.js is a classic worker — no imports — so evaluating it with `self` bound is faithful.
-  // An ESM `import` here would be a parse error on device and silently leave the OLD worker
-  // active, so this doubles as a guard against that regression.
+  // An ESM `import` in sw.js is a parse error here as on the device, where it would silently
+  // leave the old worker active.
   // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call -- running sw.js's source as the classic worker script it is
   new Function("self", "caches", "navigator", "Response", "fetch", src)(
     h.scope,
@@ -168,8 +155,8 @@ test("a push shows a notification tagged with its session", async () => {
   await h.dispatch("push", push("s1"));
 
   expect(h.shown).toHaveLength(1);
-  // Session id prefix + "|ts" uniquifier: unique so iOS always presents (same-tag
-  // replacement is silent), prefixed so the page can attribute taps.
+  // Unique, since iOS shows a same-tag replacement silently; prefixed, so the page can
+  // attribute taps.
   expect(h.shown[0]!.tag).toMatch(/^s1\|\d+$/);
   expect(h.shown[0]!.data).toEqual({ sessionId: "s1" });
 });
@@ -177,8 +164,8 @@ test("a push shows a notification tagged with its session", async () => {
 test("re-push for the same session replaces, never stacks", async () => {
   const h = await loadWorker();
   await h.dispatch("push", push("s1", "⚡ first"));
-  // Force distinct tag timestamps — same-millisecond pushes produce identical tags,
-  // which the fake replaces by tag and the cleanup path never runs.
+  // Two pushes in the same millisecond share a tag, which the fake replaces without running the
+  // cleanup.
   await Bun.sleep(2);
   await h.dispatch("push", push("s1", "✅ second"));
 
@@ -187,10 +174,8 @@ test("re-push for the same session replaces, never stacks", async () => {
 });
 
 test("cleanup never closes a newer same-session notification", async () => {
-  // Two concurrent pushes for one session: the slower cleanup must not close the
-  // newer notification (mutual close would empty the shade, which tap attribution
-  // reads as a tap). Pre-seed a notification whose tag timestamp is in the future
-  // relative to the incoming push.
+  // Two concurrent pushes closing each other's notification would empty the shade, which tap
+  // attribution reads as a tap.
   const h = await loadWorker();
   const future = { title: "✅ newer", tag: `s1|${Date.now() + 60_000}`, data: { sessionId: "s1" }, close: () => {} };
   h.shown.push(future);
@@ -200,8 +185,7 @@ test("cleanup never closes a newer same-session notification", async () => {
 });
 
 test("pre-deploy bare-session tags are left alone by prefix cleanup", async () => {
-  // The old worker tagged notifications with the bare session id; those never match
-  // the "id|" prefix and are only cleared by the page's dismiss-on-focus backstop.
+  // They never match the "id|" prefix; the page's dismiss on focus clears them.
   const h = await loadWorker();
   const legacy = { title: "⚡ legacy", tag: "s1", data: { sessionId: "s1" }, close: () => {} };
   h.shown.push(legacy);
@@ -234,9 +218,8 @@ test("cold launch stashes the tapped session for the booting page", async () => 
   expect(h.opened).toEqual(["/?s=s1"]);
 });
 
-// The launching window shows up in matchAll ~800ms before its JS boots, so the worker takes
-// this branch on a cold launch too and the postMessage lands in a page with no listener.
-// The stash must still happen or the deep link is lost entirely.
+// matchAll already returns the launching window before its JS boots, so on a cold launch the
+// message lands with no listener and only the stash carries the link.
 test("stashes even when a window already exists and the message may be dropped", async () => {
   const h = await loadWorker();
   h.setWindows(1);
@@ -255,8 +238,6 @@ test("a read-only report cannot consume a notification tap", async () => {
   expect(h.posted).toEqual([]);
 });
 
-// --- app shell: cache-first from the worker's own build (ADR 38) ---
-
 const BUILD = "b1";
 const SHELL = `claude0-shell-${BUILD}`;
 const get = (path: string, mode = "no-cors") => ({ method: "GET", url: `${ORIGIN}${path}`, mode });
@@ -264,7 +245,6 @@ const hang = () => new Promise<Response>(() => {});
 const SHELL_COUNT = async () =>
   1 + [...(await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"\//g)].length;
 
-// What the bridge serves at install time: every path, tagged with the build it belongs to.
 const served =
   (build = BUILD, override: Record<string, () => Promise<Response>> = {}) =>
   async (req: unknown) => {
@@ -275,7 +255,6 @@ const served =
     return new Response(`${path} @ ${build}`, { headers: { "x-claude0-build": build } });
   };
 
-// Install outcome: resolved, or the rejection the browser would see (the worker stays old).
 async function install(h: Awaited<ReturnType<typeof loadWorker>>) {
   let done: Promise<unknown> = Promise.resolve();
   const ev = { waitUntil: (p: Promise<unknown>) => (done = p) };
@@ -298,7 +277,7 @@ test("install downloads the whole shell of its build into its own cache, then ta
 });
 
 test("install fails, keeping the old worker, when a file is from another build", async () => {
-  // A deploy landing mid-download: mixing it in would leave a cache of two versions.
+  // A deploy landing mid-download would leave a cache of two versions.
   const h = await loadWorker({
     fetch: served(BUILD, { "/app.js": async () => new Response("new", { headers: { "x-claude0-build": "b2" } }) }),
   });
@@ -336,7 +315,7 @@ test("API paths are never intercepted", async () => {
   expect(await h.dispatchFetch(get("/sessions"))).toBeUndefined();
   expect(await h.dispatchFetch(get("/stream?device=d1"))).toBeUndefined();
   expect(await h.dispatchFetch({ method: "POST", url: `${ORIGIN}/shell`, mode: "cors" })).toBeUndefined();
-  // Cross-origin shell-shaped path: still not ours.
+  // Another origin's path of the same name.
   expect(await h.dispatchFetch({ method: "GET", url: "https://other.test/app.js", mode: "no-cors" })).toBeUndefined();
 });
 
@@ -362,9 +341,8 @@ test("the worker tells the page its build", async () => {
   expect(replies).toEqual([{ build: BUILD }]);
 });
 
-// The sw.js allowlist can't share a constant with the server's STATIC map (classic
-// import-free worker), so this test IS the sync mechanism: a path added to STATIC
-// but not to SHELL_PATHS would silently defeat the offline shell for that file.
+// A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
+// path missing from SHELL_PATHS silently has no offline shell.
 test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
   const sw = await Bun.file(SW_PATH).text();
@@ -374,18 +352,16 @@ test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () =>
 
   expect(staticPaths.length).toBeGreaterThan(10); // regex actually found the map
   for (const p of staticPaths) {
-    // "/" is covered by navigation mode; the worker script itself is fetched by
-    // the SW machinery and never passes through its own fetch handler.
+    // "/" is covered by navigations, and the worker's own script never passes its fetch handler.
     if (p === "/" || p === "/sw.js") continue;
     expect(shellPaths).toContain(p);
   }
-  // And back: a path the bridge no longer serves 404s the install's shell download, which
-  // throws ("incomplete shell download") and leaves every phone on its old build.
+  // A path the bridge no longer serves fails the install's shell download, which leaves every
+  // phone on its old build.
   for (const p of shellPaths) expect(staticPaths).toContain(p);
 });
 
-// Every path the page's modules import, as the browser requests it: public/ and shared/ are
-// both served at the root, so "./x.js" in either is "/x.js".
+// public/ and shared/ are both served at the root, so "./x.js" in either is "/x.js".
 async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }> {
   const local = new Set<string>();
   const all = new Set<string>();
@@ -404,8 +380,7 @@ async function importedPaths(): Promise<{ local: Set<string>; all: Set<string> }
   return { local, all };
 }
 
-// The server 404s any path missing from STATIC, so a new module the page imports but the
-// map lacks would break the app on load.
+// The server 404s a path missing from STATIC, which would break the app on load.
 test("every module the page imports is in the server's STATIC allow-map", async () => {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
   const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
@@ -415,8 +390,8 @@ test("every module the page imports is in the server's STATIC allow-map", async 
   for (const p of all) expect(staticPaths).toContain(p);
 });
 
-// Without a preload, the browser finds each module only after parsing its importer: one
-// serial round-trip per import depth on a cold open.
+// Without a preload, the browser finds each module only after parsing its importer: one round
+// trip per import depth on a cold open.
 test("every portkey module has a modulepreload link", async () => {
   const page = await Bun.file(`${import.meta.dir}/index.html`).text();
   const preloads = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]!);

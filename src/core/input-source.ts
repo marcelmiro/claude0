@@ -1,19 +1,10 @@
 /**
- * Per-session input-source attribution (portkey push notifications).
+ * Whether portkey or the terminal gave a session its latest input, so a push goes to the phone
+ * only when the phone drove the turn (docs/notifications.md). The marker is matched by prompt
+ * id and text, which survive the event log's rotation. A turn rotated out of the log reads as
+ * "tui": a missed push beats a stuck "portkey".
  *
- * The bridge's mutating routes call `markPortkeySource` on a successful action,
- * writing `source/<sessionId>.json`. At notification-dispatch time the monitor
- * calls `sourceForSession` to decide whether the most recent input on a session
- * came from portkey (→ push) or the terminal (→ stay silent).
- *
- * Attribution anchors on values INTRINSIC to the hook events — a
- * `UserPromptSubmit`'s `prompt_id` (current-turn identity) and the sent message
- * `text`. Both survive the event log's rotation: no absolute indices, no
- * timestamps. A turn rotated out of the log fails to `"tui"` (missed push — the
- * tolerable direction), never a stuck `"portkey"`.
- *
- * The `.json` extension is deliberate: the GC regex in `approval.ts`
- * (`reapDeadSessionFiles`) matches `<id>.json`, so it reaps dead-session markers.
+ * The markers end in `.json` because `reapDeadSessionFiles` (approval.ts) matches `<id>.json`.
  */
 
 import { readFileSync, mkdirSync, unlinkSync } from "node:fs";
@@ -30,7 +21,7 @@ export const SOURCE_DIR = `${PATHS.dir}/source`;
 interface SourceMarker {
   turnPromptId?: string;
   text?: string;
-  /** Which portkey device drove the action — the push target for this turn. */
+  /** The push target for this turn. */
   deviceId?: string;
 }
 
@@ -44,14 +35,9 @@ function markerPath(sessionId: string): string {
 }
 
 /**
- * Record that portkey drove this session. Message/rewind routes pass `text` (the sent
- * message); answer/decision routes pass nothing. BOTH anchors are always written when
- * available: a message sent while the session is mid-turn is queued and — when consumed
- * inside a tool loop — never fires its own `UserPromptSubmit`, so the text alone would
- * never match and the turn-complete push would be wrongly suppressed. The still-current
- * turn's `prompt_id` covers that case; the text covers the turn-end dequeue (a NEW
- * prompt whose text is ours). Atomic (`.tmp`→rename) so a concurrent reader never sees
- * a half-written file. Non-fatal on error.
+ * Both anchors are written. A message sent mid-turn can be consumed inside the tool loop and
+ * never fire its own UserPromptSubmit, so its text would never match: the current turn's
+ * `prompt_id` covers it. The text covers a message that starts a new turn.
  */
 export function markPortkeySource(sessionId: string, opts: { deviceId?: string; text?: string } = {}): void {
   try {
@@ -68,15 +54,13 @@ export function markPortkeySource(sessionId: string, opts: { deviceId?: string; 
     writeAtomic(markerPath(sessionId), JSON.stringify(marker));
   } catch (err) {
     traceCatch(err);
-    // Non-fatal — a missed marker just means no push for this action.
   }
 }
 
 /**
- * Another device opened this session's thread: it becomes the push target. Rewrites
- * only the deviceId of an existing marker, keeping its anchors — opening a thread never
- * makes a terminal-driven session (no marker, or a shadowed one) push. A device without a
- * push subscription never takes it: the push would be lost. Non-fatal on error.
+ * Another device opened this session's thread and becomes the push target. The marker keeps its
+ * anchors, so opening a thread never makes a terminal-driven session push. A device without a
+ * push subscription never takes it: the push would be lost.
  */
 export function handOverSource(sessionId: string, deviceId: string): void {
   try {
@@ -89,25 +73,16 @@ export function handOverSource(sessionId: string, deviceId: string): void {
     );
   } catch (err) {
     traceCatch(err);
-    // No marker (TUI-driven) or unreadable — nothing to hand over.
   }
 }
 
 /**
- * Whether the most recent input on this session came from portkey — and if so,
- * from which device (the push target). No marker ⇒ `"tui"`. Matches when the
- * human's latest real prompt was the portkey message (text-match) OR portkey acted
- * inside the still-current turn (`prompt_id`-match). A newer TYPED turn shadows the
- * marker ⇒ `"tui"`.
- *
- * The two anchors deliberately read different references. `text` compares against the
- * latest prompt a person typed (`isInjectedText`): a background task finishing mid-turn logs its own
- * UserPromptSubmit, and comparing against that would drop the attribution and silently
- * kill the turn-complete push — with no fallback, because `turnPromptId` names the
- * PREVIOUS turn on this path (`markPortkeySource` runs on the send route, before Claude
- * has logged the new turn's UserPromptSubmit). `prompt_id` compares against the latest
- * prompt of ANY kind, because it identifies the currently-active turn — which is exactly
- * an injected one when a message is queued into a task-notification's turn.
+ * The two anchors compare against different prompts on purpose. `text` takes the latest prompt
+ * a person typed: a background task finishing mid-turn logs its own UserPromptSubmit, which
+ * would silently kill the turn-complete push, and `turnPromptId` can't save it, because the
+ * marker is written before Claude logs the new turn and so names the previous one.
+ * `turnPromptId` takes the latest prompt of any kind, the active turn: a message can be queued
+ * into a task notification's turn.
  */
 export function sourceForSession(sessionId: string): InputSource {
   let marker: SourceMarker | null = null;
@@ -116,11 +91,11 @@ export function sourceForSession(sessionId: string): InputSource {
   } catch (err) {
     traceCatch(err);
   }
-  if (!marker) return { source: "tui" }; // no marker (fresh / TUI-only session), or a torn one
+  if (!marker) return { source: "tui" };
 
   const events = readEvents(sessionId);
   let lastUps: { prompt?: string; prompt_id?: string } | undefined; // any kind — the active turn
-  let lastTyped: { prompt?: string; prompt_id?: string } | undefined; // the human's own
+  let lastTyped: { prompt?: string; prompt_id?: string } | undefined;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;
     if (e.hook_event_name !== "UserPromptSubmit") continue;
@@ -137,15 +112,11 @@ export function sourceForSession(sessionId: string): InputSource {
   return { source: "tui" };
 }
 
-/**
- * Drop the portkey marker — the user took the session over at the Mac (focused
- * its pane in the terminal), so later transitions must not push to a phone.
- */
+/** The user focused the pane in the terminal: later transitions must not push to a phone. */
 export function clearSource(sessionId: string): void {
   try {
     unlinkSync(markerPath(sessionId));
   } catch (err) {
     traceCatch(err);
-    // Already gone / never marked — fine.
   }
 }

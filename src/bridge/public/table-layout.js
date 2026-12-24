@@ -1,11 +1,8 @@
-// Markdown tables sized to an assistant bubble (docs/portkey.md § Tables): a grid whose
-// column widths minimize wrapped lines, or — when no grid fits at readable widths, or one
-// cell would stack more than MAX_LINES lines — "records", one framed block per row.
-// Decided from text metrics while the markdown renders, so the first paint is final:
-// measuring rendered tables instead cost ~50ms of forced layout per pass on a 71-table
-// thread.
+// Markdown tables sized to an assistant bubble (docs/portkey.md § Tables). Decided from text
+// metrics while the markdown renders, so the first paint is final: measuring rendered tables
+// cost ~50ms of forced layout per pass on a 71-table thread.
 
-const MAX_LINES = 4; // a grid cell wrapping past this reads as a tower; records instead
+const MAX_LINES = 4; // a grid cell wrapping past this turns the table into records
 const FLOOR = 72; // px: narrowest a wrapping column gets before the grid counts as not fitting
 const STEP = 4; // px handed out per optimizer step
 const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble width
@@ -18,7 +15,6 @@ const LABEL_SHARE = 0.42; // records: label column cap, as a share of the bubble
 /** @typedef {{ words: number[], space: number }} Words a cell's word widths and its space width, px */
 
 /**
- * marked inline tokens → text runs; code spans are measured in the code font.
  * @param {import("marked").Token[] | undefined} tokens
  * @param {Run[]} [out]
  * @returns {Run[]}
@@ -40,9 +36,8 @@ const unescapeHtml = (/** @type {string} */ s) =>
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
 
-// Runs → unbreakable words (a code span glued to punctuation is one word), each with the
-// width of the space before it. Code wraps at its spaces too; each code word carries the
-// span's full padding (a wrapped span pads both ends of its lines on screen).
+// A code span glued to punctuation is one word. Code wraps at its spaces too, and each code word
+// carries the span's full padding, since a wrapped span pads both ends of its lines.
 /** @param {Run[]} runs @param {Face} face @param {Measure} measure @param {Box} box @returns {Words} */
 function wordsOf(runs, face, measure, box) {
   const words = [];
@@ -95,7 +90,7 @@ const plainLen = (/** @type {Run[]} */ runs) =>
     .trim().length;
 
 /**
- * Pick a table's form for an assistant bubble `avail` px wide (content box).
+ * Picks the form for an assistant bubble `avail` px wide (content box).
  * @param {{ head: Run[][], rows: Run[][][] }} table
  * @param {number} avail
  * @param {Measure} measure
@@ -123,8 +118,8 @@ export function layoutTable({ head, rows }, avail, measure, box) {
     rowLines = rowMax();
     if (widths !== colNat) {
       widths = [...widths];
-      // Hand out the spare width STEP px at a time to the column that saves the most
-      // lines across the table; ties go to the column whose text is still most squeezed.
+      // Each STEP goes to the column that saves the most lines across the table; ties go to the
+      // column whose text is most squeezed.
       for (let left = budget - sum(widths); left >= STEP; left -= STEP) {
         let best = -1,
           bestGain = -Infinity,
@@ -158,14 +153,13 @@ export function layoutTable({ head, rows }, avail, measure, box) {
   }
   if (fits && Math.max(1, ...rowLines.slice(1)) <= MAX_LINES) return { kind: "grid", widths };
 
-  // Records. A "#"-style first column (≤3 chars in every row) joins the title: "1 · Zaro…".
+  // A "#"-style first column joins the title: "1 · Zaro…".
   const joinFirst = ncol > 2 && [head, ...rows].every((r) => plainLen(r[0] || []) <= 3);
   const first = joinFirst ? 2 : 1;
   const inner = avail - box.recPad;
   const labels = head.map((_, c) => natural(cell(head, c, "rk")));
   const labelWidth = Math.ceil(Math.min(Math.max(0, ...labels.slice(first)), avail * LABEL_SHARE));
-  // Per column, alike in every record: a value sits beside its label only when every
-  // value in that column fits there on one line.
+  // Per column, so every record lines up alike.
   const above = [];
   for (let c = first; c < ncol; c++) {
     const widest = Math.max(0, ...rows.map((r) => natural(cell(r, c, "rv"))));
@@ -175,28 +169,26 @@ export function layoutTable({ head, rows }, avail, measure, box) {
 }
 
 /**
- * A table token. marked's `Token` union includes its catch-all `Generic` (any `type`
- * string), so comparing `type` alone can't narrow to a table: the fields are checked too.
+ * marked's `Token` union includes a catch-all `Generic` (any `type` string), so comparing `type`
+ * alone can't narrow to a table: the fields are checked too.
  * @param {import("marked").Token} t
  * @returns {t is import("marked").Tokens.Table}
  */
 export const isTable = (t) => t.type === "table" && Array.isArray(t.header) && Array.isArray(t.align) && Array.isArray(t.rows);
 
 /**
- * marked options that render top-level tables for the width `width()` returns (0 leaves
- * them to marked). A table inside a list item or quote sits in a narrower box, so it
- * keeps marked's plain table, which pans.
+ * Renders top-level tables for the width `width()` returns (0 leaves them to marked). A table in
+ * a list item or quote sits in a narrower box, so it keeps marked's plain table, which pans.
  * @param {() => number} width
  * @param {() => { measure: Measure, box: Box }} [metrics]
  * @returns {import("marked").MarkedExtension}
  */
 export function sizedTables(width, metrics = browserMetrics) {
-  // Each top-level table by the token marked later hands the renderer, typed only as a token.
+  // By the token marked later hands the renderer.
   /** @type {WeakMap<object, import("marked").Tokens.Table>} */
   const topLevel = new WeakMap();
   return {
     hooks: { processAllTokens: (tokens) => (tokens.forEach((t) => isTable(t) && topLevel.set(t, t)), tokens) },
-    // marked calls an extension's renderer only with tokens of its `name`'s type.
     extensions: [
       {
         name: "table",
@@ -211,8 +203,7 @@ export function sizedTables(width, metrics = browserMetrics) {
 }
 
 /**
- * A marked table token as HTML for a bubble `avail` px wide; null leaves it to marked's
- * own <table> (no body rows).
+ * null leaves a table with no body rows to marked.
  * @param {import("marked").Tokens.Table} token
  * @param {(tokens: import("marked").Token[]) => string} inline marked's inline renderer
  * @param {number} avail
@@ -255,10 +246,9 @@ export function tableHtml(token, inline, avail, metrics = browserMetrics()) {
   return `<div class="trec" style="--kw:${form.labelWidth}px">${records}</div>\n`;
 }
 
-// The browser's Measure: canvas widths per character (a word is their sum; kerning is
-// ignored), calibrated once per face against the DOM so the CSS's real fonts — whatever
-// -apple-system resolves to — set the scale. Per-word measureText cost ~0.7ms per table
-// cold; per-character ~0.2ms.
+// Canvas widths per character (kerning is ignored), calibrated once per face against the DOM, so
+// the CSS's real fonts, whatever -apple-system resolves to, set the scale. Measuring per word
+// cost ~0.7ms per table cold, per character ~0.2ms.
 /** @type {{ measure: Measure, box: Box } | null} */
 let browser = null;
 /**

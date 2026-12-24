@@ -1,10 +1,8 @@
 /**
- * Message a running Claude session through its messaging socket (`messagingSocketPath` in
- * `~/.claude/sessions/<pid>.json`), the channel SendMessage uses: one JSON line, then the
- * session closes the connection. It queues the text as a peer message for its next turn or tool
- * round, whatever its permission mode, and leaves the input box and any draft alone. The
- * protocol is Claude Code's own and undocumented, so receipt is read back from the `enqueue`
- * record the session writes to its transcript as the message arrives (docs/inbox.md, Peer messages wake sessions).
+ * A running session's messaging socket (`messagingSocketPath` in `~/.claude/sessions/<pid>.json`), the
+ * channel SendMessage uses. The protocol is Claude Code's own and undocumented, so receipt is read back
+ * from the `enqueue` record the session writes to its transcript as the message arrives
+ * (docs/inbox.md § Peer messages wake sessions).
  */
 import { parseRecord } from "./claude-formats";
 import { completeLines } from "./jsonl-reader";
@@ -13,7 +11,6 @@ import { errorText } from "../shared/error-text.js";
 
 export type SocketSend = { sent: true; confirmed: boolean } | { sent: false; reason: string };
 
-/** Whether a transcript line is the session's `enqueue` record for `text`. */
 export function enqueues(line: string, text: string): boolean {
   const r = line.includes('"enqueue"') ? parseRecord(line) : null;
   return r?.type === "queue-operation" && r.operation === "enqueue" && r.content === text;
@@ -48,10 +45,7 @@ function writeLine(socket: string, line: string, timeoutMs: number): Promise<voi
   });
 }
 
-/**
- * Send `text` to the session behind `socket`. Not sent (the connection failed) is safe to retry;
- * sent but unconfirmed is not: the session may have it, and a second send would run it twice.
- */
+/** Not sent is safe to retry. Sent but unconfirmed is not: the session may have it, and a second send would run it twice. */
 export async function sendToSession(socket: string, transcript: string, text: string, confirmMs = 5_000): Promise<SocketSend> {
   let from: number;
   try {

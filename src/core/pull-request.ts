@@ -1,22 +1,13 @@
 /**
- * The GitHub pull request for a repo's current branch — the phone's exit to the real review
- * surface. Portkey's changed-files view is a glance (docs/adr/0001), so rather than growing an
- * in-app reviewer it links out to the PR, where highlighting, threads and suggestions already
- * exist and match what the operator will read at their desk.
- *
- * Shells out to `gh`. Detached HEAD, a missing or non-GitHub `origin`, the default branch, and
- * a failed `gh` lookup (missing, network down, auth) are `state: "none"`, which the UI renders
- * as nothing at all: the chip may be missing, never wrong.
+ * Portkey links out to the pull request instead of growing its own reviewer (ADR 1, ADR 5). Anything
+ * that can't be resolved, a failed `gh` lookup included, is `state: "none"`, which the UI renders as
+ * nothing: the chip may be missing, never wrong.
  */
 
 import type { PullRequestInfo } from "../types";
 import { has, isRecord, parseJson, str } from "./parse";
 import { traceCatch } from "./debug";
 
-/**
- * `git@github.com:owner/repo.git` / `https://github.com/owner/repo` → `owner/repo`.
- * Returns "" for a non-GitHub or unparseable remote, which callers treat as "no PR surface".
- */
 export function githubSlug(remoteUrl: string): string {
   const m = remoteUrl.trim().match(/^(?:git@|ssh:\/\/git@|https:\/\/)github\.com[:/]+([^/]+)\/(.+?)(?:\.git)?\/?$/);
   return m ? `${m[1]}/${m[2]}` : "";
@@ -36,13 +27,9 @@ async function git(root: string, args: string[]): Promise<string> {
   }
 }
 
-/** `owner/repo` of the checkout's origin, "" when it has none or it isn't GitHub. */
 export const repoSlug = async (root: string) => githubSlug(await git(root, ["remote", "get-url", "origin"]));
 
-/**
- * `gh pr view` for a branch name or PR number: its JSON, "" when gh looked and found no PR,
- * null when the lookup failed (gh missing, network down, auth) and the answer is unknown.
- */
+/** "" when gh found no PR; null when the lookup failed (gh missing, network down, auth), so the answer is unknown. */
 async function ghView(slug: string, ref: string): Promise<string | null> {
   try {
     const r =
@@ -53,7 +40,7 @@ async function ghView(slug: string, ref: string): Promise<string | null> {
     return r.stderr.toString().includes("no pull requests found") ? "" : null;
   } catch (err) {
     traceCatch(err);
-    return null; // gh not installed
+    return null;
   }
 }
 
@@ -69,7 +56,7 @@ type Check = {
   startedAt?: string | null;
 };
 
-/** A `statusCheckRollup` entry: a CheckRun or a StatusContext, gh's nulls read as absent. */
+/** A CheckRun or a StatusContext; gh's nulls read as absent. */
 function check(c: Record<string, unknown>): Check {
   return {
     name: str(c.name),
@@ -123,16 +110,12 @@ export function parsePr(raw: string): Extract<PullRequestInfo, { number: number 
   };
 }
 
-/**
- * A PR by number — for a session whose worktree is already gone (the branch landed and
- * was cleaned up), where no checkout exists to key on. `none` when it can't be resolved.
- */
+/** For a session whose worktree is gone: no checkout is left to read a branch from. */
 export async function pullRequestByNumber(root: string, number: number): Promise<PullRequestInfo> {
   const slug = await repoSlug(root);
   return slug ? pullRequestInRepo(slug, number) : { state: "none" };
 }
 
-/** A PR by `owner/repo` and number — no checkout needed. `none` when it can't be resolved. */
 export async function pullRequestInRepo(slug: string, number: number): Promise<PullRequestInfo> {
   const raw = await ghView(slug, String(number));
   if (raw === null) return { state: "none", unknown: true };
@@ -145,8 +128,7 @@ export async function branchPullRequest(root: string): Promise<PullRequestInfo> 
   const slug = await repoSlug(root);
   if (!slug) return { state: "none" };
 
-  // The default branch has no PR to link and none to open — `compare/main` would propose
-  // merging main into itself. Silence, not a degraded "no PR yet".
+  // `compare/main` would propose merging main into itself, so show nothing.
   const def = (await git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])).replace(/^.*\/origin\//, "");
   if (branch === (def || "main")) return { state: "none" };
 

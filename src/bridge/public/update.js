@@ -1,6 +1,4 @@
-// Shell updates (ADR 38). The worker serves every launch from its installed build and
-// installs a newer one in the background; this tells the page when the active worker's
-// build is not the one it is running, so the banner can offer the reload.
+// Shell updates: docs/portkey.md § App shell and updates, ADR 38.
 import { signal } from "@preact/signals";
 import { pageBuild } from "./bridge-json.js";
 import { traceCatch } from "./trace.js";
@@ -14,7 +12,7 @@ export const updating = signal(false);
 let registration = null;
 
 /**
- * The active worker's build, or null when it doesn't answer within 2s.
+ * Null when the worker doesn't answer within 2s.
  * @param {ServiceWorker | null} worker
  * @returns {Promise<string | null>}
  */
@@ -49,8 +47,8 @@ async function inspect() {
 }
 
 /**
- * Check on launch, when a new worker takes over, and on every return to the app: iOS
- * resumes a suspended page without replaying the events it missed.
+ * Checks on every return to the app too: iOS resumes a suspended page without replaying the events
+ * it missed.
  * @param {ServiceWorkerRegistration} reg
  */
 export function watchShellUpdates(reg) {
@@ -80,10 +78,8 @@ async function installNewest() {
   });
 }
 
-// The banner goes by the build that was active when the page last checked, and shell edits
-// can land after that; reloading into it would load a stale build. So the tap first fetches
-// the bridge's current build, for at most 5s, then the reload paints whatever is active from
-// the cache, tunnel or not.
+// Shell edits can land after the page last checked, so install the bridge's current build first
+// (for at most 5s): a plain reload would load a stale one.
 export async function applyUpdate() {
   if (updating.value) return;
   updating.value = true;

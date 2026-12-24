@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, setSystemTime } from "bun:test";
 import { markRecorded, noteTraceHeader, resetTrace, sendCaughtWith, setTracing, traceCatch } from "./trace.js";
 import { isRecord } from "../../core/parse";
 
-/** A fetch that records each posted batch and answers `status`, or rejects when `status` is null. */
+/** `status` null: every post rejects. */
 function fakeBridge(status: number | null = 200) {
   const posts: Record<string, unknown>[][] = [];
   const fetchFn = (_url: string, init: RequestInit) => {
@@ -65,7 +65,7 @@ test("the same site and error name within a minute is counted, and the next entr
   }
   for (const at of [t0, t0 + 1_000, t0 + 2_000, t0 + 61_000]) {
     setSystemTime(new Date(at));
-    fails(); // one site and caller each time
+    fails();
     await settle();
   }
   expect(posts.flat().map((e) => e.repeats)).toEqual([undefined, 2]);
@@ -129,7 +129,7 @@ test("a site that keeps failing posts once a minute for good, and only new sites
   }
   for (let minute = 0; minute < 250; minute++) {
     setSystemTime(new Date(t0 + minute * 61_000));
-    parsesTeammateReport(); // one site, every minute
+    parsesTeammateReport();
     await settle();
   }
   expect(posts.flat()).toHaveLength(250);

@@ -1,6 +1,5 @@
-// Uncaught errors and unhandled rejections (docs/portkey.md § Client errors). iOS shows the
-// installed app no console, so each one queues in localStorage (surviving iOS evicting the
-// page) and is posted to the bridge, which logs it as a `client-error:` line.
+// docs/portkey.md § Client errors. iOS shows the installed app no console and often evicts the page,
+// so errors queue in localStorage and are posted to the bridge.
 import { screenOnTop } from "./state.js";
 import { CLIENT_ERROR_FIELD_CAPS, CLIENT_ERROR_QUEUE_CAP } from "./client-errors.js";
 import { withoutSent } from "/net-trace.js";
@@ -15,14 +14,12 @@ import { traceCatch } from "./trace.js";
  */
 
 const QUEUE_KEY = "claude0-client-errors";
-export const PAGE_CAP = 20; // reports per page life, so a render loop can't flood the log
-export const REPEAT_WINDOW_MS = 10_000; // the same error again within this is a repeat, not a report
-const FLUSH_GAP_MS = 10_000; // a retry rides the app's own requests, at most this often
+export const PAGE_CAP = 20; // per page life, so a render loop can't flood the log
+export const REPEAT_WINDOW_MS = 10_000;
+const FLUSH_GAP_MS = 10_000;
 
 /**
- * One report. A window `error` event's `thrown` is its `error` (null for a cross-origin
- * "Script error.", so `message` stands in); a rejection's is its `reason`. `source` drops
- * the origin: every script is the bridge's own.
+ * `thrown` is null for a cross-origin "Script error.", so `message` stands in.
  * @param {{ kind: ClientError["kind"], thrown: unknown, message?: string, filename?: string, lineno?: number, colno?: number, at: number, screen: ClientScreen, build: string }} args
  * @returns {ClientError}
  */
@@ -41,23 +38,18 @@ export function clientError({ kind, thrown, message, filename, lineno, colno, at
 }
 
 /**
- * The browser's own notice, not an exception: a ResizeObserver callback changed layout and
- * the rest waits a frame (WebKit and Chrome raise it as an `error` event with no error object,
- * on every thread open here).
+ * Not an exception: WebKit and Chrome raise this `error` event, with no error object, when a
+ * ResizeObserver callback changed layout and the rest waits a frame. Every thread open here does it.
  * @param {{ thrown: unknown, message?: string }} what
  */
 export const isBrowserNotice = ({ thrown, message }) =>
   (thrown === null || thrown === undefined) && !!message?.startsWith("ResizeObserver loop");
 
 /**
- * Whether a report goes out: not when the same error (kind, message, source) was seen within
- * `windowMs` — the window slides with each repeat, so a loop stays one report — and not past
- * `cap` reports in this page life.
- * @param {number} [cap]
- * @param {number} [windowMs]
+ * The repeat window slides with each repeat, so a loop stays one report.
  * @returns {(entry: ClientError, now: number) => boolean}
  */
-export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
+export function reportGate() {
   /** @type {Map<string, number>} */
   const lastSeen = new Map();
   let reported = 0;
@@ -65,7 +57,7 @@ export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
     const key = `${entry.kind}|${entry.message}|${entry.source ?? ""}`;
     const last = lastSeen.get(key);
     lastSeen.set(key, now);
-    if ((last !== undefined && now - last < windowMs) || reported >= cap) return false;
+    if ((last !== undefined && now - last < REPEAT_WINDOW_MS) || reported >= PAGE_CAP) return false;
     reported++;
     return true;
   };
@@ -79,7 +71,7 @@ const isScreen = (s) => typeof s === "string" && Object.hasOwn(SCREENS, s);
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** A queued entry read back, or null when it isn't one (another build's shape, a torn write). @param {unknown} v @returns {ClientError | null} */
+/** Null for another build's shape or a torn write. @param {unknown} v @returns {ClientError | null} */
 function queuedEntry(v) {
   if (!isRecord(v)) return null;
   const { kind, at, message, stack, source, screen, build } = v;
@@ -118,7 +110,6 @@ function writeQueue(store, queue) {
     store.setItem(QUEUE_KEY, JSON.stringify(queue));
   } catch (err) {
     traceCatch(err);
-    /* private mode / quota — reporting is best-effort */
   }
 }
 
@@ -128,10 +119,9 @@ export function enqueue(store, entry) {
 }
 
 /**
- * Post the queue; `post` resolves to the response status. A 2xx, or a 400 (the bridge refused
- * the body, which a resend won't change), drops what was sent and keeps what was queued
- * meanwhile; anything else (a 403 while the bridge re-reads its tailnet, a 404 from a bridge
- * older than this route, a 5xx) or no response keeps it all for the next try.
+ * `post` resolves to the response status. A 400 drops the sent errors like a 2xx, since a resend won't
+ * change the bridge's refusal. Anything else keeps them: a 403 while the bridge re-reads its tailnet,
+ * a 404 from a bridge older than this route, a 5xx.
  * @param {QueueStore} store
  * @param {(body: ClientErrorRequest) => Promise<number>} post
  */
@@ -145,12 +135,11 @@ export async function flushQueue(store, post) {
     }
   } catch (err) {
     traceCatch(err);
-    /* still down — the queue waits for the next try */
   }
 }
 
 let flushing = false;
-let flushAgain = false; // an error queued while a post was in flight goes out when it answers
+let flushAgain = false; // an error was queued while a post was in flight
 let lastFlushAt = 0;
 async function flush() {
   if (flushing) {
@@ -170,7 +159,7 @@ async function flush() {
     });
   } catch (err) {
     traceCatch(err);
-    /* a blocked localStorage throws on access; reporting must never throw into the page */
+    /* a blocked localStorage throws on access */
   } finally {
     flushing = false;
     if (flushAgain) {
@@ -181,10 +170,8 @@ async function flush() {
 }
 
 /**
- * Report every uncaught error and unhandled rejection from here on, and send what an earlier
- * page life queued. `onRequestSettled` (net.js) retries a queue the network kept back. Returns
- * the reporter for an error the caller caught itself (app.js's boot render), which no window
- * event would surface.
+ * `onRequestSettled` (net.js) retries a queue the network kept back. Returns the reporter for an error
+ * the caller caught itself, which no window event would surface.
  * @param {(fn: () => void) => void} onRequestSettled
  * @returns {(thrown: unknown) => void}
  */

@@ -1,7 +1,6 @@
 /**
- * Fork links for forks claude0 didn't launch: Claude's in-app branch or a typed
- * `--fork-session` (docs/inbox.md § Linked sessions). claude0's own fork paths link at
- * launch; this proves the rest from the fork's transcript, never from names or timing.
+ * Links forks claude0 didn't launch: Claude's in-app branch or a typed `--fork-session`
+ * (docs/inbox.md § Linked sessions). Proven from the fork's transcript, never from names or timing.
  */
 import type { InboxStore } from "./inbox-store";
 import { jsonlLines } from "./jsonl-reader";
@@ -10,15 +9,12 @@ import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 
 /**
- * The session a transcript was forked from, read from its first records. Claude's own
- * fork copies the parent's records, rewriting `sessionId` but leaving `requestSessionId`
- * on each copied assistant record, naming the session whose request produced it. Claude
- * writes that field on no other record (2.1.353), so it names the session the record came
- * from: the parent, or an earlier ancestor in a fork of a fork, which groups the same.
- * A copy claude0 seeded keeps its source's `sessionId`, which is deliberately not read:
- * the source can be a parked job rather than the parent, and `openFork` links the right
- * parent itself. Decided at the first assistant record: the parent's id, null
- * for a session that isn't a fork, undefined until the first reply lands.
+ * The id a transcript was forked from, null when it isn't a fork, undefined until its first
+ * reply lands. Claude's fork rewrites `sessionId` on the records it copies but leaves
+ * `requestSessionId`, the session whose request produced the record, and writes that field on
+ * no other record (2.1.353). In a fork of a fork it can name an earlier ancestor, which groups
+ * the same. A copy claude0 seeded keeps its source's `sessionId`, deliberately not read: the
+ * source can be a parked job rather than the parent, and `openFork` links the right one itself.
  */
 export async function forkParent(sessionId: string, path: string): Promise<string | null | undefined> {
   try {
@@ -34,10 +30,9 @@ export async function forkParent(sessionId: string, path: string): Promise<strin
 }
 
 /**
- * Link each session that proves to be a fork. A session that proves not to be one is
- * remembered in kv, so each transcript is read once; one with no reply yet is read again
- * next pass. A session that moved project dirs spans several files, and moving back
- * reorders them (`resolveTranscriptPaths` sorts by mtime), so every file is checked.
+ * A session that isn't a fork is remembered in kv, so its transcript is read once. Every file
+ * is checked: a session that moved project dirs and back has them out of order
+ * (`resolveTranscriptPaths` sorts by mtime).
  */
 export async function linkForks(store: InboxStore, ids: string[], paths = resolveTranscriptPaths): Promise<void> {
   const linked = new Set(store.links().map((l) => l.child));

@@ -6,15 +6,15 @@ export function topIn(scroller, target) {
   return scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
-// The installed iPhone shell puts its status-bar clearance and 16px fade
-// inside the scroller. At a jump target that initial padding has scrolled away.
+// The installed iPhone shell puts its status-bar clearance and 16px fade inside the scroller. At
+// a jump target that padding has scrolled away.
 /** @param {HTMLElement} scroller */
 export function topInset(scroller) {
   return scroller.closest?.(".iphone-pwa") ? Math.max(16, parseFloat(getComputedStyle(scroller).paddingTop) + 8) : 8;
 }
 
-// The report is the newest reply: an exchange holds one per Claude turn, its Worked row below
-// them. An open step's note in that row is a document too, never the report.
+// The report is the newest reply. An open step's note in the Worked row is a .doc too, but
+// never the report.
 /** @param {HTMLElement} scroller */
 export function reportBounds(scroller) {
   // An illustrated reply is its figures and any .doc blocks around them, possibly none: measure all of it.
@@ -32,8 +32,8 @@ export function reportBounds(scroller) {
   return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
 }
 
-// Leave the prompt in view when the match is near it. Deep in a long passage,
-// leave enough preceding text for context without putting the hit behind the dock.
+// Keeps the prompt in view when the match is near it. Deep in a long passage, leaves some text
+// above the match for context.
 /**
  * @param {HTMLElement} scroller
  * @param {Element} mark

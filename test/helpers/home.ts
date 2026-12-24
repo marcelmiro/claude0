@@ -1,17 +1,11 @@
 /**
- * Redirect Claude0's home root to a throwaway temp dir BEFORE any module that reads it
- * loads.
+ * Points claude0's home at a throwaway temp dir. `config.ts` computes `PATHS` once, at import, from
+ * `CLAUDE0_HOME`, so it must be set before anything imports it: bunfig.toml preloads this file, and
+ * a test file needs the import only for the names it exports. The path is per process because two
+ * runs at once (parallel worktrees) would otherwise clobber each other's files.
  *
- * `config.ts` computes `PATHS` (which `EVENTS_DIR`, `PENDING_DIR` and the like come
- * from) once, at import time, from `process.env.CLAUDE0_HOME ?? os.homedir()`, so
- * `CLAUDE0_HOME` must be set before any test file imports it. bunfig.toml preloads
- * this file, once per `bun test` process, so every test file in a run agrees on the
- * same `PATHS.dir`; a test file needs the import only for the names it exports. The
- * path is per process: two runs at once (parallel worktrees) would otherwise share one
- * home and clobber each other's files. It is removed when the run exits.
- *
- * We can't override `os.homedir()` directly: bun resolves it from the startup
- * environment and ignores a runtime-set `$HOME` — hence the `CLAUDE0_HOME` seam.
+ * `$HOME` can't do this: bun resolves `os.homedir()` from the startup environment and ignores a
+ * runtime change.
  */
 
 import { afterAll } from "bun:test";
@@ -26,5 +20,4 @@ mkdirSync(TEST_HOME, { recursive: true });
 // In a preload, afterAll runs once, after the run's last test file.
 afterAll(() => rmSync(TEST_HOME, { recursive: true, force: true }));
 
-/** `~/.config/claude0` under the redirected home (matches `PATHS.dir`). */
 export const CONFIG_DIR = join(TEST_HOME, ".config", "claude0");

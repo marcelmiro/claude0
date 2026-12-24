@@ -1,9 +1,3 @@
-/**
- * Image paste (Mac client → host Claude pane): the pbs hotkey mapping, the
- * Service bundle render, and the two pure decisions behind `claude0 paste-image`
- * and `claude0 receive-image` — exercised without a pasteboard or a tmux server.
- */
-
 import "../../test/helpers/home";
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -26,7 +20,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 
 test("pbsKeyEquivalent renders chords in pbs glyph order, rejects unknown modifiers and multi-char keys", () => {
   expect(pbsKeyEquivalent("cmd+shift+v")).toBe("@$v");
-  expect(pbsKeyEquivalent("Shift+Cmd+V")).toBe("@$v"); // order and case normalized
+  expect(pbsKeyEquivalent("Shift+Cmd+V")).toBe("@$v");
   expect(pbsKeyEquivalent("ctrl+alt+cmd+shift+4")).toBe("@^~$4");
   expect(pbsKeyEquivalent("alt+i")).toBe("~i");
   expect(() => pbsKeyEquivalent("hyper+v")).toThrow('unknown modifier "hyper"');
