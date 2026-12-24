@@ -1311,11 +1311,10 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
 }
 
 // --- Background AI naming -------------------------------------------------
-// Generate tmux-style names for unnamed AND drifted sessions, reusing the monitor's
-// generateAIName + the shared name cache and skip file. Drift refresh matters here:
-// the monitor only ticks while a tmux client is attached, so on a phone-only day the
-// bridge is the sole naming authority. Lock-coordinated so the bridge and monitor
-// never double-name; every attempt (success or failure) starts a cooldown — long
+// Generate names for unnamed AND drifted sessions, with the monitor's generateAIName, name
+// cache and cooldowns. The monitor names only sessions that have none, and only while a tmux
+// client is attached: renaming one whose subject drifted happens here alone. Lock-coordinated
+// so the two never double-name; every attempt (success or failure) starts a cooldown — long
 // for renames (drift-thrash guard), short for still-unnamed sessions.
 
 let namingActive = false;

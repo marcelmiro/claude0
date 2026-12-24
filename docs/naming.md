@@ -43,7 +43,8 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 
 ## Refresh
 
-- **Drift**: regenerate when the session's latest prompt or summary diverges from the
+- **Drift**: only the bridge renames (`maybeGenerateNames`); the monitor names sessions that
+  have no name yet. It regenerates when the session's latest prompt or summary diverges from the
   stored source (`getLatestUserPrompt` reads it; its docblock covers the fork case).
 - **Re-baseline**: a session whose transcript has doubled since naming
   (`shouldRebaseline`, from `sizes`) renames with the anchor withheld. An absent baseline
@@ -51,8 +52,8 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 - **Cooldowns** (`naming-skip/` markers, shared by monitor and bridge): renames back off 5
   minutes; never-named sessions retry after ~60s.
 - **Timeouts**: haiku draws take 5–35s even for small prompts. The bridge's
-  fire-and-forget loop gives 60s; the monitor keeps 15s because a hung draw stalls its
-  poll. The naming lock (`takeNamingLock`) is freed by the kernel when its holder dies, so no
+  fire-and-forget loop gives 60s; the monitor keeps 15s because it force-exits 20s after it
+  starts. The naming lock (`takeNamingLock`) is freed by the kernel when its holder dies, so no
   budget has to outlast it.
 
 ## Forks

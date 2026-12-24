@@ -1,25 +1,9 @@
-import { homedir } from "os";
 import { TICKET_ID_SOURCE } from "./git";
 import { isRecord, parseJson, recordOf } from "./parse";
 import { traceCatch } from "./debug";
+import { claudePrint } from "./claude-print";
 import { PATHS } from "./config";
 import { takeLock, updateFile } from "./shared-file";
-
-/** Resolve the full path to `claude` CLI, searching common install locations beyond PATH. */
-export function resolveClaudePath(): string {
-  const found = Bun.which("claude");
-  if (found) return found;
-  // tmux #() inherits a limited PATH — check common install locations
-  const home = homedir();
-  const candidates = [`${home}/.local/bin`, `${home}/.claude/bin`, "/usr/local/bin"];
-  for (const dir of candidates) {
-    const path = Bun.which("claude", { PATH: dir });
-    if (path) return path;
-  }
-  return "claude"; // fallback — will fail at spawn
-}
-
-const CLAUDE_PATH = resolveClaudePath();
 
 /** Per-draw budget for the bridge's naming loop, which nothing awaits. */
 export const BACKGROUND_NAMING_TIMEOUT_MS = 60_000;
@@ -380,7 +364,7 @@ export interface NamingContext {
    *  global-subject statement for long sessions whose first prompt is a bare
    *  ticket ID or slash-command boilerplate. */
   compactIntent?: string;
-  /** Existing cached name, passed on drift renames so a still-accurate name is
+  /** Existing cached name, which the bridge passes on drift renames so a still-accurate name is
    *  kept instead of being re-derived from (and biased toward) the current tail. */
   currentName?: string;
   /** Names already given to other sessions in the same repo. A name is a list
@@ -390,9 +374,8 @@ export interface NamingContext {
   siblingNames?: string[];
   /** Only labels the failure log line. */
   sessionId?: string;
-  /** Bounds the subprocess — keep it low (15s default) for the background monitor so a
-   *  hung `claude -p` can't stall its poll loop; the interactive TUI rename passes a
-   *  longer budget so a cold haiku start resolves in one attempt. */
+  /** Bounds each draw. 15s by default, low because the monitor exits 20s after it starts;
+   *  the bridge passes `BACKGROUND_NAMING_TIMEOUT_MS`. */
   timeoutMs?: number;
 }
 
@@ -538,53 +521,15 @@ const clip = (s: string) => JSON.stringify(s.trim().replace(/\s+/g, " ").slice(0
 
 /** One `claude -p` draw: a name, or why there isn't one. */
 async function generateOneName(ctx: NamingContext): Promise<{ name: string; failure?: string }> {
-  const { timeoutMs = 15_000 } = ctx;
-  try {
-    const namePrompt = buildNamingPrompt(ctx);
-    // No tools, MCP servers or skills: given tools, haiku tried to read files the prompt
-    // mentioned ("I need permission to read the handoff file…") instead of naming.
-    const proc = Bun.spawn(
-      [CLAUDE_PATH, "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands"],
-      {
-        stdin: new Response(namePrompt),
-        stdout: "pipe",
-        stderr: "pipe",
-        // Neutral cwd: `claude -p` loads workspace context from its working directory,
-        // and inheriting the caller's cwd biased names toward the CALLER'S repo — four
-        // unrelated sessions once named after the directory the generator ran from.
-        cwd: homedir(),
-        // CLAUDECODE=1 ensures cc_entrypoint=cli billing (Max subscription).
-        env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
-      },
-    );
-    // The kill alone doesn't bound this: a child of `claude -p` can outlive it with the pipes
-    // open, and the caller holds the naming lock, so a draw that never returned would end naming.
-    let killTimer: Timer | undefined;
-    const timeout = new Promise<null>((resolve) => {
-      killTimer = setTimeout(() => {
-        proc.kill();
-        resolve(null);
-      }, timeoutMs);
-    });
-    const done = await Promise.race([
-      Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
-      timeout,
-    ]);
-    clearTimeout(killTimer);
-    if (!done) return { name: "", failure: `timeout ${timeoutMs}ms` };
-    const [result, stderr] = done;
-    if (proc.exitCode !== 0) return { name: "", failure: `exit ${proc.exitCode} ${clip(stderr || result)}` };
-    if (looksLikeCliError(result)) return { name: "", failure: `error output ${clip(result)}` };
-    // Refusal-shaped output: try to salvage a name from it before giving up —
-    // rejection leaves the session unnamed for the whole skip cooldown.
-    const usable = looksLikeRefusal(result) ? salvageName(result) : result.trim();
-    if (!usable) return { name: "", failure: `refusal ${clip(result)}` };
-    const name = normalizeName(usable);
-    return name ? { name } : { name: "", failure: `empty after normalize ${clip(result)}` };
-  } catch (e) {
-    traceCatch(e);
-    return { name: "", failure: `spawn ${clip(String(e))}` };
-  }
+  const run = await claudePrint({ input: buildNamingPrompt(ctx), timeoutMs: ctx.timeoutMs ?? 15_000 });
+  if ("error" in run) return { name: "", failure: run.error };
+  if (looksLikeCliError(run.text)) return { name: "", failure: `error output ${clip(run.text)}` };
+  // Refusal-shaped output: try to salvage a name from it before giving up —
+  // rejection leaves the session unnamed for the whole skip cooldown.
+  const usable = looksLikeRefusal(run.text) ? salvageName(run.text) : run.text;
+  if (!usable) return { name: "", failure: `refusal ${clip(run.text)}` };
+  const name = normalizeName(usable);
+  return name ? { name } : { name: "", failure: `empty after normalize ${clip(run.text)}` };
 }
 
 /** `names.json`; null for any other version, which starts fresh (names regenerate on the next monitor/bridge cycle). */
