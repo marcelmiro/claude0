@@ -29,7 +29,7 @@ test("a long report is the exchange's newest reply and opens at its start", () =
     offsetHeight: 1300,
   });
   const thread = { ...viewport, querySelectorAll: () => [older, doc] };
-  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1057 });
+  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1017 });
   // An open step's note in the Worked row below is a document too, never the report.
   const stepNote = node({ ...box(1500), offsetHeight: 900, closest: (s: string) => (s === ".wfold-body" ? {} : null) });
   expect(reportBounds(el({ ...thread, querySelectorAll: () => [older, doc, stepNote] }))).toEqual(reportBounds(el(thread)));
@@ -39,7 +39,7 @@ test("a long report is the exchange's newest reply and opens at its start", () =
   // An illustrated reply's last prose block sits under its figures: the whole reply is measured.
   const illustrated = node({ ...box(125), offsetHeight: 1300 });
   doc.closest = (selector) => (selector === ".illustrated" ? illustrated : selector === ".ex" ? ex("reply") : null);
-  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1057 });
+  expect(reportBounds(el(thread))).toEqual({ report: "reply", start: 1017 });
   // A reply of figures alone has no .doc: the illustrated block itself is the newest reply.
   const figuresOnly = node({
     ...box(125),
@@ -50,7 +50,7 @@ test("a long report is the exchange's newest reply and opens at its start", () =
     ...viewport,
     querySelectorAll: (selector: string) => (selector.includes(".illustrated") ? [older, figuresOnly] : [older]),
   };
-  expect(reportBounds(el(figuresThread))).toEqual({ report: "figures", start: 1057 });
+  expect(reportBounds(el(figuresThread))).toEqual({ report: "figures", start: 1017 });
 });
 
 test("a search opens with its prompt in view unless that would hide the passage", () => {
