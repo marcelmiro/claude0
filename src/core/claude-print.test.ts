@@ -21,8 +21,10 @@ test("returns what claude printed; the system prompt is passed only when there i
   expect(await withClaude(echo, { input: "hi" })).toEqual({ text: "hi" });
 });
 
-test("a failed run says why", async () => {
-  expect(await withClaude("echo nope >&2; exit 3", { input: "hi" })).toEqual({ error: "exit 3: nope" });
+test("a failed run says why, on one line", async () => {
+  expect(await withClaude("printf 'nope\\n  log in first\\n' >&2; exit 3", { input: "hi" })).toEqual({
+    error: "exit 3: nope log in first",
+  });
 });
 
 test("a child that outlives the killed claude with its output open doesn't hold the call past its timeout", async () => {

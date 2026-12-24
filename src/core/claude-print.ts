@@ -17,6 +17,9 @@ function resolveClaudePath(): string {
 
 const CLAUDE_PATH = resolveClaudePath();
 
+/** Error text cut to one log line. */
+const oneLine = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 200);
+
 /**
  * One `claude -p` call: the text it printed, or why there isn't any. The only way claude0 runs
  * one. Text in, text out: no tools, MCP servers or skills, whose definitions otherwise make up
@@ -59,10 +62,10 @@ export async function claudePrint(opts: {
     clearTimeout(killTimer);
     if (!done) return { error: `timeout ${timeoutMs}ms` };
     const [out, err, exitCode] = done;
-    if (exitCode !== 0) return { error: `exit ${exitCode}: ${(err || out).trim().slice(0, 200)}` };
+    if (exitCode !== 0) return { error: `exit ${exitCode}: ${oneLine(err || out)}` };
     return { text: out.trim() };
   } catch (e) {
     traceCatch(e);
-    return { error: `spawn: ${String(e).slice(0, 200)}` };
+    return { error: `spawn: ${oneLine(String(e))}` };
   }
 }
