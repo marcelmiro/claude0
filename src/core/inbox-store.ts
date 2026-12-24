@@ -234,13 +234,6 @@ export class InboxStore {
     // throws when the refresher's write overlaps a verb.
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
-    // Column-existence-guarded ALTER (not a blanket try/catch, which would also
-    // swallow disk-full/corruption errors): DBs created before device_id existed
-    // get the column added; CREATE IF NOT EXISTS never rewrites an existing table.
-    const cols = this.db.query<{ name: string }, []>("PRAGMA table_info(dispositions)").all();
-    if (!cols.some((c) => c.name === "device_id")) {
-      this.db.exec("ALTER TABLE dispositions ADD COLUMN device_id TEXT");
-    }
   }
 
   close(): void {
@@ -664,12 +657,5 @@ export class InboxStore {
 
   setKV(key: string, value: string): void {
     this.db.query("INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
-  }
-
-  /** Wipe everything — seed/test helper, never called in normal operation. */
-  reset(): void {
-    this.db.exec(
-      "DELETE FROM dispositions; DELETE FROM archived; DELETE FROM events; DELETE FROM snapshot; DELETE FROM kv; DELETE FROM links; DELETE FROM handoffs;",
-    );
   }
 }

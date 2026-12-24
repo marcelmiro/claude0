@@ -735,8 +735,6 @@ export const HOOK_SCRIPTS = [
   { name: "peer-pretooluse.sh", content: PEER_PRETOOLUSE_HOOK_SCRIPT },
 ] as const;
 
-const FILE_HOOK_SCRIPTS: readonly string[] = [];
-
 /** Which hook script handles each Claude Code event. PreToolUse blocks for the phone approval hold. */
 export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
   { event: "SessionStart", script: "session-start.sh" },
@@ -1090,12 +1088,6 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   // Rewrite any missing/outdated script (version gate is per-script).
   await Bun.$`mkdir -p ${hookDir}`.quiet();
-  const fileHookScripts = await Promise.all(
-    FILE_HOOK_SCRIPTS.map(async (name) => ({
-      name,
-      content: (await Bun.file(`${import.meta.dir}/../config/hooks/${name}`).text()).replace("__HOOK_VERSION__", String(HOOK_VERSION)),
-    })),
-  );
   // Scripts an existing registration points at must stay real even on a client:
   // a registered hook whose script vanished would exit 127 on every Claude event,
   // and a client's never-install-fresh rule would otherwise leave it that way.
@@ -1117,7 +1109,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   let scriptsWritten = 0;
   let scriptsUpdated = false;
-  for (const { name, content } of [...HOOK_SCRIPTS, ...fileHookScripts]) {
+  for (const { name, content } of HOOK_SCRIPTS) {
     const path = scriptPath(name);
     const installed = await installedHookVersion(path);
     // A client never installs hooks fresh — sessions live on the host. But hooks

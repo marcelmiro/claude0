@@ -35,7 +35,6 @@ export interface SearchEntry {
   activeSessionName?: string;
   activeWindowIndex?: number;
   activeStatus?: Session["status"];
-  isDeletedWorktree: boolean;
   /** Set by filterAndRankEntries on returned entries: where the query matched. */
   matchField?: MatchField;
   /** Set alongside matchField for content-ish fields: text around the first hit. */
@@ -111,23 +110,11 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
   const entries = await Promise.all(
     rawEntries.map(async (entry: TranscriptEntry) => {
       let baseRepoPath = entry.projectPath;
-      let isDeletedWorktree = false;
 
       try {
         baseRepoPath = await getBaseRepoPath(entry.projectPath);
       } catch (err) {
         traceCatch(err);
-      }
-
-      // Check if projectPath still exists (for worktree detection)
-      if (entry.projectPath !== baseRepoPath) {
-        try {
-          const exists = await Bun.file(`${entry.projectPath}/.git`).exists();
-          if (!exists) isDeletedWorktree = true;
-        } catch (err) {
-          traceCatch(err);
-          isDeletedWorktree = true;
-        }
       }
 
       const repo = repoNameFromPath(baseRepoPath);
@@ -168,7 +155,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         activeSessionName: activeSession?.tmuxPane?.sessionName,
         activeWindowIndex: activeSession?.tmuxPane?.windowIndex,
         activeStatus: activeSession?.status,
-        isDeletedWorktree,
       } satisfies SearchEntry;
     }),
   );
@@ -338,7 +324,6 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
 
     if (!projectPath) return null;
     if (isSidechain) return null;
-    if (firstPromptDisplay?.startsWith("Name this coding session in 2-4 words")) return null;
 
     const sessionId = filePath
       .split("/")

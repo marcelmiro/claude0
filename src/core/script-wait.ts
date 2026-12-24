@@ -244,13 +244,8 @@ export async function liveScriptTasks(
   try {
     const merged = await loadCache();
     for (const [id, entry] of current) {
-      // An entry written by an older cache shape has no `seenAt`; treat it as
-      // maximally stale so it gets stamped now rather than pruned on this same pass.
-      const prevSeen = typeof entry.seenAt === "number" ? entry.seenAt : 0;
-      const seenAt = now - prevSeen > SEEN_REFRESH_MS ? now : prevSeen;
+      const seenAt = now - entry.seenAt > SEEN_REFRESH_MS ? now : entry.seenAt;
       if (seenAt !== entry.seenAt) dirty = true;
-      // Rebuild rather than spread, so fields from an older cache shape die out
-      // instead of being copied forward forever.
       merged[id] = {
         size: entry.size,
         mtimeMs: entry.mtimeMs,
@@ -260,7 +255,7 @@ export async function liveScriptTasks(
       } satisfies Written<ScriptWaitEntry>;
     }
     for (const [id, entry] of Object.entries(merged)) {
-      if (now - (entry.seenAt ?? 0) > PRUNE_MS) {
+      if (now - entry.seenAt > PRUNE_MS) {
         delete merged[id];
         dirty = true;
       }

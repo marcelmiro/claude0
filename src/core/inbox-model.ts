@@ -66,7 +66,6 @@ export interface InboxSession {
   repo: string;
   name: string;
   reason: "question" | "approval" | "turn-done";
-  approvalTool?: string;
   /** When it entered its current activity state. */
   since: number;
   running?: { finishAt: number };
@@ -131,7 +130,6 @@ export function parseInboxSession(text: string): SnapshotRow | null {
     repo: v.repo,
     name: v.name,
     reason: v.reason,
-    approvalTool: str(v.approvalTool),
     since: v.since,
     running: isRecord(running) && has(running, "finishAt", "number") ? { finishAt: running.finishAt } : undefined,
     fromSnooze: bool(v.fromSnooze),

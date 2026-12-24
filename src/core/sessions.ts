@@ -845,9 +845,6 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
         const metadata = await parseJsonlMetadata(path);
         if (!metadata) continue;
 
-        // Skip AI naming sessions created by `claude -p` in names.ts
-        if (metadata.firstPrompt?.startsWith("Name this coding session in 2-4 words")) continue;
-
         let baseRepoPath = metadata.projectPath;
         try {
           baseRepoPath = await getBaseRepoPath(metadata.projectPath);

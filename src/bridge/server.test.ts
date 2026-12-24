@@ -55,7 +55,6 @@ test("a saved send can find its exact session beyond the first page of History",
     messageCount: 0,
     searchText: "",
     isActive: true,
-    isDeletedWorktree: false,
   }));
   const ids = async (query: string) => (await historyPayload(new URLSearchParams(query), entries)).rows.map((row) => row.id);
   expect(await ids("")).not.toContain("old-54");
