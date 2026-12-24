@@ -98,9 +98,9 @@ Processes & caches:
 
 ## Where the mechanism lives
 
-- **Tests: what goes where, the stand-in Claude, checking it against the real one**: doc [testing](docs/testing.md); code `src/e2e/`.
-  Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry points.
+Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry points.
 
+- **Tests: what goes where, the stand-in Claude, checking it against the real one**: doc [testing](docs/testing.md); code `src/e2e/`.
 - **Wrapping Claude Code (structured channels vs guarded keystrokes)**: ADR [6](docs/adr/0006-wrapping-claude-code.md); doc [pane-input](docs/pane-input.md); code `core/tmux.ts`, `core/session-api.ts`.
 - **Inbox lifecycle, sidebar, daemon, snooze/wake, peer messages waking exited sessions, portkey Home; Enter on parked/recent previews, `b`/`e` re-enter**: ADR [13](docs/adr/0013-inbox-lifecycle-model.md), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md); doc [inbox](docs/inbox.md), [portkey](docs/portkey.md); code `core/inbox-*.ts`, `core/peer-wake.ts`, `src/sidebar/`.
 - **Presence, notification tiers, window prefixes, held turn ends**: ADR [14](docs/adr/0014-presence-is-client-activity.md), [19](docs/adr/0019-presence-is-client-activity-everywhere.md), [26](docs/adr/0026-background-work-is-visibility-only.md); doc [notifications](docs/notifications.md); code `core/presence.ts`, `core/notifications.ts`, `core/turn-hold.ts`.
