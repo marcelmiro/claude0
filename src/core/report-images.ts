@@ -116,7 +116,7 @@ export async function publishImages(paths: string[]) {
     throw error;
   }
   console.log(
-    "Caption each image on its own line, with a blank line around it, right after the sentence it illustrates: Figure N. label, numbered from 1 in file order. The label is plain text under 50 characters saying what the image shows and what sets it apart from the others (Before the fix, iPad, landscape); the prose around it explains. An uncaptioned image goes to the end. Then include this URL once, as a bare paragraph, in the final answer:",
+    "Caption each image on its own line, with a blank line around it, right after the sentence it illustrates: Figure N. label, numbered from 1 in file order. The label is plain text under 50 characters saying what the image shows and what sets it apart from the others (Before the fix, iPad, landscape); the prose around it explains. An uncaptioned image goes to the end. Then include this URL, the only link to these images, once as a bare paragraph in the final answer:",
   );
   console.log(url);
 }
