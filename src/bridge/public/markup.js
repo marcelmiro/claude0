@@ -45,15 +45,16 @@ const wholeWords = (/** @type {string} */ safe) =>
 const MAX_WHOLE = 20;
 
 // Wrapping would garble it: box drawing, or two lines with a word after a 2+ space gap that
-// starts or ends (right-aligned numbers) at the same character. One character before the gap
-// is a diff or list marker, not a column.
+// starts or ends (right-aligned numbers) at the same character. A line's leading diff or list
+// marker is no column.
 /** @param {string} source */
 function inColumns(source) {
   if (/[\u2500-\u259f]/.test(source)) return true;
   const starts = new Set();
   const ends = new Set();
   for (const line of source.split("\n")) {
-    const words = [...line.matchAll(/(?<=\S\S {2,})\S+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+    const unmarked = line.replace(/^(\s*)[-+*•>](?= )/, "$1 ");
+    const words = [...unmarked.matchAll(/(?<=\S {2,})\S+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
     if (words.some((w) => starts.has(w.start) || ends.has(w.end))) return true;
     for (const w of words) {
       starts.add(w.start);

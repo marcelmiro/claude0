@@ -27,6 +27,7 @@ test("a flag or a date stays whole, a long path may break", () => {
 test("a copied block is its source: escaped once, blank lines and columns kept", () => {
   for (const body of [`a && b < "c" 'd' &amp;\n\n  <script>x</script> --y-z`, "id    name\n1     one\n2     <two>"]) {
     const html = fence(body);
+    expect(pans(body)).toBe(body.startsWith("id"));
     expect(html).not.toContain("<script>");
     expect(text(html)).toBe(body + "\n\n");
   }
@@ -36,6 +37,7 @@ test("only a block laid out in columns pans", () => {
   expect(pans("┌───┐\n│ a │\n└───┘")).toBe(true);
   expect(pans("name      state\nbridge    up\ndaemon    down")).toBe(true);
   expect(pans("sessions     8\npanes      112")).toBe(true); // right-aligned
+  expect(pans("id    name\n1     one\n2     two")).toBe(true); // a one-character column
   expect(pans("Done.  Next one.\nAnother sentence here.  And more.")).toBe(false);
   expect(pans("-  still dialed\n+  booked")).toBe(false); // diff markers
   expect(pans("a:\n    b: 1\n    c: 2")).toBe(false); // indentation
