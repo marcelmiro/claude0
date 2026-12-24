@@ -126,7 +126,7 @@ export const decidingDialog = signal(/** @type {{ id: string | null, sig: string
 // foregrounded. Until then it may be a cached copy.
 export const transcriptFresh = signal(false);
 
-export const lightbox = signal(/** @type {string | null} */ (null)); // src of the image shown full-screen
+export const lightbox = signal(/** @type {{ src: string, figure?: { number: number, caption: string } } | null} */ (null)); // the image shown full-screen
 
 // A fold toggle holds its header's screen position through the next resize, instead of the
 // thread's pin throwing the reader to the end.

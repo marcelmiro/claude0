@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html, md } from "./markup.js";
 import { alignNumbers, chartTap } from "./charts.js";
-import { Lightbox } from "./lightbox.js";
+import { FigureCaption, Lightbox } from "./lightbox.js";
 import { lightbox } from "./state.js";
 import { REPORT_ID, reportParts } from "./report-parts.js";
 import { bridgeJson } from "./bridge-json.js";
@@ -32,12 +32,12 @@ function Figure({ src, number, image, caption }) {
         : state === "failed"
           ? html`<span class="imgmark">Image unavailable</span>`
           : html`
-      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = src)}>
+      <button style=${`--ar: ${image.width / image.height}; --sar: ${Math.sqrt(image.width / image.height)}; --w: ${image.width / 2}px`} disabled=${state !== "ready"} onClick=${() => (lightbox.value = { src, figure: { number, caption } })}>
         <img loading="lazy" src=${src} width=${image.width} height=${image.height}
           alt=${caption || `Figure ${number}`} onLoad=${() => setState("ready")} onError=${() => setState("failed")} />
       </button>`
     }
-    <figcaption><b>Figure ${number}</b>${caption && ` · ${caption}`}</figcaption>
+    <${FigureCaption} number=${number} caption=${caption}/>
   </figure>`;
 }
 
