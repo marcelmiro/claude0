@@ -1,20 +1,23 @@
 #!/usr/bin/env bun
 /**
- * Measures how Claude's turns are shaped against what portkey does with each part
+ * Measures how Claude's replies are shaped against what portkey does with each part
  * (src/session-context.md, docs/portkey.md § The thread as reports), so a change to that
- * instruction can be checked against the turns written before it.
+ * instruction can be checked against the prompts answered before it.
  *
  *   bun scripts/reply-shape.ts [--days 14]
  *
- * Counts the main thread's turns in every interactive terminal transcript (entrypoint "cli") whose
- * prompt falls in the window. A message queued mid-turn stays in its turn, as portkey keeps it in the
- * exchange. Each turn counts under the session-start.sh output in force at its prompt, one column per
- * text, so a session resumed after a re-setup splits across columns.
+ * Reads every interactive terminal transcript (entrypoint "cli") through the bridge's parser and
+ * portkey's own exchange builder, so each prompt is measured on the reply portkey shows for it.
+ * Each prompt counts under the session-start.sh output in force when it was sent, one column per
+ * text, so a session resumed after a re-setup splits across columns. A fork's copied history counts once.
  */
 import { $, Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
 import { parseRecord } from "../src/core/claude-formats";
-import { humanInput } from "../src/core/human-input";
+import { parseActiveBranch } from "../src/core/transcript";
+import { slimTurns } from "../src/core/session-api";
+import { exchanges } from "../src/bridge/public/exchanges.js";
+import { isPromptTurn } from "../src/shared/message-text.js";
 import { traceCatch } from "../src/core/debug";
 
 const args = process.argv.slice(2);
@@ -22,7 +25,7 @@ const i = args.indexOf("--days");
 const DAYS = Number(i >= 0 ? args[i + 1] : 14);
 const root = `${process.env.HOME}/.claude/projects`;
 const cutoff = Date.now() - DAYS * 864e5;
-/** A column needs this many turns to be shown; smaller ones fold into "other". */
+/** A column needs this many prompts to be shown; smaller ones fold into "other". */
 const MIN_TURNS = 30;
 
 const hash = (text: string) => new Bun.CryptoHasher("sha1").update(text.trim()).digest("hex").slice(0, 7);
@@ -48,7 +51,6 @@ try {
   traceCatch(err);
 }
 
-type Block = { type: string; text?: string };
 type Group = {
   sessions: Set<string>;
   turns: number;
@@ -69,34 +71,33 @@ const group = (name: string, at: number) => {
 /** A note's first sentence: what portkey's live row has to show. */
 const firstSentence = (note: string) => (note.trim().split(/(?<=[.!?])\s/)[0] ?? "").length;
 
-function tally(g: Group, blocks: Block[]) {
+type Exchange = ReturnType<typeof exchanges>[number];
+
+function tally(g: Group, ex: Exchange) {
   g.turns++;
-  const lastTool = blocks.findLastIndex((b) => b.type === "tool_use");
-  const text = (b: Block) => b.type === "text" && !!b.text?.trim();
-  const reply = blocks.slice(lastTool + 1).filter(text);
-  if (reply.length) g.finals.push(reply.map((b) => b.text).join("\n"));
+  if (ex.reply) g.finals.push(ex.reply);
   else g.replyless++;
-  const notes = blocks.slice(0, lastTool + 1).filter(text);
+  const notes = ex.work.flatMap(({ turn }) =>
+    turn.role === "assistant" ? (turn.content ?? []).flatMap((b) => (b.type === "text" && b.text?.trim() ? [b.text] : [])) : [],
+  );
   if (notes.length) g.withNotes++;
-  for (const n of notes) g.sentences.push(firstSentence(n.text ?? ""));
+  for (const n of notes) g.sentences.push(firstSentence(n));
 }
 
 let files = 0;
+// A fork copies its parent's history; each prompt counts once, under the copy that knows its instruction.
+const prompts = new Map<string, { name: string; at: number; sid: string; ex: Exchange }>();
 for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   const path = `${root}/${rel}`;
-  if (Bun.file(path).lastModified < cutoff) continue;
+  const modified = Bun.file(path).lastModified;
+  if (modified < cutoff) continue;
   let entry: string | undefined,
-    instruction = "none",
     sid = rel;
-  let turn: Block[] = [],
-    label = instruction,
-    at = 0;
-  const records: [string, Block[], number][] = [];
-  const flush = () => {
-    if (at >= cutoff && turn.length) records.push([label, turn, at]);
-  };
+  const lines: string[] = [];
+  const instructions: [number, string][] = [];
   try {
     for await (const line of jsonlLines(path)) {
+      lines.push(line);
       const r = parseRecord(line);
       if (!r) continue;
       entry ??= r.entrypoint;
@@ -104,32 +105,38 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
       const a = r.attachment;
       if (r.type === "attachment" && a?.hookEvent === "SessionStart" && a.command?.includes("session-start.sh") && a.stdout?.trim()) {
         const h = hash(a.stdout);
-        instruction = versions.get(h) ?? `#${h}`;
-      } else if (r.type === "user" && humanInput(r)) {
-        flush();
-        turn = [];
-        label = instruction;
-        at = Date.parse(r.timestamp ?? "") || 0;
-      } else if (r.type === "assistant" && !r.isSidechain && Array.isArray(r.message?.content)) {
-        turn.push(...r.message.content);
+        instructions.push([Date.parse(r.timestamp ?? "") || 0, versions.get(h) ?? `#${h}`]);
       }
     }
   } catch (err) {
     traceCatch(err);
     continue;
   }
-  // A file written in the last hour may still be mid-turn: its last turn counts only once it has replied.
-  if (
-    Date.now() - Bun.file(path).lastModified > 3600e3 ||
-    turn.slice(turn.findLastIndex((b) => b.type === "tool_use") + 1).some((b) => b.type === "text" && b.text?.trim())
-  )
-    flush();
   if (entry !== "cli") continue;
   files++;
-  for (const [name, blocks, when] of records) {
-    group(name, when).sessions.add(sid);
-    tally(group(name, when), blocks);
-  }
+  const exs = exchanges(
+    slimTurns(parseActiveBranch(lines)).map((turn, i) => ({ turn, i })),
+    isPromptTurn,
+  );
+  exs.forEach((ex, n) => {
+    const prompt = ex.prompt?.turn;
+    const at = Date.parse(prompt?.at ?? "");
+    if (!prompt || !(at >= cutoff)) return;
+    // A prompt Claude never answered (interrupted at once, a /model) says nothing about its replies.
+    if (!ex.body.some(({ turn }) => turn.role === "assistant")) return;
+    // A file written in the last hour may still be mid-turn: its last prompt counts only once answered.
+    if (n === exs.length - 1 && !ex.reply && Date.now() - modified < 3600e3) return;
+    const key = `${prompt.at}${JSON.stringify(prompt.content ?? prompt.bash ?? "").slice(0, 200)}`;
+    const name = instructions.findLast(([t]) => t <= at)?.[1] ?? "none";
+    const had = prompts.get(key);
+    if (had && had.name !== "none") return;
+    prompts.set(key, { name, at, sid, ex });
+  });
+}
+
+for (const { name, at, sid, ex } of prompts.values()) {
+  group(name, at).sessions.add(sid);
+  tally(group(name, at), ex);
 }
 
 // Columns: none first, then each version with enough turns in the order it first appeared.
@@ -198,9 +205,9 @@ const longCaptions = (g: Group) => {
 };
 const rows: [string, (g: Group) => string | number][] = [
   ["Sessions", (g) => g.sessions.size],
-  ["Turns", (g) => g.turns],
-  ["Turns ending on a tool call (no reply)", (g) => pct(g.replyless, g.turns)],
-  ["Turns with notes", (g) => pct(g.withNotes, g.turns)],
+  ["Prompts", (g) => g.turns],
+  ["Prompts with no reply shown", (g) => pct(g.replyless, g.turns)],
+  ["Prompts with notes", (g) => pct(g.withNotes, g.turns)],
   ["Note first sentence, median chars", (g) => q(g.sentences, 0.5)],
   ["Notes whose first sentence is over 100 chars", (g) => pct(g.sentences.filter((n) => n > 100).length, g.sentences.length)],
   ["Replies with # or ## headings", (g) => share(g, /^#{1,2} /m)],

@@ -217,7 +217,7 @@ export interface HookEvent {
     | "SubagentStop"
     | "PreCompact"
     | "PostCompact";
-  // On every event, but no reader needs them, so parseHookEvent doesn't require them.
+  // On every event; parseHookEvent leaves them optional.
   transcript_path?: string;
   cwd?: string;
   tool_name?: string; // PreToolUse / PostToolUse
