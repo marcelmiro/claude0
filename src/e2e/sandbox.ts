@@ -7,7 +7,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCatch } from "../core/debug";
-import { isRecord, parseJson } from "../core/parse";
+import { isRecord } from "../core/parse";
+import { loadNativeStatuses } from "../core/session-state";
 import { buildSandbox, sandboxPaths } from "../dev/sandbox";
 import { whenGone } from "./when-gone";
 import type { SessionVerb, SessionVerbBodies } from "../types";
@@ -147,15 +148,7 @@ export async function startSandbox() {
       },
       /** By Claude's own word: its answer is on file while its Stop hooks still run. */
       idle: () =>
-        until(
-          "Claude to finish",
-          () =>
-            readdirSync(join(paths.config, "sessions")).some((f) => {
-              const native = parseJson(readFileSync(join(paths.config, "sessions", f), "utf8"));
-              return isRecord(native) && native.sessionId === id && native.status === "idle";
-            }),
-          show,
-        ),
+        until("Claude to finish", async () => (await loadNativeStatuses(join(paths.config, "sessions"))).get(id) === "ready", show),
       ready: () => until("the input box", async () => /^❯/m.test(await show()) && existsSync(join(paths.c0, "panes", pane)), show),
     };
     await session.ready();

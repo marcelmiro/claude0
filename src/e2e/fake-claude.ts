@@ -7,7 +7,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { traceCatch } from "../core/debug";
-import { parseClaudeSettings } from "../core/claude-formats";
+import { parseClaudeSettings, parseRecord } from "../core/claude-formats";
+import { jsonlLines } from "../core/jsonl-reader";
 import { isRecord, parseJson, str } from "../core/parse";
 import { projectDirName } from "../core/project-dir";
 
@@ -501,26 +502,26 @@ function read(chunk: string): void {
 }
 
 /** The conversation a `--resume` continues, from the file in this directory's project folder. */
-function resume(id: string): void {
+async function resume(id: string): Promise<void> {
   const from = `${projectDir}/${id}.jsonl`;
   if (!existsSync(from)) {
     console.log(`No conversation found with session ID: ${id}`);
     process.exit(1);
   }
-  const rows = readFileSync(from, "utf8").split("\n").map(parseJson).filter(isRecord);
+  const rows = (await Array.fromAsync(jsonlLines(from))).map(parseRecord).filter((r) => r !== null);
   if (forked) for (const r of rows) write({ ...r, sessionId });
   for (const r of rows) {
-    if (typeof r.uuid !== "string" || !isRecord(r.message)) continue;
+    if (!r.uuid || !r.message) continue;
     const { content } = r.message;
     if (typeof content === "string") {
-      prompts.push({ text: content, parent: str(r.parentUuid) ?? null, line: lines.length });
+      prompts.push({ text: content, parent: r.parentUuid ?? null, line: lines.length });
       say("", `❯ ${content}`, "");
-    } else if (Array.isArray(content) && isRecord(content[0]) && typeof content[0].text === "string") say(`● ${content[0].text}`);
+    } else if (content?.[0]?.type === "text") say(`● ${content[0].text}`);
     leaf = r.uuid;
   }
 }
 
-if (resumed) resume(resumed);
+if (resumed) await resume(resumed);
 process.stdin.setRawMode(true);
 process.stdout.write("\x1b[?1049h"); // full-screen, as Claude draws by default
 process.stdin.on("data", (d) => read(d.toString()));
