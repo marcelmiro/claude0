@@ -373,7 +373,6 @@ export interface TranscriptRecord {
     hookEvent?: string;
     command?: string;
     stdout?: string;
-    content?: string;
   };
   /** queue-operation. */
   operation?: "enqueue" | "dequeue" | "remove" | "popAll";

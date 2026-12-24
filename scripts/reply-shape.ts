@@ -50,7 +50,7 @@ try {
   traceCatch(err);
 }
 
-type Block = { type: string; text?: string; name?: string };
+type Block = { type: string; text?: string };
 type Group = {
   sessions: Set<string>;
   turns: number;
@@ -138,13 +138,13 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
 // Columns: none first, then each version with enough turns in the order it first appeared.
 const small = [...groups].filter(([n, g]) => n !== "none" && g.turns < MIN_TURNS);
 if (small.length) {
-  const other = {
+  const other: Group = {
     sessions: new Set<string>(),
     turns: 0,
     replyless: 0,
     withNotes: 0,
-    sentences: [] as number[],
-    finals: [] as string[],
+    sentences: [],
+    finals: [],
     firstSeen: Infinity,
   };
   for (const [n, g] of small) {
