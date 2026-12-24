@@ -18,27 +18,9 @@ It refuses to start bound to a non-loopback / non-tailnet address.
 
 ## Using it
 
-- **List** — sessions grouped by repo, status dots, live via SSE (no refresh).
-  Archived sessions are hidden behind a "Show N archived" toggle. A session blocked
-  on a question/tool shows a peach `⏸` and sorts to the top — even if discovery
-  mislabels it archived — so you can always reach it to answer.
-- **Tap a session** — transcript as a chat thread (auto-scrolled to the newest turn).
-  Assistant messages are **markdown-rendered** (code blocks, lists, links — raw HTML
-  escaped first); user messages stay literal. A status/usage sub-row under the title
-  shows the live status dot and **context-window usage** (`current/size · pct%`),
-  colored at the same 50/75% thresholds as the Mac statusline.
-- **Navigate sessions** — `↑`/`↓` in the header step to the previous/next session in
-  list order; a horizontal **swipe** does the same (left → next, right → prev). `‹`
-  returns to the list.
-- **Approve / answer / send** — a docked bottom bar swaps by state: a tool prompt
-  shows Allow/Deny, an open `AskUserQuestion` shows answer chips, otherwise a
-  free-text composer. The result (`✓` / `✗ reason`) is shown inline. All three need a
-  **live tmux pane on the Mac**; free-text send works in any state (keys
-  go to the pane, and Claude queues input while running), shown immediately as an
-  optimistic bubble until the transcript catches up.
-- **Names** — each session shows its tmux-style AI name (shared `names.json` cache).
-  Unnamed coding sessions are named in the background (`claude -p`, lock-coordinated
-  with the monitor); non-coding/trivial sessions fall back to a summary snippet.
+Home is the inbox ([docs/inbox.md](../../docs/inbox.md)); a session opens as a thread of prompts
+and reports. How each screen works: [docs/portkey.md](../../docs/portkey.md). Sending, approving
+and answering need the session's live tmux pane on the host.
 
 ## Local development & testing
 

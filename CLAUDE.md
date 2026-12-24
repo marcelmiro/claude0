@@ -17,7 +17,7 @@ bun run status            # Tmux status-right monitor
 bun run check             # Before calling it done: typecheck, lint, format check, then bun test
 bun test                  # Run tests (bun:test)
 bun run typecheck         # bun check on the TS, then on portkey's JS in strict mode (tsconfig.web.json) and its service worker (tsconfig.sw.json); bun runs none of them itself, the pre-commit hook does
-bun run lint              # bun lint --type-aware in three passes (scripts/lint.ts): portkey's browser JS against tsconfig.web.json, its service worker against tsconfig.sw.json, the rest against tsconfig.json. Rules in bunfig.toml [lint]; a warning fails it. The pre-commit hook lints the staged files
+bun run lint              # bun lint --type-aware in three passes (scripts/lint.ts): portkey's browser JS against tsconfig.web.json, its service worker against tsconfig.sw.json, the rest against tsconfig.json. Rules in bunfig.toml [lint]; a warning fails it. Then two checks of our own: catches that drop an error (scripts/quiet-catches.ts) and doc comments separated from their owner (scripts/detached-comments.ts). The pre-commit hook lints the staged files
 bun run fmt               # bun fmt, writes in place; options in bunfig.toml [fmt]. The pre-commit hook checks the staged files
 bun run bin/claude0.ts <cmd>   # Test any subcommand without installing (e.g. `list`)
 ```

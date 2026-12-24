@@ -43,7 +43,7 @@ export function parseInput(data: string): InputEvent[] {
         if (final === "I") events.push({ type: "focus", in: true });
         else if (final === "O") events.push({ type: "focus", in: false });
         // Modified arrows arrive as CSI 1;<mod>A — mod 2 is Shift (xterm encoding),
-        // which the renderer maps to section jump (parity with the TUI's S-j/S-k).
+        // which the renderer maps to section jump.
         else if (final === "A") events.push({ type: "key", name: "up", ...(body === "1;2" ? { shift: true } : {}) });
         else if (final === "B") events.push({ type: "key", name: "down", ...(body === "1;2" ? { shift: true } : {}) });
         else if (final === "~" && body === "5") events.push({ type: "key", name: "pageup" });

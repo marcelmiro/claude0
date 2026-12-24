@@ -316,10 +316,10 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
 import type { InboxStore } from "./inbox-store";
 
 /**
- * Authored facts (disposition, archived, autoResumed) live in their own
- * tables; the activity snapshot must never shadow them.
+ * A row as the snapshot stores it: without the authored facts (disposition, archived,
+ * autoResumed), which composeSessions overlays from their own tables and which the activity
+ * snapshot must never shadow.
  */
-/** A row as the snapshot stores it: without the fields composeSessions overlays from the fact tables. */
 type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "autoResumed" | "group">;
 
 export function stripOverlay(s: InboxSession): SnapshotRow {

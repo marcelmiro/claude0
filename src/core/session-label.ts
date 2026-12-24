@@ -7,8 +7,8 @@ import type { Session } from "../types";
  * group the earliest-named session (lowest `order`, see `nameOrder`) keeps the base name,
  * so a newcomer takes the suffix and an existing session is never renamed under you;
  * unranked ids follow, by `id`. Deterministic and independent of caller iteration order
- * or session status, so the same session gets the same suffix on every surface (TUI
- * list, tmux window, phone). Empty names are never suffixed.
+ * or session status, so the same session gets the same suffix on every surface
+ * (sidebar, tmux window, phone). Empty names are never suffixed.
  */
 export function disambiguateNames(items: Array<{ id: string; name: string }>, order?: Map<string, number>): Map<string, string> {
   const out = new Map<string, string>();
@@ -57,7 +57,7 @@ export function snippet(text: string, max = 80): string {
 
 /**
  * Per-repo disambiguation: group by repo, suffix collisions within each group.
- * Every surface (tmux windows, TUI list, phone) feeds the same shape through
+ * Every surface (tmux windows, sidebar, phone) feeds the same shape through
  * this, so the same colliding pair gets the same suffixes everywhere.
  */
 export function disambiguateByRepo(

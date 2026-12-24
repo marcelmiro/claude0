@@ -19,7 +19,7 @@ export interface Session {
   summary: string;
   modified: Date;
   /**
-   * Timestamp of the last user/assistant turn in the transcript — what both the TUI and
+   * Timestamp of the last user/assistant turn in the transcript — what the sidebar and
    * the phone display as the session's age. Absent when no transcript record carries a
    * timestamp; callers fall back to `modified` (the file mtime), which bookkeeping
    * writes and bulk resumes advance without any conversation happening.
@@ -516,10 +516,6 @@ export interface ToolResultSummary {
   lines: number; // total non-empty lines in the result text
 }
 
-/**
- * One conversational turn. Field is `content` (NOT `blocks`) — the contract test
- * requires `t.content`. A string-valued `message.content` becomes one text block.
- */
 /** A compaction as the summary turn carries it. Every field is optional: older transcripts
  *  have no `compactMetadata`, and an auto-compaction has no command. */
 export interface CompactInfo {
@@ -529,6 +525,10 @@ export interface CompactInfo {
   command?: string; // "/compact" or "/compact <instructions>"
 }
 
+/**
+ * One conversational turn. Field is `content` (NOT `blocks`) — the contract test
+ * requires `t.content`. A string-valued `message.content` becomes one text block.
+ */
 export interface TranscriptTurn<Input = ToolInput> {
   role: "user" | "assistant";
   content: TranscriptBlock<Input>[];

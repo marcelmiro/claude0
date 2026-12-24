@@ -323,8 +323,7 @@ async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): 
  * - multiSelect (`number[]`): press each option's digit to toggle its checkbox,
  *   then `Right` (to the Submit tab) + `Enter`.
  *
- * Keyed by paneId because the caller (TUI) already holds the pane; the
- * bridge resolves sessionId→paneId before calling. Caller gates on event-status.
+ * The bridge resolves sessionId→paneId before calling. Caller gates on event-status.
  * False when the pane closed before every key landed.
  */
 export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<boolean> {

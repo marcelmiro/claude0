@@ -37,7 +37,7 @@ type LiveRow = InboxSession & { real: NonNullable<InboxSession["real"]> };
 const SCRIPT_WAIT_CAP_MS = 12 * 60 * 60 * 1000;
 
 export async function discoveryTick(store: InboxStore): Promise<void> {
-  const nameCache = await loadNameCache(); // AI names, same source as the TUI
+  const nameCache = await loadNameCache();
   const { sessions } = await discoverSessions({ skipArchived: true, nameMap: nameCache.names });
   // Every tmux pane id, Claude or not (empty = tmux failed: no pane counts as closed).
   // Listed BEFORE dispositions load: park/snooze verbs write the disposition before
@@ -309,12 +309,6 @@ const PANE_CLOSED = { reason: "pane-closed" } as const;
 const REPLACED = { reason: "replaced" } as const;
 
 /**
- * Whether the run that just started is a wake prompt working, not the user's
- * reply: a prompted snooze the daemon already resumed starts running on its
- * own, seconds after boot. Its finished turn keeps the woke mark until the
- * user replies; a plain wake's first run IS the reply, which ends the mark.
- */
-/**
  * Whether the edge into `running` is you replying. From `waiting` it is (an approval or an
  * answer), and so is first sight (a resumed or woken session). From `ready` it takes input you
  * typed after the session went ready (`readLastInputAt`): something typed that runs no turn —
@@ -342,6 +336,12 @@ export function promptStartedRun(prevStatus: string | undefined, prevSince: numb
   return promptAt > prevSince - 1_000;
 }
 
+/**
+ * Whether the run that just started is a wake prompt working, not the user's
+ * reply: a prompted snooze the daemon already resumed starts running on its
+ * own, seconds after boot. Its finished turn keeps the woke mark until the
+ * user replies; a plain wake's first run IS the reply, which ends the mark.
+ */
 export function isWakePromptRun(d: DispositionRow | undefined): boolean {
   return d?.kind === "snoozed" && d.autoResumed && d.note !== null;
 }

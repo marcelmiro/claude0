@@ -2,7 +2,7 @@
  * Absolute wake moment — shared by the Mac sidebar (snooze-form preview,
  * commit flash, detail line via `sidebar/ansi.ts`) and the mobile bridge UI
  * (snooze toast; served as `/wake-abs.js`), so one wake never renders two
- * ways. Fixed English format, TUI-style, by decision: the project is
+ * ways. Fixed English format, by decision: the project is
  * English-only, and a hard-coded pattern is deterministic across machines
  * and ICU versions (Intl was tried — Bun ignores LANG for its default
  * locale, and ICU builds disagree on locale data like en-GB's hour cycle).

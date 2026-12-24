@@ -314,7 +314,7 @@ function saveDraft(sid, text) {
 /** @param {string} text @param {string} [typed] */
 const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
 
-// Free-text composer — available in any state (TUI parity: the bridge sends keys to
+// Free-text composer — available in any state (the bridge sends keys to
 // the pane regardless of status; Claude queues input while running, accepts it at the
 // prompt). Sent text shows immediately as an optimistic bubble until the transcript
 // catches up. Enter sends, Shift+Enter / the multiline keyboard inserts a newline.
@@ -1134,7 +1134,7 @@ export function Composer({ disabled, status, retry }) {
       else if (d.phase === "arming") d.phase = "idle";
     };
   }, []);
-  // One-shot autofill after a rewind: drop the rewound message back into the box (TUI parity).
+  // One-shot autofill after a rewind: drop the rewound message back into the box, as Claude does.
   // Guarded on sessionId so a stale prefill never lands in the wrong session's composer; the
   // steady-state/mount re-fire (value null) is a no-op.
   // Restore the draft and focus in the same render as the Chat tap, before iOS loses the gesture.

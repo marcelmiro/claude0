@@ -309,6 +309,11 @@ export function validateConfig(value: unknown): Config {
   };
 }
 
+const KEY_TOKEN = /^[A-Za-z0-9]+$/;
+/** Modifiers stripped, is the remaining key name letters/digits only? */
+function safeKeyToken(key: string): boolean {
+  return KEY_TOKEN.test(key.replace(/^(?:[MCS]-)+/, ""));
+}
 /**
  * Validate a tmux key spec ("prefix a" ⇒ prefix table, bare "M-s" ⇒ root table).
  * Returns a problem description, or null when valid. A bare unmodified key in the
@@ -318,11 +323,6 @@ export function validateConfig(value: unknown): Config {
  * `bind-key` line when tmux sources the fragment (a bare `;` key even turns the
  * bound command into one that runs immediately at source time).
  */
-const KEY_TOKEN = /^[A-Za-z0-9]+$/;
-/** Modifiers stripped, is the remaining key name letters/digits only? */
-function safeKeyToken(key: string): boolean {
-  return KEY_TOKEN.test(key.replace(/^(?:[MCS]-)+/, ""));
-}
 export function tmuxKeyProblem(spec: string): string | null {
   const parts = spec.trim().split(/\s+/);
   if (parts.length === 2 && parts[0] === "prefix") {

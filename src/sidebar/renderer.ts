@@ -1154,7 +1154,7 @@ export function runSidebarRenderer(): void {
         break;
       }
       case "f": {
-        // fork, TUI parity — beside the parent; works on any real row,
+        // fork — beside the parent; works on any real row,
         // RECENT included.
         const s = findSession(row?.id);
         if (s && (s.repoPath || s.real)) {
@@ -1341,7 +1341,7 @@ export function runSidebarRenderer(): void {
 
   // ── control (M-s / M-S via `claude0 sidebar-ctl`) ───────────────────────────
 
-  // M-s on a hidden sidebar shows it first — with the TUI gone it's the only
+  // M-s on a hidden sidebar shows it first — it's the only
   // way into search and new session (ADR 34). `showHidden` is false when
   // ctlToggle calls back in, so a failed un-hide can't recurse.
   async function ctlFocus(invokerPane: string, showHidden = true): Promise<void> {

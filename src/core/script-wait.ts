@@ -40,7 +40,7 @@ const PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * How stale `seenAt` may get before a read refreshes it. Only pruning consumes it, at
  * week granularity, so re-stamping it on every call would rewrite the whole file every
- * few seconds — the TUI polls at 3s and the monitor once per tmux status tick.
+ * few seconds — discovery and the monitor each ask every few.
  */
 const SEEN_REFRESH_MS = 60 * 60 * 1000;
 
@@ -166,7 +166,7 @@ export async function detectScriptWaits(
  * parked job's, its agents' included. `detectScriptWaits` reduces them to a kind; the
  * monitor also reads their launch times (`core/turn-hold.ts`).
  *
- * Entries for other sessions are preserved, not pruned: the TUI and the monitor both
+ * Entries for other sessions are preserved, not pruned: discovery and the monitor both
  * call this with their own candidate sets, and dropping "everything the current
  * caller didn't ask about" would have them evicting each other's parse caches on
  * every cycle. Stale entries age out instead.

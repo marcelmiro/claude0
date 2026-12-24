@@ -35,11 +35,6 @@ const paneSessionCache = new Map<string, string>();
 const HOOK_SETTLED_MS = 5_000;
 
 /**
- * Discover all Claude Code sessions using a two-phase approach:
- * Phase A: Active sessions from tmux panes (source of truth)
- * Phase B: Idle sessions from recent transcripts (secondary, filtered)
- */
-/**
  * Phase B (archived sweep) result cache, opt-in via `archivedTtlMs`. The sweep globs
  * every project dir and re-reads recent transcripts, dominating a discovery cycle, yet archived
  * sessions change on human timescales. Reused only while BOTH hold: the entry is younger
@@ -49,6 +44,11 @@ const HOOK_SETTLED_MS = 5_000;
  */
 let archivedCache: { ts: number; activeKey: string; sessions: Session[] } | null = null;
 
+/**
+ * Discover all Claude Code sessions using a two-phase approach:
+ * Phase A: Active sessions from tmux panes (source of truth)
+ * Phase B: Idle sessions from recent transcripts (secondary, filtered)
+ */
 export async function discoverSessions(opts?: {
   persistPanes?: boolean;
   skipArchived?: boolean;
@@ -170,7 +170,7 @@ export async function discoverSessions(opts?: {
 }
 
 /**
- * Fill in `lastTurnAt` for every identified session — the age both the TUI and the
+ * Fill in `lastTurnAt` for every identified session — the age the sidebar and the
  * phone display. `modified` is the transcript's file mtime, which bookkeeping writes
  * and bulk resumes push forward without any conversation happening; the last
  * conversational record's timestamp is the real thing. Reads are memoized on mtime
@@ -469,10 +469,6 @@ export function pickRepoPath(paneCwd: string, transcriptCwd: string | null, home
 }
 
 /**
- * Build a Session from an active tmux pane running Claude.
- * Derives repo info from tmux + git, with best-effort enrichment from JSONL/index.
- */
-/**
  * The id a live pane resolves to. A known id with no JSONL behind it is either a stale
  * pane→session mapping or a session whose transcript doesn't exist yet (Claude writes a NEW
  * session's JSONL lazily, on the first turn; /clear and forks write eagerly). Either way the
@@ -490,6 +486,10 @@ export function resolveActiveId(
   return liveId ?? "";
 }
 
+/**
+ * Build a Session from an active tmux pane running Claude.
+ * Derives repo info from tmux + git, with best-effort enrichment from JSONL/index.
+ */
 async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSessionId?: string, liveId?: string): Promise<Session> {
   // A pane sitting in $HOME is almost always one tmux-resurrect brought back without its
   // directory: the shell starts in $HOME, `claude --resume` roots there, and the session then
@@ -623,14 +623,12 @@ function isNamingNoise(clean: string): boolean {
 }
 
 /**
- * Up to three user messages sampled evenly from the MIDDLE of the transcript.
- * The first/last messages often carry no subject ("read TF-245 and begin",
- * "yes and run /pr-triage") while the middle of the arc names the actual work —
- * without these the namer degrades to generic labels for long sessions.
- */
-/**
  * One pass for the two whole-file naming signals: mid-session user messages and
  * the branch this session actually worked on.
+ *
+ * Up to three messages, sampled evenly from the MIDDLE: the first and last often carry no
+ * subject ("read TF-245 and begin", "yes and run /pr-triage") while the middle names the actual
+ * work, and without them long sessions get generic labels.
  *
  * The branch must come from the transcript, not from the checkout's current HEAD:
  * in a base checkout shared by several agents, HEAD is whoever checked out last,

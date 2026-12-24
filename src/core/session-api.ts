@@ -1,14 +1,8 @@
 /**
- * Session handoff surface — the `core/` functions the bridge (`src/bridge/`)
- * consumes so it stays a thin transport/presentation layer with no new
- * Claude-wrapping logic. All additive, read-only over existing on-disk artifacts
- * (per-pane files under `panes/`, `events/<id>.jsonl`, transcript JSONL); the senders reuse
- * the existing `send-keys` path.
- *
- * `SessionTranscript`/`SendResult` are co-located here (not in `types.ts`) because
- * they reference `PendingToolCall`/`PendingQuestion`, which live in `jsonl-reader.ts`
- * — hoisting them into `types.ts` would create a `types.ts → core/` import that does
- * not exist today.
+ * What a session can be asked and told: read its transcript and terminal, and start, fork,
+ * restore, message, answer, interrupt, rewind and configure it. The bridge's routes are thin
+ * wrappers over these; the sidebar and peer wakes use some too. Reads come from Claude Code's and
+ * the hooks' files; a send types into the session's pane (docs/pane-input.md).
  */
 
 import { Glob } from "bun";
@@ -196,19 +190,6 @@ export type SendResult<R extends SendRefusalCode = SendRefusalCode> = Pick<
   "ok" | "reason" | "sessionId" | "queued" | "restashFailed"
 >;
 
-/**
- * Launch a new Claude session in `repoPath` as a new tmux window (TUI parity with the
- * `n` wizard's simple case — current branch, no worktree). Rejects when no main tmux
- * session is resolvable (e.g. the bridge is running outside tmux).
- *
- * Mints the session id up front (`crypto.randomUUID()`) and dictates it via
- * `claude --session-id <uuid>`, returning it directly — no waiting on the SessionStart
- * hook. This is deterministic (the caller opens exactly this session) and sidesteps the
- * discovery heuristics that, during the boot window, can mis-map the not-yet-registered
- * pane to a recently-modified existing session (the mtime fallback in
- * enrichUnmatchedSessions). We still wait for the statusline to render so an instant
- * phone message doesn't drop into the boot window.
- */
 // Claude Code's one-time "Is this a project you trust?" gate for an untrusted
 // folder (`hasTrustDialogAccepted:false` in ~/.claude.json). It blocks boot and
 // suppresses the SessionStart hook, so the pane→session id never registers and the
@@ -248,6 +229,12 @@ async function acceptTrustPrompt(paneId: string): Promise<boolean> {
   return false;
 }
 
+/**
+ * Start a new session in `repoPath` from the phone, ready to message once this returns. Refuses
+ * when no tmux session is running. The caller minted the id, so it opens exactly this session,
+ * without waiting on the SessionStart hook or on discovery, which can take a booting pane for a
+ * recently changed session (the mtime fallback in `enrichUnmatchedSessions`).
+ */
 export async function createSession(repoPath: string, name: string, sessionId: string): Promise<SendResult> {
   // tmux falls back to $HOME for a missing directory, and the trust prompt there gets accepted.
   if (!(await isDirectory(repoPath))) return { ok: false, reason: "no-repo" };
@@ -1612,6 +1599,27 @@ export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAc
   return draft === "stash" ? [{ kind: "stash" }, ...body] : body;
 }
 
+/** The bound on each of `killInput`'s walks (Downs to the last row, then C-u kills). */
+const KILL_STEPS = 12;
+
+/**
+ * Whether `killInput` can clear the live box within its bounded walk: a hard newline can
+ * cost a second C-u, so a box taller than half the kill budget may be left half-cut.
+ */
+export function fitsKillInput(lines: string[]): boolean {
+  const rows = inputBoxRows(lines);
+  return rows > 0 && rows * 2 <= KILL_STEPS;
+}
+
+/** How many rows the live input box spans (0 when no box is on screen). */
+function inputBoxRows(lines: string[]): number {
+  const top = inputBoxRow(lines);
+  if (top === -1) return 0;
+  let rows = 1;
+  while (top + rows < lines.length && !BOTTOM_RULE.test(lines[top + rows]!)) rows++;
+  return rows;
+}
+
 /**
  * Kill the pane's ENTIRE input into Claude's kill-ring, from any cursor position.
  * Claude's input editor is display-row scoped: one C-u kills only from the cursor to the
@@ -1635,27 +1643,6 @@ export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAc
  * into the remnant, or type it into whatever covers the box.
  * All verified against a live pane (ADR 9).
  */
-/** The bound on each of `killInput`'s walks (Downs to the last row, then C-u kills). */
-const KILL_STEPS = 12;
-
-/**
- * Whether `killInput` can clear the live box within its bounded walk: a hard newline can
- * cost a second C-u, so a box taller than half the kill budget may be left half-cut.
- */
-export function fitsKillInput(lines: string[]): boolean {
-  const rows = inputBoxRows(lines);
-  return rows > 0 && rows * 2 <= KILL_STEPS;
-}
-
-/** How many rows the live input box spans (0 when no box is on screen). */
-function inputBoxRows(lines: string[]): number {
-  const top = inputBoxRow(lines);
-  if (top === -1) return 0;
-  let rows = 1;
-  while (top + rows < lines.length && !BOTTOM_RULE.test(lines[top + rows]!)) rows++;
-  return rows;
-}
-
 async function killInput(paneId: string): Promise<boolean> {
   for (let i = 0; i < KILL_STEPS; i++) {
     const cursor = inputCursor(await capturePane(paneId, { escapes: true }));
@@ -2022,8 +2009,7 @@ async function restashAfterSubmit(paneId: string): Promise<boolean> {
 }
 
 /**
- * Send a message (optional images + optional text) to a session's pane — TUI parity: the
- * TUI sends keys unconditionally, so the bridge does too (Claude Code queues input while
+ * Send a message (optional images + optional text) to a session's pane — in any status (Claude Code queues input while
  * running, accepts it at the prompt). The ONLY gate is a live pane. Blocked-on-question/
  * permission states are steered to the structured answer/approval UI client-side.
  *
@@ -2775,15 +2761,6 @@ export async function clarifySessionQuestion(sessionId: string, toolUseId: strin
 }
 
 /**
- * Approve/deny an ATTACHED session's on-screen tool permission prompt by driving the pane
- * directly — the detached decision-file channel doesn't exist for attached sessions (the
- * PreToolUse hook exits neutral so the instant desk prompt shows). Mirrors the TUI's own
- * handling: allow presses Enter (option 1 "Yes" is pre-selected), deny presses Escape.
- * Guards on the prompt still being up so a resolved/absent prompt no-ops instead of
- * injecting a stray key into the composer (the caller routes here only when no file-pending
- * approval exists, so a race where the desk already answered lands on `no-prompt`).
- */
-/**
  * Answer a session's pending approval from the phone. A detached (blocking-hook) approval
  * resolves through its decision file; an attached one is driven on the pane
  * (`decideAttachedApproval`). A parked job's hook holds under the job's id (`txId`), so the
@@ -2803,6 +2780,15 @@ export async function decideSessionApproval(
   return { ok: true };
 }
 
+/**
+ * Approve/deny an ATTACHED session's on-screen tool permission prompt by driving the pane
+ * directly — the detached decision-file channel doesn't exist for attached sessions (the
+ * PreToolUse hook exits neutral so the instant desk prompt shows). Claude's own
+ * keys: allow presses Enter (option 1 "Yes" is pre-selected), deny presses Escape.
+ * Guards on the prompt still being up so a resolved/absent prompt no-ops instead of
+ * injecting a stray key into the composer (the caller routes here only when no file-pending
+ * approval exists, so a race where the desk already answered lands on `no-prompt`).
+ */
 async function decideAttachedApproval(
   sessionId: string,
   decision: "allow" | "deny",

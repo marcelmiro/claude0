@@ -2,7 +2,7 @@ import { traceCatch } from "./debug";
 import { tmuxRows } from "./tmux-rows";
 /**
  * "Is the user at the terminal?" — the answer on every platform, shared by every
- * process that asks (monitor, TUI, bridge, and — inlined as bash — the hook scripts).
+ * process that asks (monitor, daemon, bridge, and — inlined as bash — the hook scripts).
  *
  * Frontmost-app probes would need a per-terminal app name, and on a remote host
  * "a tmux client is attached" stops implying presence — a persistent SSH attach is

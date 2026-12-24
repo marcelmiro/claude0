@@ -39,11 +39,10 @@ gives up the interactive session, and that trade is refused.
 
 - **`--session-id` dictation.** Sessions Claude0 launches get a UUID we mint, so the id is known
   before the process starts. This removed a launch→hook race and fixed forks, whose
-  `SessionStart` hook records the _parent's_ id. Live for the bridge (`tmux.ts`) and forks
-  (`index.ts`). **Not on the sidebar's `n`/`N` launch path**, which runs a bare `claude`, so a
-  session started there learns its id from the hook. `nativeSessionIdByPid` (`core/session-state.ts`) therefore
-  remains load-bearing for externally-created forks; `dictatedSessionId` is tried first
-  (`core/process.ts`).
+  `SessionStart` hook records the _parent's_ id. Every launch does it (`claudeCommand`,
+  `core/launch-command.ts`). A `claude` typed by hand still learns its id from the hook, so
+  `nativeSessionIdByPid` (`core/session-state.ts`) remains load-bearing for it and for forks made
+  outside claude0 (`core/process.ts`).
 - **Answering `AskUserQuestion` through the blocking `PreToolUse` hook**, via
   `hookSpecificOutput.updatedInput.answers`. A hook that blocks _before_ the tool runs holds
   the question for as long as the phone needs, and the answer can't race a keystroke. (The

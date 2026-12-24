@@ -1,5 +1,5 @@
 /**
- * Last *conversational* activity for a session — the timestamp both the TUI and the
+ * Last *conversational* activity for a session — the timestamp the sidebar and the
  * phone show as a session's age.
  *
  * Why not the JSONL's file mtime (what `Session.modified` is): Claude Code appends

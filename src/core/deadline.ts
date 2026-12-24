@@ -1,4 +1,3 @@
-import { traceCatch } from "./debug";
 /**
  * Guard against a subprocess await that never settles. Under concurrent subprocess
  * churn, Bun (observed on 1.3.14) occasionally loses a child's exit: the process is
@@ -7,7 +6,8 @@ import { traceCatch } from "./debug";
  * subprocess await on a hot path gets a deadline.
  */
 
-/** Reject with DeadlineError if `promise` doesn't settle within `ms`. */
+import { traceCatch } from "./debug";
+
 export class DeadlineError extends Error {
   constructor(label: string, ms: number) {
     super(`deadline: ${label} did not settle within ${ms}ms`);
@@ -15,6 +15,7 @@ export class DeadlineError extends Error {
   }
 }
 
+/** Reject with DeadlineError if `promise` doesn't settle within `ms`. */
 export function withDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new DeadlineError(label, ms)), ms);

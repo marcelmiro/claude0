@@ -424,8 +424,7 @@ function Woke({ sg, newest = false }) {
   </div>`;
 }
 
-/** One turn: what woke it (not on the exchange's first), its conversation, its reply. */
-/** @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
+/** One turn: what woke it (not on the exchange's first), its conversation, its reply. @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
 function turnParts(sg, { woke, newest = false, width, hitIn }) {
   const k = sg.body[0]?.i ?? -1;
   return [

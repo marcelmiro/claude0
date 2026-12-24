@@ -359,7 +359,7 @@ export async function list(): Promise<void> {
       const name = stripAllPrefixes(pane.windowName);
       // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every
       // such session as "~". Claude's own last-recorded cwd is the authority there — same
-      // rule the TUI applies (pickRepoPath).
+      // rule discovery applies (pickRepoPath).
       const transcript = sessionId && pane.currentPath === home ? await resolveTranscriptPath(sessionId) : null;
       const repoPath = pickRepoPath(pane.currentPath, transcript ? latestTranscriptCwd(transcript) : null);
       const repo = repoPath === home ? "~" : repoPath.split("/").pop() || repoPath;

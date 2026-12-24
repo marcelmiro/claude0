@@ -274,7 +274,7 @@ export function salvageName(text: string): string {
 
 /**
  * Normalize a name to the human-readable shape stored in the cache and shown on the
- * phone/TUI verbatim: trim, collapse internal whitespace to single spaces, strip
+ * phone and the sidebar verbatim: trim, collapse internal whitespace to single spaces, strip
  * control chars and the window separators (`/`/`⚡`/`🔄`/`+`) that would corrupt the
  * tmux format even after slugify, but KEEP spaces and casing. Capped at 30 chars.
  */

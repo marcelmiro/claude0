@@ -1,9 +1,8 @@
 /**
- * Claude0 Bridge — a thin HTTP/SSE transport over the headless `core/` API
- * so an iPhone (over Tailscale) can see sessions, read transcripts, approve tools,
- * answer questions, and send messages. Adds NO Claude-wrapping logic: every route
- * delegates to an existing `core/` function. Headless like `monitor.ts` — imports
- * `core/*` only.
+ * Claude0 Bridge — a thin HTTP/SSE transport over `core/`, so a phone (over Tailscale) can see
+ * sessions, read transcripts, approve tools, answer questions, and send messages. Adds NO
+ * Claude-wrapping logic: a route checks its request and calls `core/`. It also serves the page
+ * (`public/`, and the `shared/` modules both sides run).
  *
  * Security posture: bind fail-closed (loopback / tailnet only), and no token —
  * `request-guard.ts` admits the bind address and the node owner's tailnet identity,
@@ -708,7 +707,7 @@ async function markSessionRead(sessionId: string): Promise<void> {
 }
 
 // Repos available for a new session: active-session repos (worktrees deduped to base)
-// plus the configured repository roots, exactly as the TUI wizard sources them. Sources the
+// plus the configured repository roots, as the sidebar's new-session list. Takes the
 // session set from the discovery snapshot computeSessionsPayload already produced
 // (repo membership changes on human timescales — no need for a dedicated sweep), and
 // falls back to a real discovery only before the first projection exists.
@@ -1182,15 +1181,15 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       else if (resolveDialog(await nativeStatus(s.id), null, pt, capture)) dialogIds.add(s.id);
     }),
   );
-  // Apply the cached AI name, mirroring the TUI/tmux.
+  // Apply the cached AI name, as tmux windows and the sidebar do.
   for (const s of tracked) s.name = getSessionName(s.id, nameCache) || s.name;
-  // Disambiguate same-repo name collisions with a " 2"/" 3" suffix, matching the TUI/tmux.
+  // Disambiguate same-repo name collisions with a " 2"/" 3" suffix, as tmux windows and the sidebar do.
   const dnMap = disambiguateByRepo(
     tracked.map((s) => ({ id: s.id, name: s.name, repo: s.repo })),
     nameOrder(nameCache),
   );
   // Apply the suffixed name onto the projection so the phone's name-first row title
-  // (listTitle = s.name || s.label) shows ` 2`/` 3`, matching the TUI/tmux.
+  // (listTitle = s.name || s.label) shows ` 2`/` 3`.
   for (const s of tracked) s.name = dnMap.get(s.id) ?? s.name;
   // Restore state for archived sessions only (disk checks) — computed in an async pass
   // before the sync `.map()`, mirroring the approvalIds loop above.
@@ -1921,7 +1920,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
       shellBusy = false;
     }
   },
-  // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
+  // New session: launch `claude` in a new tmux window for the chosen repo.
   "POST /sessions/new": async ({ req }) => {
     const body = await jsonBody<NewSessionRequest>(req);
     if (typeof body.path !== "string" || typeof body.name !== "string") {

@@ -1,6 +1,6 @@
 /**
  * "Is this background task's runner still alive?" — the one place that question is
- * answered, for every process that asks (TUI, monitor, bridge).
+ * answered, for every process that asks (daemon, monitor, bridge).
  *
  * Three properties drive the design:
  *
