@@ -161,9 +161,7 @@ export async function startSandbox() {
     paths,
     tmux,
     open,
-    read,
     watch,
-    post,
     log,
     files: (path: string) => (existsSync(path) ? readdirSync(path) : []),
     async stop() {
