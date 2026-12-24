@@ -493,6 +493,7 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   }
   if (!(await sendKey(paneId, "Enter"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(400);
+  await clearTallPrompt(paneId, expectedText);
   return { ok: true };
 }
 
@@ -1605,10 +1606,7 @@ async function prepareInput(
 ): Promise<{ ok: true; draft: DraftAction; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   // A dialog REPLACES the input box, and every key below would land in it: a digit in the message
   // picks an option, Enter confirms.
-  if (inputBoxRow((await capturePane(paneId)).split("\n")) === -1) {
-    const refused = await clearTallLeftover(sessionId, paneId);
-    if (refused) return { ok: false, reason: refused };
-  }
+  if (inputBoxRow((await capturePane(paneId)).split("\n")) === -1) return { ok: false, reason: "no-input-box" };
   // Focus in the agent list would take every key below, `x` included.
   if (!(await releaseAgentList(paneId))) return { ok: false, reason: "agent-list-focused" };
   if (!(await clearNotificationRows(paneId))) return { ok: false, reason: "notification-clear-failed" };
@@ -2323,7 +2321,8 @@ export function isSubmittedText(draft: string, prompts: string[]): boolean {
 
 /**
  * The rows in view of an input box taller than the pane, whose top rule and `❯` row are off screen: only
- * its indented rows above the bottom rule. Pass a capture without scrollback, where older text stands. "" for anything else, a dialog included.
+ * its indented rows above the bottom rule. Pass a capture without scrollback, where older text stands.
+ * "" for anything else, a dialog included.
  */
 export function tallBoxTail(capture: string): string {
   const lines = capture.split("\n");
@@ -2333,19 +2332,13 @@ export function tallBoxTail(capture: string): string {
 }
 
 /**
- * /rewind puts the rewound prompt back in the box, and one taller than the pane hides the row every check
- * here looks for. Ctrl+C clears the whole box, but Ctrl+Y doesn't bring the text back, so it's pressed
- * only on a prompt already in the transcript; over an empty box a second one would quit Claude, and
- * mid-turn it could stop the turn. Null once the box is clear.
+ * /rewind puts the rewound prompt back in the box, and one taller than the pane hides the row every send
+ * looks for (`inputBoxRow`). Only a rewind may clear it, and only its own prompt: Ctrl+Y doesn't bring
+ * back what Ctrl+C clears, and over an empty box Ctrl+C is the first of the two that quit Claude.
  */
-async function clearTallLeftover(sessionId: string, paneId: string): Promise<"no-input-box" | "draft-clear-failed" | null> {
+async function clearTallPrompt(paneId: string, prompt: string): Promise<void> {
   const tail = bareText(tallBoxTail(await capturePane(paneId, { visible: true })));
-  if (tail.length < MIN_LEFTOVER_CHARS || (await nativeStatus(sessionId, { fresh: true })) === "running") return "no-input-box";
-  if (!(await submittedPrompts(sessionId)).some((p) => bareText(p).endsWith(tail))) return "no-input-box";
-  await sendKey(paneId, "C-c");
-  await Bun.sleep(KEY_GAP);
-  const typed = await captureTyped(paneId);
-  return inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed) ? null : "draft-clear-failed";
+  if (tail && bareText(prompt).endsWith(tail)) await sendKey(paneId, "C-c");
 }
 
 /**

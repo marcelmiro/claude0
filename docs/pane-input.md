@@ -16,15 +16,16 @@ order matters — each step clears a widget that would swallow the next step's k
 
 | #   | Step                                                                             | Function                                                           | Refuses with                                                 |
 | --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 1   | A framed input box is on screen (none ⇒ a dialog, or a box taller than the pane) | `inputBoxRow`, `clearTallLeftover`                                 | `no-input-box`, `draft-clear-failed`                         |
+| 1   | A framed input box is on screen (none ⇒ a dialog, or a box taller than the pane) | `inputBoxRow`                                                      | `no-input-box`                                               |
 | 2   | Hand focus back from the agent list / footer task item                           | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
 | 3   | Dismiss background-task notification rows                                        | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
 | 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy)        | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
 | 5   | Classify the input, ghost text dropped                                           | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
 
-Step 1's exception: a completed `/rewind` puts the prompt back in full, and one taller than the
-pane pushes the box's top rule off screen. When the rows in view end a prompt already in the
-transcript, Ctrl+C clears the box and the send goes on. A tall draft of the user's own still refuses.
+A completed `/rewind` puts the prompt back in full, and one taller than the pane pushes the box's top
+rule off screen, where step 1 would refuse every later send. So the rewind clears a prompt that tall
+itself (`clearTallPrompt`), right after putting it there. A send never does: Ctrl+C can't be undone, and
+a tall draft may be the user's.
 
 The bridge runs everything that types into one session's pane in the order it was asked for
 (`inOrder`, `bridge/key-queue.ts`), Stop included. And a pane is a session's only while its Claude
