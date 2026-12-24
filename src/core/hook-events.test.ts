@@ -1,12 +1,4 @@
-/**
- * I/O coverage for the hook event-log reader. The pure edge truth-table is
- * pinned in `event-status.test.ts`; this file pins the fs-touching paths:
- * append-order/corruption tolerance in `readEvents`, and the pending-tool-call
- * sourcing/closing logic.
- *
- * `./../../test/helpers/home` MUST stay the first import — it redirects $HOME to a
- * temp dir before `hook-events` → `config` freezes `EVENTS_DIR`.
- */
+/** Must stay the first import: it redirects $HOME before `config` freezes `EVENTS_DIR`. */
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
@@ -34,7 +26,6 @@ beforeEach(() => {
   mkdirSync(EVENTS_DIR, { recursive: true });
 });
 
-/** Write `events` to a session log, one JSON object per line (append order). */
 function writeLog(sessionId: string, events: HookEvent[]): void {
   writeFileSync(eventLogPath(sessionId), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
 }
@@ -43,10 +34,8 @@ function ev(partial: Partial<HookEvent> & { hook_event_name: HookEvent["hook_eve
   return { session_id: "s", cwd: "/tmp", transcript_path: transcript, ...partial };
 }
 
-// --- contextWindowSize (the window Claude Code reports on tool/Stop events) ---------
-
 test("contextWindowSize: the newest main-thread event's size; a subagent's is skipped", () => {
-  // logged_at: event.sh stamps every line Claude Code's input produces.
+  // event.sh stamps logged_at on every line that is Claude Code's own input.
   const cw = (n: number) => ({ logged_at: 1, context_window: { context_window_size: n } });
   writeLog("w", [
     ev({ hook_event_name: "PreToolUse", ...cw(1_000_000) }, "/t"),
@@ -92,36 +81,32 @@ test("stopCarriesContextWindow: reads a Stop logged with spaced JSON, as the log
   expect(stopCarriesContextWindow(spaced({ hook_event_name: "UserPromptSubmit" }))).toBeNull();
 });
 
-// --- eventSourcedStatus (pure edges: status = newest determining edge) ---------
-
 test("open PreToolUse → running", async () => {
   const id = "sess-running";
   writeLog(id, [
     ev({ hook_event_name: "UserPromptSubmit" }, "x"),
     ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_1" }, "x"),
   ]);
-  expect(await eventSourcedStatus(id)).toBe("running");
+  expect(eventSourcedStatus(id)).toBe("running");
 });
 
 test("a stale dangling tool from a prior turn does NOT demote a fresh running turn", async () => {
-  // A dropped PostToolUse leaves an open PreToolUse; a new turn then starts
-  // (UserPromptSubmit). Pairing the open tool would read this as `ready` and re-fire
-  // a spurious turnComplete every cycle. Pure edges keep it `running` — status is
-  // whatever the newest edge says.
+  // A lost PostToolUse leaves the old call open. Pairing it would read `ready` here and send a
+  // false turn-end ping every cycle.
   const id = "sess-stale-dangling";
   writeLog(id, [
     ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_old" }, "x"), // never closed
     ev({ hook_event_name: "Stop" }, "x"),
     ev({ hook_event_name: "UserPromptSubmit" }, "x"),
   ]);
-  expect(await eventSourcedStatus(id)).toBe("running");
+  expect(eventSourcedStatus(id)).toBe("running");
 });
 
 test("Stop edge → ready; no event log → null", async () => {
   const id = "sess-stop";
   writeLog(id, [ev({ hook_event_name: "Stop" }, "x")]);
-  expect(await eventSourcedStatus(id)).toBe("ready");
-  expect(await eventSourcedStatus("nonexistent-session")).toBeNull();
+  expect(eventSourcedStatus(id)).toBe("ready");
+  expect(eventSourcedStatus("nonexistent-session")).toBeNull();
 });
 
 test("pending AskUserQuestion → waiting", async () => {
@@ -130,10 +115,8 @@ test("pending AskUserQuestion → waiting", async () => {
     ev({ hook_event_name: "UserPromptSubmit" }, "x"),
     ev({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "tu_q" }, "x"),
   ]);
-  expect(await eventSourcedStatus(id)).toBe("waiting");
+  expect(eventSourcedStatus(id)).toBe("waiting");
 });
-
-// --- readEvents ----------------------------------------------------------------
 
 test("readEvents preserves append order", () => {
   const id = "sess-order";
@@ -161,8 +144,6 @@ test("readEvents skips a corrupt/half-written line, keeps the rest", () => {
 test("readEvents returns [] when no log exists", () => {
   expect(readEvents("never-existed")).toEqual([]);
 });
-
-// --- eventsNewestFirst ---------------------------------------------------------
 
 test("eventsNewestFirst is readEvents reversed across the rotated .old half, lines longer than the read window, a torn line and blanks", () => {
   const id = "sess-tail";
@@ -194,7 +175,7 @@ test("eventsNewestFirst yields nothing when no log exists", () => {
 test("eventSourcedStatus: a log of only non-determining edges is idle, not null", async () => {
   const id = "sess-nondetermining";
   writeLog(id, [ev({ hook_event_name: "SubagentStop" }, "x")]);
-  expect(await eventSourcedStatus(id)).toBe("idle");
+  expect(eventSourcedStatus(id)).toBe("idle");
 });
 
 test("pendingToolCall: the turn's Stop in the current half hides an open PreToolUse in .old", () => {
@@ -237,7 +218,7 @@ test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over on
   const readDone = ev({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "r1" }, "x");
   writeLog(id, [plan, read, readDone]);
   expect(pendingToolCall(id)).toBeNull();
-  // Older than the plan is older than the block it held: a failed call there stays over too.
+  // A failed call from before the plan stays over: the thread went on past it to the plan.
   const failed = ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b0" }, "x");
   writeLog(id, [failed, plan, read, readDone]);
   expect(pendingToolCall(id)).toBeNull();
@@ -249,8 +230,6 @@ test("pendingToolCall: a plan rejected with feedback (no PostToolUse) is over on
   writeLog(id, [plan, { ...read, agent_id: "sub" }, { ...readDone, agent_id: "sub" }]);
   expect(pendingToolCall(id)?.toolUseId).toBe("p1");
 });
-
-// --- pendingToolCall -----------------------------------------------------------
 
 test("pendingToolCall sources the last OPEN PreToolUse (A3)", () => {
   const id = "sess-pending";
@@ -280,9 +259,7 @@ test("pendingToolCall returns null when the PreToolUse is closed by PostToolUse"
 });
 
 test("pendingToolCall: an open PreToolUse before the last Stop is stale → null", () => {
-  // A dropped PostToolUse (e.g. a Bash that spawned a detached process holding the
-  // hook's pipe) leaves a PreToolUse open; the turn then ends with Stop. That tool is
-  // NOT still running — without this guard the bridge showed a phantom "running — Bash".
+  // A PostToolUse can get lost: a Bash that spawned a detached process holds the hook's pipe open.
   const id = "sess-stale-pre";
   writeLog(id, [
     ev(
@@ -300,8 +277,6 @@ test("pendingToolCall: an open PreToolUse before the last Stop is stale → null
 });
 
 test("pendingToolCall: a fresh PreToolUse after the last Stop is live → returned", () => {
-  // A stale dangling tool from a prior turn must not mask a genuinely in-flight tool
-  // opened in the current (post-Stop) turn.
   const id = "sess-fresh-after-stop";
   writeLog(id, [
     ev({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "tu_stale", tool_input: { file_path: "/a" } }, "x"),
@@ -315,8 +290,8 @@ test("pendingToolCall: a fresh PreToolUse after the last Stop is live → return
 });
 
 test("pendingToolCall: a subagent's open tool doesn't shadow the main thread's held question", () => {
-  // A subagent's events carry its parent's session id (tagged `agent_id`); background agents
-  // keep opening tools while the main thread is blocked on AskUserQuestion.
+  // A subagent's events carry its parent's session id, and background agents keep opening tools
+  // while the main thread is blocked on a question.
   const id = "sess-subagent-shadow";
   writeLog(id, [
     ev(
@@ -349,10 +324,10 @@ test("pendingToolCall: a question denied from the hook is closed by the close it
   expect(pendingToolCall(id)?.toolUseId).toBe("tu_ask");
   logQuestionClosed({ ...ask, session_id: id });
   expect(pendingToolCall(id)).toBeNull();
-  // No log, no opt-in: the close never creates one (event-sourced status is opt-in by presence).
+  // The close never creates a log: that would opt the session into event-sourced status.
   logQuestionClosed({ ...ask, session_id: "sess-no-log" });
   expect(existsSync(eventLogPath("sess-no-log"))).toBe(false);
-  // Just rotated: the open question sits in `.old` and there is no current file yet.
+  // Just rotated: the open question sits in `.old`, with no current file yet.
   const rotated = "sess-rotated";
   writeLog(rotated, [ask]);
   renameSync(eventLogPath(rotated), `${eventLogPath(rotated)}.old`);
@@ -361,8 +336,7 @@ test("pendingToolCall: a question denied from the hook is closed by the close it
 });
 
 test("pendingToolCall: a question dismissed with Escape is over once the next turn starts", () => {
-  // Escape at the picker logs no PostToolUse and no Stop; the next prompt's
-  // UserPromptSubmit is the first sign the question's turn ended.
+  // Escape at the picker logs no PostToolUse and no Stop.
   const id = "sess-escaped-ask";
   writeLog(id, [
     ev(
@@ -495,15 +469,12 @@ test("pendingToolCall parses ALL questions of a multi-question AskUserQuestion",
   const call = pendingToolCall(id);
   expect(call?.questions).toBeDefined();
   expect(call!.questions!.length).toBe(2);
-  // Singular `question` is questions[0].
   expect(call!.question).toEqual(call!.questions![0]);
   expect(call!.questions![1]!.header).toBe("Color");
   expect(call!.questions![1]!.multiSelect).toBe(true);
   expect(call!.questions![1]!.options.map((o) => o.label)).toEqual(["Red", "Green", "Blue"]);
   expect(call!.questions![1]!.toolUseId).toBe("tu_multi");
 });
-
-// --- compactionInFlight (PreCompact is the newest main-thread edge) ---------------
 
 test("compactionInFlight: a manual /compact from idle is in flight until PostCompact", () => {
   const id = "sess-compact";
@@ -522,7 +493,7 @@ test("compactionInFlight: an auto-compaction mid-turn counts; the turn's next ed
   ];
   writeLog(id, [...turn, ev({ hook_event_name: "PreCompact" }, "x")]);
   expect(compactionInFlight(id)).not.toBeNull();
-  // a PostCompact lost (failed/killed compaction) — the next main-thread edge still ends it
+  // a failed or killed compaction fires no PostCompact
   writeLog(id, [
     ...turn,
     ev({ hook_event_name: "PreCompact" }, "x"),
@@ -558,7 +529,7 @@ test("compactionInFlight: since is when the PreCompact was logged; absent on an 
   expect(compactionInFlight(id)).toEqual({});
 });
 
-// logged_at leads each line, as event.sh stamps it into the object's first brace
+// logged_at first, where event.sh stamps it: typedPromptAfter's regex reads it there.
 const stamped = (at: number, e: Omit<HookEvent, "session_id"> & { tool_response?: string }): HookEvent => ({
   logged_at: at,
   session_id: "tp",
@@ -575,7 +546,7 @@ test("typedPromptAfter: the newest typed prompt after the anchor, skipping task 
     stamped(330, { hook_event_name: "UserPromptSubmit", prompt: '<agent-message from="a1">\nreport' }),
   ]);
   expect(typedPromptAfter("tp", 150_000)).toBe(300_000);
-  // nothing typed after the anchor: the walk stops at older lines instead of returning "old ask"
+  // nothing typed after the anchor
   expect(typedPromptAfter("tp", 305_000)).toBeNull();
   expect(typedPromptAfter("none", 0)).toBeNull();
 });

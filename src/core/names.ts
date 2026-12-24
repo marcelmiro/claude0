@@ -8,25 +8,17 @@ import { takeLock, updateFile } from "./shared-file";
 /** Per-draw budget for the bridge's naming loop, which nothing awaits. */
 export const BACKGROUND_NAMING_TIMEOUT_MS = 60_000;
 
-/** One process names at a time, so the monitor and the bridge don't both pay for the same session. Null: another is naming. */
+/** One process names at a time, so the monitor and the bridge don't both pay for a session. Null: another is naming. */
 export const takeNamingLock = (): (() => void) | null => takeLock("naming");
 
-// ---------------------------------------------------------------------------
-// Naming skip/cooldown — shared by the monitor and the bridge so a failed or
-// fresh generation backs off across processes. One marker file per sessionId
-// (mtime = when the cooldown started), per the concurrent-writers convention —
-// a shared JSON map would let one process's stale copy clobber the other's
-// just-set cooldown and defeat the drift-thrash guard.
-// ---------------------------------------------------------------------------
-
+// One marker file per sessionId, its mtime the start of the cooldown. In a shared JSON map, one
+// process's stale copy would clobber a cooldown the other just set.
 const NAMING_SKIP_DIR = `${PATHS.dir}/naming-skip`;
 const NAMING_SKIP_TTL = 5 * 60_000; // renames: the drift-thrash guard
-// A failed attempt on a NEVER-named session is usually "transcript not ready yet"
-// (a fresh /clear) — there's no name to churn, so back off briefly
-// instead of leaving the session unnamed for the full rename cooldown.
+// A failure on a never-named session is usually "transcript not ready yet" (a fresh /clear), and there is no name to churn.
 const NAMING_RETRY_UNNAMED = 60_000;
 
-/** Cooldown start age (ms) per sessionId; expired marker files are unlinked as seen. */
+/** Milliseconds since each session's cooldown started, by sessionId. */
 export async function loadNamingSkips(): Promise<Map<string, number>> {
   const live = new Map<string, number>();
   try {
@@ -50,15 +42,12 @@ export async function loadNamingSkips(): Promise<Map<string, number>> {
   return live;
 }
 
-/** True while a session's cooldown blocks another attempt: named sessions back off
- *  the full rename TTL; never-named ones retry after NAMING_RETRY_UNNAMED. */
 export function inNamingCooldown(skips: Map<string, number>, sessionId: string, cache: NameCache): boolean {
   const elapsed = skips.get(sessionId);
   if (elapsed === undefined) return false;
   return elapsed < (cache.names[sessionId] ? NAMING_SKIP_TTL : NAMING_RETRY_UNNAMED);
 }
 
-/** Start (or restart) a session's naming cooldown. */
 export async function setNamingSkip(sessionId: string): Promise<void> {
   try {
     await Bun.write(`${NAMING_SKIP_DIR}/${sessionId}`, ""); // creates the dir
@@ -67,10 +56,6 @@ export async function setNamingSkip(sessionId: string): Promise<void> {
   }
 }
 
-/**
- * True when a session needs a fresh AI name: unnamed, or its newest prompt
- * is no longer the one the current name was generated from.
- */
 export function needsNaming(cache: NameCache, sessionId: string, currentSignal: string): boolean {
   if (!cache.names[sessionId]) return true;
   return !!currentSignal && currentSignal !== (cache.sources[sessionId] || "");
@@ -78,50 +63,34 @@ export function needsNaming(cache: NameCache, sessionId: string, currentSignal: 
 
 export interface NameCache {
   version: 6;
-  names: Record<string, string>; // sessionId → AI-generated name (human-readable, e.g. "Fix Auth")
+  names: Record<string, string>; // sessionId → name in title form ("Fix Auth")
   sources: Record<string, string>; // sessionId → the prompt it was named from
-  /** sessionId → transcript bytes when the name was written. Drives the
-   *  re-baseline rule (see `shouldRebaseline`); absent when none was recorded:
-   *  that entry keeps its anchor until its next rename records a size. */
+  /** sessionId → transcript bytes when the name was written (`shouldRebaseline`). */
   sizes?: Record<string, number>;
 }
 
-/** A session that has more than doubled since it was named has usually outgrown
- *  that name — an opening bug question that became a page redesign. Renames pass
- *  the current name as a stability anchor, and the anchor is strong enough that a
- *  stale name never self-corrects; past this growth factor we drop it and let the
- *  namer re-derive the subject from scratch. */
+/** Past this growth a session has usually outgrown its name. Renames show the namer the current
+ *  name (the anchor), which is strong enough that a stale one never corrects itself. */
 const REBASELINE_GROWTH = 2;
 
-/** True when the anchor should be withheld so the name is re-derived from scratch. */
+/** True when the anchor should be withheld, so the name is derived from scratch. */
 export function shouldRebaseline(cache: NameCache, sessionId: string, transcriptBytes: number): boolean {
   const prior = cache.sizes?.[sessionId];
   if (!prior || transcriptBytes <= 0) return false; // unknown baseline — keep the anchor
   return transcriptBytes >= prior * REBASELINE_GROWTH;
 }
 
-/**
- * Deterministic abbreviation map applied ONLY by `slugify` (tmux width). Keys are
- * lowercase whole words; both long and short forms map to the compact form so names
- * using either collapse the same way. Best-effort — words outside the
- * map pass through full, and `slugify`'s 24-char cap is the hard width backstop.
- */
+/** Applied only by `slugify`, for tmux width: stored names are never abbreviated. */
 const ABBREV: Record<string, string> = {
   implement: "impl",
   implementation: "impl",
-  impl: "impl",
   configuration: "cfg",
   config: "cfg",
-  cfg: "cfg",
   authentication: "auth",
-  auth: "auth",
   performance: "perf",
-  perf: "perf",
   refactoring: "refactor",
-  refactor: "refactor",
   database: "db",
-  db: "db",
-  // Domain nouns that actually recur in real session names and dominate tab width.
+  // Words that recur in real session names and fill the tab.
   organization: "org",
   organizations: "org",
   integration: "integ",
@@ -153,25 +122,14 @@ const ABBREV: Record<string, string> = {
   classification: "classif",
   classify: "classif",
   deployment: "deploy",
-  deploy: "deploy",
   development: "dev",
-  dev: "dev",
   environment: "env",
-  env: "env",
   infrastructure: "infra",
-  infra: "infra",
   documentation: "docs",
-  docs: "docs",
   generation: "gen",
-  gen: "gen",
 };
 
-/**
- * Conversational refusals/meta-replies the namer echoes when the source prompt is a
- * refusal or a vague follow-up ("I can't help…", "This doesn't appear…"). As a name
- * they read as broken UI, so we reject them and leave the window unnamed until a real
- * signal lands. Matched as case-insensitive prefixes of the raw model output.
- */
+/** Prefixes of raw model output that would read as broken UI if used as a name; the window stays unnamed instead. */
 const HARD_REFUSAL_PREFIXES = [
   "i can't",
   "i cannot",
@@ -193,9 +151,7 @@ const HARD_REFUSAL_PREFIXES = [
   "i need more",
   "i'll need",
   "i cannot help",
-  // First-person openers — a real name is a terse noun/verb phrase ("Fix Auth"),
-  // never a sentence. Catches self-introductions the namer emits when the source is
-  // a non-coding task ("I'm Claude Code, designed for…").
+  // A real name is a noun or verb phrase, never a first-person sentence.
   "i'm",
   "i am",
   "i'll",
@@ -208,38 +164,30 @@ const HARD_REFUSAL_PREFIXES = [
   "hey",
 ];
 
-// Conversational openers that often PRECEDE a real name ("Sure — Dark Mode") —
-// refusal-shaped, but worth stripping and salvaging what follows.
+// These often come before a real name ("Sure — Dark Mode"), so `salvageName` strips them and keeps the rest.
 const OPENER_PREFIXES = ["here's", "here is", "sure", "certainly", "of course", "well,", "actually"];
 
-// Substrings that only appear when the model answered conversationally, not as a name.
-// "claude code" is NOT here: claude0 manages Claude Code, so sessions about it are
-// legitimately named after it ("Claude Code Health Check"). Self-introductions are
-// caught by the "i'm claude" entry and the first-person prefixes above.
+// "claude code" is not here: sessions about Claude Code are rightly named after it ("Claude Code Health Check").
 const NOT_A_NAME_SUBSTRINGS = ["as an ai", "language model", "ai assistant", "i'm claude", "i am claude"];
 
-// A name ending in one of these is a clipped sentence ("Need PR details to").
-// "this"/"that" are deliberately absent — they end real names ("Chat About This")
-// far more often than they signal a clipped sentence.
+// A name ending in one of these is a clipped sentence ("Need PR details to"). "this" and "that" are not
+// here: they more often end real names ("Chat About This").
 const DANGLING_LAST_WORDS = new Set(["to", "an", "a", "the", "of", "for", "with", "and", "or", "on", "in", "by", "from", "is", "are"]);
 
-/** Prefix match on a word boundary: "sure thing" matches "sure", "Surefire" doesn't. */
+/** On a word boundary: "sure thing" matches "sure", "Surefire" doesn't. */
 function matchesPrefix(lower: string, p: string): boolean {
   if (!lower.startsWith(p)) return false;
   const next = lower[p.length];
   return next === undefined || /[\s,.:;!?'—–-]/.test(next);
 }
 
-/** True if the model output reads as a refusal/meta-reply rather than a session name. */
 export function looksLikeRefusal(text: string): boolean {
   const lower = text.trim().toLowerCase();
   if (HARD_REFUSAL_PREFIXES.some((p) => matchesPrefix(lower, p))) return true;
   if (OPENER_PREFIXES.some((p) => matchesPrefix(lower, p))) return true;
   if (NOT_A_NAME_SUBSTRINGS.some((s) => lower.includes(s))) return true;
-  // A name is 1-4 words with no sentence punctuation; a comma or >4 words is a ramble.
+  // A comma or more than 4 words is a sentence, not a name.
   if (lower.includes(",") || lower.split(/\s+/).filter(Boolean).length > 4) return true;
-  // A trailing filler word means a truncated sentence, not a name ("Need PR
-  // details to", "I don't see an") — real names never end mid-phrase.
   const words = lower
     .replace(/[.,;:!?]+$/, "")
     .split(/\s+/)
@@ -248,13 +196,8 @@ export function looksLikeRefusal(text: string): boolean {
   return false;
 }
 
-/**
- * Try to recover a usable name from refusal-shaped output instead of discarding it
- * ("Sure — Dark Mode Toggle" → "Dark Mode Toggle"): strip one conversational OPENER
- * (never a hard refusal — those contain no name), clamp to the first 4 words, drop
- * trailing sentence punctuation. Returns "" when the remainder still reads as a
- * refusal — a rejected name leaves the session unnamed until its next attempt, so salvage tries first.
- */
+/** The name inside refusal-shaped output ("Sure — Dark Mode Toggle" → "Dark Mode Toggle"), or "" when
+ *  there is none. Worth trying: a rejected name leaves the session unnamed until its next attempt. */
 export function salvageName(text: string): string {
   let t = text.trim();
   const lower = t.toLowerCase();
@@ -270,35 +213,21 @@ export function salvageName(text: string): string {
   return t && !looksLikeRefusal(t) ? t : "";
 }
 
-/**
- * Normalize a name to the human-readable shape stored in the cache and shown on the
- * phone and the sidebar verbatim: trim, collapse internal whitespace to single spaces, strip
- * control chars and the window separators (`/`/`⚡`/`🔄`/`+`) that would corrupt the
- * tmux format even after slugify, but KEEP spaces and casing. Capped at 30 chars.
- */
+/** The title form, stored in the cache and shown as is on the phone and the sidebar. At most 30 characters. */
 export function normalizeName(input: string): string {
   const cleaned = input
-    // Control chars, window separators (`/·⚡🔄+` — `·` separates the name
-    // in phone and push labels), and word-joining punctuation (`\ : _ — –`) → space, so
-    // slugify splits on them instead of gluing words
-    // ("clarification—the" → "clarification the", not "clarificationthe"). Hyphen
-    // is intentionally kept (kebab-friendly).
+    // `/⚡🔄+` would corrupt window names, and `·` separates the name in phone and push labels. The
+    // rest become spaces so `slugify` splits there instead of gluing words. A hyphen is kept on purpose.
     .replace(/[\x00-\x1f·⚡🔄+/\\:_—–]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length <= 30) return cleaned;
-  // Trim at a word boundary so the stored name never ends mid-word ("…to be a so").
   const cut = cleaned.slice(0, 30);
   const lastSpace = cut.lastIndexOf(" ");
   return (lastSpace >= 15 ? cut.slice(0, lastSpace) : cut).trim();
 }
 
-/**
- * Slugify a human-readable name to the kebab slug shown on tmux windows: lowercase,
- * abbreviate each word via `ABBREV`, join with `-`, strip remaining non-`[a-z0-9-]`,
- * collapse/trim dashes, and truncate to 24 chars (no trailing dash). Applied at every
- * window-name write; `reverseNameMap` keys on this so the round-trip resolves.
- */
+/** The slug form shown on tmux windows. Every window-name write must use it: `reverseNameMap` keys on it. */
 export function slugify(name: string): string {
   const slug = name
     .toLowerCase()
@@ -308,8 +237,8 @@ export function slugify(name: string): string {
     .replace(/[^a-z0-9-]/g, "")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
-  // A trailing number (the " 2" disambiguation suffix) must survive the width cut, or
-  // two colliding long names land on identical window slugs.
+  // Keep a trailing number (the " 2" that tells two sessions apart) through the cut, or two long names
+  // get the same slug.
   const num = slug.length > 24 ? slug.match(/-(\d+)$/)?.[1] : undefined;
   if (num) return `${slug.slice(0, 23 - num.length).replace(/-+$/, "")}-${num}`;
   return slug.slice(0, 24).replace(/-+$/, "");
@@ -317,78 +246,59 @@ export function slugify(name: string): string {
 
 const CACHE_PATH = `${PATHS.dir}/names.json`;
 
-/**
- * Extract a meaningful title from structured prompts like:
- * "Implement the following plan: # Plan: Claude0 UI Improvements ## Context..."
- * → "Claude0 UI Improvements"
- */
+/** "Implement the following plan: # Plan: Claude0 UI Improvements ## Context..." → "Claude0 UI Improvements" */
 function extractPlanTitle(prompt: string): string {
   if (!prompt) return "";
 
-  // Find first # heading (not ## or deeper)
   const match = prompt.match(/(?:^|\n)# +(.+)/);
   if (!match) return "";
 
   let title = match[1]!.trim();
 
-  // Skip meta headings
   const metaHeadings = ["phase executor prompt", "implementation plan generator"];
   if (metaHeadings.some((m) => title.toLowerCase().includes(m))) return "";
 
-  // Strip category prefixes: "Plan: Title" → "Title"
   title = title.replace(/^(?:Plan|Fix|Feature|Refactor):\s*/i, "");
 
-  // Strip trailing noise: "(4 Changes)", trailing "Plan"
+  // "(4 Changes)"
   title = title.replace(/\s*\(\d+\s+\w+\)\s*$/, "");
   title = title.replace(/\s+Plan\s*$/i, "");
 
   return title.trim();
 }
 
-/** Conversation signals fed to the namer. Assistant replies are optional but matter:
- *  for meta-prompts ("grill me on this plan") the assistant's reply is the only place
- *  the actual subject of the work appears. */
+/** The assistant replies matter: for a meta prompt ("grill me on this plan") they alone name the subject. */
 interface NamingContext {
   firstPrompt: string;
   branch?: string;
   lastPrompt?: string;
   firstAssistant?: string;
   lastAssistant?: string;
-  /** User messages sampled from the middle of the transcript — often the only
-   *  place the actual subject appears when first/last are meta ("begin the task"). */
+  /** From the middle of the transcript: often the only place the subject appears when the first and
+   *  last prompts are meta ("begin the task"). */
   middlePrompts?: string[];
-  /** "Primary Request and Intent" from the latest compaction summary — the best
-   *  global-subject statement for long sessions whose first prompt is a bare
-   *  ticket ID or slash-command boilerplate. */
+  /** "Primary Request and Intent" from the latest compaction summary: the best statement of the subject
+   *  when the first prompt is a bare ticket ID or a slash command. */
   compactIntent?: string;
-  /** Existing cached name, which the bridge passes on drift renames so a still-accurate name is
-   *  kept instead of being re-derived from (and biased toward) the current tail. */
+  /** Passed on drift renames, so a name that still fits is kept instead of derived again from the latest messages. */
   currentName?: string;
-  /** Names already given to other sessions in the same repo. A name is a list
-   *  label, so it only works if it is distinguishable from its neighbours — without
-   *  these, sessions covering one PR of a long migration all land on the migration's
-   *  own name and become indistinguishable in the list. */
+  /** Names of other sessions in the repo. Without them, sessions that each cover one PR of a long
+   *  migration all get the migration's name. */
   siblingNames?: string[];
   /** Only labels the failure log line. */
   sessionId?: string;
-  /** Bounds each draw. 15s by default, low because the monitor exits 20s after it starts;
-   *  the bridge passes `BACKGROUND_NAMING_TIMEOUT_MS`. */
+  /** Per draw. 15s by default, because the monitor exits 20s after it starts. */
   timeoutMs?: number;
 }
 
-/** Assemble the `claude -p` naming prompt from the conversation signals. */
 export function buildNamingPrompt(ctx: NamingContext): string {
   const { firstPrompt, branch, lastPrompt, firstAssistant, lastAssistant, compactIntent, currentName } = ctx;
   const contextParts: string[] = [];
-  // Always anchor on firstPrompt — it's the most reliable signal of intent.
-  // Dropping it when lastPrompt exists caused hallucinated names from
-  // vague follow-ups like "IDK, go check that".
+  // Always include firstPrompt: from a vague follow-up alone ("IDK, go check that") the model invents a name.
   const planTitle = extractPlanTitle(firstPrompt || "");
   if (planTitle) contextParts.push(`Plan title: "${planTitle}"`);
   if (branch) {
-    // Strip ticket prefix (e.g. "ENG-2687-") for naming context. Listed early:
-    // ticket-branch slugs state the deliverable verbatim and are the single most
-    // reliable subject carrier in real transcripts.
+    // Listed early: a ticket branch's slug is the most reliable statement of the subject.
     const branchContext = branch.replace(new RegExp(`^${TICKET_ID_SOURCE}-?`, "i"), "");
     if (branchContext && branchContext !== "main" && branchContext !== "master") {
       contextParts.push(`Branch: "${branchContext}"`);
@@ -428,24 +338,16 @@ Reply with ONLY the name, nothing else.
 ${contextParts.join("\n")}`;
 }
 
-/**
- * How many candidates to draw per naming. The same context re-run gives materially
- * different names on long multi-topic sessions ("Contact Self-Heal Flow" vs "SNS
- * Restructure" vs a refusal), so one draw is a coin flip on exactly the sessions
- * that are hardest to name. Draws run concurrently — wall time stays one call.
- */
+/** The same context gives different names on long multi-topic sessions, so a single draw is a coin
+ *  flip. Draws run at once, so the wait stays that of one call. */
 const NAME_SAMPLES = 3;
 
-/** Word set of a name, for candidate agreement scoring. */
 function nameWords(name: string): Set<string> {
   return new Set(name.toLowerCase().split(/\s+/).filter(Boolean));
 }
 
-/**
- * Pick the candidate the others most agree with (highest summed Jaccard overlap):
- * the shared subject survives across draws while each draw's idiosyncratic word
- * does not, so the medoid is the consensus name. Ties go to the earlier draw.
- */
+/** The candidate whose words overlap most with the others (summed Jaccard): the shared subject
+ *  survives, one draw's odd word doesn't. Ties go to the earlier draw. */
 export function pickConsensusName(candidates: string[]): string {
   const names = candidates.filter(Boolean);
   if (names.length <= 1) return names[0] ?? "";
@@ -469,11 +371,7 @@ export function pickConsensusName(candidates: string[]): string {
   return names[bestIdx]!;
 }
 
-/**
- * AI-powered name generation using `claude -p`. Returns a normalized Title-Case name
- * or empty string on failure/refusal. Draws `NAME_SAMPLES` candidates and returns the
- * one the others agree with most.
- */
+/** "" on failure or refusal. */
 export async function generateAIName(ctx: NamingContext): Promise<string> {
   if (!ctx.firstPrompt && !ctx.lastPrompt) return "";
   const draws = await Promise.all(Array.from({ length: NAME_SAMPLES }, () => generateOneName(ctx)));
@@ -485,8 +383,7 @@ export async function generateAIName(ctx: NamingContext): Promise<string> {
 const NAMING_LOG = `${PATHS.dir}/naming.log`;
 const NAMING_LOG_MAX = 256 * 1024;
 
-/** A file, not stderr: the monitor's tmux `#()` stderr is discarded. Rotates to `.1`
- *  past NAMING_LOG_MAX. */
+/** A file, not stderr: tmux discards the stderr of the monitor's `#()` job. */
 async function logNamingFailure(line: string): Promise<void> {
   try {
     const { appendFile, rename, stat } = await import("fs/promises");
@@ -504,8 +401,8 @@ async function logNamingFailure(line: string): Promise<void> {
   }
 }
 
-/** Claude CLI error text printed to stdout with exit 0. Phrases, never single words —
- *  "credit" or "error" alone is also a real session subject ("YC Credits Audit"). */
+/** The Claude CLI prints some errors to stdout with exit 0. Phrases, never single words: "credit" is also a
+ *  real session subject ("YC Credits Audit"). */
 export function looksLikeCliError(text: string): boolean {
   const lower = text.trim().toLowerCase();
   return lower.startsWith("api error") || lower.includes("credit balance");
@@ -513,20 +410,17 @@ export function looksLikeCliError(text: string): boolean {
 
 const clip = (s: string) => JSON.stringify(s.trim().replace(/\s+/g, " ").slice(0, 200));
 
-/** One `claude -p` draw: a name, or why there isn't one. */
 async function generateOneName(ctx: NamingContext): Promise<{ name: string; failure?: string }> {
   const run = await claudePrint({ input: buildNamingPrompt(ctx), timeoutMs: ctx.timeoutMs ?? 15_000 });
   if ("error" in run) return { name: "", failure: run.error };
   if (looksLikeCliError(run.text)) return { name: "", failure: `error output ${clip(run.text)}` };
-  // Refusal-shaped output: try to salvage a name from it before giving up —
-  // rejection leaves the session unnamed until its next attempt.
   const usable = looksLikeRefusal(run.text) ? salvageName(run.text) : run.text;
   if (!usable) return { name: "", failure: `refusal ${clip(run.text)}` };
   const name = normalizeName(usable);
   return name ? { name } : { name: "", failure: `empty after normalize ${clip(run.text)}` };
 }
 
-/** `names.json`; null for any other version, which starts fresh (names regenerate on the next monitor/bridge cycle). */
+/** Null for any other version: the cache starts fresh and names are generated again. */
 export function parseNameCache(text: string): NameCache | null {
   const parsed = parseJson(text);
   const names = isRecord(parsed) && parsed.version === 6 ? recordOf(parsed.names, "string") : undefined;
@@ -544,15 +438,14 @@ export async function loadNameCache(): Promise<NameCache> {
     if (cache) return cache;
   } catch (err) {
     traceCatch(err);
-    // No cache or malformed
   }
   return emptyNameCache();
 }
 
 /**
- * Change `names.json`: the only way to write it. `change` edits the cache as it is on disk now
- * and returns whether to save it. Returns that cache, or null when the update failed: a file
- * that couldn't be read is left alone, never replaced by an empty one.
+ * The only way to write `names.json`. `change` edits the cache as it is on disk now and returns
+ * whether to save it. Null when the update failed: a file that couldn't be read is left alone,
+ * never replaced by an empty one.
  */
 export function updateNameCache(change: (cache: NameCache) => boolean): NameCache | null {
   try {
@@ -566,7 +459,6 @@ export function updateNameCache(change: (cache: NameCache) => boolean): NameCach
   }
 }
 
-/** A generated name, with what later ticks compare against to decide on a rename. */
 export interface NewName {
   sessionId: string;
   name: string;
@@ -576,7 +468,7 @@ export interface NewName {
   bytes: number;
 }
 
-/** Save freshly generated names, pruning a large cache of sessions whose transcripts are gone. Returns the saved cache, null when it couldn't be saved. */
+/** Returns the saved cache, null when it couldn't be saved. */
 export async function saveNames(named: NewName[], projectsDir: string): Promise<NameCache | null> {
   const large = Object.keys((await loadNameCache()).names).length > PRUNE_ABOVE;
   const live = large ? await transcriptIds(projectsDir) : null;
@@ -592,10 +484,7 @@ export async function saveNames(named: NewName[], projectsDir: string): Promise<
   });
 }
 
-/**
- * Drop cache entries whose session no longer exists on disk (transcripts age out on
- * Claude's retention). Returns true when anything was removed.
- */
+/** Drops sessions whose transcript Claude's retention has deleted. True when anything was removed. */
 export function pruneNameCache(cache: NameCache, liveSessionIds: Set<string>): boolean {
   let pruned = false;
   for (const id of Object.keys(cache.names)) {
@@ -608,10 +497,10 @@ export function pruneNameCache(cache: NameCache, liveSessionIds: Set<string>): b
   return pruned;
 }
 
-/** Prune past this many names: the scan of every project dir isn't worth it for fewer. */
+/** For fewer names, scanning every project dir isn't worth it. */
 const PRUNE_ABOVE = 500;
 
-/** Every session id with a transcript on disk; null when the scan fails, so a partial list never prunes. */
+/** Null when the scan fails, so a partial list never prunes. */
 async function transcriptIds(projectsDir: string): Promise<Set<string> | null> {
   try {
     const ids = new Set<string>();
@@ -625,23 +514,16 @@ async function transcriptIds(projectsDir: string): Promise<Set<string> | null> {
   }
 }
 
-/**
- * Naming order: each session's position in `cache.names`, which is the order sessions
- * were first named — JSON keeps string-key insertion order, and renames assign in place.
- * Feeds `disambiguateNames` so the earliest-named of a colliding group keeps the base name.
- */
+/** Each session's position in the order sessions were first named: JSON keeps insertion order, and a rename assigns in place. */
 export function nameOrder(cache: NameCache): Map<string, number> {
   return new Map(Object.keys(cache.names).map((id, i) => [id, i]));
 }
 
 /**
- * Give a fork its parent's name, so it collides and reads as "<name> 2" from its first
- * tick instead of sitting unnamed. `signal` is the fork's current naming signal (its
- * copied transcript's last prompt), so drift renames it on its first prompt of its own.
- * The size baseline of 1 forces `shouldRebaseline` on that rename: the inherited name
- * must not be passed as the stability anchor, or the namer — told to keep a current name
- * that still fits, which a fork's shared subject does — would keep the parent's name.
- * No-op (false) when the parent is unnamed or the fork already has a name.
+ * Give a fork its parent's name, so it reads as "<name> 2" from its first tick. `signal` is the
+ * fork's latest prompt now, copied from the parent, so its first own prompt triggers a rename.
+ * The size of 1 withholds the anchor from that rename: shown the parent's name, which still fits,
+ * the namer would keep it.
  */
 export function inheritName(cache: NameCache, parentId: string, forkId: string, signal: string): boolean {
   const name = cache.names[parentId];
@@ -652,10 +534,7 @@ export function inheritName(cache: NameCache, parentId: string, forkId: string, 
   return true;
 }
 
-/**
- * Get the AI-generated session name from the cache.
- * Returns empty string if unset (window stays "{repo}" until naming completes).
- */
+/** "" until the session is named. */
 export function getSessionName(sessionId: string, cache: NameCache): string {
   return cache.names[sessionId] || "";
 }
