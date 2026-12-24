@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
+import { HOOK_FILES } from "../core/config";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
 import { has, isOneOf, isRecord, str } from "../core/parse";
@@ -181,7 +182,7 @@ export async function dev(args: string[]) {
     if ((command === "pane" && rest.length > 1) || (command === "say" && !text.length)) throw new Error(usage);
     const sessionId = session[0];
     if (sessionId !== undefined && !isValidSessionId(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
-    const files = await loadPaneSessions(`${p.c0}/panes`);
+    const files = await loadPaneSessions(`${p.c0}/${HOOK_FILES.panes}`);
     // Live means a Claude process on the pane's tty: a pane whose Claude exited is a shell that
     // keeps its panes/ file and Claude's last screen, and typed text there runs as a command.
     const ttys = new Set((await findClaudeProcesses()).map((proc) => `/dev/${proc.tty}`));
