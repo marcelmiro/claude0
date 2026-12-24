@@ -1076,7 +1076,10 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
   seedQuestionEvent(id, "tuq_1");
   // Simulate the question-hook holding this question.
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
+  writeFileSync(
+    join(PENDING_DIR, `${id}.json`),
+    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
+  );
   const r = await answerSessionQuestion(id, [1], "tuq_1");
   expect(r).toEqual({ ok: true });
   // A question decision was written carrying the selected label (keyed by question text).
@@ -1091,7 +1094,10 @@ test("answerSessionQuestion: toolUseId mismatch → stale-question, current ques
   // already-resolved question) must not consume it with selections the user made
   // against different options.
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current" }));
+  writeFileSync(
+    join(PENDING_DIR, `${id}.json`),
+    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current", pid: process.pid }),
+  );
   expect(await answerSessionQuestion(id, [0], "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
@@ -1100,7 +1106,10 @@ test("answerSessionQuestion: matching toolUseId → answers via the file channel
   const id = "q-pinned";
   seedQuestionEvent(id, "tuq_1");
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
+  writeFileSync(
+    join(PENDING_DIR, `${id}.json`),
+    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
+  );
   expect(await answerSessionQuestion(id, [1], "tuq_1")).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec).toMatchObject({ tool_use_id: "tuq_1", answers: { Pick: "B" } });
@@ -1151,7 +1160,10 @@ test("clarifySessionQuestion: hook holding → writes a clarify decision, no pan
   const id = "q-clarify";
   seedQuestionEvent(id, "tuq_1");
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1" }));
+  writeFileSync(
+    join(PENDING_DIR, `${id}.json`),
+    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", pid: process.pid }),
+  );
   expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: true });
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", clarify: true });
@@ -1162,7 +1174,10 @@ test("clarifySessionQuestion: a stale card's question id → stale-question, the
   const id = "q-clarify-stale";
   seedQuestionEvent(id, "tuq_current");
   mkdirSync(PENDING_DIR, { recursive: true });
-  writeFileSync(join(PENDING_DIR, `${id}.json`), JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current" }));
+  writeFileSync(
+    join(PENDING_DIR, `${id}.json`),
+    JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_current", pid: process.pid }),
+  );
   expect(await clarifySessionQuestion(id, "tuq_stale")).toEqual({ ok: false, reason: "stale-question" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });

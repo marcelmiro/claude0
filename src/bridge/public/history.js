@@ -137,9 +137,9 @@ export function History() {
   /** @param {HistoryRow} row */
   const renderRow = (row) => {
     const title = listTitle(row);
-    // Search shows WHY it matched; browse shows how the session ended (or its summary).
+    // Search shows WHY it matched; browse shows how the session ended.
     // Never echo the title as the sub-line.
-    const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || row.summary || "";
+    const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || "";
     const sub = rawSub && rawSub !== title ? rawSub : "";
     return html`
       <button type="button" class="row" key=${row.id} onClick=${() => rootRef.current && openHistoryRow(row, q, rootRef.current)}>

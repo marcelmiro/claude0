@@ -196,7 +196,7 @@ test("a fork of a handoff shares its root, independent of inbox order, archive a
     reason: "turn-done",
     since: 10 - i,
   }));
-  rows[3]!.running = { finishAt: 100 };
+  rows[3]!.running = true;
   store.saveSnapshot(
     rows.map((s) => ({ sessionId: s.id, data: JSON.stringify(s) })),
     10,

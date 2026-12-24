@@ -127,7 +127,6 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       repo: s.repo,
       repoPath: s.repoPath,
       branch: s.branch,
-      autoResumed: p?.autoResumed,
       // AI name from the shared cache (discovery only maps names onto
       // unmatched sessions, so look active ones up directly). Unnamed sessions
       // title on a first-prompt snippet — what the user asked for identifies
@@ -136,7 +135,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       empty: !s.firstPrompt || undefined,
       reason: pending?.name === "AskUserQuestion" && pending.question ? "question" : s.status === "waiting" ? "approval" : "turn-done",
       since,
-      running: eff === "running" ? { finishAt: Number.MAX_SAFE_INTEGER } : undefined,
+      running: eff === "running" || undefined,
       script: scriptWait ? true : undefined,
       // a Running ⏳ row ages from when the script-wait STATE began (age = time
       // in state, like every other section): the observed turn→script

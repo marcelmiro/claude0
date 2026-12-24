@@ -220,17 +220,13 @@ export function mergeTick(
 export function computeAggregate(state: State): AggregateStatus {
   let needsAttention = 0;
   let running = 0;
-  let waiting = 0;
-  let ready = 0;
 
   for (const s of Object.values(state.sessions)) {
     if (s.needsAttention) needsAttention++;
     if (s.status === "running") running++;
-    if (s.status === "waiting") waiting++;
-    if (s.status === "ready") ready++;
   }
 
-  return { needsAttention, running, waiting, ready };
+  return { needsAttention, running };
 }
 
 /**

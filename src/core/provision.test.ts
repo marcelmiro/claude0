@@ -9,16 +9,8 @@ import "../../test/helpers/home";
 import { TEST_HOME } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import {
-  HOST_PACKAGES,
-  PRODUCT_UNITS,
-  SYSCTL_FILE,
-  planProvision,
-  executeProvision,
-  guidedStops,
-  ensureBridgeEnv,
-  renderDryRun,
-} from "./provision";
+import { HOST_PACKAGES, SYSCTL_FILE, planProvision, executeProvision, guidedStops, ensureBridgeEnv, renderDryRun } from "./provision";
+import { PRODUCT_UNITS } from "./doctor";
 import type { Command, ProvisionContext, ProvisionStep, SystemState } from "./provision";
 
 const ctx: ProvisionContext = {

@@ -117,16 +117,12 @@ function makeScope() {
 
   // Fetch-event dispatch: returns what respondWith settled to (undefined when the
   // handler fell through — the "never intercepted" assertion).
-  async function dispatchFetch(request: Record<string, unknown>, ids: { clientId?: string; resultingClientId?: string } = {}) {
+  async function dispatchFetch(request: Record<string, unknown>) {
     let responded: Promise<Response> | undefined;
     const ev = {
       request,
-      ...ids,
       respondWith(p: Promise<Response>) {
         responded = p;
-      },
-      waitUntil(p: Promise<unknown>) {
-        p.catch(() => {});
       },
     };
     for (const fn of listeners.get("fetch") ?? []) fn(ev);

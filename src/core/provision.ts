@@ -8,7 +8,7 @@
 
 import { existsSync, mkdirSync, appendFileSync, readFileSync } from "node:fs";
 import { claudeLoggedIn } from "./claude-formats";
-import { probe, servesPortkey } from "./doctor";
+import { PRODUCT_UNITS, probe, servesPortkey } from "./doctor";
 import { readText } from "./config";
 
 /** apt packages the host workload needs. lsof: background-script liveness probes.
@@ -30,9 +30,6 @@ export const HOST_PACKAGES = [
   "unzip",
   "netcat-openbsd",
 ] as const;
-
-/** The product units setup installs and enables (snapshot-check is personal ops, deploy/aws/). */
-export const PRODUCT_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
 
 export const SYSCTL_FILE = "/etc/sysctl.d/99-claude0-inotify.conf";
 // Per-UID and shared by every Claude session; exhaustion is a hard ENOSPC crash

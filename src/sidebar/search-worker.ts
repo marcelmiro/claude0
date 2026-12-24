@@ -29,7 +29,6 @@ function runQuery(entries: SearchEntry[], q: string, limit: number): { total: nu
       branch: e.branch,
       projectPath: e.projectPath,
       modified: e.modified.getTime(),
-      ...(e.matchField ? { matchField: e.matchField } : {}),
       ...(e.matchSnippet ? { matchSnippet: e.matchSnippet } : {}),
     })),
   };

@@ -21,7 +21,7 @@ describe("orderInboxRows", () => {
         sess({ id: "done1", archivedAt: NOW - H }),
         sess({ id: "park-snz", disposition: { kind: "snoozed", until: NOW + 2 * H, at: NOW - 2 * H } }),
         sess({ id: "park-blk", disposition: { kind: "blocked", note: "waiting on keys", at: NOW - 3 * H } }),
-        sess({ id: "run", running: { finishAt: NOW + H } }),
+        sess({ id: "run", running: true }),
         sess({ id: "needs" }),
       ],
       new Map(),
@@ -44,10 +44,7 @@ describe("orderInboxRows", () => {
 
   test("a script-waiting running row ages from the script handover, like the sidebar", () => {
     const rows = orderInboxRows(
-      [
-        sess({ id: "scr", running: { finishAt: Number.MAX_SAFE_INTEGER }, script: true, scriptSince: NOW - 10 * 60_000 }),
-        sess({ id: "turn", running: { finishAt: Number.MAX_SAFE_INTEGER } }),
-      ],
+      [sess({ id: "scr", running: true, script: true, scriptSince: NOW - 10 * 60_000 }), sess({ id: "turn", running: true })],
       new Map(),
       NOW,
     );
@@ -73,7 +70,7 @@ describe("orderInboxRows", () => {
 
   test("discovery-only newborns append within their section, since = now", () => {
     const rows = orderInboxRows(
-      [sess({ id: "needs" }), sess({ id: "run", running: { finishAt: NOW + H } })],
+      [sess({ id: "needs" }), sess({ id: "run", running: true })],
       new Map([
         ["born-run", seen({ status: "running" })],
         ["born-ready", seen({ status: "ready" })],

@@ -54,14 +54,13 @@ export async function discoverSessions(opts?: {
   skipArchived?: boolean;
   nameMap?: Record<string, string>;
   archivedTtlMs?: number;
-}): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
+}): Promise<{ sessions: Session[] }> {
   const projectsDir = PATHS.transcripts;
 
   // Process hook events before discovery to pick up fresh pane→sessionId mappings
   const paneSessionMap = Object.fromEntries(paneSessionCache);
   const {
     changed: hookChanged,
-    changedPaneIds: hookChangedPanes,
     // The persisted map (the same source `claude0 list` trusts) is a fallback for panes the
     // in-memory cache has pruned: a freshly-launched session's hook event can be read on
     // a cycle before its pane has a running claude process, and without this fallback
@@ -116,7 +115,6 @@ export async function discoverSessions(opts?: {
   // command-line --resume id: it's the launch id and never changes, so it would miss
   // nothing the hook didn't already report yet fire spuriously every cycle — and caching
   // it would clobber the post-/clear mapping back onto the stale id.
-  const changedPaneIds = new Set<string>(hookChangedPanes);
 
   // Enrich active sessions that still couldn't resolve a session ID
   await enrichUnmatchedSessions(
@@ -165,7 +163,7 @@ export async function discoverSessions(opts?: {
 
   const sessions = [...activeSessions, ...archivedSessions];
   await attachLastTurn(sessions);
-  return { sessions, changedPaneIds };
+  return { sessions };
 }
 
 /**

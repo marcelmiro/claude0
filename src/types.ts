@@ -34,8 +34,6 @@ export interface Session {
   lastCapture?: string;
   /** Where `status` came from: Claude's native status file › event-sourced hook log › viewport scraper. */
   statusSource?: "event" | "scraper" | "native";
-  /** Ready but still waiting on a live run_in_background script (⏳). Visibility only. */
-  scriptWaiting?: boolean;
 }
 
 /**
@@ -126,8 +124,6 @@ export interface State {
 export interface AggregateStatus {
   needsAttention: number;
   running: number;
-  waiting: number;
-  ready: number;
 }
 
 export interface TransitionEvent {
@@ -169,9 +165,7 @@ export interface WizardRepo {
   path: string; // absolute repo/worktree path
   currentBranch: string; // checked-out branch
   isWorktree?: boolean; // true = a linked worktree row nested under its base repo
-  isLastWorktree?: boolean; // true = last worktree child of its base
   hasSession?: boolean; // true = base repo has an active/recent session (sorts to top)
-  worktreeCount?: number; // linked worktrees under this base (from git worktree list)
   head?: string; // worktree rows: checked-out commit sha
   committedAt?: number; // worktree rows: that commit's time (epoch ms)
 }
@@ -235,8 +229,7 @@ export interface Config {
  * Raw Claude Code hook payload, verbatim (snake_case). One JSON object per line
  * in `events/<session_id>.jsonl`, read through `parseHookEvent` (core/claude-formats.ts).
  * `event-status.test.ts` parses the committed fixtures (`hooks/*.json`) with it and
- * feeds them straight to `deriveStatus`, so this IS the on-disk shape — no normalization layer.
- * Re-exported from `core/event-status.ts` to satisfy the test import path.
+ * feeds them straight to `edgeStatus`, so this IS the on-disk shape — no normalization layer.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
 export interface HookEvent {
@@ -604,8 +597,7 @@ export type Written<T> = T extends object
  * parsed by every reader that has to decide which answer channel to use.
  *
  * `pid` is the holding hook's own process id — readers probe it to tell a live hold from
- * one orphaned by a killed hook. It is optional because a marker written by a hook
- * installed before the pid stamp carries no liveness info and must stay trusted.
+ * one orphaned by a killed hook.
  */
 export interface PendingHold {
   sessionId?: string;
@@ -624,9 +616,6 @@ export interface PendingApproval {
   tool: string;
   tool_use_id: string;
   input: ToolInput | undefined;
-  /** Absent ⇒ approval. "question" records are a
-   * held AskUserQuestion intercept and are filtered out of the approvals list. */
-  kind?: "approval" | "question";
 }
 
 export interface PendingQuestion {
@@ -886,7 +875,7 @@ export interface SessionRow {
 export type TierKey = "uncommitted" | "unpushed" | "pushed";
 
 /** Which field a query matched, for the "why did this row show up" line in both UIs. */
-export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
+export type MatchField = "firstPrompt" | "name" | "branch" | "repo" | "content";
 
 /** One row of `GET /history`: a session from the windowless archive, live or not. */
 export interface HistoryRow {
@@ -894,7 +883,6 @@ export interface HistoryRow {
   repo: string;
   branch: string;
   name: string;
-  summary: string;
   firstPrompt: string;
   lastAssistant?: string;
   /** ISO. */

@@ -148,10 +148,10 @@ function transcriptFiles(root: string): string[] {
   return files;
 }
 
-async function mineVocab(root = PATHS.transcripts): Promise<PersonalVocab> {
+async function mineVocab(): Promise<PersonalVocab> {
   const stats: TermStats = new Map();
   let prompts = 0;
-  for (const f of transcriptFiles(root)) {
+  for (const f of transcriptFiles(PATHS.transcripts)) {
     try {
       for await (const { line } of completeLines(f, { maxBytes: MAX_PROMPT_LINE })) {
         const text = humanPromptText(line);
@@ -210,8 +210,9 @@ const MINE_RETRY_MS = 60 * 60 * 1000;
  * Re-mine in a child process when the file is missing or a day old. Fire-and-forget and
  * single-flight: a dictation never waits on it — it uses whatever vocabulary exists.
  */
-export function refreshVocabIfStale(now = Date.now()): void {
+export function refreshVocabIfStale(): void {
   if (mining) return;
+  const now = Date.now();
   const v = readPersonalVocab();
   if (v && now - v.generatedAt < VOCAB_MAX_AGE_MS) return;
   // A run that died without writing the file would otherwise restart the multi-minute

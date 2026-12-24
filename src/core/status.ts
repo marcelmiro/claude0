@@ -200,9 +200,6 @@ function parseContextPercent(capturedOutput: string): number | undefined {
   return undefined;
 }
 
-// Relative-time formatting is shared with the phone UI — see `shared/time-ago.js`.
-export { formatTimeAgo } from "../shared/time-ago.js";
-
 /**
  * The instant a session last did something, for display. Prefers the last
  * conversational turn over the transcript's file mtime: bookkeeping writes and bulk

@@ -19,19 +19,13 @@ export interface SearchEntry {
   baseRepoPath: string;
   repo: string;
   branch: string;
-  summary: string;
   firstPrompt: string; // truncated for display (~200 chars)
   name: string; // AI name from cache
   modified: Date;
-  messageCount: number;
   searchText: string; // pre-built lowercase concat of the metadata fields; conversation prose is in the index
   /** Last assistant message text (truncated) — display sub-line for archived rows. */
   lastAssistant?: string;
   isActive: boolean;
-  activePaneId?: string;
-  activeSessionName?: string;
-  activeWindowIndex?: number;
-  activeStatus?: Session["status"];
   /** Set by searchEntries on returned entries: where the query matched. */
   matchField?: MatchField;
   /** Set alongside matchField for content-ish fields: text around the first hit. */
@@ -45,8 +39,6 @@ interface TranscriptHeader {
   sessionId: string;
   fullPath: string;
   firstPrompt: string;
-  summary: string;
-  messageCount: number;
   modified: string;
   gitBranch: string;
   projectPath: string;
@@ -83,8 +75,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         .split("/")
         .pop()!
         .replace(/\.jsonl$/, "");
-      // Skip subagent files (contain "/" in relative portion beyond project dir)
-      if (path.includes("/subagents/")) continue;
       if (!seen.has(sessionId)) {
         looseJsonlPaths.push(path);
         seen.add(sessionId);
@@ -120,7 +110,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
       const activeSession = activeById.get(entry.sessionId);
 
       const searchText = [
-        entry.summary,
         entry.firstPrompt,
         aiName,
         aiName ? slugify(aiName) : "", // abbreviated slug so "impl" still matches "Implementation Cleanup"
@@ -139,19 +128,13 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         baseRepoPath,
         repo,
         branch: entry.gitBranch || "",
-        summary: (entry.summary || "").replace(/\s+/g, " ").trim(),
         firstPrompt: (entry.firstPrompt || "").replace(/\s+/g, " ").trim(),
         name: aiName,
         // Real conversational recency when the transcript yields it; file mtime otherwise.
         modified: entry.lastTurnAt !== undefined ? new Date(entry.lastTurnAt) : new Date(entry.modified),
-        messageCount: entry.messageCount,
         searchText,
         lastAssistant: entry.lastAssistant,
         isActive: !!activeSession,
-        activePaneId: activeSession?.tmuxPane?.paneId,
-        activeSessionName: activeSession?.tmuxPane?.sessionName,
-        activeWindowIndex: activeSession?.tmuxPane?.windowIndex,
-        activeStatus: activeSession?.status,
       } satisfies SearchEntry;
     }),
   );
@@ -196,7 +179,6 @@ export function scoreEntryDetailed(
   }
 
   const namedFields: Array<[MatchField, string]> = [
-    ["summary", entry.summary?.toLowerCase() || ""],
     ["firstPrompt", entry.firstPrompt?.toLowerCase() || ""],
     ["name", entry.name?.toLowerCase() || ""],
     ["branch", entry.branch?.toLowerCase() || ""],
@@ -331,8 +313,6 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
       sessionId,
       fullPath: filePath,
       firstPrompt: firstPromptDisplay,
-      summary: "",
-      messageCount: 0,
       modified: new Date(stat.mtimeMs).toISOString(),
       gitBranch,
       projectPath,
@@ -400,12 +380,7 @@ export function searchEntries(
       // only for content-ish fields: name/branch/repo are already visible on the row.
       entry.matchField = match?.field;
       entry.matchWord = match?.field === "content" ? match.word : undefined;
-      entry.matchSnippet =
-        match?.field === "summary"
-          ? buildSnippet(entry.summary, match.word)
-          : match?.field === "firstPrompt"
-            ? buildSnippet(entry.firstPrompt, match.word)
-            : undefined;
+      entry.matchSnippet = match?.field === "firstPrompt" ? buildSnippet(entry.firstPrompt, match.word) : undefined;
       scored.push({ entry, score });
     }
   }

@@ -68,7 +68,7 @@ export interface InboxSession {
   reason: "question" | "approval" | "turn-done";
   /** When it entered its current activity state. */
   since: number;
-  running?: { finishAt: number };
+  running?: boolean;
   disposition?: Disposition;
   archivedAt?: number;
   /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
@@ -78,8 +78,6 @@ export interface InboxSession {
   /** Where the session lives on disk — resume-on-demand runs `claude -r` here. */
   repoPath?: string;
   branch?: string;
-  /** A woken snooze already auto-reopened its pane — never spawn twice. */
-  autoResumed?: boolean;
   /** Turn is over but a live run_in_background script is still going (the ⏳ mark). */
   script?: boolean;
   /** The monitor's attention flag (state.json) — the same ⚡ the tmux window name and portkey show. */
@@ -124,14 +122,14 @@ export function parseInboxSession(text: string): SnapshotRow | null {
     !has(v, "since", "number")
   )
     return null;
-  const { running, real, pr, workScan } = v;
+  const { real, pr, workScan } = v;
   const row: Written<SnapshotRow> = {
     id: v.id,
     repo: v.repo,
     name: v.name,
     reason: v.reason,
     since: v.since,
-    running: isRecord(running) && has(running, "finishAt", "number") ? { finishAt: running.finishAt } : undefined,
+    running: bool(v.running),
     fromSnooze: bool(v.fromSnooze),
     real:
       isRecord(real) && has(real, "paneId", "string") && has(real, "target", "string") && hasOneOf(real, "status", PANE_STATUSES)
@@ -236,10 +234,7 @@ export function sectionOf(s: InboxSession, now: number): Section | null {
     }
     return "parked";
   }
-  if (s.running) {
-    if (s.running.finishAt > now) return "running";
-    return "needs-you"; // finished while unattended — the timestamp IS the transition
-  }
+  if (s.running) return "running";
   // Every live session sitting at a prompt is unfinished business: it files
   // under Needs You until dispatched — reply, snooze, block, or archive. (A
   // neutral OPEN bucket for prompt-sitters existed briefly; lived-with verdict
@@ -249,9 +244,6 @@ export function sectionOf(s: InboxSession, now: number): Section | null {
 
 /** Effective "in this state since" for age display (accounts for derived flips). */
 export function effectiveSince(s: InboxSession, now: number): number {
-  if (s.running && s.running.finishAt <= now && !s.disposition && !s.archivedAt) {
-    return s.running.finishAt; // finished while unattended — age from finish
-  }
   if (s.disposition?.kind === "snoozed" && s.disposition.until <= now) {
     return s.disposition.until; // age from the wake moment
   }
@@ -316,14 +308,14 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
 import type { InboxStore } from "./inbox-store";
 
 /**
- * A row as the snapshot stores it: without the authored facts (disposition, archived,
- * autoResumed), which composeSessions overlays from their own tables and which the activity
+ * A row as the snapshot stores it: without the authored facts (disposition,
+ * archived), which composeSessions overlays from their own tables and which the activity
  * snapshot must never shadow.
  */
-type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "autoResumed" | "group">;
+type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "group">;
 
 export function stripOverlay(s: InboxSession): SnapshotRow {
-  const { disposition, archivedAt, autoResumed, group, ...rest } = s;
+  const { disposition, archivedAt, group, ...rest } = s;
   return rest;
 }
 
@@ -355,7 +347,6 @@ export function composeSessions(store: InboxStore): InboxSession[] {
       d.kind === "snoozed"
         ? { kind: "snoozed", until: d.until, at: d.createdAt }
         : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
-    s.autoResumed = d.autoResumed;
   }
   for (const [id, at] of store.archivedAt()) {
     const s = byId.get(id);

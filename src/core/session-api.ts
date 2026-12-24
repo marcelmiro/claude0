@@ -326,7 +326,7 @@ export async function forkSession(store: InboxStore | null, sessionId: string, r
  * the listed session's; the naming signal is the transcript the fork was copied from
  * (`sourceId`, which differs while a parked job owns the pane). Never throws.
  */
-export async function seedForkName(parentId: string, sourceId: string, forkId: string): Promise<void> {
+async function seedForkName(parentId: string, sourceId: string, forkId: string): Promise<void> {
   try {
     const path = await resolveTranscriptPath(sourceId);
     const signal = path ? getLatestUserPrompt(path) : "";
@@ -962,7 +962,7 @@ export async function pendingScriptsFor(paths: string[], liveSince: number | nul
 }
 
 /** A message still in Claude's input queue: its text, or when Claude Code enqueued it without one. */
-export type QueuedEntry = string | { enqueuedAt: number };
+type QueuedEntry = string | { enqueuedAt: number };
 
 // Sends the bridge saw Claude queue, oldest first: `from`..`to` brackets the enqueue (the
 // pre-send mark to the read that found it). Only the bridge process records any.
@@ -1535,7 +1535,7 @@ export function hasOpenQuestion(pending: PendingToolCall | null): pending is Pen
 }
 
 /** One keystroke action in a composed message — image paste, caption text, or submit. */
-export type MessageStep =
+type MessageStep =
   | { kind: "paste"; text: string } // bracketed-paste an image path → becomes [Image #N]
   | { kind: "literal"; text: string } // type caption text literally
   | { kind: "enter" }; // submit
@@ -1561,10 +1561,10 @@ export function composeMessageSteps(text: string, imagePaths: string[] = []): Me
  * (see `isSubmittedText`), a draft the phone copied into the message, or a draft on top of a
  * held stash (`prepareInput`).
  */
-export type DraftAction = "none" | "stash" | "discard";
+type DraftAction = "none" | "stash" | "discard";
 
 /** One step in the full send plan — the message steps plus the draft guard. */
-export type SendStep =
+type SendStep =
   | { kind: "stash" } // Claude's own Ctrl+S stash of a Mac-side draft; Claude pops it on our submit, `restashAfterSubmit` puts it back
   | { kind: "discard" } // cut the draft (killInput), never brought back
   | { kind: "text"; text: string } // text-only: the proven coalescing-safe literal+Enter

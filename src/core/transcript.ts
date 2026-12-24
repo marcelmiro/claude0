@@ -18,8 +18,6 @@
  * is dropped (per-line try/parse). Forward-compat with claude minor versions.
  */
 
-// Re-export so the contract test can import these from "./transcript".
-export type { TranscriptBlock, TranscriptTurn } from "../types";
 import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
 import { unwrapPastedContent } from "./pasted-content";
 import { parseRecord } from "./claude-formats";

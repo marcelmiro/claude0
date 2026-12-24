@@ -79,11 +79,10 @@ export function disambiguateByRepo(
 
 /**
  * Build a display label: ticket+name > ticket+suffix > name > branch.
- * `nameOverride` (e.g. a disambiguated name) replaces `session.name` when provided.
  */
-export function buildSessionLabel(session: Session, nameOverride?: string): string {
+export function buildSessionLabel(session: Session): string {
   const ticket = extractTicketId(session.branch);
-  const name = nameOverride ?? session.name;
+  const name = session.name;
   if (ticket && name) return `${ticket} · ${name}`;
   if (ticket) {
     let suffix = session.branch.includes("/") ? session.branch.split("/").pop()! : session.branch;

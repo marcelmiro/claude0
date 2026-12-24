@@ -166,7 +166,6 @@ export function runSidebarRenderer(): void {
   // the daemon remembers may now name an unrelated window (see the tick)
   let tmuxEpoch: string | null = null;
   let standing = false; // currently active (markers allow)
-  let lastMinute = -1;
 
   function reloadSessions(): void {
     try {
@@ -1882,8 +1881,6 @@ export function runSidebarRenderer(): void {
     } catch (err) {
       traceCatch(err);
     }
-    const minute = Math.floor(Date.now() / 60_000);
-    if (minute !== lastMinute) lastMinute = minute;
     // an unfocused wheel hold has no next key to end it: release it so the
     // glance surface brings this window's own session back into view
     for (const win of wins.values()) {

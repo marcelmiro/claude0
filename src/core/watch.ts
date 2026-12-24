@@ -14,7 +14,9 @@ import { existsSync, watch, type FSWatcher } from "node:fs";
 import { EVENTS_DIR } from "./hook-events";
 import { traceCatch } from "./debug";
 
-export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): () => void {
+const DEBOUNCE_MS = 150;
+
+export function watchEvents(cb: (sessionId: string) => void): () => void {
   if (!existsSync(EVENTS_DIR)) return () => {};
 
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -32,7 +34,7 @@ export function watchEvents(cb: (sessionId: string) => void, debounceMs = 150): 
         setTimeout(() => {
           timers.delete(sessionId);
           cb(sessionId);
-        }, debounceMs),
+        }, DEBOUNCE_MS),
       );
     });
   } catch (err) {

@@ -16,14 +16,8 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import {
-  parseTranscript,
-  parseActiveBranch,
-  lastAssistantMessage,
-  recordProse,
-  type TranscriptBlock,
-  type TranscriptTurn,
-} from "./transcript";
+import { parseTranscript, parseActiveBranch, lastAssistantMessage, recordProse } from "./transcript";
+import type { TranscriptBlock, TranscriptTurn } from "../types";
 import { fixture } from "../../test/helpers/fixture";
 import { parseRecord } from "./claude-formats";
 import { rawQuestions } from "./jsonl-reader";

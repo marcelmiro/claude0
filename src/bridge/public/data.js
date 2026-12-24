@@ -67,6 +67,7 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("../../types").SessionTranscript} SessionTranscript
  */
 
+const CACHED_SESSIONS = 20;
 // Last-fetched payloads per session, so re-opening a session paints instantly
 // (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
 // hopping between sessions doesn't grow memory unchecked.
@@ -75,12 +76,11 @@ import { traceCatch } from "./trace.js";
  * @param {Map<K, V>} map
  * @param {K} key
  * @param {V} value
- * @param {number} [max]
  */
-export function boundedSet(map, key, value, max = 20) {
+export function boundedSet(map, key, value) {
   map.delete(key); // re-insert → newest position
   map.set(key, value);
-  if (map.size > max) {
+  if (map.size > CACHED_SESSIONS) {
     const oldest = map.keys().next();
     if (!oldest.done) map.delete(oldest.value);
   }
@@ -712,9 +712,8 @@ let openSubChain = Promise.resolve();
 // (handOverSource). Reconnects and rebases re-post without it — they aren't a look.
 const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null, handover = false) =>
   post("/stream/open", { sessionId, rev, handover: handover ? true : undefined }); // a failed one: the fallback GET path still keeps the thread alive
-/** @param {string | null} sessionId */
-function openSubscription(sessionId) {
-  openSubChain = openSubChain.then(() => postSubscription(sessionId));
+function closeSubscription() {
+  openSubChain = openSubChain.then(() => postSubscription(null));
 }
 // Bring the open thread current, then subscribe declaring the rev now held. The GET is
 // the bulk path (compressed, with a tiny `unchanged` when the held copy is current), so the
@@ -1066,7 +1065,7 @@ export function back() {
   endWait("resume", "left");
   threadUnconfirmedSince = 0;
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
-  openSubscription(null); // tear down the transcript push + its server-side watcher
+  closeSubscription(); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   // A search keeps its results for Back, even after opening a live row or restoring it.

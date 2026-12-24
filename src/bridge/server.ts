@@ -1124,7 +1124,6 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
       repo: e.repo,
       branch: e.branch,
       name: e.name,
-      summary: e.summary,
       firstPrompt: e.firstPrompt,
       lastAssistant: e.lastAssistant,
       modified: e.modified.toISOString(),
@@ -1829,7 +1828,6 @@ const relTo = (root: string, abs: string) => relative(root, abs);
 /** Protected routes by exact path, keyed `<method> <path>`. */
 const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${keyof BridgePosts}`, Handler> = {
   "GET /sessions": async () => json(await sessionsPayload()),
-  "GET /pending": () => json(listPendingApprovals()),
   // EventSource can't set headers, so the deviceId rides a query param here.
   "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");

@@ -982,7 +982,7 @@ export async function resolveSetupRole(
   return role;
 }
 
-export interface SetupOptions {
+interface SetupOptions {
   tz?: string;
   swapGb?: string;
   dryRun?: boolean;
@@ -1658,7 +1658,7 @@ export async function restoreSessions(): Promise<void> {
     return;
   }
 
-  if (!map.sessions || Object.keys(map.sessions).length === 0) {
+  if (Object.keys(map.sessions).length === 0) {
     console.log("No Claude sessions to restore.");
     return;
   }

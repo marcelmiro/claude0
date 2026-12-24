@@ -260,10 +260,9 @@ export function Detail() {
     })),
     ...agents.filter((a) => a.status === "running").map((a) => ({ at: Date.parse(a.startedAt || "") })),
   ];
-  const shownLive = activeWork;
   const workflowsStalled = workflowsLive.filter((wf) => workflowStalled(wf.progress, tick.value)).length;
   const pillLabel =
-    shownLive > 0
+    activeWork > 0
       ? [
           workflowsLive.length > 0 &&
             `${plural(workflowsLive.length, "workflow")} running${workflowsStalled > 0 ? `, ${workflowsStalled} stalled` : ""}`,
@@ -916,14 +915,14 @@ export function Detail() {
             ${
               (agents.length > 0 || activeWork > 0 || bgp.ended.length > 0) &&
               html`<button
-              class="agentspill${shownLive > 0 ? "" : " archive"}"
+              class="agentspill${activeWork > 0 ? "" : " archive"}"
               onClick=${() => (showAgents.value = true)}
               aria-label=${`Background work: ${pillLabel}`}
               aria-haspopup="dialog"
               aria-expanded=${showAgents.value}
             >
               ${
-                shownLive > 0
+                activeWork > 0
                   ? html`${
                       workflowsLive.length > 0 &&
                       html`<span class="slot">🧩<span class="run${workflowsStalled > 0 ? " stalled" : ""}">${workflowsLive.length}</span></span>`

@@ -13,7 +13,7 @@ docblocks carry the implementation detail. Decisions:
   may only seed an absent row, `seedSnapshotRow`).
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
   non-running, non-parked, non-archived live session is Needs You. Observed status
-  edges are written as `transition` events, for history only. A derived finish (a `finishAt` passing) and a due snooze also land in Needs You.
+  edges are written as `transition` events, for history only. A due snooze also lands in Needs You.
 - **Sort.** Needs You: oldest-ignored first, one band, shared by every surface. Parked:
   snoozed before blocked; snoozed by soonest wake, blocked by least time blocked. The two
   stay separate groups because a future wake time and a past block start share no sort key.

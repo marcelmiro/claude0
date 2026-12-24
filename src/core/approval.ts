@@ -104,12 +104,10 @@ const QUESTION_MAX_HOLD_MS = QUESTION_HOLD_MS + 10_000;
  * its own pid; when that process is gone the marker was orphaned (hook killed or crashed
  * mid-block) and nothing will ever read a decision written for it — so callers must fall
  * back to driving the pane instead of writing into the void. The `ts` bound additionally
- * rules out an unrelated process that inherited a recycled pid. Markers with no pid come
- * from a hook installed before the pid stamp and are trusted, so an un-upgraded hook
- * behaves exactly as it did before.
+ * rules out an unrelated process that inherited a recycled pid.
  */
 function holdIsLive(raw: PendingHold): boolean {
-  if (typeof raw.pid !== "number") return true;
+  if (raw.pid === undefined) return false;
   // Question holds poll for hours; the ts bound must match their window or every
   // reader would reap a perfectly live question hold ten minutes in.
   const maxMs = raw.kind === "question" ? QUESTION_MAX_HOLD_MS : MAX_HOLD_MS;

@@ -73,15 +73,15 @@ import { traceCatch } from "./trace.js";
 /** @type {Map<string, import("./state.js").PendingSend>} */
 const lastSends = new Map();
 
-// Downscale a picked image in-browser to ≤1568px long edge (Claude's max useful
-// resolution) and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
+const MAX_IMAGE_EDGE = 1568; // px; Claude's max useful resolution
+// Downscale a picked image in-browser to that long edge and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
 // back to the original File if the browser can't decode it. `imageOrientation:"from-image"`
 // honours EXIF rotation so portrait photos don't arrive sideways.
 /** @param {File} file */
-async function downscale(file, maxEdge = 1568, quality = 0.85) {
+async function downscale(file) {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
+    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bmp.width, bmp.height));
     const w = Math.max(1, Math.round(bmp.width * scale));
     const h = Math.max(1, Math.round(bmp.height * scale));
     const canvas = document.createElement("canvas");
@@ -92,7 +92,7 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
     ctx.drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
     /** @type {Blob | null} */
-    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
     return blob || file;
   } catch (err) {
     traceCatch(err);

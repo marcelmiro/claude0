@@ -29,9 +29,9 @@ import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
 /** One doctor probe outcome. Warnings never affect the exit code. */
-export type DoctorStatus = "ok" | "warn" | "fail";
+type DoctorStatus = "ok" | "warn" | "fail";
 
-export interface DoctorResult {
+interface DoctorResult {
   status: DoctorStatus;
   label: string;
 }
@@ -52,7 +52,7 @@ export interface DoctorContext {
   hookScripts: readonly string[];
 }
 
-export interface DoctorCheck {
+interface DoctorCheck {
   name: string;
   run(ctx: DoctorContext): Promise<DoctorResult[]>;
 }
@@ -67,7 +67,8 @@ export const CLIENT_TOOLS = ["git", "bun", "mosh"] as const;
 const ESSENTIAL_TOOLS = [...REQUIRED_TOOLS, "gh", "lsof", "nc"] as const;
 /** What the host workload additionally needs. */
 const HOST_TOOLS = ["claude0", "zsh", "curl", "mosh-server", "bwrap", "socat"] as const;
-const HOST_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
+/** The product units setup installs and enables (snapshot-check is personal ops, deploy/aws/). */
+export const PRODUCT_UNITS = ["tmux.service", "claude0-bridge.service", "claude0-monitor.service", "claude0-daemon.service"] as const;
 
 const ok = (label: string): DoctorResult => ({ status: "ok", label });
 const warn = (label: string): DoctorResult => ({ status: "warn", label });
@@ -325,7 +326,7 @@ function unitsCheck(): DoctorCheck {
     async run(ctx) {
       if (!existsSync("/run/systemd/system")) return [fail("systemd is not running")];
       const results: DoctorResult[] = [];
-      for (const unit of HOST_UNITS) {
+      for (const unit of PRODUCT_UNITS) {
         const active = (await probe(["systemctl", "--user", "is-active", unit])).out;
         const enabled = (await probe(["systemctl", "--user", "is-enabled", unit])).out;
         results.push(active === "active" ? ok(`${unit} active`) : fail(`${unit} active = ${active || "<empty>"} (expected active)`));

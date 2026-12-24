@@ -194,7 +194,16 @@ export function listTitle(s) {
  */
 export function archivedSession(row) {
   if (row.isActive) return null;
-  return { ...row, label: listTitle(row), status: "archived", lastTurn: row.modified, pending: null, unread: false, messageCount: 0 };
+  return {
+    ...row,
+    label: listTitle(row),
+    status: "archived",
+    lastTurn: row.modified,
+    pending: null,
+    unread: false,
+    summary: "",
+    messageCount: 0,
+  };
 }
 
 /** `1 file`, `3 files`. @param {number} n @param {string} word */

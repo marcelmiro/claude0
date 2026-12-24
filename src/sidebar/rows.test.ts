@@ -56,7 +56,7 @@ const SAMPLE = [
   sess({ id: "n2", reason: "question", since: NOW - 10 * M }),
   sess({
     id: "r1",
-    running: { finishAt: Number.MAX_SAFE_INTEGER },
+    running: true,
     since: NOW - 5 * M,
     real: { paneId: "%1", target: "main:1", status: "running" },
   }),
@@ -102,7 +102,7 @@ describe("renderView", () => {
   });
 
   test("running glyphs: ⚡⏳ unread script-wait, ⏳ script-wait, bare in-flight even when unread", () => {
-    const run = { finishAt: Number.MAX_SAFE_INTEGER };
+    const run = true;
     const rows = [
       sess({
         id: "us",
@@ -316,7 +316,7 @@ describe("renderView", () => {
     ...Array.from({ length: 3 }, (_, i) =>
       sess({
         id: `r${i}`,
-        running: { finishAt: Number.MAX_SAFE_INTEGER },
+        running: true,
         since: NOW - i * M,
         real: { paneId: `%${i}`, target: `main:${i}`, status: "running" },
       }),
