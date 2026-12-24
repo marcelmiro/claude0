@@ -351,9 +351,8 @@ async function run(...texts: string[]): Promise<void> {
     userText(text);
   }
   await answer(texts.join("\n"));
-  const aborted = turn.abort.signal.aborted;
-  turn = null;
-  if (!aborted) await hooks("Stop", { stop_hook_active: false });
+  if (!turn.abort.signal.aborted) await hooks("Stop", { stop_hook_active: false });
+  turn = null; // after the hooks: a message sent while they run is queued
   const next = queue.splice(0);
   for (const _ of next) write({ type: "queue-operation", operation: "dequeue", timestamp: new Date().toISOString(), sessionId });
   if (next.length) return run(...next);
