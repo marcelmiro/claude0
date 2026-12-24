@@ -9,7 +9,6 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync
 import { join } from "node:path";
 import {
   pickPane,
-  tallBoxTail,
   staleDialog,
   landedOnChoice,
   hasOpenQuestion,
@@ -20,7 +19,7 @@ import {
   composeMessageSteps,
   buildSendPlan,
   inputPending,
-  inputBoxRow,
+  inputBox,
   draftText,
   isSubmittedText,
   trustCursor,
@@ -56,7 +55,6 @@ import {
   footerFocused,
   stashPresent,
   parseMacDraft,
-  fitsKillInput,
   isOutgoingEcho,
   parseDialog,
   promptIsFor,
@@ -580,6 +578,22 @@ test("isSubmittedText: new or extended text is a real draft", () => {
 test("isSubmittedText: a short draft is never a leftover, even when it prefixes a past prompt", () => {
   expect(isSubmittedText("1. a", ["1. a\n2. b"])).toBe(false);
   expect(isSubmittedText("yes", ["yes, ship it"])).toBe(false);
+});
+
+test("commandConfirmation: ultracode's own line, under its echo or as the toast mid-turn", () => {
+  const line = "Ultracode on (this session only): dynamic workflows on every task. Effort stays medium.";
+  for (const above of [
+    ["❯ /effort ultracode", `  ⎿  ${line}`, ""],
+    ["  331", " ".repeat(31) + line],
+  ])
+    expect(commandConfirmation([...above, RULE, "❯ ", RULE].join("\n"), "/effort ultracode")).toBe(line);
+});
+
+test("isSubmittedText: a scrolled box shows any part of the prompt", () => {
+  const middle = LONG_PROMPT.slice(10, 60);
+  expect(isSubmittedText(middle, [LONG_PROMPT])).toBe(false);
+  expect(isSubmittedText(middle, [LONG_PROMPT], true)).toBe(true);
+  expect(isSubmittedText(`${middle} edited`, [LONG_PROMPT], true)).toBe(false);
 });
 
 test("inputPending: true while the prompt still holds the unsent message", () => {
@@ -1175,11 +1189,12 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   const fast = { settleMs: 80, deadlineMs: 400 };
   let status: SessionStatus | null = "ready";
   let box = "";
+  let top = RULE;
   const run = (size = prompt.length) =>
     escapeOutcome(
       async () => ({ path, size }),
       async () => status,
-      async () => box,
+      async () => [top, ...box.split("\n").map((l, i) => (i || top !== RULE ? `  ${l}` : `❯ ${l}`)), RULE].join("\n"),
       fast,
     );
 
@@ -1198,6 +1213,10 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
   expect(await run()).toMatchObject({ outcome: "reverted" });
   // A draft at the Mac is not the prompt, even one that starts like it.
   for (box of ["write a", "[Image #1]", "write a story about rain"]) expect(await run()).toBeNull();
+  top = `─── ↑ 3 more ${RULE}`;
+  box = "a story";
+  expect(await run()).toMatchObject({ outcome: "reverted" });
+  top = RULE;
   box = "";
   // No status to go by: never hand back a message that may be getting its answer.
   status = null;
@@ -1415,27 +1434,44 @@ test("trustCursor: null without the gate — a transcript ❯ line is never read
 // Lab captures (Claude Code 2.1.284). With the input box gone the last `❯` row is an echoed prompt,
 // and a message typed into the dialog answers it (a "1" confirmed the switch).
 
-test("inputBoxRow: the framed prompt row, incl. a labelled history rule and shell mode", () => {
-  expect(inputBoxRow(["⏺ ok", RULE, "❯ ", RULE, "  ⏸ manual mode on"])).toBe(2);
-  expect(inputBoxRow(["⏺ ok", "─── History 2/3 " + "─".repeat(30), "❯ /model sonnet", RULE])).toBe(2);
-  expect(inputBoxRow([RULE, "! ", RULE, "  ! for shell mode"])).toBe(1);
-  expect(inputBoxRow([RULE, "❯ first row", "  second row", RULE])).toBe(1);
+test("inputBox: the framed prompt row, incl. a labelled history rule and shell mode", () => {
+  expect(inputBox(["⏺ ok", RULE, "❯ ", RULE, "  ⏸ manual mode on"])?.row).toBe(2);
+  expect(inputBox(["⏺ ok", "─── History 2/3 " + "─".repeat(30), "❯ /model sonnet", RULE])?.row).toBe(2);
+  expect(inputBox([RULE, "! ", RULE, "  ! for shell mode"])?.row).toBe(1);
+  expect(inputBox([RULE, "❯ first row", "  second row", RULE])?.row).toBe(1);
 });
 
 test("model-switch dialog: no input box, so the echoed prompt is not a draft", () => {
   const cap = fixture("viewport/model-switch-dialog.plain.txt");
   expect(cap).toContain("❯ Reply with just the word ok.");
-  expect(inputBoxRow(cap.split("\n"))).toBe(-1);
+  expect(inputBox(cap.split("\n"))).toBe(null);
   expect(inputPending(cap)).toBe(false);
   expect(draftText(cap)).toBe("");
 });
 
-test("inputBoxRow: AskUserQuestion's 'Chat about this' row sits under a rule but isn't the box", () => {
+test("a box Claude scrolls: its rows in view count as part of a longer draft", () => {
+  const footer = "  0/1M (0%) • master • Sonnet 5.6 (medium)";
+  const end = ["● done", `─── ↑ 46 more ${RULE}`, "  draft 60", "", "  draft 61", RULE, footer];
+  const middle = [`─── ↑ 12 more ${RULE}`, "  draft 12", "  draft 13", `─── ↓ 13 more ${RULE}`, footer];
+  const start = [RULE, "❯ ", "  draft 1", `─── ↓ 25 more ${RULE}`, footer];
+  expect(inputBox(end)).toEqual({ row: 2, rows: 3, above: 46, below: 0 });
+  expect(inputBox(middle)).toEqual({ row: 1, rows: 2, above: 12, below: 13 });
+  expect(inputBox(start)).toEqual({ row: 1, rows: 2, above: 0, below: 25 });
+  for (const box of [end, middle, start]) expect(inputPending(box.join("\n"))).toBe(true);
+  // The phone can't "use" what it sees only part of.
+  expect(parseMacDraft(end.join("\n"))).toEqual({ text: "draft 60\n\ndraft 61", stashed: false, shell: false, macOnly: true });
+  expect(inputCursor(middle.join("\n").replace("draft 13", "draft 1\x1b[7m3\x1b[0m"))).toEqual({ row: 13, rows: 27 });
+  const shell = [`─── ↑ 5 more ${RULE}`, "!\u00a0echo 5", "  echo 6", RULE, footer, "  ! for shell mode"].join("\n");
+  expect(parseMacDraft(shell)).toMatchObject({ shell: true, macOnly: true });
+  expect(inputPending(shell)).toBe(false);
+});
+
+test("inputBox: AskUserQuestion's 'Chat about this' row sits under a rule but isn't the box", () => {
   const cap = fixture("viewport/ask-user-question.plain.txt")
     .replace("❯ 1. Red", "  1. Red")
     .replace("  5. Chat about this", "❯ 5. Chat about this");
   expect(cap).toContain("❯ 5. Chat about this");
-  expect(inputBoxRow(cap.split("\n"))).toBe(-1);
+  expect(inputBox(cap.split("\n"))).toBe(null);
 });
 
 test("flattenStyled: the cursor cell on a queued placeholder's first char is ghost, not a draft", () => {
@@ -1622,17 +1658,8 @@ test("parseDialog: an echoed prompt is never a text-only notice's cursor", () =>
   expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1 });
 });
 
-test("tallBoxTail: the visible rows of a box taller than the pane; nothing for a normal box or a dialog", () => {
-  const footer = "  0/1M (0%) • master • Sonnet 5.6 (medium)";
-  expect(tallBoxTail(["  row 58", "", "  row 59", RULE, footer].join("\n"))).toBe("row 58\n\n  row 59");
-  expect(tallBoxTail(["● done", RULE, "❯ row 1", "  row 2", RULE, footer].join("\n"))).toBe("");
-  expect(tallBoxTail([RULE, "❯ row 1", "  row 2", RULE, footer].join("\n"))).toBe("");
-  expect(tallBoxTail(fixture("viewport/permission-prompt-subagent-tall.plain.txt"))).toBe("");
-  expect(tallBoxTail("")).toBe("");
-});
-
-test("inputBoxRow: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {
-  expect(inputBoxRow(["── History 2/3 " + "─".repeat(30), "❯ recalled", RULE])).toBe(1);
+test("inputBox: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {
+  expect(inputBox(["── History 2/3 " + "─".repeat(30), "❯ recalled", RULE])?.row).toBe(1);
   expect(draftText([RULE, "❯ hi", "  ────── x", "  more", RULE].join("\n"))).toBe("hi\n────── x\nmore");
 });
 
@@ -1761,14 +1788,6 @@ test("parseMacDraft: a typed draft, a stash, both, or nothing", () => {
   expect(parseMacDraft([RULE, ghost, RULE].join("\n"))).toBeNull();
   // A dialog covers the box: the echoed prompt above it is not a draft.
   expect(parseMacDraft(fixture("viewport/model-switch-dialog.plain.txt"))).toBeNull();
-});
-
-test("fitsKillInput: a box within half the kill budget fits; a taller one, or none, doesn't", () => {
-  const box = (rows: number) => [RULE, "❯ row 1", ...Array.from({ length: rows - 1 }, (_, i) => `  row ${i + 2}`), RULE];
-  expect(fitsKillInput(box(1))).toBe(true);
-  expect(fitsKillInput(box(6))).toBe(true);
-  expect(fitsKillInput(box(7))).toBe(false);
-  expect(fitsKillInput(fixture("viewport/model-switch-dialog.plain.txt").split("\n"))).toBe(false);
 });
 
 test("isOutgoingEcho: the box mid-send holds a prefix of the message, after any paste placeholders", () => {

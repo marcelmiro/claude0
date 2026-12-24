@@ -69,6 +69,7 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
     traceCatch(err);
   }
   await Bun.write(join(p.config, "settings.json"), JSON.stringify({ hooks, ...(statusLine ? { statusLine } : {}) }, null, 2));
+  mkdirSync(join(p.config, "sessions"), { recursive: true }); // the bridge watches it from its start
   // Skips onboarding and the trust dialog, so Claude opens straight at its input box.
   await Bun.write(
     join(p.config, ".claude.json"),

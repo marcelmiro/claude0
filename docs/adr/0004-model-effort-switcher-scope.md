@@ -43,5 +43,5 @@ reaches the pane on a bad value.
   `~/.claude/statusline.sh` rendering it. The scrape is irreducible, not laziness: there is no
   structured per-session source for effort anywhere. Weighed against the alternatives in
   [ADR 6](0006-wrapping-claude-code.md).
-- Mechanics are guarded by `test/smoke/model-effort.sh`, opt-in because it drives real
-  sessions; it is not part of `bun test`.
+- Mechanics are guarded by an end-to-end scenario that also runs against the installed Claude
+  ([testing](../testing.md)).

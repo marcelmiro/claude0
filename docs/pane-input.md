@@ -14,18 +14,20 @@ Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 `sendMessage`, `setSessionModelEffort` and `rewindSession` all run it before any key. The
 order matters — each step clears a widget that would swallow the next step's keys:
 
-| #   | Step                                                                             | Function                                                           | Refuses with                                                 |
-| --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 1   | A framed input box is on screen (none ⇒ a dialog, or a box taller than the pane) | `inputBoxRow`                                                      | `no-input-box`                                               |
-| 2   | Hand focus back from the agent list / footer task item                           | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
-| 3   | Dismiss background-task notification rows                                        | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
-| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy)        | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
-| 5   | Classify the input, ghost text dropped                                           | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
+| #   | Step                                                                      | Function                                                           | Refuses with                                                 |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 1   | A framed input box is on screen (none ⇒ a dialog)                         | `inputBox`                                                         | `no-input-box`                                               |
+| 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
+| 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
+| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
+| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
 
-A completed `/rewind` puts the prompt back in full, and one taller than the pane pushes the box's top
-rule off screen, where step 1 would refuse every later send. So the rewind clears a prompt that tall
-itself (`clearTallPrompt`), right after putting it there. A send never does: Ctrl+C can't be undone, and
-a tall draft may be the user's.
+Claude scrolls a box taller than `height / 2 - 5` rows (15 in a 40-row pane) and counts the hidden rows
+on its rules, `─── ↑ 46 more ───` above and `─── ↓ 13 more ───` below; its first row in view then has no
+`❯` (2.1.358, full-screen, Claude's default). A capture holds only part of such a draft, so it is stashed
+whole like any other, the phone can't "use" it, and a leftover prompt is recognised by any part of it.
+In Claude's old non-full-screen mode a box taller than the pane has no top rule on screen, and step 1
+refuses the send.
 
 The bridge runs everything that types into one session's pane in the order it was asked for
 (`inOrder`, `bridge/key-queue.ts`), Stop included. And a pane is a session's only while its Claude
@@ -89,8 +91,8 @@ next send cuts it — over-warning for a stash `cutHeldStash` keeps, since its t
 marks the copied text (`claude0-mac-used`) and a send carries it as `usedDraft`, so
 `prepareInput` cuts the Mac's copy rather than stashing it. Whether the phone may copy a
 draft at all is the bridge's call (`MacDraft.macOnly`, "Mac only" on the row): the capture
-holds a paste or image only as its placeholder and a shell draft only as its `!` row, and
-a copy the cut couldn't take whole would stay stashed after it was sent. The capture can't
+holds a paste or image only as its placeholder, a scrolled draft only in part and a shell draft
+only as its `!` row. The capture can't
 mark a wrapped row, so `draftText` tells a typed newline
 from a wrap by row width; its docblock has the rule.
 
@@ -147,8 +149,8 @@ whether the input box was occupied:
     status goes idle (2.1.x), so idle without a marker counts only after a settle time.
   - `reverted`: no marker, the prompt is the newest main-thread record, and either the input
     box holds it again or Claude is idle (`escapeOutcome`). It takes both signs: a background
-    agent keeps Claude's status `busy` after the turn stopped, and a prompt taller than the
-    pane scrolls the box's `❯` row out of the capture. The reply names the prompt's text and
+    agent keeps Claude's status `busy` after the turn stopped, and a paste comes back as its
+    placeholder. The reply names the prompt's text and
     timestamp.
   - Claude still running 3s later: the request fails with `still-running`, so a Stop that
     didn't take is never silent.
