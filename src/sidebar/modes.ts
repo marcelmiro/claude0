@@ -54,7 +54,7 @@ export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
 }
 
 /**
- * ^J/^K skipping worktrees (the inbox's J/K section jump): down to the next
+ * Ctrl+Shift+J/K skipping worktrees (the inbox's J/K section jump): down to the next
  * repo's base row; up to this repo's base, or the previous repo's from a base.
  */
 export function jumpRepo(rows: RepoRow[], cursor: number, dir: 1 | -1): number {
@@ -175,7 +175,7 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
       ? ` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}`
       : ` ${fg(C.dim, search ? "↵ preview  ^j/^k  ⎋ back" : "↵ start  ^j/^k  ⎋ back")}`;
 
-  // rowAtLine is content-relative like the inbox's, offset by the two header lines
+  // rowAtLine is screen-relative here (the inbox's is content-relative), offset by the two header lines
   const shifted: (string | undefined)[] = [undefined, undefined];
   for (let i = 0; i < contentHeight; i++) shifted.push(rowAtLine[scrollTop + i]);
   return {

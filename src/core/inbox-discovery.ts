@@ -48,7 +48,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // deploy, a review) hasn't handed you anything yet, so it holds the row in
   // RUNNING; a session whose only live scripts are services (a dev server, a
   // tunnel) did hand you the turn, so it files under Needs You with ⏳. Same
-  // detector as the tmux ⏳ prefix (cached transcript parse + lsof liveness).
+  // detector as the tmux ⏳ prefix (cached transcript parse + open-fd liveness).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
   const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
   const now = Date.now();
@@ -338,8 +338,8 @@ export function promptStartedRun(prevStatus: string | undefined, prevSince: numb
 
 /**
  * Whether the run that just started is a wake prompt working, not the user's
- * reply: a prompted snooze the daemon already resumed starts running on its
- * own, seconds after boot. Its finished turn keeps the woke mark until the
+ * reply: a prompted snooze whose prompt the daemon already delivered starts
+ * running on its own. Its finished turn keeps the woke mark until the
  * user replies; a plain wake's first run IS the reply, which ends the mark.
  */
 export function isWakePromptRun(d: DispositionRow | undefined): boolean {

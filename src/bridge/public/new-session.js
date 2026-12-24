@@ -22,9 +22,8 @@ export function openNewSession() {
 
 /** @param {RepoEntry} repo */
 export async function launchSession(repo) {
-  // The /sessions/new request blocks until claude boots and its SessionStart hook
-  // registers the new session id (~1-4s). The picker stays up meanwhile with the tapped
-  // row pending (and every row locked, so a second tap can't launch twice), then opens
+  // The /sessions/new request blocks until claude boots and its prompt is live. The
+  // picker stays up meanwhile with the tapped row pending (and every row locked, so a second tap can't launch twice), then opens
   // exactly that session — the id is minted here, so even a launch whose response was
   // lost to the network is found in the list by id. A failure stays on the row, where a
   // second tap retries.

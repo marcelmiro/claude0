@@ -1,6 +1,6 @@
 /**
- * Last *conversational* activity for a session — the timestamp the sidebar and the
- * phone show as a session's age.
+ * Last *conversational* activity for a session — the timestamp a session's age starts
+ * from, until the inbox sees its status change and dates the row from that.
  *
  * Why not the JSONL's file mtime (what `Session.modified` is): Claude Code appends
  * timestamp-less bookkeeping records — `mode`, `permission-mode`, `ai-title`,
@@ -9,8 +9,8 @@
  * activity, so a session idle for weeks can read as minutes old.
  *
  * Conversational records (`type` of `user`/`assistant`, per `transcript.ts`) carry a
- * real `timestamp`; that is what we read, from the end of the file. Results are memoized on the file's mtime, so an
- * unchanged transcript costs one `stat` per discovery cycle.
+ * real `timestamp`; that is what we read, from the end of the file. Results are memoized on the file's mtime, so in a
+ * process that stays up an unchanged transcript costs one `stat` per discovery cycle.
  */
 
 import { Glob } from "bun";
@@ -38,7 +38,7 @@ const inputCache: Memo = new Map();
  * new project dir and only new records land there, its first record parenting onto a uuid
  * that lives in the previous file. So the id can match several files, of which only the
  * newest-written is live (Claude appends nowhere else) — pick it, so every single-file
- * reader (mark-read, restore, age) follows the live conversation rather than a frozen
+ * reader (restore, age) follows the live conversation rather than a frozen
  * copy. Readers that need the WHOLE conversation (the active-branch walk) must instead
  * read every file via `resolveTranscriptPaths` — the cross-file parent link resolves only
  * when the uuid index spans all of them.
@@ -95,7 +95,7 @@ export async function resolveTranscriptPath(sessionId: string, projectsDir?: str
 
 /**
  * The record types that carry conversation. This is what "last turn" means here and in
- * search's tail read (`core/search.ts`) — one definition, so a session's age can never
+ * search's tail read (`core/search.ts`) — one definition, so the last turn can never
  * differ between the inbox and search. `isMeta` user records are Claude's own injections
  * (skill bodies, the reminder a /rename writes), never a turn.
  */

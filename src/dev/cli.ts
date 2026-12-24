@@ -28,7 +28,8 @@ export type Mode = "fixtures" | "sandbox" | "live";
 /**
  * The live sandbox pane to drive: the one whose panes/ file (the SessionStart hook writes it)
  * names the session, or with no id the only live Claude pane, which follows a /clear's new id
- * and a restore's new pane. Several matches refuse (a fork's file names its parent, ADR 25).
+ * and a restore's new pane. Several matches refuse (a fork's file names its
+ * parent until discovery corrects it, ADR 25).
  */
 export function paneFor(files: Record<string, string>, live: string[], sessionId?: string): string {
   const panes = Object.keys(files).filter((pane) => live.includes(pane) && (!sessionId || files[pane] === sessionId));

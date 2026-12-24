@@ -85,7 +85,7 @@
         }
       }
     </script>
-    <!-- Preload every module the app imports: without these, the browser only discovers
+    <!-- Preload the modules the app imports: without these, the browser only discovers
          them after downloading and parsing app.js — a full extra round-trip before any
          vendor code is in flight on a cold/evicted open. -->
     <link rel="modulepreload" href="/markup.js" />
@@ -159,8 +159,7 @@
         --mint: #99ffe4;
         --red: #ff8080;
         --yellow: #ffd866;
-        /* Component-specific surfaces & lines — kept in the palette so every color
-           lives in one place (no magic hex/rgba buried in the rules below). */
+        /* Component-specific surfaces & lines. */
         --code-bg: #000; /* code blocks: deliberately darker than --bg */
         --border: #222; /* nav/dock hairline dividers */
         --doc-fg: #e6e6e6; /* reply-document body text: a step under --fg for long reads */
@@ -324,7 +323,7 @@
         padding: 10px 12px;
         width: 100%;
       }
-      /* group = uppercase repo header + its stack of session cards; headers and cards
+      /* group = uppercase section header + its stack of session cards; headers and cards
          share the same left edge for a clean vertical gutter. */
       .group { margin-top: 10px; }
       .group:first-child { margin-top: 4px; }
@@ -426,7 +425,6 @@
       .age { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .card { background: var(--surface); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
       .card.alert { border: 1px solid var(--peach); }
-      /* Terminal dialog and running tool headings. */
       .who { font-weight: 500; font-size: 13px; margin-bottom: 6px; color: var(--muted); font-family: var(--mono); }
       pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--mint); }
       .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -481,7 +479,7 @@
         -webkit-tap-highlight-color: transparent;
       }
       .tool:active { background: var(--hover); }
-      /* One flex row: the name and the trailing ✓/✗ / timer / chevron never shrink; only
+      /* One flex row: the name and the trailing "failed" / timer / chevron never shrink; only
          the argument (or an edit's dir) ellipsizes, so the outcome survives any width. */
       .tool .tlabel { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
       .tool .tname { flex: 0 0 auto; }
@@ -513,7 +511,6 @@
       @keyframes livepulse { 50% { opacity: 0.25; } }
       /* Time gap between turns (5+ min): a centered clock, the chat convention. */
       .timegap { align-self: center; color: var(--dim-text); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
-      /* Slash-command turn: mono and neutral — "I typed a command", not "I said something". */
       /* An answered question in the thread: the question as a muted left line on a
          hairline rail, the picked answer as a compact right-side user-tinted bubble —
          a conversation exchange, not a tool chip. */
@@ -576,10 +573,10 @@
            the label would jitter sideways on that step. */
         @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
       }
-      /* Tail-first paint: earlier turns are still in flight behind the tail slice. */
       .earlier-turns { height: 1px; }
+      /* Tail-first paint: earlier turns are still in flight behind the tail slice. */
       .tail-loading { color: var(--dim-text); font-size: 12px; padding: 2px 4px 10px; font-family: var(--mono); text-align: center; }
-      /* Dim system/interrupt notice line — not a user bubble (mirrors the TUI ⊘ event line). */
+      /* Dim system/interrupt notice line — not a user bubble (mirrors the desk preview's ⊘ event line). */
       .sysline { color: var(--dim-text); font-size: 12px; padding: 2px 4px; font-family: var(--mono); text-align: center; }
       /* Teammate mailbox messages (the human didn't type them). A report = bylined left
          bubble on a hairline rail (rail takes the sender's tint while expanded); a bare
@@ -647,7 +644,7 @@
          keyed by index, which show different messages after the swap. */
       .scroll.thread { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 8px; overflow-anchor: none; }
       .scroll.thread::before { content: ""; margin-top: auto; }
-      .turnlist { display: contents; } /* DOM-only wrapper; turns stay flex items of .thread */
+      .turnlist { display: contents; } /* DOM-only wrapper; its children stay flex items of .thread */
       /* Each Turn's blocks are wrapped in a .turn div which is the actual flex child.
          Pin it to full width (and let it shrink) so the bubbles' max-width %, the tool
          chip's ellipsis, and the left/right auto-margins all resolve against the SCREEN
@@ -858,7 +855,7 @@
         transform: rotate(-45deg); margin: 0 0 1px 8px; opacity: 0.7; }
       .ch-table[open] summary::after { transform: rotate(45deg); margin-bottom: 3px; }
 
-      /* The fold and the live row share one shape: a full-width 44px row. */
+      /* The fold is a full-width 44px row; the live row stacks its call and note under its head. */
       .wfold-wrap { margin: 0 0 8px; }
       .wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }
       .wfold-body { border-left: 2px solid var(--hair); padding: 4px 0 4px 12px; margin: 4px 0 8px 3px; }
@@ -891,8 +888,7 @@
       .search-nav button:last-child { color: var(--muted); }
       /* ≥44px hit area (Apple HIG) without shifting layout — negative margin offsets the pad */
       .iconbtn { background: none; border: none; padding: 11px 12px; margin: -11px -6px; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; line-height: 1; }
-      /* title = list-row anatomy (status dot + AI name) so the detail header and the
-         home row read as the same object; the dot replaces the old status glyph */
+      /* title = status dot + AI name */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* ConnPill. Loud on purpose: until confirmed, what's shown may be behind the real
@@ -915,7 +911,7 @@
       .attn { background: none; border: 1px solid var(--peach); color: var(--peach); border-radius: 14px; padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
       .attn:active { background: var(--hover); }
 
-      /* bottom dock (composer / terminal dialog) — a flex child, not fixed, so it
+      /* bottom dock (navigation bar + composer) — a flex child, not fixed, so it
          never overlaps the scroll region or sits under the keyboard */
       .dock {
         flex: none;
@@ -939,8 +935,7 @@
       .iphone-pwa .dock-inner { width: 100%; }
       /* Floating button stack — hugs the top edge of the dock, right side. Sits in the dock's
          positioning context so it tracks the dock's top regardless of dock height. Holds
-         the always-on prev/next-prompt pill plus the jump-to-latest button
-         that fades in only when scrolled up. */
+         the prev/next-prompt pill plus the jump-to-latest button. */
       .dockbtns {
         position: absolute;
         right: 14px;
@@ -1484,7 +1479,7 @@
       .row .markglyph { color: var(--muted); margin-right: 7px; font-size: 12px; }
       /* ⚡ = unread, the same mark the Mac puts on the tmux window name */
       .row .zapmark { font-size: 11px; margin-right: 4px; vertical-align: 1px; }
-      /* inbox sections breathe more than repo groups — they're different queues, not
+      /* inbox sections breathe more than History's day groups — they're different queues, not
          one list's subheadings. The header hugs its own rows (tight below) while the
          top margin does the separating. Both visible gaps are pinned to the same 22px:
          between sections 16px margin + the last card's 6px bottom margin, and under
@@ -1506,7 +1501,7 @@
       }
       .donetoggle:active { background: none; color: var(--muted); }
       .donetoggle .chev { display: inline-block; width: 1em; }
-      /* every member of a fork/handoff family leads its sub-line with the family's name, in its color */
+      /* a fork/handoff family's color: on the original's own title, and on the family's name leading every other member's sub-line */
       .familyname { color: var(--group-color); }
       /* a short bar on the left edge, held off the rounded corners so it reads as a mark, not a border */
       .inboxrow.grouped { position: relative; }
@@ -1567,8 +1562,8 @@
       /* relocated-restore note under the button ("worktree gone — resumes in base repo") */
       .restore-note { color: var(--muted); font-size: 12px; }
 
-      /* by the session title, scraped from the pane: context percent (quiet until a threshold
-         colors it), and the permission mode only when it isn't auto */
+      /* by the session title: context percent (quiet until a threshold colors it), and the
+         permission mode, scraped from the pane, only when it isn't auto */
       .navctx { flex: none; margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
       .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
       /* sessions-list ⏳: a ready session mid-background-wait — inline left of the name,
@@ -1836,7 +1831,7 @@
         animation: copied-in 0.14s ease both;
       }
       @keyframes copied-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
-      /* success notice (model/effort confirmation) — like the copied pill but wraps longer text */
+      /* success notice (`notify` in feedback.js) — like the copied pill but wraps longer text */
       .notice-toast {
         position: fixed;
         left: 50%;
@@ -1858,7 +1853,7 @@
       @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
       @keyframes sheet-up { from { transform: translateY(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 
-      /* 🤖 N agents pill in the detail navbar — opens the subagent list; mint while live
+      /* background-work pill in the detail navbar — opens the background-work sheet; mint while live
          (churning-without-needing-you, like the running section) */
       .agentspill {
         flex: none;
@@ -1891,7 +1886,7 @@
       /* nothing running: the pill is an archive entry point, not a status — dim it */
       .agentspill.archive { color: var(--muted); border-color: var(--muted); }
 
-      /* subagent list (an action sheet over the detail) — rows reuse the sheet surface but
+      /* background-work sheet (`AgentList` in agents.js), over the detail — rows reuse the sheet surface but
          lay out left-aligned like list rows (.sheet .agent-row outspecifies the centered
          .sheet button chrome). The list scrolls inside a capped region for many agents. */
       .agents-sheet { max-height: 50dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -1987,7 +1982,7 @@
       }
       .sibnav:active { background: var(--hover); }
 
-      /* The diff / file-browser / reader pushed views. */
+      /* The changed-files list and the single-file diff, pushed over the detail. */
       .files-view {
         position: fixed;
         inset: 0;
@@ -2111,7 +2106,7 @@
       .cbin { color: var(--muted); }
 
       /* Sync chain groups (pushed / committed-not-pushed / uncommitted). The "hasn't left this
-         Mac" marker is one hue with one meaning — peach on the card chip and on the un-landed
+         machine" marker is one hue with one meaning — peach on the card chip and on the un-landed
          group headers and rails. */
       .sync-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--peach); }
       .sync-dot.dot-off { background: transparent; }
@@ -2132,7 +2127,7 @@
       .tier.t-live .tier-body .changerow { border-left-color: rgba(255, 199, 153, 0.5); }
       .tier.t-landed .tier-body .changerow { border-left-color: var(--dim); }
       /* The Worked/Working fold as an outline of steps, on a 4px grid. A row keeps 12px above and below its first line; an open step
-         puts 4px between its note and its calls; nothing else adds space inside the fold. */
+         puts 8px between its note and its calls; nothing else adds space inside the fold. */
       /* The fold header pins at the scroller's top edge: sticky insets count from inside the
          thread's padding (6px, plus the status-bar clearance in the installed app). */
       .reports .ex .wfold-wrap.open > .wfold,

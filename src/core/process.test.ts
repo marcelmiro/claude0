@@ -19,7 +19,7 @@ test("-r short form with a space yields the session id", () => {
 });
 
 test("--fork-session suppresses the parent id (the bug fix)", () => {
-  // The fork resumes FROM the parent but gets its own new id (hook-supplied).
+  // The fork resumes FROM the parent but gets its own new id; --resume names the parent.
   expect(sessionIdFromCommand(`claude --resume=${UUID} --fork-session`)).toBeUndefined();
   expect(sessionIdFromCommand(`claude --resume ${UUID} --fork-session`)).toBeUndefined();
 });

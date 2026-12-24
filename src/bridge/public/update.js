@@ -80,7 +80,7 @@ async function installNewest() {
   });
 }
 
-// The banner names the build that was active when the page last checked, and shell edits
+// The banner goes by the build that was active when the page last checked, and shell edits
 // can land after that; reloading into it would load a stale build. So the tap first fetches
 // the bridge's current build, for at most 5s, then the reload paints whatever is active from
 // the cache, tunnel or not.

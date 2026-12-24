@@ -285,7 +285,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(run("swap", "sudo", `creating ${ctx.swapGb}G swapfile`, commands));
   }
 
-  // timezone — the 24h archive window and staleness heuristics are wall-clock sensitive.
+  // timezone — morning snooze wakes (`wakeAt`, inbox-model.ts) and shown times use the host's local time.
   if (!state.systemd || state.timezone === null) {
     steps.push(blocked("timezone", "sudo", "no timedatectl/systemd — skipping timezone"));
   } else if (state.timezone === ctx.tz) {

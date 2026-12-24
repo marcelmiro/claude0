@@ -266,7 +266,7 @@ describe("renderView", () => {
 
   test("selected parked row gets a detail line with the exact wake", () => {
     const view = renderView(SAMPLE, vs({ focused: true, selectedId: "p1" }), DIMS, NOW);
-    // same string the shared formatter produces (locale-dependent), wired via detailFor
+    // same string the shared formatter produces, wired via detailFor
     expect(view.rows[view.rows.length - 2]).toContain(`until ${fmtWakeAbs(NOW + 3 * H, NOW)}`);
   });
 

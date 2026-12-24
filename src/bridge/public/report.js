@@ -409,9 +409,6 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   </div>`;
 }
 
-// Each finished turn in order: what stayed in view (an answered question, a teammate's
-// report, a compaction, a failed notice), then its reply. A hairline between replies.
-// `hitIn(items)`: the search hit when it falls among those items.
 // The line a turn opens with when it isn't the exchange's first: what woke it. A finished
 // background task names itself; a peer message's card names its sender and carries the time,
 // and a failed task shows its own notice line, so those draw the rule alone.
@@ -424,6 +421,8 @@ function Woke({ sg, newest = false }) {
   </div>`;
 }
 
+// The conversation is what stayed in view: an answered question, a teammate's report, a
+// compaction, a failed notice. `hitIn(items)`: the search hit when it falls among those items.
 /** One turn: what woke it (not on the exchange's first), its conversation, its reply. @param {Seg} sg @param {{ woke: boolean, newest?: boolean, width: number, hitIn: (group: Item[]) => Hit }} o */
 function turnParts(sg, { woke, newest = false, width, hitIn }) {
   const k = sg.body[0]?.i ?? -1;

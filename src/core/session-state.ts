@@ -42,9 +42,9 @@ function mapStatus(status: unknown): SessionStatus | null {
   }
 }
 
-// process.kill(pid, 0) probes liveness without signalling. Single-user macOS:
-// only ESRCH (dead) can throw — EPERM (alive, foreign-owned) cannot arise — so
-// a throw cleanly means "dead".
+// process.kill(pid, 0) probes liveness without signalling. It throws ESRCH
+// when no such process exists and EPERM when the pid now belongs to another user, so
+// a throw means "not this user's Claude any more".
 function pidAlive(pid: unknown): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -144,14 +144,13 @@ export async function shownSessionId(sessionId: string, dir?: string): Promise<s
  * The session id Claude currently owns for a given live PID, from its
  * `<pid>.json` native file — or null when absent/malformed/non-interactive.
  *
- * This is the ONLY correct id for a `--fork-session` pane. A fork's SessionStart
- * hook fires with the PARENT (resume-source) id — the fork's own id isn't minted
- * yet and no second SessionStart follows — so Claude0's hook-owned pane map is
- * permanently wrong for forks, aliasing the fork onto its parent's status/name.
+ * It corrects the hook's id for a `--fork-session` pane. A fork's SessionStart
+ * hook fires with the PARENT (resume-source) id and no second SessionStart follows,
+ * so Claude0's hook-owned pane map aliases the fork onto its parent's status/name
+ * until discovery rewrites that entry.
  * The native file, keyed by the fork's own pid, carries the real id. No
  * pid-liveness check: the caller passes the pid of a process it just saw in `ps`.
- * Pure on `dir` for tests (points at Claude's home, not Claude0's — see the note on
- * `loadNativeStatuses`).
+ * Pure on `dir` for tests (points at Claude's home, not Claude0's).
  */
 export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<string | null> {
   try {
@@ -189,7 +188,7 @@ export async function liveProcessStartedAt(sessionId: string, dir: string = NATI
  * True while a live Claude process hasn't written its per-pid native file yet: the first
  * ~0.6s after launch (measured on 2.1.322), when neither this file nor the SessionStart hook
  * knows its id. False when the native dir doesn't exist at all (a Claude without native
- * files), so callers keep their old fallbacks there.
+ * files), so callers use their fallbacks there.
  */
 export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<boolean> {
   if (await Bun.file(`${dir}/${pid}.json`).exists()) return false;
@@ -207,7 +206,7 @@ export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS
  * (the session has a live parked job, `hasParkedJob`).
  *
  * Native status answers for a SESSION; Claude0 displays a PANE. Those diverge when
- * the pane parks a job (`parkedJobs`): the job runs as its own `kind:"bg"`
+ * the pane parks a job (`parkedJobSessions`): the job runs as its own `kind:"bg"`
  * session, renders into the parent's viewport, and leaves the parent session
  * honestly `idle` — so its `<pid>.json` sits unchanged, sometimes for hours,
  * while the pane visibly churns. Every reader then sees a fresh-looking,

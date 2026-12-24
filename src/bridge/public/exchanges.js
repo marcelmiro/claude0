@@ -299,7 +299,7 @@ export function dur(v) {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** Markdown flattened to one line of prose: the live row's note. @param {string} md */
+/** Markdown flattened to one line of prose, for a note's preview. @param {string} md */
 export function plainText(md) {
   return md
     .replace(/```[\s\S]*?```/g, " ")

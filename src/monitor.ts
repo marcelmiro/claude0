@@ -1,9 +1,10 @@
 /**
  * Claude0 Monitor — single state authority for tmux status-right.
  *
- * Called by tmux every `status-interval` seconds (e.g. 5s).
- * Phase 1 (fast, ~50ms): Detect transitions, manage attention, sync prefixes, output status.
- * Phase 2 (after stdout): Process hook events, detect /clear, generate AI names.
+ * Called by tmux every `status-interval` seconds.
+ * Phase 1 (fast): Process hook events, detect /clear and transitions, manage attention, sync
+ * prefixes, output status.
+ * Phase 2 (after stdout): Clean up after dead panes and sessions, generate AI names.
  */
 
 import { listPanes, capturePane, renameWindow } from "./core/tmux";
@@ -76,7 +77,7 @@ import { errorText } from "./shared/error-text.js";
 
 /**
  * Quick-discover active Claude sessions. Much lighter than discoverSessions() —
- * skips archive scanning, lsof, git branch, name resolution.
+ * skips archive scanning, git branch, name resolution.
  * Only needs: which panes have Claude, what status are they in.
  * Returns sessions with their current status and all tmux panes.
  */
@@ -235,7 +236,7 @@ async function main(): Promise<void> {
   // The gate in bin/claude0.ts compares this against the client's focus on its next run.
   const focused = activeSession !== undefined && activeWindow !== undefined ? `${activeSession}:${activeWindow}` : "";
 
-  // Quick poll active sessions (event-sourced status when a hook log exists)
+  // Quick poll active sessions
   const { sessions, allPanes, claude } = await quickDiscoverActive(paneSessionMap);
   await debugLog(
     `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
@@ -491,7 +492,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // Strip stale ⚡/🔄 prefixes from windows that no longer have Claude sessions.
+  // Strip stale prefixes from windows that no longer have Claude sessions.
   // When a session exits, its window is invisible to the sync loop above.
   for (const pane of allPanes) {
     const wKey = `${pane.sessionName}:${pane.windowIndex}`;
@@ -515,7 +516,7 @@ async function main(): Promise<void> {
   recordTick(focused, formatStatus(aggregate), tickStart);
   releaseMonitorLock();
 
-  // Phase 2: hook events + AI naming (runs after stdout, doesn't block tmux)
+  // Phase 2: pane cleanup + AI naming (runs after stdout, doesn't block tmux)
   phase2(sessions, paneSessionMap, nameCache, hookChanged).catch((err: unknown) => {
     traceCatch(err);
   });

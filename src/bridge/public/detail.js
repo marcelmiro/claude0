@@ -79,15 +79,15 @@ export function Detail() {
   const floor = rewindFloor.value;
   const keepTurns = floor ? floor.keepTurns : turns.length;
   const displayTurns = floor ? turns.slice(0, keepTurns) : turns;
-  // User turns in the DISPLAYED thread, by text (landedSends). Used to suppress optimistic
-  // bubbles whose message has landed since it was sent — a
-  // render-time guard so a just-sent message never shows twice (the SSE only watches hook
-  // events, so the pendingSends cleanup in refreshTranscript can lag the fetch). Scoped to
-  // displayTurns so a rewound-then-resent message still shows as a pending bubble.
   // Messages still sitting in Claude's input queue — sent mid-turn, not yet consumed.
   // Gated on a running/waiting status: on an idle session a surviving entry is a stale
   // leftover (interrupt/popAll edge), not something about to run.
   const queued = t && (status === "running" || status === "waiting") ? withBangPrefix(t.queuedPending || [], sentBangs) : [];
+  // User turns in the DISPLAYED thread, by text (landedSends). Used to suppress optimistic
+  // bubbles whose message has landed since it was sent — a
+  // render-time guard so a just-sent message never shows twice (applyTranscript sets the
+  // transcript before it drops the bubble from pendingSends). Scoped to
+  // displayTurns so a rewound-then-resent message still shows as a pending bubble.
   const landed = landedSends(displayTurns);
   // Queue entries count as landed too: the outlined queued bubble renders them, so the
   // optimistic copy of the same text must stand down.
@@ -112,7 +112,7 @@ export function Detail() {
   const compactingFrom = compactingSince || (pendingCompact && pendingCompact.deliveredAt) || null;
   const rawQuestions = t && (t.openQuestions || (t.openQuestion ? [t.openQuestion] : null));
   // "Chat about this" and a just-tapped answer/decision optimistically hide the blocking
-  // card so the dock flips immediately, before the server resolves and the poll catches up.
+  // card so the dock flips immediately, before the server resolves and the transcript catches up.
   const optimisticHide =
     clarifying.value === selectedId.value ||
     deciding.value === selectedId.value ||
@@ -287,12 +287,10 @@ export function Detail() {
     return () => clearInterval(iv);
   }, [activeWork]);
 
-  // Self-heal on status change. The thread's last refresh for a turn rides on the single
-  // Stop-event broadcast — if that response is lost (dropped socket moment, failed fetch,
-  // out-of-order overwrite) nothing refetches and the thread freezes until remount. The
-  // session's list status keeps updating regardless (the id-less broadcasts refresh the
-  // list unconditionally), so a status flip is the one signal that always arrives: use it
-  // to refetch the open transcript.
+  // Self-heal on status change. If a turn's last transcript push is lost (dropped socket
+  // moment, failed compose) nothing refetches and the thread freezes until remount. The
+  // session's list status rides its own pushes and GETs, so a status flip still arrives: use
+  // it to refetch the open transcript.
   const prevStatus = useRef(status);
   useEffect(() => {
     if (prevStatus.current === status) return;
@@ -303,12 +301,12 @@ export function Detail() {
   // 2.5s poll while a send is in flight (optimistic bubble up) or a message sits in
   // Claude's queue. Both states advance WITHOUT any hook event — a mid-turn send fires
   // no UserPromptSubmit when enqueued, and its consumption (queue remove + attachment)
-  // is a bare transcript append — so the SSE never wakes and the thread would sit on
-  // the optimistic/queued bubble until the next unrelated event or a remount. Stops
-  // the moment nothing is pending or queued.
+  // is a bare transcript append — so with the JSONL watcher's pushes not arriving the
+  // thread would sit on the optimistic/queued bubble until the next unrelated event or a
+  // remount. Stops the moment nothing is pending or queued.
   const sendsInFlight = pendingSends.value.length + pendingImageSends.value.length;
   const queuedCount = (t && t.queuedPending && t.queuedPending.length) || 0;
-  // With the stream live the JSONL watcher pushes those bare appends too, and a poll
+  // With the stream live the watcher pushes those bare appends, and a poll
   // would re-download the whole changed thread — so it only runs while pushes are quiet.
   useEffect(() => {
     if (sendsInFlight === 0 && queuedCount === 0) return;
@@ -469,7 +467,7 @@ export function Detail() {
       follow.current = true;
       clearTimeout(hideJump.current);
       hideJump.current = undefined;
-      setShowJump(false); // a new session opens at the bottom: no lingering controls
+      setShowJump(false); // the last session's controls don't linger
     }
     const prev = prevPaint.current;
     // The saved list painted at a cold open can predate the turn that made the session
@@ -957,17 +955,6 @@ export function Detail() {
     </div>
   `;
 }
-
-// Background-work sheet — everything the session runs beside the main conversation, in one
-// list. In-flight work first: workflows (one row each with its progress; their own
-// agents never get rows), background scripts (they explain a session that reads "ready"
-// while mid-work, and have no other surface — no conversation behind a shell loop), then
-// running agents. Then work that finished SINCE YOUR LAST PROMPT (fresh reports — likely
-// why the sheet was opened), then everything older collapsed behind one "earlier" row:
-// fan-out-heavy sessions pile up dozens of stale rows, but finished reports must stay
-// reachable — the drill-in is the only place a phone user can read them (tool_results are
-// stripped from the thread). Running rows show elapsed time on the right, finished ones
-// time since.
 
 const THREAD_WINDOW = 100; // turns drawn on open
 const THREAD_WINDOW_STEP = 200; // turns added each time the reader nears the top

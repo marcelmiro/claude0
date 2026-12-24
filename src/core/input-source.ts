@@ -8,13 +8,12 @@
  *
  * Attribution anchors on values INTRINSIC to the hook events — a
  * `UserPromptSubmit`'s `prompt_id` (current-turn identity) and the sent message
- * `text`. Both survive `event.sh`'s `tail -200` log truncation: no absolute
- * indices, no timestamps. A turn scrolled out of the window fails to `"tui"`
- * (missed push — the tolerable direction), never a stuck `"portkey"`.
+ * `text`. Both survive the event log's rotation: no absolute indices, no
+ * timestamps. A turn rotated out of the log fails to `"tui"` (missed push — the
+ * tolerable direction), never a stuck `"portkey"`.
  *
  * The `.json` extension is deliberate: the GC regex in `approval.ts`
- * (`reapDeadSessionFiles`) matches `<id>.json` and reaps dead-session markers
- * with no regex change.
+ * (`reapDeadSessionFiles`) matches `<id>.json`, so it reaps dead-session markers.
  */
 
 import { readFileSync, mkdirSync, unlinkSync } from "node:fs";

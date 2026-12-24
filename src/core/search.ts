@@ -32,7 +32,7 @@ export interface SearchEntry {
   activeSessionName?: string;
   activeWindowIndex?: number;
   activeStatus?: Session["status"];
-  /** Set by filterAndRankEntries on returned entries: where the query matched. */
+  /** Set by searchEntries on returned entries: where the query matched. */
   matchField?: MatchField;
   /** Set alongside matchField for content-ish fields: text around the first hit. */
   matchSnippet?: string;
@@ -62,7 +62,7 @@ interface TranscriptEntry extends TranscriptHeader {
 
 /**
  * Load every session from its transcript under the projects dir.
- * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
+ * No time cutoff. Skips subagent transcripts and sidechains.
  * Cross-references with active sessions to mark them.
  */
 export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = PATHS.transcripts): Promise<SearchEntry[]> {
@@ -179,8 +179,8 @@ function wordFieldTier(field: string, word: string): number {
  * Multi-word search: every word must appear in searchText or, through the index, in the
  * session's conversation. Score > 0 when all words match, else 0: the sum of per-word best
  * match scores plus a recency bonus. With provenance: which field won (for the "why did this match" line). Named
- * fields (summary, name, etc.) score higher than raw searchText (which includes
- * conversation content) so metadata matches rank above conversation-only matches —
+ * fields (summary, name, etc.) score higher than the rest of searchText and the
+ * conversation, so metadata matches rank above conversation-only matches —
  * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
  * grouping in the sidebar), so "claude0 resurrect" should rank by "resurrect", not by every
  * session that merely lives in claude0.

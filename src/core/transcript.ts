@@ -1,16 +1,16 @@
 /**
  * Transcript parsing — resolved conversational history only.
  *
- * Reads a Claude Code JSONL transcript into ordered `TranscriptTurn`s. Generalizes
- * the tail-read in `jsonl-reader.ts`. Per A5, conversational records have a
+ * Reads a Claude Code JSONL transcript into ordered `TranscriptTurn`s. Per A5 (test/fixtures/SCHEMA.md), conversational records have a
  * top-level `type` of `user` | `assistant`; everything else (mode, permission-mode,
  * last-prompt, ai-title, system, file-history-snapshot, …) is meta and dropped —
  * EXCEPT a `queued_command` prompt attachment, which is a real human message consumed
- * mid-turn (see `isQueuedPromptAttachment`) and maps to a `queued` user turn.
+ * mid-turn (see `isQueuedPromptAttachment`) and maps to a `queued` user turn, and the
+ * `compact_boundary` system record, whose metadata `parseActiveBranch` puts on the summary turn.
  * A record nests an Anthropic `message` whose `content` is either a string
  * (→ one text block) or an array of blocks.
  *
- * SCOPE (A3): pending interactions are NOT here — a tool awaiting approval has no
+ * SCOPE (A3, same file): pending interactions are NOT here — a tool awaiting approval has no
  * record until resolved. Pending data comes from the PreToolUse hook's
  * event log (`hook-events.ts`).
  *
@@ -29,7 +29,8 @@ import { traceCatch } from "./debug";
 /**
  * Slash-command runner records (`/compact`, `/clear`, …). Claude Code emits these
  * as `user` turns wrapped in reserved tags and renders them as a command pill, not
- * raw text. We drop them so the transcript shows conversation, not the plumbing.
+ * raw text. The one naming the command becomes a `command` turn; we drop the rest so the
+ * transcript shows conversation, not the plumbing.
  */
 const LOCAL_COMMAND_META = /^\s*<(?:local-command-[a-z]+|command-name|command-message|command-args|command-contents)>/;
 
@@ -109,7 +110,7 @@ function handbackReport(body: string): string | null {
     .trim();
 }
 
-/** Parse a teams delivery's tagged blocks; null when the prefix or every tag is absent. */
+/** Parse a teams delivery's tagged blocks; null when it isn't one, or holds no whole tag. */
 function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null {
   if (!isTeammateDelivery(text)) return null;
   const msgs: NonNullable<TranscriptTurn["teammate"]> = [];

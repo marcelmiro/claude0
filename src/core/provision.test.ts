@@ -1,7 +1,7 @@
 /**
  * Host-provisioning planner: pure verdicts + exact commands from a probed
  * system state (no root/systemd needed), the thin executor's set -e semantics,
- * the bridge-token action, and the guided-stop checklist. probeSystemState is
+ * the bridge-port action, and the guided-stop checklist. probeSystemState is
  * deliberately untested — it is read-only glue over probe()/existsSync.
  */
 

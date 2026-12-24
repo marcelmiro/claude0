@@ -1,7 +1,6 @@
 /**
- * Hook-owned per-pane session map. Verifies the storage model that fixed the
- * listed-but-unsendable bug: per-pane files are the source of truth, reads are
- * non-destructive (no consume-once race), and change-detection diffs only id
+ * Hook-owned per-pane session map. Verifies the storage model: per-pane files are
+ * the source of truth, reads are non-destructive, and change-detection diffs only id
  * CHANGES.
  *
  * Home helper FIRST so CLAUDE0_HOME is set before config.ts freezes PATHS.dir.
@@ -71,7 +70,7 @@ test("processHookEvents: a CHANGED id (/clear) is flagged in changedPaneIds", as
 test("processHookEvents: reading is non-destructive (no truncate race)", async () => {
   await savePaneSessions({ "%1": "sess-a" });
   await processHookEvents({});
-  // Second reader still sees the file — the v6 consume-once bug is gone.
+  // Second reader still sees the file.
   expect(await loadPaneSessions()).toEqual({ "%1": "sess-a" });
 });
 

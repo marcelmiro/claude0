@@ -2,12 +2,11 @@
  * Redirect Claude0's home root to a throwaway temp dir BEFORE any module that reads it
  * loads.
  *
- * `config.ts` computes `PATHS.dir` (and `hook-events.ts`'s `EVENTS_DIR`,
- * `approval.ts`'s `PENDING_DIR`/`DECISIONS_DIR`) once, at import time, from
- * `process.env.CLAUDE0_HOME ?? os.homedir()`. So this side-effect import MUST be the
- * first import in any test file that exercises those paths, so `CLAUDE0_HOME` is
- * already set when those constants are frozen. bunfig.toml preloads it, once per
- * `bun test` process, so every test file in a run agrees on the same `PATHS.dir`. The
+ * `config.ts` computes `PATHS` (which `EVENTS_DIR`, `PENDING_DIR` and the like come
+ * from) once, at import time, from `process.env.CLAUDE0_HOME ?? os.homedir()`, so
+ * `CLAUDE0_HOME` must be set before any test file imports it. bunfig.toml preloads
+ * this file, once per `bun test` process, so every test file in a run agrees on the
+ * same `PATHS.dir`; a test file needs the import only for the names it exports. The
  * path is per process: two runs at once (parallel worktrees) would otherwise share one
  * home and clobber each other's files. It is removed when the run exits.
  *

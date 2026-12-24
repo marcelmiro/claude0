@@ -1,7 +1,6 @@
 /**
  * I/O coverage for the native session-status reader. `loadNativeStatuses(dir)` is
- * pure on its `dir` arg (it deliberately bypasses the CLAUDE0_HOME seam — it reads
- * Claude's dir, not Claude0's), so fixtures are `<pid>.json` files written to a fresh
+ * pure on its `dir` arg, so fixtures are `<pid>.json` files written to a fresh
  * temp dir. `process.pid` stands in for a guaranteed-live pid; `999999` for a dead
  * one.
  */
@@ -144,7 +143,7 @@ test("nativeSessionIdByPid: malformed file → null without throwing", async () 
   expect(await nativeSessionIdByPid(501, dir)).toBeNull();
 });
 
-// --- resolveStatus — native › event › scraper, minus the frozen-file exception ---
+// --- resolveStatus — native › event › scraper, with the parked-job exception ---
 
 test("native wins over event and scraper", () => {
   expect(resolveStatus("waiting", "running", "ready", false)).toEqual({ status: "waiting", source: "native" });

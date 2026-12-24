@@ -27,8 +27,8 @@ const historyError = signal(false);
 /** @type {{ top: number, left: number | undefined } | null | undefined} */
 let position; // History unmounts while Detail is open
 
-// Fetch-on-open by design (no SSE): an archive doesn't change while you look at it,
-// and the actions that DO change it (archive/restore) already refetch.
+// Fetch-on-open by design (no SSE): an archive rarely changes while you look at it, and
+// one that did shows on the next open, search or chip tap.
 let historySeq = 0; // supersede stale responses while typing
 /** @param {{ before?: number | null }} [opts] */
 async function refreshHistory(opts = {}) {
@@ -118,7 +118,7 @@ export function History() {
   const rows = h && !stale ? h.rows : [];
 
   // Chips: Recent repos first (the new-session picker's order), then by match count. The
-  // server only facets repos under configured repository roots — temp/scratch clones get no chip.
+  // server only facets your own repos (`historyPayload`) — temp/scratch clones get no chip.
   const chips = h
     ? [...h.repos].sort((a, b) => repoRank(a.repo) - repoRank(b.repo) || b.count - a.count || a.repo.localeCompare(b.repo))
     : [];

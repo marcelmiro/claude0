@@ -19,18 +19,18 @@ export interface Session {
   summary: string;
   modified: Date;
   /**
-   * Timestamp of the last user/assistant turn in the transcript — what the sidebar and
-   * the phone display as the session's age. Absent when no transcript record carries a
+   * Timestamp of the last user/assistant turn in the transcript — where the
+   * session's age starts (`core/last-turn.ts`). Absent when no transcript record carries a
    * timestamp; callers fall back to `modified` (the file mtime), which bookkeeping
    * writes and bulk resumes advance without any conversation happening.
    */
   lastTurnAt?: Date;
   firstPrompt: string;
-  /** Most recent user prompt from JSONL `last-prompt` entries — reflects current convo direction after /rewind */
+  /** Most recent user prompt near the transcript's end, else its newest `last-prompt` record — reflects current convo direction after /rewind */
   lastPrompt: string;
   name: string;
   tmuxPane?: TmuxPane;
-  /** Cached pane capture from status detection — reused by preview to avoid a duplicate tmux call */
+  /** Cached pane capture from status detection — reused to avoid a duplicate tmux call */
   lastCapture?: string;
   /** Where `status` came from: Claude's native status file › event-sourced hook log › viewport scraper. */
   statusSource?: "event" | "scraper" | "native";
@@ -169,9 +169,9 @@ export interface WizardRepo {
   path: string; // absolute repo/worktree path
   currentBranch: string; // checked-out branch
   isWorktree?: boolean; // true = a linked worktree row nested under its base repo
-  isLastWorktree?: boolean; // true = last worktree child of its base (tree connector)
+  isLastWorktree?: boolean; // true = last worktree child of its base
   hasSession?: boolean; // true = base repo has an active/recent session (sorts to top)
-  worktreeCount?: number; // linked worktrees under this base (from git worktree list); drives the collapsed-row badge
+  worktreeCount?: number; // linked worktrees under this base (from git worktree list)
   head?: string; // worktree rows: checked-out commit sha
   committedAt?: number; // worktree rows: that commit's time (epoch ms)
 }
@@ -624,7 +624,7 @@ export interface PendingApproval {
   tool: string;
   tool_use_id: string;
   input: ToolInput | undefined;
-  /** Absent ⇒ approval (back-compat with in-flight files). "question" records are a
+  /** Absent ⇒ approval. "question" records are a
    * held AskUserQuestion intercept and are filtered out of the approvals list. */
   kind?: "approval" | "question";
 }
@@ -654,7 +654,7 @@ export interface PendingToolCall {
   content?: string;
   /** Glob/Grep: search pattern */
   pattern?: string;
-  /** AskUserQuestion: the first question (display consumers — preview, status bar). */
+  /** AskUserQuestion: the first question. */
   question?: PendingQuestion;
   /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
   questions?: PendingQuestion[];
@@ -871,7 +871,7 @@ export interface SessionRow {
   modified: string;
   /** ISO: the last conversational turn, else `modified`. */
   lastTurn: string;
-  /** Live sessions only: the tmux pane, which outlives a /clear or /compact's new session id. */
+  /** Live sessions only: the tmux pane, which outlives a /clear's new session id. */
   paneId?: string;
   /** Archived sessions only. */
   restorable?: RestoreState;
@@ -1123,7 +1123,7 @@ export type HandoffRefusalText =
 /**
  * What a session verb answers (`POST /sessions/new` and `POST /sessions/:id/<verb>`): `ok`,
  * a `reason` when it failed, and the fields only some verbs set. Flat rather than a union per
- * verb: portkey's `action()` posts every verb through one reader. `R` narrows `reason` for a
+ * verb: portkey reads every verb's reply through one function (`send` in `request.js`). `R` narrows `reason` for a
  * reader that compares it (`AnswerReply`, `ClarifyReply`).
  */
 export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {

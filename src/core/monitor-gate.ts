@@ -1,11 +1,11 @@
 /**
  * Rate gate for `claude0 status`. tmux runs the status-right `#()` job once per attached
  * client, and again on any status redraw in a new second (a window switch, a rename —
- * the monitor's own renames included), so full ticks arrived ~1/s instead of once per
+ * the monitor's own renames included), so ungated full ticks arrive ~1/s instead of once per
  * status-interval, at ~150ms CPU each. A run within MIN_TICK_GAP_MS of the last full
  * tick reprints that tick's output instead — unless something a tick must react to at
  * once changed since it started: the focused window, a Claude status file (every
- * running/ready/waiting flip, so ⚡ and pushes stay as fast as before), or a ⚡ on the
+ * running/ready/waiting flip, so the gate never delays a ⚡ or a push), or a ⚡ on the
  * window the present user is looking at (its auto-clear is pending).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";

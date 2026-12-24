@@ -7,7 +7,7 @@ Type=oneshot
 # install order (%h = user home).
 Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Newest snapshot of any claude0-backup volume must be younger than the staleness
-# window (5h ≈ one missed 4-hourly slot + margin). Region/instance discovered via
+# window (5h ≈ one missed 4-hourly slot + margin). Region discovered via
 # IMDSv2. A silent snapshot failure is the standard way backups die — this pushes.
 ExecStart=/bin/bash -c '\
   TOK=$(curl -sX PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60"); \

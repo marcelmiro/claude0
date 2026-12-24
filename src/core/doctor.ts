@@ -58,12 +58,12 @@ export interface DoctorCheck {
 }
 
 /** Tools a session-running machine needs on PATH before claude0 is usable;
- * `claude0 setup` pre-flights exactly this list. gh/lsof/nc below only
- * degrade features. A client is only a terminal: no local tmux/claude, but
+ * a local machine's `claude0 setup` pre-flights exactly this list. gh/lsof/nc below
+ * only degrade features. A client is only a terminal: no local tmux/claude, but
  * mosh must exist to reach the host. */
 export const REQUIRED_TOOLS = ["tmux", "git", "bun", "claude"] as const;
 export const CLIENT_TOOLS = ["git", "bun", "mosh"] as const;
-/** Tools claude0 functionally invokes on every role. */
+/** Tools claude0 functionally invokes wherever sessions run (every role but client). */
 const ESSENTIAL_TOOLS = [...REQUIRED_TOOLS, "gh", "lsof", "nc"] as const;
 /** What the host workload additionally needs. */
 const HOST_TOOLS = ["claude0", "zsh", "curl", "mosh-server", "bwrap", "socat"] as const;
@@ -96,14 +96,13 @@ export async function probe(cmd: string[], timeoutMs = PROBE_TIMEOUT_MS): Promis
 // --- helpers shared with `claude0 setup` (single source, so the two can't diverge) ---
 
 /**
- * Render every token in the tmux fragment template. {{BIND_*}} come from
+ * Render every token in the tmux fragment template. {{BIND_NEXT}} comes from the
  * resolved tmux.keys ("prefix X" ⇒ bind-key X, bare "M-x" ⇒ bind-key -n M-x);
  * {{RESURRECT_LOAD}} becomes a run-shell line loading the claude0-owned
  * tmux-resurrect clone, or nothing when `resurrectDir` is null (a user-managed
  * copy loads itself — a second line would double-load the plugin). Setup writes
  * this exact output; doctor re-renders and compares, so a custom binding or
- * either resurrect outcome never reads as a stale fragment, and new template
- * tokens are tracked automatically.
+ * either resurrect outcome never reads as a stale fragment.
  */
 export function renderTmuxFragment(template: string, keys: TmuxKeys, resurrectDir: string | null): string {
   const bindFor = (spec: string) => {
@@ -116,8 +115,8 @@ export function renderTmuxFragment(template: string, keys: TmuxKeys, resurrectDi
 }
 
 /**
- * Render the terminal launcher template: the four terminal.* config values are
- * baked in at install time, so the script reads nothing at runtime. Every
+ * Render the terminal launcher template: the four terminal.* config values it uses are
+ * baked in at install time, so the script reads no config at runtime. Every
  * value is single-quote shell-escaped — session names and hosts
  * come from user-edited config.json and must not break or inject into the
  * script. A null remoteHost renders as '' so the launcher's missing-host guard

@@ -249,7 +249,7 @@ test("no push for desk-driven turns or unknown sessions", async () => {
 
 // --- dispatchAttentionPushes (tier 4 retries off the attention set) --------------
 // The returned key set is the observable "push delivered" signal. The retry is the point: a
-// push suppressed while the device still looked connected used to be lost for good,
+// push suppressed while the device still looked connected would otherwise be lost for good,
 // because detectTransitions never fires that edge again.
 
 function paneSession(paneId: string, sessionId: string): Session {
@@ -276,9 +276,9 @@ test("attention + portkey + device not watching ⇒ pushes and reports the pane 
 });
 
 test("a push suppressed while the device watched RETRIES once it backgrounds", async () => {
-  // The defect this exists for: an iPad app-switch sends no goodbye beacon, so the
+  // The defect this exists for: an app-switch's goodbye beacon can be lost, and then the
   // consumer marker only ages out — the suppressed window is exactly when the user
-  // walks away. One-shot dispatch lost that notification permanently.
+  // walks away. One-shot dispatch would lose that notification permanently.
   driveFromPhone("sess-1", "dev-1");
   connect("dev-1");
   const tick1 = await dispatchAttentionPushes(

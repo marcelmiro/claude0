@@ -16,8 +16,8 @@ import { traceCatch } from "./debug";
  * writes that field on no other record (2.1.353), so it names the session the record came
  * from: the parent, or an earlier ancestor in a fork of a fork, which groups the same.
  * A copy claude0 seeded keeps its source's `sessionId`, which is deliberately not read:
- * the source can be a parked job rather than the parent, and the launcher links the right
- * parent just after seeding. Decided at the first assistant record: the parent's id, null
+ * the source can be a parked job rather than the parent, and `openFork` links the right
+ * parent itself. Decided at the first assistant record: the parent's id, null
  * for a session that isn't a fork, undefined until the first reply lands.
  */
 export async function forkParent(sessionId: string, path: string): Promise<string | null | undefined> {

@@ -12,7 +12,7 @@ ignorePatterns = ["src/bridge/public/vendor/**", "**/.scratch/**", "**/.plans/**
 [lint.rules]
 # The terminal-capture code strips ANSI escapes, which are control characters by design.
 "no-control-regex" = "off"
-# Best-effort cleanup (kill a child, remove a temp file) swallows its error on purpose.
+# Empty catches are left to our own check, scripts/quiet-catches.ts, which knows the exempt ones.
 "no-empty" = ["warn", { allowEmptyCatch = true }]
 # Type-aware (`bun lint --type-aware`): an unhandled promise, an `any` flowing into typed code, and
 # a narrowing `as` are errors. Claude Code's formats are parsed in core/claude-formats.ts, claude0's

@@ -3,13 +3,13 @@
  *
  * This file pins transcript.ts's contract:
  *
- *   parseTranscript(raw: string): TranscriptTurn[]   // ordered conversational turns
+ *   parseTranscript(raw: string | string[]): TranscriptTurn[]   // ordered conversational turns
  *   lastAssistantMessage(turns: TranscriptTurn[]): string | undefined
  *
  * A TranscriptTurn is { role: "user" | "assistant", content: TranscriptBlock[] }
  * where each block carries its `type` plus the block-specific fields below.
  *
- * SCOPE (A3): pending interactions are NOT in the transcript — a tool awaiting
+ * SCOPE (test/fixtures/SCHEMA.md, A3): pending interactions are NOT in the transcript — a tool awaiting
  * approval or an unanswered question has no record until resolved. Pending
  * `{pending, tool, input}` / pending-question data is sourced from the PreToolUse
  * hook's event log (`hook-events.ts`), not here. This file covers resolved history only.
@@ -781,8 +781,8 @@ test("parseActiveBranch on a well-formed linear log matches parseTranscript", ()
 });
 
 test("parseActiveBranch falls back to linear for pre-tree logs (no uuid records)", () => {
-  // The approved fixture's conversational records pre-date / omit a usable tree in a way
-  // that should still render: with no active leaf, fall back to the linear parse.
+  // Records without a `uuid` have no tree to walk but should still render: with no
+  // active leaf, fall back to the linear parse.
   const noUuid =
     '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}\n' +
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}';

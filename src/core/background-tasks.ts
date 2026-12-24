@@ -8,8 +8,8 @@
  *
  * Detection rules (each validated against the full transcript history on disk):
  * - A candidate is a `tool_use` that runs in the background: Bash with
- *   `run_in_background: true`, any `Workflow` call, or any `Agent` call
- *   (background is the Agent tool's default and the key is often absent).
+ *   `run_in_background: true`, any `Workflow` call, or an `Agent` call without
+ *   `run_in_background: false` (background is its default and the key is often absent).
  * - The paired `tool_result` must CONFIRM a task was created — "Command running
  *   in background with ID: <id>" for Bash, "Async agent launched successfully…
  *   agentId: <id>" for Agent. Without it no notification will ever come: an
@@ -100,9 +100,8 @@ export function parseBackgroundTasks(jsonl: string | string[]): BackgroundTask[]
  * Same parse fed straight from disk via the streaming line reader, so a multi-MB
  * live transcript never materializes as one contiguous string (macOS malloc keeps
  * large freed blocks, so repeated full-file reads ratchet a long-lived process's
- * RSS permanently). Throws on a missing/unreadable file — exactly like the
- * `file.text()` it replaces — so callers' catch paths return their empty defaults
- * WITHOUT caching a partial parse as if it were complete.
+ * RSS permanently). Throws on a missing/unreadable file, so callers' catch paths
+ * return their empty defaults WITHOUT caching a partial parse as if it were complete.
  */
 export async function parseBackgroundTasksFile(path: string): Promise<BackgroundTask[]> {
   const parser = taskLineParser();
@@ -338,8 +337,8 @@ const WAIT_VERB = /^\s*(background[- ])?(wait|poll|watch|monitor)\b/i;
 const SERVICE_VERB = /^\s*boot\b/i;
 
 /**
- * Whether a background script is a long-lived service rather than a wait. Only inbox
- * placement uses it: a wait holds its session in Running, a service doesn't.
+ * Whether a background script is a long-lived service rather than a wait: a wait holds its
+ * session in Running and its turn-end alert (`hasOwnWait`), a service hands the turn back.
  */
 export function isServiceScript(label: string, command: string): boolean {
   if (WAIT_VERB.test(label)) return false;
@@ -356,10 +355,10 @@ export function taskKey(task: BackgroundTask): string {
 }
 
 /**
- * `pendingScripts` filtered to tasks whose runner is actually alive — what every
- * rendering surface uses (the rule is `taskLive`). Note the flip side of trusting
- * the probe: an intentionally-infinite background daemon shows for as long as it
- * truly runs — a true statement.
+ * `pendingScripts` filtered to tasks whose runner is actually alive — what the phone
+ * renders (the rule is `taskLive`, which the ⏳ prefix and the inbox share). Note
+ * the flip side of trusting the probe: an intentionally-infinite background
+ * daemon shows for as long as it truly runs — a true statement.
  *
  * Verdicts come from the shared persisted store, so a task already known to be dead
  * costs no probe here no matter which process asks (see `runner-verdicts.ts`).
@@ -579,7 +578,7 @@ async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<Ta
  * harness's `journal.jsonl` is not read: on a real run it stopped 20 minutes before the
  * run did, which froze the count and read a healthy run as stalled. No planned total is
  * recorded while a run lives (a script can spawn agents as it goes). `lastAt` is 0 until
- * an agent finishes. Null when the dir is unreadable.
+ * an agent finishes. Null when the dir or its newest agent's meta is unreadable.
  */
 export async function workflowProgress(runDir: string): Promise<WorkflowProgress | null> {
   try {

@@ -71,7 +71,7 @@ function boot() {
 }
 
 // Stale-while-revalidate boot: iOS evicts the backgrounded page constantly, so the most
-// common interaction — reopen after minutes — used to boot from a blank spinner. Paint
+// common interaction — reopen after minutes — would boot from a blank spinner. Paint
 // the last-persisted list immediately and let the auth probe below reconcile: a fresh
 // snapshot replaces it in place, and a 403 flips authed → the unavailable screen.
 try {

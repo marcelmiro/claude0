@@ -79,9 +79,7 @@ export function disambiguateByRepo(
 
 /**
  * Build a display label: ticket+name > ticket+suffix > name > branch.
- * `nameOverride` (e.g. a disambiguated name) replaces `session.name` when provided;
- * callers must NOT mutate `session.name` since it feeds drift-source comparison,
- * wizard prefill, and the preview pane.
+ * `nameOverride` (e.g. a disambiguated name) replaces `session.name` when provided.
  */
 export function buildSessionLabel(session: Session, nameOverride?: string): string {
   const ticket = extractTicketId(session.branch);

@@ -5,11 +5,9 @@
  * appends the raw hook payload — one JSON object per line — to
  * `events/<session_id>.jsonl`. This module only reads, except `logQuestionClosed`.
  *
- * Read WITHOUT truncation (append order, newest last) — `deriveStatus` needs the
- * recent edge history, which is incompatible with the consume-and-truncate
- * contract of the separate `hook-events` pane-map (`state.ts`, untouched). Corrupt
- * or half-written lines are skipped (per-line try/parse) for forward/partial-write
- * safety. Sync to match the contract signature and avoid an await on the ~3s
+ * Reading never truncates the log (append order, newest last): status needs the
+ * recent edge history. Corrupt or half-written lines are skipped (per-line
+ * try/parse) for forward/partial-write safety. Sync to avoid an await on the ~3s
  * discovery hot path (the log is bounded to 200–400 lines).
  */
 
@@ -194,8 +192,7 @@ function resultInTranscript(pre: HookEvent): boolean {
 /**
  * The tool/question awaiting approval, sourced from the last open PreToolUse
  * event (A3: pending interactions are NOT in the transcript before they resolve).
- * Returns null when no PreToolUse is open. Shape mirrors `jsonl-reader`'s
- * `PendingToolCall` so the preview/Space-menu renderers consume it unchanged.
+ * Returns null when no PreToolUse is open.
  */
 export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // A tool is only genuinely pending if it opened in the CURRENT (unfinished) turn.
@@ -205,9 +202,10 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // AskUserQuestion / permission prompt blocks mid-turn, so NO Stop follows it — it
   // stays after the last Stop and is still surfaced. A tool's PostToolUse is appended
   // after its PreToolUse, so walking newest first meets the close before the open.
-  // Subagents log into the parent's session log and keep opening tools while the main
-  // thread blocks, so their calls would shadow a held question. Their AskUserQuestion
-  // still counts: the question hook doesn't filter subagents, so it can be held too.
+  // A subagent's hooks carry the parent's session id, so its calls would shadow a held
+  // question: event.sh and pretooluse.sh leave them out of the log, and any found here is
+  // skipped. Its AskUserQuestion still counts: the question hook doesn't filter subagents,
+  // so it can be held too.
   // A question denied from the hook ("Chat about this") gets no PostToolUse from Claude;
   // the question hook logs one itself (`logQuestionClosed`). An Escape logs neither a
   // PostToolUse nor a Stop, so the next turn's UserPromptSubmit ends the turn too — a new

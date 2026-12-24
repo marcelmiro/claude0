@@ -40,8 +40,7 @@ const QUESTION_PICKER_PATTERNS = [
  * Whether an AskUserQuestion widget is visibly on the captured pane bottom.
  * Trailing blank rows are trimmed first: a capture spans the full pane height, and on
  * a short session the widget sits at the top of mostly-empty rows — the sample must be
- * the bottom of the CONTENT, not the bottom of the pane. Pure classifier, exported for
- * tests.
+ * the bottom of the CONTENT, not the bottom of the pane. Pure classifier.
  */
 export function questionPickerVisible(capturedOutput: string): boolean {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
@@ -50,10 +49,10 @@ export function questionPickerVisible(capturedOutput: string): boolean {
 
 // A tool PERMISSION prompt (Edit/Bash/etc.) — Claude's numbered Yes/No confirmation shown
 // before a tool runs. Answered by Enter (option 1 "Yes" is pre-selected) / Escape (deny),
-// unlike AskUserQuestion (index-nav over checkboxes). Used to surface ATTACHED approvals to
-// the bridge: the blocking PreToolUse hook exits neutral for attached sessions (so the
-// instant desk prompt shows) and never writes a pending file, so the live pane is the only
-// authoritative source that a decision is genuinely required.
+// unlike AskUserQuestion (index-nav over checkboxes). Used to surface approvals the hook
+// doesn't hold: with the user at the desk or no phone watching, the blocking PreToolUse hook
+// exits neutral (so the desk prompt shows) and never writes a pending file, so the live pane is
+// the only authoritative source that a decision is genuinely required.
 const PERMISSION_PROMPT_PATTERNS = [
   /Do you want to /i, // "Do you want to proceed? / make this edit?"
   /Would you like to proceed/i, // Plan-mode approval prompt
@@ -64,8 +63,8 @@ const PERMISSION_PROMPT_PATTERNS = [
  * Whether a tool permission prompt is currently on-screen. Scoped to the bottom of the
  * capture (where the prompt renders) so stale "do you want to…" text in scrollback can't
  * trigger it, and excludes the AskUserQuestion checkbox UI (that has its own answer path).
- * Callers gate this behind `status === "waiting"` — it's the second confirmation that the
- * pane is blocked ON a permission decision, not the primary waiting/running classifier.
+ * It confirms the pane is blocked ON a permission decision; `detectStatus` is the
+ * waiting/running classifier.
  */
 export function isPermissionPrompt(capturedOutput: string): boolean {
   const bottom = capturedOutput.split("\n").slice(-20).join("\n");
@@ -125,7 +124,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   if (promptIdx === -1) return { statusLine: "", nearbyLines: "" };
 
   // Collect non-empty, non-separator lines above the prompt.
-  // Scan a wider window than `above.length >= 3` would normally allow, so we can
+  // Collect more than the 3 lines `nearbyLines` returns, so we can
   // find a spinner sitting above a queued-message UI between it and the prompt.
   const above: string[] = [];
   let spinnerLine = "";

@@ -1,10 +1,10 @@
 /**
- * `setup()` idempotency (Inc setup). Two runs under a temp $HOME must leave exactly
- * one Claude0 registration per event, preserve pre-existing user hooks + other settings
+ * `setup()` idempotency. Two runs under a temp home must leave exactly
+ * one Claude0 registration per hook script, preserve pre-existing user hooks + other settings
  * keys, and write the hook scripts stamped with the current HOOK_VERSION.
  *
- * `home` helper first — cli → hook-events → config freezes paths from $HOME; setup
- * itself re-reads homedir() at call time, so it targets the same temp HOME.
+ * `home` helper first — config.ts freezes its paths from CLAUDE0_HOME at import; setup
+ * itself reads CLAUDE0_HOME at call time, so it targets the same temp home.
  */
 
 import "../test/helpers/home";

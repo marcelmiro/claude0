@@ -12,8 +12,8 @@ import { traceCatch } from "./debug";
  * status (the symptom: a running parent makes a `ready` fork show running too).
  * So we return undefined here. The fork's real id can't come from the SessionStart
  * hook either — that fires with the PARENT id (the fork's own id isn't minted yet),
- * so the hook-owned pane map is permanently wrong for forks. Claude's per-pid native
- * file (`nativeSessionIdByPid`) has it.
+ * so the pane file it writes is wrong for a fork until discovery corrects it. Claude's
+ * per-pid native file (`nativeSessionIdByPid`) has it.
  */
 export function sessionIdFromCommand(command: string): string | undefined {
   if (/--fork-session\b/.test(command)) return undefined;
@@ -23,10 +23,10 @@ export function sessionIdFromCommand(command: string): string | undefined {
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
-/** The id Claude0 dictated with `--session-id <uuid>` (create-only, so it IS the session's own id),
- *  or undefined. Authoritative for BOTH a Claude0 fork (whose hook records the parent id) and a
- *  Claude0-created session — it's on the command line the instant the pane launches, before any
- *  hook or native file exists. */
+/** The id Claude0 dictated with `--session-id <uuid>` (create-only, so it IS the session's own id
+ *  until a /clear starts another), or undefined. Holds for BOTH a Claude0 fork (whose hook
+ *  records the parent id) and a Claude0-created session — it's on the command line the instant
+ *  the pane launches, before any hook or native file exists. */
 export function dictatedSessionId(command: string): string | undefined {
   return command.match(new RegExp(`--session-id[\\s=]+(${UUID_RE.source})`))?.[1];
 }

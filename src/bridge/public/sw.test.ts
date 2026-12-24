@@ -116,9 +116,7 @@ function makeScope() {
   }
 
   // Fetch-event dispatch: returns what respondWith settled to (undefined when the
-  // handler fell through — the "never intercepted" assertion). waitUntil promises
-  // are NOT awaited here: the background cache update outlives the response on the
-  // timeout path, and awaiting it would deadlock a deliberately-hung network.
+  // handler fell through — the "never intercepted" assertion).
   async function dispatchFetch(request: Record<string, unknown>, ids: { clientId?: string; resultingClientId?: string } = {}) {
     let responded: Promise<Response> | undefined;
     const ev = {

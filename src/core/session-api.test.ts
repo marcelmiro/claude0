@@ -1,16 +1,13 @@
 /**
- * Coverage for the session handoff surface (`session-api.ts`).
+ * Coverage for `session-api.ts`.
  *
  * Hermetic, repo style: pure fns asserted directly + temp-HOME real-fs (no
  * `mock.module`). `../../test/helpers/home` MUST stay the first import — it redirects
  * CLAUDE0_HOME before `config`/`hook-events` freeze `PATHS.dir`/`EVENTS_DIR`.
  *
- * Scope note: the transcript ASSEMBLY is tested via the pure `buildSessionTranscript`
- * (the I/O path resolution uses `homedir()`, which tests can't redirect — matching how
- * `sessions.ts`'s homedir glob is left untested). The senders are thin effectful
- * wrappers over tmux; per repo convention (cf. `tmux.test.ts` covering only the pure
- * `questionAnswerKeys`, not `answerQuestion`) their gate logic is covered by the pure
- * predicate/resolver tests plus the hermetic no-pane short-circuit. The status/question
+ * Scope note: the transcript ASSEMBLY is tested via the pure `buildSessionTranscript`.
+ * The senders are thin effectful wrappers over tmux; their gate logic is covered by the pure
+ * predicate/resolver tests plus the no-pane short-circuit. The status/question
  * happy paths past a live pane are checked by hand against a live pane.
  */
 
@@ -136,7 +133,7 @@ test("pickPane: picks the right session's pane among several", () => {
   expect(pickPane("s2", map, new Set(["%1", "%2", "%3"]))).toBe("%2");
 });
 
-test("pickPane: two live panes for one session → last-written wins", () => {
+test("pickPane: two live panes for one session → the later map entry wins", () => {
   expect(pickPane("s1", { "%1": "s1", "%2": "s1" }, new Set(["%1", "%2"]))).toBe("%2");
 });
 
@@ -512,7 +509,7 @@ test("composeMessageSteps: whitespace-only caption is dropped", () => {
 // These lock down HOW we drive Claude Code's prompt over tmux: the keystroke ORDER
 // and, critically, that a Mac-side draft is stashed (Claude's Ctrl+S, via the `stash`
 // step) BEFORE our message — never combined into one turn, and never touched when there's
-// no draft to preserve. Claude itself puts the stash back after the submit.
+// no draft to preserve. Claude pops the stash after the submit; the sender stashes it again.
 
 test("buildSendPlan: text-only, no draft → just the coalescing-safe text step", () => {
   expect(buildSendPlan("hello", [], "none")).toEqual([{ kind: "text", text: "hello" }]);
@@ -745,7 +742,7 @@ test("shellModeInput: null on a spinner capture with no prompt at all", () => {
 test("inputPending is blind to a shell-mode draft (why the guard is its own step)", () => {
   // Shell mode has no live ❯ line, so inputPending reports "no draft" while a command
   // sits half-typed in the shell prompt — the draft guard alone would type right into
-  // it. shellModeInput sees it and the send path aborts before inputPending is consulted.
+  // it. shellModeInput sees it, and the send stashes or cuts that draft before typing.
   const cap = [RULE, "! rm -rf build", RULE, "  ! for shell mode"].join("\n");
   expect(inputPending(cap)).toBe(false);
   expect(shellModeInput(cap)).toEqual({ text: "rm -rf build" });
@@ -753,8 +750,8 @@ test("inputPending is blind to a shell-mode draft (why the guard is its own step
 
 // --- notification rows (❯ ⧉ …) below the statusline -----------------------------
 // Live capture (lead-scoring pane): Claude Code renders background-task notifications
-// as `❯ ⧉  <task> · Enter to open · x to dismiss` BELOW the statusline — the one ❯
-// line that sits under the live input. Reading it as a draft made killInput "fail"
+// as `❯ ⧉  <task> · Enter to open · x to dismiss` BELOW the statusline — a ❯
+// line under the live input. Reading it as a draft made killInput "fail"
 // forever and every phone send abort with draft-stash-failed.
 
 const NOTIF_ROW = "❯ ⧉  dial-priority-score · Enter to open · x to dismiss";
@@ -779,8 +776,7 @@ test("shellModeInput: notification row doesn't mask a live shell prompt", () => 
 test("inputPending: false on the queued-messages placeholder (hint text, not a draft)", () => {
   // Real pane capture while a message sits in the input queue: the queued message echoes
   // as its own ❯ line above the separator, and the (empty) input renders placeholder hint
-  // text. Misreading it as a draft made sends wrap in stash/restore, and the restore C-y
-  // yanked stale kill-ring content into the prompt.
+  // text. Misread as a draft, it would make a send stash an empty box and abort.
   const cap = [
     "  ❯ MID-TURN-MSG please also say the word guava",
     "────",
@@ -1054,7 +1050,7 @@ test("modeDowns: maps a requested mode to Down-presses for both menu layouts", (
   expect(modeDowns([], "conversation")).toBe(-1); // menu not found → caller aborts
 });
 
-// --- send/answer no-pane short-circuit (hermetic: never reaches tmux) ----------
+// --- send/answer no-pane short-circuit (no key is ever sent) -------------------
 
 test("sendMessage: no pane mapping → no-pane, sends nothing", async () => {
   const r = await sendMessage("ghost-session", "hi");
@@ -1844,7 +1840,7 @@ test("isOutgoingEcho: the box mid-send holds a prefix of the message, after any 
   expect(echo("after that, te")).toBe(true); // typing not finished yet
   expect(echo("[Image #1] after that")).toBe(true); // an image send pastes first
   expect(echo("[Pasted text #1 +12 lines]")).toBe(true); // a long message collapses
-  expect(echo("fix the flaky test")).toBe(false); // the Mac's own draft, restored after the send
+  expect(echo("fix the flaky test")).toBe(false); // the Mac's own draft, popped back by the submit
   // A bash-mode send: the shell prompt shows the command without its `!`.
   expect(isOutgoingEcho({ text: "git sta", shell: true }, "!git status")).toBe(true);
   expect(isOutgoingEcho({ text: "ls", shell: true }, "!git status")).toBe(false);

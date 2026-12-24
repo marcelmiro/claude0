@@ -30,8 +30,8 @@ function lastExchange(path: string): TranscriptRecord[] {
   return records.reverse();
 }
 
-// A done agent's jsonl is terminal/immutable, so its (size, mtime) never changes again —
-// cache that verdict to bound re-reads to still-running agents. `running` is never cached
+// A finished agent's jsonl keeps its (size, mtime) until the agent is resumed — cache that
+// verdict to bound re-reads to still-running agents. `running` is never cached
 // (the file is still growing).
 const subagentDoneCache = new Map<string, { size: number; mtimeMs: number; status: "done" | "stopped" }>();
 

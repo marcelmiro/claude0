@@ -73,7 +73,7 @@ export function formatTimeAgo(when, opts = {}) {
   const now = opts.now ?? Date.now();
   const then = toMs(when);
   if (!Number.isFinite(then)) return "";
-  // Clamp: a future timestamp (clock skew between phone and Mac) reads as "now",
+  // Clamp: a future timestamp (clock skew between phone and host) reads as "now",
   // never as a negative age.
   const sec = Math.max(0, (now - then) / 1000);
 

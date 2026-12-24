@@ -9,8 +9,8 @@
  * where `events` is the ordered hook-event history (each a parsed `hooks/*.json`
  * payload). Status is the newest determining edge — derived from events, NOT
  * scraped from the viewport, so the scroll-up viewport that fools `detectStatus`
- * is irrelevant here. (There is no transcript backstop: it demoted genuinely-
- * running sessions to `ready` and was removed in favor of trusting the edges.)
+ * is irrelevant here. (There is no transcript backstop: it would demote genuinely-
+ * running sessions to `ready`.)
  */
 
 import { test, expect } from "bun:test";

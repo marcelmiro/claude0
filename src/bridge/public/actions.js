@@ -144,8 +144,8 @@ export async function unarchiveSession() {
   await action(s.id, "unarchive", {});
 }
 
-// Fork the session: close the sheet, show the same "launching …" hint the new-session flow
-// uses (the /fork request BLOCKS until the fork's prompt is live), then open straight into
+// Fork the session: close the sheet, show a "launching …" line on Home
+// (the /fork request BLOCKS until the fork's prompt is live), then open straight into
 // the server-determined fork id. The original session is untouched.
 export async function forkSession() {
   const s = sessionMenu.value;

@@ -11,8 +11,9 @@ import { markRecorded, noteTraceHeader, sendCaughtWith, traceCatch } from "./tra
 /** @typedef {import("../../types").NetTraceRequest} NetTraceRequest */
 
 // --- Device identity (per-device Web Push routing) ---------------------------
-// A stable per-device id: the bridge records which device drove each action and
-// pushes only to that device (and only while it isn't watching live via SSE).
+// A stable per-device id: the bridge records which device drove a session's
+// turn (opening the session on another one hands it over), and its pushes go only there (and
+// only while that device isn't watching live via SSE).
 export const DEVICE_ID = (() => {
   try {
     let id = localStorage.getItem("claude0-device");

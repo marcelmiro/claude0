@@ -151,7 +151,7 @@ test("a live hold near the end of its poll window is still honoured, not reaped"
 
 test("a live pid older than the hook's poll window is dead (recycled pid)", () => {
   // Question holds poll for hours: 700s old is well inside their window and must be
-  // honoured (the shared pre-split bound would have reaped it at 610s).
+  // honoured (the approval bound would reap it at 610s).
   const live = "q-recycled-live";
   writeFileSync(
     `${PENDING_DIR}/${live}.json`,
@@ -267,8 +267,8 @@ test("reapDeadSessionFiles reaps nothing against an empty live set (a failed ps 
   expect(existsSync(`${PENDING_DIR}/live.json`)).toBe(true);
 });
 
-test("reapDeadSessionFiles leaves in-flight `.tmp` files alone (Stop-hook trim race)", () => {
-  // The Stop hook trims an over-budget log via `tail > <id>.jsonl.tmp && mv`.
+test("reapDeadSessionFiles leaves in-flight `.tmp` files alone (a write in progress)", () => {
+  // `writeAtomic` writes a `.tmp` beside its target, then renames it over.
   // The reaper must not delete the temp mid-rename — `<id>` is live, and the
   // temp name is not a session id, so it must be skipped, not reaped.
   const tmp = `${eventLogPath("live")}.tmp`;

@@ -1,5 +1,5 @@
 // Pure inbox lifecycle math (ADR 0013), shared by every surface that sets or
-// interprets inbox state — wake daemon, sidebar renderer, CLI verbs. No IO.
+// interprets inbox state — the daemon, the sidebar, the bridge. No IO.
 // Authored facts live in InboxStore; activity rows come from the discovery
 // snapshot; everything time-driven (a wake coming due, a done row expiring)
 // is DERIVED here at read time from timestamps, so concurrent renderers
@@ -10,7 +10,7 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
 export type Disposition =
-  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
+  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp, resolved by `wakeAt`
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 // Link insertion order keeps re-sorts from changing colors. Prefer the same
@@ -156,8 +156,8 @@ export function parseInboxSession(text: string): SnapshotRow | null {
   return row;
 }
 
-// LOCAL dates, not UTC — with ISO slicing a "snooze 1d" pressed at 00:30 local
-// wakes ~90 minutes later (UTC midnight = 02:00 CEST). Day granularity means
+// LOCAL dates, not UTC — with ISO slicing a one-day `t` snooze pressed at 00:30 CEST
+// (still yesterday in UTC) wakes at 8AM the same morning. Day granularity means
 // the user's day, so all day math uses local calendar components.
 function localYMD(t: number): string {
   const dt = new Date(t);
@@ -331,7 +331,7 @@ export function stripOverlay(s: InboxSession): SnapshotRow {
  * Refresh `unread` from the monitor's live attention flags. The snapshot's
  * copy is one discovery tick behind (monitor → state.json → discovery →
  * snapshot), so the window name would drop ⚡ seconds before the row did;
- * reading state.json per paint closes that gap. Pane-less rows keep the
+ * reading state.json per sidebar tick closes that gap. Pane-less rows keep the
  * snapshot value — they have no pane to key on.
  */
 export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean }>): void {

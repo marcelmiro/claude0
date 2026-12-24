@@ -209,7 +209,7 @@ switch (cmd) {
     await import("../src/cli").then((m) => m.resurrect(process.argv[3]));
     break;
   case "question-hook":
-    // Internal — invoked by pretooluse.sh to hold+answer an intercepted AskUserQuestion.
+    // Internal — invoked by question-pretooluse.sh to hold+answer an intercepted AskUserQuestion.
     await import("../src/cli").then((m) => m.questionHook());
     break;
   case "handoff":

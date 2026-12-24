@@ -28,7 +28,7 @@ const GENERIC_BRANCH = new Set(["main", "master", "develop", "dev", ""]);
 // mismatched ⏸/⦿/●/○ glyphs): filled disc for active states, hollow ring for idle/archived.
 // An UNREAD session (monitor's ⚡ — a completed turn or a block you haven't seen on Mac or
 // phone yet) gets a glow ring in its status color, so "glow = go read" at a glance. The
-// glow clears the moment you open it (here and, via the bridge, on the Mac too).
+// glow clears once you've read it (`markRead` in data.js), on every surface.
 /** @type {Record<Status, string>} */
 const GLOW = {
   waiting: "rgba(255,128,128,0.65)",
@@ -164,22 +164,21 @@ export function shortMode(mode) {
 // When a session last did something. `lastTurn` is its newest conversational turn;
 // `modified` (the transcript's file mtime) is the fallback — bookkeeping writes and
 // bulk resumes push mtime forward with no conversation behind them, so it only stands
-// in when the turn timestamp is unavailable (fixtures, or an older server).
+// in when the turn timestamp is unavailable.
 /** @param {Pick<SessionRow, "lastTurn" | "modified">} s */
 export function activityAt(s) {
   return s.lastTurn || s.modified;
 }
 
-// Concise "time since last activity" — the list column the Mac shows as token %
-// (which says nothing about recency). Reading `tick` makes every age re-render on the
+// Concise "time since last activity". Reading `tick` makes every age re-render on the
 // clock in stream.js, not only when a refetch replaces the session list.
 /** @param {string | undefined} iso */
 export function formatAge(iso) {
   return formatTimeAgo(iso, { now: tick.value, verbose: true });
 }
 
-// Row title mirrors `claude0 list`: the tmux-style AI name (repo is the group header, so
-// just the name). Falls back to the summary/branch label only when unnamed.
+// A session's title: the tmux-style AI name, without its repo. Falls back to the
+// summary/branch label only when unnamed.
 // The ONE title fallback chain — every surface that titles a session (inbox row,
 // detail header, action sheet, history rows) goes through this, so they can't drift.
 /** @param {Titled} s */

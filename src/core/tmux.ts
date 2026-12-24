@@ -12,7 +12,8 @@ import { FIELD_SEP, mostActive, mostActiveClient, parseTmuxRows, tmuxFormat, tmu
 export const SHELL_NAMES = ["zsh", "bash", "fish", "sh"];
 
 /**
- * Get the "main" tmux session name (i.e. not the popup session).
+ * Where to open a new window: the user's tmux session and its active window, as
+ * `session:windowId`.
  *
  * Prefers the session of the most recently active attached client: the bridge runs as a detached
  * background process, so `display-message -p '#S'` would resolve to tmux's
@@ -113,15 +114,15 @@ export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "w
 }
 
 /**
- * Capture the last 50 lines of visible content from the given tmux pane.
+ * Capture the given tmux pane's visible content plus up to 50 lines of scrollback above it.
  * Pass escapes: true to include ANSI escape sequences (for color rendering).
  * Returns an empty string if the pane doesn't exist or tmux isn't running.
  *
  * Scraper-fallback width caveat: `detectStatus` patterns assume a wide
  * enough pane that the spinner/prompt lines don't wrap. Claude0 launches sessions with
  * `tmux new-window` (inherits the client width) and must not reflow existing panes,
- * so there is no `new-session -x 120` site to pin. This only affects pre-hook
- * sessions on the scraper path; event-status (now primary) is width-independent.
+ * so there is no `new-session -x 120` site to pin. This only affects
+ * sessions on the scraper path; the native and hook-log statuses are width-independent.
  */
 export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
   try {
@@ -323,7 +324,8 @@ async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): 
  * - multiSelect (`number[]`): press each option's digit to toggle its checkbox,
  *   then `Right` (to the Submit tab) + `Enter`.
  *
- * The bridge resolves sessionId→paneId before calling. Caller gates on event-status.
+ * The bridge resolves sessionId→paneId before calling. Callers check first that the
+ * picker is on screen (`isQuestionPickerOpen`).
  * False when the pane closed before every key landed.
  */
 export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<boolean> {

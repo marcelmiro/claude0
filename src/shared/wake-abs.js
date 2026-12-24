@@ -1,7 +1,7 @@
 /**
- * Absolute wake moment — shared by the Mac sidebar (snooze-form preview,
+ * Absolute wake moment — shared by the sidebar (snooze-form preview,
  * commit flash, detail line via `sidebar/ansi.ts`) and the mobile bridge UI
- * (snooze toast; served as `/wake-abs.js`), so one wake never renders two
+ * (served as `/wake-abs.js`), so one wake never renders two
  * ways. Fixed English format, by decision: the project is
  * English-only, and a hard-coded pattern is deterministic across machines
  * and ICU versions (Intl was tried — Bun ignores LANG for its default

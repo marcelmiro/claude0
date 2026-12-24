@@ -1,11 +1,13 @@
 /**
- * Directory decisions behind `claude0 save-sessions` / `claude0 restore-sessions`.
+ * Directory decisions behind `claude0 save-sessions` / `claude0 restore-sessions`, then
+ * which tmux-resurrect install this machine uses.
  *
  * tmux-resurrect brings panes back in whatever directory the shell starts in, which for a
  * restored pane is often `$HOME`. Resuming a session there roots Claude at `$HOME`, and since
  * a session's repo is derived from its pane cwd it then files under `~` instead of its real
- * repo — and the next save snapshots `$HOME` as its cwd, making the damage permanent. These
- * two helpers keep that from happening and are kept free of tmux so they can be unit-tested.
+ * repo — and the next save snapshots `$HOME` as its cwd, making the damage permanent.
+ * `pickSavedCwd` and `resolveRestoreTarget` keep that from happening and are kept free of tmux
+ * so they can be unit-tested.
  */
 
 import { homedir } from "os";
@@ -32,13 +34,11 @@ export function pickSavedCwd(paneCwd: string, previousCwd: string | undefined, h
 
 /**
  * The directory to `cd` into before resuming a saved session, or null for "resume where the
- * pane already is" (the pre-existing behaviour, so an unresolvable entry never regresses).
+ * pane already is".
  *
  * Branch order matters, and the `$HOME` case has to come first: `$HOME` is always a live
  * directory, so a generic exists-check would shadow it and strand exactly the poisoned entries
- * this exists to repair. Keeping it first also means `$HOME` never reaches `getBaseRepoPath`,
- * whose deleted-worktree fallback would otherwise scan `/Users` for a sibling whose name is a
- * hyphen-prefix of the home dir's basename.
+ * this exists to repair.
  */
 export async function resolveRestoreTarget(
   sessionId: string,

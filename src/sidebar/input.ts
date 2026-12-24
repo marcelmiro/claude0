@@ -1,7 +1,8 @@
 /**
- * Input decoder for the sidebar renderer. The pane stub relays raw stdin
- * bytes; this turns them into key / click / wheel / focus events. Only what
- * the sidebar actually binds is decoded — everything else is dropped.
+ * Input decoder for the sidebar renderer and the preview popup. The pane stub
+ * relays raw stdin bytes (the popup reads its own); this turns them into key /
+ * click / wheel / focus events. Only what those two bind is decoded —
+ * everything else is dropped.
  *
  * Mouse arrives as SGR (1006) sequences; focus in/out as DECSET 1004
  * reports (the renderer enables both by writing the modes to the pane tty).
@@ -77,7 +78,7 @@ export function parseInput(data: string): InputEvent[] {
       continue;
     }
     i++;
-    // Enter is CR in a raw-mode tty; LF is ^J, a list move (the old TUI's ^J/^K)
+    // Enter is CR in a raw-mode tty; LF is ^J, a list move
     if (c === "\r") events.push({ type: "key", name: "enter" });
     else if (c === "\x7f" || c === "\b") events.push({ type: "key", name: "backspace" });
     else if (c === "\x03") events.push({ type: "key", name: "c", ctrl: true });

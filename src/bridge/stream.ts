@@ -1,6 +1,5 @@
 /**
- * SSE stream layer — versioned state push (the protocol that replaced the
- * `session-changed` doorbell + client refetch).
+ * SSE stream layer — versioned state push (docs/sync.md).
  *
  * Every event is `data: {"type", "seq", "computedAt", ...}`. `seq` is ONE
  * per-connection monotonic counter shared across event types (it resets on
@@ -13,7 +12,8 @@
  *                  the recomputed payload differs from the last pushed one.
  * - `transcript` — for a device's ONE subscribed session: `kind:"snapshot"`
  *                  (full payload; only when the bridge doesn't know what the device
- *                  holds — a first push whose declared rev isn't in `revKeys`) or
+ *                  holds — a first push that declared no rev, or one neither
+ *                  current nor in `revKeys`) or
  *                  `kind:"append"` (`fromIndex` + `newTurns`: everything from the
  *                  first turn that differs from what the device holds — `baseRev`
  *                  names that copy, and a device holding another refetches — so a tool

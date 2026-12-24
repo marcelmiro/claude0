@@ -1,19 +1,19 @@
 /**
  * Durable inbox state — the authored layer of ADR 0013 (dispositions, done,
- * provenance links) plus an event log, in SQLite via bun:sqlite (no new deps).
+ * provenance links, handoff offers, scheduled checks) plus an event log, in
+ * SQLite via bun:sqlite (no new deps).
  *
  * Why a database where the rest of Claude0 uses files: the inbox is the one
- * domain with genuinely concurrent read-modify-write over SHARED rows — N
- * sidebar panes, the activity refresher, CLI verbs and eventually the bridge
- * all mutate the same disposition. The per-file-per-key pattern (verdicts/,
- * panes/) solves single-fact races but not transactions; the prototype's
- * shared-JSON state needed an in-process serialization chain and still had a
- * lost-write window between processes. WAL + busy_timeout is the textbook
- * answer for local multi-process state.
+ * domain with genuinely concurrent read-modify-write over SHARED rows — the
+ * daemon, its discovery child, the bridge and hook commands all mutate the
+ * same rows. The per-file-per-key pattern (verdicts/,
+ * panes/) solves single-fact races but not transactions. WAL + busy_timeout
+ * is the textbook answer for local multi-process state.
  *
- * The event log is load-bearing, not telemetry: transition-gated "Needs you"
- * (only observed events admit a row) and Claude0 stats ("cleared today",
- * inbox-zero streaks) both need history, which a snapshot file overwrites.
+ * The event log is load-bearing, not telemetry: discovery keeps a row the user
+ * restored by its latest event (`lastEvent`), and a handoff's launch check reads
+ * the prompts past snoozes carried (`wakePrompts`). Both need history, which a
+ * snapshot overwrites.
  *
  * What stays OUT: current activity (status, ages, PR cache) is derived state
  * owned by whoever computes it — it lives in the `snapshot` table as opaque
@@ -307,8 +307,8 @@ export class InboxStore {
   }
 
   /**
-   * Drop the disposition (reply observed, or explicit unpark). Returns the
-   * kind it had, so callers can mark "woken from snooze" — or null if none.
+   * Drop the disposition, logging why (`reason`). Returns the kind it had, or
+   * null if none.
    */
   clearDisposition(sessionId: string, now: number, reason: InboxEventMeta["unpark"]["reason"]): DispositionKind | null {
     return this.db.transaction(() => {
@@ -377,8 +377,8 @@ export class InboxStore {
 
   /**
    * The session was reopened (Enter in its preview, portkey's restore) or messaged by a peer
-   * (core/peer-wake.ts): clear its snooze, block and archive. Callers wait until it runs again,
-   * so a failed launch keeps them. A snooze's pending check stays: the work the session scheduled
+   * (core/peer-wake.ts): clear its snooze, block and archive. Callers wait until the launch
+   * succeeded, so a failed one keeps them. A snooze's pending check stays: the work the session scheduled
    * for itself still happens. Returns whether it was archived.
    */
   reopen(sessionId: string, now: number, reason: "manual" | "peer-message" = "manual"): boolean {
@@ -494,7 +494,7 @@ export class InboxStore {
    * Reply observed: the parked/archived overlay no longer describes reality.
    * Drops any disposition and archive in one transaction — the single
    * implementation of the "reply observed" rule for discovery's gate.
-   * Returns the disposition kind cleared (drives the ↺ marker), null if none.
+   * Returns the disposition kind cleared, null if none.
    */
   replyObserved(sessionId: string, now: number, lastSeen: number): DispositionKind | null {
     return this.db.transaction(() => {
@@ -648,7 +648,7 @@ export class InboxStore {
     return rows.map((r) => ({ sessionId: r.session_id, data: r.data, updatedAt: r.updated_at }));
   }
 
-  // ── kv (tiny shared prefs, e.g. parked-expanded) ─────────────────────────
+  // ── kv (small facts with no table of their own) ──────────────────────────
 
   getKV(key: string): string | null {
     const r = this.db.query<{ value: string }, [string]>("SELECT value FROM kv WHERE key = ?").get(key);

@@ -21,11 +21,11 @@
  *   Stop                             → ready
  *   SubagentStop                     → (non-determining; skip — see below)
  *
- * No transcript-based backstop: earlier versions demoted a "running" edge to
- * "ready" using transcript silence (a timeout) or a dangling PreToolUse's
- * tool_result (pairing). Both fired on genuinely-working sessions — long
- * Bash/auto-mode/subagent runs go silent, and a stale dangling tool from a prior
- * turn made a fresh running turn read "ready" — producing spurious turnComplete
+ * No transcript-based backstop: demoting a "running" edge to "ready" on
+ * transcript silence (a timeout) or a dangling PreToolUse's tool_result
+ * (pairing) fires on genuinely-working sessions — long Bash/auto-mode/subagent
+ * runs go silent, and a stale dangling tool from a prior turn makes a fresh
+ * running turn read "ready" — producing spurious turnComplete
  * attention pings. A dropped terminal edge is rare and self-heals on the next
  * event, so trusting the edges is both simpler and more correct.
  */

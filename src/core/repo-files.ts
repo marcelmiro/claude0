@@ -1,5 +1,5 @@
 /**
- * Repo-scoped, read-only diff access for the mobile bridge (Portkey Layer 1). Backs the
+ * Repo-scoped, read-only diff access for the mobile bridge. Backs the
  * `/changes` and `/diff` routes, containment-guarded to the session's repo root. Diffs use a
  * "PR view" baseline — the merge-base with the repo's default branch — so a branch's COMMITTED
  * work shows, not just uncommitted edits. Every `git` call uses `.nothrow().quiet()` and
@@ -137,10 +137,11 @@ async function untrackedNumstat(abs: string): Promise<{ add: number; del: number
 
 /**
  * The commit to diff a branch against for a "PR view": the merge-base of HEAD and the repo's
- * default branch (origin/HEAD → origin/main, else a local main/master). Diffing from here to
- * the working tree captures the branch's committed AND uncommitted changes. Falls back to the
- * empty tree (unborn HEAD) or HEAD itself (no discoverable base → uncommitted-only). `label`
- * is the short base-branch name for the UI ("" when falling back to HEAD/empty).
+ * default branch (origin/HEAD, else the first of main/master/develop/trunk on origin, else
+ * locally). Diffing from here to the working tree captures the branch's committed AND uncommitted
+ * changes. Falls back to the empty tree (unborn HEAD) or HEAD itself (no discoverable
+ * base → uncommitted-only). `label` is the short base-branch name for the UI ("HEAD" when
+ * falling back to HEAD, "" for the empty tree).
  */
 export async function baseRef(root: string): Promise<{ ref: string; label: string }> {
   const headOk = (await Bun.$`git -C ${root} rev-parse --verify HEAD`.nothrow().quiet()).exitCode === 0;
@@ -452,7 +453,7 @@ export async function syncTiers(
   ].filter((t) => t.files.length > 0);
 
   // The DISTINCT union of the two un-landed tiers — a file that is both committed-unpushed and
-  // dirty is one file the Mac still holds, not two. Summing the tier sizes would say otherwise.
+  // dirty is one file not yet pushed, not two. Summing the tier sizes would say otherwise.
   const notLanded = new Set([...uncommitted, ...unpushed].map((f) => f.path));
   return { tiers, pushed, unpushedCount: notLanded.size };
 }

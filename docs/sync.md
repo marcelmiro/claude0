@@ -78,10 +78,10 @@ What the user sees:
 What a turn keeps is `slimTurns` / `slimToolUse` (`core/session-api.ts`). Fields read
 across server and client:
 
-| Field             | Meaning                                                                                                                                    | Where                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| `turn.at`         | JSONL record timestamp, verbatim: time-gap labels (first stamped turn, then any pause > 5 min) and the live chip's elapsed timer           | `detail.js` thread render (`GAP_MS`) |
-| `tool_use.result` | `{ ok, head, lines }` summary of the matching `tool_result`; absent on the live chip                                                       | `slimTurns` docblock                 |
-| `tool_use.input`  | `TOOL_ARG_FIELDS`, capped at `TOOL_ARG_CAP` except `UNCAPPED_FIELDS` (`file_path`, `notebook_path`), which the chip shows as display paths | `core/session-api.ts`                |
-| `tool_use.qa`     | answered `AskUserQuestion` as `[{ q, a }]`; rendered as an exchange, kept in view out of the Worked row's steps                            | `parseQuestionAnswers`               |
-| `cwd`             | newest record's cwd; chips show paths relative to it, else `/Users/<name>/` → `~/`                                                         | `relPath` (`turn.js`)                |
+| Field             | Meaning                                                                                                                                    | Where                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `turn.at`         | JSONL record timestamp, verbatim: time-gap labels (first stamped turn, then any pause > 5 min) and the live chip's elapsed timer           | `report.js` thread render          |
+| `tool_use.result` | `{ ok, head, lines }` summary of the matching `tool_result`; absent on the live chip                                                       | `slimTurns` docblock               |
+| `tool_use.input`  | `TOOL_ARG_FIELDS`, capped at `TOOL_ARG_CAP` except `UNCAPPED_FIELDS` (`file_path`, `notebook_path`), which the chip shows as display paths | `core/session-api.ts`              |
+| `tool_use.qa`     | answered `AskUserQuestion` as `[{ q, a }]`; rendered as an exchange, kept in view out of the Worked row's steps                            | `parseQuestionAnswers`             |
+| `cwd`             | newest record's cwd; chips show paths relative to it, else `/Users/<name>/` → `~/`                                                         | `relPath` (`shared/tool-label.js`) |

@@ -375,7 +375,7 @@ test("syncTiers: one file touched in all three ranges appears in each, with THAT
     expect(t.add).toBe(t.files.reduce((s, f) => s + f.add, 0)); // header total == sum of its rows
   }
   expect(sync.pushed).toBe(true);
-  expect(sync.unpushedCount).toBe(1); // one FILE the Mac still holds, not two tier entries
+  expect(sync.unpushedCount).toBe(1); // one FILE not yet pushed, not two tier entries
   clean();
 });
 
@@ -414,7 +414,7 @@ test("syncTiers measures against origin/<branch> by NAME, ignoring a misleading 
 
   const sync = await tiersOf(root);
   // Measured against origin/feature: only the second commit is unpushed. Against @{upstream}
-  // (origin/main) BOTH files would be, reporting pushed work as still on the Mac.
+  // (origin/main) BOTH files would be, reporting pushed work as unpushed.
   expect(tierByKey(sync, "unpushed")!.files.map((f) => f.path)).toEqual(["local.txt"]);
   expect(tierByKey(sync, "pushed")!.files.map((f) => f.path)).toEqual(["pushed.txt"]);
   clean();

@@ -6,9 +6,9 @@
 #
 #   ./dlm-policies.sh [--region eu-central-1]
 #
-# Also creates the budget guardrail: an action-enabled AWS Budget that STOPS the
-# instance past the monthly threshold — nothing else stops billing when credits
-# run out. Run with credentials that may create IAM roles.
+# Also checks for the budget guardrail, and prints how to create it when it's missing:
+# an action-enabled AWS Budget that STOPS the instance past the monthly threshold —
+# nothing else stops billing when credits run out. Run with credentials that may create IAM roles.
 set -euo pipefail
 
 REGION="eu-central-1"
@@ -78,8 +78,8 @@ note "policies: $(aws dlm get-lifecycle-policies --region "$REGION" --query 'Pol
 note "remember: tag the root volume claude0-backup=true, and measure FullSnapshotSizeInBytes deltas for a day before considering hourly (build caches inflate incrementals)."
 
 # ── Budget guardrail ───────────────────────────────────────────────────────────
-# Requires a one-time budgets action role; if absent, print the console pointer
-# rather than half-configuring it.
+# Never created here: its action needs its own IAM role, so print the console pointer
+# rather than half-configure it.
 if aws budgets describe-budgets --account-id "$ACCOUNT" \
     --query "Budgets[?BudgetName=='vm-stop']" --output text 2>/dev/null | grep -q .; then
   note "budget guardrail exists"

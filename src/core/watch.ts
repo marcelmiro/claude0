@@ -2,8 +2,8 @@
  * Change-notify primitive over the hook events dir.
  *
  * `watchEvents(cb)` debounces `fs.watch(EVENTS_DIR)` PER sessionId and calls
- * `cb(sessionId)` so the SSE bridge pushes a TARGETED update instead of
- * re-discovering everything. Returns an unsubscribe fn.
+ * `cb(sessionId)` so the SSE bridge refreshes the session list and pushes only
+ * that session's transcript. Returns an unsubscribe fn.
  *
  * If `EVENTS_DIR` does not exist yet, this is a NO-OP — it returns a noop
  * unsubscribe and does NOT create the dir or throw. The dir appears once
