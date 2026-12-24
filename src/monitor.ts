@@ -3,7 +3,7 @@
  * runs after the status text is out.
  */
 
-import { listPanes, capturePane, renameWindow } from "./core/tmux";
+import { listPanes, capturePane, renameWindow, SIDEBAR_STUB_MARK } from "./core/tmux";
 import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
 import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/pane-session";
@@ -56,6 +56,7 @@ import {
   setNamingSkip,
   inNamingCooldown,
   type NameCache,
+  namingSource,
 } from "./core/names";
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
@@ -109,6 +110,7 @@ async function quickDiscoverActive(
 // tmux runs status-line `#()` jobs once per attached client, so N clients start N monitors in the
 // same instant. Without this lock each would read the same pre-transition state.json and send the
 // same push. The losers print the saved aggregate. Phase 2 has its own naming lock.
+const IN_SIDEBAR = `#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}`;
 const takeMonitorLock = () => takeLock("monitor");
 
 function formatStatus(aggregate: AggregateStatus): string {
@@ -155,7 +157,7 @@ async function main(): Promise<void> {
           await tmuxRows(
             ["display-message", "-c", client],
             ["client_activity", "pane_id", "in_sidebar", "window_index", "session_name", "window_name"],
-            { in_sidebar: "#{m:*sidebar-pane*,#{pane_start_command}}" },
+            { in_sidebar: IN_SIDEBAR },
           )
         )[0]
       : undefined;
@@ -175,7 +177,7 @@ async function main(): Promise<void> {
       if (inSidebar) {
         // tmux records no last pane in a window never switched within: then its first work pane
         const panes = await tmuxRows(["list-panes", "-t", activePaneId], ["pane_last", "in_sidebar", "pane_id"], {
-          in_sidebar: "#{m:*sidebar-pane*,#{pane_start_command}}",
+          in_sidebar: IN_SIDEBAR,
         });
         viewedPaneId = (panes.find((p) => p.pane_last === "1") ?? panes.find((p) => p.in_sidebar === "0"))?.pane_id ?? activePaneId;
       }
@@ -557,7 +559,10 @@ async function phase2(
             siblingNames,
           });
           if (name) {
-            const saved = await saveNames([{ sessionId, name, source: lastPrompt || firstPrompt, bytes: transcriptBytes }], projectsDir);
+            const saved = await saveNames(
+              [{ sessionId, name, source: namingSource({ firstPrompt, lastPrompt }), bytes: transcriptBytes }],
+              projectsDir,
+            );
             // Cooldown — the bridge must not rename it moments later
             await setNamingSkip(sessionId);
             await debugLog(`phase2: named session ${sessionId} → "${name}"`);

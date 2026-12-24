@@ -74,6 +74,7 @@ tmux, from a tty-less process (daemon/bridge — always "outside tmux"):
 
 Sending keys to a Claude pane:
 
+- Find the pane with `resolveSessionPane`, never from `panes/` alone: a pane's record and Claude's last frame both outlive Claude, so text sent there runs in the shell as a command ([docs/pane-input.md](docs/pane-input.md)).
 - Never send `Up` to clear or recall a draft — it recalls prompt history — and never `Down` past the input's last row: with background work running it opens the task manager over the box, where `x` stops the task. A draft around a send is stashed with Claude's Ctrl+S (one slot — check `stashPresent`); discards use the `killInput` walk ([docs/pane-input.md](docs/pane-input.md)).
 - The `❯`-keyed input probes are blind to a shell-mode prompt — a plain send into it executes as bash. Pre-flight `shellModeInput` ([ADR 12](docs/adr/0012-bang-commands.md)).
 - The live input is the `❯` row framed by rules, never "the last `❯` row": a dialog replaces the box, leaving echoed prompts and dialog options as the last `❯` rows. No framed row means a dialog is up — send nothing ([ADR 31](docs/adr/0031-dialogs-covering-the-input-box.md)).

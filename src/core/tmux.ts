@@ -96,13 +96,13 @@ export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "w
 }
 
 /**
- * The pane's visible text plus up to 50 lines of scrollback; "" when tmux fails.
+ * The pane's visible text plus up to 50 lines of scrollback (`visible`: without); "" when tmux fails.
  * `detectStatus` patterns need a pane wide enough that the spinner and prompt lines don't wrap.
  * Don't reflow a pane to get that: only sessions without a native or hook-log status depend on it.
  */
-export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
+export async function capturePane(paneId: string, options?: { escapes?: boolean; visible?: boolean }): Promise<string> {
   try {
-    const args = ["-t", paneId, "-p", "-J", "-S", "-50"];
+    const args = ["-t", paneId, "-p", "-J", ...(options?.visible ? [] : ["-S", "-50"])];
     if (options?.escapes) args.push("-e");
     const output = await retryOnDeadline(() => Bun.$`tmux capture-pane ${args}`.quiet().text(), 5000, "tmux capture-pane");
     return output;
@@ -161,6 +161,9 @@ function typeInto(paneId: string, args: string[]): boolean {
     return false;
   }
 }
+
+/** In a sidebar pane's start_command: how the renderer and the monitor tell it from a work pane. */
+export const SIDEBAR_STUB_MARK = "sidebar-pane";
 
 /** The shortest pause between keys, in ms, that landed every one in Claude's TUI; 130 dropped some. */
 export const KEY_GAP = 250;
@@ -266,16 +269,21 @@ export async function answerQuestion(paneId: string, selections: (number | numbe
 async function isAnswerReviewOpen(paneId: string): Promise<boolean> {
   await Bun.sleep(400); // let the review screen finish painting
   const bottom = (await capturePane(paneId)).split("\n").slice(-20).join("\n");
-  return /Ready to submit your answers\?|❯\s*1\.\s*Submit answers/.test(bottom);
+  return /Ready to submit your answers\?|❯\s*1\.\s*Submit answers/i.test(bottom);
 }
 
 /**
- * Check before sending answer keys: a pane that isn't showing the picker swallows them silently.
- * The pause keeps a widget caught mid-repaint from reading as absent.
+ * Check before sending answer keys (`pickerTakesDigits`). The pause keeps a widget caught mid-repaint
+ * from reading as absent.
  */
 export async function isQuestionPickerOpen(paneId: string): Promise<boolean> {
   await Bun.sleep(400);
-  return questionPickerVisible(await capturePane(paneId));
+  return pickerTakesDigits(await capturePane(paneId));
+}
+
+/** Without a picker the keys are swallowed silently; on a focused free-text row the digits become the answer's text. */
+export function pickerTakesDigits(capturedOutput: string): boolean {
+  return questionPickerVisible(capturedOutput) && !freeTextRowFocused(capturedOutput);
 }
 
 /**
@@ -320,7 +328,7 @@ export async function atDeskFocus(paneId: string): Promise<boolean> {
  */
 export function freeTextRowFocused(capturedOutput: string): boolean {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
-  return /ctrl\+g to edit/.test(bottom);
+  return /ctrl\+g to edit/i.test(bottom);
 }
 
 /**
@@ -329,7 +337,7 @@ export function freeTextRowFocused(capturedOutput: string): boolean {
  */
 export function chatRowKey(capturedOutput: string): string | null {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
-  const m = bottom.match(/(\d)\.\s+Chat about this/);
+  const m = bottom.match(/(\d)\.\s+Chat about this/i);
   return m ? m[1]! : null;
 }
 
@@ -355,13 +363,13 @@ export function answerKeys(selections: (number | number[])[]): string[] {
 
 /**
  * `selection` is 0-based, the menu's digits 1-based.
- * A single-select digit submits by itself on current Claude (2.1.x). The Enter does nothing there,
- * on the empty composer; older builds only highlighted the option and need it.
+ * A single-select digit submits by itself. An Enter after it would land in the composer and send
+ * whatever draft the Mac has there.
  * A multi-select's digits toggle, then `Right` moves to the Submit tab.
  */
 export function questionAnswerKeys(selection: number | number[]): string[] {
   if (typeof selection === "number") {
-    return [String(selection + 1), "Enter"];
+    return [String(selection + 1)];
   }
   const sorted = [...new Set(selection)].sort((a, b) => a - b);
   return [...sorted.map((idx) => String(idx + 1)), "Right", "Enter"];

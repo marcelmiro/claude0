@@ -9,6 +9,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync
 import { join } from "node:path";
 import {
   pickPane,
+  tallBoxTail,
   staleDialog,
   landedOnChoice,
   hasOpenQuestion,
@@ -73,6 +74,7 @@ import { EVENTS_DIR } from "./hook-events";
 import { PENDING_DIR, DECISIONS_DIR } from "./approval";
 import { deadPid } from "../../test/helpers/dead-pid";
 import { PATHS } from "./config";
+import type { ClaudePane } from "./pane-session";
 import { fixture } from "../../test/helpers/fixture";
 import type { PendingToolCall, SlimTurn, SessionStatus } from "../types";
 
@@ -104,25 +106,24 @@ function seedQuestionEvent(id: string, toolUseId: string): void {
   );
 }
 
-test("pickPane: returns the live pane mapped to the session", () => {
-  expect(pickPane("s1", { "%1": "s1", "%2": "s2" }, new Set(["%1", "%2"]))).toBe("%1");
+const claudeIn = (paneId: string, nativeId?: string): ClaudePane => ({
+  pane: { paneId, tty: `/dev/pts/${paneId}`, sessionName: "main", windowIndex: 1, windowName: "", currentPath: "/" },
+  proc: { pid: 1, tty: `pts/${paneId}`, command: "claude", nativeId, isFork: false },
 });
 
-test("pickPane: session absent from the map → null", () => {
-  expect(pickPane("nope", { "%1": "s1" }, new Set(["%1"]))).toBeNull();
+test("pickPane: a pane whose Claude has exited to the shell is no longer the session's", () => {
+  expect(pickPane("s1", [], { "%1": "s1" }, [])).toBeNull();
+  // Resumed elsewhere: the old pane's record is still there.
+  expect(pickPane("s1", [claudeIn("%2", "s1")], { "%1": "s1", "%2": "s1" }, [])).toBe("%2");
 });
 
-test("pickPane: mapped pane is stale/not-live → null", () => {
-  expect(pickPane("s1", { "%9": "s1" }, new Set(["%1"]))).toBeNull();
+test("pickPane: a Claude still booting, with no file of its own, goes by the pane's record", () => {
+  expect(pickPane("s2", [claudeIn("%1", "s1"), claudeIn("%2")], { "%1": "s1", "%2": "s2" }, [])).toBe("%2");
 });
 
-test("pickPane: picks the right session's pane among several", () => {
-  const map = { "%1": "s1", "%2": "s2", "%3": "s3" };
-  expect(pickPane("s2", map, new Set(["%1", "%2", "%3"]))).toBe("%2");
-});
-
-test("pickPane: two live panes for one session → the later map entry wins", () => {
-  expect(pickPane("s1", { "%1": "s1", "%2": "s1" }, new Set(["%1", "%2"]))).toBe("%2");
+test("pickPane: a parked job answers through its parent's pane", () => {
+  expect(pickPane("job", [claudeIn("%1", "s1")], {}, [["s1", "job"]])).toBe("%1");
+  expect(pickPane("job", [], { "%1": "s1" }, [["s1", "job"]])).toBeNull();
 });
 
 test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () => {
@@ -934,7 +935,7 @@ const PICKER_STAGE1 = `
   ❯ Reply with exactly the word: GAMMA
     No code changes
     (current)
-  Enter to continue · Esc to cancel`;
+  enter to continue · esc to cancel`;
 
 const MENU_NO_CODE = `
   Rewind
@@ -950,7 +951,10 @@ const MENU_WITH_CODE = `
     4. Summarize from here
     5. Summarize up to here`;
 
-test("pickerCursorText: reads the selected (❯) checkpoint, ignoring the footer", () => {
+test("pickerCursorText: reads the selected (❯) checkpoint, ignoring the footer in either capitalization", () => {
+  const onFooter = (footer: string) => `Restore the code and/or conversation\n  ❯ ${footer} · esc to cancel`;
+  expect(pickerCursorText(onFooter("enter to continue"))).toBeNull();
+  expect(pickerCursorText(onFooter("Enter to continue"))).toBeNull();
   expect(pickerCursorText(PICKER_STAGE1)).toBe("Reply with exactly the word: GAMMA");
   expect(pickerCursorText("no picker here")).toBeNull();
 });
@@ -1530,8 +1534,9 @@ test("promptIsFor: the pending tool's prompt only with no subagent header and a 
   const askRule = fixture("viewport/permission-prompt-ask-rule.plain.txt");
   expect(promptIsFor(askRule, { name: "Bash", command: heredoc })).toBe(true);
   expect(promptIsFor(askRule, python)).toBe(false);
-  // No dashed frame and no subagent header: nothing on screen contradicts the pending tool.
-  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), python)).toBe(true);
+  // No framed command to compare: a command fails closed, a tool without one passes.
+  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), python)).toBe(false);
+  expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "WebFetch" })).toBe(true);
   // A pending Agent call is the subagent itself, never the tool a prompt asks about.
   expect(promptIsFor(fixture("viewport/permission-prompt.plain.txt"), { name: "Agent" })).toBe(false);
   // Clipped, with no command to compare: nothing on screen ties the prompt to the pending tool.
@@ -1615,6 +1620,15 @@ test("parseDialog: a border with nothing under it yet → null (dialog caught mi
 test("parseDialog: an echoed prompt is never a text-only notice's cursor", () => {
   const cap = ["❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"].join("\n");
   expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1 });
+});
+
+test("tallBoxTail: the visible rows of a box taller than the pane; nothing for a normal box or a dialog", () => {
+  const footer = "  0/1M (0%) • master • Sonnet 5.6 (medium)";
+  expect(tallBoxTail(["  row 58", "", "  row 59", RULE, footer].join("\n"))).toBe("row 58\n\n  row 59");
+  expect(tallBoxTail(["● done", RULE, "❯ row 1", "  row 2", RULE, footer].join("\n"))).toBe("");
+  expect(tallBoxTail([RULE, "❯ row 1", "  row 2", RULE, footer].join("\n"))).toBe("");
+  expect(tallBoxTail(fixture("viewport/permission-prompt-subagent-tall.plain.txt"))).toBe("");
+  expect(tallBoxTail("")).toBe("");
 });
 
 test("inputBoxRow: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {

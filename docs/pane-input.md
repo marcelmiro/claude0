@@ -14,13 +14,21 @@ Decisions: [ADR 6](adr/0006-wrapping-claude-code.md) (guarded keystrokes),
 `sendMessage`, `setSessionModelEffort` and `rewindSession` all run it before any key. The
 order matters — each step clears a widget that would swallow the next step's keys:
 
-| #   | Step                                                                      | Function                                                           | Refuses with                                                 |
-| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 1   | A framed input box is on screen (none ⇒ a dialog is up)                   | `inputBoxRow`                                                      | `no-input-box`                                               |
-| 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
-| 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
-| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
-| 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
+| #   | Step                                                                             | Function                                                           | Refuses with                                                 |
+| --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 1   | A framed input box is on screen (none ⇒ a dialog, or a box taller than the pane) | `inputBoxRow`, `clearTallLeftover`                                 | `no-input-box`, `draft-clear-failed`                         |
+| 2   | Hand focus back from the agent list / footer task item                           | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
+| 3   | Dismiss background-task notification rows                                        | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
+| 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy)        | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
+| 5   | Classify the input, ghost text dropped                                           | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
+
+Step 1's exception: a completed `/rewind` puts the prompt back in full, and one taller than the
+pane pushes the box's top rule off screen. When the rows in view end a prompt already in the
+transcript, Ctrl+C clears the box and the send goes on. A tall draft of the user's own still refuses.
+
+The bridge runs everything that types into one session's pane in the order it was asked for
+(`inOrder`, `bridge/key-queue.ts`), Stop included. And a pane is a session's only while its Claude
+runs there (`pickPane`): after an exit, Claude's last frame still shows an input box over the shell.
 
 Step 5 yields a `DraftAction`, which `buildSendPlan` turns into the first send step:
 
