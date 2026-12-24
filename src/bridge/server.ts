@@ -2318,9 +2318,13 @@ function watchStatuses(): void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const check = async () => {
     timer = null;
-    const now = await refreshNativeStatuses();
-    for (const [id, status] of now) if (known && known.get(id) !== status) kickSessionsPush(id);
-    known = now;
+    try {
+      const now = await refreshNativeStatuses();
+      for (const [id, status] of now) if (known && known.get(id) !== status) kickSessionsPush(id);
+      known = now;
+    } catch (err) {
+      traceCatch(err);
+    }
   };
   try {
     watch(NATIVE_STATUS_DIR, () => {
