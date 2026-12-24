@@ -13,6 +13,10 @@ export function topInset(scroller) {
   return scroller.closest?.(".iphone-pwa") ? Math.max(16, parseFloat(getComputedStyle(scroller).paddingTop) + 8) : 8;
 }
 
+// Room for the end of what's above a report (its prompt's last line, or what woke Claude), so its
+// start reads as one.
+const PEEK = 40;
+
 // The report is the newest reply. An open step's note in the Worked row is a .doc too, but
 // never the report.
 /** @param {HTMLElement} scroller */
@@ -26,7 +30,7 @@ export function reportBounds(scroller) {
   const illustrated = doc.closest(".illustrated");
   const block = illustrated instanceof HTMLElement ? illustrated : doc;
   const top = topIn(scroller, block);
-  const start = top - topInset(scroller);
+  const start = top - topInset(scroller) - PEEK;
   if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
   const ex = doc.closest(".ex");
   return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
