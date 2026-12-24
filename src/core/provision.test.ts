@@ -281,3 +281,9 @@ test("renderDryRun prints every step with a verdict", () => {
   expect(lines.some((l) => l.includes("[skip]") && l.includes("timezone already"))).toBe(true);
   expect(lines.join("\n")).toContain("$ sudo apt-get update -qq");
 });
+
+test("systemd never gives up on a bridge that keeps crashing", async () => {
+  const unit = await Bun.file(`${import.meta.dir}/../../config/units/claude0-bridge.service`).text();
+  expect(unit).toMatch(/^Restart=always$/m);
+  expect(unit).toMatch(/^StartLimitIntervalSec=0$/m);
+});

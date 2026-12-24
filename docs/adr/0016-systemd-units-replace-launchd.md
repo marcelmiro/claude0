@@ -1,7 +1,7 @@
 # 16. systemd user units run tmux and the bridge; resurrect never spawns claude
 
 Date: 2026-08-09
-Status: accepted; amended 2026-10-03 (session map saved only with the layout); amended by ADR 33 (no bridge token — bridge.env only carries a non-default port)
+Status: accepted; amended 2026-10-03 (session map saved only with the layout); amended 2026-12-24 (the bridge has no start limit); amended by ADR 33 (no bridge token — bridge.env only carries a non-default port)
 
 Units, reboot checks and restore behavior: [deploy/README.md](../../deploy/README.md).
 
@@ -25,8 +25,8 @@ nobody watching.
   has no `multi-user.target`; that value silently never starts). The bridge token
   moves to a 0600 `EnvironmentFile` — minted once, no process-environment
   spelunking. Bridge restarts are `Restart=always` with `RestartSec=5s` and
-  `StartLimitIntervalSec=300`: the systemd defaults (100ms × 5-in-10s) give up
-  permanently after five fast crashes, e.g. a port-in-use loop.
+  `StartLimitIntervalSec=0`: with any start limit systemd gives up permanently
+  once fast crashes, e.g. a port-in-use loop, use it up.
 - **Restore pairing**: the pane→session map is coordinates, so it is saved only by
   resurrect's `post-save-all` hook, together with the layout snapshot it is restored onto.
   `ExecStop` is just `kill-server`: at shutdown systemd stops every pane's
