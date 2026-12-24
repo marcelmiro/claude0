@@ -8,6 +8,8 @@ import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
 import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
 import { C } from "../sidebar/ansi";
 import { stripAttachmentPrefix } from "../shared/message-text.js";
+import { fmtGap } from "../shared/time-ago.js";
+import { toolLabel } from "../shared/tool-label.js";
 import { traceCatch } from "../core/debug";
 
 export interface Span {
@@ -290,26 +292,9 @@ export function markdown(text: string, max: number): Line[] {
 
 // ── tools ───────────────────────────────────────────────────────────────
 
-function relPath(p: string, cwd: string | undefined): string {
-  if (cwd && p.startsWith(`${cwd}/`)) return p.slice(cwd.length + 1);
-  const home = process.env.HOME;
-  return home && p.startsWith(`${home}/`) ? `~/${p.slice(home.length + 1)}` : p;
-}
-
-/** The one argument a tool line shows — portkey's chip label order. */
+/** The one argument a tool line shows: the first line of its label. */
 function toolArg(b: Tool, cwd?: string): string {
-  const input = b.input ?? {};
-  const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
-  const arg =
-    input.command ||
-    relPath(input.file_path || input.notebook_path || "", cwd) ||
-    input.pattern ||
-    skill ||
-    input.description ||
-    input.url ||
-    input.query ||
-    input.summary ||
-    "";
+  const arg = toolLabel(b.input ?? {}, cwd);
   const first = arg.split("\n")[0]!;
   return first.length < arg.length ? `${first} …` : first;
 }
@@ -404,19 +389,6 @@ function isToolOnly(t: SlimTurn): boolean {
 }
 
 // ── turns ───────────────────────────────────────────────────────────────
-
-/** The clock alone today, "Yesterday 13:06", else "24/08 13:06" — portkey's fmtGap. */
-export function fmtGap(ms: number, now: number): string {
-  const d = new Date(ms);
-  const n = new Date(now);
-  const two = (x: number) => String(x).padStart(2, "0");
-  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
-  if (d.toDateString() === n.toDateString()) return time;
-  const y = new Date(n);
-  y.setDate(n.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-  return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
-}
 
 const MARKER = /^\[.*\]$/s;
 

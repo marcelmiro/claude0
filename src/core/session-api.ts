@@ -34,7 +34,8 @@ import {
   sendLiteral,
   sendBracketedPaste,
 } from "./tmux";
-import { isPermissionPrompt, type SessionStatus } from "./status";
+import { isPermissionPrompt } from "./status";
+import { CURRENT_OPUS } from "../shared/models.js";
 import { isDirectory } from "./recover";
 import { resolveRestoreTarget } from "./resurrect";
 import type { InboxStore } from "./inbox-store";
@@ -78,6 +79,7 @@ import type {
   TranscriptBlock,
   TranscriptTurn,
   Refusal,
+  SessionStatus,
 } from "../types";
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { isRecord } from "./parse";
@@ -121,7 +123,6 @@ const MODEL_FAMILIES: Array<[RegExp, string]> = [
  * version becomes its full id (`claude-opus-<major>-<minor>`, `[1m]` when suffixed), so an
  * older model never marks the current row.
  */
-const CURRENT_OPUS = "5.6";
 // Preceded by start/space/"(" so a branch like `feat/high` never reads as an effort.
 const EFFORT_TAIL = new RegExp(`(?:^|[\\s(])(${EFFORT_ARGS.join("|")})\\)?$`);
 export function parseStatusline(line: string): Pick<PaneStatusline, "model" | "effort"> {

@@ -5,13 +5,16 @@ export interface TmuxPane {
   windowName: string;
 }
 
+/** Where a session is in its life; `archived`: no terminal runs it. */
+export type SessionStatus = "running" | "waiting" | "ready" | "idle" | "archived";
+
 export interface Session {
   id: string;
   repo: string;
   repoPath: string;
   baseRepoPath: string;
   branch: string;
-  status: "running" | "waiting" | "ready" | "idle" | "archived";
+  status: SessionStatus;
   messageCount: number;
   summary: string;
   modified: Date;

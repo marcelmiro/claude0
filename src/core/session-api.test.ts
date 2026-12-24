@@ -85,8 +85,7 @@ import { PENDING_DIR, DECISIONS_DIR } from "./approval";
 import { deadPid } from "../../test/helpers/dead-pid";
 import { PATHS } from "./config";
 import { fixture } from "../../test/helpers/fixture";
-import type { PendingToolCall, SlimTurn } from "../types";
-import type { SessionStatus } from "./status";
+import type { PendingToolCall, SlimTurn, SessionStatus } from "../types";
 
 /** A slimmed turn's tool calls, in order. */
 function toolUses(turn: SlimTurn | undefined) {

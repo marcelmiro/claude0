@@ -30,11 +30,9 @@
  * event, so trusting the edges is both simpler and more correct.
  */
 
-import type { SessionStatus } from "./status";
-
 // Re-export so `event-status.test.ts` can import `HookEvent` from "./event-status".
 export type { HookEvent } from "../types";
-import type { HookEvent } from "../types";
+import type { HookEvent, SessionStatus } from "../types";
 
 export function deriveStatus(events: HookEvent[]): SessionStatus {
   for (let i = events.length - 1; i >= 0; i--) {

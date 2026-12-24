@@ -26,7 +26,9 @@ import { assistantTap } from "./press.js";
 import { isPromptTurn } from "./transcript.js";
 import { plural } from "./session-format.js";
 import { anchorFold, bubbleWidth, selectedId, transcript } from "./state.js";
-import { fmtElapsed, fmtGap, isIdlePing, senderName, StepRows, toolLabel, Turn, useTick } from "./turn.js";
+import { fmtGap } from "/time-ago.js";
+import { toolLabel } from "/tool-label.js";
+import { fmtElapsed, isIdlePing, senderName, StepRows, Turn, useTick } from "./turn.js";
 
 /** @typedef {import("./exchanges.js").Item} Item */
 /** @typedef {import("./exchanges.js").Exchange} Exchange */
@@ -321,7 +323,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
     for (const b of toolUses([it]))
       cur = {
         name: b.name,
-        detail: toolLabel(b.input || {}, t),
+        detail: toolLabel(b.input || {}, t?.cwd),
         desc: desc(b.input || {}, b.name),
         at: it.turn.at ? Date.parse(it.turn.at) : NaN,
         live: !b.result,
@@ -330,7 +332,7 @@ function LiveWork({ ex, k, needsYou, width, searchHit }) {
   if (pt && !answered)
     cur = {
       name: pt.name,
-      detail: toolLabel(pt, t),
+      detail: toolLabel(pt, t?.cwd),
       desc: desc(pt, pt.name),
       at: cur && cur.live ? cur.at : NaN,
       live: true,

@@ -1,6 +1,5 @@
 import { statSync, readFileSync } from "node:fs";
-import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent } from "../types";
-import type { SessionStatus } from "./status";
+import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent, SessionStatus } from "../types";
 import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
 import { clientActivityPresence } from "./presence";

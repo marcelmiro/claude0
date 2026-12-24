@@ -18,12 +18,11 @@ import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import { linesNewestFirst, rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
 import { parseHookEvent, parseRecord } from "./claude-formats";
-import type { HookEvent, PendingToolCall } from "../types";
-import type { SessionStatus } from "./status";
+import type { HookEvent, PendingToolCall, SessionStatus } from "../types";
 import { isInjectedText } from "./human-input";
 import { traceCatch } from "./debug";
 
-export const EVENTS_DIR = `${PATHS.dir}/events`;
+export const EVENTS_DIR = PATHS.events;
 
 /** Absolute path to a session's event log. */
 export function eventLogPath(sessionId: string): string {

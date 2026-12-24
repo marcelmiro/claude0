@@ -10,7 +10,7 @@ import { updateFile } from "./shared-file";
 // source of truth with no shared-file write race and no consume-once log. Every reader
 // (TUI, monitor, bridge) sees the same state — fixing the old bug where a session was
 // listed but unsendable because only the monitor persisted the truncate-once event log.
-const PANES_DIR = `${PATHS.dir}/panes`;
+const PANES_DIR = PATHS.panes;
 
 /** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. `dir` is for
  *  a sandbox's map (`c0 dev say`), whose claude0 directory isn't this process's. */

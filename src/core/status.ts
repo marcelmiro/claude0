@@ -2,7 +2,7 @@
  * Detects the status of a Claude Code session from captured tmux pane output.
  */
 
-export type SessionStatus = "running" | "waiting" | "ready" | "idle" | "archived";
+import type { SessionStatus } from "../types";
 
 export interface StatusResult {
   status: SessionStatus;

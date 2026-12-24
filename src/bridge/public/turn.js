@@ -3,9 +3,11 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
+import { fmtGap } from "/time-ago.js";
+import { editedPath, relPath, toolLabel } from "/tool-label.js";
 import { html, md } from "./markup.js";
 import { anchorFold, bubbleWidth, transcript } from "./state.js";
-import { commandBody, EDIT_TOOLS, editedPath, turnMarkerText } from "./transcript.js";
+import { commandBody, EDIT_TOOLS, turnMarkerText } from "./transcript.js";
 import { openAgent } from "./data.js";
 import { assistantTap, lpProps, lpStart, lpStartAsst, lpStartCopyOnly } from "./press.js";
 import { imageSrc, TranscriptImage } from "./images.js";
@@ -17,8 +19,6 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("../../types").SlimToolInput} ToolInput
  * @typedef {Extract<import("../../types").TranscriptBlock<ToolInput>, { type: "tool_use" }>} ToolUse
  * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
- * @typedef {Pick<import("../../types").ToolArgs, "command" | "description" | "file_path" | "notebook_path" | "pattern" | "skill" | "args" | "url" | "query" | "summary"> & { filePath?: string }} LabelledCall
- *   what a tool call's label reads: a tool_use input, or the hook's pending call (`filePath`)
  */
 
 // A folded `!` bash turn: right-aligned peach mono command bubble, then the output as a
@@ -143,29 +143,6 @@ export function useTick(on) {
   }, [on]);
 }
 
-// Display path for a chip: repo-relative when inside the session's cwd (a worktree's
-// absolute path is all prefix noise — only the repo and filename read), else with the
-// home dir shortened to ~. Display-only; tap targets keep the absolute path.
-/** @param {string | undefined} p @param {TranscriptPayload | null} t */
-function relPath(p, t) {
-  if (!p) return p;
-  if (t && t.cwd && p.startsWith(t.cwd + "/")) return p.slice(t.cwd.length + 1);
-  return p.replace(/^\/(?:Users|home)\/[^/]+\//, "~/"); // a macOS or a Linux host's home
-}
-
-/**
- * The one-line label a tool call reads as: its command, else the path (skipped by an Edit or
- * Read chip, which draws the path itself), pattern, skill, description, url, query.
- * Takes a tool_use input or the hook's pending call (`filePath`).
- * @param {LabelledCall} input
- * @param {TranscriptPayload | null} t
- */
-export function toolLabel(input, t, withPath = true) {
-  const skill = input.skill ? `${input.skill}${input.args ? ` ${input.args}` : ""}` : "";
-  const path = withPath ? relPath(editedPath(input) || input.filePath, t) : "";
-  return input.command || path || input.pattern || skill || input.description || input.url || input.query || input.summary || "";
-}
-
 // One tool call → a compact chip: `▸ Name label`, one ellipsized line. Success is the
 // norm and says nothing; a failed call gets a light trailing "failed". Tapping toggles the full label plus what
 // came back (first line + line count); an Agent chip taps into its subagent instead.
@@ -186,7 +163,7 @@ function ToolChip({ b, at }) {
   const rawPath = editedPath(input);
   // Display repo-relative when the file sits under the session's cwd — an absolute
   // worktree path is all prefix noise. The absolute path stays on `input` for taps.
-  const path = relPath(rawPath, t);
+  const path = relPath(rawPath, t?.cwd);
   const isEdit = (EDIT_TOOLS.has(name) || name === "Read") && !!path;
   const agent = name === "Agent" ? agentFor(input.description) : null;
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
@@ -196,7 +173,7 @@ function ToolChip({ b, at }) {
   // command moved to the tap detail.
   const rows = useContext(StepRows);
   const byDesc = rows && name === "Bash" && !!input.description;
-  const arg = byDesc ? input.description : toolLabel(input, t, !isEdit);
+  const arg = byDesc ? input.description : toolLabel(input, t?.cwd, !isEdit);
   const details = [];
   if (byDesc) details.push(input.command || "");
   else if (input.description && input.description !== arg) details.push(input.description);
@@ -246,21 +223,6 @@ function ToolChip({ b, at }) {
 }
 
 // Time-gap label between turns: the clock alone today, "Yesterday 13:06", else "24/08 13:06".
-// Hard-coded 24h + dd/MM like shared/wake-abs.js — locale-sensitive Intl formatting is
-// deliberately not relied on in this repo (CLAUDE.md, Conventions).
-/** @param {number} ms */
-export function fmtGap(ms) {
-  const d = new Date(ms);
-  const now = new Date();
-  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
-  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
-  if (d.toDateString() === now.toDateString()) return time;
-  const y = new Date(now);
-  y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-  return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
-}
-
 // One conversational turn → a sequence of chat elements: text blocks become
 // bubbles (user right / assistant left), tool calls become chips (ToolChip), images
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
@@ -390,7 +352,7 @@ function liveSince(toolUseId) {
 }
 /** @param {{ tool: import("../../types").PendingToolCall }} props */
 export function RunningTool({ tool }) {
-  const detail = tool.command || relPath(tool.filePath, transcript.value) || tool.pattern || tool.description || "";
+  const detail = toolLabel(tool, transcript.value?.cwd);
   const since = liveSince(tool.toolUseId);
   useTick(!!since);
   const elapsed = since ? fmtElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000))) : "";

@@ -45,9 +45,7 @@ import { errorText } from "../shared/error-text.js";
 const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 
 const COLS = Number(process.env.CLAUDE0_SIDEBAR_COLS ?? 30);
-export const SIDEBAR_SOCK = `${PATHS.dir}/sidebar.sock`;
 // User-owned visibility toggles: autostart = sidebar on; hidden = M-S hid it.
-const AUTOSTART = `${PATHS.dir}/inbox-sidebar-autostart-default`;
 const HIDDEN = `${PATHS.dir}/inbox-sidebar-hidden-default`;
 /** start_command marker for stub panes (what discovery greps for). */
 const STUB_MARK = "sidebar-pane";
@@ -74,7 +72,7 @@ const GLANCE_WHEEL_HOLD_MS = 10_000;
  * next keypress SIGPIPEs cat, the loop reconnects). `: sidebar-pane` is the
  * discovery marker in pane_start_command.
  */
-const STUB_CMD = `: sidebar-pane; stty raw -echo; while :; do (printf 'hello %s\\n' "$TMUX_PANE"; exec cat) | nc -U ${SIDEBAR_SOCK} 2>/dev/null; sleep 1; done`;
+const STUB_CMD = `: sidebar-pane; stty raw -echo; while :; do (printf 'hello %s\\n' "$TMUX_PANE"; exec cat) | nc -U ${PATHS.sidebarSock} 2>/dev/null; sleep 1; done`;
 
 interface WinState extends ViewState {
   windowId: string;
@@ -1679,7 +1677,7 @@ export function runSidebarRenderer(): void {
   // ── input socket ─────────────────────────────────────────────────────────
 
   try {
-    rmSync(SIDEBAR_SOCK, { force: true });
+    rmSync(PATHS.sidebarSock, { force: true });
   } catch (err) {
     traceCatch(err);
   }
@@ -1715,7 +1713,7 @@ export function runSidebarRenderer(): void {
   }
 
   Bun.listen<{ paneId?: string; buf: string; greeted: boolean }>({
-    unix: SIDEBAR_SOCK,
+    unix: PATHS.sidebarSock,
     socket: {
       open(sock) {
         sock.data = { buf: "", greeted: false };
@@ -1839,7 +1837,7 @@ export function runSidebarRenderer(): void {
     if (tickCount === 1 || tickCount % 30 === 0) await installTmuxWiring();
     // stand down while M-S hides the sidebar or autostart is off
     phase = "gate";
-    const active = (await Bun.file(AUTOSTART).exists()) && !(await Bun.file(HIDDEN).exists());
+    const active = (await Bun.file(PATHS.sidebarAutostart).exists()) && !(await Bun.file(HIDDEN).exists());
     if (!active) {
       if (standing) console.error("[sidebar] standing down (markers)");
       standing = false;

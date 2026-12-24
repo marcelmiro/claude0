@@ -15,12 +15,29 @@ const CONFIG_DIR = `${HOME}/.config/claude0`;
 const CLAUDE_DIR: string = `${HOME}/.claude`;
 const TRANSCRIPTS: string = `${CLAUDE_DIR}/projects`;
 
+/** What the hook scripts (bash, src/cli.ts) read and write as well, by name under `PATHS.dir`. */
+export const HOOK_FILES = {
+  panes: "panes", // <pane id> → session id
+  events: "events", // <session id>.jsonl
+  pending: "pending", // <session id>.json: an approval held for the phone
+  decisions: "decisions", // <session id>.json: the phone's answer to it
+  bridgeConsumer: "bridge-consumer", // touched while a phone is connected
+  sessionContext: "session-context.md",
+} as const;
+
 export const PATHS = {
   dir: CONFIG_DIR,
   config: `${CONFIG_DIR}/config.json`,
   configSchema: `${CONFIG_DIR}/config.schema.json`,
   state: `${CONFIG_DIR}/state.json`,
   uploads: `${CONFIG_DIR}/uploads`, // images uploaded from the mobile bridge, pasted into a pane
+  panes: `${CONFIG_DIR}/${HOOK_FILES.panes}`,
+  events: `${CONFIG_DIR}/${HOOK_FILES.events}`,
+  pending: `${CONFIG_DIR}/${HOOK_FILES.pending}`,
+  decisions: `${CONFIG_DIR}/${HOOK_FILES.decisions}`,
+  bridgeConsumer: `${CONFIG_DIR}/${HOOK_FILES.bridgeConsumer}`,
+  sidebarSock: `${CONFIG_DIR}/sidebar.sock`,
+  sidebarAutostart: `${CONFIG_DIR}/inbox-sidebar-autostart-default`, // exists: new windows open a sidebar
   claude: CLAUDE_DIR, // Claude Code's own files
   transcripts: TRANSCRIPTS, // <project>/<session id>.jsonl
 } as const;
@@ -145,18 +162,18 @@ function booleanAt(value: unknown, path: string): boolean {
   return value;
 }
 
-const TMUX_KEYS: Record<keyof TmuxKeys, true> = { next: true, sidebarFocus: true, sidebarToggle: true };
-const TMUX_KEY_NAMES = Object.keys(TMUX_KEYS).filter((k) => isOneOf(k, TMUX_KEYS));
+const TMUX_KEY_NAMES = Object.keys(DEFAULT_CONFIG.tmux.keys).filter((k) => isOneOf(k, DEFAULT_CONFIG.tmux.keys));
 
-function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
-  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+/** Refuses a key `known` lacks: a section of `DEFAULT_CONFIG`, which holds every key a user may set. */
+function onlyKeys(value: Record<string, unknown>, known: object, path: string): void {
+  const unknown = Object.keys(value).filter((key) => !Object.hasOwn(known, key));
   if (unknown.length) throw new Error(`${path} contains unknown ${unknown.length === 1 ? "key" : "keys"}: ${unknown.join(", ")}`);
 }
 
 /** Validate the complete v1 file. Config mistakes are surfaced, never silently defaulted. */
 export function validateConfig(value: unknown): Config {
   if (!isObject(value)) throw new Error("config must be a JSON object");
-  onlyKeys(value, ["$schema", "schemaVersion", "deployment", "repositories", "terminal", "ui", "notifications", "tmux"], "config");
+  onlyKeys(value, { ...DEFAULT_CONFIG, deployment: true }, "config");
   if (value.schemaVersion !== 1) throw new Error(`schemaVersion must be 1 (received ${String(value.schemaVersion)})`);
   if (value.$schema !== undefined && typeof value.$schema !== "string") throw new Error("$schema must be a string");
 
@@ -166,7 +183,7 @@ export function validateConfig(value: unknown): Config {
   let deployment: Config["deployment"];
   if (value.deployment !== undefined) {
     if (!isObject(value.deployment)) throw new Error("deployment must be an object");
-    onlyKeys(value.deployment, ["role"], "deployment");
+    onlyKeys(value.deployment, { role: true }, "deployment");
     const role = value.deployment.role;
     if (role !== "local" && role !== "host" && role !== "client") {
       throw new Error('deployment.role must be "local", "host" or "client"');
@@ -175,12 +192,12 @@ export function validateConfig(value: unknown): Config {
   }
 
   if (!isObject(value.repositories)) throw new Error("repositories must be an object");
-  onlyKeys(value.repositories, ["roots"], "repositories");
+  onlyKeys(value.repositories, DEFAULT_CONFIG.repositories, "repositories");
   const roots = stringsAt(value.repositories.roots, "repositories.roots", { nonEmpty: true });
   if (roots.length === 0) throw new Error("repositories.roots must contain at least one directory");
 
   if (!isObject(value.terminal)) throw new Error("terminal must be an object");
-  onlyKeys(value.terminal, ["defaultTarget", "remoteHost", "localSession", "remoteSession", "imagePasteKey"], "terminal");
+  onlyKeys(value.terminal, DEFAULT_CONFIG.terminal, "terminal");
   if (value.terminal.defaultTarget !== "local" && value.terminal.defaultTarget !== "remote") {
     throw new Error('terminal.defaultTarget must be "local" or "remote"');
   }
@@ -199,7 +216,7 @@ export function validateConfig(value: unknown): Config {
   }
 
   if (!isObject(value.ui)) throw new Error("ui must be an object");
-  onlyKeys(value.ui, ["statusMonitor", "windowPrefix", "repoAbbreviations", "composerSkills"], "ui");
+  onlyKeys(value.ui, DEFAULT_CONFIG.ui, "ui");
   const composerSkills = value.ui.composerSkills;
   const isSlashCommand = (s: unknown): s is string => typeof s === "string" && /^\/\S+$/.test(s);
   if (composerSkills !== undefined && !(Array.isArray(composerSkills) && composerSkills.every(isSlashCommand))) {
@@ -217,7 +234,7 @@ export function validateConfig(value: unknown): Config {
     }
   }
   if (!isObject(value.notifications)) throw new Error("notifications must be an object");
-  onlyKeys(value.notifications, ["native", "terminalBundleId", "pushContact"], "notifications");
+  onlyKeys(value.notifications, DEFAULT_CONFIG.notifications, "notifications");
   // Optional on purpose ($schema precedent): absent falls back to the Ghostty default
   // at the point of use; "" is a real value meaning "no -activate on click".
   if (value.notifications.terminalBundleId !== undefined && typeof value.notifications.terminalBundleId !== "string") {
@@ -230,10 +247,10 @@ export function validateConfig(value: unknown): Config {
   let tmux: Config["tmux"];
   if (value.tmux !== undefined) {
     if (!isObject(value.tmux)) throw new Error("tmux must be an object");
-    onlyKeys(value.tmux, ["keys"], "tmux");
+    onlyKeys(value.tmux, DEFAULT_CONFIG.tmux, "tmux");
     if (value.tmux.keys !== undefined) {
       if (!isObject(value.tmux.keys)) throw new Error("tmux.keys must be an object");
-      onlyKeys(value.tmux.keys, TMUX_KEY_NAMES, "tmux.keys");
+      onlyKeys(value.tmux.keys, DEFAULT_CONFIG.tmux.keys, "tmux.keys");
       const keys: Partial<TmuxKeys> = {};
       for (const name of TMUX_KEY_NAMES) {
         const spec = value.tmux.keys[name];

@@ -18,8 +18,7 @@
 
 import { stat } from "node:fs/promises";
 import { Glob } from "bun";
-import type { NativeSessionFile } from "../types";
-import type { SessionStatus } from "./status";
+import type { NativeSessionFile, SessionStatus } from "../types";
 import { questionHeld } from "./approval";
 import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";

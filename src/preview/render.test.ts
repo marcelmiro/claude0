@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SlimTurn } from "../types";
 import { C } from "../sidebar/ansi";
-import { fmtGap, markdown, paintLine, plain, renderTranscript, wrap } from "./render";
+import { markdown, paintLine, plain, renderTranscript, wrap } from "./render";
+import { fmtGap } from "../shared/time-ago.js";
 
 const NOW = new Date(2026, 10, 5, 15, 0).getTime();
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString();

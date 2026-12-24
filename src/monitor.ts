@@ -9,7 +9,6 @@
 import { listPanes, capturePane, renameWindow } from "./core/tmux";
 import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
-import type { SessionStatus } from "./core/status";
 import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/pane-session";
 import { recordTick } from "./core/monitor-gate";
 import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
@@ -63,7 +62,7 @@ import {
 } from "./core/names";
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
-import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent } from "./types";
+import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent, SessionStatus } from "./types";
 
 /** A session found in a live tmux pane: quick discovery only builds these. */
 type PaneSession = Session & { tmuxPane: TmuxPane };

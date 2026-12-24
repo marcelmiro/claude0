@@ -106,7 +106,7 @@ import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
 import { capturePane, killPane, listPanes } from "../core/tmux";
 import { closeOut, type CloseVerb } from "../core/inbox-verbs";
-import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../core/status";
+import { isPermissionPrompt, sessionActivityAt } from "../core/status";
 import {
   loadNameCache,
   nameOrder,
@@ -193,6 +193,7 @@ import type {
   CaughtError,
   CaughtErrorRequest,
   ClientErrorRequest,
+  SessionStatus,
 } from "../types";
 import { debugEnabled, debugLog, traceCatch } from "../core/debug";
 
@@ -264,8 +265,11 @@ const STATIC: Record<string, string> = {
   "/list.js": "list.js",
   "/detail.js": "detail.js",
   "/sw.js": "sw.js",
-  // Shared with the TUI (core/status.ts imports the same file) — served unbuilt.
+  // Times and tool-call labels, shared with the sidebar and the preview — served unbuilt.
   "/time-ago.js": "../../shared/time-ago.js",
+  "/tool-label.js": "../../shared/tool-label.js",
+  // The model menu, shared with the statusline reader (core/session-api.ts) — served unbuilt.
+  "/models.js": "../../shared/models.js",
   // Unified-patch parser, shared with its test suite — served unbuilt.
   "/diff-lines.js": "../../shared/diff-lines.js",
   // Notification-tap attribution, shared with its test suite — served unbuilt.
@@ -1392,7 +1396,6 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // on-disk signal that a phone is actually connected (the `clients` set is in-memory).
 // The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
 // so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
-const BRIDGE_CONSUMER = `${PATHS.dir}/bridge-consumer`;
 // A live dev bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
   if (!OWNS_HOME) return;
@@ -1414,7 +1417,7 @@ function clearMarker(path: string): void {
 }
 
 // Per-device liveness markers (consumers/<deviceId>) — the push-suppression signal.
-// Additive to the aggregate BRIDGE_CONSUMER above, which both PreToolUse holds
+// Additive to the aggregate PATHS.bridgeConsumer above, which both PreToolUse holds
 // (approval and question) read and which must keep its exact semantics.
 function touchDeviceConsumer(deviceId: string): void {
   if (!OWNS_HOME) return;
@@ -1648,7 +1651,7 @@ function streamResponse(deviceId?: string): Response {
     start(controller) {
       self = controller;
       stream.addClient(controller, deviceId);
-      touchMarker(BRIDGE_CONSUMER); // a phone is now connected — mark it fresh
+      touchMarker(PATHS.bridgeConsumer); // a phone is now connected — mark it fresh
       if (deviceId) touchDeviceConsumer(deviceId); // this device is watching live
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // Snapshot-on-connect, to THIS controller only: the current sessions payload
@@ -1672,7 +1675,7 @@ function streamResponse(deviceId?: string): Response {
           });
     },
     cancel() {
-      if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
+      if (stream.removeClient(self) === 0) clearMarker(PATHS.bridgeConsumer); // last phone gone — go stale now
     },
   });
   return new Response(body, {
@@ -2690,7 +2693,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
-    if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
+    if (stream.clientCount() > 0) touchMarker(PATHS.bridgeConsumer); // keep the marker fresh while a phone is live
     for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
     // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
     // client can measure stream silence and rebuild a zombie socket that still
