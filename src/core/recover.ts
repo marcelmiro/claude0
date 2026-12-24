@@ -77,6 +77,10 @@ async function joinCopies(copies: TranscriptCopy[], target: string): Promise<voi
   }
 }
 
+// Joined file → the join under way. A second call waits for it: two at once would write the same temp
+// file and delete copies the other is still reading. Another process only fails the read, deleting nothing.
+const joining = new Map<string, Promise<void>>();
+
 /**
  * Consolidate a session's transcript into its base repo's folder and return the directory to resume
  * `claude` in. Claude keys a transcript's folder off its cwd and resolves `--resume` only within the
@@ -95,12 +99,15 @@ export async function recoverWorktreeTranscript(
 
   const baseDir = `${projectsDir}/${projectDirName(baseRepoPath)}`;
   const baseFile = `${baseDir}/${sessionId}.jsonl`;
-  const copies = await findTranscriptCopies(sessionId, projectsDir);
-
-  if (copies.length === 0) return baseRepoPath;
-
-  await mkdir(baseDir, { recursive: true });
-  await joinCopies(copies, baseFile);
-
+  const running =
+    joining.get(baseFile) ??
+    (async () => {
+      const copies = await findTranscriptCopies(sessionId, projectsDir);
+      if (copies.length === 0) return;
+      await mkdir(baseDir, { recursive: true });
+      await joinCopies(copies, baseFile);
+    })().finally(() => joining.delete(baseFile));
+  joining.set(baseFile, running);
+  await running;
   return baseRepoPath;
 }

@@ -134,3 +134,15 @@ test("a join that can't be written leaves every copy as it was", async () => {
   expect(await Bun.file(srcFile).text()).toBe(rec("first"));
   expect(await Bun.file(destFile).text()).toBe(rec("second"));
 });
+
+test("restores of one session at the same moment lose nothing", async () => {
+  const { srcFile } = await seedWorktree();
+  const many = (name: string) => Array.from({ length: 5000 }, (_, i) => rec(`${name} ${i}`)).join("");
+  await writeFile(srcFile, many("first"));
+  await utimes(srcFile, 1000, 1000);
+  const destFile = await seedBase(many("second"), 2000);
+
+  await Promise.all([1, 2, 3].map(() => recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir)));
+
+  expect((await Bun.file(destFile).text()) === many("first") + many("second")).toBe(true);
+});
