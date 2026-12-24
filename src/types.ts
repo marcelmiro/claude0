@@ -325,10 +325,10 @@ export interface TranscriptRecord {
     commandMode?: string;
     timestamp?: string;
     origin?: { kind?: string };
-    /** A hook's output (`hook_success`): which event, and what it printed. */
+    /** A hook's output (`hook_success`): which event, the hook's command, and what it printed. */
     hookEvent?: string;
+    command?: string;
     stdout?: string;
-    content?: string;
   };
   // queue-operation records:
   operation?: "enqueue" | "dequeue" | "remove" | "popAll";

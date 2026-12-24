@@ -44,9 +44,11 @@ async function saveImage(path: string, dest: string) {
   return { width, height, type: `image/${format}` };
 }
 
+const USAGE = "Usage: c0 image FILE [FILE ...] (up to 12 images)";
+
 export async function saveReport(sessionId: string, origin: string, paths: string[]) {
   if (!isValidSessionId(sessionId)) throw new Error("Run c0 image in a Claude Code session");
-  if (!paths.length || paths.length > 12) throw new Error("Usage: c0 image FILE [FILE ...] (up to 12 images)");
+  if (!paths.length || paths.length > 12) throw new Error(USAGE);
   const id = randomBytes(16).toString("base64url");
   const dir = `${DIR}/${id}`;
   await mkdir(DIR, { recursive: true, mode: 0o700 });
@@ -99,6 +101,7 @@ export async function pruneReports() {
 }
 
 export async function publishImages(paths: string[]) {
+  if (paths.some((p) => p.startsWith("-"))) throw new Error(USAGE);
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) throw new Error("Run c0 image in a Claude Code session");
   const port = await bridgePort(homedir());
@@ -113,7 +116,7 @@ export async function publishImages(paths: string[]) {
     throw error;
   }
   console.log(
-    "Caption each image on its own line after the sentence it illustrates: Figure N. label (under 50 characters, numbered in file order). Then include this URL once on its own line in the final answer:",
+    "Caption each image on its own line, with a blank line around it, right after the sentence it illustrates: Figure N. label, numbered from 1 in file order. The label is plain text under 50 characters saying what the image shows and what sets it apart from the others (Before the fix, iPad, landscape); the prose around it explains. An uncaptioned image goes to the end. Then include this URL, the only link to these images, once as a bare paragraph in the final answer:",
   );
   console.log(url);
 }
