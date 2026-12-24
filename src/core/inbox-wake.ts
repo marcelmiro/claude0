@@ -3,6 +3,7 @@
  * `claude0 daemon`, not the status-right monitor: tmux evaluates the status line only while a
  * client is attached, so a midnight wake with no terminal open would not fire from there.
  */
+import type { ClaudeProcess, PaneInfo } from "../types";
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
 import { parseInboxSession, snoozeSpan, wakeBanner, type InboxSession } from "./inbox-model";
@@ -10,6 +11,7 @@ import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
 import { loadNativeAddresses } from "./session-state";
 import { findClaudeProcesses } from "./process";
+import { claudePanes, paneSessionId } from "./pane-session";
 import { resolveTranscriptPath } from "./last-turn";
 import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
@@ -46,14 +48,19 @@ export function dueWakes(
   return due;
 }
 
-export async function liveSessionIds(): Promise<Set<string>> {
-  const [paneMap, panes] = await Promise.all([loadPaneSessions(), listPanes()]);
-  const livePanes = new Set(panes.map((p) => p.paneId));
-  return new Set(
-    Object.entries(paneMap)
-      .filter(([paneId]) => livePanes.has(paneId))
-      .map(([, sessionId]) => sessionId),
-  );
+/** Sessions with a running Claude: a pane's record alone also names one that exited to the shell. */
+async function liveSessionIds(): Promise<Set<string>> {
+  const [paneMap, panes, processes] = await Promise.all([loadPaneSessions(), listPanes(), findClaudeProcesses()]);
+  return sessionsRunning(panes, processes, paneMap);
+}
+
+/**
+ * No processes at all is also what a failed `ps` looks like: then every recorded pane counts, since a
+ * wake that waits is better than a second window on a running session.
+ */
+export function sessionsRunning(panes: PaneInfo[], processes: ClaudeProcess[], paneMap: Record<string, string>): Set<string> {
+  const ids = processes.length ? claudePanes(panes, processes).map((c) => paneSessionId(c, paneMap)) : panes.map((p) => paneMap[p.paneId]);
+  return new Set(ids.filter((id) => id !== undefined));
 }
 
 /**
@@ -108,7 +115,9 @@ function openWakeWindow(sessionId: string, dir: string, repo: string, banner: st
 
 export async function wakePass(store: InboxStore, now = Date.now()): Promise<void> {
   const checked = new Set(store.checks().map((c) => c.sessionId));
-  const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now, checked);
+  const dueNow = (live: Set<string>) => dueWakes(store.dispositions(), store.archivedAt(), live, now, checked);
+  if (!dueNow(new Set()).length) return; // most passes: skips the process scan
+  const due = dueNow(await liveSessionIds());
   if (!due.length) return;
   const config = await loadConfig();
   for (const w of due) {

@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { checkCwd, checkMessage, checkPass, claudeRecords, liveSessions, dueWakes, sendToAny, type CheckDeps } from "./inbox-wake";
+import {
+  checkCwd,
+  checkMessage,
+  checkPass,
+  claudeRecords,
+  liveSessions,
+  dueWakes,
+  sendToAny,
+  sessionsRunning,
+  type CheckDeps,
+} from "./inbox-wake";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
+import type { PaneInfo } from "../types";
 import type { SocketSend } from "./session-socket";
 import type { DispositionFields, DispositionRow } from "./inbox-store";
 
@@ -10,6 +21,27 @@ const NOW = 1_000_000;
 function snoozed(id: string, until: number, over: Partial<DispositionFields> = {}): [string, DispositionRow] {
   return [id, { sessionId: id, kind: "snoozed", until, note: null, createdAt: NOW - 5_000, autoResumed: false, deviceId: null, ...over }];
 }
+
+describe("sessionsRunning", () => {
+  const pane = (paneId: string, tty: string): PaneInfo => ({
+    paneId,
+    tty,
+    sessionName: "main",
+    windowIndex: 1,
+    windowName: "",
+    currentPath: "/",
+  });
+  const panes = [pane("%1", "/dev/pts/1"), pane("%2", "/dev/pts/2")];
+  const map = { "%1": "exited", "%2": "running" };
+
+  test("a pane whose Claude exited to the shell doesn't hold back its session's wake", () => {
+    expect([...sessionsRunning(panes, [{ pid: 7, tty: "pts/2", command: "claude", isFork: false }], map)]).toEqual(["running"]);
+  });
+
+  test("no processes at all reads as a failed ps: every recorded pane counts", () => {
+    expect([...sessionsRunning(panes, [], map)]).toEqual(["exited", "running"]);
+  });
+});
 
 describe("dueWakes", () => {
   test("due = snoozed, past until, unclaimed, not archived, no live pane", () => {
