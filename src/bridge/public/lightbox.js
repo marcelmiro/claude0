@@ -102,14 +102,17 @@ function Preview({ src, figure }) {
   return html`<figure
     class=${"lightbox" + (figure ? " captioned" : "") + (closing ? " closing" : "")}
     onTouchStart=${fingersChanged} onTouchMove=${move} onTouchEnd=${fingersChanged} onTouchCancel=${fingersChanged}
-    onClick=${() => setClosing(true)}
+    onClick=${() => (view.current.scale > 1 ? paint(fit) : setClosing(true))}
     onAnimationEnd=${(/** @type {Event} */ e) => {
       if (closing && e.target === e.currentTarget) lightbox.value = null;
     }}
   >
     <img ref=${image} src=${src} alt=${figure?.caption || "image"} />
     ${figure && html`<${FigureCaption} ...${figure}/>`}
-    <button class="lightbox-x" aria-label="Close">×</button>
+    <button class="lightbox-x" aria-label="Close" onClick=${(/** @type {Event} */ e) => {
+      e.stopPropagation();
+      setClosing(true);
+    }}>×</button>
   </figure>`;
 }
 
