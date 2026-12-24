@@ -194,8 +194,8 @@ swipe stack when they close (`useSwipeBack`).
 
 `Detail` follows live output until you scroll up, and a session opens at the end. One opened
 unread opens instead at its newest finished reply's first paragraph, when that reply is taller
-than the thread (`reportBounds`); the floating prev/next-prompt and latest buttons appear once
-you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
+than the thread, with the end of what's above it still in view (`reportBounds`); the floating
+prev/next-prompt and latest buttons appear once you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
 open paints from storage can predate the turn, and only until the thread is confirmed too or
 you scroll off the bottom. Returning to the open session (a foreground, or a notification tap
 on it) runs the check again, but only against the confirmed thread, since the one on screen is
