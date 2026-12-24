@@ -1097,7 +1097,7 @@ export function Composer({ disabled, status, retry }) {
                 <button class="thumbx" onClick=${() => removeAttachment(a.url)} aria-label="Remove">×</button>
               </div>`
             : html`<div class="thumb" key=${a.url}>
-                <img src=${a.url} alt="" onClick=${() => (lightbox.value = a.url)} />
+                <img src=${a.url} alt="" onClick=${() => (lightbox.value = { src: a.url })} />
                 <button class="thumbx" onClick=${() => removeAttachment(a.url)} aria-label="Remove">×</button>
               </div>`,
         )}
