@@ -121,8 +121,12 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
     traceCatch(err);
     continue;
   }
-  // The file's last turn counts only once it has replied: until then it may still be running.
-  if (turn.slice(turn.findLastIndex((b) => b.type === "tool_use") + 1).some((b) => b.type === "text" && b.text?.trim())) flush();
+  // A file written in the last hour may still be mid-turn: its last turn counts only once it has replied.
+  if (
+    Date.now() - Bun.file(path).lastModified > 3600e3 ||
+    turn.slice(turn.findLastIndex((b) => b.type === "tool_use") + 1).some((b) => b.type === "text" && b.text?.trim())
+  )
+    flush();
   if (entry !== "cli") continue;
   files++;
   for (const [name, blocks, when] of records) {
