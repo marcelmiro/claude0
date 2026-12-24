@@ -62,8 +62,6 @@ test("safeRepoPath: a path stays inside the repo, whatever it goes through", () 
   writeFileSync(`${root}/src/app.ts`, "ok");
   symlinkSync("/etc/passwd", `${root}/escape`);
   symlinkSync("/etc", `${root}/etcdir`);
-  symlinkSync(root, `${root}-sibling`);
-  dirs.push(`${root}-sibling`);
   const cases: Record<string, string | null> = {
     "src/app.ts": `${root}/src/app.ts`,
     "src/../src/app.ts": `${root}/src/app.ts`,
