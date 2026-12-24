@@ -7,7 +7,7 @@ Code: `core/search.ts` (entries, ranking), `core/search-index.ts` (the index).
 
 ## Two sources per query
 
-- **Entries** (`loadAllSessions`): one per session, with name, summary, first prompt, branch
+- **Entries** (`loadAllSessions`): one per session, with name, first prompt, branch
   and repo, plus the last turn's time and last reply from a ~40KB tail read. Callers cache
   them for 15s.
 - **The index** (`~/.config/claude0/search.db`): SQLite FTS5 over conversation prose — user
@@ -16,8 +16,8 @@ Code: `core/search.ts` (entries, ranking), `core/search-index.ts` (the index).
   `!` bash, teammate deliveries, compaction summaries and interrupt markers are left out.
 
 `searchEntries` asks the index once per query word, then scores every entry: each word must
-appear in the entry's metadata or in that session's indexed prose. The name/summary/prompt/
-branch/repo tiers are unchanged; a word found only in the conversation scores the content
+appear in the entry's metadata or in that session's indexed prose. The name, prompt,
+branch and repo tiers come first; a word found only in the conversation scores the content
 tier (20), so metadata matches rank above conversation-only ones.
 
 ## Opening a result on the phone
