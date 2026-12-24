@@ -1,10 +1,9 @@
-import { homedir } from "os";
 import { existsSync } from "fs";
 import { basename, join } from "path";
 import type { SlashCommand } from "../types";
 import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from "./claude-formats";
 import { traceCatch } from "./debug";
-import { readText } from "./config";
+import { PATHS, readText } from "./config";
 
 /**
  * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
@@ -147,7 +146,7 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
  * project > user > plugin > builtin — a later source shadows an earlier one of the same
  * name, keeping one row.
  */
-export async function listSlashCommands(projectDir?: string, claudeHome = join(homedir(), ".claude")): Promise<SlashCommand[]> {
+export async function listSlashCommands(projectDir?: string, claudeHome = PATHS.claude): Promise<SlashCommand[]> {
   const builtin: SlashCommand[] = BUILTIN_COMMANDS.map((c) => ({ ...c, source: "builtin" }));
   const plugin = await readPlugins(claudeHome, projectDir);
   const user = await readClaudeDir(claudeHome, "user");

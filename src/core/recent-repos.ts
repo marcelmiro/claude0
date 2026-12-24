@@ -1,8 +1,8 @@
-import { homedir } from "os";
 import { readdir, stat } from "fs/promises";
 import { WORKTREES_DIR } from "./git";
 import { traceCatch } from "./debug";
 import { projectDirNames } from "./project-dir";
+import { PATHS } from "./config";
 
 const RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const RECENT_LIMIT = 6;
@@ -13,10 +13,7 @@ const RECENT_LIMIT = 6;
  * (`<base>/.claude/worktrees/*`, deleted ones included), ties broken by the latest
  * touch. Stat-only — no transcript reads. Returns at most 6 paths from `basePaths`.
  */
-export async function recentRepos(
-  basePaths: string[],
-  { projectsDir = `${homedir()}/.claude/projects`, now = Date.now() } = {},
-): Promise<string[]> {
+export async function recentRepos(basePaths: string[], { projectsDir = PATHS.transcripts, now = Date.now() } = {}): Promise<string[]> {
   let dirs: string[];
   try {
     dirs = await readdir(projectsDir);

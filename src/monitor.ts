@@ -14,7 +14,7 @@ import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/
 import { recordTick } from "./core/monitor-gate";
 import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
-import { loadConfig, configCache } from "./core/config";
+import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog, traceCatch } from "./core/debug";
 import {
   loadState,
@@ -63,7 +63,6 @@ import {
 } from "./core/names";
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
-import { homedir } from "os";
 import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent } from "./types";
 
 /** A session found in a live tmux pane: quick discovery only builds these. */
@@ -551,8 +550,7 @@ async function phase2(
   nameCache: NameCache,
   hookChanged: boolean,
 ): Promise<void> {
-  const home = homedir();
-  const projectsDir = `${home}/.claude/projects`;
+  const projectsDir = PATHS.transcripts;
 
   let mapChanged = hookChanged;
 

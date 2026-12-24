@@ -8,9 +8,12 @@ import { isOneOf, isRecord as isObject } from "./parse";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-// CLAUDE0_HOME overrides the home root (tests point it at a temp dir; bun's
+// CLAUDE0_HOME overrides the home root, for claude0's files and for Claude Code's (tests point it at a temp dir; bun's
 // os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
-const CONFIG_DIR = `${process.env.CLAUDE0_HOME ?? homedir()}/.config/claude0`;
+const HOME = process.env.CLAUDE0_HOME ?? homedir();
+const CONFIG_DIR = `${HOME}/.config/claude0`;
+const CLAUDE_DIR: string = `${HOME}/.claude`;
+const TRANSCRIPTS: string = `${CLAUDE_DIR}/projects`;
 
 export const PATHS = {
   dir: CONFIG_DIR,
@@ -18,6 +21,8 @@ export const PATHS = {
   configSchema: `${CONFIG_DIR}/config.schema.json`,
   state: `${CONFIG_DIR}/state.json`,
   uploads: `${CONFIG_DIR}/uploads`, // images uploaded from the mobile bridge, pasted into a pane
+  claude: CLAUDE_DIR, // Claude Code's own files
+  transcripts: TRANSCRIPTS, // <project>/<session id>.jsonl
 } as const;
 
 /**

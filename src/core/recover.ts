@@ -1,10 +1,8 @@
-import { homedir } from "os";
 import { mkdir, rename, rm, stat } from "fs/promises";
 import { Glob } from "bun";
 import { traceCatch } from "./debug";
 import { projectDirName } from "./project-dir";
-
-const DEFAULT_PROJECTS_DIR = `${homedir()}/.claude/projects`;
+import { PATHS } from "./config";
 
 /** True iff `path` exists and is a directory (guarded). */
 export async function isDirectory(path: string): Promise<boolean> {
@@ -60,7 +58,7 @@ export async function recoverWorktreeTranscript(
   sessionId: string,
   worktreeProjectPath: string,
   baseRepoPath: string,
-  projectsDir: string = DEFAULT_PROJECTS_DIR,
+  projectsDir: string = PATHS.transcripts,
 ): Promise<string> {
   // A live worktree still on disk resumes in place — never relocate an active worktree session.
   if (worktreeProjectPath && worktreeProjectPath !== baseRepoPath && (await isDirectory(worktreeProjectPath))) {

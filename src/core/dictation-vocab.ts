@@ -7,7 +7,6 @@
  * dictation-vocab`), never inside the bridge; the bridge only reads the result.
  * docs/portkey.md § Dictation.
  */
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
@@ -149,7 +148,7 @@ function transcriptFiles(root: string): string[] {
   return files;
 }
 
-async function mineVocab(root = join(homedir(), ".claude/projects")): Promise<PersonalVocab> {
+async function mineVocab(root = PATHS.transcripts): Promise<PersonalVocab> {
   const stats: TermStats = new Map();
   let prompts = 0;
   for (const f of transcriptFiles(root)) {

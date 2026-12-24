@@ -1,4 +1,3 @@
-import { homedir } from "os";
 import type { MatchField, Session } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
@@ -11,9 +10,7 @@ import { clip, openingTitle } from "./human-input";
 import { completeLines, linesNewestFirst } from "./jsonl-reader";
 import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
-
-const home = homedir();
-const projectsDir = `${home}/.claude/projects`;
+import { PATHS } from "./config";
 
 export interface SearchEntry {
   sessionId: string;
@@ -68,7 +65,7 @@ interface TranscriptEntry extends TranscriptHeader {
  * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
  * Cross-references with active sessions to mark them.
  */
-export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = projectsDir): Promise<SearchEntry[]> {
+export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = PATHS.transcripts): Promise<SearchEntry[]> {
   // Build active session lookup
   const activeById = new Map<string, Session>();
   for (const s of activeSessions) {

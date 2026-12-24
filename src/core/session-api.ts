@@ -12,7 +12,6 @@
  */
 
 import { Glob } from "bun";
-import { homedir } from "os";
 import { link, rm } from "fs/promises";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
 import { isInterruptText, lastAssistantMessage, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
@@ -83,6 +82,7 @@ import type {
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { isRecord } from "./parse";
 import { traceCatch } from "./debug";
+import { PATHS } from "./config";
 
 // The model/effort arg forms Claude accepts (`/model <x>`, `/effort <x>`) — the switcher's
 // allowlists. Note the `[1m]` suffix, NOT the bare alias: the picker's "Opus" and "Default"
@@ -354,12 +354,7 @@ export async function seedForkName(parentId: string, sourceId: string, forkId: s
  * replaces a file: someone at the desk can send the first prompt before this runs, and Claude's
  * own copy then holds the history. Never throws.
  */
-export async function seedForkTranscript(
-  parentId: string,
-  forkId: string,
-  dir: string,
-  projectsDir = `${homedir()}/.claude/projects`,
-): Promise<void> {
+export async function seedForkTranscript(parentId: string, forkId: string, dir: string, projectsDir = PATHS.transcripts): Promise<void> {
   const dest = `${projectsDir}/${projectDirName(dir)}/${forkId}.jsonl`;
   const copy = `${dest}.seed`; // not .jsonl: nothing reads a half-written copy as a session
   try {
@@ -875,9 +870,7 @@ export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
 }
 
 /**
- * Pure assembly of the transcript view from its already-read inputs (extracted as
- * the testable seam — the I/O path resolution uses `homedir()`, which tests can't
- * redirect). `openQuestion` is the pending tool's question when it is an
+ * Pure assembly of the transcript view from its already-read inputs. `openQuestion` is the pending tool's question when it is an
  * `AskUserQuestion`; otherwise only `pendingTool` is set.
  */
 export function buildSessionTranscript(turns: SlimTurn[], pendingTool: PendingToolCall | null): SessionTranscript {

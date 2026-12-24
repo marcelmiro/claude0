@@ -8,7 +8,6 @@
  */
 import { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "fs";
-import { homedir } from "os";
 import { PATHS } from "./config";
 import { completeLines } from "./jsonl-reader";
 import { recordProse } from "./transcript";
@@ -158,7 +157,7 @@ export interface IndexStats {
  */
 export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } = {}): Promise<IndexStats> {
   const t0 = performance.now();
-  const projectsDir = opts.projectsDir ?? `${homedir()}/.claude/projects`;
+  const projectsDir = opts.projectsDir ?? PATHS.transcripts;
   const db = openWriter(opts.dbPath ?? SEARCH_DB);
   try {
     const known = new Map<string, { ino: number; offset: number; size: number }>();

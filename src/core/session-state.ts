@@ -13,16 +13,9 @@
  * shell→ready (the turn is over but a background shell still runs; claude0 shows that
  * as ⏳ beside a ready status, never as a running turn — ADR 26).
  *
- * NOTE on the home root: Claude writes to the REAL home (`homedir()`), not Claude0's
- * `CLAUDE0_HOME` test seam (config.ts:4-6). This reader intentionally diverges from
- * that seam and takes a `dir` arg for test isolation, because the target dir is
- * Claude's, not Claude0's. A future CLAUDE0_HOME-based integration test will NOT reach
- * `nativeStatus()` — that's expected, point it at `dir` instead.
- *
  * All IO in try/catch returning empty defaults.
  */
 
-import { homedir } from "os";
 import { stat } from "node:fs/promises";
 import { Glob } from "bun";
 import type { NativeSessionFile } from "../types";
@@ -30,9 +23,10 @@ import type { SessionStatus } from "./status";
 import { questionHeld } from "./approval";
 import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { PATHS } from "./config";
 
 /** Where Claude writes `<pid>.json` status records — the daemon also watches it to wake discovery. */
-export const NATIVE_STATUS_DIR = `${homedir()}/.claude/sessions`;
+export const NATIVE_STATUS_DIR = `${PATHS.claude}/sessions`;
 
 // Claude's `status` → Claude0's SessionStatus. Anything else → skip (null).
 function mapStatus(status: unknown): SessionStatus | null {

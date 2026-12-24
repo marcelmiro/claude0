@@ -15,6 +15,7 @@ import { jsonlLines, linesNewestFirst } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
 import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
+import { PATHS } from "./config";
 
 const home = homedir();
 
@@ -54,8 +55,7 @@ export async function discoverSessions(opts?: {
   nameMap?: Record<string, string>;
   archivedTtlMs?: number;
 }): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
-  const home = homedir();
-  const projectsDir = `${home}/.claude/projects`;
+  const projectsDir = PATHS.transcripts;
 
   // Process hook events before discovery to pick up fresh pane→sessionId mappings
   const paneSessionMap = Object.fromEntries(paneSessionCache);
@@ -581,7 +581,7 @@ export async function findActiveSessionInfo(
 export async function readNamingExtras(
   repoPath: string,
   sessionId: string,
-  projectsDir = `${homedir()}/.claude/projects`,
+  projectsDir = PATHS.transcripts,
 ): Promise<{
   firstAssistant: string;
   lastAssistant: string;

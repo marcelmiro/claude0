@@ -14,12 +14,12 @@
  */
 
 import { Glob } from "bun";
-import { homedir } from "os";
 import type { TranscriptRecord } from "../types";
 import { humanInput, maybeInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
+import { PATHS } from "./config";
 
 /** path → {mtimeMs at read time, resolved timestamp}, one per reader. Invalidated when mtime moves. */
 type Memo = Map<string, { mtimeMs: number; at: number | null }>;
@@ -64,7 +64,7 @@ export function isValidSessionId(id: string): boolean {
 /** Every JSONL holding this session's records, mtime-ordered oldest→newest (live file last). */
 export async function resolveTranscriptPaths(sessionId: string, projectsDir?: string): Promise<string[]> {
   if (!isValidSessionId(sessionId)) return [];
-  const dir = projectsDir ?? `${homedir()}/.claude/projects`;
+  const dir = projectsDir ?? PATHS.transcripts;
   if (!projectsDir) {
     const hit = resolveCache.get(sessionId);
     if (hit && Date.now() - hit.ts < RESOLVE_TTL) return hit.paths;

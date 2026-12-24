@@ -1319,7 +1319,6 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
 
 let namingActive = false;
 const NAMING_BATCH = 3; // keep concurrent `claude -p` low so cold starts don't starve past the timeout
-const PROJECTS_DIR = `${homedir()}/.claude/projects`;
 
 function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
   if (namingActive) return;
@@ -1369,7 +1368,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
         }),
       );
       if (named.length > 0) {
-        await saveNames(named, PROJECTS_DIR);
+        await saveNames(named, PATHS.transcripts);
         kickSessionsPush(); // re-project + push with the new names
       }
     } catch (err) {
