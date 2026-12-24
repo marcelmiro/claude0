@@ -161,6 +161,9 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
       expect(hook).not.toContain("$HOME/.config");
       expect(hook).not.toMatch(/(^|[\s|])claude0 /m);
     }
+    expect(readFileSync(join(p.c0, "hooks/peer-pretooluse.sh"), "utf8")).toContain(
+      `exec env HOME="${p.home}" "${process.execPath}" "${join(import.meta.dir, "../..")}/bin/claude0.ts" peer-hook`,
+    );
     const settings = parseClaudeSettings(readFileSync(join(p.config, "settings.json"), "utf8"));
     expect(settings?.statusLine).toEqual({ type: "command", command: "x" });
     expect(settings).not.toHaveProperty("model");

@@ -84,6 +84,12 @@ test("a session the phone never drove is the terminal's, and so is one taken ove
   expect(sourceForSession("s")).toEqual(tui);
 });
 
+test("a send that names no device is still the phone's", () => {
+  writeLog("s", [phone]);
+  markPortkeySource("s", { text: "from phone" });
+  expect(sourceForSession("s")).toEqual({ source: "portkey" });
+});
+
 const subscribe = (deviceId: string) =>
   saveSubscription(deviceId, { endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } });
 

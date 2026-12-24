@@ -1,7 +1,7 @@
 import "../../test/helpers/home";
 import { TEST_HOME } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
-import { readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { planProvision, executeProvision, renderDryRun } from "./provision";
 import { PRODUCT_UNITS } from "./doctor";
 import type { Command, ProvisionContext, SystemState } from "./provision";
@@ -60,6 +60,41 @@ test("every step reports itself, whatever the host already has", () => {
   const bare = Object.fromEntries(Object.entries(satisfied()).map(([key, value]) => [key, value === true ? false : value]));
   expect(ids(satisfied())).toEqual(ids(satisfied(bare)));
   expect(ids(satisfied())).toEqual(ids(satisfied({ ...bare, systemd: true, tailscalePresent: true, tailscaleUp: true })));
+});
+
+test("each step comes after the one it needs", () => {
+  const ids = planProvision(satisfied(), ctx).map((s) => s.id);
+  for (const [first, then] of [
+    ["packages", "login-shell"], // chsh refuses a shell that isn't installed
+    ["tailscale-install", "tailscale-serve"],
+    ["units", "units-enable"],
+  ] as const) {
+    expect(ids).toContain(first);
+    expect(ids.indexOf(then), `${first}, then ${then}`).toBeGreaterThan(ids.indexOf(first));
+  }
+});
+
+test("a host is missing what dpkg doesn't list as installed, the sidebar's netcat included", async () => {
+  const bin = `${TEST_HOME}/dpkg-bin`;
+  mkdirSync(bin, { recursive: true });
+  const stanzas = "Package: tmux\nStatus: install ok installed\n\nPackage: mosh\nStatus: deinstall ok config-files\n";
+  writeFileSync(`${bin}/dpkg`, `#!/bin/sh\nprintf '${stanzas.replaceAll("\n", "\\n")}'\nexit 1\n`);
+  chmodSync(`${bin}/dpkg`, 0o755);
+  const code = `import { probeSystemState } from "${import.meta.dir}/provision";
+    console.log((await probeSystemState(${JSON.stringify(ctx)})).missingPackages.join(" "));`;
+  // A process of its own, since Bun looks programs up in the PATH it started with.
+  const proc = Bun.spawn([process.execPath, "-e", code], { env: { ...process.env, PATH: bin }, stdout: "pipe" });
+  const missing = (await new Response(proc.stdout).text()).trim().split(" ");
+  expect(missing).toContain("mosh");
+  expect(missing).toContain("netcat-openbsd");
+  expect(missing).not.toContain("tmux");
+});
+
+test("the inotify limits are high enough for many Claude sessions", () => {
+  // Running out crashes a session with ENOSPC.
+  expect(step("sysctl", { sysctlFilePresent: false })?.commands[0]?.stdin).toContain(
+    "fs.inotify.max_user_watches = 1048576\nfs.inotify.max_user_instances = 16384\n",
+  );
 });
 
 const units = `${TEST_HOME}/.config/systemd/user`;

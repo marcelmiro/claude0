@@ -9,6 +9,9 @@ import {
   userResurrectDirs,
   claude0ResurrectDir,
   daemonSaveCommand,
+  resurrectCommand,
+  cloneResurrectCommands,
+  RESURRECT_COMMIT,
 } from "./resurrect";
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -83,6 +86,18 @@ test("resolveResurrect: a user's copy wins, then a sign of one elsewhere, then c
   expect(await resolveResurrect(root, true)).toEqual({ source: "user", path: second });
   await seedPlugin(first);
   expect(await resolveResurrect(root, true)).toEqual({ source: "user", path: first });
+});
+
+test("a restore runs the plugin's script through bash", () => {
+  expect(resurrectCommand("/x/tmux-resurrect", "restore")).toEqual(["bash", "/x/tmux-resurrect/scripts/restore.sh"]);
+});
+
+test("setup's clone of the plugin ends on the pinned commit, never on master", () => {
+  const dir = "/h/plugins/tmux-resurrect";
+  expect(RESURRECT_COMMIT).toMatch(/^[0-9a-f]{40}$/);
+  const last = cloneResurrectCommands(dir).at(-1);
+  expect(last?.slice(0, 3)).toEqual(["git", "-C", dir]);
+  expect(last?.slice(-3)).toEqual(["checkout", "--quiet", RESURRECT_COMMIT]);
 });
 
 test("the daemon's periodic save runs only on darwin with an invocable plugin", () => {

@@ -13,6 +13,7 @@ import { setup } from "./cli";
 
 const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
 const stubBin = `${TEST_HOME}/stub-bin-ps`;
+const contextPath = `${TEST_HOME}/.config/claude0/session-context.md`;
 const paneFile = `${TEST_HOME}/.config/claude0/panes/%1`;
 
 beforeAll(async () => {
@@ -29,6 +30,9 @@ beforeAll(async () => {
 });
 
 test("the pane's own claude claims the pane and is told the reply conventions; any other gets neither", async () => {
+  expect(readFileSync(contextPath, "utf8")).toBe(readFileSync(`${import.meta.dir}/session-context.md`, "utf8"));
+  // The hook reads setup's copy: the checkout it came from may be gone.
+  writeFileSync(contextPath, "the installed conventions\n");
   const { CLAUDE_PID: _, ...base } = process.env;
   const cases: [string, Record<string, string>, claims: boolean][] = [
     ["its own claude", { CLAUDE_PID: "123", STUB_TTY: "pts/26" }, true],
@@ -51,6 +55,6 @@ test("the pane's own claude claims the pane and is told the reply conventions; a
     expect(await proc.exited, name).toBe(0);
     expect(readFileSync(paneFile, "utf8"), name).toBe(claims ? "sess-a" : "parent-sess");
     // Claude adds the hook's stdout to the session's context.
-    expect(await new Response(proc.stdout).text(), name).toBe(claims ? readFileSync(`${import.meta.dir}/session-context.md`, "utf8") : "");
+    expect(await new Response(proc.stdout).text(), name).toBe(claims ? "the installed conventions\n" : "");
   }
 });

@@ -240,6 +240,28 @@ test("the rendered launcher holds the config's values, shell-quoted; remote with
   expect(overridden.code).not.toBe(2);
 });
 
+test("the launcher opens the remote session over mosh, whose server gives up on a silent client after a day", async () => {
+  const bin = `${TEST_HOME}/mosh-bin`;
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(`${bin}/mosh`, `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
+  chmodSync(`${bin}/mosh`, 0o755);
+  // The script puts its own folders ahead of the caller's PATH, where a real mosh would be found first.
+  const launcher = renderTerminalLauncher(await Bun.file(`${templateDir}/terminal-launcher`).text(), {
+    ...DEFAULT_CONFIG.terminal,
+    remoteHost: "claude0-test.invalid",
+    remoteSession: "desk",
+  }).replace('PATH="', `PATH="${bin}:`);
+  const path = `${TEST_HOME}/launcher-over-mosh`;
+  writeFileSync(path, launcher);
+  const { code, out } = await probe(["sh", path, "remote"]);
+  expect(code).toBe(0);
+  expect(out.split("\n")).toEqual([
+    "--predict=always",
+    "--server=env MOSH_SERVER_NETWORK_TMOUT=86400 mosh-server",
+    ..."claude0-test.invalid -- tmux new-session -A -s desk".split(" "),
+  ]);
+});
+
 test("fragments: fresh in both resurrect render outcomes, stale across them", async () => {
   // user-managed copy: setup renders no run-shell line
   seedUserResurrect();
