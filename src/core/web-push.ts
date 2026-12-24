@@ -9,6 +9,7 @@ import { updateFile } from "./shared-file";
 import type { StoredSubscription, PushPayload, EncryptSeams } from "../types";
 import { has, isRecord, parseJson, recordOf } from "./parse";
 import { traceCatch } from "./debug";
+import { PUSHED_TTL_MS } from "../shared/tap-target.js";
 
 /** Bytes backed by a plain ArrayBuffer: what WebCrypto and fetch accept as a BufferSource. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -101,7 +102,6 @@ export function removeSubscription(deviceId: string): void {
  * on a cold launch, and a warm-resumed page reads a stale CacheStorage snapshot.
  */
 export const PUSHED_DIR = `${PATHS.dir}/pushed`;
-const PUSHED_TTL_MS = 120_000;
 
 const pushedPath = (deviceId: string) => `${PUSHED_DIR}/${deviceId}.json`;
 

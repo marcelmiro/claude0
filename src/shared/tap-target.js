@@ -1,5 +1,5 @@
 /** How long a recorded push stays attributable to a tap. */
-const TTL_MS = 120_000;
+export const PUSHED_TTL_MS = 120_000;
 
 /**
  * The session whose push notification was tapped to bring the app to the foreground, or null.
@@ -12,7 +12,7 @@ const TTL_MS = 120_000;
  *
  * Only when exactly one is gone: several mean the shade was cleared by hand, and a wrong guess
  * drags the user into a session they didn't ask for. One hole remains: a single push cleared by
- * hand reads as a tap until it is TTL_MS old.
+ * hand reads as a tap until it is PUSHED_TTL_MS old.
  *
  * @param {Record<string, number>} pushed session id → epoch ms the push was sent
  * @param {Iterable<string>} shownTags session ids still in the shade (without the tag's `|ts` suffix)
@@ -22,7 +22,7 @@ const TTL_MS = 120_000;
 export function tapTarget(pushed, shownTags, now) {
   const stillShown = new Set(shownTags);
   const vanished = Object.entries(pushed || {})
-    .filter(([id, at]) => !stillShown.has(id) && now - at <= TTL_MS)
+    .filter(([id, at]) => !stillShown.has(id) && now - at <= PUSHED_TTL_MS)
     .map(([id]) => id);
   return vanished.length === 1 ? (vanished[0] ?? null) : null;
 }
