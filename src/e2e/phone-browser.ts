@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRecord, parseJson, str } from "../core/parse";
 import { traceCatch } from "../core/debug";
+import { until } from "./sandbox";
 import { whenGone } from "./when-gone";
 
 // As the bridge's `viewport-trace:` lines report them for the installed home-screen app. Its page
@@ -234,13 +235,7 @@ export async function evaluate(cdp: CDP, expression: string): Promise<unknown> {
 // for its element first. A missing one throws, so a broken navigation can't save the list's pixels
 // under another screen's name.
 export async function waitForSelector(cdp: CDP, selector: string, text = "") {
-  const expression = `!!${find(selector, text)}`;
-  const deadline = Date.now() + 25_000; // as `until` (sandbox.ts), and past the phone's own 10s fallbacks
-  while (Date.now() < deadline) {
-    if ((await evaluate(cdp, expression)) === true) return;
-    await Bun.sleep(100);
-  }
-  throw new Error(`${selector}${text && ` with "${text}"`} never appeared`);
+  await until(`${selector}${text && ` with "${text}"`}`, () => evaluate(cdp, `!!${find(selector, text)}`));
 }
 
 /** The first enabled match whose text holds `text`: a tap on a disabled button does nothing. */

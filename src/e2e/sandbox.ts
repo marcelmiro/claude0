@@ -16,7 +16,7 @@ import type { SessionVerb, SessionVerbBodies } from "../types";
 
 export const REAL = !!process.env.CLAUDE0_E2E_REAL;
 const REPO = join(import.meta.dir, "../..");
-/** Long enough for a machine several agents are testing on at once; only a failure waits it out. */
+/** Long enough for a machine several agents are testing on at once, and past the phone's own 10s fallbacks; only a failure waits it out. */
 const PATIENCE_MS = REAL ? 60_000 : 25_000;
 
 /** Polls until `probe` returns something truthy; throws with `what`, and `state()`'s text, when it never does. */
