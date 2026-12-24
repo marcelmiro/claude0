@@ -1,23 +1,22 @@
 import { test, expect } from "bun:test";
 import { titlesToWrite } from "./claude-title";
 
-const now = 1_000_000;
-const native = (name: string, updatedAt = now - 10_000) => new Map([["s1", { name, updatedAt, file: "/x/1.json" }]]);
-const row = { id: "s1", name: "Fix Auth" };
+test("titlesToWrite: only a named session whose settled Claude record carries another name", () => {
+  const now = 1_000_000;
+  const settled = now - 10_000;
+  const written = (id: string, name: string, claudeName: string, updatedAt = settled) =>
+    titlesToWrite([{ id, name }], new Map([["s1", { name: claudeName, updatedAt, file: "/x/1.json" }]]), now);
 
-test("writes a session whose Claude name differs", () => {
-  expect(titlesToWrite([row], native("pulse-0a"), now)).toEqual([{ ...row, file: "/x/1.json", was: "pulse-0a" }]);
-});
-
-test("skips a session already carrying the name", () => {
-  expect(titlesToWrite([row], native("Fix Auth"), now)).toEqual([]);
-});
-
-test("waits while Claude is mid-burst on its status file", () => {
-  expect(titlesToWrite([row], native("pulse-0a", now - 500), now)).toEqual([]);
-});
-
-test("skips an unnamed row and one with no live Claude record", () => {
-  expect(titlesToWrite([{ id: "s1", name: "" }], native("pulse-0a"), now)).toEqual([]);
-  expect(titlesToWrite([{ id: "s2", name: "Fix Auth" }], native("pulse-0a"), now)).toEqual([]);
+  expect(written("s1", "Fix Auth", "pulse-0a")).toEqual([{ id: "s1", name: "Fix Auth", file: "/x/1.json", was: "pulse-0a" }]);
+  expect({
+    "already carries it": written("s1", "Fix Auth", "Fix Auth"),
+    "Claude is mid-burst on its status file": written("s1", "Fix Auth", "pulse-0a", now - 500),
+    "claude0 has no name for it": written("s1", "", "pulse-0a"),
+    "no live Claude record": written("s2", "Fix Auth", "pulse-0a"),
+  }).toEqual({
+    "already carries it": [],
+    "Claude is mid-burst on its status file": [],
+    "claude0 has no name for it": [],
+    "no live Claude record": [],
+  });
 });

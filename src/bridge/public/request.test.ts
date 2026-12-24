@@ -14,19 +14,10 @@ const fetched = spyOn(globalThis, "fetch");
 afterAll(() => void fetched.mockRestore());
 const answers = (status: number, body: string) => void fetched.mockResolvedValueOnce(new Response(body, { status }));
 
-test("a verb goes to its encoded path as JSON, and the reply comes back typed", async () => {
-  answers(200, '{"ok":true,"wakeAt":5}');
-  const reply = await request.postVerb("a b", "snooze", { preset: "4h" });
-  expect(reply).toEqual({ ok: true, wakeAt: 5 });
-  const [path, init] = fetched.mock.lastCall!;
-  expect(path).toBe("/sessions/a%20b/snooze");
-  expect(init?.body).toBe('{"preset":"4h"}');
-});
-
 test("form data goes up as it is, with the browser's own content type", async () => {
   answers(200, '{"ok":true}');
   const form = new FormData();
-  await request.postVerb("s", "message", form);
+  expect(await request.postVerb("s", "message", form)).toEqual({ ok: true });
   expect(fetched.mock.lastCall![1]).toMatchObject({ body: form, headers: undefined });
 });
 

@@ -1,26 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { formatWakeIn } from "./wake-format";
 
-const M = 60_000;
-const H = 60 * M;
-const D = 24 * H;
-
-describe("formatWakeIn", () => {
-  test("minutes below the hour, ceiled", () => {
-    expect(formatWakeIn(45 * M, 0)).toBe("45m");
-    expect(formatWakeIn(59 * M, 0)).toBe("59m");
-    expect(formatWakeIn(44 * M + 1, 0)).toBe("45m"); // partial minute rounds up
-  });
-
-  test("promotes to hours at 60m, to days at 24h", () => {
-    expect(formatWakeIn(60 * M, 0)).toBe("1h");
-    expect(formatWakeIn(23 * H, 0)).toBe("23h");
-    expect(formatWakeIn(24 * H, 0)).toBe("1d");
-    expect(formatWakeIn(3 * D, 0)).toBe("3d");
-  });
-
-  test("a due or past wake clamps to 0m, never negative", () => {
-    expect(formatWakeIn(0, 0)).toBe("0m");
-    expect(formatWakeIn(0, 5 * M)).toBe("0m");
-  });
+test("a countdown rounds up, so a wake never reads as closer than it is", () => {
+  const M = 60_000;
+  const H = 60 * M;
+  const cases: [ms: number, want: string][] = [
+    [-5 * M, "0m"],
+    [0, "0m"],
+    [44 * M + 1, "45m"],
+    [59 * M, "59m"],
+    [60 * M, "1h"],
+    [61 * M, "2h"],
+    [23 * H, "23h"],
+    [24 * H, "1d"],
+    [25 * H, "2d"],
+  ];
+  const now = 7 * H;
+  for (const [ms, want] of cases) expect(formatWakeIn(now + ms, now), `${ms}ms`).toBe(want);
 });

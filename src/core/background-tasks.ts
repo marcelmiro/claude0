@@ -508,7 +508,7 @@ async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<Ta
  * minutes before the run did. `lastAt` is 0 until an agent finishes. Null when the dir or its newest
  * agent's meta is unreadable.
  */
-export async function workflowProgress(runDir: string): Promise<WorkflowProgress | null> {
+async function workflowProgress(runDir: string): Promise<WorkflowProgress | null> {
   try {
     const ids = (await Array.fromAsync(new Bun.Glob("agent-*.meta.json").scan({ cwd: runDir }))).map((n) =>
       n.slice(0, -".meta.json".length),

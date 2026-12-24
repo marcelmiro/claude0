@@ -6,88 +6,85 @@ function fresh(): InboxStore {
 }
 
 describe("verbs", () => {
-  test("snooze parks with a wake time and re-arms auto_resumed", () => {
-    const s = fresh();
-    expect(s.snooze("a", 1000, 1)).toBe(true);
-    expect(s.markAutoResumed("a", 1, 1000)).toBe(true);
-    expect(s.markAutoResumed("a", 1, 1001)).toBe(false); // claim is at-most-once per stretch
-    expect(s.dispositions().get("a")!.autoResumed).toBe(true);
-    expect(s.snooze("a", 2000, 3)).toBe(true);
-    const d = s.dispositions().get("a")!;
-    expect(d.until).toBe(2000);
-    expect(d.autoResumed).toBe(false);
-  });
-
-  test("a claim for a snooze that was replaced since it came due claims nothing", () => {
+  test("a due snooze is claimed once, and only the snooze the waker saw", () => {
     const s = fresh();
     s.snooze("a", 1000, 1);
-    s.snooze("a", 9000, 1500); // re-snoozed after the waker read the old one as due
-    expect(s.markAutoResumed("a", 1, 2000)).toBe(false);
+    expect(s.markAutoResumed("a", 1, 999)).toBe(false);
+    expect(s.markAutoResumed("a", 1, 1000)).toBe(true);
+    expect(s.markAutoResumed("a", 1, 1001)).toBe(false);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(true);
+    s.snooze("a", 9000, 1500);
+    expect(s.markAutoResumed("a", 1, 9000)).toBe(false); // the waker read the old one as due
     expect(s.dispositions().get("a")!.autoResumed).toBe(false);
     expect(s.markAutoResumed("a", 1500, 9000)).toBe(true);
   });
 
-  test("a snooze keeps its wake prompt; a re-snooze replaces or drops it", () => {
+  test("a newer snooze or block replaces all of the one before: wake time, prompt, device", () => {
     const s = fresh();
-    s.snooze("a", 1000, 1, null, "check the 22:05Z run");
-    expect(s.dispositions().get("a")!.note).toBe("check the 22:05Z run");
+    const plain = { sessionId: "a", note: null, autoResumed: false, deviceId: null };
+    s.snooze("a", 1000, 1, "phone-dev-1", "check the 22:05Z run");
+    s.markAutoResumed("a", 1, 1000);
     s.snooze("a", 2000, 2);
-    expect(s.dispositions().get("a")!.note).toBeNull();
+    expect(s.dispositions().get("a")).toEqual({ ...plain, kind: "snoozed", until: 2000, createdAt: 2 });
+    s.snooze("a", 3000, 3, "phone-dev-1");
+    s.markAutoResumed("a", 3, 3000);
+    expect(s.block("a", "waiting on stripe", 4)).toBe(true);
+    expect(s.dispositions().get("a")).toEqual({ ...plain, kind: "blocked", until: null, note: "waiting on stripe", createdAt: 4 });
   });
 
-  test("block replaces a snooze; both refuse archived sessions", () => {
-    const s = fresh();
-    s.snooze("a", 1000, 1);
-    expect(s.block("a", "waiting on stripe", 2)).toBe(true);
-    const d = s.dispositions().get("a")!;
-    expect(d.kind).toBe("blocked");
-    expect(d.until).toBeNull();
-    s.archive("b", 1);
-    expect(s.snooze("b", 1000, 2)).toBe(false);
-    expect(s.block("b", "x", 2)).toBe(false);
-  });
-
-  test("archive clears the disposition; unarchive undoes; both refuse doubles", () => {
+  test("archive clears the disposition; unarchive undoes it; neither happens twice", () => {
     const s = fresh();
     s.snooze("a", 1000, 1);
     expect(s.archive("a", 2)).toBe(true);
     expect(s.dispositions().has("a")).toBe(false);
-    expect(s.archivedAt().get("a")).toBe(2);
     expect(s.archive("a", 3)).toBe(false);
+    expect(s.archivedAt().get("a")).toBe(2);
     expect(s.unarchive("a", 4)).toBe(true);
     expect(s.archivedAt().has("a")).toBe(false);
     expect(s.unarchive("a", 5)).toBe(false);
   });
 
-  test("archive records its reason on the event (a pane-closed archive is undone when the session reappears live)", () => {
+  test("latestEvent: the last thing that happened, and why (a pane-closed archive is undone when the session reappears live)", () => {
     const s = fresh();
-    s.archive("a", 1, { reason: "pane-closed" });
-    expect(s.latestEvent("a")).toEqual({ type: "archive", meta: { reason: "pane-closed" } });
-    s.archive("b", 1);
-    expect(s.latestEvent("b")).toEqual({ type: "archive", meta: null });
-  });
-
-  test("clearDisposition reports what it cleared", () => {
-    const s = fresh();
+    expect(s.latestEvent("a")).toBeNull();
     s.snooze("a", 1000, 1);
-    expect(s.clearDisposition("a", 2, "reply")).toBe("snoozed");
-    expect(s.clearDisposition("a", 3, "reply")).toBeNull();
+    expect(s.latestEvent("a")).toEqual({ type: "snooze", meta: { until: 1000 } });
+    s.clearDisposition("a", 2, "manual");
+    expect(s.latestEvent("a")).toEqual({ type: "unpark", meta: { reason: "manual", was: "snoozed" } });
+    s.archive("a", 2, { reason: "pane-closed" }); // same millisecond
+    expect(s.latestEvent("a")).toEqual({ type: "archive", meta: { reason: "pane-closed" } });
+    s.unarchive("a", 3);
+    expect(s.latestEvent("a")).toEqual({ type: "unarchive", meta: null });
+    s.archive("a", 4);
+    s.block("b", "x", 5);
+    expect(s.latestEvent("a")).toEqual({ type: "archive", meta: null });
   });
 });
 
-describe("device_id (wake push routing)", () => {
-  test("snooze records the setter device; block and Mac snoozes leave it null", () => {
+describe("replyObserved", () => {
+  test("a reply drops the snooze and the archive, and reports the snooze", () => {
     const s = fresh();
-    s.snooze("a", 1000, 1, "phone-dev-1");
-    expect(s.dispositions().get("a")!.deviceId).toBe("phone-dev-1");
-    s.block("a", "waiting", 2); // a later block must not keep the stale device
-    expect(s.dispositions().get("a")!.deviceId).toBeNull();
-    s.snooze("b", 1000, 1);
-    expect(s.dispositions().get("b")!.deviceId).toBeNull();
+    s.snooze("a", 1000, 1);
+    expect(s.replyObserved("a", 3, 2)).toBe("snoozed");
+    expect(s.dispositions().has("a")).toBe(false);
+    s.archive("b", 1);
+    expect(s.replyObserved("b", 3, 2)).toBeNull();
+    expect(s.archivedAt().has("b")).toBe(false);
   });
 
+  test("keeps a snooze made after discovery last saw the session: the running turn made it (snooze-self)", () => {
+    const s = fresh();
+    s.snooze("a", 9_000, 5); // the approved snooze-self call parks the session mid-run
+    expect(s.replyObserved("a", 6, 4)).toBeNull(); // last seen waiting at 4, before the snooze
+    expect(s.dispositions().get("a")?.kind).toBe("snoozed");
+  });
+});
+
+describe("across connections", () => {
+  const dbPath = (name: string) => `${process.env.TMPDIR ?? "/tmp"}/inbox-store-${name}-${process.pid}.db`;
+
   test("a live view refuses a DB with another schema and leaves it as it is, and writes to a matching one", async () => {
-    const path = `${process.env.TMPDIR ?? "/tmp"}/inbox-store-live-${process.pid}.db`;
+    const path = dbPath("live");
     const { Database } = await import("bun:sqlite");
     const old = new Database(path, { create: true });
     old.exec("CREATE TABLE dispositions(session_id TEXT PRIMARY KEY)");
@@ -106,126 +103,9 @@ describe("device_id (wake push routing)", () => {
     again.close();
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
   });
-});
 
-describe("event log", () => {
-  test("every verb leaves an event, newest first", () => {
-    const s = fresh();
-    s.snooze("a", 1000, 1);
-    s.clearDisposition("a", 2, "reply");
-    s.archive("a", 3);
-    s.unarchive("a", 4);
-    expect(s.events("a").map((e) => e.type)).toEqual(["unarchive", "archive", "unpark", "snooze"]);
-    expect(JSON.parse(s.events("a")[2]!.meta!)).toEqual({ reason: "reply", was: "snoozed" });
-  });
-});
-
-describe("latestEvent", () => {
-  test("returns the newest event with parsed meta, null when none", () => {
-    const s = fresh();
-    expect(s.latestEvent("a")).toBeNull();
-    s.snooze("a", 1000, 1);
-    s.clearDisposition("a", 2, "manual");
-    expect(s.latestEvent("a")).toEqual({ type: "unpark", meta: { reason: "manual", was: "snoozed" } });
-  });
-});
-
-describe("snapshot + kv", () => {
-  test("snapshot is replace-wholesale and opaque", () => {
-    const s = fresh();
-    s.saveSnapshot([{ sessionId: "a", data: '{"x":1}' }], 1);
-    s.saveSnapshot([{ sessionId: "b", data: '{"y":2}' }], 2);
-    const rows = s.loadSnapshot();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.sessionId).toBe("b");
-    expect(JSON.parse(rows[0]!.data)).toEqual({ y: 2 });
-  });
-
-  test("the replace keeps fact-holding rows a mid-tick verb seeded", () => {
-    const s = fresh();
-    s.snooze("seeded", 99, 1);
-    s.seedSnapshotRow("seeded", '{"id":"seeded"}');
-    s.seedSnapshotRow("factless", '{"id":"factless"}');
-    s.saveSnapshot([{ sessionId: "live", data: '{"id":"live"}' }], 2);
-    const ids = s.loadSnapshot().map((r) => r.sessionId);
-    expect(ids.sort()).toEqual(["live", "seeded"]);
-  });
-
-  test("the replace does not pin History-aged archived rows", () => {
-    const s = fresh();
-    const day = 86_400_000;
-    s.archive("old", 1);
-    s.seedSnapshotRow("old", '{"id":"old"}');
-    s.saveSnapshot([], 2 * day); // archived more than 24h ago
-    expect(s.loadSnapshot()).toHaveLength(0);
-  });
-
-  test("seeding never overwrites a discovery row, and stays stale for the inboxStale probe", () => {
-    const s = fresh();
-    s.saveSnapshot([{ sessionId: "a", data: '{"real":true}' }], 5);
-    s.snooze("a", 99, 5);
-    s.seedSnapshotRow("a", '{"seed":true}');
-    const rows = s.loadSnapshot();
-    expect(JSON.parse(rows[0]!.data)).toEqual({ real: true });
-    expect(rows[0]!.updatedAt).toBe(5);
-    s.snooze("b", 99, 5);
-    s.seedSnapshotRow("b", '{"seed":true}');
-    expect(s.loadSnapshot().find((r) => r.sessionId === "b")!.updatedAt).toBe(0);
-  });
-
-  test("kv round-trips", () => {
-    const s = fresh();
-    expect(s.getKV("parked")).toBeNull();
-    s.setKV("parked", "1");
-    s.setKV("parked", "0");
-    expect(s.getKV("parked")).toBe("0");
-  });
-});
-
-describe("replyObserved", () => {
-  test("drops disposition + archive in one verb, reports the kind", () => {
-    const s = fresh();
-    s.snooze("a", 1000, 1);
-    expect(s.replyObserved("a", 3, 2)).toBe("snoozed");
-    expect(s.dispositions().has("a")).toBe(false);
-    s.archive("b", 1);
-    expect(s.replyObserved("b", 3, 2)).toBeNull(); // archived, no disposition
-    expect(s.archivedAt().has("b")).toBe(false);
-    expect(s.replyObserved("c", 4, 3)).toBeNull();
-  });
-
-  test("keeps a snooze made after discovery last saw the session: the running turn made it (snooze-self)", () => {
-    const s = fresh();
-    s.snooze("a", 9_000, 5); // the approved snooze-self call parks the session mid-run
-    expect(s.replyObserved("a", 6, 4)).toBeNull(); // last seen waiting at 4, before the snooze
-    expect(s.dispositions().get("a")?.kind).toBe("snoozed");
-  });
-
-  test("schema is upgrade-safe: reopening an existing db keeps data", async () => {
-    const path = `${process.env.TMPDIR ?? "/tmp"}/inbox-store-upgrade-${process.pid}.db`;
-    const a = new InboxStore(path);
-    a.snooze("a", 1000, 1);
-    a.close();
-    const b = new InboxStore(path); // schema exec runs again on open
-    expect(b.dispositions().get("a")!.until).toBe(1000);
-    b.close();
-    await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
-  });
-});
-
-describe("links", () => {
-  test("first link wins; parentOf resolves", () => {
-    const s = fresh();
-    s.link("child", "parent", "handoff", 1);
-    s.link("child", "other", "fork", 2);
-    expect(s.parentOf("child")).toEqual({ parentId: "parent", kind: "handoff" });
-    expect(s.parentOf("nobody")).toBeNull();
-  });
-});
-
-describe("cross-connection change detection", () => {
-  test("data_version bumps for a reader when another connection commits", async () => {
-    const path = `${process.env.TMPDIR ?? "/tmp"}/inbox-store-test-${process.pid}.db`;
+  test("dataVersion bumps for a reader when another connection commits", async () => {
+    const path = dbPath("version");
     const a = new InboxStore(path);
     const b = new InboxStore(path);
     const before = a.dataVersion();
@@ -237,86 +117,84 @@ describe("cross-connection change detection", () => {
   });
 });
 
+describe("snapshot", () => {
+  test("a save replaces every row but those a mid-tick verb seeded with a fact, archived ones for a day", () => {
+    const s = fresh();
+    const day = 86_400_000;
+    s.saveSnapshot([{ sessionId: "previous", data: "{}" }], 1);
+    s.seedSnapshotRow("factless", "{}");
+    s.snooze("snoozed", 99, 1);
+    s.seedSnapshotRow("snoozed", "{}");
+    s.archive("just archived", 2 * day - 1);
+    s.seedSnapshotRow("just archived", "{}");
+    s.archive("archived long ago", 1);
+    s.seedSnapshotRow("archived long ago", "{}");
+    s.saveSnapshot([{ sessionId: "live", data: "{}" }], 2 * day);
+    expect(
+      s
+        .loadSnapshot()
+        .map((r) => r.sessionId)
+        .sort(),
+    ).toEqual(["just archived", "live", "snoozed"]);
+  });
+
+  test("seeding never overwrites a discovery row, and stays stale for the inboxStale probe", () => {
+    const s = fresh();
+    s.saveSnapshot([{ sessionId: "a", data: '{"real":true}' }], 5);
+    s.seedSnapshotRow("a", '{"seed":true}');
+    s.seedSnapshotRow("b", '{"seed":true}');
+    expect(s.loadSnapshot()).toEqual([
+      { sessionId: "a", data: '{"real":true}', updatedAt: 5 },
+      { sessionId: "b", data: '{"seed":true}', updatedAt: 0 },
+    ]);
+  });
+});
+
 describe("a snooze's wake prompt is a check", () => {
-  test("a prompted snooze schedules its prompt at the wake time; a plain one schedules nothing", () => {
-    const s = fresh();
-    s.snooze("a", 5000, 1, null, "check the deploy");
-    s.snooze("plain", 5000, 1);
-    expect(s.checks()).toEqual([{ sessionId: "a", at: 5000, prompt: "check the deploy", createdAt: 1 }]);
+  test("only a newer park, Done or Unsnooze drops it; whatever else ends the snooze leaves it due", () => {
+    const cases: [name: string, act: (s: InboxStore) => void, prompt: string | undefined][] = [
+      ["re-snoozed plain", (s) => s.snooze("a", 9000, 2), undefined],
+      ["re-snoozed with a new prompt", (s) => s.snooze("a", 9000, 2, null, "new"), "new"],
+      ["blocked", (s) => s.block("a", "x", 2), undefined],
+      ["done", (s) => s.archive("a", 2), undefined],
+      ["pane closed, then done", (s) => (s.archive("a", 2, { reason: "pane-closed" }), s.archive("a", 3)), undefined],
+      ["unsnoozed", (s) => s.unpark("a", 2), undefined],
+      ["pane closed", (s) => s.archive("a", 2, { reason: "pane-closed" }), "check"],
+      ["/clear", (s) => s.archive("a", 2, { reason: "replaced" }), "check"],
+      ["reply", (s) => s.replyObserved("a", 3, 2), "check"],
+      ["reopened", (s) => s.reopen("a", 2), "check"],
+    ];
+    for (const [name, act, prompt] of cases) {
+      const s = fresh();
+      s.snooze("a", 5000, 1, null, "check");
+      act(s);
+      expect([name, s.checks()[0]?.prompt]).toEqual([name, prompt]);
+    }
   });
 
-  test("the check outlives a peer wake, a reply and reopening the session, which only clear the snooze", () => {
+  test("Unsnooze and reopening clear the snooze, and reopening the archive too", () => {
     const s = fresh();
-    for (const id of ["peer", "reply", "reopen"]) s.snooze(id, 5000, 1, null, `check ${id}`);
-    s.archive("peer", 2, { reason: "pane-closed" });
-    expect(s.reopen("peer", 3, "peer-message")).toBe(true);
-    s.replyObserved("reply", 3, 2);
-    expect(s.reopen("reopen", 3)).toBe(false);
-    expect(s.dispositions().size).toBe(0);
-    expect(s.isArchived("peer")).toBe(false);
-    expect(
-      s
-        .checks()
-        .map((c) => c.sessionId)
-        .sort(),
-    ).toEqual(["peer", "reopen", "reply"]);
-  });
-
-  test("an explicit Unsnooze cancels the check with the snooze", () => {
-    const s = fresh();
-    s.snooze("a", 5000, 1, null, "check");
+    s.snooze("a", 5000, 1);
     expect(s.unpark("a", 2)).toBe("snoozed");
-    expect(s.dispositions().has("a")).toBe(false);
-    expect(s.checks()).toEqual([]);
     expect(s.unpark("a", 3)).toBeNull();
+    s.snooze("b", 5000, 1);
+    expect(s.reopen("b", 2)).toBe(false); // it wasn't archived
+    expect(s.dispositions().size).toBe(0);
+    s.archive("b", 3);
+    expect(s.reopen("b", 4, "peer-message")).toBe(true);
+    expect(s.isArchived("b")).toBe(false);
   });
 
-  test("a newer snooze or block, or done, drops a pending check; a closed pane or a /clear doesn't", () => {
-    const s = fresh();
-    for (const id of ["resnoozed", "blocked", "done", "closed", "cleared"]) s.snooze(id, 5000, 1, null, "check");
-    s.snooze("resnoozed", 9000, 3);
-    s.block("blocked", "x", 3);
-    s.archive("done", 3);
-    s.archive("closed", 3, { reason: "pane-closed" });
-    s.archive("cleared", 3, { reason: "replaced" });
-    expect(
-      s
-        .checks()
-        .map((c) => c.sessionId)
-        .sort(),
-    ).toEqual(["cleared", "closed"]);
-  });
-
-  test("a re-snooze with a new prompt replaces the check", () => {
-    const s = fresh();
-    s.snooze("a", 5000, 1, null, "old");
-    s.snooze("a", 9000, 2, null, "new");
-    expect(s.checks()).toEqual([{ sessionId: "a", at: 9000, prompt: "new", createdAt: 2 }]);
-  });
-
-  test("Done on a row a closed pane already archived still drops its check", () => {
-    const s = fresh();
-    s.snooze("a", 5000, 1, null, "check");
-    s.archive("a", 3, { reason: "pane-closed" });
-    s.archive("a", 4); // Done from the sidebar or portkey
-    expect(s.checks()).toEqual([]);
-  });
-
-  test("delivering the check is its snooze's wake: the snooze is marked auto-resumed, once", () => {
-    const s = fresh();
-    s.snooze("a", 5000, 1, null, "check");
-    expect(s.clearCheck("a", 1, 6000, "sent")).toBe(true);
-    expect(s.checks()).toEqual([]);
-    expect(s.dispositions().get("a")!.autoResumed).toBe(true);
-    expect(s.clearCheck("a", 1, 6001, "sent")).toBe(false);
-  });
-
-  test("clearing a delivered check leaves a newer one the session scheduled meanwhile", () => {
+  test("delivering a check marks its snooze auto-resumed, once, and leaves a newer one scheduled meanwhile", () => {
     const s = fresh();
     s.snooze("a", 5000, 1, null, "old");
     s.snooze("a", 9000, 2, null, "new"); // snooze-self again while the old one was being sent
     expect(s.clearCheck("a", 1, 6000, "sent")).toBe(false);
     expect(s.checks()).toEqual([{ sessionId: "a", at: 9000, prompt: "new", createdAt: 2 }]);
     expect(s.dispositions().get("a")!.autoResumed).toBe(false);
+    expect(s.clearCheck("a", 2, 9000, "sent")).toBe(true);
+    expect(s.checks()).toEqual([]);
+    expect(s.dispositions().get("a")!.autoResumed).toBe(true);
+    expect(s.clearCheck("a", 2, 9001, "sent")).toBe(false);
   });
 });

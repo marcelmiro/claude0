@@ -148,7 +148,7 @@ function wordFieldTier(field: string, word: string): number {
  * it is a filter dimension: "claude0 resurrect" should rank by "resurrect", not by every session that
  * merely lives in claude0.
  */
-export function scoreEntryDetailed(
+function scoreEntryDetailed(
   entry: SearchEntry,
   words: string[],
   content: ContentHits,
@@ -194,12 +194,6 @@ export function scoreEntryDetailed(
       best = wordField ? { field: wordField, word } : null;
     }
   }
-
-  // Decays to zero only at the ~90-day retention horizon, so it tells sessions apart across the whole archive.
-  const ageMs = Date.now() - entry.modified.getTime();
-  const ageDays = ageMs / (1000 * 60 * 60 * 24);
-  const recencyBonus = Math.max(0, 10 - ageDays / 9);
-  totalScore += recencyBonus;
 
   return { score: totalScore, match: best };
 }

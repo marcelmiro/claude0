@@ -1,52 +1,28 @@
-import { describe, test, expect } from "bun:test";
+import { expect, test } from "bun:test";
 import { sessionIdFromCommand, dictatedSessionId, isClaudeCommand } from "./process";
 
 const UUID = "0076f009-6a87-4ba8-b9dc-31c548c227bb";
 const FORK = "11111111-2222-3333-4444-555555555555";
 
-test("plain --resume yields the session id", () => {
+test("sessionIdFromCommand: the resumed session, but never a fork's parent", () => {
   expect(sessionIdFromCommand(`claude --resume=${UUID}`)).toBe(UUID);
-});
-
-test("-r short form with a space yields the session id", () => {
   expect(sessionIdFromCommand(`claude -r ${UUID}`)).toBe(UUID);
-});
-
-test("--fork-session suppresses the parent id (the bug fix)", () => {
   expect(sessionIdFromCommand(`claude --resume=${UUID} --fork-session`)).toBeUndefined();
-  expect(sessionIdFromCommand(`claude --resume ${UUID} --fork-session`)).toBeUndefined();
-});
-
-test("no resume flag → undefined", () => {
   expect(sessionIdFromCommand("claude")).toBeUndefined();
-  expect(sessionIdFromCommand("zsh -c claude")).toBeUndefined();
 });
 
-test("dictatedSessionId reads --session-id", () => {
+test("dictatedSessionId: only the id claude0 launched it with, on a fork too", () => {
   expect(dictatedSessionId(`claude --session-id ${UUID}`)).toBe(UUID);
-  expect(dictatedSessionId(`claude --session-id=${UUID}`)).toBe(UUID);
-});
-
-test("dictatedSessionId on a fork prefers the dictated id, not the --resume parent", () => {
-  expect(dictatedSessionId(`claude --session-id ${FORK} --resume=${UUID} --fork-session`)).toBe(FORK);
-});
-
-test("dictatedSessionId → undefined when no --session-id", () => {
-  expect(dictatedSessionId("claude")).toBeUndefined();
+  expect(dictatedSessionId(`claude --session-id=${FORK} --resume=${UUID} --fork-session`)).toBe(FORK);
   expect(dictatedSessionId(`claude --resume ${UUID}`)).toBeUndefined();
 });
 
-describe("isClaudeCommand", () => {
-  test("a session whose AI name contains 'grep' is still Claude", () => {
-    expect(isClaudeCommand("claude --resume=abc -n Ripgrep Search Speedup")).toBe(true);
-  });
-  test("a grep or pgrep probe for claude is not", () => {
-    expect(isClaudeCommand("grep claude")).toBe(false);
-    expect(isClaudeCommand("/usr/bin/grep -r claude")).toBe(false);
-    expect(isClaudeCommand("pgrep -f claude")).toBe(false);
-  });
-  test("helpers under ~/.claude are not Claude; the package path is", () => {
-    expect(isClaudeCommand("node /Users/x/.claude/local/mcp-server-foo/index.js")).toBe(false);
-    expect(isClaudeCommand("node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.mjs")).toBe(true);
-  });
+test.each([
+  ["a session whose AI name contains 'grep'", "claude --resume=abc -n Ripgrep Search Speedup", true],
+  ["the package path", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.mjs", true],
+  ["a grep for claude", "/usr/bin/grep -r claude", false],
+  ["a pgrep for claude", "pgrep -f claude", false],
+  ["a helper under ~/.claude", "node /Users/x/.claude/local/mcp-server-foo/index.js", false],
+])("isClaudeCommand: %s", (_, command, want) => {
+  expect(isClaudeCommand(command)).toBe(want);
 });

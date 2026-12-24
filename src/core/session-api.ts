@@ -82,8 +82,8 @@ import { PATHS } from "./config";
 // Aliases only, never a versioned id: Claude saves the arg verbatim as the new-session default, so
 // an id would pin every future session to that version. `opus[1m]`, not bare `opus`: the picker's
 // "Opus" and "Default" both select it, and bare `opus` is a different model id.
-export const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
-export const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
+const MODEL_ARGS = ["default", "opus[1m]", "fable", "sonnet", "haiku"] as const satisfies readonly ModelArg[];
+const EFFORT_ARGS = ["low", "medium", "high", "xhigh", "max", "ultracode"] as const satisfies readonly EffortArg[];
 // Compile-time checks, not dead code: an arg type member left out above fails here.
 const _MODEL_ARGS_COMPLETE: Exclude<ModelArg, (typeof MODEL_ARGS)[number]> extends never ? true : false = true;
 const _EFFORT_ARGS_COMPLETE: Exclude<EffortArg, (typeof EFFORT_ARGS)[number]> extends never ? true : false = true;
@@ -497,7 +497,7 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
 }
 
 /** `…/<id>.jsonl` → `…/<id>/subagents`. */
-export function subagentsDir(transcriptPath: string): string {
+function subagentsDir(transcriptPath: string): string {
   const base = transcriptPath.endsWith(".jsonl") ? transcriptPath.slice(0, -6) : transcriptPath;
   return `${base}/subagents`;
 }
@@ -762,12 +762,6 @@ export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
     out.push(slim);
   }
   return out;
-}
-
-export function buildSessionTranscript(turns: SlimTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
-  const result: SessionTranscript = { turns };
-  Object.assign(result, pendingToolFields(pendingTool));
-  return result;
 }
 
 /**
@@ -1073,7 +1067,7 @@ async function readActiveBranchCached(allPaths: string[], liveSince: number | nu
   }
 }
 
-/** The pending tool comes from the hook log: it isn't in the transcript before it resolves. */
+/** What the files hold. A tool still pending isn't there yet: see `pendingToolFields`. */
 export async function getTranscript(sessionId: string): Promise<SessionTranscript> {
   const paths = await resolveTranscriptPaths(sessionId);
   // A full replacement every time, never a byte delta: the JSONL is a tree, and a rewind or edit
@@ -1083,7 +1077,7 @@ export async function getTranscript(sessionId: string): Promise<SessionTranscrip
     listSubagents(paths),
     lastPromptAtAcross(paths),
   ]);
-  const result = buildSessionTranscript(slimTurns(branch.turns), pendingToolCall(sessionId));
+  const result: SessionTranscript = { turns: slimTurns(branch.turns) };
   if (branch.pendingScripts.length > 0) result.pendingScripts = branch.pendingScripts;
   if (branch.endedWorkflows.length > 0) result.endedWorkflows = branch.endedWorkflows;
   const queuedPending = namedQueued(branch.queuedPending, paths);
@@ -1332,7 +1326,7 @@ export async function clearPaneInput(sessionId: string): Promise<SendResult> {
   return (await killInput(paneId)) ? { ok: true } : { ok: false, reason: "clear-failed" };
 }
 
-export function hasOpenQuestion(pending: PendingToolCall | null): pending is PendingToolCall & { question: PendingQuestion } {
+function hasOpenQuestion(pending: PendingToolCall | null): pending is PendingToolCall & { question: PendingQuestion } {
   return pending?.name === "AskUserQuestion" && !!pending.question;
 }
 
@@ -1345,10 +1339,9 @@ type MessageStep =
  * Images go FIRST: each becomes an `[Image #N]`, then the caption with a leading space to separate
  * it from the last marker.
  */
-export function composeMessageSteps(text: string, imagePaths: string[] = []): MessageStep[] {
+function composeMessageSteps(text: string, imagePaths: string[]): MessageStep[] {
   const steps: MessageStep[] = imagePaths.map((p) => ({ kind: "paste", text: p }));
-  const caption = text.trim() ? (imagePaths.length > 0 ? ` ${text}` : text) : "";
-  if (caption) steps.push({ kind: "literal", text: caption });
+  if (text.trim()) steps.push({ kind: "literal", text: ` ${text}` });
   steps.push({ kind: "enter" });
   return steps;
 }
@@ -1770,7 +1763,7 @@ const CONFIRMATION = /(?:Set (?:model|effort level) to|Ultracode on) .+/;
  * Joins wrapped rows: a continuation sits under the `⎿`'s text, 5 columns in. The right-aligned
  * effort indicator (`◐ medium · /effort`) right under it is not one.
  */
-export function extractConfirmation(capture: string): string | null {
+function extractConfirmation(capture: string): string | null {
   const lines = capture.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!.match(CONFIRMATION);

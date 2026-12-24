@@ -6,7 +6,7 @@ import type { Session } from "../types";
  * `nameOrder`) keeps the base name, so an existing session is never renamed under you; ids without an
  * order follow, by id. Input order and status must not matter, or surfaces would show different suffixes.
  */
-export function disambiguateNames(items: Array<{ id: string; name: string }>, order?: Map<string, number>): Map<string, string> {
+function disambiguateNames(items: Array<{ id: string; name: string }>, order?: Map<string, number>): Map<string, string> {
   const out = new Map<string, string>();
   for (const { id, name } of items) out.set(id, name);
   // The same session can appear on several panes; that is not a collision.

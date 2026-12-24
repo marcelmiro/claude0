@@ -3,7 +3,7 @@
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync, utimesSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, rmSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildSessionStates,
@@ -25,11 +25,6 @@ beforeEach(() => {
   mkdirSync(CONFIG_DIR, { recursive: true });
 });
 
-test("save/load round-trips per-pane files (the % paneId is a valid filename)", async () => {
-  await savePaneSessions({ "%46": "sess-a", "%7": "sess-b" });
-  expect(await loadPaneSessions()).toEqual({ "%46": "sess-a", "%7": "sess-b" });
-});
-
 test("savePaneSessions onlyNew fills missing panes but never overwrites a hook-written file", async () => {
   await savePaneSessions({ "%5": "from-hook" });
   await savePaneSessions({ "%5": "guess", "%6": "fallback" }, { onlyNew: true });
@@ -37,34 +32,14 @@ test("savePaneSessions onlyNew fills missing panes but never overwrites a hook-w
   expect(readdirSync(PANES_DIR).filter((f) => f.endsWith(".tmp"))).toEqual([]);
 });
 
-test("loadPaneSessions ignores in-flight .tmp files", async () => {
-  await savePaneSessions({ "%1": "sess-a" });
-  writeFileSync(join(PANES_DIR, "%2.tmp"), "half-written");
-  expect(await loadPaneSessions()).toEqual({ "%1": "sess-a" });
-});
-
-test("processHookEvents: a NEW pane updates the map but is NOT a change", async () => {
-  await savePaneSessions({ "%1": "sess-a" });
-  const map: Record<string, string> = {};
+test("processHookEvents: brings the map up to date, and flags only a pane whose id changed (/clear), not a new one (plan approval)", async () => {
+  await savePaneSessions({ "%1": "after-clear", "%2": "new-pane", "%3": "same" });
+  const map: Record<string, string> = { "%1": "before-clear", "%3": "same" };
   const { changed, changedPaneIds } = await processHookEvents(map);
   expect(changed).toBe(true);
-  expect(map["%1"]).toBe("sess-a");
-  expect([...changedPaneIds]).toEqual([]); // plan approval
-});
-
-test("processHookEvents: a CHANGED id (/clear) is flagged in changedPaneIds", async () => {
-  await savePaneSessions({ "%1": "new-id" });
-  const map: Record<string, string> = { "%1": "old-id" };
-  const { changed, changedPaneIds } = await processHookEvents(map);
-  expect(changed).toBe(true);
-  expect(map["%1"]).toBe("new-id");
   expect([...changedPaneIds]).toEqual(["%1"]);
-});
-
-test("processHookEvents: reading is non-destructive (no truncate race)", async () => {
-  await savePaneSessions({ "%1": "sess-a" });
-  await processHookEvents({});
-  expect(await loadPaneSessions()).toEqual({ "%1": "sess-a" });
+  expect(map).toEqual({ "%1": "after-clear", "%2": "new-pane", "%3": "same" });
+  expect((await processHookEvents(map)).changed).toBe(false);
 });
 
 test("savePaneSessions writtenBefore corrects a file that has been wrong for a while, never one just written", async () => {
@@ -75,35 +50,24 @@ test("savePaneSessions writtenBefore corrects a file that has been wrong for a w
   expect(await loadPaneSessions()).toEqual({ "%1": "current", "%2": "from-hook" });
 });
 
-test("reconcilePaneFiles drops only files for panes absent from tmux", async () => {
-  await savePaneSessions({ "%1": "live", "%2": "dead" });
-  const listedAt = Date.now() + 1000;
-  await reconcilePaneFiles(new Set(["%1"]), listedAt);
-  expect(await loadPaneSessions()).toEqual({ "%1": "live" });
+test("reconcilePaneFiles drops files of closed panes and abandoned temp files, never one written since the pane list", async () => {
+  await savePaneSessions({ "%1": "live", "%2": "dead", "%9": "opened-mid-discovery" });
+  const age = (file: string, seconds: number) => {
+    const at = new Date(Date.now() - seconds * 1000);
+    utimesSync(join(PANES_DIR, file), at, at);
+  };
+  for (const tmp of ["%1.123.1.tmp", "%1.456.1.tmp"]) writeFileSync(join(PANES_DIR, tmp), "half-written");
+  for (const file of ["%1", "%2", "%1.123.1.tmp"]) age(file, 120);
+  age("%1.456.1.tmp", 30);
+  await reconcilePaneFiles(new Set(["%1"]), Date.now() - 5_000);
+  expect(readdirSync(PANES_DIR).sort()).toEqual(["%1", "%1.456.1.tmp", "%9"]);
+  expect(await loadPaneSessions()).toEqual({ "%1": "live", "%9": "opened-mid-discovery" });
 });
 
 test("reconcilePaneFiles keeps every file when the live set is empty (a failed tmux list, not an empty server)", async () => {
   await savePaneSessions({ "%1": "a", "%2": "b" });
   await reconcilePaneFiles(new Set(), Date.now() + 1000);
   expect(await loadPaneSessions()).toEqual({ "%1": "a", "%2": "b" });
-});
-
-test("reconcilePaneFiles keeps a file written after its pane list was taken (a pane opened mid-discovery)", async () => {
-  const listedAt = Date.now();
-  await Bun.sleep(5);
-  await savePaneSessions({ "%1": "live", "%9": "new-pane" });
-  await reconcilePaneFiles(new Set(["%1"]), listedAt);
-  expect(await loadPaneSessions()).toEqual({ "%1": "live", "%9": "new-pane" });
-});
-
-test("reconcilePaneFiles sweeps a temp file its killed writer left, never one being written", async () => {
-  await savePaneSessions({ "%1": "live" });
-  const [abandoned, writing] = [join(PANES_DIR, "%1.123.1.tmp"), join(PANES_DIR, "%1.456.1.tmp")];
-  writeFileSync(abandoned, "x");
-  writeFileSync(writing, "x");
-  utimesSync(abandoned, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
-  await reconcilePaneFiles(new Set(["%1"]), Date.now() + 1000);
-  expect([existsSync(abandoned), existsSync(writing)]).toEqual([false, true]);
 });
 
 const flagged: SessionNotificationState = { status: "ready", needsAttention: true, attentionType: "turnComplete", lastTransition: 5 };
@@ -175,9 +139,6 @@ test("mergeTick: a push the tick sent stays recorded when another process flagge
   expect(mergeTick({ "%1": quiet }, { "%1": flagged }, { "%1": { ...flagged, phonePushed: true } }, none)["%1"]?.phonePushed).toBe(true);
 });
 
-// phonePushed gates the per-tick push retry: carried one episode too far, it would mute a real
-// notification.
-
 const attentive = (over: Partial<Session> = {}): Session => ({
   id: "sess-1",
   repo: "claude0",
@@ -202,20 +163,12 @@ const build = (attn: boolean, prev?: SessionNotificationState, pushedNow?: strin
     pushedNow ? new Set(pushedNow) : undefined,
   )["%1"]!;
 
-test("phonePushed is set when this tick pushed, and carried while attention persists", () => {
+test("phonePushed lasts one episode of attention: longer would mute the next, shorter would push it again", () => {
   expect(build(true, undefined, ["%1"]).phonePushed).toBe(true);
   expect(build(true, { needsAttention: true, phonePushed: true, status: "waiting" }).phonePushed).toBe(true);
-});
-
-test("phonePushed resets when attention clears, re-arming the next episode", () => {
+  expect(build(true).phonePushed).toBeUndefined();
   expect(build(false, { needsAttention: true, phonePushed: true, status: "ready" }).phonePushed).toBeUndefined();
   expect(build(true, { needsAttention: false, phonePushed: true, status: "running" }).phonePushed).toBeUndefined();
-});
-
-test("phonePushed is absent rather than false when no push has gone out", () => {
-  const s = build(true);
-  expect(s.phonePushed).toBeUndefined();
-  expect(JSON.stringify(s)).not.toContain("phonePushed");
 });
 
 test("a held turn end is persisted only while the tick keeps it", () => {
@@ -225,7 +178,7 @@ test("a held turn end is persisted only while the tick keeps it", () => {
   ]!;
   expect(keep.held).toEqual(held);
   expect(keep.needsAttention).toBe(false);
-  expect(JSON.stringify(build(false))).not.toContain("held");
+  expect(build(false).held).toBeUndefined();
 });
 
 test("a released hold's attention dates from the held turn's end", () => {

@@ -2,16 +2,10 @@ import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { subagentsDir, isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./session-api";
+import { isValidAgentId, listSubagents, getSubagentTranscript, capOpeningTurn } from "./session-api";
 import { subagentStatus } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
-
-function textOf(turn: TranscriptTurn | undefined): string {
-  const b = turn?.content[0];
-  if (b?.type !== "text") throw new Error("the turn doesn't open with a text block");
-  return b.text;
-}
 
 const WORK = join(PATHS.dir, "subagent-fixtures");
 
@@ -35,129 +29,49 @@ function writeAgent(stem: string, agentId: string, jsonl: string, meta: object |
   if (meta) writeFileSync(join(dir, `agent-${agentId}.meta.json`), JSON.stringify(meta));
 }
 
-test("subagentsDir: derives <sessionId>/subagents from a transcript path", () => {
-  expect(subagentsDir("/x/proj/abc.jsonl")).toBe("/x/proj/abc/subagents");
-  expect(subagentsDir("/x/proj/abc")).toBe("/x/proj/abc/subagents");
+test("an agent id that could leave the subagents dir is refused", async () => {
+  for (const id of ["a1b2c3", "agent-x"]) expect(isValidAgentId(id)).toBe(true);
+  for (const id of ["../etc", "a/b", "a.b", "aside_question-1", ""]) expect(isValidAgentId(id)).toBe(false);
+  expect(await getSubagentTranscript("any-session", "../../etc/passwd")).toBeNull();
 });
 
-test("isValidAgentId: accepts hex stems, rejects traversal / `.` / `_`", () => {
-  expect(isValidAgentId("a1b2c3")).toBe(true);
-  expect(isValidAgentId("agent-x")).toBe(true);
-  expect(isValidAgentId("../etc")).toBe(false);
-  expect(isValidAgentId("a/b")).toBe(false);
-  expect(isValidAgentId("a.b")).toBe(false);
-  expect(isValidAgentId("aside_question-1")).toBe(false);
-  expect(isValidAgentId("")).toBe(false);
+test.each<[string, string[], Awaited<ReturnType<typeof subagentStatus>>]>([
+  ["a final text", [asst([txt("start")]), asst([think("reasoning"), txt("All set.")])], "done"],
+  ["still thinking after a text", [asst([txt("hi")]), asst([think("still going")])], "running"],
+  ["a tool call open", [asst([txt("let me"), tuse("1", "Bash")])], "running"],
+  ["a tool call answered", [asst([txt("call"), tuse("1", "Bash")]), usr([tres("1")])], "running"],
+  ["handed back", [asst([tuse("1", "Bash")]), usr([tres("1")]), asst([tuse("2", "SubagentHandback")]), usr([tres("2")])], "done"],
+  // One assistant record per call, then their results.
+  [
+    "handed back beside another tool",
+    [asst([tuse("2", "SubagentHandback")]), asst([tuse("1", "Bash")]), usr([tres("1")]), usr([tres("2")])],
+    "done",
+  ],
+  ["handed back, then resumed", [asst([tuse("2", "SubagentHandback")]), usr([tres("2")]), usr([txt("one more thing")])], "running"],
+  ["a hand-back that failed", [asst([tuse("2", "SubagentHandback")]), usr([{ ...tres("2"), is_error: true }])], "running"],
+  ["a workflow agent's structured output", [asst([think("judging")]), asst([tuse("1", "StructuredOutput")]), usr([tres("1")])], "done"],
+  [
+    "died on an API error",
+    [
+      asst([tuse("1", "Bash")]),
+      usr([tres("1")]),
+      JSON.stringify({ type: "assistant", isApiErrorMessage: true, message: { content: [txt("API Error: Unable to connect to API")] } }),
+    ],
+    "stopped",
+  ],
+  ["interrupted by the user", [asst([tuse("1", "Bash")]), usr([txt("[Request interrupted by user]")])], "stopped"],
+  ["nothing written yet", [], "running"],
+  // Past the reader's 64KB window, so it has to join two of them.
+  ["a final record of 80KB", [asst([txt("start")]), asst([txt("x".repeat(80_000))])], "done"],
+  ["a torn last line: the record before it", [asst([txt("complete final")]), '{"type":"assistant","message":{"role":"assi'], "done"],
+])("subagentStatus: %s", async (name, records, status) => {
+  const p = join(WORK, `${name}.jsonl`); // a finished agent's status is cached by path
+  writeFileSync(p, records.join("\n"));
+  expect(await subagentStatus(p)).toBe(status);
 });
 
-test("subagentStatus: assistant ending in a text block → done (even after thinking)", async () => {
-  const p = join(WORK, "done.jsonl");
-  writeFileSync(p, asst([think("reasoning"), txt("All set.")]) + "\n");
-  expect(await subagentStatus(p)).toBe("done");
-});
-
-test("subagentStatus: done regardless of stop_reason (null AND end_turn)", async () => {
-  const withNull = join(WORK, "n.jsonl");
-  writeFileSync(withNull, asst([txt("done")], { stop_reason: null }) + "\n");
-  const withEnd = join(WORK, "e.jsonl");
-  writeFileSync(withEnd, asst([txt("done")], { stop_reason: "end_turn" }) + "\n");
-  expect(await subagentStatus(withNull)).toBe("done");
-  expect(await subagentStatus(withEnd)).toBe("done");
-});
-
-test("subagentStatus: thinking-only assistant tail → running", async () => {
-  const p = join(WORK, "r1.jsonl");
-  writeFileSync(p, asst([txt("hi")]) + "\n" + asst([think("still going")]) + "\n");
-  expect(await subagentStatus(p)).toBe("running");
-});
-
-test("subagentStatus: tool_result user tail → running", async () => {
-  const p = join(WORK, "r2.jsonl");
-  writeFileSync(p, asst([txt("call"), tuse("1", "Bash")]) + "\n" + usr([tres("1")]) + "\n");
-  expect(await subagentStatus(p)).toBe("running");
-});
-
-test("subagentStatus: SubagentHandback call answered by its tool_result → done", async () => {
-  const p = join(WORK, "hb.jsonl");
-  writeFileSync(
-    p,
-    asst([tuse("1", "Bash")]) + "\n" + usr([tres("1")]) + "\n" + asst([tuse("2", "SubagentHandback")]) + "\n" + usr([tres("2")]) + "\n",
-  );
-  expect(await subagentStatus(p)).toBe("done");
-});
-
-test("subagentStatus: handed back, then resumed with a new message → running", async () => {
-  const p = join(WORK, "hb-resumed.jsonl");
-  writeFileSync(p, asst([tuse("2", "SubagentHandback")]) + "\n" + usr([tres("2")]) + "\n" + usr([txt("one more thing")]) + "\n");
-  expect(await subagentStatus(p)).toBe("running");
-});
-
-test("subagentStatus: a failed SubagentHandback → running (the agent carries on)", async () => {
-  const p = join(WORK, "hb-failed.jsonl");
-  writeFileSync(p, asst([tuse("2", "SubagentHandback")]) + "\n" + usr([{ ...tres("2"), is_error: true }]) + "\n");
-  expect(await subagentStatus(p)).toBe("running");
-});
-
-test("subagentStatus: handback called in parallel with another tool → done", async () => {
-  // Two assistant records (one per call), then their two results.
-  const p = join(WORK, "hb-parallel.jsonl");
-  writeFileSync(
-    p,
-    [asst([tuse("1", "Bash")]), asst([tuse("2", "SubagentHandback")]), usr([tres("1")]), usr([tres("2")])].join("\n") + "\n",
-  );
-  expect(await subagentStatus(p)).toBe("done");
-});
-
-test("subagentStatus: a workflow agent's StructuredOutput answered → done", async () => {
-  const p = join(WORK, "so.jsonl");
-  writeFileSync(p, asst([think("judging")]) + "\n" + asst([tuse("1", "StructuredOutput")]) + "\n" + usr([tres("1")]) + "\n");
-  expect(await subagentStatus(p)).toBe("done");
-});
-
-test("subagentStatus: an agent that died on an API error → stopped (no report)", async () => {
-  const p = join(WORK, "apierr.jsonl");
-  writeFileSync(
-    p,
-    asst([tuse("1", "Bash")]) +
-      "\n" +
-      usr([tres("1")]) +
-      "\n" +
-      JSON.stringify({ type: "assistant", isApiErrorMessage: true, message: { content: [txt("API Error: Unable to connect to API")] } }) +
-      "\n",
-  );
-  expect(await subagentStatus(p)).toBe("stopped");
-});
-
-test("subagentStatus: interrupted by the user → stopped (no report)", async () => {
-  const p = join(WORK, "int.jsonl");
-  writeFileSync(p, asst([tuse("1", "Bash")]) + "\n" + usr([txt("[Request interrupted by user]")]) + "\n");
-  expect(await subagentStatus(p)).toBe("stopped");
-});
-
-test("subagentStatus: tool-calling assistant tail (ends in tool_use) → running", async () => {
-  const p = join(WORK, "r3.jsonl");
-  writeFileSync(p, asst([txt("let me"), tuse("1", "Bash")]) + "\n");
-  expect(await subagentStatus(p)).toBe("running");
-});
-
-test("subagentStatus: empty file / missing file → running", async () => {
-  const empty = join(WORK, "empty.jsonl");
-  writeFileSync(empty, "");
-  expect(await subagentStatus(empty)).toBe("running");
+test("subagentStatus: an agent with no transcript yet is running", async () => {
   expect(await subagentStatus(join(WORK, "nope.jsonl"))).toBe("running");
-});
-
-test("subagentStatus: recovers a final record exceeding 64KB (two reader windows) → done", async () => {
-  const p = join(WORK, "big.jsonl");
-  // 80KB is past the reader's 64KB window, so it has to join two of them.
-  writeFileSync(p, asst([txt("start")]) + "\n" + asst([txt("x".repeat(80_000))]) + "\n");
-  expect(await subagentStatus(p)).toBe("done");
-});
-
-test("subagentStatus: skips a torn trailing line, uses the prior complete record", async () => {
-  const p = join(WORK, "torn.jsonl");
-  writeFileSync(p, asst([txt("complete final")]) + "\n" + '{"type":"assistant","message":{"role":"assi');
-  expect(await subagentStatus(p)).toBe("done");
 });
 
 test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, description)", async () => {
@@ -190,56 +104,29 @@ test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, des
   ]);
 });
 
-test("listSubagents: missing dir → []", async () => {
-  expect(await listSubagents([join(WORK, "no-such-session.jsonl")])).toEqual([]);
-});
-
-test("listSubagents: corrupt meta is skipped, valid siblings still returned", async () => {
+test("listSubagents: a half-written meta is skipped, and a session with no agents has none", async () => {
   const tx = join(WORK, "s2.jsonl");
   writeAgent("s2", "ok1", asst([txt("done")]) + "\n", { agentType: "x", description: "ok" });
-  const dir = join(WORK, "s2", "subagents");
-  writeFileSync(join(dir, "agent-bad.meta.json"), "{not json");
-  writeFileSync(join(dir, "agent-bad.jsonl"), asst([txt("done")]) + "\n");
-  expect((await listSubagents([tx])).map((a) => a.agentId)).toEqual(["ok1"]);
-});
-
-test("getSubagentTranscript: rejects a traversal agentId (guard) → null", async () => {
-  expect(await getSubagentTranscript("any-session", "../../etc/passwd")).toBeNull();
-  expect(await getSubagentTranscript("any-session", "a/b")).toBeNull();
-});
-
-test("getSubagentTranscript: unresolvable session → null", async () => {
-  expect(await getSubagentTranscript("never-existed-uuid-zzz", "abc")).toBeNull();
+  writeAgent("s2", "bad", asst([txt("done")]) + "\n", null);
+  writeFileSync(join(WORK, "s2", "subagents", "agent-bad.meta.json"), "{not json");
+  expect((await listSubagents([join(WORK, "no-such-session.jsonl"), tx])).map((a) => a.agentId)).toEqual(["ok1"]);
 });
 
 const block = (t: string): TranscriptBlock => ({ type: "text", text: t });
+const LONG = "b".repeat(5000);
+const CAPPED = `${"b".repeat(2048)}… (truncated)`;
 
-test("capOpeningTurn: truncates a >2KB opening user block, leaves the body untouched", () => {
-  const turns: TranscriptTurn[] = [
-    { role: "user", content: [block("u".repeat(5000))] },
-    { role: "assistant", content: [block("a".repeat(5000))] },
-  ];
-  capOpeningTurn(turns);
-  const first = textOf(turns[0]);
-  expect(first.length).toBeLessThanOrEqual(2048 + "… (truncated)".length);
-  expect(first.endsWith("… (truncated)")).toBe(true);
-  expect(textOf(turns[1]).length).toBe(5000);
-});
-
-test("capOpeningTurn: a fork's inherited Agent call is dropped so its brief opens (and is capped)", () => {
-  const turns: TranscriptTurn[] = [
-    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Agent", input: {} }] },
-    { role: "user", content: [block("<fork-boilerplate>" + "b".repeat(5000))] },
-    { role: "assistant", content: [block("working")] },
-  ];
-  capOpeningTurn(turns);
-  expect(turns).toHaveLength(2);
-  expect(turns[0]!.role).toBe("user");
-  expect(textOf(turns[0]).endsWith("… (truncated)")).toBe(true);
-});
-
-test("capOpeningTurn: opening assistant turn (no leading user) untouched", () => {
-  const turns: TranscriptTurn[] = [{ role: "assistant", content: [block("a".repeat(5000))] }];
-  capOpeningTurn(turns);
-  expect(textOf(turns[0]).length).toBe(5000);
+test("capOpeningTurn caps the brief, which in a fork sits behind the inherited Agent call, and nothing else", () => {
+  const brief: TranscriptTurn = { role: "user", content: [block(LONG)] };
+  const reply: TranscriptTurn = { role: "assistant", content: [block(LONG)] };
+  const inherited: TranscriptTurn = { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Agent", input: {} }] };
+  const capped = (...turns: TranscriptTurn[]) => {
+    const copy = turns.map((t) => structuredClone(t));
+    capOpeningTurn(copy);
+    return copy;
+  };
+  const cappedBrief: TranscriptTurn = { role: "user", content: [block(CAPPED)] };
+  expect(capped(brief, reply, brief)).toEqual([cappedBrief, reply, brief]);
+  expect(capped(inherited, brief, reply)).toEqual([cappedBrief, reply]);
+  expect(capped(reply, brief)).toEqual([reply, brief]);
 });

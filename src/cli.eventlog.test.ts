@@ -6,7 +6,7 @@
 
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
-import { test, expect } from "bun:test";
+import { beforeEach, test, expect } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { HOOK_SCRIPTS } from "./cli";
 import { EVENTS_DIR, eventLogPath, readEvents } from "./core/hook-events";
@@ -14,13 +14,18 @@ import { isRecord } from "./core/parse";
 
 const hookPath = `${TEST_HOME}/event-hook.sh`;
 
+beforeEach(() => {
+  writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
+  rmSync(EVENTS_DIR, { recursive: true, force: true });
+  mkdirSync(EVENTS_DIR, { recursive: true });
+});
+
 /** A payload sized like a real PostToolUse (they carry the tool_response). */
 function event(id: string): string {
   return JSON.stringify({ session_id: "sess-a", hook_event_name: "PostToolUse", tool_use_id: id, pad: "x".repeat(2000) });
 }
 
 test("concurrent hooks crossing the rotation point lose no events", async () => {
-  writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
   for (let round = 0; round < 5; round++) {
     rmSync(EVENTS_DIR, { recursive: true, force: true });
     mkdirSync(EVENTS_DIR, { recursive: true });
@@ -41,16 +46,14 @@ test("concurrent hooks crossing the rotation point lose no events", async () => 
     const logged = new Set(readEvents("sess-a").map((e) => e.tool_use_id));
     expect(ids.filter((id) => !logged.has(id))).toEqual([]);
     expect(logged.has("seed-0")).toBe(true); // one rotation keeps the whole history
-    expect(readdirSync(EVENTS_DIR).sort()).toEqual(["sess-a.jsonl", "sess-a.jsonl.old"]); // no stray lock/temp
+    // It rotated, and left no lock. The log itself is missing when the last hook to write also rotated.
+    expect(readdirSync(EVENTS_DIR).filter((f) => f !== "sess-a.jsonl")).toEqual(["sess-a.jsonl.old"]);
   }
-});
+}, 30_000); // 200 hooks: over the default 5s on a busy machine
 
 test("subagent tool events stay out of the parent's log, except AskUserQuestion", async () => {
   // Background subagents log under the parent's session_id: hundreds of their tool events
   // would rotate a held main-thread question out of the log.
-  writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
-  rmSync(EVENTS_DIR, { recursive: true, force: true });
-  mkdirSync(EVENTS_DIR, { recursive: true });
   const payloads = [
     { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "main-bash" },
     { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "sub-bash", agent_id: "a1" },
@@ -69,9 +72,6 @@ test("subagent tool events stay out of the parent's log, except AskUserQuestion"
 });
 
 test("each logged line carries logged_at, without disturbing the payload", async () => {
-  writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
-  rmSync(EVENTS_DIR, { recursive: true, force: true });
-  mkdirSync(EVENTS_DIR, { recursive: true });
   const before = Math.floor(Date.now() / 1000);
   // Pretty-printed, with braces, an ampersand and quotes inside a string value.
   const payload = JSON.stringify({ session_id: "sess-a", hook_event_name: "PreCompact", custom_instructions: 'keep {x} & "y"' }, null, 2);

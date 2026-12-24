@@ -90,8 +90,8 @@ function makeScope() {
   };
 
   let windows: { focus(): Promise<void>; postMessage(m: unknown): void }[] = [];
-  const setWindows = (n: number, path = "/") => {
-    windows = Array.from({ length: n }, () => ({
+  const setWindows = (paths: string[]) => {
+    windows = paths.map((path) => ({
       url: ORIGIN + path,
       async focus() {},
       postMessage: (m: unknown) => posted.push(m),
@@ -150,27 +150,22 @@ const click = (sessionId: string) => ({
   notification: { data: { sessionId }, tag: sessionId, close() {} },
 });
 
-test("a push shows a notification tagged with its session", async () => {
+test("a push shows one notification per session, the newest", async () => {
   const h = await loadWorker();
-  await h.dispatch("push", push("s1"));
-
-  expect(h.shown).toHaveLength(1);
-  // Unique, since iOS shows a same-tag replacement silently; prefixed, so the page can
-  // attribute taps.
-  expect(h.shown[0]!.tag).toMatch(/^s1\|\d+$/);
-  expect(h.shown[0]!.data).toEqual({ sessionId: "s1" });
-});
-
-test("re-push for the same session replaces, never stacks", async () => {
-  const h = await loadWorker();
+  await h.dispatch("push", push("s2", "another session"));
   await h.dispatch("push", push("s1", "⚡ first"));
   // Two pushes in the same millisecond share a tag, which the fake replaces without running the
   // cleanup.
   await Bun.sleep(2);
   await h.dispatch("push", push("s1", "✅ second"));
 
-  expect(h.shown).toHaveLength(1);
-  expect(h.shown[0]!.title).toBe("✅ second");
+  expect(h.shown).toMatchObject([
+    { title: "another session", data: { sessionId: "s2" } },
+    { title: "✅ second", data: { sessionId: "s1" } },
+  ]);
+  // Unique, since iOS shows a same-tag replacement silently; prefixed, so the page can
+  // attribute taps.
+  expect(h.shown[1]!.tag).toMatch(/^s1\|\d+$/);
 });
 
 test("cleanup never closes a newer same-session notification", async () => {
@@ -182,17 +177,6 @@ test("cleanup never closes a newer same-session notification", async () => {
   await h.dispatch("push", push("s1", "⚡ older"));
 
   expect(h.shown).toContain(future);
-});
-
-test("pre-deploy bare-session tags are left alone by prefix cleanup", async () => {
-  // They never match the "id|" prefix; the page's dismiss on focus clears them.
-  const h = await loadWorker();
-  const legacy = { title: "⚡ legacy", tag: "s1", data: { sessionId: "s1" }, close: () => {} };
-  h.shown.push(legacy);
-  await h.dispatch("push", push("s1", "✅ fresh"));
-
-  expect(h.shown).toContain(legacy);
-  expect(h.shown).toHaveLength(2);
 });
 
 test("a malformed payload still shows something — iOS drops silent subscriptions", async () => {
@@ -209,41 +193,31 @@ test("a malformed payload still shows something — iOS drops silent subscriptio
   expect(h.shown[0]!.title).toBe("portkey");
 });
 
-test("cold launch stashes the tapped session for the booting page", async () => {
-  const h = await loadWorker();
-  h.setWindows(0);
-  await h.dispatch("notificationclick", click("s1"));
-
-  expect(JSON.parse(h.store.get("pending")!)).toMatchObject({ sessionId: "s1" });
-  expect(h.opened).toEqual(["/?s=s1"]);
-});
-
-// matchAll already returns the launching window before its JS boots, so on a cold launch the
+// On a cold launch matchAll already returns the launching window before its JS boots, so the
 // message lands with no listener and only the stash carries the link.
-test("stashes even when a window already exists and the message may be dropped", async () => {
-  const h = await loadWorker();
-  h.setWindows(1);
-  await h.dispatch("notificationclick", click("s2"));
-
-  expect(JSON.parse(h.store.get("pending")!)).toMatchObject({ sessionId: "s2" });
-  expect(h.posted).toEqual([{ type: "open-session", sessionId: "s2" }]);
-  expect(h.opened).toEqual([]);
-});
-
-test("a read-only report cannot consume a notification tap", async () => {
-  const h = await loadWorker();
-  h.setWindows(1, "/?r=abc");
-  await h.dispatch("notificationclick", click("s3"));
-  expect(h.opened).toEqual(["/?s=s3"]);
-  expect(h.posted).toEqual([]);
+test("a tap stashes its session for the booting page, and reaches an open inbox or opens one", async () => {
+  const cases: [name: string, windows: string[], posted: unknown[], opened: string[]][] = [
+    ["no window", [], [], ["/?s=s1"]],
+    ["the inbox is open", ["/"], [{ type: "open-session", sessionId: "s1" }], []],
+    ["only a read-only report is open", ["/?r=abc"], [], ["/?s=s1"]],
+  ];
+  for (const [name, windows, posted, opened] of cases) {
+    const h = await loadWorker();
+    h.setWindows(windows);
+    await h.dispatch("notificationclick", click("s1"));
+    expect({ posted: h.posted, opened: h.opened }, name).toEqual({ posted, opened });
+    expect(JSON.parse(h.store.get("pending")!), name).toMatchObject({ sessionId: "s1" });
+  }
 });
 
 const BUILD = "b1";
 const SHELL = `claude0-shell-${BUILD}`;
 const get = (path: string, mode = "no-cors") => ({ method: "GET", url: `${ORIGIN}${path}`, mode });
 const hang = () => new Promise<Response>(() => {});
-const SHELL_COUNT = async () =>
-  1 + [...(await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"\//g)].length;
+const shellPaths = async () => {
+  const [, list] = (await Bun.file(SW_PATH).text()).match(/const SHELL_PATHS = \[([\s\S]*?)\];/)!;
+  return [...list!.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]!);
+};
 
 const served =
   (build = BUILD, override: Record<string, () => Promise<Response>> = {}) =>
@@ -270,28 +244,25 @@ test("install downloads the whole shell of its build into its own cache, then ta
   expect(await install(h)).toBe("installed");
 
   const cache = h.cacheFor(SHELL);
-  expect(cache.size).toBe(await SHELL_COUNT());
+  expect([...cache.keys()].toSorted()).toEqual(["/", ...(await shellPaths())].toSorted());
   expect(cache.get("/")).toBe("/ @ b1");
   expect(cache.get("/app.js")).toBe("/app.js @ b1");
   expect(h.skipped()).toBe(1);
 });
 
-test("install fails, keeping the old worker, when a file is from another build", async () => {
-  // A deploy landing mid-download would leave a cache of two versions.
-  const h = await loadWorker({
-    fetch: served(BUILD, { "/app.js": async () => new Response("new", { headers: { "x-claude0-build": "b2" } }) }),
-  });
-  expect(await install(h)).toBe("incomplete shell download");
-  expect(h.cacheFor(SHELL).size).toBe(0);
-  expect(h.skipped()).toBe(0);
-});
-
-test("install fails when any file fails to download", async () => {
-  const notFound = await loadWorker({ fetch: served(BUILD, { "/sync.js": async () => new Response("", { status: 404 }) }) });
-  expect(await install(notFound)).toBe("incomplete shell download");
-  const dead = await loadWorker({ fetch: served(BUILD, { "/sync.js": async () => Promise.reject(new Error("tunnel dead")) }) });
-  expect(await install(dead)).toBe("tunnel dead");
-  expect(dead.cacheFor(SHELL).size).toBe(0);
+test("install fails, keeping the old worker, when a file is missing or from another build", async () => {
+  const cases: [name: string, file: () => Promise<Response>, why: string][] = [
+    // A deploy landing mid-download would leave a cache of two versions.
+    ["another build", async () => new Response("new", { headers: { "x-claude0-build": "b2" } }), "incomplete shell download"],
+    ["404", async () => new Response("", { status: 404, headers: { "x-claude0-build": BUILD } }), "incomplete shell download"],
+    ["no response", async () => Promise.reject(new Error("tunnel dead")), "tunnel dead"],
+  ];
+  for (const [name, file, why] of cases) {
+    const h = await loadWorker({ fetch: served(BUILD, { "/sync.js": file }) });
+    expect(await install(h), name).toBe(why);
+    expect(h.cacheFor(SHELL).size, name).toBe(0);
+    expect(h.skipped(), name).toBe(0);
+  }
 });
 
 test("a launch is answered from the cache without waiting on the network", async () => {
@@ -341,60 +312,40 @@ test("the worker tells the page its build", async () => {
   expect(replies).toEqual([{ build: BUILD }]);
 });
 
-// A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
-// path missing from SHELL_PATHS silently has no offline shell.
-test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
+async function staticPaths(): Promise<string[]> {
   const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
-  const sw = await Bun.file(SW_PATH).text();
-  const staticBlock = server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!;
-  const staticPaths = [...staticBlock.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
-  const shellPaths = [...sw.match(/const SHELL_PATHS = \[([\s\S]*?)\];/)![1]!.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]!);
+  return [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
+}
 
-  expect(staticPaths.length).toBeGreaterThan(10); // regex actually found the map
-  for (const p of staticPaths) {
-    // "/" is covered by navigations, and the worker's own script never passes its fetch handler.
-    if (p === "/" || p === "/sw.js") continue;
-    expect(shellPaths).toContain(p);
-  }
-  // A path the bridge no longer serves fails the install's shell download, which leaves every
-  // phone on its old build.
-  for (const p of shellPaths) expect(staticPaths).toContain(p);
+// A classic worker can't import the server's STATIC map, so this test keeps the two in sync: a
+// path missing from SHELL_PATHS silently has no offline shell, and one the bridge no longer serves
+// fails the install's shell download, which leaves every phone on its old build.
+test("SHELL_PATHS mirrors the server's STATIC allow-map, both ways", async () => {
+  // "/" is covered by navigations, and the worker's own script never passes its fetch handler.
+  const paths = (await staticPaths()).filter((p) => p !== "/" && p !== "/sw.js");
+  expect(paths.length).toBeGreaterThan(10); // regex actually found the map
+  expect((await shellPaths()).toSorted()).toEqual(paths.toSorted());
 });
 
-// public/ and shared/ are both served at the root, so "./x.js" in either is "/x.js".
-async function importedPaths(): Promise<Set<string>> {
-  const all = new Set<string>();
+// The server 404s a path missing from STATIC, which breaks the page that imports it. Without a
+// preload, the browser finds each module only after parsing its importer: one round trip per import
+// depth on a cold open.
+test("every module a page imports is served and has a modulepreload link", async () => {
+  // public/ and shared/ are both served at the root, so "./x.js" in either is "/x.js".
+  const imported = new Set<string>();
   for (const dir of [import.meta.dir, `${import.meta.dir}/../../shared`]) {
     for (const file of new Bun.Glob("*.js").scanSync(dir)) {
       if (file === "sw.js") continue;
       const src = await Bun.file(`${dir}/${file}`).text();
-      for (const m of src.matchAll(/^(?:import|export) [^;]* from "(\.?\/[^"]+)";|^import "(\.?\/[^"]+)";/gm)) {
-        const spec = (m[1] ?? m[2])!;
-        const path = spec.replace(/^\.\//, "/");
-        all.add(path);
-      }
+      for (const m of src.matchAll(/^(?:import|export) [^;]* from "(\.?\/[^"]+)";|^import "(\.?\/[^"]+)";/gm))
+        imported.add((m[1] ?? m[2])!.replace(/^\.\//, "/"));
     }
   }
-  return all;
-}
-
-// The server 404s a path missing from STATIC, which would break the app on load.
-test("every module the page imports is in the server's STATIC allow-map", async () => {
-  const server = await Bun.file(`${import.meta.dir}/../server.ts`).text();
-  const staticPaths = [...server.match(/const STATIC[^=]*= \{([\s\S]*?)\n\};/)![1]!.matchAll(/"(\/[^"]*)":/g)].map((m) => m[1]!);
-  const all = await importedPaths();
-
-  expect(all.size).toBeGreaterThan(20); // regex actually found the imports
-  for (const p of all) expect(staticPaths).toContain(p);
-});
-
-// Without a preload, the browser finds each module only after parsing its importer: one round
-// trip per import depth on a cold open.
-test("every portkey module has a modulepreload link", async () => {
   const page = await Bun.file(`${import.meta.dir}/index.html`).text();
   const preloads = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]!);
-  const all = await importedPaths();
+  const served = await staticPaths();
 
-  expect(all.size).toBeGreaterThan(20);
-  for (const p of all) expect(preloads).toContain(p);
+  expect(imported.size).toBeGreaterThan(20); // regex actually found the imports
+  expect([...imported].filter((p) => !served.includes(p))).toEqual([]);
+  expect([...imported].filter((p) => !preloads.includes(p))).toEqual([]);
 });

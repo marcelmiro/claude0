@@ -1,76 +1,59 @@
-import { describe, expect, test } from "bun:test";
-import { parseInput } from "./input";
+import { expect, test } from "bun:test";
+import { parseInput, type InputEvent } from "./input";
 
-describe("parseInput", () => {
-  test("plain keys, case → shift flag", () => {
-    expect(parseInput("j")).toEqual([{ type: "key", name: "j", ch: "j", shift: false }]);
-    expect(parseInput("J")).toEqual([{ type: "key", name: "j", ch: "J", shift: true }]);
-    expect(parseInput("?")).toEqual([{ type: "key", name: "?", ch: "?", shift: false }]);
-  });
+test("each key, click and focus report the terminal sends decodes to one event, or to none", () => {
+  const key = (name: string, mods: { ch?: string; shift?: boolean; ctrl?: boolean } = {}): InputEvent[] => [{ type: "key", name, ...mods }];
+  const cases: [string, bytes: string, InputEvent[]][] = [
+    ["j", "j", key("j", { ch: "j", shift: false })],
+    ["J", "J", key("j", { ch: "J", shift: true })],
+    ["?", "?", key("?", { ch: "?", shift: false })],
+    ["Enter", "\r", key("enter")],
+    ["Tab", "\t", key("tab")],
+    ["Backspace", "\x7f", key("backspace")],
+    ["Backspace as ^H", "\b", key("backspace")],
+    ["Option+Backspace, as tmux relays it", "\x1b\x7f", key("w", { ctrl: true })],
+    ["Escape", "\x1b", key("escape")],
+    ["^C", "\x03", key("c", { ctrl: true })],
+    ["^D", "\x04", key("d", { ctrl: true })],
+    ["^J, not Enter", "\n", key("j", { ctrl: true })],
+    ["^K", "\x0b", key("k", { ctrl: true })],
+    ["^U", "\x15", key("u", { ctrl: true })],
+    ["^W", "\x17", key("w", { ctrl: true })],
+    ["^G, never g", "\x07", []],
+    ["^N, never n", "\x0e", []],
+    ["Up", "\x1b[A", key("up")],
+    ["Down", "\x1b[B", key("down")],
+    ["Shift+Up", "\x1b[1;2A", key("up", { shift: true })],
+    ["Shift+Down", "\x1b[1;2B", key("down", { shift: true })],
+    ["Ctrl+Up", "\x1b[1;5A", key("up")],
+    ["Page Up", "\x1b[5~", key("pageup")],
+    ["Page Down", "\x1b[6~", key("pagedown")],
+    ["Ctrl+Shift+J, tmux 3.4", "\x1b[74;6u", key("j", { ctrl: true, shift: true })],
+    ["Ctrl+Shift+J, by its unshifted code", "\x1b[106;6u", key("j", { ctrl: true, shift: true })],
+    ["Ctrl+Shift+K, tmux 3.4", "\x1b[75;6u", key("k", { ctrl: true, shift: true })],
+    ["Ctrl+Shift+J, tmux 3.5", "\x1b[27;6;74~", key("j", { ctrl: true, shift: true })],
+    ["Ctrl+Shift+K, tmux 3.5", "\x1b[27;6;107~", key("k", { ctrl: true, shift: true })],
+    ["Ctrl+J as an extended key, never j", "\x1b[106;5u", []],
+    ["Shift+Enter as an extended key", "\x1b[13;2u", []],
+    ["Ctrl+Shift+G as an extended key", "\x1b[71;6u", []],
+    ["click", "\x1b[<0;12;5M", [{ type: "click", x: 12, y: 5 }]],
+    ["release", "\x1b[<0;12;5m", []],
+    ["right click", "\x1b[<2;3;3M", []],
+    ["mouse motion", "\x1b[<35;3;3M", []],
+    ["wheel up", "\x1b[<64;1;1M", [{ type: "wheel", dir: -1 }]],
+    ["wheel down", "\x1b[<65;1;1M", [{ type: "wheel", dir: 1 }]],
+    ["focus in", "\x1b[I", [{ type: "focus", in: true }]],
+    ["focus out", "\x1b[O", [{ type: "focus", in: false }]],
+  ];
+  for (const [name, bytes, want] of cases) expect(parseInput(bytes), name).toEqual(want);
+});
 
-  test("enter, backspace, ctrl-c, tab", () => {
-    expect(parseInput("\r")).toEqual([{ type: "key", name: "enter" }]);
-    expect(parseInput("\x7f")).toEqual([{ type: "key", name: "backspace" }]);
-    expect(parseInput("\x03")).toEqual([{ type: "key", name: "c", ctrl: true }]);
-    expect(parseInput("\t")).toEqual([{ type: "key", name: "tab" }]);
-  });
-
-  test("line-editing ctrl keys decode by name; other control bytes stay dropped", () => {
-    expect(parseInput("\x15")).toEqual([{ type: "key", name: "u", ctrl: true }]);
-    expect(parseInput("\x17")).toEqual([{ type: "key", name: "w", ctrl: true }]);
-    // Option+Backspace (ESC DEL, as tmux relays it)
-    expect(parseInput("\x1b\x7f")).toEqual([{ type: "key", name: "w", ctrl: true }]);
-    expect(parseInput("\n")).toEqual([{ type: "key", name: "j", ctrl: true }]); // LF is ^J, not Enter
-    expect(parseInput("\x0b")).toEqual([{ type: "key", name: "k", ctrl: true }]);
-    expect(parseInput("\x04")).toEqual([{ type: "key", name: "d", ctrl: true }]);
-    expect(parseInput("\x07")).toEqual([]); // ^G must never act as g
-    expect(parseInput("\x0e")).toEqual([]); // nor ^N as n
-  });
-
-  test("lone ESC is the escape key; arrows decode", () => {
-    expect(parseInput("\x1b")).toEqual([{ type: "key", name: "escape" }]);
-    expect(parseInput("\x1b[A")).toEqual([{ type: "key", name: "up" }]);
-    expect(parseInput("\x1b[B")).toEqual([{ type: "key", name: "down" }]);
-    expect(parseInput("\x1b[5~")).toEqual([{ type: "key", name: "pageup" }]);
-    expect(parseInput("\x1b[6~")).toEqual([{ type: "key", name: "pagedown" }]);
-  });
-
-  test("shift+arrows (CSI 1;2) carry the shift flag; other modifiers don't", () => {
-    expect(parseInput("\x1b[1;2A")).toEqual([{ type: "key", name: "up", shift: true }]);
-    expect(parseInput("\x1b[1;2B")).toEqual([{ type: "key", name: "down", shift: true }]);
-    expect(parseInput("\x1b[1;5A")).toEqual([{ type: "key", name: "up" }]);
-  });
-
-  test("ctrl+shift+j/k decode from both extended-key formats; other extended keys drop", () => {
-    const J = [{ type: "key" as const, name: "j", ctrl: true, shift: true }];
-    const K = [{ type: "key" as const, name: "k", ctrl: true, shift: true }];
-    expect(parseInput("\x1b[74;6u")).toEqual(J); // tmux 3.4, verified with send-keys C-S-j
-    expect(parseInput("\x1b[75;6u")).toEqual(K);
-    expect(parseInput("\x1b[106;6u")).toEqual(J);
-    expect(parseInput("\x1b[27;6;74~")).toEqual(J);
-    expect(parseInput("\x1b[27;6;107~")).toEqual(K);
-    expect(parseInput("\x1b[106;5u")).toEqual([]); // ctrl only: never a bare j
-    expect(parseInput("\x1b[13;2u")).toEqual([]);
-    expect(parseInput("\x1b[71;6u")).toEqual([]);
-  });
-
-  test("SGR mouse: button-0 press = click, release ignored, wheel decodes", () => {
-    expect(parseInput("\x1b[<0;12;5M")).toEqual([{ type: "click", x: 12, y: 5 }]);
-    expect(parseInput("\x1b[<0;12;5m")).toEqual([]);
-    expect(parseInput("\x1b[<64;1;1M")).toEqual([{ type: "wheel", dir: -1 }]);
-    expect(parseInput("\x1b[<65;1;1M")).toEqual([{ type: "wheel", dir: 1 }]);
-    // Motion (bit 32) and other buttons are noise.
-    expect(parseInput("\x1b[<35;3;3M")).toEqual([]);
-    expect(parseInput("\x1b[<2;3;3M")).toEqual([]);
-  });
-
-  test("focus reporting", () => {
-    expect(parseInput("\x1b[I")).toEqual([{ type: "focus", in: true }]);
-    expect(parseInput("\x1b[O")).toEqual([{ type: "focus", in: false }]);
-  });
-
-  test("mixed stream stays ordered", () => {
-    const evs = parseInput("\x1b[I\x1b[<0;4;7Mjk\r");
-    expect(evs.map((e) => e.type)).toEqual(["focus", "click", "key", "key", "key"]);
-  });
+test("what arrives in one read comes out in order", () => {
+  expect(parseInput("\x1b[I\x1b[<0;4;7Mj\x1b[A\r").map((e) => (e.type === "key" ? e.name : e.type))).toEqual([
+    "focus",
+    "click",
+    "j",
+    "up",
+    "enter",
+  ]);
 });

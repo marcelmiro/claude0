@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname } from "path";
-import { SEARCH_DB, cutSnippet, ftsQuery, indexOnce, indexProgress, searchIndex } from "./search-index";
+import { SEARCH_DB, cutSnippet, indexOnce, indexProgress, searchIndex } from "./search-index";
 
 let projects: string;
 const ID = "11111111-1111-1111-1111-111111111111";
@@ -74,27 +74,19 @@ test("appends are read from the byte offset; an unterminated line waits for its 
   expect(text.match(/bravo/g)).toHaveLength(1);
 });
 
-test("a replaced file (new inode) is re-indexed from scratch", async () => {
-  writeFileSync(file(), `${user("oldword")}\n`);
+test("a rewritten file is indexed from scratch, and a deleted one's words are gone", async () => {
+  writeFileSync(file(), `${user("firstword")}\n`);
   await index();
-  const tmp = `${projects}/replacement`;
-  writeFileSync(tmp, `${user("newword and more text so the size grows")}\n`);
-  renameSync(tmp, file());
+  writeFileSync(`${projects}/replacement`, `${user("replacedword, in a file that is longer and has a new inode")}\n`);
+  renameSync(`${projects}/replacement`, file());
   await index();
-  expect(hits("oldword")).toEqual([]);
-  expect(hits("newword")).toEqual([ID]);
-});
-
-test("a shrunk file is re-indexed; a vanished file's rows are dropped", async () => {
-  writeFileSync(file(), `${user("firstword")}\n${user("secondword")}\n`);
+  expect([hits("firstword"), hits("replacedword")]).toEqual([[], [ID]]);
+  writeFileSync(file(), `${user("shrunk")}\n`); // same inode, smaller
   await index();
-  writeFileSync(file(), `${user("third")}\n`); // same inode, smaller
-  await index();
-  expect(hits("firstword")).toEqual([]);
-  expect(hits("third")).toEqual([ID]);
+  expect([hits("replacedword"), hits("shrunk")]).toEqual([[], [ID]]);
   rmSync(file());
   expect((await index()).dropped).toBe(1);
-  expect(hits("third")).toEqual([]);
+  expect(hits("shrunk")).toEqual([]);
 });
 
 test("a fork's copied parent records are skipped (the parent's file holds them)", async () => {
@@ -104,32 +96,41 @@ test("a fork's copied parent records are skipped (the parent's file holds them)"
   expect(hits("forkword")).toEqual([FORK]);
 });
 
-test("progress reads 0 before the first pass and null once built", async () => {
-  expect(indexProgress()).toBe(0);
-  writeFileSync(file(), `${user("x")}\n`);
+test.each<[string, () => void]>([
+  [
+    "another schema version",
+    () => {
+      const db = new Database(SEARCH_DB);
+      db.run("UPDATE meta SET value = 'old' WHERE key = 'schema_version'");
+      db.run("DELETE FROM prose");
+      db.close();
+    },
+  ],
+  [
+    "a corrupt file",
+    () => {
+      for (const s of ["-wal", "-shm"]) rmSync(`${SEARCH_DB}${s}`, { force: true }); // as the last writer leaves it
+      writeFileSync(SEARCH_DB, "not a database ".repeat(100));
+    },
+  ],
+])("%s: the index is rebuilt", async (_, spoil) => {
+  writeFileSync(file(), `${user("survivor")}\n`);
   await index();
-  expect(indexProgress()).toBeNull();
+  spoil();
+  await index();
+  expect(hits("survivor")).toEqual([ID]);
 });
 
-test("a schema version change rebuilds the file", async () => {
-  writeFileSync(file(), `${user("keepword")}\n`);
+test("a word matches by prefix, across punctuation as a phrase, and exactly when its last part is one character", async () => {
+  writeFileSync(file(), `${user("we tried gpt-4 here, don't ask")}\n`);
+  writeFileSync(file(FORK), `${user("only gpt-45 here, for eng-2687", FORK)}\n`);
   await index();
-  const db = new Database(SEARCH_DB);
-  db.run("UPDATE meta SET value = 'old' WHERE key = 'schema_version'");
-  db.run("DELETE FROM prose");
-  db.close();
-  await index();
-  expect(hits("keepword")).toEqual([ID]);
-});
-
-test("ftsQuery: punctuation splits into a phrase; a 1-character last run makes it exact", () => {
-  expect(ftsQuery("th")).toBe('"th"*');
-  expect(ftsQuery("eng-2687")).toBe('"eng 2687"*');
-  expect(ftsQuery("gpt-4")).toBe('"gpt 4"');
-  expect(ftsQuery("don't")).toBe('"don t"');
-  expect(ftsQuery("c++")).toBeNull();
-  expect(ftsQuery("a")).toBeNull();
-  expect(ftsQuery("--")).toBeNull();
+  expect(hits("tri")).toEqual([ID]);
+  expect(hits("eng-26")).toEqual([FORK]);
+  expect(hits("2687-eng")).toEqual([]);
+  expect(hits("gpt-4")).toEqual([ID]);
+  expect(hits("don't")).toEqual([ID]);
+  for (const word of ["c++", "a", "--"]) expect(searchIndex.hits(word)).toBeUndefined(); // too little to go on
 });
 
 test("cutSnippet: ±40 characters around the first token-prefix hit", () => {
@@ -142,22 +143,8 @@ test("cutSnippet: ±40 characters around the first token-prefix hit", () => {
   expect(cutSnippet("tried gpt-45, then gpt-4 itself", "gpt-4")).toContain("then gpt-4"); // exact: not gpt-45
 });
 
-test("a short last run matches the exact phrase in the index", async () => {
-  writeFileSync(file(), `${user("we tried gpt-4 here")}\n${user("and gpt-45 there", FORK)}\n`);
-  writeFileSync(file(FORK), `${user("only gpt-45 here", FORK)}\n`);
-  await index();
-  expect(hits("gpt-4")).toEqual([ID]);
-});
-
-test("no projects dir yet is an empty corpus, and the build still completes", async () => {
-  const r = await indexOnce({ projectsDir: `${projects}/missing` });
-  expect(r.files).toBe(0);
+test("progress reads 0 before the first pass and null once built, even with no projects dir yet", async () => {
+  expect(indexProgress()).toBe(0);
+  expect((await indexOnce({ projectsDir: `${projects}/missing` })).files).toBe(0);
   expect(indexProgress()).toBeNull();
-});
-
-test("a corrupt index file is rebuilt", async () => {
-  writeFileSync(SEARCH_DB, "not a database ".repeat(100));
-  writeFileSync(file(), `${user("survivor")}\n`);
-  await index();
-  expect(hits("survivor")).toEqual([ID]);
 });

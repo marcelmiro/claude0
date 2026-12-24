@@ -7,14 +7,12 @@ const elapsed = async (p: Promise<void>) => {
   return performance.now() - t;
 };
 
-test("waits out the fallback when nothing wakes it", async () => {
-  expect(await elapsed(wakeLatch().wait(60))).toBeGreaterThanOrEqual(55);
-});
-
 test("a wake during the wait releases it early", async () => {
   const l = wakeLatch();
-  setTimeout(() => l.wake(), 10);
-  expect(await elapsed(l.wait(1000))).toBeLessThan(200);
+  setTimeout(() => l.wake(), 20);
+  const ms = await elapsed(l.wait(1000));
+  expect(ms).toBeGreaterThanOrEqual(15);
+  expect(ms).toBeLessThan(200);
 });
 
 test("a wake that lands mid-pass (after clear, before wait) is not lost", async () => {
@@ -24,7 +22,7 @@ test("a wake that lands mid-pass (after clear, before wait) is not lost", async 
   expect(await elapsed(l.wait(1000))).toBeLessThan(50);
 });
 
-test("clear() forgets wakes the coming pass will already see", async () => {
+test("clear() forgets wakes the coming pass will already see, and the wait runs out its fallback", async () => {
   const l = wakeLatch();
   l.wake();
   l.clear();

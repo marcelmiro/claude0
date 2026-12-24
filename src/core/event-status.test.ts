@@ -1,64 +1,30 @@
 import { test, expect } from "bun:test";
 import { edgeStatus } from "./event-status";
-import type { HookEvent, SessionStatus } from "../types";
-
-/** The status `eventSourcedStatus` reads from a log. */
-const newestStatus = (events: HookEvent[]): SessionStatus | undefined => events.map(edgeStatus).findLast((s) => s !== null) ?? undefined;
 import { parseHookEvent } from "./claude-formats";
 import { fixture } from "../../test/helpers/fixture";
+import type { HookEvent, SessionStatus } from "../types";
 
-function hookFixture(rel: string): HookEvent {
-  const e = parseHookEvent(fixture(rel));
-  if (!e) throw new Error(`${rel} is not a hook event`);
+function hookFixture(name: string): HookEvent {
+  const e = parseHookEvent(fixture(`hooks/${name}.json`));
+  if (!e) throw new Error(`${name} is not a hook event`);
   return e;
 }
 
-const sessionStart = hookFixture("hooks/sessionstart.json");
-const userPromptSubmit = hookFixture("hooks/userpromptsubmit.json");
-const preToolUse = hookFixture("hooks/pretooluse.json");
-const postToolUse = hookFixture("hooks/posttooluse.json");
-const notificationPermission = hookFixture("hooks/notification-permission.json");
-const notificationIdle = hookFixture("hooks/notification-idle.json");
-const stop = hookFixture("hooks/stop.json");
-
-test("SessionStart → idle", () => {
-  expect(newestStatus([sessionStart])).toBe("idle");
-});
-
-test("UserPromptSubmit → running", () => {
-  expect(newestStatus([sessionStart, userPromptSubmit])).toBe("running");
-});
-
-test("PreToolUse with no following PostToolUse → running", () => {
-  expect(newestStatus([sessionStart, userPromptSubmit, preToolUse])).toBe("running");
-});
-
-test("Notification permission_prompt → waiting", () => {
-  expect(newestStatus([sessionStart, userPromptSubmit, preToolUse, notificationPermission])).toBe("waiting");
-});
-
-test("Notification idle_prompt → ready", () => {
-  // Fires ~60s after a turn ends, at an empty prompt. As `waiting` it would raise a false
-  // "blocked" ping after every finished turn.
-  expect(newestStatus([sessionStart, notificationIdle])).toBe("ready");
-});
-
-test("Stop → ready", () => {
-  expect(newestStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop])).toBe("ready");
-});
-
-test("pending AskUserQuestion → waiting (not running)", () => {
-  const ask: HookEvent = { ...preToolUse, tool_name: "AskUserQuestion" };
-  expect(newestStatus([sessionStart, userPromptSubmit, ask])).toBe("waiting");
-});
-
-test("trailing SubagentStop after Stop+idle does NOT revert a finished session to running", () => {
-  // Auto-mode and agent sessions emit a late SubagentStop after the turn's Stop and idle_prompt.
-  const subagentStop: HookEvent = { ...stop, hook_event_name: "SubagentStop" };
-  expect(newestStatus([sessionStart, userPromptSubmit, preToolUse, postToolUse, stop, notificationIdle, subagentStop])).toBe("ready");
-});
-
-test("SubagentStop mid-turn is transparent (status comes from the real edge behind it)", () => {
-  const subagentStop: HookEvent = { ...stop, hook_event_name: "SubagentStop" };
-  expect(newestStatus([sessionStart, userPromptSubmit, preToolUse, subagentStop])).toBe("running");
+test("the status each of Claude Code's hook events gives a session", () => {
+  const preToolUse = hookFixture("pretooluse");
+  const cases: [name: string, event: HookEvent, status: SessionStatus | null][] = [
+    ["SessionStart", hookFixture("sessionstart"), "idle"],
+    ["UserPromptSubmit", hookFixture("userpromptsubmit"), "running"],
+    ["PreToolUse", preToolUse, "running"],
+    ["PostToolUse", hookFixture("posttooluse"), "running"],
+    ["an open question", { ...preToolUse, tool_name: "AskUserQuestion" }, "waiting"],
+    ["permission_prompt", hookFixture("notification-permission"), "waiting"],
+    // Fires ~60s after a turn ends, at an empty prompt. As `waiting` it would raise a false
+    // "blocked" ping after every finished turn.
+    ["idle_prompt", hookFixture("notification-idle"), "ready"],
+    ["Stop", hookFixture("stop"), "ready"],
+    // Often arrives after the turn's Stop: the event before it decides.
+    ["SubagentStop", { ...hookFixture("stop"), hook_event_name: "SubagentStop" }, null],
+  ];
+  for (const [name, event, status] of cases) expect([name, edgeStatus(event)]).toEqual([name, status]);
 });

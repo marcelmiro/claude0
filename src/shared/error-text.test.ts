@@ -14,24 +14,24 @@ test("the call site reads the same from WebKit's, Chrome's and Bun's stacks, nam
   expect(callerSite(undefined)).toBe("unknown");
 });
 
-test("an error reads as its message, anything else as text", () => {
+test("an error reads as its message on screen, with its type in the log, and a value that isn't one still reads", () => {
   expect(errorText(new TypeError("boom"))).toBe("boom");
   expect(errorText({ message: "from a DOM event" })).toBe("from a DOM event");
   expect(errorText("plain")).toBe("plain");
-  expect(errorText(42)).toBe("42");
-});
-
-test("a log entry names the error type, and a value with no text still reads", () => {
   expect(describe(new RangeError("too far"))).toBe("RangeError: too far");
+  expect(describe("plain")).toBe("plain");
   expect(describe({ code: 7 })).toBe('{"code":7}');
+  expect(describe(undefined)).toBe("undefined");
   const cyclic: Record<string, unknown> = {};
   cyclic.self = cyclic;
   expect(describe(cyclic)).toBe("[object Object]");
 });
 
-test("an entry keeps its first line, and a held-back count reads as a note", () => {
+test("a newline can't forge a second log entry", () => {
   expect(firstLine("one\ntwo")).toBe("one");
   expect(firstLine("one\r\ntwo")).toBe("one");
-  expect(repeatsNote(0)).toBe("");
-  expect(repeatsNote(3)).toBe(" (+3 like it since the last line)");
+});
+
+test("an entry says how many like it were held back, and nothing when none were", () => {
+  expect([0, 3].map(repeatsNote)).toEqual(["", " (+3 like it since the last line)"]);
 });

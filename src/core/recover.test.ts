@@ -21,53 +21,32 @@ afterEach(async () => {
   await rm(projectsDir, { recursive: true, force: true });
 });
 
-async function seedWorktree(): Promise<{ srcDir: string; srcFile: string }> {
+async function seedWorktree(): Promise<{ srcFile: string }> {
   const srcDir = `${projectsDir}/${enc(WORKTREE)}`;
   await mkdir(srcDir, { recursive: true });
   const srcFile = `${srcDir}/${SID}.jsonl`;
   await writeFile(srcFile, `{"cwd":"${WORKTREE}"}\n`);
-  return { srcDir, srcFile };
+  return { srcFile };
 }
 
-test("relocates the transcript to the base repo when the worktree is deleted", async () => {
-  const { srcFile } = await seedWorktree(); // no worktree dir on disk → deleted
-
-  const result = await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
-  expect(result).toBe(BASE);
-
-  const destDir = `${projectsDir}/${enc(BASE)}`;
-  const destFile = `${destDir}/${SID}.jsonl`;
-  expect(await Bun.file(destFile).exists()).toBe(true);
-  expect(await Bun.file(srcFile).exists()).toBe(false);
+test("a deleted worktree's transcript moves to the base repo, and stays there when asked again", async () => {
+  expect(await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir)).toBe(BASE); // nothing to move
+  const { srcFile } = await seedWorktree();
+  for (let i = 0; i < 2; i++) {
+    expect(await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir)).toBe(BASE);
+    expect(await Bun.file(`${projectsDir}/${enc(BASE)}/${SID}.jsonl`).text()).toBe(`{"cwd":"${WORKTREE}"}\n`);
+    expect(await Bun.file(srcFile).exists()).toBe(false);
+  }
 });
 
-test("is idempotent — second call still returns base and leaves file in place", async () => {
-  await seedWorktree();
-  await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
-  const result = await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
-  expect(result).toBe(BASE);
-
-  const destFile = `${projectsDir}/${enc(BASE)}/${SID}.jsonl`;
-  expect(await Bun.file(destFile).exists()).toBe(true);
-});
-
-test("no-op when the worktree directory still exists → resumes in place", async () => {
-  await seedWorktree();
-  const liveWorktree = `${projectsDir}/live-worktree`;
-  await mkdir(liveWorktree, { recursive: true });
-
-  const liveSrcDir = `${projectsDir}/${enc(liveWorktree)}`;
-  await mkdir(liveSrcDir, { recursive: true });
-  await writeFile(`${liveSrcDir}/${SID}.jsonl`, "{}\n");
-
-  const result = await recoverWorktreeTranscript(SID, liveWorktree, BASE, projectsDir);
-  expect(result).toBe(liveWorktree);
-  expect(await Bun.file(`${liveSrcDir}/${SID}.jsonl`).exists()).toBe(true);
-});
-
-test("no-op for a non-worktree session (repoPath === baseRepoPath)", async () => {
-  const result = await recoverWorktreeTranscript(SID, BASE, BASE, projectsDir);
-  expect(result).toBe(BASE);
+test("a worktree that still exists keeps its transcript and is resumed in place", async () => {
+  const worktree = `${projectsDir}/live-worktree`;
+  const file = `${projectsDir}/${enc(worktree)}/${SID}.jsonl`;
+  await mkdir(worktree);
+  await mkdir(dirname(file));
+  await writeFile(file, "{}\n");
+  expect(await recoverWorktreeTranscript(SID, worktree, BASE, projectsDir)).toBe(worktree);
+  expect(await Bun.file(file).exists()).toBe(true);
 });
 
 async function seedBase(content: string, mtimeSec: number): Promise<string> {
@@ -81,43 +60,27 @@ async function seedBase(content: string, mtimeSec: number): Promise<string> {
 
 const rec = (text: string) => `${JSON.stringify({ type: "user", uuid: text, message: { role: "user", content: text } })}\n`;
 
-test("a copy whose every record is in the newest is dropped", async () => {
+const [a, b, c] = [rec("a"), rec("b"), rec("c")];
+test.each<[string, { worktree: string; at: number; base: string; joined: string }]>([
+  ["a copy whose every record is in the newest is dropped", { worktree: a, at: 1000, base: a + b, joined: a + b }],
+  ["a split session is joined, its older half in the worktree", { worktree: a, at: 1000, base: b, joined: a + b }],
+  ["a split session is joined, its older half in the base repo", { worktree: b, at: 3000, base: a, joined: a + b }],
+  // The worktree's copy is cut off without its newline.
+  [
+    "copies that went separate ways keep both ends, the newest last",
+    { worktree: a + b.trimEnd(), at: 1000, base: a + c, joined: b + a + c },
+  ],
+])("%s", async (_, { worktree, at, base, joined }) => {
   const { srcFile } = await seedWorktree();
-  await writeFile(srcFile, rec("a"));
-  await utimes(srcFile, 1000, 1000);
-  const destFile = await seedBase(rec("a") + rec("b"), 2000);
+  await writeFile(srcFile, worktree);
+  await utimes(srcFile, at, at);
+  const destFile = await seedBase(base, 2000);
 
   expect(await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir)).toBe(BASE);
 
-  expect(await Bun.file(destFile).text()).toBe(rec("a") + rec("b"));
+  expect(await Bun.file(destFile).text()).toBe(joined);
+  expect((await stat(destFile)).mtimeMs).toBe(Math.max(at, 2000) * 1000); // joining is not activity
   expect(await Bun.file(srcFile).exists()).toBe(false);
-});
-
-test("a session split by a move is joined, the older half first, whichever folder holds it", async () => {
-  for (const newest of ["base", "worktree"]) {
-    const { srcFile } = await seedWorktree();
-    await writeFile(srcFile, newest === "worktree" ? rec("second") : rec("first"));
-    const srcTime = newest === "worktree" ? 3000 : 1000;
-    await utimes(srcFile, srcTime, srcTime);
-    const destFile = await seedBase(newest === "worktree" ? rec("first") : rec("second"), 2000);
-
-    await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
-
-    expect(await Bun.file(destFile).text()).toBe(rec("first") + rec("second"));
-    expect((await stat(destFile)).mtimeMs).toBe(Math.max(srcTime, 2000) * 1000); // joining is not activity
-    expect(await Bun.file(srcFile).exists()).toBe(false);
-  }
-});
-
-test("copies that went separate ways keep both ends, the newest one last", async () => {
-  const { srcFile } = await seedWorktree();
-  await writeFile(srcFile, rec("shared") + rec("old end").trimEnd()); // cut off without its newline
-  await utimes(srcFile, 1000, 1000);
-  const destFile = await seedBase(rec("shared") + rec("new end"), 2000);
-
-  await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
-
-  expect(await Bun.file(destFile).text()).toBe(rec("old end") + rec("shared") + rec("new end"));
 });
 
 test("a join that can't be written leaves every copy as it was", async () => {

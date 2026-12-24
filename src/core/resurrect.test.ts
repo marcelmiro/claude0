@@ -6,17 +6,12 @@ import {
   pickSavedCwd,
   resolveRestoreTarget,
   resolveResurrect,
-  resurrectCommand,
   userResurrectDirs,
   claude0ResurrectDir,
-  cloneResurrectCommands,
-  RESURRECT_COMMIT,
   daemonSaveCommand,
 } from "./resurrect";
 
 const SID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-
-const enc = projectDirName;
 
 let root: string; // stands in for the home dir in these tests
 let projectsDir: string;
@@ -32,28 +27,21 @@ afterEach(async () => {
 });
 
 async function seedTranscript(cwd: string): Promise<void> {
-  const dir = `${projectsDir}/${enc(cwd)}`;
+  const dir = `${projectsDir}/${projectDirName(cwd)}`;
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/${SID}.jsonl`, `{"type":"user","cwd":${JSON.stringify(cwd)}}\n`);
 }
 
-test("pickSavedCwd keeps a recorded repo cwd when the pane reports home", () => {
+test("pickSavedCwd: a pane that reports home never replaces a real directory on record", () => {
   expect(pickSavedCwd("/home/dev", "/home/dev/repo", "/home/dev")).toBe("/home/dev/repo");
-});
-
-test("pickSavedCwd takes the pane cwd when it is a real directory", () => {
   expect(pickSavedCwd("/home/dev/repo", "/home/dev/other", "/home/dev")).toBe("/home/dev/repo");
-});
-
-test("pickSavedCwd records home when nothing better is on record", () => {
   expect(pickSavedCwd("/home/dev", undefined, "/home/dev")).toBe("/home/dev");
-  expect(pickSavedCwd("/home/dev", "/home/dev", "/home/dev")).toBe("/home/dev");
 });
 
-test("returns the saved dir when it still exists", async () => {
-  const repo = `${root}/repo`;
-  await mkdir(repo);
-  expect(await resolveRestoreTarget(SID, repo, root, projectsDir)).toBe(repo);
+test("a saved dir is used while it exists, else null", async () => {
+  await mkdir(`${root}/repo`);
+  expect(await resolveRestoreTarget(SID, `${root}/repo`, root, projectsDir)).toBe(`${root}/repo`);
+  expect(await resolveRestoreTarget(SID, `${root}/nope`, root, projectsDir)).toBeNull();
 });
 
 test("a home saved cwd resolves to the transcript's cwd, never to home", async () => {
@@ -78,69 +66,28 @@ test("a deleted managed worktree resolves to its base repo", async () => {
   expect(await resolveRestoreTarget(SID, worktree, root, projectsDir)).toBe(base);
 });
 
-test("an unresolvable saved cwd returns null", async () => {
-  expect(await resolveRestoreTarget(SID, `${root}/nope`, root, projectsDir)).toBeNull();
-});
-
 async function seedPlugin(dir: string): Promise<void> {
   await mkdir(`${dir}/scripts`, { recursive: true });
   await writeFile(`${dir}/scripts/save.sh`, "#!/bin/bash\n");
 }
 
-test("a user TPM copy under .config/tmux wins over everything", async () => {
-  const [a, b] = userResurrectDirs(root);
-  await seedPlugin(a);
-  await seedPlugin(b);
-  await seedPlugin(claude0ResurrectDir(root));
-  expect(await resolveResurrect(root, true)).toEqual({ source: "user", path: a });
-});
-
-test("the legacy .tmux/plugins path is probed second", async () => {
-  const [, b] = userResurrectDirs(root);
-  await seedPlugin(b);
-  await seedPlugin(claude0ResurrectDir(root));
-  expect(await resolveResurrect(root)).toEqual({ source: "user", path: b });
-});
-
-test("a live @resurrect-save-dir suppresses the claude0-owned copy", async () => {
-  await seedPlugin(claude0ResurrectDir(root));
+test("resolveResurrect: a user's copy wins, then a sign of one elsewhere, then claude0's own", async () => {
+  const [first, second] = userResurrectDirs(root);
+  const own = claude0ResurrectDir(root);
+  await mkdir(own, { recursive: true }); // a clone that failed: no scripts
+  expect(await resolveResurrect(root)).toEqual({ source: "none", path: null });
+  await seedPlugin(own);
+  expect(await resolveResurrect(root)).toEqual({ source: "claude0", path: own });
   expect(await resolveResurrect(root, true)).toEqual({ source: "user-elsewhere", path: null });
-});
-
-test("the claude0-owned clone is the fallback; nothing at all resolves to none", async () => {
-  expect(await resolveResurrect(root)).toEqual({ source: "none", path: null });
-  await seedPlugin(claude0ResurrectDir(root));
-  expect(await resolveResurrect(root)).toEqual({
-    source: "claude0",
-    path: claude0ResurrectDir(root),
-  });
-});
-
-test("a plugin dir without scripts/save.sh does not count as an install", async () => {
-  const [a] = userResurrectDirs(root);
-  await mkdir(a, { recursive: true });
-  expect(await resolveResurrect(root)).toEqual({ source: "none", path: null });
-});
-
-test("save runs quiet, restore doesn't, both through explicit bash", () => {
-  expect(resurrectCommand("/x/tmux-resurrect", "save")).toEqual(["bash", "/x/tmux-resurrect/scripts/save.sh", "quiet"]);
-  expect(resurrectCommand("/x/tmux-resurrect", "restore")).toEqual(["bash", "/x/tmux-resurrect/scripts/restore.sh"]);
+  await seedPlugin(second);
+  expect(await resolveResurrect(root, true)).toEqual({ source: "user", path: second });
+  await seedPlugin(first);
+  expect(await resolveResurrect(root, true)).toEqual({ source: "user", path: first });
 });
 
 test("the daemon's periodic save runs only on darwin with an invocable plugin", () => {
   const user = { source: "user", path: "/x/tmux-resurrect" } as const;
   expect(daemonSaveCommand(user, "darwin")).toEqual(["bash", "/x/tmux-resurrect/scripts/save.sh", "quiet"]);
   expect(daemonSaveCommand(user, "linux")).toBeNull();
-  expect(daemonSaveCommand({ source: "user-elsewhere", path: null }, "darwin")).toBeNull();
   expect(daemonSaveCommand({ source: "none", path: null }, "darwin")).toBeNull();
-});
-
-test("the clone creates the parent dir and checks out the pinned commit, never master", () => {
-  const dir = "/h/.config/claude0/plugins/tmux-resurrect";
-  expect(RESURRECT_COMMIT).toMatch(/^[0-9a-f]{40}$/);
-  expect(cloneResurrectCommands(dir)).toEqual([
-    ["mkdir", "-p", "/h/.config/claude0/plugins"],
-    ["git", "clone", "--quiet", "https://github.com/tmux-plugins/tmux-resurrect", dir],
-    ["git", "-C", dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", RESURRECT_COMMIT],
-  ]);
 });

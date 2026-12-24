@@ -43,13 +43,7 @@ describe("sendToSession", () => {
     f.server.stop(true);
   });
 
-  test("a message the session never records is sent but unconfirmed", async () => {
-    const f = fakeSession(false);
-    expect(await sendToSession(f.socket, f.transcript, "check the deploy", 300)).toEqual({ sent: true, confirmed: false });
-    f.server.stop(true);
-  });
-
-  test("an older enqueue of the same text doesn't confirm a new send", async () => {
+  test("a message the session never records is sent but unconfirmed, though an older one had the same text", async () => {
     const f = fakeSession(false);
     appendFileSync(f.transcript, `${record("check the deploy")}\n`);
     expect(await sendToSession(f.socket, f.transcript, "check the deploy", 300)).toEqual({ sent: true, confirmed: false });

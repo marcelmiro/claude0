@@ -96,7 +96,7 @@ interface ServiceTemplates {
   wflow: string;
 }
 
-export function renderServiceBundle(templates: ServiceTemplates, bundleId: string): ServiceTemplates {
+function renderServiceBundle(templates: ServiceTemplates, bundleId: string): ServiceTemplates {
   return {
     infoPlist: templates.infoPlist.replace("{{SERVICE_NAME}}", xmlEscape(SERVICE_NAME)).replace("{{APP_BUNDLE_ID}}", xmlEscape(bundleId)),
     wflow: templates.wflow.replace("{{COMMAND_XML_ESCAPED}}", xmlEscape(pasteImageCommand())),

@@ -9,21 +9,11 @@ import { PANE_FORMAT } from "./core/tmux";
 import { fixture } from "../test/helpers/fixture";
 import { expandFormat } from "../test/helpers/tmux-format";
 
-const tier = (plain: string) => nextTier(plain, detectStatus(plain).status);
-
-test("tool approval ranks first", () => {
-  expect(tier(fixture("viewport/permission-prompt.plain.txt"))).toBe(0);
-  expect(tier(fixture("viewport/permission-prompt-ask-rule.plain.txt"))).toBe(0);
-});
-
-test("AskUserQuestion ranks second, though detectStatus reads its picker as ready", () => {
-  expect(tier(fixture("viewport/ask-user-question.plain.txt"))).toBe(1);
-});
-
-test("plan approval ranks third", () => {
+test("the quickest reply comes first: a tool approval, a question, a plan, then a finished turn", () => {
+  const rule = "────────────────────────────────────────\n";
   const plan =
     "⏺ User approved Claude's plan? no — waiting\n" +
-    "────────────────────────────────────────\n" +
+    rule +
     " Ready to code?\n\n" +
     " Here is Claude's plan:\n" +
     "  1. Add nextTier\n  2. Rank candidates\n\n" +
@@ -31,18 +21,15 @@ test("plan approval ranks third", () => {
     " ❯ 1. Yes, and auto-accept edits\n" +
     "   2. Yes, manually approve edits\n" +
     "   3. No, keep planning\n";
-  expect(tier(plan)).toBe(2);
-});
-
-test("a finished turn ranks last", () => {
-  const done =
-    "⏺ Done — tests pass.\n\n" +
-    "✻ Crunched for 1s · done 10:17 AM\n\n" +
-    "────────────────────────────────────────\n" +
-    "❯ \n" +
-    "────────────────────────────────────────\n" +
-    "  ctx 12%\n";
-  expect(tier(done)).toBe(3);
+  const done = "⏺ Done — tests pass.\n\n✻ Crunched for 1s · done 10:17 AM\n\n" + rule + "❯ \n" + rule + "  ctx 12%\n";
+  const cases: [string, screen: string, tier: number][] = [
+    ["approval", fixture("viewport/permission-prompt.plain.txt"), 0],
+    ["approval by an ask rule", fixture("viewport/permission-prompt-ask-rule.plain.txt"), 0],
+    ["question", fixture("viewport/ask-user-question.plain.txt"), 1],
+    ["plan", plan, 2],
+    ["finished turn", done, 3],
+  ];
+  for (const [name, screen, tier] of cases) expect(nextTier(screen, detectStatus(screen).status), name).toBe(tier);
 });
 
 test("a pane still waiting on its prompt stays a candidate after its flag clears", () => {
@@ -82,22 +69,16 @@ async function sessionsAfterNext(before: Sessions, tmux: (dir: string) => string
   }
 }
 
-/** One ⚡ pane (%7) whose captures all fail; whether the ⚡ survives. */
-async function attentionAfterNext(listPanes: string): Promise<boolean> {
-  const sessions = await sessionsAfterNext({ "%7": { ...readyAlert, tmuxPane: "%7" } }, () => `list-panes) ${listPanes} ;; *) exit 1 ;;`);
-  expect(sessions).toHaveProperty(["%7"]);
-  return JSON.stringify(sessions["%7"]).includes('"needsAttention":true');
-}
-
 const paneLine = (id: string) =>
   `echo '${expandFormat(PANE_FORMAT, { pane_id: id, pane_tty: "/dev/pts/1", session_name: "main", window_index: "1", window_name: "repo", pane_current_path: "/repo" })}'`;
 
-test("next: a pane whose capture failed keeps its ⚡ while tmux still lists it, or can't list anything", async () => {
-  expect(await Promise.all([attentionAfterNext(paneLine("%7")), attentionAfterNext("exit 1")])).toEqual([true, true]);
-});
-
-test("next: a pane tmux no longer lists loses its ⚡", async () => {
-  expect(await attentionAfterNext(paneLine("%8"))).toBe(false);
+test("next: a pane whose capture failed keeps its ⚡, unless tmux lists its panes without it", async () => {
+  const needsAttention = async (listPanes: string) => {
+    const before = { "%7": { ...readyAlert, tmuxPane: "%7" } };
+    const after = (await sessionsAfterNext(before, () => `list-panes) ${listPanes} ;; *) exit 1 ;;`))["%7"];
+    return isRecord(after) ? after.needsAttention : after;
+  };
+  expect(await Promise.all([paneLine("%7"), "exit 1", paneLine("%8")].map(needsAttention))).toEqual([true, true, false]);
 });
 
 test("next: a prompt the monitor raises on a pane already checked keeps its ⚡", async () => {

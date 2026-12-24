@@ -1,546 +1,266 @@
-import { expect, test, beforeAll, afterAll } from "bun:test";
-import { realpathSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { fileDiff, safeRepoPath, changedFiles, baseRef, syncTiers, rangeDiff } from "./repo-files";
+import { dirname } from "node:path";
+import { baseRef, changedFiles, fileDiff, rangeDiff, safeRepoPath, syncTiers } from "./repo-files";
 
-let guardRoot: string;
-beforeAll(() => {
-  guardRoot = realpathSync(mkdtempSync(`${tmpdir()}/rf-guard-`));
-  mkdirSync(`${guardRoot}/src`);
-  writeFileSync(`${guardRoot}/src/app.ts`, "ok");
-  writeFileSync(`${guardRoot}/.env`, "SECRET=1");
-  symlinkSync("/etc/passwd", `${guardRoot}/escape`);
-  symlinkSync("/etc", `${guardRoot}/etcdir`);
-});
-afterAll(() => rmSync(guardRoot, { recursive: true, force: true }));
-
-test("in-repo file is allowed", () => {
-  expect(safeRepoPath(guardRoot, "src/app.ts")).toBe(`${guardRoot}/src/app.ts`);
-});
-test("in-repo dotfile (.env) is allowed — conscious tradeoff, own machine", () => {
-  expect(safeRepoPath(guardRoot, ".env")).toBe(`${guardRoot}/.env`);
-});
-test("../ traversal is rejected", () => {
-  expect(safeRepoPath(guardRoot, "../../../etc/passwd")).toBeNull();
-});
-test("absolute path outside repo is rejected", () => {
-  expect(safeRepoPath(guardRoot, "/etc/passwd")).toBeNull();
-});
-test("dotdot that normalizes back inside is allowed", () => {
-  expect(safeRepoPath(guardRoot, "src/../src/app.ts")).toBe(`${guardRoot}/src/app.ts`);
-});
-test("symlink FILE escaping the repo is rejected", () => {
-  expect(safeRepoPath(guardRoot, "escape")).toBeNull();
-});
-test("path THROUGH a symlinked dir escaping the repo is rejected", () => {
-  expect(safeRepoPath(guardRoot, "etcdir/passwd")).toBeNull();
-});
-test("non-existent target INSIDE root is allowed (deleted/renamed file)", () => {
-  expect(safeRepoPath(guardRoot, "src/gone.ts")).toBe(`${guardRoot}/src/gone.ts`);
+const dirs: string[] = [];
+const tempDir = () => {
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/c0-repo-files-`));
+  dirs.push(dir);
+  return dir;
+};
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function tempRepo(): Promise<string> {
-  const root = realpathSync(mkdtempSync(`${tmpdir()}/rf-repo-`));
-  await Bun.$`git -C ${root} init -q`.quiet();
-  await Bun.$`git -C ${root} config user.email t@t.t`.quiet();
-  await Bun.$`git -C ${root} config user.name t`.quiet();
-  return root;
-}
-
-test("modified tracked file yields adds AND dels", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/a.txt`, "one\ntwo\nthree\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  writeFileSync(`${root}/a.txt`, "one\nCHANGED\nthree\nfour\n");
-  const d = await fileDiff(root, `${root}/a.txt`, "a.txt");
-  expect(d.add).toBeGreaterThan(0);
-  expect(d.del).toBeGreaterThan(0);
-  expect(d.patch).toContain("CHANGED");
-  expect(d.status).toBe("M");
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("untracked file renders as all-additions", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/seed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  writeFileSync(`${root}/new.txt`, "alpha\nbeta\n");
-  const d = await fileDiff(root, `${root}/new.txt`, "new.txt");
-  expect(d.add).toBe(2);
-  expect(d.del).toBe(0);
-  expect(d.status).toBe("A");
-  expect(d.empty).toBeUndefined();
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("deleted tracked file reports status D", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/gone.txt`, "one\ntwo\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  rmSync(`${root}/gone.txt`);
-  const d = await fileDiff(root, `${root}/gone.txt`, "gone.txt");
-  expect(d.status).toBe("D");
-  expect(d.del).toBeGreaterThan(0);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("unchanged tracked file is empty (no whole-file re-diff)", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/a.txt`, "stable\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  const d = await fileDiff(root, `${root}/a.txt`, "a.txt");
-  expect(d.empty).toBe(true);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("binary file is flagged, not shipped", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/seed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  writeFileSync(`${root}/img.bin`, Buffer.from([0, 1, 2, 0, 255, 3]));
-  const d = await fileDiff(root, `${root}/img.bin`, "img.bin");
-  expect(d.binary).toBe(true);
-  expect(d.patch).toBeUndefined();
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("unborn HEAD (no commits) diffs against empty tree without throwing", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/first.txt`, "hello\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  const d = await fileDiff(root, `${root}/first.txt`, "first.txt");
-  expect(d.add).toBe(1);
-  expect(d.patch).toContain("hello");
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("baseRef picks the default branch; changedFiles shows committed + uncommitted + untracked", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/base.txt`, "one\n");
-  writeFileSync(`${root}/keep.txt`, "keep\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet(); // deterministic default branch
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/committed.txt`, "added on branch\n");
-  writeFileSync(`${root}/base.txt`, "one\ntwo\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  writeFileSync(`${root}/keep.txt`, "keep\nCHANGED\n");
-  writeFileSync(`${root}/untracked.txt`, "u\n");
-
-  const { ref, label } = await baseRef(root);
-  expect(label).toBe("main"); // no origin: falls back to the local main
-  const files = await changedFiles(root, ref);
-  const paths = files.map((f) => f.path).sort();
-  expect(paths).toEqual(["base.txt", "committed.txt", "keep.txt", "untracked.txt"]);
-  const byPath = Object.fromEntries(files.map((f) => [f.path, f.status]));
-  expect(byPath["committed.txt"]).toBe("A");
-  expect(byPath["untracked.txt"]).toBe("A");
-  expect(byPath["base.txt"]).toBe("M");
-  expect(byPath["keep.txt"]).toBe("M");
-  expect(files.filter((f) => f.untracked).map((f) => f.path)).toEqual(["untracked.txt"]);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("non-ASCII filename: real UTF-8 path (not git's C-quoted form), and its diff is reachable", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/seed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet();
-  // git quotes and escapes non-ASCII names by default ("caf\303\251.txt").
-  writeFileSync(`${root}/café.txt`, "hello\n");
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm accented`.quiet();
-  writeFileSync(`${root}/naïve.txt`, "u\n");
-
-  const { ref } = await baseRef(root);
-  const files = await changedFiles(root, ref);
-  const paths = files.map((f) => f.path).sort();
-  expect(paths).toEqual(["café.txt", "naïve.txt"]);
-  const abs = safeRepoPath(root, "café.txt");
-  expect(abs).toBe(`${root}/café.txt`);
-  const d = await fileDiff(root, abs!, "café.txt");
-  expect(d.empty).toBeUndefined();
-  expect(d.status).toBe("A");
-  expect(d.patch).toContain("hello");
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("rename is one R row (new path + real churn), not a delete+add pair", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/old.txt`, "line1\nline2\nline3\nline4\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  await Bun.$`git -C ${root} mv old.txt new.txt`.quiet();
-  writeFileSync(`${root}/new.txt`, "line1\nCHANGED\nline3\nline4\nline5\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm "rename+edit"`.quiet();
-
-  const { ref } = await baseRef(root);
-  const files = await changedFiles(root, ref);
-  expect(files.length).toBe(1);
-  const f = files[0]!;
-  expect(f.status).toBe("R");
-  expect(f.path).toBe("new.txt");
-  expect(f.orig).toBe("old.txt");
-  expect(f.add).toBeLessThan(5);
-  const d = await fileDiff(root, `${root}/new.txt`, "new.txt", "old.txt");
-  expect(d.status).toBe("R");
-  expect(d.patch).toContain("CHANGED");
-  expect(d.add).toBeLessThan(5);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("baseRef discovers a non-standard default branch (develop)", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/base.txt`, "one\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M develop`.quiet();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/committed.txt`, "added\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  const { label } = await baseRef(root);
-  expect(label).toBe("develop");
-  const paths = (await changedFiles(root, (await baseRef(root)).ref)).map((f) => f.path);
-  expect(paths).toContain("committed.txt");
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("changedFiles: on the default branch with no divergence → only uncommitted show", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/a.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet();
-  writeFileSync(`${root}/a.txt`, "x\ny\n");
-  const { ref } = await baseRef(root); // merge-base(HEAD, main) == HEAD
-  const paths = (await changedFiles(root, ref)).map((f) => f.path);
-  expect(paths).toEqual(["a.txt"]);
-  rmSync(root, { recursive: true, force: true });
-});
-
-/** A Next.js dynamic segment, and a sibling it would match as a glob. */
-async function bracketRepo(): Promise<string> {
-  const root = await tempRepo();
-  mkdirSync(`${root}/app/[slug]`, { recursive: true });
-  mkdirSync(`${root}/app/s`, { recursive: true });
-  writeFileSync(`${root}/app/[slug]/page.tsx`, "export const dynamic = 1\n");
-  writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 1\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  return root;
-}
-
-test("bracketed path: unchanged file is empty even when the glob's sibling changed", async () => {
-  const root = await bracketRepo();
-  writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 2\n");
-  const d = await fileDiff(root, `${root}/app/[slug]/page.tsx`, "app/[slug]/page.tsx");
-  expect(d.empty).toBe(true);
-  expect(d.patch).toBeUndefined();
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("bracketed path: shows its OWN patch, not the sibling's, when both changed", async () => {
-  const root = await bracketRepo();
-  writeFileSync(`${root}/app/[slug]/page.tsx`, "export const dynamic = 2\n");
-  writeFileSync(`${root}/app/s/page.tsx`, "export const sibling = 2\n");
-  const d = await fileDiff(root, `${root}/app/[slug]/page.tsx`, "app/[slug]/page.tsx");
-  expect(d.patch).toContain("dynamic = 2");
-  expect(d.patch).not.toContain("sibling");
-  expect(d.add).toBe(1);
-  expect(d.del).toBe(1);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("bracketed path: untracked new file still resolves to all-additions", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/seed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  mkdirSync(`${root}/app/[id]`, { recursive: true });
-  writeFileSync(`${root}/app/[id]/route.ts`, "a\nb\n");
-  const d = await fileDiff(root, `${root}/app/[id]/route.ts`, "app/[id]/route.ts");
-  expect(d.status).toBe("A");
-  expect(d.add).toBe(2);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("changedFiles path round-trips into a reachable diff for a bracketed name", async () => {
-  const root = await bracketRepo();
-  writeFileSync(`${root}/app/[slug]/page.tsx`, "export const dynamic = 3\n");
-  const { ref } = await baseRef(root);
-  const files = await changedFiles(root, ref);
-  const row = files.find((f) => f.path.includes("[slug]"));
-  expect(row).toBeDefined();
-  const d = await fileDiff(root, `${root}/${row!.path}`, row!.path);
-  expect(d.empty).toBeUndefined();
-  expect(d.patch).toContain("dynamic = 3");
-  rmSync(root, { recursive: true, force: true });
-});
-
-test("dangling origin/HEAD symref falls through to a local default branch", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/a.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet();
-  // Left behind by a master → main rename: the symref resolves, its target does not exist.
-  await Bun.$`git -C ${root} symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master`.quiet();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/committed.txt`, "added\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  const { label, ref } = await baseRef(root);
-  expect(label).toBe("main");
-  const paths = (await changedFiles(root, ref)).map((f) => f.path);
-  expect(paths).toContain("committed.txt");
-  rmSync(root, { recursive: true, force: true });
-});
-
-/** With a real bare `origin` and `main` pushed. */
-async function remoteRepo(): Promise<{ root: string; bare: string; clean: () => void }> {
-  const root = await tempRepo();
-  const bare = realpathSync(mkdtempSync(`${tmpdir()}/rf-bare-`));
-  await Bun.$`git init -q --bare ${bare}`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm base`.quiet();
-  await Bun.$`git -C ${root} branch -M main`.quiet();
-  await Bun.$`git -C ${root} remote add origin ${bare}`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin main`.quiet();
-  return {
+/** A new repo on `main`, and what a test does to it. */
+async function repo(files: Record<string, string>) {
+  const root = tempDir();
+  const it = {
     root,
-    bare,
-    clean: () => {
-      rmSync(root, { recursive: true, force: true });
-      rmSync(bare, { recursive: true, force: true });
+    git: (...args: string[]) => Bun.$`git -C ${root} -c user.email=t@t.t -c user.name=t ${args}`.quiet(),
+    write(changes: Record<string, string | Uint8Array>) {
+      for (const [path, content] of Object.entries(changes)) {
+        mkdirSync(dirname(`${root}/${path}`), { recursive: true });
+        writeFileSync(`${root}/${path}`, content);
+      }
+    },
+    async commit(changes: Record<string, string> = {}) {
+      it.write(changes);
+      await it.git("add", "-A");
+      await it.git("commit", "-qm", "x");
+    },
+    diff: (path: string, orig?: string) => fileDiff(root, `${root}/${path}`, path, orig),
+    changed: async () => changedFiles(root, (await baseRef(root)).ref),
+    tiers: async () => syncTiers(root, (await baseRef(root)).ref),
+    /** Each tier's paths. */
+    async paths() {
+      const sync = await it.tiers();
+      return Object.fromEntries((sync?.tiers ?? []).map((t) => [t.key, t.files.map((f) => f.path)]));
     },
   };
+  await it.git("init", "-qb", "main");
+  if (Object.keys(files).length) await it.commit(files);
+  return it;
 }
 
-const tiersOf = async (root: string) => (await syncTiers(root, (await baseRef(root)).ref))!;
-const tierByKey = (t: Awaited<ReturnType<typeof tiersOf>>, key: string) => t.tiers.find((x) => x.key === key);
+/** On a branch `feature` of a repo whose `main` is pushed to a real `origin`. */
+async function clonedRepo() {
+  const it = await repo({ "base.txt": "one\n" });
+  const bare = tempDir();
+  await Bun.$`git init -q --bare ${bare}`.quiet();
+  await it.git("remote", "add", "origin", bare);
+  await it.git("push", "-qu", "origin", "main");
+  await it.git("checkout", "-qb", "feature");
+  return it;
+}
 
-test("syncTiers: one file touched in all three ranges appears in each, with THAT segment's LOC", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\n"); // pushed segment: +1
-  await Bun.$`git -C ${root} commit -qam pushed`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\nthree\n"); // unpushed segment: +1
-  await Bun.$`git -C ${root} commit -qam local`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\nthree\nfour\n"); // uncommitted segment: +1
-
-  const sync = await tiersOf(root);
-  expect(sync.tiers.map((t) => t.key)).toEqual(["uncommitted", "unpushed", "pushed"]);
-  for (const key of ["uncommitted", "unpushed", "pushed"]) {
-    const t = tierByKey(sync, key)!;
-    expect(t.files.map((f) => f.path)).toEqual(["base.txt"]);
-    expect(t.add).toBe(1);
-    expect(t.del).toBe(0);
-    expect(t.add).toBe(t.files.reduce((s, f) => s + f.add, 0));
-  }
-  expect(sync.pushed).toBe(true);
-  expect(sync.unpushedCount).toBe(1);
-  clean();
+test("safeRepoPath: a path stays inside the repo, whatever it goes through", () => {
+  const root = tempDir();
+  mkdirSync(`${root}/src`);
+  writeFileSync(`${root}/src/app.ts`, "ok");
+  symlinkSync("/etc/passwd", `${root}/escape`);
+  symlinkSync("/etc", `${root}/etcdir`);
+  symlinkSync(root, `${root}-sibling`);
+  dirs.push(`${root}-sibling`);
+  const cases: Record<string, string | null> = {
+    "src/app.ts": `${root}/src/app.ts`,
+    "src/../src/app.ts": `${root}/src/app.ts`,
+    "src/gone.ts": `${root}/src/gone.ts`, // deleted or renamed
+    "../../../etc/passwd": null,
+    "/etc/passwd": null,
+    escape: null,
+    "etcdir/passwd": null,
+    "etcdir/gone": null,
+    [`${root}x/file`]: null, // shares the root's prefix
+  };
+  expect(Object.fromEntries(Object.keys(cases).map((path) => [path, safeRepoPath(root, path)]))).toEqual(cases);
 });
 
-test("syncTiers: never-pushed branch has no On-GitHub tier and its unpushed tier spans base..HEAD", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/committed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  const sync = await tiersOf(root);
-  expect(sync.pushed).toBe(false);
-  expect(tierByKey(sync, "pushed")).toBeUndefined();
-  expect(tierByKey(sync, "unpushed")!.files.map((f) => f.path)).toEqual(["committed.txt"]);
-  clean();
+test("fileDiff: each file shows its own change, a bracketed name never as the glob it reads as", async () => {
+  const it = await repo({
+    "edited.txt": "one\ntwo\nthree\n",
+    "deleted.txt": "one\ntwo\n",
+    "same.txt": "stable\n",
+    // Next.js dynamic segments, each beside a sibling it would match as a glob.
+    "app/[slug]/page.tsx": "own = 1\n",
+    "app/s/page.tsx": "sibling = 1\n",
+    "app/[id]/page.tsx": "own = 1\n",
+    "app/i/page.tsx": "sibling = 1\n",
+  });
+  rmSync(`${it.root}/deleted.txt`);
+  it.write({
+    "edited.txt": "one\nCHANGED\nthree\nfour\n",
+    "new.txt": "alpha\nbeta\n",
+    "img.bin": Buffer.from([0, 1, 2, 0, 255, 3]),
+    "app/s/page.tsx": "sibling = 2\n",
+    "app/[id]/page.tsx": "own = 2\n",
+    "app/i/page.tsx": "sibling = 2\n",
+    "app/[new]/route.ts": "a\nb\n",
+  });
+  const edited = await it.diff("edited.txt");
+  expect(edited).toMatchObject({ status: "M", add: 2, del: 1, base: "main" });
+  expect(edited.patch).toContain("+CHANGED");
+  const added = await it.diff("new.txt");
+  expect(added).toMatchObject({ status: "A", add: 2, del: 0 });
+  expect(added.patch).toContain("+alpha");
+  expect(await it.diff("deleted.txt")).toMatchObject({ status: "D", add: 0, del: 2 });
+  expect(await it.diff("same.txt")).toMatchObject({ empty: true, add: 0, del: 0 });
+  const binary = await it.diff("img.bin");
+  expect(binary).toMatchObject({ status: "A", binary: true });
+  expect(binary.patch).toBeUndefined();
+  expect(await it.diff("app/[slug]/page.tsx")).toMatchObject({ empty: true });
+  const own = await it.diff("app/[id]/page.tsx");
+  expect(own).toMatchObject({ status: "M", add: 1, del: 1 });
+  expect(own.patch).toContain("+own = 2");
+  expect(own.patch).not.toContain("sibling");
+  expect(await it.diff("app/[new]/route.ts")).toMatchObject({ status: "A", add: 2 });
 });
 
-test("syncTiers: detached HEAD has no branch to push, so no chain", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q --detach`.quiet();
-  expect(await syncTiers(root, (await baseRef(root)).ref)).toBeNull();
-  clean();
+test("a repo with no commits yet diffs against nothing", async () => {
+  const it = await repo({});
+  it.write({ "first.txt": "hello\n" });
+  await it.git("add", "-A");
+  const d = await it.diff("first.txt");
+  expect(d.add).toBe(1);
+  expect(d.patch).toContain("hello");
 });
 
-test("syncTiers measures against origin/<branch> by NAME, ignoring a misleading @{upstream}", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/pushed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm pushed`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  await Bun.$`git -C ${root} branch --set-upstream-to=origin/main feature`.quiet();
-  writeFileSync(`${root}/local.txt`, "y\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm local`.quiet();
+test("changedFiles: a branch's committed, uncommitted and untracked files, each reachable by the path it gives", async () => {
+  const it = await repo({ "base.txt": "one\n", "keep.txt": "keep\n", "old.txt": "line1\nline2\nline3\nline4\n" });
+  await it.git("checkout", "-qb", "feature");
+  await it.git("mv", "old.txt", "new.txt");
+  // git quotes and escapes non-ASCII names by default ("caf\303\251.txt").
+  await it.commit({ "base.txt": "one\ntwo\n", "café.txt": "hello\n", "new.txt": "line1\nCHANGED\nline3\nline4\nline5\n" });
+  it.write({ "keep.txt": "keep\nCHANGED\n", "naïve.txt": "u\n", "vendored/inner.txt": "y\n" });
+  await Bun.$`git init -q ${it.root}/vendored`.quiet(); // a nested repo has no diff to open
 
-  const sync = await tiersOf(root);
-  expect(tierByKey(sync, "unpushed")!.files.map((f) => f.path)).toEqual(["local.txt"]);
-  expect(tierByKey(sync, "pushed")!.files.map((f) => f.path)).toEqual(["pushed.txt"]);
-  clean();
-});
-
-test("remote ahead of local: no phantom deletions in the unpushed tier (three-dot, not two-dot)", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/theirs.txt`, "pushed from another worktree\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm theirs`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  await Bun.$`git -C ${root} reset -q --hard HEAD~1`.quiet(); // local behind its own remote
-
-  const sync = await tiersOf(root);
-  // Two-dot would report `D theirs.txt`.
-  expect(tierByKey(sync, "unpushed")).toBeUndefined();
-  expect(sync.unpushedCount).toBe(0);
-  expect(tierByKey(sync, "pushed")!.files.map((f) => f.path)).toEqual(["theirs.txt"]);
-  clean();
-});
-
-test("branch rebased after a force-push: the On-GitHub tier has no phantom deletions either", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/feat.txt`, "f\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  // main moves on and the branch is rebased onto it, so `base` is no longer an ancestor of origin/feature.
-  await Bun.$`git -C ${root} checkout -q main`.quiet();
-  writeFileSync(`${root}/mainonly.txt`, "m\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm mainwork`.quiet();
-  await Bun.$`git -C ${root} push -q origin main`.quiet();
-  await Bun.$`git -C ${root} checkout -q feature`.quiet();
-  await Bun.$`git -C ${root} rebase -q main`.quiet();
-
-  const pushedTier = tierByKey(await tiersOf(root), "pushed")!;
-  expect(pushedTier.files.map((f) => f.path)).toEqual(["feat.txt"]);
-  expect(pushedTier.files.some((f) => f.status === "D")).toBe(false);
-  clean();
-});
-
-test("syncTiers: an untracked file is uncommitted-only, status A", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/untracked.txt`, "u\n");
-  const sync = await tiersOf(root);
-  expect(sync.tiers.map((t) => t.key)).toEqual(["uncommitted"]);
-  expect(tierByKey(sync, "uncommitted")!.files).toEqual([
-    { path: "untracked.txt", status: "A", untracked: true, add: 1, del: 0, binary: false },
+  const row = { add: 1, del: 0, binary: false };
+  const files = (await it.changed()).sort((a, b) => (a.path < b.path ? -1 : 1));
+  expect(files).toEqual([
+    { ...row, path: "base.txt", status: "M" },
+    { ...row, path: "café.txt", status: "A" },
+    { ...row, path: "keep.txt", status: "M" },
+    { ...row, path: "naïve.txt", status: "A", untracked: true },
+    { ...row, path: "new.txt", status: "R", orig: "old.txt", add: 2, del: 1 },
   ]);
-  clean();
+  const accented = await it.diff(safeRepoPath(it.root, "café.txt")!.slice(it.root.length + 1));
+  expect(accented).toMatchObject({ status: "A", add: 1 });
+  expect(accented.patch).toContain("+hello");
+  const renamed = await it.diff("new.txt", "old.txt");
+  expect(renamed).toMatchObject({ status: "R", orig: "old.txt", add: 2, del: 1 });
+  expect(renamed.patch).toContain("+CHANGED");
 });
 
-test("rename inside an unpushed commit is one R row carrying its old path, and its patch opens", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/old.txt`, "line1\nline2\nline3\nline4\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm add`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  await Bun.$`git -C ${root} mv old.txt new.txt`.quiet();
-  writeFileSync(`${root}/new.txt`, "line1\nCHANGED\nline3\nline4\n");
-  await Bun.$`git -C ${root} commit -qam rename`.quiet();
-
-  const t = tierByKey(await tiersOf(root), "unpushed")!;
-  expect(t.files.length).toBe(1);
-  expect(t.files[0]!.status).toBe("R");
-  expect(t.files[0]!.orig).toBe("old.txt");
-  const d = await rangeDiff(root, t.from, t.to, "new.txt", "old.txt");
-  expect(d.status).toBe("R");
-  expect(d.patch).toContain("CHANGED");
-  expect(d.add).toBeLessThan(4);
-  clean();
-});
-
-test("rangeDiff shows only the segment's churn, not the branch's cumulative diff", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\nPUSHED\n");
-  await Bun.$`git -C ${root} commit -qam pushed`.quiet();
-  await Bun.$`git -C ${root} push -q -u origin feature`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\nPUSHED\nLOCAL\n");
-  await Bun.$`git -C ${root} commit -qam local`.quiet();
-
-  const sync = await tiersOf(root);
-  const landed = tierByKey(sync, "pushed")!;
-  const d = await rangeDiff(root, landed.from, landed.to, "base.txt");
-  expect(d.patch).toContain("PUSHED");
-  expect(d.patch).not.toContain("LOCAL");
-  clean();
-});
-
-test("changedFiles in ref-to-ref mode skips the untracked pass (the working tree isn't an endpoint)", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/committed.txt`, "c\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm feat`.quiet();
-  writeFileSync(`${root}/untracked.txt`, "u\n");
-  const paths = (await changedFiles(root, "origin/main", "HEAD")).map((f) => f.path);
-  expect(paths).toEqual(["committed.txt"]);
-  clean();
-});
-
-test("unpushedCount is the distinct union: a file both committed-unpushed and dirty counts once", async () => {
-  const { root, clean } = await remoteRepo();
-  await Bun.$`git -C ${root} checkout -q -b feature`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\n");
-  writeFileSync(`${root}/other.txt`, "o\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm local`.quiet();
-  writeFileSync(`${root}/base.txt`, "one\ntwo\nthree\n");
-
-  const sync = await tiersOf(root);
-  const sizes = tierByKey(sync, "uncommitted")!.files.length + tierByKey(sync, "unpushed")!.files.length;
-  expect(sizes).toBe(3); // base.txt twice + other.txt
-  expect(sync.unpushedCount).toBe(2);
-  clean();
+test.each<[string, string, (git: Awaited<ReturnType<typeof repo>>["git"]) => Promise<unknown>]>([
+  ["a default branch of another common name", "develop", (git) => git("branch", "-M", "develop")],
+  // Left behind by a master → main rename: the symref resolves, its target does not exist.
+  [
+    "origin/HEAD naming a branch that is gone",
+    "main",
+    (git) => git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"),
+  ],
+  [
+    "origin/HEAD naming a branch of any name",
+    "release",
+    async (git) => {
+      await git("update-ref", "refs/remotes/origin/release", "HEAD");
+      await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release");
+    },
+  ],
+])("the work on a branch is measured from %s", async (_, label, setUp) => {
+  const it = await repo({ "base.txt": "one\n" });
+  await setUp(it.git);
+  await it.git("checkout", "-qb", "feature");
+  await it.commit({ "committed.txt": "added\n" });
+  expect((await baseRef(it.root)).label).toBe(label);
+  expect((await it.changed()).map((f) => f.path)).toEqual(["committed.txt"]);
 });
 
 test("untracked numstat: last line without newline counts, empty is 0, NUL is binary, symlink is its target line", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/seed.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  writeFileSync(`${root}/nonl.txt`, "a\nb");
-  writeFileSync(`${root}/empty.txt`, "");
-  writeFileSync(`${root}/blob.bin`, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x0a]));
-  symlinkSync("nonl.txt", `${root}/link`);
-  const byPath = Object.fromEntries((await changedFiles(root, "HEAD")).map((f) => [f.path, f]));
-  expect(byPath["nonl.txt"]).toMatchObject({ status: "A", add: 2, del: 0, binary: false });
-  expect(byPath["empty.txt"]).toMatchObject({ status: "A", add: 0, del: 0, binary: false });
-  expect(byPath["blob.bin"]).toMatchObject({ status: "A", add: 0, del: 0, binary: true });
-  expect(byPath["link"]).toMatchObject({ status: "A", add: 1, del: 0, binary: false });
-  rmSync(root, { recursive: true, force: true });
+  const it = await repo({ "seed.txt": "x\n" });
+  it.write({ "nonl.txt": "a\nb", "empty.txt": "", "blob.bin": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x0a]) });
+  symlinkSync("nonl.txt", `${it.root}/link`);
+  const files = await changedFiles(it.root, "HEAD");
+  expect(Object.fromEntries(files.map(({ path, add, binary }) => [path, { add, binary }]))).toEqual({
+    "nonl.txt": { add: 2, binary: false },
+    "empty.txt": { add: 0, binary: false },
+    "blob.bin": { add: 0, binary: true },
+    link: { add: 1, binary: false },
+  });
 });
 
-test("untracked nested git repo does not become a changed-file row", async () => {
-  const root = await tempRepo();
-  writeFileSync(`${root}/a.txt`, "x\n");
-  await Bun.$`git -C ${root} add -A`.quiet();
-  await Bun.$`git -C ${root} commit -qm init`.quiet();
-  mkdirSync(`${root}/vendored`);
-  await Bun.$`git -C ${root}/vendored init -q`.quiet();
-  writeFileSync(`${root}/vendored/inner.txt`, "y\n");
-  const { ref } = await baseRef(root);
-  const paths = (await changedFiles(root, ref)).map((f) => f.path);
-  expect(paths.some((p) => p.endsWith("/"))).toBe(false);
-  expect(paths).not.toContain("vendored/");
-  rmSync(root, { recursive: true, force: true });
+test("syncTiers: a file touched in all three ranges is in each with that range's lines, and counts once as unpushed", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "base.txt": "one\nPUSHED\n" });
+  await it.git("push", "-qu", "origin", "feature");
+  await it.commit({ "base.txt": "one\nPUSHED\nLOCAL\n" });
+  it.write({ "base.txt": "one\nPUSHED\nLOCAL\nDIRTY\n" });
+
+  const sync = await it.tiers();
+  expect(sync).toMatchObject({ pushed: true, unpushedCount: 1 });
+  expect(sync!.tiers.map((t) => [t.key, t.files.map((f) => f.path), t.add, t.del])).toEqual([
+    ["uncommitted", ["base.txt"], 1, 0],
+    ["unpushed", ["base.txt"], 1, 0],
+    ["pushed", ["base.txt"], 1, 0],
+  ]);
+  const landed = sync!.tiers[2]!;
+  const { patch } = await rangeDiff(it.root, landed.from, landed.to, "base.txt");
+  expect(patch).toContain("+PUSHED");
+  expect(patch).not.toContain("LOCAL");
+});
+
+test("syncTiers: everything on a never-pushed branch is unpushed, and a detached HEAD has no tiers", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "committed.txt": "x\n" });
+  it.write({ "untracked.txt": "u\n" });
+  expect(await it.paths()).toEqual({ uncommitted: ["untracked.txt"], unpushed: ["committed.txt"] });
+  expect(await it.tiers()).toMatchObject({ pushed: false, unpushedCount: 2 });
+  await it.git("checkout", "-q", "--detach");
+  expect(await it.tiers()).toBeNull();
+});
+
+test("syncTiers measures against origin/<branch> by NAME, ignoring a misleading @{upstream}", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "pushed.txt": "x\n" });
+  await it.git("push", "-qu", "origin", "feature");
+  await it.git("branch", "--set-upstream-to=origin/main", "feature");
+  await it.commit({ "local.txt": "y\n" });
+  expect(await it.paths()).toEqual({ unpushed: ["local.txt"], pushed: ["pushed.txt"] });
+});
+
+test("syncTiers: a remote ahead of the local branch shows no phantom deletions (three-dot, not two-dot)", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "theirs.txt": "pushed from another worktree\n" });
+  await it.git("push", "-qu", "origin", "feature");
+  await it.git("reset", "-q", "--hard", "HEAD~1");
+  expect(await it.paths()).toEqual({ pushed: ["theirs.txt"] }); // two-dot would add `D theirs.txt` as unpushed
+  expect((await it.tiers())!.unpushedCount).toBe(0);
+});
+
+test("syncTiers: nor does a branch rebased since its push, whose base is no longer in the remote's history", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "feat.txt": "f\n" });
+  await it.git("push", "-qu", "origin", "feature");
+  await it.git("checkout", "-q", "main");
+  await it.commit({ "mainonly.txt": "m\n" });
+  await it.git("push", "-q", "origin", "main");
+  await it.git("checkout", "-q", "feature");
+  await it.git("rebase", "-q", "main");
+  expect((await it.paths()).pushed).toEqual(["feat.txt"]);
+});
+
+test("a rename inside an unpushed commit is one row carrying its old path, and its patch opens", async () => {
+  const it = await clonedRepo();
+  await it.commit({ "old.txt": "line1\nline2\nline3\nline4\n" });
+  await it.git("push", "-qu", "origin", "feature");
+  await it.git("mv", "old.txt", "new.txt");
+  await it.commit({ "new.txt": "line1\nCHANGED\nline3\nline4\n" });
+
+  const [unpushed] = (await it.tiers())!.tiers;
+  expect(unpushed!.files).toMatchObject([{ path: "new.txt", status: "R", orig: "old.txt" }]);
+  const d = await rangeDiff(it.root, unpushed!.from, unpushed!.to, "new.txt", "old.txt");
+  expect(d).toMatchObject({ status: "R", add: 1, del: 1 });
+  expect(d.patch).toContain("+CHANGED");
 });

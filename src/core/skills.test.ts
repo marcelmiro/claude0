@@ -1,61 +1,51 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { listSlashCommands } from "./skills";
 
 let PROJ: string;
 let HOME: string;
 
+function write(root: string, files: Record<string, string>) {
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  }
+}
+
 beforeAll(() => {
   PROJ = mkdtempSync(join(tmpdir(), "c0-skills-"));
-  const skills = join(PROJ, ".claude", "skills");
-  const cmds = join(PROJ, ".claude", "commands");
-  mkdirSync(skills, { recursive: true });
-  mkdirSync(join(cmds, "git"), { recursive: true });
-
-  mkdirSync(join(skills, "my-skill"));
-  writeFileSync(join(skills, "my-skill", "SKILL.md"), "---\nname: my-skill\ndescription: Do a specific thing\n---\n\nbody\n");
-  mkdirSync(join(skills, "bare-skill"));
-  writeFileSync(join(skills, "bare-skill", "SKILL.md"), "---\nname: bare-skill\n---\nbody\n");
-  mkdirSync(join(skills, "wordy"));
-  writeFileSync(join(skills, "wordy", "SKILL.md"), "---\nname: wordy\ndescription: First line here\n  continued second line\n---\nbody\n");
-  mkdirSync(join(skills, "lower"));
-  writeFileSync(join(skills, "lower", "skill.md"), "---\nname: lower\ndescription: lc\n---\n");
-  mkdirSync(join(skills, "lower", "references"));
-  writeFileSync(join(skills, "lower", "references", "extra.md"), "not a skill\n");
-  mkdirSync(join(skills, ".dotted"));
-  writeFileSync(join(skills, ".dotted", "SKILL.md"), "---\nname: .dotted\ndescription: hidden dir\n---\n");
-  mkdirSync(join(skills, "compact"));
-  writeFileSync(join(skills, "compact", "SKILL.md"), "---\nname: compact\ndescription: PROJECT compact\n---\n");
-
-  writeFileSync(join(cmds, "sync.md"), "---\nname: sync\ndescription: sync it\n---\nprompt\n");
-  writeFileSync(join(cmds, "git", "amend.md"), "---\ndescription: amend last commit\n---\nprompt\n");
+  write(PROJ, {
+    ".claude/skills/my-skill/SKILL.md": "---\nname: my-skill\ndescription: Do a specific thing\n---\n\nbody\n",
+    ".claude/skills/bare-skill/SKILL.md": "---\nname: bare-skill\n---\nbody\n",
+    ".claude/skills/wordy/SKILL.md": "---\nname: wordy\ndescription: First line here\n  continued second line\n---\nbody\n",
+    ".claude/skills/lower/skill.md": "---\nname: lower\ndescription: lc\n---\n",
+    ".claude/skills/lower/extra.md": "---\ndescription: a bundled reference\n---\n",
+    ".claude/skills/.dotted/SKILL.md": "---\nname: .dotted\ndescription: hidden dir\n---\n",
+    "elsewhere/linked/SKILL.md": "---\nname: linked\ndescription: symlinked in\n---\n",
+    ".claude/skills/compact/SKILL.md": "---\nname: compact\ndescription: PROJECT compact\n---\n",
+    ".claude/commands/sync.md": "---\nname: sync\ndescription: sync it\n---\nprompt\n",
+    ".claude/commands/git/amend.md": "---\ndescription: amend last commit\n---\nprompt\n",
+    ".claude/settings.json": JSON.stringify({ enabledPlugins: { "proj-off@mk": false } }),
+  });
+  symlinkSync(join(PROJ, "elsewhere/linked"), join(PROJ, ".claude/skills/linked"));
 
   HOME = mkdtempSync(join(tmpdir(), "c0-home-"));
-  const plugin = (id: string, files: Record<string, string>) => {
-    const root = join(HOME, "plugins", "cache", id);
-    for (const [rel, text] of Object.entries(files)) {
-      mkdirSync(join(root, rel, ".."), { recursive: true });
-      writeFileSync(join(root, rel), text);
-    }
-    return { installPath: root };
-  };
-  const installed = {
-    "demo@mk": [
-      plugin("demo", {
-        ".claude-plugin/plugin.json": JSON.stringify({ name: "demo", skills: ["./skills/group/nested"] }),
-        "skills/top/SKILL.md": "---\nname: top\ndescription: default-dir skill\n---\n",
-        "skills/group/nested/SKILL.md": "---\nname: nested\ndescription: manifest-listed skill\n---\n",
-        "commands/run.md": "---\ndescription: plugin command\n---\n",
-      }),
-    ],
-    "off@mk": [plugin("off", { "skills/gone/SKILL.md": "---\nname: gone\n---\n" })],
-    "proj-off@mk": [plugin("proj-off", { "skills/hidden/SKILL.md": "---\nname: hidden\n---\n" })],
-  };
-  writeFileSync(join(HOME, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: installed }));
-  writeFileSync(join(HOME, "settings.json"), JSON.stringify({ enabledPlugins: { "demo@mk": true, "off@mk": false, "proj-off@mk": true } }));
-  writeFileSync(join(PROJ, ".claude", "settings.json"), JSON.stringify({ enabledPlugins: { "proj-off@mk": false } }));
+  const at = (id: string) => [{ installPath: join(HOME, "plugins/cache", id) }];
+  write(HOME, {
+    "plugins/cache/demo/.claude-plugin/plugin.json": JSON.stringify({ name: "demo", skills: ["./skills/group/nested"] }),
+    "plugins/cache/demo/skills/top/SKILL.md": "---\nname: top\ndescription: default-dir skill\n---\n",
+    "plugins/cache/demo/skills/group/nested/SKILL.md": "---\nname: nested\ndescription: manifest-listed skill\n---\n",
+    "plugins/cache/demo/commands/run.md": "---\ndescription: plugin command\n---\n",
+    "plugins/cache/off/skills/gone/SKILL.md": "---\nname: gone\n---\n",
+    "plugins/cache/proj-off/skills/hidden/SKILL.md": "---\nname: hidden\n---\n",
+    "plugins/installed_plugins.json": JSON.stringify({
+      version: 2,
+      plugins: { "demo@mk": at("demo"), "off@mk": at("off"), "proj-off@mk": at("proj-off") },
+    }),
+    "settings.json": JSON.stringify({ enabledPlugins: { "demo@mk": true, "off@mk": false, "proj-off@mk": true } }),
+  });
 });
 
 afterAll(() => {
@@ -63,66 +53,33 @@ afterAll(() => {
   rmSync(HOME, { recursive: true, force: true });
 });
 
-test("parses name/description from skill frontmatter", async () => {
-  const list = await listSlashCommands(PROJ);
-  const s = list.find((c) => c.name === "my-skill");
-  expect(s).toEqual({ name: "my-skill", description: "Do a specific thing", source: "project" });
+const listed = async (source: string) =>
+  Object.fromEntries((await listSlashCommands(PROJ, HOME)).filter((c) => c.source === source).map((c) => [c.name, c.description]));
+
+test("a project's skills and commands are listed with the first line of their description", async () => {
+  expect(await listed("project")).toEqual({
+    "my-skill": "Do a specific thing",
+    "bare-skill": "",
+    wordy: "First line here",
+    lower: "lc",
+    ".dotted": "hidden dir",
+    linked: "symlinked in",
+    compact: "PROJECT compact",
+    sync: "sync it",
+    "git:amend": "amend last commit",
+  });
 });
 
-test("missing description falls back to empty string without throwing", async () => {
-  const list = await listSlashCommands(PROJ);
-  expect(list.find((c) => c.name === "bare-skill")?.description).toBe("");
+test("Claude's own commands are listed too, unless the project has one of that name", async () => {
+  const builtin = await listed("builtin");
+  expect(builtin).toHaveProperty("clear");
+  expect(builtin).not.toHaveProperty("compact");
 });
 
-test("multi-line description keeps only the first line", async () => {
-  const list = await listSlashCommands(PROJ);
-  expect(list.find((c) => c.name === "wordy")?.description).toBe("First line here");
-});
-
-test("recognizes lowercase skill.md and ignores bundled reference .md files", async () => {
-  const list = await listSlashCommands(PROJ);
-  expect(list.find((c) => c.name === "lower")?.description).toBe("lc");
-  expect(list.some((c) => c.name === "extra")).toBe(false);
-});
-
-test("command filename becomes the name; namespaced dirs join with ':'", async () => {
-  const list = await listSlashCommands(PROJ);
-  expect(list.find((c) => c.name === "sync")?.description).toBe("sync it");
-  const amend = list.find((c) => c.name === "git:amend");
-  expect(amend).toEqual({ name: "git:amend", description: "amend last commit", source: "project" });
-});
-
-test("enumerates dot-prefixed skill folders (e.g. .cap)", async () => {
-  const list = await listSlashCommands(PROJ);
-  expect(list.find((c) => c.name === ".dotted")?.description).toBe("hidden dir");
-});
-
-test("builtins are always present", async () => {
-  const list = await listSlashCommands();
-  expect(list.some((c) => c.name === "help" && c.source === "builtin")).toBe(true);
-  expect(list.some((c) => c.name === "clear" && c.source === "builtin")).toBe(true);
-});
-
-test("project source shadows a builtin of the same name (one row, project wins)", async () => {
-  const list = await listSlashCommands(PROJ);
-  const compacts = list.filter((c) => c.name === "compact");
-  expect(compacts).toHaveLength(1);
-  expect(compacts[0]).toEqual({ name: "compact", description: "PROJECT compact", source: "project" });
-});
-
-test("enabled plugins contribute <plugin>:<name> skills from skills/, the manifest, and commands/", async () => {
-  const list = await listSlashCommands(PROJ, HOME);
-  const plugins = list.filter((c) => c.source === "plugin").sort((a, b) => a.name.localeCompare(b.name));
-  expect(plugins).toEqual([
-    { name: "demo:nested", description: "manifest-listed skill", source: "plugin" },
-    { name: "demo:run", description: "plugin command", source: "plugin" },
-    { name: "demo:top", description: "default-dir skill", source: "plugin" },
-  ]);
-});
-
-test("a plugin disabled in user settings, or by the project's, contributes nothing", async () => {
-  const names = (await listSlashCommands(PROJ, HOME)).map((c) => c.name);
-  expect(names).not.toContain("off:gone");
-  expect(names).not.toContain("proj-off:hidden");
-  expect(names).toContain("my-skill");
+test("enabled plugins contribute <plugin>:<name> from skills/, the manifest and commands/; one the user or project turned off doesn't", async () => {
+  expect(await listed("plugin")).toEqual({
+    "demo:nested": "manifest-listed skill",
+    "demo:run": "plugin command",
+    "demo:top": "default-dir skill",
+  });
 });

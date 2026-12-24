@@ -1,243 +1,136 @@
 import { describe, expect, test } from "bun:test";
-import { addDays, overlayAttention, snoozeSpan, wakeAt, wakeBanner } from "./inbox-model";
+import {
+  deriveSections,
+  isWakePreset,
+  isWoken,
+  overlayAttention,
+  presetWakeAt,
+  sectionOf,
+  showsWokeMark,
+  wakeAt,
+  wakeBanner,
+  type InboxSession,
+} from "./inbox-model";
+import type { Section } from "../types";
 
+const M = 60_000;
+const H = 3_600_000;
+const D = 86_400_000;
 // 2026-08-11 14:30 local time.
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
 
-describe("wakeAt", () => {
-  test("hours are exact offsets", () => {
-    expect(wakeAt(NOW, 16, "h")).toBe(NOW + 16 * 3_600_000);
+describe("wake times", () => {
+  test("hours and `d` days are exact offsets; `t` days and the day presets end at 8AM", () => {
+    const aug = (day: number) => new Date(2026, 7, day, 8).getTime();
+    expect(wakeAt(NOW, 3, "d")).toBe(NOW + 3 * D);
+    expect(wakeAt(NOW, 3, "t")).toBe(aug(14));
+    const presets = ["1h", "4h", "tomorrow", "3d", "7d", "2h"].filter(isWakePreset); // the phone's own input
+    expect(presets.map((p) => [p, presetWakeAt(NOW, p)])).toEqual([
+      ["1h", NOW + H],
+      ["4h", NOW + 4 * H],
+      ["tomorrow", aug(12)],
+      ["3d", aug(14)],
+      ["7d", aug(18)],
+    ]);
   });
 
-  test("days are exact relative offsets too (1d = 24h from now, not midnight)", () => {
-    expect(wakeAt(NOW, 1, "d")).toBe(NOW + 86_400_000);
-    expect(wakeAt(NOW, 3, "d")).toBe(NOW + 3 * 86_400_000);
-    const justPastMidnight = new Date(2026, 7, 11, 0, 30).getTime();
-    expect(wakeAt(justPastMidnight, 1, "d")).toBe(justPastMidnight + 86_400_000);
-  });
-
-  test("t is the morning anchor: 8AM local on the +N calendar day", () => {
-    expect(wakeAt(NOW, 1, "t")).toBe(new Date(2026, 7, 12, 8).getTime());
-    expect(wakeAt(NOW, 3, "t")).toBe(new Date(2026, 7, 14, 8).getTime());
-    const justPastMidnight = new Date(2026, 7, 11, 0, 30).getTime();
-    expect(wakeAt(justPastMidnight, 1, "t")).toBe(new Date(2026, 7, 12, 8).getTime());
-    // EU clocks go back on Oct 25 2026.
-    const oct24 = new Date(2026, 9, 24, 23, 0).getTime();
-    expect(wakeAt(oct24, 1, "t")).toBe(new Date(2026, 9, 25, 8).getTime());
-  });
-});
-
-import { isWakePreset, presetWakeAt } from "./inbox-model";
-
-describe("presetWakeAt", () => {
-  test("hour presets are exact offsets", () => {
-    expect(presetWakeAt(NOW, "1h")).toBe(NOW + 3_600_000);
-    expect(presetWakeAt(NOW, "4h")).toBe(NOW + 4 * 3_600_000);
-  });
-
-  test("day presets land at 8AM local on the target calendar day", () => {
-    expect(presetWakeAt(NOW, "tomorrow")).toBe(new Date(2026, 7, 12, 8).getTime());
-    expect(presetWakeAt(NOW, "3d")).toBe(new Date(2026, 7, 14, 8).getTime());
-    expect(presetWakeAt(NOW, "7d")).toBe(new Date(2026, 7, 18, 8).getTime());
-  });
-
-  test("pressed just after local midnight, tomorrow is still the NEXT day's 8AM", () => {
-    const justPastMidnight = new Date(2026, 7, 11, 0, 30).getTime();
-    expect(presetWakeAt(justPastMidnight, "tomorrow")).toBe(new Date(2026, 7, 12, 8).getTime());
-  });
-
-  test("day math crosses month and DST boundaries on the local calendar", () => {
-    const aug31 = new Date(2026, 7, 31, 9, 0).getTime();
-    expect(presetWakeAt(aug31, "tomorrow")).toBe(new Date(2026, 8, 1, 8).getTime());
-    // EU clocks go back on Oct 25 2026.
-    const oct24 = new Date(2026, 9, 24, 23, 0).getTime();
-    expect(presetWakeAt(oct24, "tomorrow")).toBe(new Date(2026, 9, 25, 8).getTime());
-  });
-
-  test("isWakePreset gates the route's input", () => {
-    expect(isWakePreset("tomorrow")).toBe(true);
-    expect(isWakePreset("2h")).toBe(false);
-  });
-});
-
-describe("addDays", () => {
-  test("the YMD is the local calendar day, not UTC's", () => {
-    expect(addDays(NOW, 0)).toBe("2026-08-11");
-    expect(addDays(NOW, 1)).toBe("2026-08-12");
-  });
-
-  test("a clock-change day's 23 or 25 hours never lands on the same day or skips one", () => {
+  test("tomorrow is the next local calendar day at 8AM, across midnight, a month's end and clock changes", () => {
     const tz = process.env.TZ;
     process.env.TZ = "Europe/London";
     try {
-      expect(addDays(new Date(2026, 9, 25, 0, 30).getTime(), 1)).toBe("2026-10-26"); // 25h day: clocks go back
-      expect(addDays(new Date(2026, 2, 29, 23, 30).getTime(), 1)).toBe("2026-03-30"); // 23h day: clocks go forward
+      const cases: [name: string, pressed: Date, wake: Date][] = [
+        ["just past local midnight, still yesterday in UTC", new Date(2026, 7, 11, 0, 30), new Date(2026, 7, 12, 8)],
+        ["month's end", new Date(2026, 7, 31, 9), new Date(2026, 8, 1, 8)],
+        ["the night clocks go back", new Date(2026, 9, 24, 23), new Date(2026, 9, 25, 8)],
+        ["from a 25h day", new Date(2026, 9, 25, 0, 30), new Date(2026, 9, 26, 8)],
+        ["from a 23h day", new Date(2026, 2, 29, 23, 30), new Date(2026, 2, 30, 8)],
+      ];
+      for (const [name, pressed, wake] of cases)
+        expect([name, new Date(presetWakeAt(pressed.getTime(), "tomorrow"))]).toEqual([name, wake]);
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
     }
   });
-});
 
-describe("snoozeSpan", () => {
-  test("tiers: days, hours, minutes — never 0m", () => {
-    expect(snoozeSpan(NOW - 3 * 86_400_000, NOW)).toBe("3d");
-    expect(snoozeSpan(NOW - 16 * 3_600_000, NOW)).toBe("16h");
-    expect(snoozeSpan(NOW - 5 * 60_000, NOW)).toBe("5m");
-    expect(snoozeSpan(NOW - 10_000, NOW)).toBe("1m");
+  test("a wake's banner says how long the snooze was, never 0m", () => {
+    for (const [ago, span] of [
+      [3 * D, "3d"],
+      [16 * H, "16h"],
+      [5 * M, "5m"],
+      [10_000, "1m"],
+    ] as const)
+      expect(wakeBanner(NOW - ago, NOW)).toContain(`snoozed ${span} ago`);
   });
 });
-
-describe("wakeBanner", () => {
-  test("embeds the span", () => {
-    expect(wakeBanner(NOW - 2 * 86_400_000, NOW)).toBe("-- snooze wake: snoozed 2d ago, due now - reopened automatically --");
-  });
-});
-
-import { deriveSections, effectiveSince, isWoken, sectionOf, showsWokeMark, type InboxSession } from "./inbox-model";
 
 const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
-
-const M = 60_000;
-const H = 3_600_000;
-const D = 86_400_000;
+const snoozed = (until: number) => ({ kind: "snoozed", until, at: 0 }) as const;
 
 function sess(over: Partial<InboxSession>): InboxSession {
   return { id: "x", repo: "claude0", name: "n", reason: "turn-done", since: NOW - H, ...over };
 }
 
-describe("sectionOf", () => {
-  test("archived <24h = done, >24h = off the sidebar", () => {
-    expect(sectionOf(sess({ archivedAt: NOW - H }), NOW)).toBe("done");
-    expect(sectionOf(sess({ archivedAt: NOW - D - 1 }), NOW)).toBeNull();
-  });
+test("where a session files, whether its snooze is due, and whether it shows the woke mark", () => {
+  const cases: [name: string, session: Partial<InboxSession>, section: Section | null, woken: boolean, mark: boolean][] = [
+    ["at a prompt", {}, "needs-you", false, false],
+    ["at a prompt, never used", { empty: true }, "needs-you", false, false],
+    ["running", { real: RUNNING }, "running", false, false],
+    ["blocked", { disposition: { kind: "blocked", note: "", at: 0 } }, "parked", false, false],
+    ["snoozed", { disposition: snoozed(NOW + 1) }, "parked", false, false],
+    ["snooze due", { disposition: snoozed(NOW) }, "needs-you", true, true],
+    ["wake prompt running", { fromSnooze: true, real: RUNNING }, "running", false, false],
+    ["wake prompt's turn done", { fromSnooze: true }, "needs-you", false, true],
+    ["wake prompt's turn done, parked again", { fromSnooze: true, disposition: snoozed(NOW + 1) }, "parked", false, false],
+    ["archived", { archivedAt: NOW - H }, "done", false, false],
+    ["archived with a snooze due", { archivedAt: NOW - H, disposition: snoozed(NOW - 1) }, "done", false, false],
+    ["archived over a day ago", { archivedAt: NOW - D - 1 }, null, false, false],
+    ["archived, never used", { archivedAt: NOW - H, empty: true }, null, false, false],
+  ];
+  for (const [name, over, section, woken, mark] of cases) {
+    const s = sess(over);
+    expect([name, sectionOf(s, NOW), isWoken(s, NOW), showsWokeMark(s, NOW)]).toEqual([name, section, woken, mark]);
+  }
+});
 
-  test("an archived session that never got a prompt skips done", () => {
-    expect(sectionOf(sess({ archivedAt: NOW - H, empty: true }), NOW)).toBeNull();
-    expect(sectionOf(sess({ empty: true }), NOW)).toBe("needs-you");
-  });
-
-  test("disposition parks; a due snooze reads as needs-you (woken)", () => {
-    expect(sectionOf(sess({ disposition: { kind: "blocked", note: "", at: 0 } }), NOW)).toBe("parked");
-    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW + H, at: 0 } }), NOW)).toBe("parked");
-    expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW - M, at: 0 } }), NOW)).toBe("needs-you");
-  });
-
-  test("a running session files under running", () => {
-    expect(sectionOf(sess({ real: RUNNING }), NOW)).toBe("running");
-  });
-
-  test("archived wins over disposition", () => {
-    expect(sectionOf(sess({ archivedAt: NOW - M, disposition: { kind: "snoozed", until: NOW - M, at: 0 } }), NOW)).toBe("done");
+test("the order within each section", () => {
+  const blocked = (at: number) => ({ kind: "blocked", note: "", at }) as const;
+  const sections = deriveSections(
+    [
+      sess({ id: "young question", since: NOW - M, reason: "question" }),
+      sess({ id: "woken", since: NOW - 3 * D, disposition: snoozed(NOW - 5 * M) }), // ages from its wake
+      sess({ id: "old approval", since: NOW - 2 * H, reason: "approval" }),
+      sess({ id: "oldest", since: NOW - D }),
+      sess({ id: "run", since: NOW - 2 * M, real: RUNNING }),
+      sess({ id: "run with an older script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
+      // By park time, not by the activity `since`, reversed here.
+      sess({ id: "blocked first", since: NOW - D, disposition: blocked(NOW - 3 * D) }),
+      sess({ id: "blocked last", since: NOW - 3 * D, disposition: blocked(NOW - D) }),
+      sess({ id: "wakes late", disposition: snoozed(NOW + 3 * D) }),
+      sess({ id: "wakes soon", disposition: snoozed(NOW + H) }),
+      sess({ id: "done earlier", archivedAt: NOW - 3 * H }),
+      sess({ id: "just done", archivedAt: NOW - H }),
+    ],
+    NOW,
+  );
+  const ids = (rows: InboxSession[]) => rows.map((s) => s.id);
+  expect({
+    needsYou: ids(sections.needsYou),
+    running: ids(sections.running),
+    parked: ids(sections.parked),
+    done: ids(sections.done),
+  }).toEqual({
+    needsYou: ["oldest", "old approval", "woken", "young question"],
+    running: ["run with an older script", "run"],
+    parked: ["wakes soon", "wakes late", "blocked last", "blocked first"],
+    done: ["just done", "done earlier"],
   });
 });
 
-describe("effectiveSince", () => {
-  test("ages from the derived flip, not the stale since", () => {
-    expect(effectiveSince(sess({ disposition: { kind: "snoozed", until: NOW - 2 * M, at: 0 } }), NOW)).toBe(NOW - 2 * M);
-    expect(effectiveSince(sess({}), NOW)).toBe(NOW - H);
-  });
-});
-
-describe("showsWokeMark", () => {
-  test("a due snooze shows it; one not yet due, archived, or a plain row doesn't", () => {
-    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(true);
-    expect(showsWokeMark(sess({ disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
-    expect(showsWokeMark(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(false);
-    expect(showsWokeMark(sess({}), NOW)).toBe(false);
-  });
-
-  test("a wake prompt's finished turn shows it in Needs You, never while it runs or once re-parked", () => {
-    expect(showsWokeMark(sess({ fromSnooze: true }), NOW)).toBe(true);
-    expect(showsWokeMark(sess({ fromSnooze: true, real: RUNNING }), NOW)).toBe(false);
-    expect(showsWokeMark(sess({ fromSnooze: true, disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
-  });
-});
-
-describe("isWoken", () => {
-  test("due snooze only, never archived", () => {
-    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(true);
-    expect(isWoken(sess({ disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
-    expect(isWoken(sess({ archivedAt: NOW, disposition: { kind: "snoozed", until: NOW - 1, at: 0 } }), NOW)).toBe(false);
-  });
-});
-
-describe("deriveSections", () => {
-  test("needs-you oldest-ignored first; running longest first (script anchor)", () => {
-    const sections = deriveSections(
-      [
-        sess({ id: "young", since: NOW - M }),
-        sess({ id: "old", since: NOW - D }),
-        sess({ id: "run-new", since: NOW - 2 * M, real: RUNNING }),
-        sess({ id: "run-script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
-      ],
-      NOW,
-    );
-    expect(sections.needsYou.map((s) => s.id)).toEqual(["old", "young"]);
-    expect(sections.running.map((s) => s.id)).toEqual(["run-script", "run-new"]);
-  });
-
-  test("parked: snoozed before blocked; wake soonest first; blocked least-blocked first", () => {
-    const sections = deriveSections(
-      [
-        // blocked order follows the park time, not the activity `since` (deliberately reversed here)
-        sess({ id: "blk-old", since: NOW - D, disposition: { kind: "blocked", note: "", at: NOW - 3 * D } }),
-        sess({ id: "blk-new", since: NOW - 3 * D, disposition: { kind: "blocked", note: "", at: NOW - D } }),
-        sess({ id: "snz-late", disposition: { kind: "snoozed", until: NOW + 3 * D, at: 0 } }),
-        sess({ id: "snz-soon", disposition: { kind: "snoozed", until: NOW + H, at: 0 } }),
-      ],
-      NOW,
-    );
-    expect(sections.parked.map((s) => s.id)).toEqual(["snz-soon", "snz-late", "blk-new", "blk-old"]);
-  });
-
-  test("done newest first", () => {
-    const sections = deriveSections([sess({ id: "d1", archivedAt: NOW - 3 * H }), sess({ id: "d2", archivedAt: NOW - H })], NOW);
-    expect(sections.done.map((s) => s.id)).toEqual(["d2", "d1"]);
-  });
-
-  test("needs-you sorts oldest-ignored first regardless of reason", () => {
-    const sections = deriveSections(
-      [
-        sess({ id: "done-old", since: NOW - D }),
-        sess({ id: "q-young", since: NOW - M, reason: "question" }),
-        sess({ id: "appr-old", since: NOW - 2 * H, reason: "approval" }),
-        sess({ id: "done-young", since: NOW - 5 * M }),
-      ],
-      NOW,
-    );
-    expect(sections.needsYou.map((s) => s.id)).toEqual(["done-old", "appr-old", "done-young", "q-young"]);
-  });
-});
-
-describe("prompt-sitters file under needs-you", () => {
-  test("any live session at a prompt is needs-you, whatever the reason", () => {
-    expect(sectionOf(sess({}), NOW)).toBe("needs-you");
-    expect(sectionOf(sess({ fromSnooze: true }), NOW)).toBe("needs-you");
-    expect(sectionOf(sess({ reason: "approval" }), NOW)).toBe("needs-you");
-  });
-});
-
-describe("overlayAttention", () => {
-  const row = (id: string, paneId: string | null, unread?: boolean): InboxSession => ({
-    id,
-    repo: "r",
-    name: id,
-    reason: "turn-done",
-    since: NOW,
-    unread,
-    real: paneId ? { paneId, target: "main:1", status: "ready" } : undefined,
-  });
-
-  test("live rows take the monitor's flag: set, cleared, and absent-from-state all win over the snapshot", () => {
-    const rows = [row("set", "%1", false), row("cleared", "%2", true), row("unknown", "%3", true)];
-    overlayAttention(rows, { "%1": { needsAttention: true }, "%2": { needsAttention: false } });
-    expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined]);
-  });
-
-  test("pane-less rows keep the snapshot's value", () => {
-    const rows = [row("parked", null, true), row("plain", null)];
-    overlayAttention(rows, {});
-    expect(rows.map((r) => r.unread)).toEqual([true, undefined]);
-  });
+test("overlayAttention: a live row takes the monitor's flag, a row with no pane keeps the snapshot's", () => {
+  const row = (unread: boolean | undefined, paneId?: string) =>
+    sess({ unread, real: paneId ? { paneId, target: "main:1", status: "ready" } : undefined });
+  const rows = [row(false, "%1"), row(true, "%2"), row(true, "%3"), row(true), row(undefined)];
+  overlayAttention(rows, { "%1": { needsAttention: true }, "%2": { needsAttention: false } });
+  expect(rows.map((r) => r.unread)).toEqual([true, undefined, undefined, true, undefined]);
 });

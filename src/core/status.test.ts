@@ -1,55 +1,33 @@
-/**
- * Pins a known misread, not the wanted behavior: when the user scrolls up mid-run, Claude's TUI
- * replaces the spinner line with "Jump to bottom (ctrl+End) ↓", so `detectStatus` reads `ready`. It
- * is still live for sessions with neither a native status file nor a hook event log (`paneStatus`).
- * `detectStatus` needs ANSI-stripped input, hence the `.plain.txt` fixtures.
- */
+/** `detectStatus` needs ANSI-stripped input, hence the `.plain.txt` fixtures. */
 
 import { test, expect } from "bun:test";
+import type { SessionStatus } from "../types";
 import { detectStatus, isPermissionPrompt } from "./status";
 import { fixture } from "../../test/helpers/fixture";
 
-test("scroll-up viewport is misread as ready (the scraper fallback's known misread)", () => {
-  const scrolled = fixture("viewport/running-scrolled-up.plain.txt");
-  expect(detectStatus(scrolled).status).toBe("ready");
+const running = fixture("viewport/running.plain.txt");
+
+test.each<[string, string, SessionStatus]>([
+  ["a running turn", running, "running"],
+  // A known misread, not the wanted answer: scrolled up mid-run, Claude replaces the spinner line with
+  // "Jump to bottom". It reaches only sessions with neither a native status file nor a hook event log.
+  ["a running turn scrolled up", fixture("viewport/running-scrolled-up.plain.txt"), "ready"],
+  // Its ☐ header is above the bottom 15 rows.
+  ["an open AskUserQuestion picker", fixture("viewport/ask-user-question.plain.txt"), "waiting"],
+  [
+    "a running todo list, whose ☐ rows are not a picker",
+    "✳ Rebasing… (12s)\n  ⎿  ☐ Move the picker check\n     ☐ Run the suite\n────────────────\n❯ \n────────────────\n",
+    "running",
+  ],
+])("detectStatus: %s", (_, capture, status) => {
+  expect(detectStatus(capture).status).toBe(status);
 });
 
-test("non-scrolled running viewport is correctly read as running (control)", () => {
-  const running = fixture("viewport/running.plain.txt");
-  expect(detectStatus(running).status).toBe("running");
-});
-
-test("detects an on-screen tool permission prompt", () => {
-  const prompt = fixture("viewport/permission-prompt.plain.txt");
-  expect(isPermissionPrompt(prompt)).toBe(true);
-});
-
-test("a running viewport is not a permission prompt (no false approve card)", () => {
-  const running = fixture("viewport/running.plain.txt");
-  expect(isPermissionPrompt(running)).toBe(false);
-});
-
-test("AskUserQuestion checkbox UI is excluded (it has its own answer path)", () => {
-  const question = "Do you want to proceed?\n ☐ Option A\n ☐ Option B\n ← ☐ → to select";
-  expect(isPermissionPrompt(question)).toBe(false);
-});
-
-test("stale 'do you want to' text in scrollback (not near the bottom) does not trigger", () => {
-  const scrollback = "  Do you want to proceed?\n" + Array.from({ length: 25 }, (_, i) => `  output line ${i}`).join("\n") + "\n❯ ";
-  expect(isPermissionPrompt(scrollback)).toBe(false);
-});
-
-test("an open AskUserQuestion picker reads as waiting, even with its ☐ header scrolled past the bottom 15 rows", () => {
-  expect(detectStatus(fixture("viewport/ask-user-question.plain.txt")).status).toBe("waiting");
-});
-
-test("a running todo list's ☐ rows are not a question picker", () => {
-  const todo =
-    "✳ Rebasing… (12s)\n" +
-    "  ⎿  ☐ Move the picker check\n" +
-    "     ☐ Run the suite\n" +
-    "────────────────────────────────────────\n" +
-    "❯ \n" +
-    "────────────────────────────────────────\n";
-  expect(detectStatus(todo).status).toBe("running");
+test.each<[string, string, boolean]>([
+  ["a tool's prompt", fixture("viewport/permission-prompt.plain.txt"), true],
+  ["a running turn", running, false],
+  ["AskUserQuestion, which has its own answer path", "Do you want to proceed?\n ☐ Option A\n ☐ Option B\n ← ☐ → to select", false],
+  ["an old prompt up in the scrollback", `  Do you want to proceed?\n${"  output\n".repeat(25)}\n❯ `, false],
+])("isPermissionPrompt: %s", (_, capture, is) => {
+  expect(isPermissionPrompt(capture)).toBe(is);
 });

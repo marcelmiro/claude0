@@ -406,7 +406,7 @@ function isSubsequence(sub: string, str: string): boolean {
   return j === sub.length;
 }
 
-export const HOOK_VERSION = 29;
+const HOOK_VERSION = 29;
 
 // An older bridge-consumer marker is a dead phone connection: the bridge touches it on SSE connect
 // and every 15s heartbeat, so 40s tolerates one missed. Both PreToolUse holds (approval and question)

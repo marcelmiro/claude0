@@ -172,6 +172,19 @@ test.concurrent("a message sent with no signal stays on the phone, and Retry sen
   expect(await s.thread()).toEqual([`user: ${say("HELD")}`, "assistant: HELD"]);
 });
 
+// Alone: another session's hook events would refresh this page too.
+test("a finished turn shows as finished at once, with no daemon to say so", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send(say("ENDED"));
+  await p.sees('[aria-label="Stop Claude"]');
+  await s.says("assistant: ENDED");
+  const ended = Date.now();
+  await p.gone('[aria-label="Stop Claude"]');
+  // About 0.1s; without the bridge's status watch, 9s or more.
+  expect(Date.now() - ended).toBeLessThan(4000);
+});
+
 test("no page threw while these ran", () => {
   expect(box.log().match(/^client-error:.*/gm)).toBeNull();
 });

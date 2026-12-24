@@ -6,7 +6,7 @@ import { readText } from "./config";
 /** lsof: background-script liveness probes. bubblewrap and socat: Claude Code's sandbox, which without
  *  them silently runs unsandboxed. earlyoom: kills the largest process instead of a whole cgroup.
  *  netcat-openbsd: the sidebar stub's `nc -U` relay. */
-export const HOST_PACKAGES = [
+const HOST_PACKAGES = [
   "tmux",
   "mosh",
   "zsh",
@@ -21,7 +21,7 @@ export const HOST_PACKAGES = [
   "netcat-openbsd",
 ] as const;
 
-export const SYSCTL_FILE = "/etc/sysctl.d/99-claude0-inotify.conf";
+const SYSCTL_FILE = "/etc/sysctl.d/99-claude0-inotify.conf";
 // Per user and shared by every Claude session; running out is a hard ENOSPC crash.
 // max_user_instances (default 128) breaks first.
 const SYSCTL_CONTENT = `fs.inotify.max_user_watches = 1048576
@@ -66,7 +66,7 @@ export interface Command {
   failNote?: string;
 }
 
-export interface ProvisionStep {
+interface ProvisionStep {
   id: string;
   scope: "sudo" | "user";
   /** done: already in place. blocked: the subsystem it needs is absent. */
@@ -381,8 +381,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
   return steps;
 }
 
-export function ensureBridgeEnv(ctx: ProvisionContext): void {
-  if (ctx.bridgePort === "8473") return;
+function ensureBridgeEnv(ctx: ProvisionContext): void {
   const dir = `${ctx.home}/.config/claude0`;
   const path = `${dir}/bridge.env`;
   const current = existsSync(path) ? readFileSync(path, "utf8") : "";
@@ -392,7 +391,7 @@ export function ensureBridgeEnv(ctx: ProvisionContext): void {
 }
 
 /** The sign-ins `claude0 doctor` checks, so setup ends with doctor's to-do list. */
-export function guidedStops(state: SystemState, ctx: ProvisionContext): string[] {
+function guidedStops(state: SystemState, ctx: ProvisionContext): string[] {
   const todos: string[] = [];
   if (!state.claudeAuthed) todos.push("Claude Code login:  claude   (complete the interactive sign-in)");
   if (!state.ghAuthed) todos.push("GitHub CLI login:   gh auth login");

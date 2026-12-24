@@ -1,16 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import type { PullRequestInfo } from "../types";
-import { isRecord, parseJson } from "./parse";
-import { bashClaims, scanSessionPrs, sessionPullRequests, worktreeOf, type PrLookups, type PrScan } from "./session-prs";
-
-test("worktreeOf: a path inside <repo>/.claude/worktrees/<name> maps to that checkout, any repo", () => {
-  expect(worktreeOf("/home/u/dev/api/.claude/worktrees/tf-1959/src/a.ts")).toBe("/home/u/dev/api/.claude/worktrees/tf-1959");
-  expect(worktreeOf("/home/u/dev/web/.claude/worktrees/tf-1960")).toBe("/home/u/dev/web/.claude/worktrees/tf-1960");
-  expect(worktreeOf("/home/u/dev/web/src/a.ts")).toBeNull();
-  expect(worktreeOf("/home/u/dev/web/.claude/worktrees/")).toBeNull();
-});
+import { bashClaims, scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan } from "./session-prs";
 
 let dir: string;
 let transcript: string;
@@ -58,7 +50,6 @@ test("scanSessionPrs: every transcript file of the session counts, and a line st
   mkdirSync(`${dir}/-home-u-dev-api-wt`);
   const older = `${dir}/-home-u-dev-api-wt/${SID}.jsonl`;
   writeFileSync(older, prOp("https://github.com/acme/api/pull/90"));
-  const { utimesSync } = await import("fs");
   utimesSync(older, new Date(1_000_000), new Date(1_000_000)); // mtime orders the files, oldest first
   const line = prOp("https://github.com/acme/api/pull/123");
   appendFileSync(transcript, line.slice(0, 30)); // mid-write: no newline yet
@@ -70,13 +61,14 @@ test("scanSessionPrs: every transcript file of the session counts, and a line st
   expect(Object.keys(second!.refs).sort()).toEqual(["acme/api#123", "acme/api#90"]);
 });
 
-const bash = (id: string, command: string) =>
-  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } }) + "\n";
+const bash = (id: string, command: string, cwd?: string) =>
+  JSON.stringify({ type: "assistant", cwd, message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } }) + "\n";
 const result = (id: string, text: string) =>
   JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] } }) + "\n";
 
-test("scanSessionPrs: a push from a worktree claims it, and a gh pr create's printed URL is a ref; status and views don't", async () => {
+test("scanSessionPrs: a push from a worktree claims it, and a gh pr create's printed URL is a ref; status, views and mentions don't", async () => {
   const wt = "/home/u/dev/api/.claude/worktrees/tf-1959";
+  const inCwd = "/home/u/dev/api/.claude/worktrees/tf-7";
   appendFileSync(
     transcript,
     bash("t1", `cd ${wt} && git push -q -u origin HEAD 2>&1 | tail -2`) +
@@ -84,10 +76,13 @@ test("scanSessionPrs: a push from a worktree claims it, and a gh pr create's pri
       bash("t3", "cd /home/u/dev/api/.claude/worktrees/tf-1948 && gh pr create --repo acme/api --title x --body-file b.md") +
       bash("t4", "gh pr view 7 -R acme/api") +
       result("t4", "https://github.com/acme/api/pull/7") +
-      result("t3", "https://github.com/acme/api/pull/1427\n"),
+      result("t3", "https://github.com/acme/api/pull/1427\n") +
+      bash("t5", `grep -h "gh pr create" ${dir}/*.jsonl`) +
+      result("t5", "https://github.com/acme/api/pull/55") +
+      bash("t6", "git push -q", inCwd),
   );
   const scan = await scanSessionPrs(SID, undefined, dir);
-  expect(Object.keys(scan!.worktrees).sort()).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1948", wt]);
+  expect(Object.keys(scan!.worktrees).sort()).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1948", wt, inCwd]);
   expect(Object.keys(scan!.refs)).toEqual(["acme/api#1427"]);
   expect(scan!.creates).toEqual([]);
 });
@@ -105,6 +100,7 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   // the Bash tool keeps its cwd between calls: a plain push acts in the shell's cwd going in
   expect(bashClaims("git push -u origin HEAD", wt("e"))).toEqual({ worktrees: [wt("e")], creates: false });
   expect(bashClaims(`cd ${wt("f")} && git push`, wt("e"))).toEqual({ worktrees: [wt("f")], creates: false });
+  expect(bashClaims("git push", "/home/u/dev/api/packages/server")).toEqual({ worktrees: [], creates: false }); // the base checkout
   // The shell expands an unquoted ~; a path kept as "~/…" never resolves to a directory.
   const home = `${homedir()}/dev/api/.claude/worktrees`;
   expect(bashClaims("cd ~/dev/api/.claude/worktrees/g && gh pr create --title x 2>&1 | tail -1")).toEqual({
@@ -116,21 +112,6 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
     worktrees: ["~/dev/api/.claude/worktrees/i"],
     creates: false,
   });
-});
-
-test("scanSessionPrs: a plain git push claims the worktree the line's cwd names", async () => {
-  const wt = "/home/u/dev/api/.claude/worktrees/tf-7";
-  const line = parseJson(bash("p1", "git push -q"));
-  if (!isRecord(line)) throw new Error("bash() wrote no record");
-  appendFileSync(transcript, JSON.stringify({ ...line, cwd: wt }) + "\n");
-  expect(Object.keys((await scanSessionPrs(SID, undefined, dir))!.worktrees)).toEqual([wt]);
-});
-
-test("scanSessionPrs: a command that only mentions gh pr create doesn't claim the URLs it prints", async () => {
-  appendFileSync(transcript, bash("g1", `grep -h "gh pr create" ${dir}/*.jsonl`) + result("g1", "https://github.com/acme/api/pull/55"));
-  const scan = await scanSessionPrs(SID, undefined, dir);
-  expect(scan!.refs).toEqual({});
-  expect(scan!.creates).toEqual([]);
 });
 
 const found = (

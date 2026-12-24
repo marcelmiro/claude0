@@ -22,7 +22,7 @@ function snoozed(id: string, until: number, over: Partial<DispositionFields> = {
   return [id, { sessionId: id, kind: "snoozed", until, note: null, createdAt: NOW - 5_000, autoResumed: false, deviceId: null, ...over }];
 }
 
-describe("sessionsRunning", () => {
+test("sessionsRunning: a pane whose Claude exited to the shell doesn't hold back its session's wake", () => {
   const pane = (paneId: string, tty: string): PaneInfo => ({
     paneId,
     tty,
@@ -33,48 +33,26 @@ describe("sessionsRunning", () => {
   });
   const panes = [pane("%1", "/dev/pts/1"), pane("%2", "/dev/pts/2")];
   const map = { "%1": "exited", "%2": "running" };
-
-  test("a pane whose Claude exited to the shell doesn't hold back its session's wake", () => {
-    expect([...sessionsRunning(panes, [{ pid: 7, tty: "pts/2", command: "claude", isFork: false }], map)]).toEqual(["running"]);
-  });
-
-  test("no processes at all reads as a failed ps: every recorded pane counts", () => {
-    expect([...sessionsRunning(panes, [], map)]).toEqual(["exited", "running"]);
-  });
+  expect([...sessionsRunning(panes, [{ pid: 7, tty: "pts/2", command: "claude", isFork: false }], map)]).toEqual(["running"]);
+  // No processes at all reads as a failed ps: every recorded pane counts.
+  expect([...sessionsRunning(panes, [], map)]).toEqual(["exited", "running"]);
 });
 
-describe("dueWakes", () => {
-  test("due = snoozed, past until, unclaimed, not archived, no live pane", () => {
-    const disp = new Map<string, DispositionRow>([
-      snoozed("due", NOW - 1),
-      snoozed("exactly-now", NOW),
-      snoozed("future", NOW + 1),
-      snoozed("claimed", NOW - 1, { autoResumed: true }),
-      snoozed("archived", NOW - 1),
-      snoozed("live", NOW - 1),
-      ["blocked", { sessionId: "blocked", kind: "blocked", until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null }],
-    ]);
-    const woken = dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW, new Set());
-    expect(woken.map((w) => w.sessionId).sort()).toEqual(["due", "exactly-now"]);
-    expect(woken[0]!.snoozedAt).toBe(NOW - 5_000);
-  });
-
-  test("the setter device rides along, so the wake push can target it", () => {
-    const disp = new Map([snoozed("phone-set", NOW - 1, { deviceId: "dev-1" }), snoozed("mac-set", NOW - 1)]);
-    const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set());
-    expect(woken.find((w) => w.sessionId === "phone-set")!.deviceId).toBe("dev-1");
-    expect(woken.find((w) => w.sessionId === "mac-set")!.deviceId).toBeNull();
-  });
-
-  test("a snooze with a pending check wakes through it, not here", () => {
-    const disp = new Map([snoozed("prompted", NOW - 1, { note: "check the run" }), snoozed("plain", NOW - 1)]);
-    const woken = dueWakes(disp, new Map(), new Set(), NOW, new Set(["prompted"]));
-    expect(woken.map((w) => w.sessionId)).toEqual(["plain"]);
-  });
-
-  test("empty inputs wake nothing", () => {
-    expect(dueWakes(new Map(), new Map(), new Set(), NOW, new Set())).toEqual([]);
-  });
+test("dueWakes: snoozes past their time, unclaimed, not archived, with no live pane and no check to wake them", () => {
+  const disp = new Map<string, DispositionRow>([
+    snoozed("due", NOW - 1),
+    snoozed("exactly now, from the phone", NOW, { deviceId: "dev-1" }),
+    snoozed("future", NOW + 1),
+    snoozed("claimed", NOW - 1, { autoResumed: true }),
+    snoozed("archived", NOW - 1),
+    snoozed("live", NOW - 1),
+    snoozed("prompted", NOW - 1, { note: "check the run" }),
+    ["blocked", { sessionId: "blocked", kind: "blocked", until: null, note: "x", createdAt: 0, autoResumed: false, deviceId: null }],
+  ]);
+  expect(dueWakes(disp, new Map([["archived", NOW - 100]]), new Set(["live"]), NOW, new Set(["prompted"]))).toEqual([
+    { sessionId: "due", snoozedAt: NOW - 5_000, deviceId: null },
+    { sessionId: "exactly now, from the phone", snoozedAt: NOW - 5_000, deviceId: "dev-1" },
+  ]);
 });
 
 describe("checkPass", () => {
@@ -93,10 +71,12 @@ describe("checkPass", () => {
     return { store, calls, deps };
   }
 
-  test("a due check is sent to a running session and resumes an exited one; a future one waits", async () => {
+  test("a due check is sent to a running session and resumes and unarchives a closed one; a future one waits", async () => {
     const { store, calls, deps } = setup(["live", "later"]);
+    store.archive("exited", NOW - 1_000, { reason: "pane-closed" });
     await checkPass(store, NOW, deps);
     expect(calls.sort()).toEqual(["resume exited: check exited", "send live: check live"]);
+    expect(store.isArchived("exited")).toBe(false);
     expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
   });
 
@@ -112,7 +92,7 @@ describe("checkPass", () => {
     ).toEqual(["exited", "later", "live"]);
   });
 
-  test("a send that never connected stays due for the next pass", async () => {
+  test("a send that never connected stays due for the next pass, and is logged once", async () => {
     const { store, calls, deps } = setup(["live", "exited"], { sent: false, reason: "socket: ECONNREFUSED" });
     await checkPass(store, NOW, deps);
     await checkPass(store, NOW + 15_000, deps);
@@ -152,34 +132,17 @@ describe("checkPass", () => {
     expect(store.isArchived("exited")).toBe(true);
   });
 
-  test("a resumed session whose pane was closed comes back unarchived", async () => {
-    const { store, deps } = setup([]);
-    store.archive("exited", NOW - 1_000, { reason: "pane-closed" });
-    await checkPass(store, NOW, deps);
-    expect(store.isArchived("exited")).toBe(false);
-  });
-
-  test("a check dropped by Done after the pass read it is not resumed", async () => {
-    const { store, calls, deps } = setup([]);
-    const live = deps.live;
-    deps.live = async () => {
-      store.archive("exited", NOW); // Done lands while the pass waits
-      return live();
-    };
-    await checkPass(store, NOW, deps);
-    expect(calls.filter((c) => c.startsWith("resume exited"))).toEqual([]);
-    expect(store.isArchived("exited")).toBe(true);
-  });
-
-  test("a check dropped while the pass awaited liveness is not sent", async () => {
+  test("a check dropped by Done or a newer park after the pass read it is neither resumed nor sent", async () => {
     const { store, calls, deps } = setup(["live"]);
     const live = deps.live;
     deps.live = async () => {
-      store.block("live", "waiting", NOW); // a newer park lands mid-pass
+      store.archive("exited", NOW);
+      store.block("live", "waiting", NOW);
       return live();
     };
     await checkPass(store, NOW, deps);
-    expect(calls.filter((c) => c.startsWith("send live"))).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(store.isArchived("exited")).toBe(true);
   });
 
   test("a session started while an earlier send ran gets its check by socket next pass, not a second resume", async () => {
@@ -208,70 +171,62 @@ describe("checkPass", () => {
   });
 });
 
-describe("stale session records", () => {
-  test("only records whose pid is a claude count; with no processes at all every record does", () => {
-    const records = [
-      { pid: 1, sessionId: "stale" },
-      { pid: 2, sessionId: "live" },
-    ];
-    expect(claudeRecords(records, [{ pid: 2 }]).map((r) => r.sessionId)).toEqual(["live"]);
-    expect(claudeRecords(records, [])).toEqual(records);
-  });
-
-  test("a send tries each of the session's sockets until one takes it", async () => {
-    const tried: string[] = [];
-    const send = async (s: string): Promise<SocketSend> => (
-      tried.push(s),
-      s === "new.sock" ? { sent: true, confirmed: true } : { sent: false, reason: "socket: ENOENT" }
-    );
-    expect(await sendToAny(["stale.sock", "new.sock"], send)).toEqual({ sent: true, confirmed: true });
-    expect(tried).toEqual(["stale.sock", "new.sock"]);
-    expect(await sendToAny(["stale.sock"], send)).toEqual({ sent: false, reason: "socket: ENOENT" });
-    const refusing = async (s: string): Promise<SocketSend> => ({ sent: false, reason: `${s}: refused` });
-    expect(await sendToAny(["stale.sock", "live.sock"], refusing)).toEqual({
-      sent: false,
-      reason: "stale.sock: refused; live.sock: refused",
-    });
-    expect(await sendToAny([], send)).toEqual({ sent: false, reason: "no session record yet" });
-  });
+test("claudeRecords: only records whose pid is a claude count; with no processes at all every record does", () => {
+  const records = [
+    { pid: 1, sessionId: "stale" },
+    { pid: 2, sessionId: "live" },
+  ];
+  expect(claudeRecords(records, [{ pid: 2 }]).map((r) => r.sessionId)).toEqual(["live"]);
+  expect(claudeRecords(records, [])).toEqual(records);
 });
 
-describe("checkMessage", () => {
-  test("reads as a peer delivery, never as a message the user queued, and carries the prompt", () => {
-    const m = checkMessage("check the deploy");
-    expect(isTeammateDelivery(m)).toBe(true);
-    expect(m).toContain("check the deploy");
+test("sendToAny tries each of the session's sockets until one takes it", async () => {
+  const tried: string[] = [];
+  const send = async (s: string): Promise<SocketSend> => (
+    tried.push(s),
+    s === "new.sock" ? { sent: true, confirmed: true } : { sent: false, reason: "socket: ENOENT" }
+  );
+  expect(await sendToAny(["stale.sock", "new.sock"], send)).toEqual({ sent: true, confirmed: true });
+  expect(tried).toEqual(["stale.sock", "new.sock"]);
+  expect(await sendToAny(["stale.sock"], send)).toEqual({ sent: false, reason: "socket: ENOENT" });
+  const refusing = async (s: string): Promise<SocketSend> => ({ sent: false, reason: `${s}: refused` });
+  expect(await sendToAny(["stale.sock", "live.sock"], refusing)).toEqual({
+    sent: false,
+    reason: "stale.sock: refused; live.sock: refused",
   });
+  expect(await sendToAny([], send)).toEqual({ sent: false, reason: "no session record yet" });
 });
 
-describe("checkCwd", () => {
-  const peer = (sessionId: string, cwd: string, seenAt: number) => ({
-    pid: 1,
-    sessionId,
-    cwd,
-    name: null,
-    socket: "/s",
-    headless: false,
-    seenAt,
-  });
-  test("the snapshot's path wins; without it, the session's newest peer record; else home", () => {
-    const peers = [peer("a", "/old", 1), peer("a", "/new", 2), peer("b", "/b", 3)];
-    expect(checkCwd("a", "/snap", peers, "/home")).toBe("/snap");
-    expect(checkCwd("a", undefined, peers, "/home")).toBe("/new");
-    expect(checkCwd("c", undefined, peers, "/home")).toBe("/home");
-  });
+test("checkMessage reads as a peer delivery, never as a message the user queued, and carries the prompt", () => {
+  const m = checkMessage("check the deploy");
+  expect(isTeammateDelivery(m)).toBe(true);
+  expect(m).toContain("check the deploy");
 });
 
-describe("liveSessions", () => {
-  test("a booting resume counts; a process whose pid record names another session (after /clear) doesn't", () => {
-    const addresses = [{ pid: 10, sessionId: "Y" }];
-    const procs = [
-      { pid: 9, tty: "pts/1", launchId: "X" }, // its `zsh -c "claude -r X; exec zsh -l"` wrapper
-      { pid: 10, tty: "pts/1", launchId: "X" }, // launched as claude -r X, then /clear made it Y
-      { pid: 19, tty: "pts/2", launchId: "B" }, // wrapper of a resume still booting
-      { pid: 20, tty: "pts/2", launchId: "B" }, // claude -r B: no pid record yet
-      { pid: 30, tty: "pts/3" },
-    ];
-    expect([...liveSessions(addresses, procs)].sort()).toEqual(["B", "Y"]);
-  });
+const peer = (sessionId: string, cwd: string, seenAt: number) => ({
+  pid: 1,
+  sessionId,
+  cwd,
+  name: null,
+  socket: "/s",
+  headless: false,
+  seenAt,
+});
+test("checkCwd: the snapshot's path wins; without it, the session's newest peer record; else home", () => {
+  const peers = [peer("a", "/old", 1), peer("a", "/new", 2), peer("b", "/b", 3)];
+  expect(checkCwd("a", "/snap", peers, "/home")).toBe("/snap");
+  expect(checkCwd("a", undefined, peers, "/home")).toBe("/new");
+  expect(checkCwd("c", undefined, peers, "/home")).toBe("/home");
+});
+
+test("liveSessions: a booting resume counts; a process whose pid record names another session (after /clear) doesn't", () => {
+  const addresses = [{ pid: 10, sessionId: "Y" }];
+  const procs = [
+    { pid: 9, tty: "pts/1", launchId: "X" }, // its `zsh -c "claude -r X; exec zsh -l"` wrapper
+    { pid: 10, tty: "pts/1", launchId: "X" }, // launched as claude -r X, then /clear made it Y
+    { pid: 19, tty: "pts/2", launchId: "B" }, // wrapper of a resume still booting
+    { pid: 20, tty: "pts/2", launchId: "B" }, // claude -r B: no pid record yet
+    { pid: 30, tty: "pts/3" },
+  ];
+  expect([...liveSessions(addresses, procs)].sort()).toEqual(["B", "Y"]);
 });

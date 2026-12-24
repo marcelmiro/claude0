@@ -25,20 +25,21 @@ const render = (src: string, width = 340) => {
   return html;
 };
 
-test("a hinted table draws as a chart with the table behind a disclosure; an unhinted one stays a table", () => {
+const TWO_SCALES = "| Week | Commits | Lines |\n|---|---|---|\n| W1 | 5 | 900 |\n| W2 | 9 | 1,400 |";
+const FIVE =
+  "| Week | feat | fix | perf | docs | Other |\n|---|---|---|---|---|---|\n| W1 | 10 | 8 | 3 | 2 | 6 |\n| W2 | 12 | 9 | 1 | 4 | 5 |";
+
+test("a hinted table draws as a chart over the table; with no hint, or before the thread has a width, it stays a table", () => {
   const src = "| Week | Commits |\n|---|---|\n| W1 | 5 |\n| W2 | 9 |\n| W3 | 4 |";
-  const charted = render(`<!-- chart: bar -->\n${src}`);
+  const hinted = `<!-- chart: bar -->\n${src}`;
+  const charted = render(hinted);
   expect(charted).toContain('<figure class="chart">');
   expect(charted).toContain('<details class="ch-table"><summary>Table</summary><table');
   expect(charted).not.toContain("<!--");
-  expect(render(src)).not.toContain("<figure");
-});
-
-test("before the thread has a width, a hinted table renders as a table and the hint stays hidden", () => {
-  const out = render("<!-- chart: bar -->\n| Week | Commits |\n|---|---|\n| W1 | 5 |\n| W2 | 9 |", 0);
-  expect(out).toContain("<table>");
-  expect(out).not.toContain("<figure");
-  expect(out).not.toContain("kept");
+  const early = render(hinted, 0);
+  expect(early).toContain("<table>");
+  expect(early).not.toContain("<!--");
+  for (const out of [early, render(src)]) expect(out).not.toContain("<figure");
 });
 
 test("numbers parse whole cells only: separators, k/M, %, currency — never hashes or prose", () => {
@@ -51,49 +52,50 @@ test("numbers parse whole cells only: separators, k/M, %, currency — never has
   for (const t of ["2m", "14m", "3b"]) expect(num(t)).toBeNull(); // minutes and bytes are not millions or billions
 });
 
-test("the label column is the first non-numeric one; a rank column and a total row stay out", () => {
-  const s = specs("| # | File | Lines |\n|---|---|---|\n| 1 | a.js | 120 |\n| 2 | b.js | 90 |\n| Total | | 210 |");
-  expect(s).toEqual([
-    { type: "bar", stacked: false, x: ["a.js", "b.js"], series: [{ name: "Lines", values: [120, 90], pct: false }], unit: "" },
-  ]);
+test("the first column labels the rows, and rank columns, total rows and columns with a gap stay out", () => {
+  const cases: [name: string, src: string, labels: string[], series: Record<string, number[]>][] = [
+    [
+      "a rank column beside a text one, and a total row",
+      "| # | File | Lines |\n|---|---|---|\n| 1 | a.js | 120 |\n| 2 | b.js | 90 |\n| Total | | 210 |",
+      ["a.js", "b.js"],
+      { Lines: [120, 90] },
+    ],
+    [
+      "a numbered first column beside numbers, one of them missing",
+      "| Day | Sales | Renewals |\n|---|---|---|\n| 1 | 10 | 20 |\n| 2 | n/a | 21 |\n| 3 | 12 | 22 |",
+      ["1", "2", "3"],
+      { Renewals: [20, 21, 22] },
+    ],
+    [
+      "underscores inside names stay, emphasis and code marks go",
+      "| File | Lines |\n|---|---|\n| `src/inbox_state.ts` | 120 |\n| **MAX_AGE** | 90 |\n| _total_ cost | 30 |",
+      ["src/inbox_state.ts", "MAX_AGE", "total cost"],
+      { Lines: [120, 90, 30] },
+    ],
+    [
+      "a label with a total's word in it is data, and a footnote star is no part of a number",
+      "| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25* |\n| **Total**: | 65 |",
+      ["Engineering", "All-hands"],
+      { People: [40, 25] },
+    ],
+  ];
+  for (const [name, src, labels, series] of cases) {
+    const want = { type: "bar", stacked: false, x: labels, unit: "" };
+    expect(specs(src), name).toEqual([{ ...want, series: Object.entries(series).map(([n, values]) => ({ name: n, values, pct: false })) }]);
+  }
 });
 
-test("the first column holds the labels, even when it is numbers and a later cell isn't", () => {
-  const s = specs("| Year | Calls | Meetings |\n|---|---|---|\n| 2023 | 1,200 | 40 |\n| 2024 | 1,800 | n/a |\n| 2025 | 2,100 | 65 |");
-  expect(s![0]!.x).toEqual(["2023", "2024", "2025"]);
-  expect(s!.flatMap((c) => c.series.map((sr) => sr.name))).toEqual(["Calls"]); // the column with n/a can't chart
-});
-
-test("a numbered first column next to a number column is the labels, not a rank", () => {
-  const s = specs("| Day | Signups | Calls |\n|---|---|---|\n| 1 | 12 | 30 |\n| 2 | 8 | 25 |\n| 3 | 15 | 40 |");
-  expect(s![0]!.x).toEqual(["1", "2", "3"]);
-  expect(s![0]!.series.map((sr) => sr.name)).toEqual(["Signups", "Calls"]);
-});
-
-test("labels keep underscores inside names; emphasis and code marks go", () => {
-  const s = specs("| File | Lines |\n|---|---|\n| `src/inbox_state.ts` | 120 |\n| **MAX_AGE** | 90 |\n| _total_ cost | 30 |", "hbar");
-  expect(s![0]!.x).toEqual(["src/inbox_state.ts", "MAX_AGE", "total cost"]);
-  // Emphasis before punctuation and footnote stars still go: a bold "Total:" stays a total row.
-  const t = specs("| Team | People |\n|---|---|\n| a | 40 |\n| b | 25* |\n| **Total**: | 65 |", "hbar");
-  expect(t![0]!.x).toEqual(["a", "b"]);
-  expect(t![0]!.series[0]!.values).toEqual([40, 25]);
-});
-
-test("a numbered first column beside a number column with a gap is still the labels", () => {
-  const src = "| Day | Sales | Renewals |\n|---|---|---|\n| 1 | 10 | 20 |\n| 2 | n/a | 21 |\n| 3 | 12 | 22 |";
-  expect(specs(src)![0]!.x).toEqual(["1", "2", "3"]);
-  expect(specs(src, "bar", true)).toBeNull(); // the stack's gap check sees Sales
-});
-
-test("only a cell that is just the word makes a total row", () => {
-  const s = specs("| Team | People |\n|---|---|\n| Engineering | 40 |\n| All-hands | 25 |\n| Sales | 12 |\n| **Total:** | 77 |", "hbar");
-  expect(s![0]!.x).toEqual(["Engineering", "All-hands", "Sales"]);
-});
-
-test("unchartable tables stay tables: a negative value, no numeric column, under two rows", () => {
-  expect(specs("| Area | Delta |\n|---|---|\n| a | 5 |\n| b | -3 |")).toBeNull();
-  expect(specs("| Area | Owner |\n|---|---|\n| a | me |\n| b | you |")).toBeNull();
-  expect(specs("| Area | N |\n|---|---|\n| a | 5 |")).toBeNull();
+test("a table that can't be charted honestly stays a table", () => {
+  const cases: [name: string, src: string, stacked?: boolean][] = [
+    ["a negative value", "| Area | Delta |\n|---|---|\n| a | 5 |\n| b | -3 |"],
+    ["no numbers", "| Area | Owner |\n|---|---|\n| a | me |\n| b | you |"],
+    ["one row", "| Area | N |\n|---|---|\n| a | 5 |"],
+    // Dropping a part would fake the totals.
+    ["a stack with a gap", "| Month | Sales | Other |\n|---|---|---|\n| Jan | 10 | 30 |\n| Feb | 11 | n/a |\n| Mar | 12 | 32 |", true],
+    ["a stack of five", FIVE, true],
+    ["five series on one scale", FIVE],
+  ];
+  for (const [name, src, stacked] of cases) expect(specs(src, "bar", stacked), name).toBeNull();
 });
 
 test("hbar ranks largest first, every series reordered with it", () => {
@@ -105,50 +107,30 @@ test("hbar ranks largest first, every series reordered with it", () => {
   ]);
 });
 
-test("measures on scales over 5× apart get a chart each; a stack never splits", () => {
-  const src = "| Week | Commits | Lines |\n|---|---|---|\n| W1 | 5 | 900 |\n| W2 | 9 | 1,400 |";
-  expect(specs(src)!.map((s) => s.series.map((x) => x.name))).toEqual([["Commits"], ["Lines"]]);
-  const stack = specs("| Week | feat | perf |\n|---|---|---|\n| W1 | 20 | 1 |\n| W2 | 30 | 2 |", "bar", true);
-  expect(stack).toHaveLength(1);
-  expect(stack![0]!.series.map((x) => x.name)).toEqual(["feat", "perf"]); // perf's 1, 2 is data, not a rank
-  expect(stack![0]!.stacked).toBe(true);
-});
-
-test("more than four series on one scale stay a table rather than dropping a column", () => {
-  const five =
-    "| Week | feat | fix | perf | docs | Other |\n|---|---|---|---|---|---|\n| W1 | 10 | 8 | 3 | 2 | 6 |\n| W2 | 12 | 9 | 1 | 4 | 5 |";
-  expect(specs(five, "bar", true)).toBeNull();
-  expect(specs(five)).toBeNull();
-});
-
-test("a stack with a part that isn't all numbers stays a table: dropping the part would fake the totals", () => {
-  expect(
-    specs(
-      "| Month | Sales | Renewals | Other |\n|---|---|---|---|\n| Jan | 10 | 20 | 30 |\n| Feb | 11 | 21 | n/a |\n| Mar | 12 | 22 | 32 |",
+test("measures on scales over 5× apart or in another unit get a chart each; a stack of bars never splits", () => {
+  const cases: [name: string, src: string, type: string, stacked: boolean, want: object[]][] = [
+    ["two scales", TWO_SCALES, "bar", false, [{ names: ["Commits"] }, { names: ["Lines"] }]],
+    ["a line can't stack", TWO_SCALES, "line", true, [{ names: ["Commits"] }, { names: ["Lines"] }]],
+    [
+      "a stack with a small part", // perf's 1, 2 is data, not a rank
+      "| Week | feat | perf |\n|---|---|---|\n| W1 | 20 | 1 |\n| W2 | 30 | 2 |",
       "bar",
       true,
-    ),
-  ).toBeNull();
-});
-
-test("only a bar chart stacks: a stacked hint on a line still splits measures apart", () => {
-  const src = "| Week | Commits | Lines |\n|---|---|---|\n| W1 | 5 | 900 |\n| W2 | 9 | 1,400 |";
-  expect(specs(src, "line", true)!.map((s) => [s.series.length, s.stacked])).toEqual([
-    [1, false],
-    [1, false],
-  ]);
-});
-
-test("a percent column carries its unit", () => {
-  expect(specs("| Phase | fix % |\n|---|---|\n| a | 56 |\n| b | 65 |")![0]).toMatchObject({ unit: "%", series: [{ name: "fix" }] });
-});
-
-test("a % column never lends its unit to a count column: mixed units chart apart", () => {
-  const s = specs("| Repo | Commits | Coverage % |\n|---|---|---|\n| a | 120 | 80 |\n| b | 340 | 65 |");
-  expect(s!.map((x) => [x.series.map((sr) => sr.name), x.unit])).toEqual([
-    [["Commits"], ""],
-    [["Coverage"], "%"],
-  ]);
+      [{ names: ["feat", "perf"], stacked: true }],
+    ],
+    [
+      "a % beside a count",
+      "| Repo | Commits | Coverage % |\n|---|---|---|\n| a | 120 | 80 |\n| b | 340 | 65 |",
+      "bar",
+      false,
+      [{ names: ["Commits"] }, { names: ["Coverage"], unit: "%" }],
+    ],
+  ];
+  for (const [name, src, type, stacked, want] of cases)
+    expect(
+      specs(src, type, stacked)!.map((s) => ({ names: s.series.map((x) => x.name), stacked: s.stacked, unit: s.unit })),
+      name,
+    ).toEqual(want.map((w) => ({ names: [], stacked: false, unit: "", ...w })));
 });
 
 test("gridlines land on round steps", () => {

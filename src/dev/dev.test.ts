@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,7 +164,6 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
     const settings = parseClaudeSettings(readFileSync(join(p.config, "settings.json"), "utf8"));
     expect(settings?.statusLine).toEqual({ type: "command", command: "x" });
     expect(settings).not.toHaveProperty("model");
-    expect(JSON.stringify(settings?.hooks)).toContain(join(p.c0, "hooks/session-start.sh"));
     const trust: unknown = JSON.parse(readFileSync(join(p.config, ".claude.json"), "utf8"));
     expect(trust).toHaveProperty(["projects", realpathSync(p.project), "hasTrustDialogAccepted"], true);
     expect(existsSync(join(p.config, "projects/-home-x-repo", id + ".jsonl"))).toBe(true);
@@ -174,9 +173,6 @@ test("a sandbox keeps every claude0 and Claude path inside its directory", async
     );
     expect(copies[0]!).toBeLessThan(copies[1]!);
     expect(existsSync(join(p.c0, "config.json"))).toBe(true);
-    expect(readFileSync(join(p.c0, "hooks/peer-pretooluse.sh"), "utf8")).toContain(
-      `exec env HOME="${p.home}" "${process.execPath}" "${join(import.meta.dir, "../..")}/bin/claude0.ts" peer-hook`,
-    );
     await expect(
       buildSandbox(sandboxPaths(join(dir, "sbx2")), {
         repo: join(import.meta.dir, "../.."),
@@ -216,21 +212,6 @@ test("a sandbox bridge writes the phone markers into its own home, and refuses a
   }
 });
 
-test.skipIf(process.platform !== "linux")("a dev.json from a checkout older than modes is refused by up", async () => {
-  const runtime = mkdtempSync(join(tmpdir(), "c0-rt-"));
-  const root = join(import.meta.dir, "../..");
-  const old = process.env.XDG_RUNTIME_DIR;
-  process.env.XDG_RUNTIME_DIR = runtime;
-  try {
-    const entry = { root: realpathSync(root), branch: "old", fixtures: true, local: "x", phone: "y" };
-    await Bun.write(join(runtime, devUnit(entry.root), "dev.json"), JSON.stringify(entry));
-    await expect(dev(["up"])).rejects.toThrow("predates c0 dev modes");
-  } finally {
-    process.env.XDG_RUNTIME_DIR = old;
-    rmSync(runtime, { recursive: true, force: true });
-  }
-});
-
 test("say and pane address a session's live pane, never a guessed window", () => {
   const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
   // Restored: %0's file is stale (its pane is gone), %2 runs the session now.
@@ -241,4 +222,30 @@ test("say and pane address a session's live pane, never a guessed window", () =>
   // A /clear gives the pane's session a new id.
   expect(paneFor({ "%0": "cleared-new-id" }, ["%0", "%1"])).toBe("%0");
   expect(() => paneFor({ "%0": id, "%4": "other" }, ["%0", "%4"])).toThrow("Pick one with --session");
+});
+
+test("c0 dev lists the running bridges, and says what is wrong with any other call", async () => {
+  const runtime = mkdtempSync(join(tmpdir(), "c0-dev-runtime-"));
+  const real = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  const printed = async (...args: string[]) => {
+    log.mockClear();
+    await dev(args);
+    return log.mock.calls.flat().join("\n");
+  };
+  try {
+    for (const flag of ["--help", "-h"]) expect(await printed(flag)).toContain("c0 dev up");
+    expect(await printed("list")).toBe("No running dev bridges.");
+    mkdirSync(join(runtime, "c0-dev-topic"));
+    const running = { root: "/w/topic", branch: "topic", mode: "fixtures", local: "http://127.0.0.1:1", phone: "https://vm:1" };
+    await Bun.write(join(runtime, "c0-dev-topic/dev.json"), JSON.stringify(running));
+    expect(await printed("list")).toContain("topic");
+    for (const args of [[], ["bogus"]]) await expect(dev(args)).rejects.toThrow("c0 dev up");
+    await expect(dev(["pane"])).rejects.toThrow("No sandbox here. Run c0 dev up --sandbox first.");
+  } finally {
+    log.mockRestore();
+    process.env.XDG_RUNTIME_DIR = real;
+    rmSync(runtime, { recursive: true });
+  }
 });

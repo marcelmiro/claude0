@@ -53,112 +53,101 @@ const toolResult = { type: "user", message: { role: "user", content: [{ type: "t
 const say = (text: string) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
 const bookkeeping = { type: "system", subtype: "turn_duration" };
 
-test("readTurnEnd: a typed prompt's turn is not harness-started", async () => {
-  const path = transcript([human("fix it"), toolUse, toolResult, say("Pushed. Waiting on CI."), bookkeeping]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Pushed. Waiting on CI.", harnessStarted: false });
+const peer = {
+  type: "user",
+  isMeta: true,
+  turnOrigin: "peer",
+  origin: { kind: "peer" },
+  message: { role: "user", content: "Another Claude session sent a message:\n<agent-message>…" },
+};
+const queued = (prompt: string) => ({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt } });
+const bigResult = {
+  type: "user",
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(40_000) }] },
+};
+
+test.each<[string, object[], { text: string; harnessStarted: boolean } | null]>([
+  ["a typed prompt's", [human("fix it"), toolUse, toolResult, say("Pushed."), bookkeeping], { text: "Pushed.", harnessStarted: false }],
+  [
+    "a task notification's, though the turn before was typed",
+    [human("go"), say("started"), notification, toolUse, toolResult, say("Round 2 pushed.")],
+    { text: "Round 2 pushed.", harnessStarted: true },
+  ],
+  ["an agent's hand-back", [human("go"), say("x"), peer, say("Report read.")], { text: "Report read.", harnessStarted: true }],
+  [
+    "a notification's, with a prompt typed into it: yours",
+    [notification, toolUse, queued("also check the logs"), toolResult, say("Checked.")],
+    { text: "Checked.", harnessStarted: false },
+  ],
+  [
+    "a notification's, with another notification absorbed",
+    [notification, toolUse, queued("<task-notification>\n<task-id>b2</task-id>"), toolResult, say("Both done.")],
+    { text: "Both done.", harnessStarted: true },
+  ],
+  [
+    "a compaction's continuation: the origin of the turn it continues",
+    [
+      {
+        type: "user",
+        turnOrigin: "peer",
+        message: { role: "user", content: "This session is being continued from a previous conversation…" },
+      },
+      say("Resumed the round."),
+    ],
+    { text: "Resumed the round.", harnessStarted: true },
+  ],
+  [
+    "a record from before `turnOrigin`: by origin.kind",
+    [{ type: "user", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>…" } }, say("Done.")],
+    { text: "Done.", harnessStarted: true },
+  ],
+  [
+    "one that ends on a tool call: its last text",
+    [notification, say("Arming the wait."), toolUse, toolResult],
+    { text: "Arming the wait.", harnessStarted: true },
+  ],
+  [
+    "one longer than the first window read",
+    [notification, ...Array.from({ length: 6 }, () => bigResult), say("Long round done.")],
+    { text: "Long round done.", harnessStarted: true },
+  ],
+  [
+    "one whose multi-byte start record straddles a window edge",
+    [human("hi"), say("ok"), { ...notification, message: { role: "user", content: "→".repeat(30_000) } }, say("Round done.")],
+    { text: "Round done.", harnessStarted: true },
+  ],
+  ["one whose start isn't in the file: unreadable", [toolResult, say("orphan")], null],
+  ["one with no text yet: unreadable, not the turn before", [notification, say("Round done."), human("stop"), toolUse, toolResult], null],
+])("readTurnEnd: %s", async (_name, records, turn) => {
+  expect(await readTurnEnd(transcript(records))).toEqual(turn);
 });
 
-test("readTurnEnd: a task notification's turn is harness-started, and only the latest turn counts", async () => {
-  const path = transcript([human("go"), say("started"), notification, toolUse, toolResult, say("Round 2 pushed.")]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Round 2 pushed.", harnessStarted: true });
-});
-
-test("readTurnEnd: an agent's hand-back (a peer turn, recorded as meta) is harness-started", async () => {
-  const peer = {
-    type: "user",
-    isMeta: true,
-    turnOrigin: "peer",
-    origin: { kind: "peer" },
-    message: { role: "user", content: "Another Claude session sent a message:\n<agent-message>…" },
-  };
-  expect(await readTurnEnd(transcript([human("go"), say("x"), peer, say("Report read.")]))).toEqual({
-    text: "Report read.",
-    harnessStarted: true,
-  });
-});
-
-test("readTurnEnd: a prompt typed into a notification's turn makes it yours", async () => {
-  const queued = { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "also check the logs" } };
-  const path = transcript([notification, toolUse, queued, toolResult, say("Checked.")]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Checked.", harnessStarted: false });
-});
-
-test("readTurnEnd: a queued task notification absorbed mid-turn doesn't", async () => {
-  const absorbed = {
-    type: "attachment",
-    attachment: { type: "queued_command", commandMode: "prompt", prompt: "<task-notification>\n<task-id>b2</task-id>" },
-  };
-  const path = transcript([notification, toolUse, absorbed, toolResult, say("Both done.")]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Both done.", harnessStarted: true });
-});
-
-test("readTurnEnd: a compaction's continuation record keeps the origin of the turn it continues", async () => {
-  const continued = {
-    type: "user",
-    turnOrigin: "peer",
-    message: { role: "user", content: "This session is being continued from a previous conversation…" },
-  };
-  expect(await readTurnEnd(transcript([continued, say("Resumed the round.")]))).toEqual({
-    text: "Resumed the round.",
-    harnessStarted: true,
-  });
-});
-
-test("readTurnEnd: records from before `turnOrigin` fall back to origin.kind", async () => {
-  const old = { type: "user", origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>…" } };
-  expect(await readTurnEnd(transcript([old, say("Done.")]))).toEqual({ text: "Done.", harnessStarted: true });
-});
-
-test("readTurnEnd: the final text is the last one with text, past trailing tool calls", async () => {
-  const path = transcript([notification, say("Arming the wait."), toolUse, toolResult]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Arming the wait.", harnessStarted: true });
-});
-
-test("readTurnEnd: a turn whose start isn't in the file, or with no text, reads as null", async () => {
-  expect(await readTurnEnd(transcript([toolResult, say("orphan")]))).toBeNull();
-  expect(await readTurnEnd(transcript([human("go"), toolUse]))).toBeNull();
+test("readTurnEnd: a missing file is unreadable", async () => {
   expect(await readTurnEnd(`${dir}/missing.jsonl`)).toBeNull();
 });
 
-test("readTurnEnd: a turn longer than the first window is read whole", async () => {
-  const big = {
-    type: "user",
-    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "x".repeat(40_000) }] },
-  };
-  const path = transcript([notification, ...Array.from({ length: 6 }, () => big), say("Long round done.")]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Long round done.", harnessStarted: true });
+test.each([
+  ["a question at the end", "Merged the fix. Should I also backfill?", true],
+  ["a Needs you line above the end", `Needs you: merge #12 (I recommend yes)\n\n${"detail ".repeat(60)}`, true],
+  ["a bold one", "**Needs you:** answer Q1–Q2", true],
+  ["a question ending on a link", "Should I merge [PR #50](https://github.com/o/r/pull/50)?", true],
+  ["a question ending on a bare URL", "Is it live at https://example.com/a?", true],
+  ["a status line", "Running: CI on #12, ETA 8m, armed: ci-wait", false],
+  ["a ? in a code block", "Ran it:\n```\nif x? y : z\n```\nAll green.", false],
+  ["a ? in inline code", "Polling `gh api repos/x?per_page=1` until it lands.", false],
+  ["a ? in a URL", "See https://example.com/a?b=1 for the run.", false],
+  ["a question far above the end", `Why did it fail? It was the cache.\n${"detail ".repeat(60)}`, false],
+])("asksUser: %s", (_name, text, asks) => {
+  expect(asksUser(text)).toBe(asks);
 });
 
-test("readTurnEnd: a multi-byte start record across a window edge is read whole", async () => {
-  const wide = { ...notification, message: { role: "user", content: "→".repeat(30_000) } };
-  const path = transcript([human("hi"), say("ok"), wide, say("Round done.")]);
-  expect(await readTurnEnd(path)).toEqual({ text: "Round done.", harnessStarted: true });
-});
-
-test("asksUser: a question near the end, or a Needs you line anywhere", () => {
-  expect(asksUser("Merged the fix. Should I also backfill?")).toBe(true);
-  expect(asksUser("Needs you: merge #12 (I recommend yes)\n\nRunning: CI")).toBe(true);
-  expect(asksUser("**Needs you:** answer Q1–Q2")).toBe(true);
-  expect(asksUser("Running: CI on #12, ETA 8m, armed: ci-wait")).toBe(false);
-});
-
-test("asksUser: a question ending on a link or a bare URL still asks", () => {
-  expect(asksUser("Should I merge [PR #50](https://github.com/o/r/pull/50)?")).toBe(true);
-  expect(asksUser("Is it live at https://example.com/a?")).toBe(true);
-});
-
-test("asksUser: question marks in code, URLs, or far above the end ask nothing", () => {
-  expect(asksUser("Ran it:\n```\nif x? y : z\n```\nAll green.")).toBe(false);
-  expect(asksUser("Polling `gh api repos/x?per_page=1` until it lands.")).toBe(false);
-  expect(asksUser("See https://example.com/a?b=1 for the run.")).toBe(false);
-  expect(asksUser(`Why did it fail? It was the cache.\n${"detail ".repeat(60)}`)).toBe(false);
-});
-
-test("endsRunning: only a Running status line as the last line", () => {
-  expect(endsRunning("Pushed round 3.\n\nRunning: Codex review on 1a2b, ETA ~15 min, armed: wait_codex")).toBe(true);
-  expect(endsRunning("**Running:** CI, armed: ci-wait\n")).toBe(true);
-  expect(endsRunning("Running: CI\n\nDone — close me.")).toBe(false);
-  expect(endsRunning("Still running the backfill.")).toBe(false);
+test.each([
+  ["as the last line", "Pushed round 3.\n\nRunning: Codex review on 1a2b, ETA ~15 min, armed: wait_codex", true],
+  ["in bold", "**Running:** CI, armed: ci-wait\n", true],
+  ["above another status", "Running: CI\n\nDone — close me.", false],
+  ["in prose", "Still running the backfill.", false],
+])("endsRunning: a Running line %s", (_name, text, ends) => {
+  expect(endsRunning(text)).toBe(ends);
 });
 
 test("holdsAlert: holds a harness-started or still-running turn that asks nothing, with an own wait", () => {
@@ -184,39 +173,27 @@ test("hasOwnWait: only a non-service task the current process launched", () => {
 const held = { since: 10_000, sessionId: "s1" };
 const pane = { sessionId: "s1", status: "ready" as const, viewed: false, ownWait: true, turnHolds: true };
 
-test("stepHold: dropped on a new turn, another session, or a viewed pane", () => {
-  expect(stepHold(held, { ...pane, status: "running" }, 20_000).kind).toBe("drop");
-  expect(stepHold(held, { ...pane, status: "waiting" }, 20_000).kind).toBe("drop");
-  expect(stepHold(held, { ...pane, sessionId: "s2" }, 20_000).kind).toBe("drop");
-  expect(stepHold(held, { ...pane, sessionId: undefined, status: undefined }, 20_000).kind).toBe("drop");
-  expect(stepHold(held, { ...pane, viewed: true }, 20_000).kind).toBe("drop");
+const gone = { ...pane, ownWait: false };
+const lateGone = { ...held, waitGoneSince: 20_000 };
+const release = { kind: "release", since: held.since } as const;
+
+test.each<[string, ...Parameters<typeof stepHold>, ReturnType<typeof stepHold>]>([
+  ["dropped once a new turn runs", held, { ...pane, status: "running" }, 20_000, { kind: "drop" }],
+  ["dropped once a prompt is up", held, { ...pane, status: "waiting" }, 20_000, { kind: "drop" }],
+  ["dropped for another session in the pane", held, { ...pane, sessionId: "s2" }, 20_000, { kind: "drop" }],
+  ["dropped once the pane is viewed", held, { ...pane, viewed: true }, 20_000, { kind: "drop" }],
+  ["kept while the wait runs, forgetting that it looked gone", { ...held, waitGoneSince: 15_000 }, pane, 20_000, { kind: "keep", held }],
+  ["released at the cap", held, pane, held.since + HOLD_CAP_MS, release],
+  ["released when a final question landed late", held, { ...pane, turnHolds: false }, 20_000, release],
+  ["kept when the wait has just gone", held, gone, 20_000, { kind: "keep", held: lateGone }],
+  ["kept within the grace", lateGone, gone, 20_000 + WAIT_GONE_GRACE_MS - 1, { kind: "keep", held: lateGone }],
+  ["released after it", lateGone, gone, 20_000 + WAIT_GONE_GRACE_MS, release],
+])("stepHold: %s", (_name, hold, now, at, step) => {
+  expect(stepHold(hold, now, at)).toEqual(step);
 });
 
-test("stepHold: kept while the wait runs, released at the cap", () => {
-  expect(stepHold({ ...held, waitGoneSince: 15_000 }, pane, 20_000)).toEqual({ kind: "keep", held });
-  expect(stepHold(held, pane, held.since + HOLD_CAP_MS)).toEqual({ kind: "release", since: held.since });
-});
-
-test("stepHold: released only after the wait has been gone for the grace", () => {
-  const gone = { ...pane, ownWait: false };
-  const first = stepHold(held, gone, 20_000);
-  expect(first).toEqual({ kind: "keep", held: { ...held, waitGoneSince: 20_000 } });
-  expect(stepHold({ ...held, waitGoneSince: 20_000 }, gone, 20_000 + WAIT_GONE_GRACE_MS - 1).kind).toBe("keep");
-  expect(stepHold({ ...held, waitGoneSince: 20_000 }, gone, 20_000 + WAIT_GONE_GRACE_MS)).toEqual({ kind: "release", since: held.since });
-});
-
-test("readTurnEnd: a turn with no text of its own is unreadable, not the previous turn", async () => {
-  const path = transcript([notification, say("Round done."), human("stop"), toolUse, toolResult]);
-  expect(await readTurnEnd(path)).toBeNull();
-});
-
-test("stepHold: released once the turn's text no longer holds (a final question landed late)", () => {
-  expect(stepHold(held, { ...pane, turnHolds: false }, 20_000)).toEqual({ kind: "release", since: held.since });
-});
-
-test("stillHolds: the next turn starting reads as unreadable and keeps the hold; a late question releases it", async () => {
-  const next = transcript([notification, say("Round done.\n\nRunning: CI"), notification]);
-  expect(stillHolds(await readTurnEnd(next))).toBe(true);
-  const late = transcript([notification, say("Round done. Merge it?")]);
-  expect(stillHolds(await readTurnEnd(late))).toBe(false);
+test("stillHolds: the next turn starting reads as unreadable and keeps the hold; a late question releases it", () => {
+  expect(stillHolds(null)).toBe(true);
+  expect(stillHolds({ text: "Round done.", harnessStarted: true })).toBe(true);
+  expect(stillHolds({ text: "Round done. Merge it?", harnessStarted: true })).toBe(false);
 });

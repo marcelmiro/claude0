@@ -2,30 +2,17 @@ import { test, expect } from "bun:test";
 import { classifyActivity, PRESENCE_WINDOW_MS } from "./presence";
 
 const NOW = 1_800_000_000_000; // ms
-const sec = (ms: number) => ms / 1000;
+const ago = (ms: number) => (NOW - ms) / 1000;
 
-test("no clients ⇒ absent", () => {
-  expect(classifyActivity([], NOW)).toBe("absent");
-});
-
-test("activity inside the window ⇒ present (boundary inclusive)", () => {
-  expect(classifyActivity([sec(NOW)], NOW)).toBe("present");
-  expect(classifyActivity([sec(NOW - PRESENCE_WINDOW_MS)], NOW)).toBe("present");
-});
-
-test("activity past the window ⇒ absent", () => {
-  expect(classifyActivity([sec(NOW - PRESENCE_WINDOW_MS - 1000)], NOW)).toBe("absent");
-});
-
-test("newest client wins among idle ones", () => {
-  const idle = sec(NOW - 10 * PRESENCE_WINDOW_MS);
-  expect(classifyActivity([idle, sec(NOW - 1000), idle], NOW)).toBe("present");
-});
-
-test("unparseable or zero epochs ⇒ unknown, not absent", () => {
-  expect(classifyActivity([NaN], NOW)).toBe("unknown");
-  expect(classifyActivity([0], NOW)).toBe("unknown");
-  // One garbage row must not hide a real client: NaN would poison Math.max.
-  expect(classifyActivity([sec(NOW), 0], NOW)).toBe("present");
-  expect(classifyActivity([NaN, sec(NOW)], NOW)).toBe("present");
+test.each<[string, number[], ReturnType<typeof classifyActivity>]>([
+  ["no clients", [], "absent"],
+  ["typing at the edge of the window", [ago(PRESENCE_WINDOW_MS)], "present"],
+  ["idle past the window", [ago(PRESENCE_WINDOW_MS + 1000)], "absent"],
+  ["one active among idle ones", [ago(10 * PRESENCE_WINDOW_MS), ago(1000), ago(10 * PRESENCE_WINDOW_MS)], "present"],
+  ["unparseable: a failed probe, not away", [NaN], "unknown"],
+  ["zero: a failed probe, not away", [0], "unknown"],
+  // NaN would poison Math.max.
+  ["a garbage row beside a real client", [NaN, ago(0)], "present"],
+])("%s", (_name, epochs, presence) => {
+  expect(classifyActivity(epochs, NOW)).toBe(presence);
 });
