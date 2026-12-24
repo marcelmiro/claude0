@@ -135,7 +135,6 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       empty: !s.firstPrompt || undefined,
       reason: pending?.name === "AskUserQuestion" && pending.question ? "question" : s.status === "waiting" ? "approval" : "turn-done",
       since,
-      running: eff === "running" || undefined,
       script: scriptWait ? true : undefined,
       // a Running ⏳ row ages from when the script-wait STATE began (age = time
       // in state, like every other section): the observed turn→script
@@ -219,9 +218,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   for (const p of prevRows) {
     if (byId.has(p.id)) continue;
     // a preserved row has NO live pane this tick — drop the stale activity
-    // (`real` still points at the killed pane, `running`/`script` describe a
-    // state that ended with it) so Enter resumes instead of chasing a ghost
-    const kept: InboxSession = { ...p, real: undefined, running: undefined, script: undefined, scriptSince: undefined };
+    // (`real` still points at the killed pane, `script` describes a state that
+    // ended with it) so Enter resumes instead of chasing a ghost
+    const kept: InboxSession = { ...p, real: undefined, script: undefined, scriptSince: undefined };
     const archivedAt = arch.get(p.id);
     if (disp.has(p.id) || (archivedAt !== undefined && now - archivedAt < 86_400_000)) {
       rows.push(kept);

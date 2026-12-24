@@ -68,7 +68,6 @@ export interface InboxSession {
   reason: "question" | "approval" | "turn-done";
   /** When it entered its current activity state. */
   since: number;
-  running?: boolean;
   disposition?: Disposition;
   archivedAt?: number;
   /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
@@ -129,7 +128,6 @@ export function parseInboxSession(text: string): SnapshotRow | null {
     name: v.name,
     reason: v.reason,
     since: v.since,
-    running: bool(v.running),
     fromSnooze: bool(v.fromSnooze),
     real:
       isRecord(real) && has(real, "paneId", "string") && has(real, "target", "string") && hasOneOf(real, "status", PANE_STATUSES)
@@ -234,7 +232,7 @@ export function sectionOf(s: InboxSession, now: number): Section | null {
     }
     return "parked";
   }
-  if (s.running) return "running";
+  if (s.real?.status === "running") return "running";
   // Every live session sitting at a prompt is unfinished business: it files
   // under Needs You until dispatched — reply, snooze, block, or archive. (A
   // neutral OPEN bucket for prompt-sitters existed briefly; lived-with verdict

@@ -10,6 +10,9 @@ import * as sessionState from "./session-state";
 import * as state from "./state";
 import * as tmux from "./tmux";
 
+/** A live pane mid-turn. */
+const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
+
 const parent = crypto.randomUUID();
 const child = crypto.randomUUID();
 const file = `/tmp/handoff-${child}.md`;
@@ -196,7 +199,7 @@ test("a fork of a handoff shares its root, independent of inbox order, archive a
     reason: "turn-done",
     since: 10 - i,
   }));
-  rows[3]!.running = true;
+  rows[3]!.real = RUNNING;
   store.saveSnapshot(
     rows.map((s) => ({ sessionId: s.id, data: JSON.stringify(s) })),
     10,

@@ -100,6 +100,9 @@ describe("wakeBanner", () => {
 
 import { deriveSections, effectiveSince, isWoken, sectionOf, showsWokeMark, type InboxSession } from "./inbox-model";
 
+/** A live pane mid-turn. */
+const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
+
 const M = 60_000;
 const H = 3_600_000;
 const D = 86_400_000;
@@ -126,7 +129,7 @@ describe("sectionOf", () => {
   });
 
   test("a running session files under running", () => {
-    expect(sectionOf(sess({ running: true }), NOW)).toBe("running");
+    expect(sectionOf(sess({ real: RUNNING }), NOW)).toBe("running");
   });
 
   test("archived wins over disposition", () => {
@@ -151,7 +154,7 @@ describe("showsWokeMark", () => {
 
   test("a wake prompt's finished turn shows it in Needs You, never while it runs or once re-parked", () => {
     expect(showsWokeMark(sess({ fromSnooze: true }), NOW)).toBe(true);
-    expect(showsWokeMark(sess({ fromSnooze: true, running: true }), NOW)).toBe(false);
+    expect(showsWokeMark(sess({ fromSnooze: true, real: RUNNING }), NOW)).toBe(false);
     expect(showsWokeMark(sess({ fromSnooze: true, disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
   });
 });
@@ -170,8 +173,8 @@ describe("deriveSections", () => {
       [
         sess({ id: "young", since: NOW - M }),
         sess({ id: "old", since: NOW - D }),
-        sess({ id: "run-new", since: NOW - 2 * M, running: true }),
-        sess({ id: "run-script", since: NOW - M, running: true, script: true, scriptSince: NOW - H }),
+        sess({ id: "run-new", since: NOW - 2 * M, real: RUNNING }),
+        sess({ id: "run-script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
       ],
       NOW,
     );
