@@ -10,11 +10,12 @@
     "prepare": "husky",
     "setup": "bun install && bun bin/claude0.ts setup",
     "status": "bun run src/monitor.ts",
-    "test": "bun test",
+    "test": "bun test --parallel=4",
+    "test:claude": "CLAUDE0_E2E_REAL=1 bun test ./src/e2e/sessions.test.ts --timeout 180000 --max-concurrency 4",
     "typecheck": "bun scripts/require-bun.ts && bun check --no-script && bun check --no-script -p tsconfig.web.json && bun check --no-script -p tsconfig.sw.json",
     "lint": "bun scripts/lint.ts",
     "fmt": "bun scripts/require-bun.ts && bun fmt --no-script",
-    "check": "bun run typecheck && bun run lint && bun run fmt --check && bun test",
+    "check": "bun run typecheck && bun run lint && bun run fmt --check && bun run test",
     "shoot": "bun run scripts/shoot.ts"
   },
   "devDependencies": {

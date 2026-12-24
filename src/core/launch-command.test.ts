@@ -43,7 +43,7 @@ describe("claudeCommand", () => {
     const src = `${import.meta.dir}/..`;
     const others: string[] = [];
     for await (const file of new Glob("**/*.ts").scan({ cwd: src })) {
-      if (/\.test\.ts$|^dev\/|^core\/(tmux|launch-command)\.ts$/.test(file)) continue;
+      if (/\.test\.ts$|^(dev|e2e)\/|^core\/(tmux|launch-command)\.ts$/.test(file)) continue;
       const code = (await Bun.file(`${src}/${file}`).text()).replace(/^\s*(\/\/|\/?\*).*$/gm, "");
       if (/tmux new-window|claude (-r|--resume|--session-id)\b/.test(code)) others.push(file);
     }

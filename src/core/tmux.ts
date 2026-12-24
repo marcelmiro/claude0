@@ -96,13 +96,13 @@ export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "w
 }
 
 /**
- * The pane's visible text plus up to 50 lines of scrollback (`visible`: without); "" when tmux fails.
+ * The pane's visible text plus up to 50 lines of scrollback; "" when tmux fails.
  * `detectStatus` patterns need a pane wide enough that the spinner and prompt lines don't wrap.
  * Don't reflow a pane to get that: only sessions without a native or hook-log status depend on it.
  */
-export async function capturePane(paneId: string, options?: { escapes?: boolean; visible?: boolean }): Promise<string> {
+export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
   try {
-    const args = ["-t", paneId, "-p", "-J", ...(options?.visible ? [] : ["-S", "-50"])];
+    const args = ["-t", paneId, "-p", "-J", "-S", "-50"];
     if (options?.escapes) args.push("-e");
     const output = await retryOnDeadline(() => Bun.$`tmux capture-pane ${args}`.quiet().text(), 5000, "tmux capture-pane");
     return output;
@@ -179,8 +179,8 @@ export async function sendTextAndEnter(paneId: string, text: string): Promise<bo
 }
 
 /** `key` is a tmux key name ("Up", "C-u"). False: see `typeInto`. */
-export async function sendKey(paneId: string, key: string): Promise<boolean> {
-  return typeInto(paneId, [key]);
+export async function sendKey(paneId: string, key: string, times = 1): Promise<boolean> {
+  return typeInto(paneId, ["-N", String(times), key]);
 }
 
 /** Sends no Enter. False: see `typeInto`. */

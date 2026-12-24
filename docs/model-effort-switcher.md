@@ -4,8 +4,7 @@ How portkey's `Model · Effort` picker reads and changes a session's model and r
 effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 `core/session-api.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`,
 `setSessionModelEffort`, `commandConfirmation`), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
-`test/smoke/model-effort.sh`, opt-in because it drives real sessions (not part of
-`bun test`).
+`src/e2e/sessions.test.ts` ([testing](testing.md)).
 
 ## The sheet
 
@@ -16,6 +15,9 @@ effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
 - The ⋯ session sheet has a row whose label is the current values (`Opus · High`) and opens
   the picker. It renders only for the open conversation with a live pane, because the values
   come from the loaded transcript's pane scrape. An unparsed value reads as `—`.
+- Ultracode is a switch beside the effort level since 2.1.358, on for this session only. `/effort
+ultracode` turns it on; only the slider at the Mac (`/effort`, then Tab) turns it off, and the
+  sheet doesn't show whether it is on.
 - Ultracode's session-only scope is a hint line under the chip row. The sheet also states a
   model switch's cost: it re-reads the whole conversation on Claude's next step.
 

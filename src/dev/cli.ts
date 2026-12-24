@@ -7,7 +7,7 @@ import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
 import { has, isOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
-import { inputBoxRow } from "../core/session-api";
+import { inputBox } from "../core/session-api";
 import { loadPaneSessions } from "../core/state";
 import { tmuxRows } from "../core/tmux-rows";
 import { sandboxDir, sandboxPaths } from "./sandbox";
@@ -190,8 +190,8 @@ export async function dev(args: string[]) {
     if (command === "pane") return console.log(target);
     // A dialog covering the box would take the text as answers (ADR 31).
     const screen = (await Bun.$`tmux -S ${p.socket} capture-pane -p -t ${target}`.quiet().text()).split("\n");
-    const row = inputBoxRow(screen);
-    if (row < 0 || !screen[row]!.startsWith("❯"))
+    const box = inputBox(screen);
+    if (!box || screen[box.row]!.startsWith("!"))
       throw new Error(`Pane ${target} shows no Claude input box. Look with c0 dev tmux capture-pane -p -t ${target}.`);
     // Enter goes separately so a paste burst can't swallow it.
     await Bun.$`tmux -S ${p.socket} send-keys -t ${target} -l -- ${text.join(" ")}`.quiet();

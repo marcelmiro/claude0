@@ -193,13 +193,16 @@ let cacheAt = 0;
  * `fresh` skips the cache, for a caller timing a change it just caused.
  */
 export async function nativeStatus(sessionId: string, { fresh = false } = {}): Promise<SessionStatus | null> {
-  const now = Date.now();
-  if (fresh || !cache || now - cacheAt > TTL_MS) {
-    cache = await loadNativeStatuses();
-    cacheAt = now;
-  }
-  const status = cache.get(sessionId) ?? null;
+  const statuses = fresh || !cache || Date.now() - cacheAt > TTL_MS ? await refreshNativeStatuses() : cache;
+  const status = statuses.get(sessionId) ?? null;
   return status === "running" && questionHeld(sessionId) ? "waiting" : status;
+}
+
+export async function refreshNativeStatuses(): Promise<Map<string, SessionStatus>> {
+  const now = Date.now();
+  cache = await loadNativeStatuses();
+  cacheAt = now;
+  return cache;
 }
 
 let parkedCache: Map<string, string> | null = null;

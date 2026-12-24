@@ -1,0 +1,177 @@
+/**
+ * Portkey's main screens as a person uses them: a headless Chrome taps the real page, the real bridge
+ * answers and the stand-in Claude replies (docs/testing.md).
+ */
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { DEVICES, evaluate, hold, launchChrome, navigate, tap, type, waitForSelector } from "./phone-browser";
+import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox";
+
+const say = (word: string) => `Reply with just: ${word}`;
+const THINK = "Think until I stop you.";
+const COLOUR = 'Ask me one question "Which colour?" with options Red, Green, Blue.';
+const BOX = ".screen.detail textarea";
+const PROMPT = ".bubble.user";
+const REPLY = ".bubble.doc";
+
+setDefaultTimeout(60_000);
+
+let box: Sandbox;
+let chrome: Awaited<ReturnType<typeof launchChrome>>;
+beforeAll(async () => {
+  [box, chrome] = await Promise.all([startSandbox(), launchChrome()]);
+});
+afterAll(async () => {
+  await Promise.all([box?.stop(), chrome?.close()]);
+});
+
+/** A phone with the app open on `path`, and what a thumb can do with it. */
+async function phone(path = "") {
+  const cdp = await chrome.phone(DEVICES.iphone);
+  await navigate(cdp, `${box.url}/${path}`);
+  const text = async (selector: string) =>
+    String(await evaluate(cdp, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.innerText).join("\\n")`));
+  const it = {
+    tap: (selector: string, holding?: string) => tap(cdp, selector, holding),
+    hold: (selector: string, holding?: string) => hold(cdp, selector, holding),
+    sees: (selector: string, holding?: string) => waitForSelector(cdp, selector, holding),
+    gone: (selector: string) => until(`${selector} to go`, async () => !(await evaluate(cdp, `!!document.querySelector('${selector}')`))),
+    text,
+    /** What is typed in the message box. */
+    typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
+    typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
+    signal: (on: boolean) =>
+      cdp.send("Network.emulateNetworkConditions", { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }),
+    async send(message: string) {
+      await type(cdp, BOX, message);
+      await tap(cdp, '[aria-label="Send"]');
+    },
+  };
+  return it;
+}
+const openOn = (s: ClaudeSession) => phone(`?s=${s.id}`);
+
+test.concurrent("the list opens a session, and a message sent there gets its answer", async () => {
+  const s = await box.open();
+  await s.message(say("LISTED"));
+  await s.says("assistant: LISTED");
+  const p = await phone();
+  await p.tap(".inboxrow", "LISTED");
+  await p.sees(REPLY, "LISTED");
+  await p.send(say("PONG"));
+  await p.sees(PROMPT, "PONG");
+  await p.sees(REPLY, "PONG");
+  await p.typedIs("");
+  expect((await s.thread()).slice(-2)).toEqual([`user: ${say("PONG")}`, "assistant: PONG"]);
+  await p.tap('[aria-label="Back to sessions"]');
+  await p.sees(".inboxrow");
+});
+
+test.concurrent("Stop before an answer hands the message back to edit", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send(THINK);
+  await p.tap('[aria-label="Stop Claude"]');
+  await p.tap('[aria-label="Confirm stop"]');
+  await p.typedIs(THINK);
+  await p.gone(PROMPT);
+  await p.send(say("EDITED"));
+  await p.sees(REPLY, "EDITED");
+  expect(await s.thread()).toEqual([`user: ${say("EDITED")}`, "assistant: EDITED"]);
+});
+
+test.concurrent("a question is answered on its card", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send(COLOUR);
+  await p.tap(".opt", "Green");
+  await p.sees(REPLY, "Green");
+  await p.gone(".opt");
+  await s.says("assistant: Green");
+});
+
+test.concurrent("a command waits for Allow", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.send("Run exactly this Bash command: touch from-the-phone && echo made");
+  await p.sees(".btn-allow");
+  expect(box.files(box.paths.project)).not.toContain("from-the-phone");
+  await p.tap(".btn-allow");
+  await p.sees(REPLY, "Done.");
+  expect(box.files(box.paths.project)).toContain("from-the-phone");
+});
+
+test.concurrent("a draft at the Mac is taken over with 'use', and sent once", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await s.type(say("BEGUN"));
+  await p.sees(".macdraft-text", "BEGUN");
+  await p.tap(".macdraft-use");
+  await p.typedIs(say("BEGUN"));
+  await p.tap('[aria-label="Send"]');
+  await p.sees(REPLY, "BEGUN");
+  await s.says("assistant: BEGUN");
+  expect(await s.thread()).toEqual([`user: ${say("BEGUN")}`, "assistant: BEGUN"]);
+  await p.gone(".macdraft");
+});
+
+test.concurrent("a rewind from a message drops what came after and puts it back to edit", async () => {
+  const s = await box.open();
+  for (const word of ["KEPT", "DROPPED"]) {
+    await s.message(say(word));
+    await s.says(`assistant: ${word}`);
+  }
+  const p = await openOn(s);
+  await p.hold(PROMPT, "DROPPED");
+  await p.tap(".vrow", "Rewind conversation");
+  await p.tap(".danger-fill");
+  await p.typedIs(say("DROPPED"));
+  await until("the later turn to go", async () => !(await p.text(PROMPT)).includes("DROPPED"));
+  await p.send(say("INSTEAD"));
+  await p.sees(REPLY, "INSTEAD");
+  expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
+});
+
+test.concurrent("an archived session is found in history, restored and answered", async () => {
+  const s = await box.open();
+  await s.message(say("SHELVED"));
+  await s.says("assistant: SHELVED");
+  const p = await openOn(s);
+  await p.tap('[aria-label="Session actions"]');
+  await p.tap(".vrow.danger", "Archive");
+  await p.tap(".danger-fill");
+  await until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
+  await p.tap('[aria-label="Session history"]');
+  await p.tap(".row", "SHELVED");
+  await p.tap(".restore-btn");
+  await p.gone(".restore-btn");
+  await p.send(say("BACK"));
+  await p.sees(REPLY, "BACK");
+});
+
+test.concurrent("a new session starts in the chosen repo and takes its first message", async () => {
+  const p = await phone();
+  await p.tap('[aria-label="New session"]');
+  await p.tap(".nsmain");
+  await p.sees(".screen.detail");
+  await p.send(say("HELLO"));
+  await p.sees(REPLY, "HELLO");
+});
+
+test.concurrent("a message sent with no signal stays on the phone, and Retry sends it once", async () => {
+  const s = await box.open();
+  const p = await openOn(s);
+  await p.sees(BOX);
+  await p.signal(false);
+  await p.send(say("HELD"));
+  await p.sees(".failed-send", "HELD");
+  expect(await s.thread()).toEqual([]);
+  await p.signal(true);
+  await p.tap(".failure-actions button", "Retry here");
+  await p.sees(REPLY, "HELD");
+  await p.gone(".failed-send");
+  expect(await s.thread()).toEqual([`user: ${say("HELD")}`, "assistant: HELD"]);
+});
+
+test("no page threw while these ran", () => {
+  expect(box.log().match(/^client-error:.*/gm)).toBeNull();
+});

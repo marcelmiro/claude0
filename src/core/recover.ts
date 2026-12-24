@@ -78,7 +78,8 @@ async function joinCopies(copies: TranscriptCopy[], target: string): Promise<voi
 }
 
 // Joined file → the join under way. A second call waits for it: two at once would write the same temp
-// file and delete copies the other is still reading. Another process only fails the read, deleting nothing.
+// file and delete copies the other is still reading. Two processes joining within milliseconds of each other
+// can leave some lines in the file twice; none are lost.
 const joining = new Map<string, Promise<void>>();
 
 /**

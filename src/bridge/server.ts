@@ -57,7 +57,7 @@ import {
   macDraft,
   type SendResult,
 } from "../core/session-api";
-import { nativeStatus, parkedJobSessions, shownSessionId } from "../core/session-state";
+import { NATIVE_STATUS_DIR, nativeStatus, parkedJobSessions, refreshNativeStatuses, shownSessionId } from "../core/session-state";
 import { pendingScriptsAt, backgroundLead, screenTotal, withScreenTotals } from "../core/background-tasks";
 import { isValidSessionId, resolveTranscriptPath, resolveTranscriptPaths } from "../core/last-turn";
 import { readTranscriptImage } from "../core/transcript-image";
@@ -517,7 +517,7 @@ function sendResult(r: SendResult): Response {
 async function sendTracked(id: string, send: () => Promise<SendResult>, text: string | null): Promise<SendResult> {
   const { r, mark, from } = await inOrder(id, async () => {
     const from = Date.now();
-    const mark = text !== null && (await nativeStatus(id)) === "running" ? await transcriptMark(id) : null;
+    const mark = text !== null && (await nativeStatus(id, { fresh: true })) === "running" ? await transcriptMark(id) : null;
     return { r: await send(), mark, from };
   });
   if (!r.ok || !mark) return r;
@@ -1454,26 +1454,6 @@ async function watchSubscription(deviceId: string, sessionId: string | null): Pr
   }
 }
 
-/**
- * No hook event says when an interrupted turn ends: Claude's native status leaves "running" ~1.5s
- * after the Escape, so poll for it (`nativeStatus` caches for ~1s). Pushes even at the timeout, so
- * a missed flip doesn't strand the client on "running".
- */
-function reconcileAfterInterrupt(id: string): void {
-  void (async () => {
-    try {
-      for (let i = 0; i < 7; i++) {
-        await Bun.sleep(500);
-        const status = await nativeStatus(id);
-        if (status && status !== "running") break;
-      }
-    } catch (err) {
-      traceCatch(err);
-    }
-    kickSessionsPush(id);
-  })();
-}
-
 function streamResponse(deviceId?: string): Response {
   let self: ReadableStreamDefaultController;
   const body = new ReadableStream({
@@ -2161,9 +2141,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
   },
   "POST interrupt": async (id) => {
     const result = await inOrder(id, () => interruptSession(id));
-    // Also when Claude hadn't stopped in time: the Escape was sent, and no event says when it
-    // lands.
-    if (result.ok || result.reason === "still-running") reconcileAfterInterrupt(id);
+    kickSessionsPush(id);
     return json(result, result.ok ? 200 : 409);
   },
   // Called after a confirmed interrupt-revert: Claude parked the prompt back in the pane's input
@@ -2330,11 +2308,40 @@ export function isAllowedHost(host: string): boolean {
 const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
 const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
 
+/**
+ * Claude writes that a turn ended after its Stop hooks have run, and no hook says an interrupted one
+ * did, so a push on hook events alone leaves the phone on "running".
+ */
+function watchStatuses(): void {
+  const SETTLE_MS = 50; // Claude replaces the file in several events
+  let known: Map<string, SessionStatus> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const check = async () => {
+    timer = null;
+    try {
+      const now = await refreshNativeStatuses();
+      for (const [id, status] of now) if (known && known.get(id) !== status) kickSessionsPush(id);
+      known = now;
+    } catch (err) {
+      traceCatch(err);
+    }
+  };
+  try {
+    watch(NATIVE_STATUS_DIR, () => {
+      timer ??= setTimeout(() => void check(), SETTLE_MS);
+    });
+    void check();
+  } catch (err) {
+    traceCatch(err); // Claude has never run here
+  }
+}
+
 function watchLiveState(): void {
   if (!existsSync(EVENTS_DIR)) {
     console.error("EVENTS_DIR not found: live push disabled; restart bridge after claude0 setup");
   }
   watchEvents((id) => kickSessionsPush(id));
+  watchStatuses();
 
   // The monitor rewrites state.json every ~3s, so push only when the set of ⚡ or held panes
   // changes. Watch the dir: state.json is replaced by rename, and a watch on the file itself would

@@ -493,7 +493,6 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   }
   if (!(await sendKey(paneId, "Enter"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(400);
-  await clearTallPrompt(paneId, expectedText);
   return { ok: true };
 }
 
@@ -1177,7 +1176,7 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
   const stopped = await escapeOutcome(
     async () => mark ?? { ...(await transcriptMark(sessionId)), size: 0 }, // a first turn's file may not exist yet
     async () => nativeStatus(await shownSessionId(sessionId), { fresh: true }),
-    async () => draftText(flattenStyled(await capturePane(paneId, { escapes: true }), true)),
+    () => captureTyped(paneId),
   );
   return stopped ? { ok: true, stopped } : { ok: false, reason: "still-running" };
 }
@@ -1189,8 +1188,8 @@ export async function interruptSession(sessionId: string): Promise<InterruptRepl
  * Claude writes the interrupt marker for a turn it keeps, up to ~100ms after the status goes idle
  * (2.1.x), hence `settleMs`. A first answer has no record until its first block ends, so an
  * unanswered prompt is a revert only when the input box holds it again or Claude is idle. Either
- * sign can be missing: a background agent keeps the status busy, and a prompt taller than the pane
- * hides the box.
+ * sign can be missing: a background agent keeps the status busy, and a pasted prompt comes back
+ * as its placeholder.
  *
  * An idle session whose newest record isn't a prompt had finished before the Escape, or hasn't
  * written the prompt yet: only the deadline tells them apart. No readable status counts as kept,
@@ -1218,9 +1217,10 @@ export async function escapeOutcome(
 }
 
 /** A draft that only starts like the prompt, or a pasted image alone, doesn't count. */
-function holdsPrompt(box: string, prompt: string): boolean {
-  const bare = bareText(box);
-  return bare !== "" && bare === bareText(prompt);
+function holdsPrompt(capture: string, prompt: string): boolean {
+  const shown = bareText(draftText(capture));
+  if (isScrolled(capture.split("\n"))) return shown !== "" && bareText(prompt).endsWith(shown);
+  return shown !== "" && shown === bareText(prompt);
 }
 
 async function interruptMarkerAfter(path: string, from: number): Promise<boolean> {
@@ -1384,26 +1384,6 @@ export function buildSendPlan(text: string, imagePaths: string[], draft: DraftAc
   return draft === "stash" ? [{ kind: "stash" }, ...body] : body;
 }
 
-/** Bounds each of `killInput`'s walks. */
-const KILL_STEPS = 12;
-
-/**
- * A hard newline can cost a second C-u, so a box taller than half the kill budget may be left half-cut.
- */
-export function fitsKillInput(lines: string[]): boolean {
-  const rows = inputBoxRows(lines);
-  return rows > 0 && rows * 2 <= KILL_STEPS;
-}
-
-/** 0 when no box is on screen. */
-function inputBoxRows(lines: string[]): number {
-  const top = inputBoxRow(lines);
-  if (top === -1) return 0;
-  let rows = 1;
-  while (top + rows < lines.length && !BOTTOM_RULE.test(lines[top + rows]!)) rows++;
-  return rows;
-}
-
 /**
  * Kill the pane's ENTIRE input into Claude's kill ring, from any cursor position (verified against
  * a live pane, ADR 9). Returns whether an empty input box is on screen. On false, callers must not
@@ -1422,9 +1402,12 @@ function inputBoxRows(lines: string[]): number {
  * input registered Downs reliably at 60-80ms, hence 100ms; KEY_GAP is the /rewind picker's floor.
  */
 async function killInput(paneId: string): Promise<boolean> {
-  for (let i = 0; i < KILL_STEPS; i++) {
+  const box = inputBox((await capturePane(paneId)).split("\n"));
+  if (!box) return false;
+  // The view keeps the cursor in it, so the last row is at most this far.
+  for (let i = 1; i < box.rows + box.below; i++) {
     const cursor = inputCursor(await capturePane(paneId, { escapes: true }));
-    if (cursor && cursor.row >= cursor.rows - 1) break;
+    if (cursor && cursor.row === cursor.rows - 1) break;
     await sendKey(paneId, "Down");
     await Bun.sleep(100);
     const styled = await capturePane(paneId, { escapes: true });
@@ -1435,12 +1418,16 @@ async function killInput(paneId: string): Promise<boolean> {
   }
   await sendKey(paneId, "C-e");
   await Bun.sleep(KEY_GAP);
-  for (let i = 0; i < KILL_STEPS && inputPending(await captureTyped(paneId)); i++) {
-    await sendKey(paneId, "C-u");
+  // A hard newline costs a second C-u; one on an empty box does nothing. Claude drops a burst of 90
+  // whole, and took 60 (2.1.358).
+  const BURST = 30;
+  const bursts = Math.ceil((2 * (box.above + box.rows + box.below)) / BURST);
+  for (let i = 0; i < bursts + 3 && inputPending(await captureTyped(paneId)); i++) {
+    await sendKey(paneId, "C-u", BURST);
     await Bun.sleep(KEY_GAP);
   }
   const typed = await captureTyped(paneId);
-  return inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed);
+  return inputBox(typed.split("\n")) !== null && !inputPending(typed);
 }
 
 /**
@@ -1458,7 +1445,7 @@ async function stashInput(paneId: string): Promise<boolean> {
     const plain = flattenStyled(styled, false);
     // A shell draft's stash must also leave shell mode: the message typed next into an empty `! `
     // prompt would run as bash.
-    if (inputBoxRow(typed.split("\n")) !== -1 && !inputPending(typed) && stashPresent(plain) && !shellModeInput(plain)) return true;
+    if (inputBox(typed.split("\n")) && !inputPending(typed) && stashPresent(plain) && !shellModeInput(plain)) return true;
   }
   return false;
 }
@@ -1470,22 +1457,22 @@ async function stashInput(paneId: string): Promise<boolean> {
  */
 export function stashPresent(capture: string): boolean {
   const lines = capture.split("\n");
-  const box = inputBoxRow(lines);
-  if (box < 0) return false;
-  const under = lines.slice(lines.findIndex((l, i) => i > box && BOTTOM_RULE.test(l)) + 1);
-  return /(?:›|draft) stashed/.test(lines[box - 2] ?? "") || under.some((l) => l.includes("draft stashed"));
+  const box = inputBox(lines);
+  if (!box) return false;
+  const under = lines.slice(box.row + box.rows + 1);
+  return /(?:›|draft) stashed/.test(lines[box.row - 2] ?? "") || under.some((l) => l.includes("draft stashed"));
 }
 
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
 
 /**
- * A draft too tall to cut (`fitsKillInput`), or one holding a paste or image, which the capture has
+ * A draft the capture has only part of: a scrolled one, or one holding a paste or image, which shows
  * only as a placeholder. A shell draft must fit one row: `shellModeInput` reads only the `!` row,
  * so a copy of a wrapped command would run it truncated, and C-u cuts only the cursor's row.
  */
 function macOnly(plain: string, draft: string, shell: boolean): boolean {
   const lines = plain.split("\n");
-  return (shell ? inputBoxRows(lines) !== 1 : !fitsKillInput(lines)) || PLACEHOLDER.test(draft);
+  return isScrolled(lines) || (shell && inputBox(lines)?.rows !== 1) || PLACEHOLDER.test(draft);
 }
 
 /**
@@ -1493,7 +1480,7 @@ function macOnly(plain: string, draft: string, shell: boolean): boolean {
  */
 export function parseMacDraft(styled: string): MacDraft | null {
   const plain = flattenStyled(styled, false);
-  if (inputBoxRow(plain.split("\n")) === -1) return null;
+  if (!inputBox(plain.split("\n"))) return null;
   const typed = flattenStyled(styled, true);
   const stashed = stashPresent(plain);
   const shell = shellModeInput(plain);
@@ -1508,12 +1495,14 @@ export function parseMacDraft(styled: string): MacDraft | null {
  */
 export async function macDraft(sessionId: string, paneId: string): Promise<MacDraft | null> {
   try {
-    const draft = parseMacDraft(await capturePane(paneId, { escapes: true }));
+    const styled = await capturePane(paneId, { escapes: true });
+    const draft = parseMacDraft(styled);
+    const scrolled = isScrolled(flattenStyled(styled, false).split("\n"));
     const sending = inFlightSends.get(paneId);
     if (sending && sending.until < Date.now()) inFlightSends.delete(paneId);
-    else if (sending && draft?.text && isOutgoingEcho(draft, sending.text)) draft.text = "";
+    else if (sending && draft?.text && isOutgoingEcho(draft, sending.text, scrolled)) draft.text = "";
     if (!draft?.text) promptsMemo.delete(sessionId);
-    else if (!draft.shell && (await isLeftoverDraft(sessionId, draft.text))) draft.text = "";
+    else if (!draft.shell && (await isLeftoverDraft(sessionId, draft.text, scrolled))) draft.text = "";
     return draft && (draft.text || draft.stashed) ? draft : null;
   } catch (err) {
     traceCatch(err);
@@ -1528,13 +1517,12 @@ const inFlightSends = new Map<string, { text: string; until: number }>();
 const OUTGOING_GRACE_MS = 2000;
 
 /**
- * Whether a box draft is (the start of) the message being sent. Compared whitespace-free: the
- * capture's row wraps don't match the message's. A `!cmd` send puts the pane in shell mode, whose
+ * Whether a box draft is (the start of) the message being sent. A `!cmd` send puts the pane in shell mode, whose
  * draft reads without the `!`.
  */
-export function isOutgoingEcho(draft: Pick<MacDraft, "text" | "shell">, message: string): boolean {
+export function isOutgoingEcho(draft: Pick<MacDraft, "text" | "shell">, message: string, scrolled = false): boolean {
   if (draft.shell) message = message.replace(/^!/, "");
-  return message.replace(/\s+/g, "").startsWith(bareText(draft.text));
+  return shows(whitespaceFree(message), bareText(draft.text), scrolled);
 }
 
 function bareText(text: string): string {
@@ -1545,8 +1533,8 @@ function bareText(text: string): string {
 // transcript file (seconds on a 100MB+ session), and `macDraft` runs on every transcript push and poll.
 const promptsMemo = new Map<string, { promptId: string; prompts: Promise<string[]> }>();
 
-async function isLeftoverDraft(sessionId: string, text: string): Promise<boolean> {
-  if (text.replace(/\s+/g, "").length < MIN_LEFTOVER_CHARS) return false;
+async function isLeftoverDraft(sessionId: string, text: string, scrolled: boolean): Promise<boolean> {
+  if (whitespaceFree(text).length < MIN_LEFTOVER_CHARS) return false;
   let promptId = "";
   for (const e of eventsNewestFirst(sessionId)) {
     if (e.hook_event_name === "UserPromptSubmit") {
@@ -1559,7 +1547,7 @@ async function isLeftoverDraft(sessionId: string, text: string): Promise<boolean
     hit = { promptId, prompts: submittedPrompts(sessionId) };
     promptsMemo.set(sessionId, hit);
   }
-  return isSubmittedText(text, await hit.prompts);
+  return isSubmittedText(text, await hit.prompts, scrolled);
 }
 
 /** Returns why the remaining steps must not run, or null. */
@@ -1609,7 +1597,7 @@ async function prepareInput(
 ): Promise<{ ok: true; draft: DraftAction; held: boolean } | { ok: false; reason: SendResult["reason"] }> {
   // A dialog REPLACES the input box, and every key below would land in it: a digit in the message
   // picks an option, Enter confirms.
-  if (inputBoxRow((await capturePane(paneId)).split("\n")) === -1) return { ok: false, reason: "no-input-box" };
+  if (!inputBox((await capturePane(paneId)).split("\n"))) return { ok: false, reason: "no-input-box" };
   // Focus in the agent list would take every key below, `x` included.
   if (!(await releaseAgentList(paneId))) return { ok: false, reason: "agent-list-focused" };
   if (!(await clearNotificationRows(paneId))) return { ok: false, reason: "notification-clear-failed" };
@@ -1645,14 +1633,14 @@ async function prepareInput(
     return { ok: true, draft: "none", held };
   }
   const draft = draftText(typed);
-  const cuttable = fitsKillInput(plain.split("\n"));
+  const scrolled = isScrolled(plain.split("\n"));
   // Stashing a draft the phone copied with "use" would keep a copy of what was just sent. One
   // edited out of the message stays stashed.
-  if (cuttable && isUsedDraft(draft, outgoing, usedDraft)) {
+  if (!scrolled && isUsedDraft(draft, outgoing, usedDraft)) {
     return { ok: true, draft: "discard", held };
   }
   const prompts = await submittedPrompts(sessionId);
-  if (isSubmittedText(draft, prompts)) return { ok: true, draft: "discard", held };
+  if (isSubmittedText(draft, prompts, scrolled)) return { ok: true, draft: "discard", held };
   // Ctrl+S over a held stash destroys it, so a draft on top of one is cut: a cut leaves the stash
   // intact, and C-y recovers the draft.
   if (held) {
@@ -1744,7 +1732,7 @@ async function restashAfterSubmit(paneId: string): Promise<boolean> {
     await Bun.sleep(50);
     const styled = await capturePane(paneId, { escapes: true });
     const plain = flattenStyled(styled, false);
-    if (inputBoxRow(plain.split("\n")) === -1) return true;
+    if (!inputBox(plain.split("\n"))) return true;
     if (stashPresent(plain)) continue;
     if (inputPending(flattenStyled(styled, true)) || shellModeInput(plain)?.text) return stashInput(paneId);
   }
@@ -1775,6 +1763,9 @@ export async function sendMessage(sessionId: string, text: string, imagePaths: s
   }
 }
 
+// Ultracode is a switch beside the effort level, not one of them (2.1.358).
+const CONFIRMATION = /(?:Set (?:model|effort level) to|Ultracode on) .+/;
+
 /**
  * Joins wrapped rows: a continuation sits under the `⎿`'s text, 5 columns in. The right-aligned
  * effort indicator (`◐ medium · /effort`) right under it is not one.
@@ -1782,7 +1773,7 @@ export async function sendMessage(sessionId: string, text: string, imagePaths: s
 export function extractConfirmation(capture: string): string | null {
   const lines = capture.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i]!.match(/Set (?:model|effort level) to .+/);
+    const m = lines[i]!.match(CONFIRMATION);
     if (!m) continue;
     let text = m[0];
     for (let j = i + 1; j < lines.length; j++) {
@@ -1865,9 +1856,9 @@ async function awaitModelEffortConfirmation(
  */
 export function commandConfirmation(capture: string, command: string, staleToast: string | null = null): string | null {
   const lines = capture.split("\n");
-  const box = inputBoxRow(lines);
+  const box = inputBox(lines);
   // Stop above the toast slot (the row over the box's top rule).
-  const end = box === -1 ? lines.length : box - 2;
+  const end = box ? box.row - 2 : lines.length;
   for (let i = end - 1; i >= 0; i--) {
     if (!lines[i]!.startsWith("❯ ")) continue;
     if (lines[i]!.trimEnd() === `❯ ${command}`) return extractConfirmation(lines.slice(i + 1, end).join("\n"));
@@ -1880,9 +1871,9 @@ export function commandConfirmation(capture: string, command: string, staleToast
 /** The mid-turn toast, in the row right above the input box's top rule. */
 function toastConfirmation(capture: string): string | null {
   const lines = capture.split("\n");
-  const box = inputBoxRow(lines);
-  const m = box >= 2 ? lines[box - 2]!.match(/^\s+(Set (?:model|effort level) to .+?)\s*$/) : null;
-  return m ? m[1]! : null;
+  const box = inputBox(lines);
+  const row = box && box.row >= 2 ? lines[box.row - 2]! : "";
+  return /^\s/.test(row) ? (row.match(CONFIRMATION)?.[0].trimEnd() ?? null) : null;
 }
 
 /** Its cursor must sit on "Yes, switch to …", the option Enter picks. */
@@ -1916,7 +1907,7 @@ const isCursorRow = (l: string) => cursorMatch(l) !== null;
  */
 export function parseDialog(capture: string): PaneDialog | null {
   const lines = capture.split("\n").map((l) => l.replace(/\s+$/, ""));
-  if (inputBoxRow(lines) !== -1) return null;
+  if (inputBox(lines)) return null;
   let last = lines.length - 1;
   while (last >= 0 && !lines[last]!.trim()) last--;
   let start = -1;
@@ -2118,20 +2109,18 @@ export function flattenStyled(styled: string, dropDim: boolean): string {
   return out + held;
 }
 
-/** `row` 0 is the `❯` row. Null when no box is on screen or no cursor cell sits inside it. */
+/** Counts the input's rows, those scrolled out of view too. Null when no box is on screen or no cursor cell sits inside it. */
 export function inputCursor(styled: string): { row: number; rows: number } | null {
   const lines = flattenStyled(styled, false).split("\n");
-  const box = inputBoxRow(lines);
-  if (box === -1) return null;
-  let end = box + 1;
-  while (end < lines.length && !BOTTOM_RULE.test(lines[end]!)) end++;
+  const box = inputBox(lines);
+  if (!box) return null;
   let line = 0;
   let at = -1;
   eachStyledChar(styled, (ch, _dim, reverse) => {
     if (ch === "\n") line++;
-    else if (reverse && at === -1 && line >= box && line < end) at = line;
+    else if (reverse && at === -1 && line >= box.row && line < box.row + box.rows) at = line;
   });
-  return at === -1 ? null : { row: at - box, rows: end - box };
+  return at === -1 ? null : { row: box.above + at - box.row, rows: box.above + box.rows + box.below };
 }
 
 function eachStyledChar(styled: string, visit: (ch: string, dim: boolean, reverse: boolean) => void): void {
@@ -2188,8 +2177,7 @@ const NOTIFICATION_ROW = /^❯\s?⧉/m;
  */
 export function agentListFocused(capture: string): boolean {
   const lines = capture.split("\n");
-  let rule = -1;
-  for (let i = lines.length - 1; i >= 0 && rule < 0; i--) if (/^─{20,}/.test(lines[i]!)) rule = i;
+  const rule = lines.findLastIndex((l) => BOTTOM_RULE.test(l));
   return rule >= 0 && lines.slice(rule + 1).some((l) => /^❯ [●◯]/.test(l));
 }
 
@@ -2200,15 +2188,13 @@ export function agentListFocused(capture: string): boolean {
  */
 export function footerFocused(styled: string): boolean {
   const lines = flattenStyled(styled, false).split("\n");
-  const box = inputBoxRow(lines);
-  if (box === -1) return false;
-  let bottom = box + 1;
-  while (bottom < lines.length && !BOTTOM_RULE.test(lines[bottom]!)) bottom++;
+  const box = inputBox(lines);
+  if (!box) return false;
   let line = 0;
   let found = false;
   eachStyledChar(styled, (ch, _dim, reverse) => {
     if (ch === "\n") line++;
-    else if (reverse && line > bottom && ch.trim() && !lines[line]!.startsWith("❯")) found = true;
+    else if (reverse && line > box.row + box.rows && ch.trim() && !lines[line]!.startsWith("❯")) found = true;
   });
   return found;
 }
@@ -2247,25 +2233,40 @@ async function clearNotificationRows(paneId: string): Promise<boolean> {
 }
 
 // The top one may carry a label (`─── History 2/3 ───` while recalling history). The bottom one is
-// a bare rule, so a draft's own box-drawing row can't end it.
+// otherwise bare, so a draft's own box-drawing row can't end it.
 const TOP_RULE = /^─{2,}/;
-const BOTTOM_RULE = /^─{3,}\s*$/;
+const BOTTOM_RULE = /^─{3,}(?: ↓ (\d+) more ─+)?\s*$/;
+/** Above a scrolled box, whose first row in view needn't be the `❯` row. */
+const SCROLLED_RULE = /^─{2,} ↑ (\d+) more ─/;
+
+/** `row`: the first row in view, `rows` how many are, `above` and `below` how many are scrolled out. */
+type InputBox = { row: number; rows: number; above: number; below: number };
 
 /**
- * The live prompt's row (`❯`, or `!` in shell mode): the one with a rule directly above it and one
- * below; -1 when no box is on screen. Not "the last `❯` row": a dialog replaces the box, leaving
- * echoed prompts and its own options as `❯` rows.
+ * The live input: the lowest `❯` row (`!` in shell mode) with a rule directly above it and one below;
+ * null when no box is on screen. Not "the last `❯` row": a dialog replaces the box, leaving echoed
+ * prompts and its own options as `❯` rows.
+ *
+ * Claude scrolls a box taller than `height / 2 - 5` rows and counts the hidden ones on its rules
+ * (2.1.358, full-screen).
  */
-export function inputBoxRow(lines: string[]): number {
+export function inputBox(lines: string[]): InputBox | null {
   for (let i = lines.length - 1; i > 0; i--) {
-    if (!/^[❯!]/.test(lines[i]!) || NOTIFICATION_ROW.test(lines[i]!)) continue;
-    if (!TOP_RULE.test(lines[i - 1]!)) continue;
+    const above = lines[i - 1]!.match(SCROLLED_RULE);
+    if (!above && (!/^[❯!]/.test(lines[i]!) || NOTIFICATION_ROW.test(lines[i]!) || !TOP_RULE.test(lines[i - 1]!))) continue;
     for (let j = i + 1; j < lines.length; j++) {
-      if (BOTTOM_RULE.test(lines[j]!)) return i;
+      const bottom = lines[j]!.match(BOTTOM_RULE);
+      if (bottom) return { row: i, rows: j - i, above: Number(above?.[1] ?? 0), below: Number(bottom[1] ?? 0) };
       if (/^[❯!]/.test(lines[j]!)) break;
     }
   }
-  return -1;
+  return null;
+}
+
+/** The capture holds only part of the input. */
+function isScrolled(lines: string[]): boolean {
+  const box = inputBox(lines);
+  return box !== null && box.above + box.below > 0;
 }
 
 /**
@@ -2274,14 +2275,16 @@ export function inputBoxRow(lines: string[]): number {
  */
 export function inputPending(capture: string): boolean {
   const lines = capture.split("\n");
-  const m = lines[inputBoxRow(lines)]?.match(/^❯\s?(.*)$/);
-  if (!m) return false; // no box, or a shell-mode box (shellModeInput's job)
-  const input = m[1]!.trim();
+  const box = inputBox(lines);
+  if (!box || lines[box.row]!.startsWith("!")) return false;
+  // The rows in view can all be blank with the draft's text scrolled out of it.
+  if (box.above + box.below > 0) return true;
+  const input = draftText(capture);
   return input.length > 0 && !QUEUED_PLACEHOLDER.test(input);
 }
 
 /**
- * Only meaningful when `inputPending` is true. The capture can't mark a wrap, so it's inferred:
+ * What the box shows of the input; "" for a shell-mode box (`shellModeInput`). The capture can't mark a wrap, so it's inferred:
  * Claude wraps the input at the top rule's width minus 4, between words, and mid-word only for a
  * word wider than what's left of the row. So when the next row's first word would have fit on this
  * row, this row ended on a typed newline. A full row ending mid-word (a long URL) joins with no
@@ -2289,15 +2292,14 @@ export function inputPending(capture: string): boolean {
  */
 export function draftText(capture: string): string {
   const lines = capture.split("\n");
-  const i = inputBoxRow(lines);
-  const m = lines[i]?.match(/^❯\s?(.*)$/);
-  if (!m) return "";
+  const box = inputBox(lines);
+  if (!box || lines[box.row]!.startsWith("!")) return "";
   const width = Bun.stringWidth;
-  const cols = width(lines[i - 1]!.trimEnd()) - 4;
-  let prev = m[1]!.trimEnd();
+  const cols = width(lines[box.row - 1]!.trimEnd()) - 4;
+  const [first, ...rest] = lines.slice(box.row, box.row + box.rows).map((l) => l.replace(/^(?:❯\s?| {2})/, "").trimEnd());
+  let prev = first!;
   let text = prev;
-  for (let j = i + 1; j < lines.length && !BOTTOM_RULE.test(lines[j]!); j++) {
-    const row = lines[j]!.replace(/^ {2}/, "").trimEnd();
+  for (const row of rest) {
     const head = width(row.match(/^\S*/)![0]);
     if (width(prev) + 1 + head <= cols) text += "\n";
     else if (width(prev) < cols || width(prev.match(/\S*$/)![0]) + head <= cols) text += " ";
@@ -2313,35 +2315,16 @@ const MIN_LEFTOVER_CHARS = 15;
 /**
  * Claude puts submitted text back into the input on /rewind and on a pre-stream interrupt, and a
  * partial kill leaves a prefix. Discarding it loses nothing, since the prompt is still in the
- * transcript; stashing it would bring it back as a draft of the user's. Compared without
- * whitespace: the capture's row wraps don't match the prompt's.
+ * transcript; stashing it would bring it back as a draft of the user's.
  */
-export function isSubmittedText(draft: string, prompts: string[]): boolean {
-  const d = draft.replace(/\s+/g, "");
-  if (d.length < MIN_LEFTOVER_CHARS) return false;
-  return prompts.some((p) => p.replace(/\s+/g, "").startsWith(d));
+export function isSubmittedText(draft: string, prompts: string[], scrolled = false): boolean {
+  if (whitespaceFree(draft).length < MIN_LEFTOVER_CHARS) return false;
+  return prompts.some((p) => shows(whitespaceFree(p), whitespaceFree(draft), scrolled));
 }
 
-/**
- * The rows in view of an input box taller than the pane, whose top rule and `❯` row are off screen: only
- * its indented rows above the bottom rule. Pass a capture without scrollback, where older text stands.
- * "" for anything else, a dialog included.
- */
-export function tallBoxTail(capture: string): string {
-  const lines = capture.split("\n");
-  const bottom = lines.findLastIndex((l) => BOTTOM_RULE.test(l));
-  const rows = lines.slice(0, Math.max(bottom, 0));
-  return rows.some((l) => l.trim()) && rows.every((l) => !l.trim() || /^ {2}/.test(l)) ? rows.join("\n").trim() : "";
-}
-
-/**
- * /rewind puts the rewound prompt back in the box, and one taller than the pane hides the row every send
- * looks for (`inputBoxRow`). Only a rewind may clear it, and only its own prompt: Ctrl+Y doesn't bring
- * back what Ctrl+C clears, and over an empty box Ctrl+C is the first of the two that quit Claude.
- */
-async function clearTallPrompt(paneId: string, prompt: string): Promise<void> {
-  const tail = bareText(tallBoxTail(await capturePane(paneId, { visible: true })));
-  if (tail && bareText(prompt).endsWith(tail)) await sendKey(paneId, "C-c");
+/** Whether the box holds the start of `text`, or, scrolled, any of it. Both without whitespace: a capture's row wraps aren't the text's. */
+function shows(text: string, box: string, scrolled: boolean): boolean {
+  return scrolled ? text.includes(box) : text.startsWith(box);
 }
 
 /**
