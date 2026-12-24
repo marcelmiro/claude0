@@ -223,6 +223,12 @@ A GFM table directly under a `<!-- chart: bar|hbar|line [stacked] -->` line draw
 - **One axis per chart**: series whose maxima differ more than 5×, or a % column beside a count column, draw as one chart each in the same frame; a stacked hint never splits on scale alone; only a bar stacks (on hbar or line the word is ignored). A % unit belongs to its own column's chart. hbar ranks largest first.
 - **Marks**: four categorical colours in fixed order, none of them a status colour, validated with the dataviz skill's palette checker on the card surface (`SERIES`). Gridlines on 1/2/5 steps (`scale`). Values exact to 99,999, ticks abbreviated (`fmt`). Only the peak and the latest bar carry a value; tapping a bar dims the rest, shows its value and x label, and fills the legend with each series' value (`chartTap`). Labels are fitted with canvas text metrics: a long hbar label keeps its file name, x labels space by their real width.
 
+## Code blocks
+
+A code block in an assistant bubble or a reply document wraps, whether it holds prose, a command or code. The wrapped part of a line hangs 2 characters past that line's own indent, so it doesn't read as a new line. A short hyphenated word (`--flag`, a date) never splits at its hyphen (`wholeWords`). Each source line is its own element (`codeBlock` in `markup.js`), with its newline kept in the text, so a tap or a selection copies the source without the wraps.
+
+A block laid out in columns keeps its lines and pans sideways, because wrapping garbles it: box drawing, or two lines whose words line up after a gap of 2+ spaces (`inColumns`). Its right edge fades, so a cut between two columns doesn't look like the end. Over 30 days of real transcripts, 468 of 511 blocks had a line too wide for the phone, and 57 of those were in columns.
+
 ## Tables
 
 A markdown table in an assistant bubble or a reply document never pans sideways. It renders in one of two forms, picked for the bubble's width while the markdown renders, so the first paint is final:
