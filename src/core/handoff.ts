@@ -11,7 +11,7 @@ import { authorizeLaunch } from "./launch-auth";
 import { trustCursor } from "./session-api";
 import { hasInteractiveSession } from "./session-state";
 import { loadPaneSessions } from "./state";
-import { capturePane, getMainSession, launchClaudeWindow } from "./tmux";
+import { capturePane, getMainSession, openClaudeWindow } from "./tmux";
 import { parseRecord, parseHookEvent } from "./claude-formats";
 import { traceCatch } from "./debug";
 
@@ -164,8 +164,12 @@ async function launchReceiver(
   const file = `/tmp/handoff-${child}.md`;
   // Bun.write ignores mode on creation. The copy must be private from the first byte.
   await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
-  const pane = await launchClaudeWindow(target, repo, basename(repo), child, kickoff(file, doc));
-  if (!pane) throw new Error("No handoff window");
+  const window = await openClaudeWindow(
+    { kind: "new", sessionId: child, prompt: kickoff(file, doc) },
+    { dir: repo, after: target, name: basename(repo) },
+  );
+  if (!window) throw new Error("No handoff window");
+  const pane = window.paneId;
   for (let i = 0; i < 24; i++) {
     await Bun.sleep(400);
     if ((await loadPaneSessions())[pane] === child) {

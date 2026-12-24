@@ -383,13 +383,15 @@ export class InboxStore {
   }
 
   /**
-   * Unpark for a peer message (core/peer-wake.ts): clear the snooze, block or archive. A
-   * snooze's pending check stays, so the work the session scheduled for itself still happens.
+   * The session was reopened (Enter in its preview, portkey's restore) or messaged by a peer
+   * (core/peer-wake.ts): clear its snooze, block and archive. Callers wait until it runs again,
+   * so a failed launch keeps them. A snooze's pending check stays: the work the session scheduled
+   * for itself still happens. Returns whether it was archived.
    */
-  unparkForPeer(sessionId: string, now: number): void {
-    this.db.transaction(() => {
-      this.clearDisposition(sessionId, now, "peer-message");
-      this.unarchive(sessionId, now);
+  reopen(sessionId: string, now: number, reason: "manual" | "peer-message" = "manual"): boolean {
+    return this.db.transaction(() => {
+      this.clearDisposition(sessionId, now, reason);
+      return this.unarchive(sessionId, now);
     })();
   }
 

@@ -134,11 +134,11 @@ test("an approved launch gives the receiver a private copy even with a permissiv
   let copy = "";
   let mode = 0;
   const panes = spyOn(state, "loadPaneSessions");
-  const launch = spyOn(tmux, "launchClaudeWindow").mockImplementation(async (_target, _repo, _name, id) => {
+  const launch = spyOn(tmux, "openClaudeWindow").mockImplementation(async ({ sessionId: id }) => {
     copy = `/tmp/handoff-${id}.md`;
     mode = statSync(copy).mode & 0o777;
     panes.mockResolvedValue({ "%1": id });
-    return "%1";
+    return { paneId: "%1", windowId: "@1", sessionName: "test", windowIndex: 1 };
   });
   const mask = process.umask(0o022);
   try {
@@ -246,10 +246,10 @@ test("a /handoff launch retires the origin's pending offer, so approving it can'
     spyOn(sessionState, "hasInteractiveSession").mockResolvedValue(true),
     spyOn(launchAuth, "authorizeLaunch").mockResolvedValue({ ok: true, key: `launch:handoff:${parent}:p1`, cap: 1, words: "/handoff" }),
     spyOn(tmux, "getMainSession").mockResolvedValue("test"),
-    spyOn(tmux, "launchClaudeWindow").mockImplementation(async (_target, _repo, _name, id) => {
+    spyOn(tmux, "openClaudeWindow").mockImplementation(async ({ sessionId: id }) => {
       copy = `/tmp/handoff-${id}.md`;
       panes.mockResolvedValue({ "%9": id });
-      return "%9";
+      return { paneId: "%9", windowId: "@9", sessionName: "test", windowIndex: 9 };
     }),
     spyOn(console, "log").mockImplementation(() => {}),
   ];

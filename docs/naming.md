@@ -57,7 +57,7 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 
 ## Forks
 
-Every fork path — portkey's `forkSession`, the sidebar's `f` — copies
+Every fork claude0 opens (`openFork`, behind portkey's fork and the sidebar's `f`) copies
 the parent's name onto the fork before launching it (`seedForkName` → `inheritName`).
 Collisions resolve by naming order (`disambiguateNames`): a newcomer takes " 2", an
 existing session is never renamed under you. The monitor, sidebar and bridge all run it.

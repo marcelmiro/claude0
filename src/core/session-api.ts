@@ -13,6 +13,7 @@
 
 import { Glob } from "bun";
 import { homedir } from "os";
+import { link, rm } from "fs/promises";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
 import { isInterruptText, lastAssistantMessage, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
@@ -27,17 +28,17 @@ import {
   clarifyQuestion,
   scrollToBottom,
   getMainSession,
-  launchClaudeWindow,
-  launchResumeWindow,
-  launchForkWindow,
+  openClaudeWindow,
+  type ClaudeWindow,
   capturePane,
   sendKey,
   sendLiteral,
   sendBracketedPaste,
-  killPane,
 } from "./tmux";
 import { isPermissionPrompt, type SessionStatus } from "./status";
-import { isDirectory, recoverWorktreeTranscript } from "./recover";
+import { isDirectory } from "./recover";
+import { resolveRestoreTarget } from "./resurrect";
+import type { InboxStore } from "./inbox-store";
 import { projectDirName } from "./project-dir";
 import { buildBaseName } from "./notifications";
 import { inheritName, updateNameCache, slugify } from "./names";
@@ -77,6 +78,7 @@ import type {
   ToolResultSummary,
   TranscriptBlock,
   TranscriptTurn,
+  Refusal,
 } from "../types";
 import { parseRecord, parseSubagentMeta } from "./claude-formats";
 import { isRecord } from "./parse";
@@ -246,9 +248,13 @@ async function acceptTrustPrompt(paneId: string): Promise<boolean> {
 }
 
 export async function createSession(repoPath: string, name: string, sessionId: string): Promise<SendResult> {
+  // tmux falls back to $HOME for a missing directory, and the trust prompt there gets accepted.
+  if (!(await isDirectory(repoPath))) return { ok: false, reason: "no-repo" };
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
-  const paneId = await launchClaudeWindow(target, repoPath, name, sessionId);
+  const window = await openClaudeWindow({ kind: "new", sessionId }, { dir: repoPath, after: target, name });
+  if (!window) throw new Error("tmux reported no window for the new session");
+  const { paneId } = window;
   // We minted the id, so the pane→session map is known now — write it ourselves so a phone
   // send resolves the pane immediately, without waiting on the SessionStart hook's write.
   await savePaneSessions({ [paneId]: sessionId });
@@ -276,42 +282,54 @@ async function waitForPromptLive(paneId: string): Promise<void> {
 }
 
 /**
- * Fork a session from the phone: mint a new id, launch `claude --session-id <forkId>
- * --resume=<sessionId> --fork-session` in a new (unfocused) tmux window, and BLOCK until
- * the fork's prompt is live so the phone can open straight into it. The fork copies the
- * parent's history up to the fork point and diverges from there; the parent is untouched.
- * `repoPath`/`baseRepoPath`/`name` come from the caller (server discovery), mirroring
- * `restoreSession`. Relocates to the base repo if the session's worktree was deleted so the
- * resume lands. Returns the NEW fork's id (never the parent's).
+ * Open a fork of a session: the phone's fork and the sidebar's `f`. The fork copies the parent's
+ * history up to now and diverges from there; the parent is untouched. Returns the new id and its
+ * window at once. `ready` resolves when the prompt is live and the fork can be read.
  */
-export async function forkSession(sessionId: string, repoPath: string, baseRepoPath: string, name?: string): Promise<SendResult> {
-  const target = await getMainSession();
-  if (!target) return { ok: false, reason: "no-session" };
+export async function openFork(
+  store: InboxStore | null,
+  sessionId: string,
+  repoPath: string,
+  { after, name }: { after?: string; name?: string },
+): Promise<
+  { ok: true; sessionId: string; window: ClaudeWindow; linked: boolean; ready: Promise<void> } | Refusal<"no-repo" | "no-transcript">
+> {
   // While a live parked job (kind:"bg") owns this session's pane, the conversation the
   // user sees — and means to fork — is the JOB's; this id's own transcript is frozen for
   // the duration. Fork from the job's session so the fork resumes the on-screen history.
   const sourceId = await shownSessionId(sessionId);
+  const dir = (await resolveRestoreTarget(sourceId, repoPath)) ?? repoPath;
+  if (!(await isDirectory(dir))) return { ok: false, reason: "no-repo" }; // for `createSession`'s reason
   if ((await resolveTranscriptPath(sourceId)) === null) return { ok: false, reason: "no-transcript" };
-  const effectivePath = await recoverWorktreeTranscript(sourceId, repoPath, baseRepoPath);
-  const repoName = effectivePath.split("/").filter(Boolean).pop() ?? "claude";
-  const forkName = buildBaseName(repoName, name ? slugify(name) || undefined : undefined);
   const forkId = crypto.randomUUID();
   await seedForkName(sessionId, sourceId, forkId); // before launch: never listed unnamed
-  const paneId = await launchForkWindow(target, effectivePath, forkName, forkId, sourceId);
-  // We minted forkId and passed it via --session-id, so the fork's transcript lands under it;
-  // write the pane→session map ourselves (like createSession) rather than wait on the hook,
-  // which for a --fork-session pane records the PARENT id instead.
-  await savePaneSessions({ [paneId]: forkId });
-  await waitForPromptLive(paneId);
-  // Claude writes the fork's transcript LAZILY — nothing lands on disk until the fork's
-  // first turn. Until then the phone can neither read the conversation (empty) nor even see
-  // the session (discovery blanks a pane's id when no JSONL backs it — buildActiveSession).
-  // So seed the fork's file with a copy of the parent's transcript NOW (after boot, before any
-  // turn — Claude has not created the file yet). Claude then treats the existing file as the
-  // session history and APPENDS the first turn to it (verified: no duplication), which is
-  // exactly fork semantics. Best-effort: a failed seed just falls back to empty-until-first-turn.
-  await seedForkTranscript(sourceId, forkId, effectivePath);
-  return { ok: true, sessionId: forkId };
+  const window = await openClaudeWindow({ kind: "fork", sessionId: forkId, parentId: sourceId }, { dir, after, name });
+  if (!window) throw new Error("tmux reported no window for the fork");
+  // Not left to the SessionStart hook, which records the PARENT's id for a --fork-session pane.
+  await savePaneSessions({ [window.paneId]: forkId });
+  let linked = false;
+  try {
+    linked = store?.link(forkId, sessionId, "fork", Date.now()) ?? false;
+  } catch (err) {
+    traceCatch(err);
+    console.error(`Failed to link fork ${forkId}`, err);
+  }
+  const ready = waitForPromptLive(window.paneId).then(() => seedForkTranscript(sourceId, forkId, dir));
+  return { ok: true, sessionId: forkId, window, linked, ready };
+}
+
+/** Fork from the phone: beside the active window, unfocused, and ready to open once this returns. */
+export async function forkSession(store: InboxStore | null, sessionId: string, repoPath: string, name?: string): Promise<SendResult> {
+  const after = await getMainSession();
+  if (!after) return { ok: false, reason: "no-session" };
+  const repoName = repoPath.split("/").filter(Boolean).pop() ?? "claude";
+  const fork = await openFork(store, sessionId, repoPath, {
+    after,
+    name: buildBaseName(repoName, name ? slugify(name) || undefined : undefined),
+  });
+  if (!fork.ok) return fork;
+  await fork.ready;
+  return { ok: true, sessionId: fork.sessionId };
 }
 
 /**
@@ -333,20 +351,32 @@ export async function seedForkName(parentId: string, sourceId: string, forkId: s
 }
 
 /**
- * Copy the parent session's transcript to the fork's transcript path so the fork is readable
- * and discoverable before it takes its first turn (see `forkSession`). The destination is the
- * project dir for the fork's cwd (`effectivePath`) — where Claude, launched there, will append
- * — keyed the same way Claude keys it (`/` → `-`). Never throws.
+ * Copy the parent's transcript to the fork's path, so the fork can be read and discovered before
+ * its first turn: Claude writes the file only then, and appends to one that is already there
+ * (ADR 25). Runs after boot, since Claude refuses a `--session-id` that has a file. Never
+ * replaces a file: someone at the desk can send the first prompt before this runs, and Claude's
+ * own copy then holds the history. Never throws.
  */
-async function seedForkTranscript(parentId: string, forkId: string, effectivePath: string): Promise<void> {
+export async function seedForkTranscript(
+  parentId: string,
+  forkId: string,
+  dir: string,
+  projectsDir = `${homedir()}/.claude/projects`,
+): Promise<void> {
+  const dest = `${projectsDir}/${projectDirName(dir)}/${forkId}.jsonl`;
+  const copy = `${dest}.seed`; // not .jsonl: nothing reads a half-written copy as a session
   try {
-    const parentPath = await resolveTranscriptPath(parentId);
+    const parentPath = await resolveTranscriptPath(parentId, projectsDir);
     if (!parentPath) return;
-    const dest = `${homedir()}/.claude/projects/${projectDirName(effectivePath)}/${forkId}.jsonl`;
-    await Bun.write(dest, Bun.file(parentPath));
+    await Bun.write(copy, Bun.file(parentPath));
+    await link(copy, dest); // atomic, and fails when the file exists
   } catch (err) {
     traceCatch(err);
-    // Parent transcript unreadable / dest dir missing — leave the fork empty-until-first-turn.
+    // The fork stays empty until its first turn, or already has its own file.
+  } finally {
+    await rm(copy, { force: true }).catch((err: unknown) => {
+      traceCatch(err);
+    });
   }
 }
 
@@ -383,7 +413,9 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
   const name = repoPath.split("/").filter(Boolean).pop() ?? "claude";
-  const paneId = await launchResumeWindow(target, repoPath, name, sessionId);
+  const window = await openClaudeWindow({ kind: "resume", sessionId }, { dir: repoPath, after: target, name });
+  if (!window) return { ok: false, reason: "resume-failed" };
+  const { paneId } = window;
 
   let registered = false;
   let trusted = false;
@@ -1336,26 +1368,9 @@ export async function resolveSessionPane(sessionId: string): Promise<string | nu
 }
 
 /**
- * Archive a session from the phone: kill its live tmux pane (ending the Claude
- * process and closing the window), mirroring the TUI's `x` action. The conversation
- * JSONL is untouched, so the session stays resumable from the Mac (`claude -r`).
- *
- * Fails on no-pane (not silently idempotent): a session that shows as active but whose
- * pane can't be resolved is a discovery mismatch, not a done deal — swallowing it as
- * success made the row look archived while it kept reappearing. Surface it so the phone
- * flashes the failure instead of pretending it worked.
- */
-export async function archiveSession(sessionId: string): Promise<SendResult> {
-  const paneId = await resolveSessionPane(sessionId);
-  if (!paneId) return { ok: false, reason: "no-pane" };
-  await killPane(paneId);
-  return { ok: true };
-}
-
-/**
  * Interrupt a running turn by sending `Escape` to the pane — the TUI's own stop key
- * (also used by `rewindByPane`). Fails on no-pane (like `sendMessage`/`answerSessionQuestion`,
- * not idempotent like `archiveSession`): this is a send-keys-to-a-live-pane op.
+ * (also used by `rewindByPane`). Fails on no-pane, like `sendMessage`: this is a
+ * send-keys-to-a-live-pane op.
  *
  * Note: an interrupt fires NO `Stop` hook, so the event-sourced status latches at
  * "running". Claude's native status file (`nativeStatus`, the primary source) de-latches

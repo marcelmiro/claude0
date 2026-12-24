@@ -16,7 +16,7 @@
 
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   pickPane,
@@ -74,7 +74,10 @@ import {
   isEffortArg,
   MODEL_ARGS,
   EFFORT_ARGS,
+  createSession,
+  openFork,
   restoreSession,
+  seedForkTranscript,
 } from "./session-api";
 import { parseTranscript } from "./transcript";
 import { EVENTS_DIR } from "./hook-events";
@@ -1411,6 +1414,29 @@ test("extractConfirmation: wrapped continuation line is joined, not truncated", 
 
 test("extractConfirmation: no confirmation present → null", () => {
   expect(extractConfirmation("❯ \n  0/1000k (0%) • main • Opus 5.5 • medium\n")).toBeNull();
+});
+
+test("createSession: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
+  const r = await createSession(join(PATHS.dir, "does-not-exist-repo"), "x", "00000000-0000-4000-8000-000000000000");
+  expect(r).toEqual({ ok: false, reason: "no-repo" });
+});
+
+test("openFork: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
+  const r = await openFork(null, "00000000-0000-4000-8000-000000000000", join(PATHS.dir, "does-not-exist-repo"), {});
+  expect(r).toEqual({ ok: false, reason: "no-repo" });
+});
+
+test("seedForkTranscript: the fork starts with its parent's history, and a file Claude already wrote stays", async () => {
+  const projects = join(PATHS.dir, "projects");
+  mkdirSync(join(projects, "-repo"), { recursive: true });
+  writeFileSync(join(projects, "-repo", "parent.jsonl"), "history\n");
+  const fork = join(projects, "-repo", "fork.jsonl");
+  await seedForkTranscript("parent", "fork", "/repo", projects);
+  expect(readFileSync(fork, "utf8")).toBe("history\n");
+  writeFileSync(fork, "history\nfirst turn\n");
+  await seedForkTranscript("parent", "fork", "/repo", projects);
+  expect(readFileSync(fork, "utf8")).toBe("history\nfirst turn\n");
+  expect(readdirSync(join(projects, "-repo")).sort()).toEqual(["fork.jsonl", "parent.jsonl"]);
 });
 
 test("restoreSession: missing repo dir short-circuits to no-repo (no tmux)", async () => {

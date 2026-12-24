@@ -1,17 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  checkCwd,
-  checkMessage,
-  checkPass,
-  claudeRecords,
-  liveSessions,
-  dueWakes,
-  sendToAny,
-  parseWakeWindow,
-  WAKE_WINDOW_FORMAT,
-  type CheckDeps,
-} from "./inbox-wake";
-import { expandFormat } from "../../test/helpers/tmux-format";
+import { checkCwd, checkMessage, checkPass, claudeRecords, liveSessions, dueWakes, sendToAny, type CheckDeps } from "./inbox-wake";
 import { isTeammateDelivery } from "./transcript";
 import { InboxStore } from "./inbox-store";
 import type { SocketSend } from "./session-socket";
@@ -262,15 +250,4 @@ describe("liveSessions", () => {
     ];
     expect([...liveSessions(addresses, procs)].sort()).toEqual(["B", "Y"]);
   });
-});
-
-test("parseWakeWindow: a session name holding spaces and the separator stays whole", () => {
-  const out = expandFormat(WAKE_WINDOW_FORMAT, { pane_id: "%9", window_index: "5", session_name: "my <|> sess" });
-  expect(parseWakeWindow(out)).toEqual({ paneId: "%9", sessionName: "my <|> sess", windowIndex: 5 });
-  expect(parseWakeWindow(`${expandFormat(WAKE_WINDOW_FORMAT, { pane_id: "%9", window_index: "5", session_name: "my work " })}\n`)).toEqual({
-    paneId: "%9",
-    sessionName: "my work ",
-    windowIndex: 5,
-  });
-  expect(parseWakeWindow("%9")).toBeNull();
 });

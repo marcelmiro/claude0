@@ -45,7 +45,6 @@ import {
   restoreSession,
   forkSession,
   rewindSession,
-  archiveSession,
   interruptSession,
   clearPaneInput,
   resolveSessionPane,
@@ -105,7 +104,8 @@ import { handOverSource, markPortkeySource } from "../core/input-source";
 import { CONSUMERS_DIR, isValidDeviceId, getVapidPublicKey, saveSubscription, getSubscription, takeRecentPushes } from "../core/web-push";
 import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
-import { capturePane, listPanes } from "../core/tmux";
+import { capturePane, killPane, listPanes } from "../core/tmux";
+import { closeOut, type CloseVerb } from "../core/inbox-verbs";
 import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../core/status";
 import {
   loadNameCache,
@@ -793,6 +793,30 @@ function seedInboxRow(store: InboxStore, id: string, now: number): void {
     traceCatch(err);
     // seed is visibility-only; the verb's own write already succeeded
   }
+}
+
+/**
+ * Run a close verb from the phone; null when it went through. Refuses `no-pane`, filing nothing,
+ * when discovery lists the session on a pane that can't be found now: filed anyway, it would
+ * look closed while its Claude ran on. A row with no pane (parked, or its window closed) files.
+ */
+async function closeSession(id: string, verb: CloseVerb): Promise<Response | null> {
+  const store = getInboxStore();
+  if (!store) return inboxUnavailable();
+  const paneId = await resolveSessionPane(id);
+  // Listed afresh: the last list can still show a window closed at the desk a moment ago.
+  if (!paneId && (await discover()).sessions.find((s) => s.id === id)?.tmuxPane) {
+    return json({ ok: false, reason: "no-pane" } satisfies Refusal, 409);
+  }
+  const now = Date.now();
+  const filed = await closeOut(store, id, verb, now, async () => {
+    seedInboxRow(store, id, now);
+    if (paneId) await killPane(paneId);
+  });
+  if (!filed) return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
+  historyCache = null; // the closed session should surface in History at once
+  kickSessionsPush(id);
+  return null;
 }
 
 /**
@@ -2270,39 +2294,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     await markSessionRead(id);
     return json({ ok: true });
   },
-  // Archive (kill the tmux pane, ending the Claude process; conversation stays resumable).
-  // Also writes the inbox's Done fact — but only when the kill succeeded OR the row is
-  // already pane-less per our own discovery. Never blanket-treat no-pane as success on a
-  // live row: archiveSession's failure exists because a swallowed pane-resolution race
-  // once marked live sessions archived while their process kept running (see
-  // core/session-api.ts) — a store-archive on that race would orphan a live pane invisibly.
-  "POST archive": async (id) => {
-    const result = await archiveSession(id);
-    // Discovery-never-ran is UNKNOWN, not pane-less: a null lastDiscovered would
-    // otherwise classify every id as pane-less and let the store write through a
-    // failed kill — exactly the race the gate exists to block.
-    const paneless = lastDiscovered !== null && !lastDiscovered.find((s) => s.id === id)?.tmuxPane;
-    let stored = false;
-    const store = getInboxStore();
-    if (store && (result.ok || paneless)) {
-      try {
-        const now = Date.now();
-        seedInboxRow(store, id, now);
-        stored = store.archive(id, now);
-      } catch (err) {
-        traceCatch(err);
-        // store write failed — the pane-kill result still answers the client
-      }
-    }
-    historyCache = null; // the just-archived session should surface in History at once
-    kickSessionsPush(id); // the killed pane drops from the next pushed list
-    // A pane-less inbox row (parked/woken) archives successfully via the store alone.
-    return result.ok || stored ? json({ ok: true } satisfies ActionReply) : sendResult(result);
-  },
-  // Inbox verbs (ADR 0013): park / unpark / un-archive from the phone. The store is the
-  // authored layer (the section brain reads it); the pane-kill mirrors the sidebar's
-  // dispositions — parking kills the pane, and only the wake or re-engagement resurrects
-  // it. Kills are best-effort: a pane-less row (re-snoozing a parked session) still parks.
+  // Done, snooze and block (ADR 0013) file the session, then close its pane (`closeSession`).
+  // The conversation stays resumable.
+  "POST archive": async (id) => (await closeSession(id, { kind: "archive" })) ?? json({ ok: true } satisfies ActionReply),
   "POST snooze": async (id, { req }) => {
     // Phone: {preset}. An agent snoozing its own session (dotfiles `snooze-self`): {until, prompt}
     // — until is epoch ms or an ISO time, prompt the message the session resumes with.
@@ -2320,31 +2314,14 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     if (!Number.isFinite(wakeAt) || wakeAt <= now || (body.prompt !== undefined && !wakePrompt)) {
       return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
     }
-    const store = getInboxStore();
-    if (!store) return inboxUnavailable();
-    if (!store.snooze(id, wakeAt, now, deviceOf(req) ?? null, wakePrompt)) {
-      return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
-    }
-    seedInboxRow(store, id, now);
-    await archiveSession(id).catch((err: unknown) => {
-      traceCatch(err);
-    }); // kill the pane; no-pane is fine
-    kickSessionsPush(id);
+    const refused = await closeSession(id, { kind: "snooze", until: wakeAt, deviceId: deviceOf(req), wakePrompt });
     // wakeAt lets the client toast the resolved moment without re-deriving it
-    return json({ ok: true, wakeAt } satisfies ActionReply);
+    return refused ?? json({ ok: true, wakeAt } satisfies ActionReply);
   },
   "POST block": async (id, { req }) => {
     const body = await jsonBody<SessionVerbBodies["block"]>(req);
     const note = typeof body.note === "string" ? body.note.trim() : "";
-    const store = getInboxStore();
-    if (!store) return inboxUnavailable();
-    if (!store.block(id, note, Date.now())) return json({ ok: false, reason: "archived" } satisfies Refusal, 409);
-    seedInboxRow(store, id, Date.now());
-    await archiveSession(id).catch((err: unknown) => {
-      traceCatch(err);
-    });
-    kickSessionsPush(id);
-    return json({ ok: true } satisfies ActionReply);
+    return (await closeSession(id, { kind: "block", note })) ?? json({ ok: true } satisfies ActionReply);
   },
   // Explicit unpark (unblock / unsnooze): the row returns to Needs You pane-less; no pane
   // is spawned — only re-engagement resumes (ADR 0013: undo does not resurrect the pane).
@@ -2386,9 +2363,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const store = result.ok ? getInboxStore() : null;
     if (store) {
       try {
-        const now = Date.now();
-        store.clearDisposition(id, now, "manual");
-        store.unarchive(id, now);
+        store.reopen(id, Date.now());
       } catch (err) {
         traceCatch(err);
       }
@@ -2405,15 +2380,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const s = sessions.find((x) => x.id === id);
     const paths = await sessionPaths(id, s);
     if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    const result = await forkSession(id, paths.repoPath, paths.basePath, s?.name);
-    if (result.ok && result.sessionId) {
-      try {
-        getInboxStore()?.link(result.sessionId, id, "fork", Date.now());
-      } catch (error) {
-        traceCatch(error);
-        console.error("Failed to link fork", result.sessionId, error);
-      }
-    }
+    const result = await forkSession(getInboxStore(), id, paths.repoPath, s?.name);
     historyCache = null;
     // The fork is a new session — surface it on the next pushed list.
     kickSessionsPush(result.ok ? result.sessionId : undefined);
