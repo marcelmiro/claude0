@@ -192,6 +192,8 @@ test("/push/subscribe validates deviceId, https endpoint, and keys", async () =>
 });
 
 test("/push/subscribed reflects server truth per device", async () => {
+  const subscription = { endpoint: "https://web.push.apple.com/subscribed-test", keys: { p256dh: "BPKEY", auth: "AUTH" } };
+  expect((await post("/push/subscribe", { deviceId: "route-test-device", subscription })).status).toBe(200);
   expect(await (await get("/push/subscribed?device=route-test-device")).json()).toMatchObject({ subscribed: true });
   expect(await (await get("/push/subscribed?device=never-subscribed-dev")).json()).toMatchObject({ subscribed: false });
 });
