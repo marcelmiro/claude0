@@ -85,7 +85,8 @@ function tally(g: Group, ex: Exchange) {
 }
 
 let files = 0;
-const seen = new Set<string>();
+// A fork copies its parent's history; each prompt counts once, under the copy that knows its instruction.
+const prompts = new Map<string, { name: string; at: number; sid: string; ex: Exchange }>();
 for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   const path = `${root}/${rel}`;
   const modified = Bun.file(path).lastModified;
@@ -126,12 +127,16 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
     // A file written in the last hour may still be mid-turn: its last prompt counts only once answered.
     if (n === exs.length - 1 && !ex.reply && Date.now() - modified < 3600e3) return;
     const key = `${prompt.at}${JSON.stringify(prompt.content ?? prompt.bash ?? "").slice(0, 200)}`;
-    if (seen.has(key)) return;
-    seen.add(key);
     const name = instructions.findLast(([t]) => t <= at)?.[1] ?? "none";
-    group(name, at).sessions.add(sid);
-    tally(group(name, at), ex);
+    const had = prompts.get(key);
+    if (had && had.name !== "none") return;
+    prompts.set(key, { name, at, sid, ex });
   });
+}
+
+for (const { name, at, sid, ex } of prompts.values()) {
+  group(name, at).sessions.add(sid);
+  tally(group(name, at), ex);
 }
 
 // Columns: none first, then each version with enough turns in the order it first appeared.
