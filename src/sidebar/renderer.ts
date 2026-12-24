@@ -1164,6 +1164,9 @@ export function runSidebarRenderer(): void {
             const parentWin = s.real ? await windowOf(s.real.paneId) : "";
             const fork = await openFork(store, s.id, s.repoPath ?? process.env.HOME ?? "/", { after: parentWin || undefined });
             if (fork.ok) {
+              void fork.ready.catch((err: unknown) => {
+                traceCatch(err);
+              });
               reloadSessions();
               await Bun.$`tmux select-window -t ${fork.window.windowId}`.quiet();
             }

@@ -371,7 +371,9 @@ export async function seedForkTranscript(
     traceCatch(err);
     // The fork stays empty until its first turn, or already has its own file.
   } finally {
-    await rm(copy, { force: true });
+    await rm(copy, { force: true }).catch((err: unknown) => {
+      traceCatch(err);
+    });
   }
 }
 
