@@ -112,6 +112,16 @@ function hookEntry(settings: SettingsFile, event: string, script: string): Regis
   return entry;
 }
 
+test("setup stops at a settings.json it can't read and changes nothing", async () => {
+  rmSync(configDir, { recursive: true, force: true });
+  for (const broken of ['{ "model": "opus", }', "", "[]"]) {
+    writeFileSync(settingsPath, broken);
+    await expect(setup()).rejects.toThrow(settingsPath);
+    expect(readFileSync(settingsPath, "utf8")).toBe(broken);
+    expect(existsSync(configDir)).toBe(false);
+  }
+});
+
 test("a $HOME-portable registration is recognized, kept verbatim, and not duplicated", async () => {
   // A dotfiles-managed settings.json registers hooks as $HOME/..., so one file works on machines
   // with different homes.
