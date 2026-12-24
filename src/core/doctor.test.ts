@@ -229,6 +229,7 @@ test("the rendered launcher holds the config's values, shell-quoted; remote with
   };
 
   const set = await launcher({ defaultTarget: "remote", remoteHost: "o'brien.net", localSession: "it's main", remoteSession: "$x" });
+  expect(set.code).toBe(0);
   expect(set.out.split("\n")).toEqual(["default_target=remote", "remote_host=o'brien.net", "local_session=it's main", "remote_session=$x"]);
 
   expect((await launcher({ remoteHost: null })).out).toContain("remote_host=<unset>");

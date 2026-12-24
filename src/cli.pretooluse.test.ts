@@ -157,12 +157,18 @@ test(
   SLOW,
 );
 
-test("an approval left over from another call never approves this one", async () => {
-  writeFileSync(decision, JSON.stringify({ decision: "allow", tool_use_id: "toolu_other" }));
+test.each([
+  ["allow", "deny", {}],
+  ["deny", "allow", { permissionDecisionReason: "no" }],
+])("the phone's %s reaches Claude, and never one left over from another call", async (mine, other, more) => {
+  writeFileSync(decision, JSON.stringify({ decision: other, tool_use_id: "toolu_other" }));
   const proc = runHook("pretooluse.sh");
   await settled(proc);
   await Bun.sleep(300); // time to read the wrong one
-  writeFileSync(decision, JSON.stringify({ decision: "deny", reason: "no", tool_use_id: "toolu_itest" }));
+  writeFileSync(decision, JSON.stringify({ decision: mine, reason: "no", tool_use_id: "toolu_itest" }));
   expect(await proc.exited).toBe(0);
-  expect(await new Response(proc.stdout).json()).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  expect(await new Response(proc.stdout).json()).toEqual({
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: mine, ...more },
+  });
+  expect([held, decision].filter(existsSync)).toEqual([]);
 });

@@ -226,7 +226,11 @@ test("the tmux fragment loads tmux-resurrect, unless the user's own copy does or
     expect(existsSync(`${configDir}/plugins`)).toBe(false); // cloned over the network, so never under CLAUDE0_HOME
     return readFileSync(`${configDir}/tmux.conf`, "utf8");
   };
-  expect(await fragment()).toContain(`run-shell '${configDir}/plugins/tmux-resurrect/resurrect.tmux'`);
+  const own = await fragment();
+  expect(own).toContain(`run-shell '${configDir}/plugins/tmux-resurrect/resurrect.tmux'`);
+  // Without these a reboot brings the windows back with no Claude in them, and the status line stays empty.
+  for (const command of ["claude0 save-sessions", "claude0 restore-sessions", "claude0 status"])
+    expect(own).toMatch(new RegExp(`^set -g @\\S+ '.*${command}`, "m"));
   expect(await fragment("client")).not.toContain("resurrect.tmux");
 
   const userCopy = `${TEST_HOME}/.config/tmux/plugins/tmux-resurrect/scripts`;
