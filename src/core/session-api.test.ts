@@ -1464,6 +1464,8 @@ test("a box Claude scrolls: its rows in view count as part of a longer draft", (
   const shell = [`─── ↑ 5 more ${RULE}`, "!\u00a0echo 5", "  echo 6", RULE, footer, "  ! for shell mode"].join("\n");
   expect(parseMacDraft(shell)).toMatchObject({ shell: true, macOnly: true });
   expect(inputPending(shell)).toBe(false);
+  // A send typed onto this would submit the hidden draft with it.
+  expect(inputPending([`─── ↑ 7 more ${RULE}`, "", "", "", RULE, footer].join("\n"))).toBe(true);
 });
 
 test("inputBox: AskUserQuestion's 'Chat about this' row sits under a rule but isn't the box", () => {

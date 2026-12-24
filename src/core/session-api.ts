@@ -2274,6 +2274,11 @@ function isScrolled(lines: string[]): boolean {
  * capture with ghost text dropped (`captureTyped`).
  */
 export function inputPending(capture: string): boolean {
+  const lines = capture.split("\n");
+  const box = inputBox(lines);
+  if (!box || lines[box.row]!.startsWith("!")) return false;
+  // The rows in view can all be blank with the draft's text scrolled out of it.
+  if (box.above + box.below > 0) return true;
   const input = draftText(capture);
   return input.length > 0 && !QUEUED_PLACEHOLDER.test(input);
 }
