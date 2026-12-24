@@ -2419,9 +2419,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     kickSessionsPush(result.ok ? result.sessionId : undefined);
     return sendResult(result);
   },
-  // Interrupt (send Escape to stop a running turn). Interrupt fires no Stop hook, so the
-  // event-sourced status stays "running"; nativeStatus de-latches it to "ready" ~1.5s
-  // later but emits no SSE. So on success we poll nativeStatus and broadcast once it
+  // Interrupt (send Escape to stop a running turn), answered once it's known what that did to
+  // the turn (`escapeOutcome`). Interrupt fires no Stop hook, so the event-sourced status stays
+  // "running"; nativeStatus de-latches it to "ready" but emits no SSE. So on success we poll nativeStatus and broadcast once it
   // leaves "running", pushing the flip to the list + other clients. The poll runs
   // un-awaited (fire-and-forget) so the response returns immediately.
   "POST interrupt": async (id) => {
@@ -2429,8 +2429,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
       traceCatch(err);
     });
     const result = await interruptSession(id);
-    if (result.ok) reconcileAfterInterrupt(id);
-    return sendResult(result);
+    // Also when Claude hadn't stopped in time: the Escape was sent, and no event says when it lands.
+    if (result.ok || result.reason === "still-running") reconcileAfterInterrupt(id);
+    return json(result, result.ok ? 200 : 409);
   },
   // Clear the pane's input box. Called by the phone after a confirmed interrupt-revert:
   // Claude Code parked the interrupted prompt back in the pane's input, the composer has

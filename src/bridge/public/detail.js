@@ -14,7 +14,6 @@ import {
   flashUndo,
   hiddenInterrupts,
   historySession,
-  interruptRestore,
   lightbox,
   openSubagent,
   pendingImageSends,
@@ -307,22 +306,18 @@ export function Detail() {
   // is a bare transcript append — so the SSE never wakes and the thread would sit on
   // the optimistic/queued bubble until the next unrelated event or a remount. Stops
   // the moment nothing is pending or queued.
-  // A pending restore-on-interrupt polls too: the post-interrupt branch rewrite (the turn
-  // dropping off) is a bare transcript change with no hook event, so SSE alone may never
-  // deliver the refetch that resolves it.
   const sendsInFlight = pendingSends.value.length + pendingImageSends.value.length;
   const queuedCount = (t && t.queuedPending && t.queuedPending.length) || 0;
-  const restorePending = !!(interruptRestore.value && interruptRestore.value.sessionId === selectedId.value);
   // With the stream live the JSONL watcher pushes those bare appends too, and a poll
   // would re-download the whole changed thread — so it only runs while pushes are quiet.
   useEffect(() => {
-    if (sendsInFlight === 0 && queuedCount === 0 && !restorePending) return;
+    if (sendsInFlight === 0 && queuedCount === 0) return;
     const iv = setInterval(() => {
       if (streamLive() && Date.now() - lastTranscriptPushAt < 10_000) return;
       void refreshTranscript();
     }, 2500);
     return () => clearInterval(iv);
-  }, [sendsInFlight > 0, queuedCount > 0, restorePending]);
+  }, [sendsInFlight > 0, queuedCount > 0]);
 
   // Allow slack while following live output. A reading or decision target needs
   // an exact position, even if it happens to be close to the end.
@@ -662,22 +657,13 @@ export function Detail() {
             }
           }
           const upByIndex = upCountByIndex(turns);
-          // Reverted prompts (bare-leaf interrupt — see the restore-on-interrupt block):
-          // entries recorded at interrupt time, index+text+timestamp guarded — inert once
-          // the branch moves past that record. Marker-shaped interrupts are NOT hidden: the
-          // Mac TUI keeps those in the conversation, so portkey mirrors it.
+          // Prompts a Stop handed back to the composer (`hiddenInterrupts`).
+          const reverted = new Set(hiddenInterrupts.value.flatMap((h) => (h.sessionId === selectedId.value ? [h.at] : [])));
           /** @type {Set<number>} */
           const hiddenIdx = new Set();
-          for (const h of hiddenInterrupts.value) {
-            if (h.sessionId !== selectedId.value) continue;
-            const ht = turns[h.index];
-            const matches =
-              ht &&
-              ht.at === h.at &&
-              isPromptTurn(ht) &&
-              (ht.content || []).some((b) => b.type === "text" && (b.text || "").trim() === h.text);
-            if (matches) hiddenIdx.add(h.index);
-          }
+          turns.forEach((t, i) => {
+            if (t.at && reverted.has(t.at) && isPromptTurn(t)) hiddenIdx.add(i);
+          });
           // A /compact queued behind a running turn is written as bare text before the
           // compaction starts; while it runs, the live row stands for it.
           const lastTurn = turns[keepTurns - 1];

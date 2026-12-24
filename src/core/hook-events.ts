@@ -17,7 +17,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { PATHS } from "./config";
 import { edgeStatus } from "./event-status";
 import { linesNewestFirst, rawQuestions, toPendingQuestion, WAITS_ON_USER } from "./jsonl-reader";
-import { parseHookEvent } from "./claude-formats";
+import { parseHookEvent, parseRecord } from "./claude-formats";
 import type { HookEvent, PendingToolCall } from "../types";
 import type { SessionStatus } from "./status";
 import { isInjectedText } from "./human-input";
@@ -175,6 +175,24 @@ export function logQuestionClosed(pre: HookEvent): void {
 }
 
 /**
+ * Whether a main-thread question or plan that looks open already has its result in the
+ * transcript: Claude records the call and its result together once the user has decided, so
+ * neither is there while it waits. Reads back only to when the call was logged.
+ */
+function resultInTranscript(pre: HookEvent): boolean {
+  if (!WAITS_ON_USER.has(pre.tool_name ?? "") || !pre.transcript_path) return false;
+  const since = (pre.logged_at ?? 0) * 1000;
+  for (const line of linesNewestFirst(pre.transcript_path, 4 * 1024 * 1024)) {
+    const rec = parseRecord(line);
+    if (!rec) continue;
+    if (rec.timestamp && Date.parse(rec.timestamp) < since) return false;
+    const content = rec.message?.content;
+    if (Array.isArray(content) && content.some((b) => b.type === "tool_result" && b.tool_use_id === pre.tool_use_id)) return true;
+  }
+  return false;
+}
+
+/**
  * The tool/question awaiting approval, sourced from the last open PreToolUse
  * event (A3: pending interactions are NOT in the transcript before they resolve).
  * Returns null when no PreToolUse is open. Shape mirrors `jsonl-reader`'s
@@ -194,9 +212,11 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   // A question denied from the hook ("Chat about this") gets no PostToolUse from Claude;
   // the question hook logs one itself (`logQuestionClosed`). An Escape logs neither a
   // PostToolUse nor a Stop, so the next turn's UserPromptSubmit ends the turn too — a new
-  // turn can't start while a tool is still blocking. A plan rejected with feedback logs no
-  // PostToolUse either and the turn goes on: a main-thread ExitPlanMode with a newer
-  // main-thread call after it is over. (Not AskUserQuestion: it can run beside a Read.)
+  // turn can't start while a tool is still blocking. Declining a question at the picker logs
+  // nothing at all, so its result in the transcript ends it (`resultInTranscript`). A plan
+  // rejected with feedback logs no PostToolUse either and the turn goes on: a main-thread
+  // ExitPlanMode with a newer main-thread call after it is over, with no transcript read on
+  // every tick of the rest of the turn. (Not AskUserQuestion: it can run beside a Read.)
   const closed = new Set<string>();
   let pre: HookEvent | undefined;
   let newerMain = false;
@@ -206,9 +226,11 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
     if (e.hook_event_name === "PostToolUse" && e.tool_use_id) closed.add(e.tool_use_id);
     if (e.agent_id && e.tool_name !== "AskUserQuestion") continue;
     if (e.hook_event_name !== "PreToolUse" || !e.tool_use_id) continue;
-    // The main thread was blocked on that plan, so its calls before it are over too; a
-    // subagent's held question from before it can still be open.
-    if (!e.agent_id && newerMain && e.tool_name === "ExitPlanMode" && !closed.has(e.tool_use_id)) mainOver = true;
+    // The main thread was blocked on that plan or question, so its calls before it are over
+    // too; a subagent's held question from before it can still be open.
+    if (!e.agent_id && !closed.has(e.tool_use_id)) {
+      if ((newerMain && e.tool_name === "ExitPlanMode") || resultInTranscript(e)) mainOver = true;
+    }
     const over = closed.has(e.tool_use_id) || (!e.agent_id && mainOver);
     if (!e.agent_id) newerMain = true;
     if (!over) {

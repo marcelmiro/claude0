@@ -253,10 +253,12 @@ let cacheAt = 0;
  * Exception: while claude0's question-hook holds an AskUserQuestion for the phone,
  * Claude reports `busy` (a PreToolUse hook is still running) — but the session is
  * blocked on the user, so a live hold reads as `waiting`.
+ *
+ * `fresh` skips the cache, for a caller timing a change it just caused.
  */
-export async function nativeStatus(sessionId: string): Promise<SessionStatus | null> {
+export async function nativeStatus(sessionId: string, { fresh = false } = {}): Promise<SessionStatus | null> {
   const now = Date.now();
-  if (!cache || now - cacheAt > TTL_MS) {
+  if (fresh || !cache || now - cacheAt > TTL_MS) {
     cache = await loadNativeStatuses();
     cacheAt = now;
   }

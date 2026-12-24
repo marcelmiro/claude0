@@ -1,6 +1,6 @@
 // The composer: input, drafts, attachments, sends, and the composer button.
 import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { newestTurnAt } from "/sync.js";
+import { newestTurnAt, sendKey } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
 import { html } from "./markup.js";
 import {
@@ -8,8 +8,8 @@ import {
   composerPrefill,
   configSheet,
   dictationAvailable,
+  hiddenInterrupts,
   historySession,
-  interruptRestore,
   lightbox,
   pendingImageSends,
   pendingSends,
@@ -24,7 +24,7 @@ import { bangKey, isSlashCommand } from "./transcript.js";
 import { FILE_SEND_TIMEOUT_MS, MAX_FILE_BYTES, slowTimeout } from "./net.js";
 import { bridgeJson } from "./bridge-json.js";
 import { FailureNotice, flashError, flashNotice, reasonText, warningIcon } from "./feedback.js";
-import { clearStatusOverlay, open, refreshSessions, refreshTranscript, setStatusOverlay } from "./data.js";
+import { clearStatusOverlay, open, refreshSessions, setStatusOverlay } from "./data.js";
 import { post, postVerb } from "./request.js";
 import { action, disposalFailures, dismissDisposal } from "./actions.js";
 import { archivedSession, listTitle } from "./session-format.js";
@@ -67,14 +67,11 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
  */
 
-// Restore-on-interrupt: interrupting right after a send makes Claude Code hand the prompt
-// back to its own input box — the turn drops off the active branch, so the phone's thread
-// loses the message and the composer is empty, with the text stranded in the Mac pane.
-// After a Stop fires we watch the refetched transcript: if the last-sent text is no longer
-// a user turn (and not queued), it returns to the composer, mirroring the TUI. If it's
-// still in the thread (a mid-turn interrupt), the intent expires silently.
-/** @type {Map<string, { text: string, after: number, queued: boolean }>} */
-const lastSentText = new Map(); // sid → {text, after, queued}; read only inside event handlers, not reactive
+// Session id → its last text send. A Stop right after a send makes Claude Code put the prompt
+// back in its own input box, out of the phone's reach, so when the bridge says that happened to
+// this message it returns to the composer (`onStop`). Read only inside event handlers.
+/** @type {Map<string, import("./state.js").PendingSend>} */
+const lastSends = new Map();
 
 // Downscale a picked image in-browser to ≤1568px long edge (Claude's max useful
 // resolution) and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
@@ -313,6 +310,10 @@ function saveDraft(sid, text) {
   }
 }
 
+// A text handed to the composer goes above anything typed, as its own paragraph.
+/** @param {string} text @param {string} [typed] */
+const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
+
 // Free-text composer — available in any state (TUI parity: the bridge sends keys to
 // the pane regardless of status; Claude queues input while running, accepts it at the
 // prompt). Sent text shows immediately as an optimistic bubble until the transcript
@@ -374,7 +375,7 @@ export function Composer({ disabled, status, retry }) {
     setHasText(!!(el && el.value.trim()));
     // In bash mode the "!" lives in the glyph, not the value — persist the full send
     // string so the draft survives a reload as the literal `!cmd` text.
-    if (el) saveDraft(selectedId.value, bashRef.current && el.value ? "!" + el.value : el.value);
+    if (el) saveDraft(selectedId.value, boxText());
   }
   /** @param {string} text */
   function markMacUsed(text) {
@@ -410,6 +411,11 @@ export function Composer({ disabled, status, retry }) {
   /** @param {{ text?: string, focus?: boolean }} [opts] */
   function exitBash({ text = "", focus = true } = {}) {
     flipBashMode(false, text, focus);
+  }
+  // What the box holds, a bash command with its "!".
+  function boxText() {
+    const text = ref.current?.value ?? "";
+    return bashRef.current && text ? "!" + text : text;
   }
   // Assign the textarea wholesale and resync everything derived from it (height,
   // Stop⇄Send toggle, persisted draft, bash mode). A text starting with "!" re-enters
@@ -451,54 +457,39 @@ export function Composer({ disabled, status, retry }) {
     stopArmed.current = false;
     const id = selectedId.value;
     if (!id) return;
-    // With messages in Claude's input queue, Escape never reverts: the queue auto-submits
-    // as the next prompt and the session keeps running (docs/pane-input.md § Interrupts).
-    // Its record looks like a revert (or is off-branch entirely), so arm nothing. Our copy of
-    // the queue lags a just-sent message, so its send's `queued` answer counts too until the
-    // message lands — here if it already came back, else it disarms in `send()`.
-    // The bridge's answer reads Claude's queue as it stood at the Escape, which our copy
-    // lags in both directions (a dequeue at turn end too), so it corrects this guess below.
-    const sentQueued = () => {
-      const last = lastSentText.get(id);
-      return !!last?.queued && pendingSends.value.some((p) => p.text === last.text);
-    };
-    const sentAtTap = sentQueued();
-    const queued = (transcript.value?.queuedPending?.length ?? 0) > 0 || sentAtTap;
-    // Arm restore-on-interrupt: if the refetched transcript shows the last-sent message
-    // fell off the active branch, it comes back into the composer (see interruptRestore).
-    const arm = () => {
-      setStatusOverlay(id, "ready");
-      const last = lastSentText.get(id);
-      const lastText = last?.text;
-      if (!last || !lastText) return;
-      const after = last.after;
-      interruptRestore.value = { sessionId: id, text: lastText, after, settleAt: Date.now() + 3000, until: Date.now() + 8000 };
-      // Re-check at the grace mark: a prompt that never reached the JSONL changes no file,
-      // so no push would arrive to resolve the restore before it expires.
-      setTimeout(() => interruptRestore.value?.sessionId === id && refreshTranscript(), 3100);
-    };
-    if (!queued) arm();
+    // Show "ready" at once, unless a queued message is about to run instead. Our copy of the
+    // queue lags, so the bridge's answer below has the last word.
+    const queued = (transcript.value?.queuedPending?.length ?? 0) > 0;
+    if (!queued) setStatusOverlay(id, "ready");
     // Focus NOW, inside the tap gesture — iOS only raises the keyboard for a focus that
-    // is gesture-driven, and the restore resolves ~2s too late to qualify (it may also be
-    // armed late, on the bridge's answer). The prefill then lands in an already-focused
-    // box. If the restore never fires, the raised keyboard is still where an interrupting
-    // user is headed next.
-    if (lastSentText.get(id)?.text && ref.current) ref.current.focus();
+    // is gesture-driven, and the bridge's answer comes too late to qualify. A message handed
+    // back then lands in an already-focused box. If none is, the raised keyboard is still
+    // where an interrupting user is headed next.
+    const last = lastSends.get(id);
+    if (last && ref.current) ref.current.focus();
     const reply = await postVerb(id, "interrupt", {});
     if (!reply.ok) {
       flashError(`✗ ${reply.reason}`);
       clearStatusOverlay(id); // failed → the true "running" resurfaces (Stop returns)
-      interruptRestore.value = null; // the turn keeps running — nothing was handed back
       return;
     }
-    if (typeof reply.queued !== "boolean") return; // no read of Claude's queue — keep the guess
-    // A send confirmed queued before the tap was already in the file at the bridge's
-    // read, so its "not queued" means Claude took it. One confirmed after may postdate it.
-    const nowQueued = reply.queued || (!sentAtTap && sentQueued());
-    if (nowQueued === queued) return;
-    if (!nowQueued) return arm();
-    if (interruptRestore.value?.sessionId === id) interruptRestore.value = null;
-    clearStatusOverlay(id); // the queue auto-submits — the session keeps running
+    const { stopped } = reply;
+    if (stopped.outcome === "queued") return clearStatusOverlay(id); // the next message is running
+    if (queued) setStatusOverlay(id, "ready");
+    // A prompt someone typed at the Mac goes back into the Mac's box and stays there.
+    if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
+    hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
+    pendingSends.value = pendingSends.value.filter((p) => p.text !== last.text);
+    // iOS won't raise the keyboard from a programmatic focus this long after the Stop
+    // tap, so the notice says where the text went.
+    if (selectedId.value === id) {
+      composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
+      flashNotice("interrupted — message returned to the input box");
+    } else saveDraft(id, above(last.text, readDrafts()[id]?.text)); // you left the thread meanwhile
+    // The text now lives on this phone, so clear the copy in the Mac pane's input box: left
+    // there, it makes Claude keep every later turn stopped this early, and the next send
+    // takes it for a draft. Recoverable at the Mac with C-y.
+    void postVerb(id, "clear-input", {});
   }
   function closeSlash() {
     if (!slash.current.open) return;
@@ -935,25 +926,16 @@ export function Composer({ disabled, status, retry }) {
       if (text.trim().startsWith("!")) sentBangs.add(text.trim().slice(1).trim());
       sendOrder.set(bangKey(text), Date.now());
       pendingSends.value = [...pendingSends.value, entry];
-      const candidate = { text, after, queued: false };
-      lastSentText.set(sid, candidate);
+      lastSends.set(sid, entry);
       const ok = await action(sid, "message", { text, usedDraft }, { pushed: true, onFailure });
       if (!ok) {
         pendingSends.value = pendingSends.value.filter((p) => p !== entry);
-        if (lastSentText.get(sid) === candidate) lastSentText.delete(sid);
+        if (lastSends.get(sid) === entry) lastSends.delete(sid);
         return;
       }
       onSuccess();
       entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
       pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
-      // Claude queued it, so a Stop tapped meanwhile auto-submitted it: nothing comes back,
-      // and the session is still running.
-      const ir = interruptRestore.value;
-      if (ok.queued) candidate.queued = true;
-      if (ok.queued && ir?.sessionId === sid && ir.text === text) {
-        interruptRestore.value = null;
-        clearStatusOverlay(sid);
-      }
       const command = text.trim().startsWith("!") || isSlashCommand(text);
       if ((ok.queued || command) && pendingSends.value.includes(entry)) {
         const delivered = { queued: !!ok.queued, ...(command && { deliveredAt: Date.now() }) };
@@ -1121,8 +1103,7 @@ export function Composer({ disabled, status, retry }) {
   // under its own key by syncHasText, so the box is handed to the new session wholesale:
   // leftover text is replaced rather than carried over, where the next keystroke would
   // persist it under the wrong session's draft. The prefill effect below runs after and
-  // keeps precedence (a rewind's text overwrites; keepDraft yields — a draft stored for
-  // this session IS the draft restore-on-interrupt must yield to).
+  // keeps precedence (a rewind's text overwrites; a keepDraft fill goes above the draft).
   useLayoutEffect(() => {
     // A bash-mode draft round-trips: saved as the full `!cmd` send string, and
     // setComposerText re-enters bash mode for any `!`-leading text.
@@ -1161,12 +1142,11 @@ export function Composer({ disabled, status, retry }) {
     const p = composerPrefill.value;
     if (!p || p.sessionId !== sid) return;
     const el = ref.current;
-    // keepDraft (restore-on-interrupt): the fill yields to anything already typed — the
-    // user may have started the replacement message before the restore resolved.
-    if (el && !(p.keepDraft && el.value.trim())) {
+    if (el) {
       // An empty prefill ("Chat about this") exists only to focus the box and raise the
       // keyboard — writing the "" would wipe whatever is typed and delete the saved draft.
-      if (p.text) setComposerText(p.text, { focus: true });
+      // keepDraft: the user may have started a new message before a stopped one came back.
+      if (p.text) setComposerText(p.keepDraft ? above(p.text, boxText()) : p.text, { focus: true });
       el.focus();
       if (!p.text) el.setSelectionRange(el.value.length, el.value.length);
     }
@@ -1186,10 +1166,7 @@ export function Composer({ disabled, status, retry }) {
   // "use": the Mac draft goes above anything typed, as its own paragraph.
   function useMacDraft() {
     if (!macDraft) return; // the row offering "use" shows only with a draft
-    const el = ref.current;
-    const typed = el ? (bashRef.current && el.value ? "!" + el.value : el.value) : "";
-    const draft = (macDraft.shell ? "!" : "") + macDraft.text;
-    setComposerText(typed.trim() ? draft + "\n\n" + typed : draft, { focus: true });
+    setComposerText(above((macDraft.shell ? "!" : "") + macDraft.text, boxText()), { focus: true });
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
   }

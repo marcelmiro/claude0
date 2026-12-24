@@ -1053,7 +1053,8 @@ export type SendRefusalCode =
   | "no-input-box"
   | "no-dialog"
   | "stale-dialog"
-  | "stash-occupied";
+  | "stash-occupied"
+  | "still-running";
 
 /** `answerSessionQuestion`'s codes: what `POST /sessions/:id/answer` refuses with. */
 export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selection" | "no-pane" | "not-presented";
@@ -1127,8 +1128,7 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
   reason?: R;
   /** The session to open: `/sessions/new`, `/fork`, `/restore`, an approved `/handoff`. */
   sessionId?: string;
-  /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`).
-   *  `/interrupt`: Claude's queue held messages at the Escape (`queuedAtEscape`). */
+  /** `/message`: sent while Claude was busy and confirmed queued (`userEnqueueAfter`). */
   queued?: boolean;
   /** A held stash popped back into the box after the submit and couldn't be stashed again. */
   restashFailed?: boolean;
@@ -1140,6 +1140,17 @@ export interface ActionReply<R extends RefusalCode | HandoffRefusalText = Refusa
   /** A 500 before the inbox store was written: nothing changed. */
   applied?: false;
 }
+
+/**
+ * What Claude did with the turn an Escape stopped (docs/pane-input.md § Interrupts). `queued`:
+ * its queue held messages, so the next one is running. `kept`: the turn stays in the
+ * conversation. `reverted`: nothing had been answered, so the prompt went back into the input
+ * box; its record stays in the transcript, named here by its text and timestamp.
+ */
+export type EscapeOutcome = { outcome: "queued" | "kept" } | { outcome: "reverted"; text: string; at: string };
+
+/** `POST /sessions/:id/interrupt`'s reply. */
+export type InterruptReply = { ok: true; stopped: EscapeOutcome } | Refusal<"no-pane" | "still-running" | AnyRouteRefusalCode>;
 
 /** `POST /sessions/:id/answer`'s reply. */
 export type AnswerReply = ActionReply<AnswerRefusalCode | AnyRouteRefusalCode>;
@@ -1548,7 +1559,9 @@ export type SessionVerbReply<V extends SessionVerb> = V extends "answer"
     ? ClarifyReply
     : V extends "dictate"
       ? DictateResponse | DictateRefusal
-      : ActionReply;
+      : V extends "interrupt"
+        ? InterruptReply
+        : ActionReply;
 
 /**
  * Every other POST portkey waits on, with its body and its reply: portkey's `post` and the
