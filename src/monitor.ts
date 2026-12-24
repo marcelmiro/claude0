@@ -107,10 +107,11 @@ async function quickDiscoverActive(
   return { sessions, allPanes: panes, claude };
 }
 
+const IN_SIDEBAR = `#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}`;
+
 // tmux runs status-line `#()` jobs once per attached client, so N clients start N monitors in the
 // same instant. Without this lock each would read the same pre-transition state.json and send the
 // same push. The losers print the saved aggregate. Phase 2 has its own naming lock.
-const IN_SIDEBAR = `#{m:*${SIDEBAR_STUB_MARK}*,#{pane_start_command}}`;
 const takeMonitorLock = () => takeLock("monitor");
 
 function formatStatus(aggregate: AggregateStatus): string {
