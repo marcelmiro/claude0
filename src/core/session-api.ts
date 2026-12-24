@@ -25,6 +25,7 @@ import {
   sendKey,
   sendLiteral,
   sendBracketedPaste,
+  KEY_GAP,
 } from "./tmux";
 import { isPermissionPrompt } from "./status";
 import { CURRENT_OPUS } from "../shared/models.js";
@@ -375,7 +376,6 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
 
 const PICKER_DONE = "Enter to continue";
 const PICKER_HEAD = "Restore the code and/or conversation";
-const KEY_GAP = 250; // ms — the verified floor for Claude's TUI to register arrow keys
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 

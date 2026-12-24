@@ -162,13 +162,16 @@ function typeInto(paneId: string, args: string[]): boolean {
   }
 }
 
+/** The shortest pause between keys, in ms, that landed every one in Claude's TUI; 130 dropped some. */
+export const KEY_GAP = 250;
+
 /**
  * The text and the Enter must be separate writes with a gap between them: in one burst Claude's TUI
  * reads them as a paste, and the Enter becomes a newline in the input box instead of a submit.
  */
 export async function sendTextAndEnter(paneId: string, text: string): Promise<boolean> {
   if (!(await sendLiteral(paneId, text))) return false;
-  await Bun.sleep(250);
+  await Bun.sleep(KEY_GAP);
   return sendKey(paneId, "Enter");
 }
 
@@ -235,13 +238,12 @@ export async function openClaudeWindow(launch: ClaudeLaunch, { dir, after, name,
 
 /**
  * One key at a time: tmux sends a batch in one write, and Claude's TUI then drops arrow keys and
- * mangles quick digits. 250ms is the shortest gap that landed a multi-select's digit, digit, Right,
- * Enter; 130ms dropped keys.
+ * mangles quick digits.
  */
 async function sendKeysSequential(paneId: string, keys: string[]): Promise<boolean> {
   for (const key of keys) {
     if (!(await sendKey(paneId, key))) return false;
-    await Bun.sleep(250);
+    await Bun.sleep(KEY_GAP);
   }
   return true;
 }
