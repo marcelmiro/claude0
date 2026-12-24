@@ -120,7 +120,7 @@ test("all words must match somewhere (token AND)", () => {
 
 // --- provenance -----------------------------------------------------------------
 
-test("summary match carries field + snippet around the hit", () => {
+test("first-prompt match carries field + snippet around the hit", () => {
   const e = mkEntry({ firstPrompt: "a very long summary about the pickSavedCwd home poisoning bug and more" });
   const [hit] = filterAndRankEntries([e], "poisoning");
   expect(hit!.matchField).toBe("firstPrompt");
@@ -152,7 +152,7 @@ test("a word only in the conversation matches through the index, at the content 
   const other = mkEntry({ firstPrompt: "xylophone tuning" });
   const index = fakeIndex({ [e.sessionId]: "and then we fixed the Xylophone bug" });
   const { results } = searchEntries([e, other], "xylophone", 50, index);
-  // the summary hit (contains tier) outranks the conversation-only one
+  // the first-prompt hit (contains tier) outranks the conversation-only one
   expect(results.map((r) => r.sessionId)).toEqual([other.sessionId, e.sessionId]);
   expect(results[1]!.matchField).toBe("content");
 });

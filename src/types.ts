@@ -472,8 +472,7 @@ export type SlimToolInput = ToolArgs & { message?: string };
 export type ToolInput = { [K in ToolArgField]?: unknown } & { [key: string]: unknown };
 
 /**
- * A single block inside a transcript turn's `message.content[]`. Re-exported from
- * `core/transcript.ts` (the test imports it from "./transcript").
+ * A single block inside a transcript turn's `message.content[]`.
  */
 export type TranscriptBlock<Input = ToolInput> =
   | { type: "text"; text: string }

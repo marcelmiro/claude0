@@ -28,7 +28,7 @@ export interface SearchEntry {
   isActive: boolean;
   /** Set by searchEntries on returned entries: where the query matched. */
   matchField?: MatchField;
-  /** Set alongside matchField for content-ish fields: text around the first hit. */
+  /** Set alongside matchField for a first-prompt or conversation match: text around the first hit. */
   matchSnippet?: string;
   /** The query word behind a content match — addContentSnippets cuts its snippet. */
   matchWord?: string;
@@ -162,7 +162,7 @@ function wordFieldTier(field: string, word: string): number {
  * Multi-word search: every word must appear in searchText or, through the index, in the
  * session's conversation. Score > 0 when all words match, else 0: the sum of per-word best
  * match scores plus a recency bonus. With provenance: which field won (for the "why did this match" line). Named
- * fields (summary, name, etc.) score higher than the rest of searchText and the
+ * fields (first prompt, name, branch, repo) score higher than the rest of searchText and the
  * conversation, so metadata matches rank above conversation-only matches —
  * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
  * grouping in the sidebar), so "claude0 resurrect" should rank by "resurrect", not by every
