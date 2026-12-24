@@ -38,10 +38,11 @@ function codeBlock(source) {
 const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
 
 // A browser breaks a line after any hyphen, which splits `--flag` and dates. A word short enough
-// to fit a phone line at the deepest indent stays whole; a longer one may break anywhere.
+// to fit a phone line at the deepest indent, inside a nested list, stays whole; a longer one may
+// break anywhere.
 const wholeWords = (/** @type {string} */ safe) =>
   safe.replace(/\S+/g, (w) => (w.length <= MAX_WHOLE && w.includes("-") ? `<span class="nb">${w}</span>` : w));
-const MAX_WHOLE = 24;
+const MAX_WHOLE = 20;
 
 // Wrapping would garble it: box drawing, or two lines with a word after a 2+ space gap that
 // starts or ends (right-aligned numbers) at the same character. One character before the gap
