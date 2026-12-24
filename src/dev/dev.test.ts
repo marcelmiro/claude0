@@ -224,7 +224,7 @@ test("say and pane address a session's live pane, never a guessed window", () =>
   expect(() => paneFor({ "%0": id, "%4": "other" }, ["%0", "%4"])).toThrow("Pick one with --session");
 });
 
-test("c0 dev lists the running bridges, and says what is wrong with any other call", async () => {
+test.skipIf(process.platform !== "linux")("c0 dev lists the running bridges, and says what is wrong with any other call", async () => {
   const runtime = mkdtempSync(join(tmpdir(), "c0-dev-runtime-"));
   const real = process.env.XDG_RUNTIME_DIR;
   process.env.XDG_RUNTIME_DIR = runtime;
