@@ -32,8 +32,13 @@ export function zoomImage(view, from, to, width, height) {
   return { scale, x: offset(from.x, to.x, view.x, width), y: offset(from.y, to.y, view.y, height) };
 }
 
-/** @param {{ src: string }} props */
-function Preview({ src }) {
+/** @param {{ number: number, caption: string }} props */
+export function FigureCaption({ number, caption }) {
+  return html`<figcaption><b>Figure ${number}</b>${caption && ` · ${caption}`}</figcaption>`;
+}
+
+/** @param {NonNullable<typeof lightbox.value>} props */
+function Preview({ src, figure }) {
   const [closing, setClosing] = useState(false);
   const image = useRef(/** @type {HTMLImageElement | null} */ (null));
   const view = useRef(fit);
@@ -94,20 +99,24 @@ function Preview({ src }) {
     paint(zoomImage(view.current, from, to, img.offsetWidth, img.offsetHeight));
     last.current = to;
   }
-  return html`<div
-    class=${"lightbox" + (closing ? " closing" : "")}
+  return html`<figure
+    class=${"lightbox" + (figure ? " captioned" : "") + (closing ? " closing" : "")}
     onTouchStart=${fingersChanged} onTouchMove=${move} onTouchEnd=${fingersChanged} onTouchCancel=${fingersChanged}
-    onClick=${() => setClosing(true)}
+    onClick=${() => (view.current.scale > 1 ? paint(fit) : setClosing(true))}
     onAnimationEnd=${(/** @type {Event} */ e) => {
       if (closing && e.target === e.currentTarget) lightbox.value = null;
     }}
   >
-    <img ref=${image} src=${src} alt="image" />
-    <button class="lightbox-x" aria-label="Close">×</button>
-  </div>`;
+    <img ref=${image} src=${src} alt=${figure?.caption || "image"} />
+    ${figure && html`<${FigureCaption} ...${figure}/>`}
+    <button class="lightbox-x" aria-label="Close" onClick=${(/** @type {Event} */ e) => {
+      e.stopPropagation();
+      setClosing(true);
+    }}>×</button>
+  </figure>`;
 }
 
 export function Lightbox() {
-  const src = lightbox.value;
-  return src && html`<${Preview} key=${src} src=${src}/>`;
+  const shown = lightbox.value;
+  return shown && html`<${Preview} key=${shown.src} ...${shown}/>`;
 }

@@ -10,7 +10,7 @@ import { isInterruptText, parseActiveBranch, parseTranscript, recordToTurnBody }
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
-import { claudePanes, paneSessionId } from "./pane-session";
+import { claudePanes, paneSessionId, type ClaudePane } from "./pane-session";
 import {
   listPanes,
   sendTextAndEnter,
@@ -374,7 +374,7 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
 // prompts oldest to newest with the cursor on "(current)"; stage 2 is a numbered menu whose
 // "Restore code …" options appear only when that checkpoint changed files.
 
-const PICKER_DONE = "Enter to continue";
+const PICKER_DONE = /enter to continue/i; // capitalized before 2.1.358
 const PICKER_HEAD = "Restore the code and/or conversation";
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -384,7 +384,7 @@ export function pickerCursorText(screen: string): string | null {
   if (start === -1) return null;
   for (const line of screen.slice(start).split("\n")) {
     const m = line.match(/^\s*❯\s+(.+?)\s*$/);
-    if (m && !line.includes(PICKER_DONE)) return norm(m[1]!);
+    if (m && !PICKER_DONE.test(line)) return norm(m[1]!);
   }
   return null;
 }
@@ -462,9 +462,9 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   let screen = "";
   for (let i = 0; i < 16; i++) {
     screen = await captureAfter(paneId, 200);
-    if (screen.includes(PICKER_DONE) && screen.includes(PICKER_HEAD)) break;
+    if (PICKER_DONE.test(screen) && screen.includes(PICKER_HEAD)) break;
   }
-  if (!screen.includes(PICKER_DONE)) {
+  if (!PICKER_DONE.test(screen)) {
     await sendKey(paneId, "Escape");
     return { ok: false, reason: "rewind-unavailable" };
   }
@@ -493,6 +493,7 @@ async function rewindByPane(paneId: string, upCount: number, expectedText: strin
   }
   if (!(await sendKey(paneId, "Enter"))) return { ok: false, reason: "no-pane" };
   await Bun.sleep(400);
+  await clearTallPrompt(paneId, expectedText);
   return { ok: true };
 }
 
@@ -1131,40 +1132,35 @@ export function contextUsageFromLines(lines: string[]): ContextUsage | null {
 }
 
 /**
- * With two live panes recorded for one session either can win: `loadPaneSessions` adds each pane as
- * its file read finishes.
+ * Only a pane where this session's Claude is running, by the rule discovery lists sessions by
+ * (`paneSessionId`). A pane's record alone doesn't do: it outlives Claude, whose last frame still
+ * shows an input box over the shell, so a message typed there runs as a command.
  */
-export function pickPane(sessionId: string, paneMap: Record<string, string>, livePaneIds: Set<string>): string | null {
-  let pick: string | null = null;
-  for (const [paneId, sid] of Object.entries(paneMap)) {
-    if (sid === sessionId && livePaneIds.has(paneId)) pick = paneId;
-  }
-  return pick;
-}
-
-/**
- * The SessionStart hook's map first, which needs no `ps`. A session the hook never recorded resolves by
- * the rule discovery lists it by (`paneSessionId`), so whatever the phone shows, it can send to.
- */
-export async function resolveSessionPane(sessionId: string): Promise<string | null> {
-  const [paneMap, panes] = await Promise.all([loadPaneSessions(), listPanes()]);
-  const livePaneIds = new Set(panes.map((p) => p.paneId));
-  const fromHook = pickPane(sessionId, paneMap, livePaneIds);
-  if (fromHook) return fromHook;
-
-  const claude = claudePanes(panes, await findClaudeProcesses());
-  const byRule = claude.find((c) => paneSessionId(c, paneMap) === sessionId);
-  if (byRule) return byRule.pane.paneId;
-
-  // A parked job (kind:"bg") renders into its PARENT's pane and never gets its own, so resolve
-  // through the parent.
-  for (const [parent, job] of await parkedJobSessions()) {
-    if (job === sessionId && parent !== sessionId) {
-      const parentPane = pickPane(parent, paneMap, livePaneIds);
-      if (parentPane) return parentPane;
-    }
+export function pickPane(
+  sessionId: string,
+  claude: ClaudePane[],
+  paneMap: Record<string, string>,
+  parkedJobs: Iterable<[parent: string, job: string]>,
+): string | null {
+  const running = (id: string) => claude.find((c) => paneSessionId(c, paneMap) === id)?.pane.paneId;
+  const own = running(sessionId);
+  if (own) return own;
+  // A parked job (kind:"bg") renders into its PARENT's pane and never gets its own.
+  for (const [parent, job] of parkedJobs) {
+    const parentPane = job === sessionId && parent !== sessionId ? running(parent) : undefined;
+    if (parentPane) return parentPane;
   }
   return null;
+}
+
+export async function resolveSessionPane(sessionId: string): Promise<string | null> {
+  const [paneMap, panes, processes, parkedJobs] = await Promise.all([
+    loadPaneSessions(),
+    listPanes(),
+    findClaudeProcesses(),
+    parkedJobSessions(),
+  ]);
+  return pickPane(sessionId, claudePanes(panes, processes), paneMap, parkedJobs);
 }
 
 /**
@@ -1468,13 +1464,16 @@ async function stashInput(paneId: string): Promise<boolean> {
 }
 
 /**
- * Claude's stash marker shares the row above the box's top rule with other hints. Claude 2.1.326
- * renders it as `draft stashed`; earlier releases as `› stashed`.
+ * Claude 2.1.358 draws its `draft stashed` marker under the box: on the status line, or on a row of its
+ * own in a narrow pane. Matched anywhere there, since a missed stash is one the next Ctrl+S destroys.
+ * Earlier releases put it above the box's top rule, before 2.1.326 as `› stashed`.
  */
 export function stashPresent(capture: string): boolean {
   const lines = capture.split("\n");
   const box = inputBoxRow(lines);
-  return box >= 2 && /(?:›|draft) stashed/.test(lines[box - 2]!);
+  if (box < 0) return false;
+  const under = lines.slice(lines.findIndex((l, i) => i > box && BOTTOM_RULE.test(l)) + 1);
+  return /(?:›|draft) stashed/.test(lines[box - 2] ?? "") || under.some((l) => l.includes("draft stashed"));
 }
 
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;
@@ -1994,7 +1993,7 @@ export function parseDialog(capture: string): PaneDialog | null {
     }
   }
   const tail = region[region.length - 1]!.trim();
-  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /Esc to |Enter to /.test(tail);
+  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /\b(?:esc|enter) to /i.test(tail);
   const first = rows.length ? rows[0]! : region.length - (hint ? 1 : 0);
   const text = region
     .slice(0, first)
@@ -2013,9 +2012,8 @@ const unGutter = (l: string) => l.trim().replace(/^│\s?/, "");
  * wrapped on a narrow pane) is never the pending tool's, and a pending Agent call is the subagent
  * itself. Command rows framed in dashed rules must all be part of the pending command: a prompt
  * taller than the pane has its header scrolled off, and there a pending tool with no command can't
- * be matched. With no dialog on the pane it fails closed. But it passes whenever nothing on screen
- * contradicts the pending tool: no dashed frame or no cursor row, or a tool with no command under a
- * prompt that isn't clipped.
+ * be matched. A command with no framed rows to compare fails closed, as does a pane with no dialog.
+ * A tool with no command passes under any prompt that isn't clipped: nothing on screen names it.
  */
 export function promptIsFor(capture: string, tool: { name: string; command?: string }): boolean {
   const dialog = parseDialog(capture);
@@ -2023,8 +2021,8 @@ export function promptIsFor(capture: string, tool: { name: string; command?: str
   const lines = capture.split("\n");
   const cursor = lines.findLastIndex(isCursorRow);
   const bottom = cursor < 0 ? -1 : lines.slice(0, cursor).findLastIndex((l) => l.startsWith("╌"));
-  if (bottom < 0) return true;
   if (tool.command === undefined) return !dialog.clipped;
+  if (bottom < 0) return false;
   let top = bottom - 1;
   while (top >= 0 && !DIALOG_RULE.test(lines[top]!)) top--;
   const command = norm(tool.command);
@@ -2091,7 +2089,7 @@ export async function answerDialog(
  * Shown in the empty box while a message is queued. Claude draws it dim, so `flattenStyled` already
  * drops it; this covers a capture that kept it.
  */
-const QUEUED_PLACEHOLDER = "Press up to edit queued messages";
+const QUEUED_PLACEHOLDER = /^press up to edit queued messages$/i;
 
 /**
  * `dropDim` drops every DIM (SGR 2) span. Claude Code draws ghost text dim inside the EMPTY input
@@ -2279,7 +2277,7 @@ export function inputPending(capture: string): boolean {
   const m = lines[inputBoxRow(lines)]?.match(/^❯\s?(.*)$/);
   if (!m) return false; // no box, or a shell-mode box (shellModeInput's job)
   const input = m[1]!.trim();
-  return input.length > 0 && input !== QUEUED_PLACEHOLDER;
+  return input.length > 0 && !QUEUED_PLACEHOLDER.test(input);
 }
 
 /**
@@ -2322,6 +2320,28 @@ export function isSubmittedText(draft: string, prompts: string[]): boolean {
   const d = draft.replace(/\s+/g, "");
   if (d.length < MIN_LEFTOVER_CHARS) return false;
   return prompts.some((p) => p.replace(/\s+/g, "").startsWith(d));
+}
+
+/**
+ * The rows in view of an input box taller than the pane, whose top rule and `❯` row are off screen: only
+ * its indented rows above the bottom rule. Pass a capture without scrollback, where older text stands.
+ * "" for anything else, a dialog included.
+ */
+export function tallBoxTail(capture: string): string {
+  const lines = capture.split("\n");
+  const bottom = lines.findLastIndex((l) => BOTTOM_RULE.test(l));
+  const rows = lines.slice(0, Math.max(bottom, 0));
+  return rows.some((l) => l.trim()) && rows.every((l) => !l.trim() || /^ {2}/.test(l)) ? rows.join("\n").trim() : "";
+}
+
+/**
+ * /rewind puts the rewound prompt back in the box, and one taller than the pane hides the row every send
+ * looks for (`inputBoxRow`). Only a rewind may clear it, and only its own prompt: Ctrl+Y doesn't bring
+ * back what Ctrl+C clears, and over an empty box Ctrl+C is the first of the two that quit Claude.
+ */
+async function clearTallPrompt(paneId: string, prompt: string): Promise<void> {
+  const tail = bareText(tallBoxTail(await capturePane(paneId, { visible: true })));
+  if (tail && bareText(prompt).endsWith(tail)) await sendKey(paneId, "C-c");
 }
 
 /**

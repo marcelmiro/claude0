@@ -907,6 +907,14 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
+/** Throws on a file that isn't a JSON object: setup writes the whole file back, so reading it as empty would wipe it. */
+async function readUserSettings(path: string): Promise<ClaudeSettings> {
+  if (!(await Bun.file(path).exists())) return {};
+  const settings = parseClaudeSettings(await Bun.file(path).text());
+  if (!settings) throw new Error(`${path} is not valid JSON. Fix it, then run setup again; nothing was changed.`);
+  return settings;
+}
+
 /** Safe to run again: it replaces what is missing or outdated and keeps the user's own hooks. */
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
@@ -928,6 +936,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     return;
   }
 
+  await readUserSettings(settingsPath); // first, so a file it can't read stops setup before anything is written
   const configCreated = await ensureUserConfig();
   const role = await resolveSetupRole(roleFlag);
 
@@ -963,13 +972,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
-  let settings: ClaudeSettings = {};
-  try {
-    settings = parseClaudeSettings(await Bun.file(settingsPath).text()) ?? {};
-  } catch (err) {
-    traceCatch(err);
-    // No settings file: start fresh. A malformed one parses to null, and starts fresh too.
-  }
+  // Read again: the prompts and installs above leave time for another program to change it.
+  const settings = await readUserSettings(settingsPath);
   if (!settings.hooks) settings.hooks = {};
   let settingsChanged = false;
 
@@ -1626,64 +1630,69 @@ export async function questionHook(): Promise<void> {
     process.exit(0);
   }
 
-  // Poll to a DEADLINE, not an iteration count: per-pass IO makes a counted loop overrun the window,
-  // and the hook timeout would kill it before the cleanup below un-registers the hold.
-  const paneId = process.env.TMUX_PANE ?? "";
-  let lastFocusCheck = 0;
-  const deadline = Date.now() + QUESTION_HOLD_MS;
-  while (Date.now() < deadline) {
-    // The user is back at the Mac: stop holding, so the native picker renders in front of them.
-    // Throttled because atDeskFocus shells out to tmux; an ambiguous probe keeps holding.
-    if (paneId && Date.now() - lastFocusCheck >= 1_000) {
-      lastFocusCheck = Date.now();
-      if (await atDeskFocus(paneId)) {
-        rmSync(pendingFile, { force: true });
-        process.exit(0);
-      }
-    }
+  const takeDecision = () => {
     try {
       const raw = parseHoldDecision(readFileSync(decisionFile, "utf8"));
-      if (raw?.kind === "question" && raw.tool_use_id === toolUseId) {
-        rmSync(decisionFile, { force: true });
-        rmSync(pendingFile, { force: true });
-        if (raw.clarify === true) {
-          const asked = (rawQuestions(questions) ?? []).map((q) => `- "${q.question}"`).join("\n");
-          const reason =
-            "The user wants to discuss these questions before answering, rather than pick one of the " +
-            "offered options. Do NOT re-ask or restate the question yet. Wait for the user's next " +
-            "message and take it into account before proceeding.\n\nQuestions asked:\n" +
-            asked;
-          logQuestionClosed(input);
-          process.stdout.write(
-            JSON.stringify({
-              hookSpecificOutput: {
-                hookEventName: "PreToolUse",
-                permissionDecision: "deny",
-                permissionDecisionReason: reason,
-              },
-            }),
-          );
-          process.exit(0);
-        }
-        process.stdout.write(
-          JSON.stringify({
-            hookSpecificOutput: {
-              hookEventName: "PreToolUse",
-              permissionDecision: "allow",
-              updatedInput: { questions, answers: raw.answers ?? {} },
-            },
-          }),
-        );
-        process.exit(0);
-      }
+      if (raw?.kind !== "question" || raw.tool_use_id !== toolUseId) return null;
+      rmSync(decisionFile, { force: true });
+      return raw;
     } catch (err) {
       traceCatch(err);
-      // no decision yet, or a torn file
+      return null; // no decision yet, or a torn file
     }
-    await Bun.sleep(500);
-  }
+  };
+  // The user is back at the Mac: stop holding, so the native picker renders in front of them.
+  // Throttled because atDeskFocus shells out to tmux; an ambiguous probe keeps holding.
+  const paneId = process.env.TMUX_PANE ?? "";
+  let lastFocusCheck = 0;
+  const backAtDesk = async (): Promise<boolean> => {
+    if (!paneId || Date.now() - lastFocusCheck < 1_000) return false;
+    lastFocusCheck = Date.now();
+    return atDeskFocus(paneId);
+  };
 
+  // Poll to a DEADLINE, not an iteration count: per-pass IO makes a counted loop overrun the window,
+  // and the hook timeout would kill it before the cleanup below un-registers the hold.
+  const deadline = Date.now() + QUESTION_HOLD_MS;
+  let decision = takeDecision();
+  while (!decision && Date.now() < deadline && !(await backAtDesk())) {
+    await Bun.sleep(500);
+    decision = takeDecision();
+  }
+  // With the marker gone the bridge answers through the pane, so the last look comes after it: an
+  // answer written during the focus check would otherwise be lost.
   rmSync(pendingFile, { force: true });
+  decision ??= takeDecision();
+  if (!decision) process.exit(0);
+
+  if (decision.clarify === true) {
+    const asked = (rawQuestions(questions) ?? []).map((q) => `- "${q.question}"`).join("\n");
+    const reason =
+      "The user wants to discuss these questions before answering, rather than pick one of the " +
+      "offered options. Do NOT re-ask or restate the question yet. Wait for the user's next " +
+      "message and take it into account before proceeding.\n\nQuestions asked:\n" +
+      asked;
+    logQuestionClosed(input);
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: reason,
+        },
+      }),
+    );
+    process.exit(0);
+  }
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+        updatedInput: { questions, answers: decision.answers ?? {} },
+      },
+    }),
+  );
   process.exit(0);
 }
 

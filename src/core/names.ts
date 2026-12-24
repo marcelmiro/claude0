@@ -61,6 +61,11 @@ export function needsNaming(cache: NameCache, sessionId: string, currentSignal: 
   return !!currentSignal && currentSignal !== (cache.sources[sessionId] || "");
 }
 
+/** The prompt a name is recorded as made from, which `needsNaming` compares the newest one to. */
+export function namingSource({ firstPrompt, lastPrompt }: { firstPrompt: string; lastPrompt: string }): string {
+  return lastPrompt || firstPrompt;
+}
+
 export interface NameCache {
   version: 6;
   names: Record<string, string>; // sessionId → name in title form ("Fix Auth")

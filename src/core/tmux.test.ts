@@ -5,6 +5,7 @@ import {
   answerKeys,
   chatRowKey,
   freeTextRowFocused,
+  pickerTakesDigits,
   splitOnce,
   PANE_FORMAT,
   parsePaneLine,
@@ -22,9 +23,9 @@ import { questionPickerVisible } from "./status";
 import { NEW_WINDOW_FORMAT, parseNewWindow } from "./tmux";
 import { expandFormat } from "../../test/helpers/tmux-format";
 
-test("single-select presses the option's 1-based digit, then Enter to submit", () => {
-  expect(questionAnswerKeys(0)).toEqual(["1", "Enter"]);
-  expect(questionAnswerKeys(2)).toEqual(["3", "Enter"]);
+test("single-select presses only the option's 1-based digit: it submits, and an Enter would send the Mac's draft", () => {
+  expect(questionAnswerKeys(0)).toEqual(["1"]);
+  expect(questionAnswerKeys(2)).toEqual(["3"]);
 });
 
 test("multiSelect toggles each option's digit, then Right+Enter (Submit tab)", () => {
@@ -105,6 +106,12 @@ const REWIND_MENU = `  Rewind
 
 test("questionPickerVisible: real widget capture → visible", () => {
   expect(questionPickerVisible(WIDGET_SINGLE)).toBe(true);
+});
+
+test("pickerTakesDigits: not on a focused free-text row, nor without a picker", () => {
+  expect(pickerTakesDigits(WIDGET_SINGLE)).toBe(true);
+  expect(pickerTakesDigits(`${WIDGET_SINGLE}\n ctrl+g to edit in $EDITOR`)).toBe(false);
+  expect(pickerTakesDigits(SPINNER_WITH_TASKS)).toBe(false);
 });
 
 test("questionPickerVisible: spinner with ☐ task list → NOT visible", () => {

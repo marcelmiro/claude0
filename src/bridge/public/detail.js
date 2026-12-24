@@ -693,7 +693,7 @@ export function Detail() {
             const isQueued = queuedCaptions.has(captionKey(entry.text));
             const tag = isQueued ? html`<div class="queuedtag">queued</div>` : html`<${SendingTag} />`;
             return html`<div class=${`turn ${isQueued ? "" : "sending"}`} key=${`pi${i}`}>
-              ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = u)} /></div>`)}
+              ${entry.urls.map((u) => html`<div class="himg" key=${u}><img src=${u} alt="image" onClick=${() => (lightbox.value = { src: u })} /></div>`)}
               ${(entry.files || []).map((n) => html`<div class="imgmark" key=${n}>📎 ${n}</div>`)}
               ${
                 caption
