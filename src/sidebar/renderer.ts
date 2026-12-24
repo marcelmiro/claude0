@@ -1170,7 +1170,8 @@ export function runSidebarRenderer(): void {
               reloadSessions();
               await Bun.$`tmux select-window -t ${fork.window.windowId}`.quiet();
             }
-            showFlash(win, !fork.ok ? "nothing to fork yet" : fork.linked ? "forked → new window" : "forked · link failed");
+            const refused = { "no-repo": "directory gone", "no-transcript": "nothing to fork yet" };
+            showFlash(win, !fork.ok ? refused[fork.reason] : fork.linked ? "forked → new window" : "forked · link failed");
           } catch (err) {
             traceCatch(err);
             showFlash(win, "fork failed");

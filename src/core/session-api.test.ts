@@ -75,6 +75,7 @@ import {
   MODEL_ARGS,
   EFFORT_ARGS,
   createSession,
+  openFork,
   restoreSession,
   seedForkTranscript,
 } from "./session-api";
@@ -1417,6 +1418,11 @@ test("extractConfirmation: no confirmation present → null", () => {
 
 test("createSession: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
   const r = await createSession(join(PATHS.dir, "does-not-exist-repo"), "x", "00000000-0000-4000-8000-000000000000");
+  expect(r).toEqual({ ok: false, reason: "no-repo" });
+});
+
+test("openFork: a directory that is gone is refused, not opened in $HOME (no tmux)", async () => {
+  const r = await openFork(null, "00000000-0000-4000-8000-000000000000", join(PATHS.dir, "does-not-exist-repo"), {});
   expect(r).toEqual({ ok: false, reason: "no-repo" });
 });
 

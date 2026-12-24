@@ -291,13 +291,16 @@ export async function openFork(
   sessionId: string,
   repoPath: string,
   { after, name }: { after?: string; name?: string },
-): Promise<{ ok: true; sessionId: string; window: ClaudeWindow; linked: boolean; ready: Promise<void> } | Refusal<"no-transcript">> {
+): Promise<
+  { ok: true; sessionId: string; window: ClaudeWindow; linked: boolean; ready: Promise<void> } | Refusal<"no-repo" | "no-transcript">
+> {
   // While a live parked job (kind:"bg") owns this session's pane, the conversation the
   // user sees — and means to fork — is the JOB's; this id's own transcript is frozen for
   // the duration. Fork from the job's session so the fork resumes the on-screen history.
   const sourceId = await shownSessionId(sessionId);
-  if ((await resolveTranscriptPath(sourceId)) === null) return { ok: false, reason: "no-transcript" };
   const dir = (await resolveRestoreTarget(sourceId, repoPath)) ?? repoPath;
+  if (!(await isDirectory(dir))) return { ok: false, reason: "no-repo" }; // for `createSession`'s reason
+  if ((await resolveTranscriptPath(sourceId)) === null) return { ok: false, reason: "no-transcript" };
   const forkId = crypto.randomUUID();
   await seedForkName(sessionId, sourceId, forkId); // before launch: never listed unnamed
   const window = await openClaudeWindow({ kind: "fork", sessionId: forkId, parentId: sourceId }, { dir, after, name });
