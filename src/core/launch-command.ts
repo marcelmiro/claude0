@@ -24,7 +24,7 @@ export const CLAUDE_TITLES_DIR = `${PATHS.dir}/claude-titles`;
  * name in memory and writes it back on resume, so without it a synced name reverts there
  * (docs/naming.md § Claude Code title).
  */
-export function nameArg(sessionId: string): string {
+function nameArg(sessionId: string): string {
   try {
     const name = readFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, "utf8");
     return name ? ` -n ${shellQuote(name)}` : "";

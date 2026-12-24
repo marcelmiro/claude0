@@ -61,7 +61,7 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
   }
 }
 
-/** Keep the name for launch sites' `nameArg`. */
+/** Keep the name for `claudeCommand`, which passes it to Claude again on every resume. */
 function remember(sessionId: string, name: string): void {
   try {
     if (readFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, "utf8") === name) return;
