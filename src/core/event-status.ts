@@ -21,26 +21,16 @@
  *   Stop                             → ready
  *   SubagentStop                     → (non-determining; skip — see below)
  *
- * No transcript-based backstop: earlier versions demoted a "running" edge to
- * "ready" using transcript silence (a timeout) or a dangling PreToolUse's
- * tool_result (pairing). Both fired on genuinely-working sessions — long
- * Bash/auto-mode/subagent runs go silent, and a stale dangling tool from a prior
- * turn made a fresh running turn read "ready" — producing spurious turnComplete
+ * No transcript-based backstop: demoting a "running" edge to "ready" on
+ * transcript silence (a timeout) or a dangling PreToolUse's tool_result
+ * (pairing) fires on genuinely-working sessions — long Bash/auto-mode/subagent
+ * runs go silent, and a stale dangling tool from a prior turn makes a fresh
+ * running turn read "ready" — producing spurious turnComplete
  * attention pings. A dropped terminal edge is rare and self-heals on the next
  * event, so trusting the edges is both simpler and more correct.
  */
 
-// Re-export so `event-status.test.ts` can import `HookEvent` from "./event-status".
-export type { HookEvent } from "../types";
 import type { HookEvent, SessionStatus } from "../types";
-
-export function deriveStatus(events: HookEvent[]): SessionStatus {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const status = edgeStatus(events[i]!);
-    if (status) return status;
-  }
-  return "idle";
-}
 
 /** The status one event determines on its own, or null for a non-determining edge. */
 export function edgeStatus(event: HookEvent): SessionStatus | null {

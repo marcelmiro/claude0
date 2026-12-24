@@ -1,7 +1,7 @@
 /**
- * The lsof binary must resolve to a real executable at import time: the probe treats
- * a spawn failure as "runner dead", so a wrong path silently reports every background
- * task as finished (no ⏳ prefix, no portkey pill) rather than erroring.
+ * The lsof binary must resolve to a real executable at import time: off Linux the probe
+ * runs it and treats a spawn failure as "runner dead", so a wrong path silently reports
+ * every background task as finished (no ⏳ prefix, no portkey pill) rather than erroring.
  */
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";

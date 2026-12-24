@@ -51,7 +51,7 @@ test("queued prose matches, while tool calls, interrupted user turns and compact
 
 test("unavailable snippets, rewound passages and metadata hits don't jump to incidental text", () => {
   const turns = [say("There was a timeout here.")];
-  for (const field of ["summary", "name", "repo", "branch"] as const) {
+  for (const field of ["name", "repo", "branch"] as const) {
     expect(resolveSearchHit(turns, jump("timeout", "timeout", field))).toBeNull();
   }
   expect(resolveSearchHit(turns, jump("timeout", ""))).toBeNull();

@@ -1,8 +1,8 @@
 /**
  * Transcript → terminal lines for the preview popup (docs/preview.md). Pure:
  * `getTranscript`'s slimmed turns in, styled lines out, in Claude Code's own
- * grammar (`❯` prompts on a band, `●` replies and tool calls) and portkey's
- * block taxonomy (tool bursts fold, time gaps label, thinking stays hidden).
+ * grammar (`❯` prompts on a band, `●` replies and tool calls). Tool bursts
+ * fold, time gaps label, thinking stays hidden.
  */
 import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
 import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
@@ -331,7 +331,7 @@ function toolLines(b: Tool, o: RenderOpts): Line[] {
   return lines;
 }
 
-/** One line for a run of tool-only turns: portkey's burst tally. */
+/** One line for a run of tool-only turns: a tally of its tools. */
 function burstLine(turns: SlimTurn[], max: number): Line {
   const counts = new Map<string, number>();
   const files = new Set<string>();
@@ -468,7 +468,7 @@ export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
       while (j + 1 < turns.length && isToolOnly(turns[j + 1]!)) j++;
       if (j - i >= 2) {
         // a burst before the newest prompt is history already reported on — it
-        // folds; the work since that prompt stays expanded (portkey's rule)
+        // folds; the work since that prompt stays expanded
         const last = turns[j]!.at;
         const lastAt = last ? Date.parse(last) : NaN;
         const stale = o.lastPromptAt !== undefined && !Number.isNaN(lastAt) && lastAt < o.lastPromptAt;

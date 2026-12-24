@@ -67,6 +67,7 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("../../types").SessionTranscript} SessionTranscript
  */
 
+const CACHED_SESSIONS = 20;
 // Last-fetched payloads per session, so re-opening a session paints instantly
 // (stale-while-revalidate — the mount fetch replaces them). Bounded so a long day of
 // hopping between sessions doesn't grow memory unchecked.
@@ -75,12 +76,11 @@ import { traceCatch } from "./trace.js";
  * @param {Map<K, V>} map
  * @param {K} key
  * @param {V} value
- * @param {number} [max]
  */
-export function boundedSet(map, key, value, max = 20) {
+export function boundedSet(map, key, value) {
   map.delete(key); // re-insert → newest position
   map.set(key, value);
-  if (map.size > max) {
+  if (map.size > CACHED_SESSIONS) {
     const oldest = map.keys().next();
     if (!oldest.done) map.delete(oldest.value);
   }
@@ -344,7 +344,7 @@ function applySessions(data, asOf = Date.now(), fresh = true) {
   if (!selectedId.value) endWait("resume");
   inboxStale.value = !!data.inboxStale;
   inboxAware.value = true;
-  followClearedSession(); // /clear or /compact on the open session → follow to its successor
+  followClearedSession(); // /clear on the open session → follow to its successor
   // Re-arm the read clear for the open session on every payload (idempotent while a
   // timer is pending): the one hook both stream pushes and GET fallbacks pass through,
   // so a session that turns unread while its detail is showing — or whose row was
@@ -511,7 +511,7 @@ export async function refreshTranscript() {
     let data;
     if ("unchanged" in body) {
       const held = transcript.value;
-      if (!held || held.rev !== body.rev) return; // held copy moved on — next poll refetches full
+      if (!held || held.rev !== body.rev) return; // held copy moved on — the next refresh offers its rev
       data = withVolatile(held, body);
     } else if ("append" in body) {
       const rebuilt = withAppend(transcript.value, body);
@@ -531,7 +531,7 @@ export async function refreshTranscript() {
 
 // Tail-first paint for a session we hold no copy of: a tiny `?tail=` GET renders the
 // newest turns near-instantly while the full branch (subscribe snapshot / fallback GET,
-// both racing behind it) fills the thread in. The response is marked `partial` and
+// both racing behind it) fills the thread in. A thread cut to its tail is marked `partial` and
 // carries no `rev`, so it can never satisfy the rev short-circuit or be cached; the
 // seq guard keeps it from overwriting a full copy that landed first, and the
 // stale-session check keeps it from painting into a different session after a switch.
@@ -554,9 +554,10 @@ async function fetchTailPaint(id) {
   }
 }
 
-// Apply one complete transcript payload (from a fallback GET or a stream push) and
-// reconcile every optimistic transient against it. The payload is always the full
-// active conversation branch — replace, never merge (a rewind can shrink it).
+// Apply one transcript payload (from a GET or a stream push) and
+// reconcile every optimistic transient against it. The payload is the full
+// active conversation branch, or its tail (`partial`, `fetchTailPaint`) — replace, never
+// merge (a rewind can shrink it).
 /**
  * @param {string} id
  * @param {TranscriptPayload} data
@@ -583,10 +584,10 @@ function applyTranscript(id, data) {
   if (deciding.value === id && !(data.approval || data.openQuestions || data.openQuestion)) {
     deciding.value = null;
   }
-  // Retire the optimistic answer once ITS question left the payload — either resolved
-  // (no question) or replaced (different toolUseId, whose card must show immediately).
   const dd = decidingDialog.value;
   if (dd && dd.id === id && !(data.dialog && dialogSig(data.dialog) === dd.sig)) decidingDialog.value = null;
+  // Retire the optimistic answer once ITS question left the payload — either resolved
+  // (no question) or replaced (different toolUseId, whose card must show immediately).
   const dq = decidingQuestion.value;
   if (dq && dq.id === id) {
     const openId = data.pendingTool && data.pendingTool.toolUseId;
@@ -623,9 +624,9 @@ function applyTranscript(id, data) {
   }
 }
 
-// A transcript push from the stream for the open session.
 // One re-subscribe at a time: every push until it lands carries the same stale base.
 let rebasing = false;
+// A transcript push from the stream for the open session.
 /** @param {TranscriptEvent} msg */
 export function applyTranscriptPush(msg) {
   const r = applyTranscriptEvent(transcript.value, msg);
@@ -648,7 +649,7 @@ export function applyTranscriptPush(msg) {
 
 // Fetch the open subagent's conversation (same {turns} shape as /transcript, rendered
 // through the existing Turn). Drops a stale response if the user switched agent/session
-// mid-flight; a 404 (file vanished) flashes "transcript unavailable" without crashing.
+// mid-flight; a 404 (file vanished) shows as unavailable inside the drill-in.
 export async function refreshSubagent() {
   const o = openSubagent.value;
   const id = selectedId.value;
@@ -700,8 +701,8 @@ export const refreshSessionsSoon = coalesce(refreshSessions);
 export const refreshTranscriptSoon = coalesce(refreshTranscript);
 
 // Tell the bridge which session this device has open (null = none). The server
-// answers with a forced transcript snapshot over the stream and keeps pushing
-// append/snapshot deltas (JSONL watcher + hook events) until unsubscribed.
+// answers with a transcript push at once (an append when it knows the `rev` we declare,
+// else a snapshot) and keeps pushing deltas (JSONL watcher + hook events) until unsubscribed.
 // Serialized through a promise chain: the server keeps ONE subscription per
 // device, last-request-wins, so two parallel POSTs from a rapid A→B switch
 // could land out of order and leave the server pushing A while B is on screen.
@@ -711,9 +712,8 @@ let openSubChain = Promise.resolve();
 // (handOverSource). Reconnects and rebases re-post without it — they aren't a look.
 const postSubscription = (/** @type {string | null} */ sessionId, /** @type {string | null} */ rev = null, handover = false) =>
   post("/stream/open", { sessionId, rev, handover: handover ? true : undefined }); // a failed one: the fallback GET path still keeps the thread alive
-/** @param {string | null} sessionId */
-function openSubscription(sessionId) {
-  openSubChain = openSubChain.then(() => postSubscription(sessionId));
+function closeSubscription() {
+  openSubChain = openSubChain.then(() => postSubscription(null));
 }
 // Bring the open thread current, then subscribe declaring the rev now held. The GET is
 // the bulk path (compressed, with a tiny `unchanged` when the held copy is current), so the
@@ -806,7 +806,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   selectedId.value = id;
   saveLastOpen();
   // Paint the last-fetched copy instantly (stale-while-revalidate) instead of blanking
-  // to "loading…"; the refetch below replaces it. First-ever open still shows loading.
+  // to the skeleton; the refetch below replaces it. First-ever open still shows the skeleton.
   endWait("resume", "left");
   abortPrefetch();
   const row = sessions.value.find((s) => s.id === id);
@@ -830,7 +830,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
   transcriptFresh.value = false;
   threadUnconfirmedSince = Date.now();
   // No copy in memory → try the saved one; with none either, the screen would sit on
-  // "loading…" until a full payload crosses the link, so race a tiny tail slice ahead of it
+  // the skeleton until a full payload crosses the link, so race a tiny tail slice ahead of it
   // for the first paint. The tail's `then` is registered on `saved` before subscribeFresh
   // awaits it, so the tail takes its seq first and can never clobber the full copy.
   const saved = cached ? null : restoreSaved(id);
@@ -846,7 +846,7 @@ export function open(id, { tap = false, restored = false, blank = false, jump = 
 
 // Unread prefetch (docs/sync.md § Client): on Home, each ⚡ session's thread downloads
 // into the cache, so opening it paints the current thread instead of an old copy or
-// "loading…". The first PREFETCH_MAX of them, one at a time in Home's order, once a fresh
+// the skeleton. The first PREFETCH_MAX of them, one at a time in Home's order, once a fresh
 // list has landed and the app's own requests have been quiet PREFETCH_QUIET_MS; opening
 // any session aborts it. PREFETCH_MAX stays under the cache's 20 copies, or each prefetch
 // would evict another prefetched copy and re-download it. The ⚡ row's `lastTurn` says whether
@@ -937,7 +937,7 @@ effect(() => {
 });
 onRequestSettled(schedulePrefetch); // the app's own requests went quiet
 
-// Auto-follow /clear and /compact: both retire the open session's id and mint a NEW one on
+// Auto-follow /clear: it retires the open session's id and mints a NEW one on
 // the SAME tmux pane, so the phone would otherwise strand on the now-archived old id (empty,
 // restore-only). We track the open session's pane while it's live; when it flips to archived
 // (or drops from the active list) and a DIFFERENT live session now holds that pane, that's
@@ -993,7 +993,7 @@ function closeAgents() {
 export function closeSubagent() {
   openSubagent.value = null;
   subTranscript.value = null;
-  // Back on the detail: hand focus to the pill the drill-in was reached from.
+  // Back on the detail: hand focus to the background-work pill.
   const pill = document.querySelector(".agentspill");
   if (pill instanceof HTMLElement) pill.focus();
 }
@@ -1065,7 +1065,7 @@ export function back() {
   endWait("resume", "left");
   threadUnconfirmedSince = 0;
   if (selectedId.value) cancelReadTimer(selectedId.value); // backing out within the grace keeps the ⚡
-  openSubscription(null); // tear down the transcript push + its server-side watcher
+  closeSubscription(); // tear down the transcript push + its server-side watcher
   for (const p of pendingSends.value) sendWait(p, "left"); // reads the outgoing transcript
   pendingSends.value = [];
   // A search keeps its results for Back, even after opening a live row or restoring it.

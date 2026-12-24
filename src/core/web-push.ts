@@ -1,9 +1,8 @@
 /**
  * Web Push (RFC 8030/8291/8292) on Bun's WebCrypto — no dependency.
  *
- * Replaces the single ntfy topic: each portkey device registers its own push
- * subscription (keyed by deviceId), and the monitor pushes only to the device
- * that drove the turn. Payloads stay non-sensitive (label + category) even
+ * Each portkey device registers its own push subscription (keyed by deviceId), and
+ * the monitor pushes only to the device that drove the turn. Payloads stay non-sensitive (label + category) even
  * though Web Push is end-to-end encrypted.
  *
  * State files (the monitor is a fresh process per tick — everything reads from
@@ -110,7 +109,7 @@ export function getSubscription(deviceId: string): StoredSubscription | null {
   return readSubscriptions()[deviceId] ?? null;
 }
 
-/** Every subscribed device id — for broadcast pushes (`claude0 notify`). */
+/** Every subscribed device id — for broadcast pushes. */
 export function listDeviceIds(): string[] {
   return Object.keys(readSubscriptions());
 }
@@ -137,8 +136,8 @@ export function removeSubscription(deviceId: string): void {
  * after the worker's `cache.put` resolved. A network read has no cross-context
  * storage semantics to get this wrong, and the sender already knows what it sent.
  *
- * One file per device (like `consumers/`): the monitor writes, the bridge reads,
- * and a shared JSON file would lose a writer's slice on concurrent updates.
+ * One file per device (like `consumers/`): a send adds to it and the bridge empties
+ * it, both through `updateFile`.
  */
 export const PUSHED_DIR = `${PATHS.dir}/pushed`;
 const PUSHED_TTL_MS = 120_000;
@@ -292,8 +291,8 @@ export async function encryptPayload(plaintext: Bytes, p256dh: Bytes, auth: Byte
 // ---------------------------------------------------------------------------
 
 /**
- * VAPID `sub` contact — identifies this install's operator (the user, who runs the
- * push-sending bridge) to the push services. notifications.pushContact when set,
+ * VAPID `sub` contact — identifies this install's operator (the user)
+ * to the push services. notifications.pushContact when set,
  * else the user's git email; a bare address gets `mailto:` prepended. Memoized per
  * process (the monitor is fresh per tick, so at most one git call per tick).
  */

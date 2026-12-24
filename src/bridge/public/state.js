@@ -23,9 +23,9 @@ export const searchJump = signal(
 );
 
 export const historySession = signal(/** @type {SessionRow | null} */ (null)); // session-shaped stand-in for a History row absent from sessions.value (>24h)
-export const flash = signal(""); // transient FAILURE feedback in the detail view (successes stay silent)
-export const flashKind = signal(/** @type {"" | "notice"} */ ("")); // "" = error styling; "notice" = neutral (restore-on-interrupt)
-export const flashUndo = signal(/** @type {(() => void) | null} */ (null)); // an Undo on the current notice (Clear draft)
+export const flash = signal(""); // transient feedback in the detail view: failures, and the notices `flashKind` marks
+export const flashKind = signal(/** @type {"" | "notice"} */ ("")); // "" = error styling; "notice" = neutral
+export const flashUndo = signal(/** @type {(() => void) | null} */ (null)); // an Undo on the current notice (e.g. Clear draft)
 export const copied = signal(false); // transient "✓ copied" pill (clipboard success needs visible feedback)
 // Optimistic user bubbles awaiting transcript catch-up.
 // `fresh`: sent to an idle session, so it opens a new exchange (`liveOwned`).
@@ -43,7 +43,7 @@ export const sentBangs = /** @type {Set<string>} */ (new Set());
 // When each text (`bangKey`) was sent from here — orders queued and optimistic bubbles.
 export const sendOrder = /** @type {Map<string, number>} */ (new Map());
 export const showNewSession = signal(false); // repo picker for launching a new session
-export const showShell = signal(false); // shell sheet: run one command on the host, read its output
+export const showShell = signal(false); // Shell screen: run one command on the host, read its output
 
 /**
  * The screen on top, in App's precedence: an open session outranks every other screen, so one
@@ -54,8 +54,8 @@ export const showShell = signal(false); // shell sheet: run one command on the h
 export const screenOnTop = () =>
   selectedId.value ? "session" : showShell.value ? "shell" : showNewSession.value ? "new-session" : showHistory.value ? "history" : "home";
 
-export const launching = signal(""); // repo name while waiting for a just-launched session to register
-// The picker's in-flight or failed launch: { path, error? } — the row it came from shows it.
+export const launching = signal(""); // title of the session being forked, while its /fork request is in flight
+// The picker's in-flight or failed launch: { path, label, error? } — the row it came from shows it.
 export const pickerLaunch = signal(/** @type {{ path: string, label: string, error?: string } | null} */ (null));
 // A picker launch that finished after the picker was left: { label, repo, sessionId?, error? } —
 // Home offers "open" (never yanks you off another screen) or "retry".
@@ -63,13 +63,13 @@ export const launchNotice = signal(
   /** @type {{ label: string, repo: import("../../types").RepoEntry, sessionId?: string, error?: string } | null} */ (null),
 );
 export const restoring = signal(false); // true while a /restore request is in flight (blocks the button)
-// Long-pressed user message → action sheet (null = closed).
+// Long-pressed message → action sheet (null = closed).
 export const menuText = signal(
   /** @type {{ text: string, upCount?: number, canCode?: boolean, copyOnly?: boolean, assistant?: boolean } | null} */ (null),
 );
 export const sessionMenu = signal(/** @type {SessionRow | null} */ (null)); // long-pressed session ROW → session action sheet (null = closed)
 export const configSheet = signal(false); // /model, /effort or the session sheet → combined model+effort picker
-export const notice = signal(""); // transient SUCCESS notice, e.g. Claude's model/effort confirmation line
+export const notice = signal(""); // transient toast (`notify`), e.g. Claude's model/effort confirmation line
 export const loadingAuth = signal(true); // boot-time auth check + initial session load
 export const attachments = signal(/** @type {import("./failed-sends.js").TrayAttachment[]} */ ([])); // staged in the composer
 export const pendingImageSends = signal(/** @type {PendingImageSend[]} */ ([])); // optimistic attachment bubbles awaiting transcript catch-up (fresh: as pendingSends)
@@ -87,8 +87,8 @@ export const diffView = signal(
   /** @type {{ path: string, orig?: string, from?: string, to?: string, tier?: import("../../types").TierKey } | null} */ (null),
 );
 export const filesView = signal(false); // full changed-files list pushed over the detail
-// Clock driving the relative-age labels. Ages used to recompute only when a refetch
-// replaced `sessions`, so on a quiet list a row sat at "2m" for an hour. Ticking a
+// Clock driving the relative-age labels. A refetch replacing `sessions` recomputes them
+// too, but on a quiet list a row would sit at "2m" for an hour. Ticking a
 // signal re-renders them on their own; paused while hidden and resynced on resume.
 export const tick = signal(Date.now());
 // The daemon's inbox snapshot is older than 10s (or absent) — sections render from the
@@ -98,7 +98,7 @@ export const dictationAvailable = signal(false); // host has an OpenAI key → a
 export const skillPins = signal(/** @type {string[]} */ ([])); // config ui.composerSkills (GET /composer, which applies the default)
 
 // A wrapped `{sessions, inboxStale}` payload has been applied this page-life — gates the
-// "inbox zero" empty state, so a stale pre-inbox localStorage hydration never shows it.
+// "inbox zero" empty state, so the saved list painted at boot never shows it.
 export const inboxAware = signal(false);
 
 // Optimistic rewind view: {keepTurns, rev} while a rewind is committed on-pane but not yet
@@ -106,8 +106,9 @@ export const inboxAware = signal(false);
 // the transcript still returns the abandoned branch). We truncate the displayed thread to
 // `keepTurns` and hold it until the file's `rev` changes (the resend's append). null = off.
 export const rewindFloor = signal(/** @type {{ keepTurns: number, rev: string | undefined } | null} */ (null));
-// One-shot composer autofill: {text, sessionId}. Set on a successful rewind to drop the
-// rewound message back into the box, as Claude does; the Composer consumes and clears it.
+// One-shot composer autofill: {text, sessionId}. Drops a rewound or stopped message back
+// into the box, as Claude does; the Composer consumes and clears it. An empty `text` only
+// focuses the box ("Chat about this").
 // `keepDraft: true` puts the fill above text already in the box instead of replacing it.
 export const composerPrefill = signal(/** @type {{ text: string, sessionId: string | null, keepDraft?: boolean } | null} */ (null));
 
@@ -121,8 +122,8 @@ export const composerPrefill = signal(/** @type {{ text: string, sessionId: stri
 // as it does in the terminal.
 export const hiddenInterrupts = signal(/** @type {{ sessionId: string, at: string }[]} */ ([]));
 // Optimistic "Chat about this": holds the sessionId whose open question we just declined,
-// so the dock flips to the composer instantly (before the hook's deny resolves and the
-// transcript poll drops openQuestions). Cleared on reconcile (poll shows no question), on
+// so the dock flips to the composer instantly (before the deny resolves and a fresh
+// transcript drops openQuestions). Cleared on reconcile (that transcript applied), on
 // failure, or by the post-settle verify timer in QuestionCard. null = off.
 export const clarifying = signal(/** @type {string | null} */ (null));
 // Optimistic approve: the sessionId whose blocking APPROVAL card was just decided.

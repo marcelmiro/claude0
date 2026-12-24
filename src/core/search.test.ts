@@ -85,22 +85,20 @@ function mkEntry(over: Partial<SearchEntry>): SearchEntry {
     baseRepoPath: "/tmp/x",
     repo: "",
     branch: "",
-    summary: "",
     firstPrompt: "",
     name: "",
     modified: new Date(),
-    messageCount: 1,
     searchText: "",
     isActive: false,
     ...over,
   };
-  base.searchText = [base.summary, base.firstPrompt, base.name, base.branch, base.repo].filter(Boolean).join(" ").toLowerCase();
+  base.searchText = [base.firstPrompt, base.name, base.branch, base.repo].filter(Boolean).join(" ").toLowerCase();
   return base;
 }
 
 test("repo-name match is capped: content match in another session outranks it", () => {
   const repoOnly = mkEntry({ repo: "claude0" });
-  const contentHit = mkEntry({ repo: "throxy", summary: "refactor claude0 bridge auth" });
+  const contentHit = mkEntry({ repo: "throxy", firstPrompt: "refactor claude0 bridge auth" });
   const ranked = filterAndRankEntries([repoOnly, contentHit], "claude0");
   expect(ranked[0]!.sessionId).toBe(contentHit.sessionId);
   expect(ranked).toHaveLength(2);
@@ -108,24 +106,24 @@ test("repo-name match is capped: content match in another session outranks it", 
 
 test("recency bonus discriminates across the retention horizon, zero past ~90 days", () => {
   const days = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000);
-  const at60 = scoreEntryDetailed(mkEntry({ summary: "fix resurrect", modified: days(60) }), ["resurrect"], new Map()).score;
-  const at95 = scoreEntryDetailed(mkEntry({ summary: "fix resurrect", modified: days(95) }), ["resurrect"], new Map()).score;
+  const at60 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(60) }), ["resurrect"], new Map()).score;
+  const at95 = scoreEntryDetailed(mkEntry({ firstPrompt: "fix resurrect", modified: days(95) }), ["resurrect"], new Map()).score;
   expect(at60).toBeGreaterThan(at95);
   expect(at95).toBe(60); // contains-tier only — no bonus left past the horizon
 });
 
 test("all words must match somewhere (token AND)", () => {
-  const e = mkEntry({ summary: "resurrect fix", branch: "cwd-poisoning" });
+  const e = mkEntry({ firstPrompt: "resurrect fix", branch: "cwd-poisoning" });
   expect(scoreEntryDetailed(e, ["resurrect", "cwd"], new Map()).score).toBeGreaterThan(0);
   expect(scoreEntryDetailed(e, ["resurrect", "zeppelin"], new Map()).score).toBe(0);
 });
 
 // --- provenance -----------------------------------------------------------------
 
-test("summary match carries field + snippet around the hit", () => {
-  const e = mkEntry({ summary: "a very long summary about the pickSavedCwd home poisoning bug and more" });
+test("first-prompt match carries field + snippet around the hit", () => {
+  const e = mkEntry({ firstPrompt: "a very long summary about the pickSavedCwd home poisoning bug and more" });
   const [hit] = filterAndRankEntries([e], "poisoning");
-  expect(hit!.matchField).toBe("summary");
+  expect(hit!.matchField).toBe("firstPrompt");
   expect(hit!.matchSnippet).toContain("poisoning");
 });
 
@@ -150,17 +148,17 @@ function fakeIndex(prose: Record<string, string>): ContentIndex & { snippetCalls
 }
 
 test("a word only in the conversation matches through the index, at the content tier", () => {
-  const e = mkEntry({ summary: "auth refactor" });
-  const other = mkEntry({ summary: "xylophone tuning" });
+  const e = mkEntry({ firstPrompt: "auth refactor" });
+  const other = mkEntry({ firstPrompt: "xylophone tuning" });
   const index = fakeIndex({ [e.sessionId]: "and then we fixed the Xylophone bug" });
   const { results } = searchEntries([e, other], "xylophone", 50, index);
-  // the summary hit (contains tier) outranks the conversation-only one
+  // the first-prompt hit (contains tier) outranks the conversation-only one
   expect(results.map((r) => r.sessionId)).toEqual([other.sessionId, e.sessionId]);
   expect(results[1]!.matchField).toBe("content");
 });
 
 test("every word must match, each in metadata or the conversation", () => {
-  const e = mkEntry({ summary: "auth refactor" });
+  const e = mkEntry({ firstPrompt: "auth refactor" });
   const index = fakeIndex({ [e.sessionId]: "the xylophone bug" });
   expect(searchEntries([e], "auth xylophone", 50, index).total).toBe(1);
   expect(searchEntries([e], "auth zeppelin", 50, index).total).toBe(0);
@@ -179,8 +177,8 @@ test("content snippets are fetched only for the rows passed in, not while rankin
 // --- repo: scope + total ----------------------------------------------------
 
 test("repo: token scopes to that repo; a bare word does not exclude other repos", () => {
-  const inClaude0 = mkEntry({ repo: "claude0", summary: "fix resurrect" });
-  const elsewhere = mkEntry({ repo: "throxy", summary: "resurrect the claude0 bridge" });
+  const inClaude0 = mkEntry({ repo: "claude0", firstPrompt: "fix resurrect" });
+  const elsewhere = mkEntry({ repo: "throxy", firstPrompt: "resurrect the claude0 bridge" });
   const scoped = searchEntries([inClaude0, elsewhere], "repo:claude0 resurrect");
   expect(scoped.results.map((e) => e.sessionId)).toEqual([inClaude0.sessionId]);
   // Same words without the token: both repos stay in play.
@@ -200,14 +198,14 @@ test("repo: matches by prefix and a bare scope browses that repo in given order"
 });
 
 test("total reports all matches even when the page is capped", () => {
-  const many = Array.from({ length: 7 }, () => mkEntry({ summary: "resurrect fix" }));
+  const many = Array.from({ length: 7 }, () => mkEntry({ firstPrompt: "resurrect fix" }));
   const { results, total } = searchEntries(many, "resurrect", 3);
   expect(results).toHaveLength(3);
   expect(total).toBe(7);
 });
 
 test("an empty or repo-only query drops the previous query's match provenance", () => {
-  const e = mkEntry({ repo: "r", summary: "fix the xylophone" });
+  const e = mkEntry({ repo: "r", firstPrompt: "fix the xylophone" });
   searchEntries([e], "xylophone");
   expect(e.matchSnippet).toBeDefined();
   for (const q of ["", "repo:r"]) {
@@ -218,8 +216,8 @@ test("an empty or repo-only query drops the previous query's match provenance", 
 });
 
 test("empty query returns recency order untouched", () => {
-  const older = mkEntry({ summary: "old", modified: new Date("2026-01-01") });
-  const newer = mkEntry({ summary: "new", modified: new Date("2026-07-01") });
+  const older = mkEntry({ firstPrompt: "old", modified: new Date("2026-01-01") });
+  const newer = mkEntry({ firstPrompt: "new", modified: new Date("2026-07-01") });
   const ranked = filterAndRankEntries([newer, older], "");
   expect(ranked.map((e) => e.sessionId)).toEqual([newer.sessionId, older.sessionId]);
 });

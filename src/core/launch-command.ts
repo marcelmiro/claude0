@@ -3,10 +3,10 @@ import { PATHS } from "./config";
 import { traceCatch } from "./debug";
 
 /**
- * Shell for launched windows: `$SHELL`'s basename when set, else zsh. Launch sites
- * wrap claude in `<shell> -c '…; exec <shell> -l'` so the window keeps a usable
- * login shell after claude exits — that shell should be the user's own, not a
- * hardcoded zsh that may not exist on the host.
+ * Shell for launched windows: `$SHELL`'s basename when set, else zsh. `openClaudeWindow`
+ * ends its command with `exec <shell> -l` so the window keeps a usable login shell after
+ * claude exits — that shell should be the user's own, not a hardcoded zsh that may not
+ * exist on the host.
  */
 export const USER_SHELL = process.env.SHELL?.split("/").pop() || "zsh";
 

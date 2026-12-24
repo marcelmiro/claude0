@@ -307,10 +307,10 @@ let reader: { db: Database; ino: number } | null = null;
  * The read-only handle, opened lazily and re-opened when the writer replaced the file
  * (the open handle pins the old inode, so a recreated file always gets a new one).
  */
-function readerDb(dbPath = SEARCH_DB): Database | null {
+function readerDb(): Database | null {
   let ino: number;
   try {
-    ino = statSync(dbPath).ino;
+    ino = statSync(SEARCH_DB).ino;
   } catch (err) {
     traceCatch(err);
     reader?.db.close();
@@ -321,7 +321,7 @@ function readerDb(dbPath = SEARCH_DB): Database | null {
   reader?.db.close();
   reader = null;
   try {
-    reader = { db: new Database(dbPath, { readonly: true }), ino };
+    reader = { db: new Database(SEARCH_DB, { readonly: true }), ino };
     return reader.db;
   } catch (err) {
     traceCatch(err);

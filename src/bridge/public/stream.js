@@ -30,12 +30,12 @@ import { followNotificationTap, initPush } from "./push.js";
 let es = null;
 
 // Last time the stream demonstrably worked (open, broadcast, or server ping). The
-// watchdog below reads it; every EventSource callback stamps it.
+// watchdog below reads it; an open and every frame stamp it.
 let lastStreamActivity = Date.now();
 const stampStream = () => (lastStreamActivity = Date.now());
 // Last time a stream actually OPENED — the foreground burst's success signal.
-// Distinct from lastStreamActivity, which the watchdog also stamps on its own
-// rebuild attempts; the burst must only stand down on a real connection.
+// Distinct from lastStreamActivity, which the watchdog and `resync` also stamp on their
+// own rebuild attempts; the burst must only stand down on a real connection.
 let lastOpenAt = 0;
 // When the stream last stopped working (0 = up): the start of a gap the trace records.
 let streamDownAt = 0;
@@ -78,10 +78,9 @@ export function connectStream() {
     streamDownAt ||= Date.now();
   }
   es = new EventSource(`/stream?device=${encodeURIComponent(DEVICE_ID)}`);
-  // On every (re)connect the SERVER pushes fresh snapshots (sessions + the
-  // subscribed transcript) — that replaces the old re-fetch-everything dance.
-  // The subscription itself must be re-declared: a goodbye/prune may have
-  // dropped it while the socket was down.
+  // On every (re)connect the SERVER pushes the sessions list by itself, but no
+  // transcript: `subscribeFresh` brings the open thread current and re-declares its
+  // subscription, which a goodbye/prune may have dropped while the socket was down.
   es.onopen = () => {
     stampStream();
     lastOpenAt = Date.now();
@@ -208,8 +207,7 @@ function startBurst() {
 }
 
 // Resume sync: iOS suspends backgrounded tabs and standalone PWAs and tears down the SSE
-// socket. On return to foreground, immediately re-fetch (HTTP works even if the stream is
-// stale) and re-establish the stream if it isn't OPEN. Covers tab/PWA resume-from-memory;
+// socket. On return to foreground, rebuild the stream. Covers tab/PWA resume-from-memory;
 // `pageshow` (persisted) covers iOS's bfcache-style restore. Cold relaunch is handled by boot.
 function resync() {
   if (!authed.value) return;
@@ -224,9 +222,9 @@ function resync() {
   streamLostAt = 0;
   stampStream(); // hold the 40s watchdog off — the burst owns recovery right now
   startBurst();
-  // Foregrounding is ONE action now: rebuild the stream. The server's on-connect
-  // snapshots (sessions + the re-subscribed transcript) replace the old three racing
-  // refetches, so the first paint after a wake is already the current world.
+  // Foregrounding is ONE action: rebuild the stream. The list and the open thread come
+  // back current through its open (the server's sessions push, `subscribeFresh`), not
+  // through refetches racing it from here.
   // ALWAYS rebuild — no readyState check: iOS can resume the page with the socket long
   // dead but no error ever delivered, so the EventSource still claims OPEN; gating on
   // readyState keeps that zombie and the app never hears another push.

@@ -1,6 +1,6 @@
 /**
  * `claude0 search-worker` — the sidebar's search engine, in its own process
- * (docs/inbox.md, "Search"). Loading every session's entry plateaus near
+ * (docs/inbox.md, "Search and new session"). Loading every session's entry plateaus near
  * 210MB RSS (allocator retention, not live heap) while the daemon idles
  * near 73MB, so the renderer spawns this on the first `/`, talks JSON lines
  * over stdio, and the worker exits after IDLE_MS without a query — its memory
@@ -29,7 +29,6 @@ function runQuery(entries: SearchEntry[], q: string, limit: number): { total: nu
       branch: e.branch,
       projectPath: e.projectPath,
       modified: e.modified.getTime(),
-      ...(e.matchField ? { matchField: e.matchField } : {}),
       ...(e.matchSnippet ? { matchSnippet: e.matchSnippet } : {}),
     })),
   };

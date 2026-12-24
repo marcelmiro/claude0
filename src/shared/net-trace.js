@@ -1,6 +1,6 @@
 /**
  * Portkey's network failure trace, shared between the client (served to the browser
- * as `/net-trace.js`) and its test suite. Failures queue on the device and reach the
+ * as `/net-trace.js`) and the bridge. Failures queue on the device and reach the
  * bridge log only once a request gets through again (docs/portkey.md § Network trace).
  */
 

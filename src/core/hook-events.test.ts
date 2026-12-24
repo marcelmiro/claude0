@@ -1,9 +1,8 @@
 /**
  * I/O coverage for the hook event-log reader. The pure edge truth-table is
- * pinned in `event-status.test.ts`; this file pins the fs-touching paths that were
- * only ever checked by hand: the missed-edge backstop (transcript pairing + mtime
- * quiet), append-order/corruption tolerance in `readEvents`, and the
- * pending-tool-call sourcing/closing logic.
+ * pinned in `event-status.test.ts`; this file pins the fs-touching paths:
+ * append-order/corruption tolerance in `readEvents`, and the pending-tool-call
+ * sourcing/closing logic.
  *
  * `./../../test/helpers/home` MUST stay the first import — it redirects $HOME to a
  * temp dir before `hook-events` → `config` freezes `EVENTS_DIR`.
@@ -106,9 +105,9 @@ test("open PreToolUse → running", async () => {
 
 test("a stale dangling tool from a prior turn does NOT demote a fresh running turn", async () => {
   // A dropped PostToolUse leaves an open PreToolUse; a new turn then starts
-  // (UserPromptSubmit). The old pairing/timeout backstop read this as `ready` and
-  // re-fired a spurious turnComplete every cycle (the cos-l2 ⚡ bug). Pure edges
-  // keep it `running` — status is whatever the newest edge says.
+  // (UserPromptSubmit). Pairing the open tool would read this as `ready` and re-fire
+  // a spurious turnComplete every cycle. Pure edges keep it `running` — status is
+  // whatever the newest edge says.
   const id = "sess-stale-dangling";
   writeLog(id, [
     ev({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "tu_old" }, "x"), // never closed
@@ -316,7 +315,7 @@ test("pendingToolCall: a fresh PreToolUse after the last Stop is live → return
 });
 
 test("pendingToolCall: a subagent's open tool doesn't shadow the main thread's held question", () => {
-  // Subagents log into their parent's session log (tagged `agent_id`); background agents
+  // A subagent's events carry its parent's session id (tagged `agent_id`); background agents
   // keep opening tools while the main thread is blocked on AskUserQuestion.
   const id = "sess-subagent-shadow";
   writeLog(id, [
@@ -496,7 +495,7 @@ test("pendingToolCall parses ALL questions of a multi-question AskUserQuestion",
   const call = pendingToolCall(id);
   expect(call?.questions).toBeDefined();
   expect(call!.questions!.length).toBe(2);
-  // Singular `question` stays = questions[0] for the unchanged display consumers.
+  // Singular `question` is questions[0].
   expect(call!.question).toEqual(call!.questions![0]);
   expect(call!.questions![1]!.header).toBe("Color");
   expect(call!.questions![1]!.multiSelect).toBe(true);

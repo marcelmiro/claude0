@@ -1,5 +1,5 @@
 // The text of a message as it reaches Claude's pane, shared by the bridge (which builds it)
-// and portkey (which reads it back out of the transcript).
+// and the readers that take it back out of the transcript (portkey, the desk preview).
 
 // A non-image attachment rides in the message as a `[File: <path>]` token, mirroring the
 // `[Image #N]` marker Claude writes for a pasted image. A bare path would do for Claude, but

@@ -1,7 +1,8 @@
 /**
  * Inbox section composition for the /sessions payload (ADR 0013). Pure — the
  * store side (composeSessions → deriveSections) is the ONLY section brain; the
- * bridge never re-derives lifecycle from its own discovery. Row detail stays
+ * bridge's own discovery places only a session the daemon hasn't snapshotted
+ * yet (`orderInboxRows`). Row detail stays
  * bridge-side: this module just orders session ids and attaches the per-row
  * inbox meta the phone renders, so the sidebar and the phone can't disagree
  * about what section a session is in.
@@ -14,12 +15,12 @@ import type { InboxRowMeta, Section, Session } from "../types";
 export interface DiscoverySeen {
   status: Session["status"];
   live: boolean;
-  /** Pending approval/question or unread ⚡ — files a newborn under Needs You. */
+  /** Pending approval/question/dialog or unread ⚡ — files a newborn under Needs You. */
   needsYou: boolean;
   /**
    * Stable age anchor for a newborn row (the session's last turn). Must not
    * change across recomputes: a fresh `now` re-stamp makes the payload differ
-   * every pass, and the change-broadcast → refetch cycle then self-sustains
+   * every pass, so every recompute is pushed
    * for as long as a newborn exists (permanently, when the daemon is down).
    */
   since?: number;
@@ -56,9 +57,9 @@ export interface InboxRow {
  * then discovery-only newborns (born since the daemon's last snapshot tick)
  * appended after the sectioned rows WITHIN their section — mapped directly
  * from their status (running → Running, live prompt-sitters → Needs You),
- * never through a faked InboxSession. A discovery row that is neither live nor
- * flagged pending/unread (a plain 24h-window archived row) is History's
- * business, not the inbox's.
+ * never through a faked InboxSession. A discovery row that is neither running,
+ * at a prompt nor flagged pending/unread (an idle pane, a plain 24h-window
+ * archived row) stays out of the inbox.
  */
 export function orderInboxRows(composed: InboxSession[], discovery: Map<string, DiscoverySeen>, now: number): InboxRow[] {
   const sections = deriveSections(composed, now);

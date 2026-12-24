@@ -174,8 +174,8 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     statusSource: "event",
     modified: ago(11 * 60_000),
     lastTurn: ago(11 * 60_000),
-    // Reads ready but waits on a background script → inline ⏳ after the name,
-    // counted into the header's 🔄 chip; the inbox files script-waits under running.
+    // Reads ready but waits on a background script → inline ⏳ before the name;
+    // the inbox files script-waits under running.
     pendingScripts: 2,
     // Its lead task names itself on the sub-line: its stalled workflow, which outranks the
     // newer healthy one, so Home matches the sheet.
@@ -480,7 +480,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       ],
     },
-    // 27 minutes of silence → a time-gap label before this prompt.
+    // A long silence → a time-gap label before this prompt.
     { role: "user", at: ago(60 * m), content: [{ type: "text", text: "looks good — ship it" }] },
     // Executed slash commands, with and without args: both a normal user bubble with
     // the /name as inline mono text.
@@ -527,7 +527,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       content: [{ type: "text", text: "Clean tree and green tests — the deploy can go out." }],
     },
     // An answered AskUserQuestion → the qa pairs render as a question line + answer
-    // bubble exchange (never an opaque chip, never swallowed into a burst).
+    // bubble exchange (never an opaque chip, never folded into the Worked row).
     {
       role: "assistant",
       at: ago(42 * m),
@@ -590,13 +590,13 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   queuedPending: ["and update the README auth section once that lands"],
   usage: { tokens: 438_000 },
   contextWindow: 1_000_000,
-  // Mode + statusline exactly as the pane renders them (marker, percent, full four
-  // segments) — the client does the shortening, so the fixture must carry the raw shape.
+  // Mode + statusline exactly as the pane renders them (marker, percent, every
+  // segment) — the client does the shortening, so the fixture must carry the raw shape.
   mode: "⏵⏵ auto mode on",
   autoCompactWindow: 500_000,
   statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
-  // Background work: one script wait + agents on both sides of lastPromptAt, so the
-  // pill (🤖 1 ⏳ 1) and the sheet's waiting/running/fresh/earlier grouping all render.
+  // Background work: waits, workflows and agents, with finished ones on both sides of
+  // lastPromptAt, so the pill and the sheet's running/finished/earlier groups all render.
   pendingScripts: [
     {
       toolUseId: "toolu_fixture1",
@@ -893,7 +893,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "claude0",
       branch: "refactor-session-api",
       name: "Session API",
-      summary: "Extract session-api helpers from sessions.ts",
       firstPrompt: "extract the pane helpers out of sessions.ts",
       lastAssistant: "Moved the pane helpers into session-api.ts and updated the imports.",
       modified: ago(40_000),
@@ -904,7 +903,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "claude0",
       branch: "restore-sessions",
       name: "resurrect-fix",
-      summary: "Never overwrite a real cwd with $HOME in pickSavedCwd",
       firstPrompt: "restore-sessions resumes in the home dir after a crash",
       lastAssistant: "pickSavedCwd now keeps the recorded repo path when a restored pane still reports $HOME.",
       modified: ago(3 * 3_600_000),
@@ -916,7 +914,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "claude0",
       branch: "portkey-diff-view",
       name: "diff-view",
-      summary: "Changed-files strip styling for the thread",
       firstPrompt: "make the changed-files glance readable on a phone",
       lastAssistant: "The strip is full-bleed with hairline rules now — no more assistant-bubble look.",
       modified: ago(7 * 3_600_000),
@@ -928,7 +925,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "throxy",
       branch: "cursor/add-tomba-provider",
       name: "tomba-provider",
-      summary: "Add Tomba as an enrichment provider",
       firstPrompt: "add tomba as an enrichment provider behind the existing interface",
       lastAssistant: "Tomba is wired behind the provider interface with retries matching the others.",
       modified: ago(26 * 3_600_000),
@@ -940,7 +936,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "cortex",
       branch: "main",
       name: "icp-notes",
-      summary: "Summarize ICP interview notes",
       firstPrompt: "summarize the ICP interview notes into a one-pager",
       lastAssistant: "One-pager written to notes/icp-summary.md.",
       modified: ago(30 * 3_600_000),
@@ -952,7 +947,6 @@ const FIXTURE_HISTORY: HistoryPayload = {
       repo: "claude0",
       branch: "main",
       name: "Usage Readout",
-      summary: "Token-usage readout thresholds",
       firstPrompt: "mirror the statusline usage colors on the phone",
       lastAssistant: "Usage now colors at the same 50/75% thresholds as the Mac statusline.",
       modified: ago(3 * 86_400_000),
@@ -974,7 +968,7 @@ const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   rows: [
     {
       ...FIXTURE_HISTORY.rows[1]!,
-      matchField: "summary",
+      matchField: "firstPrompt",
       matchSnippet: "…the resurrect map kept $HOME after a crash-restore…",
     },
     {
@@ -1198,7 +1192,7 @@ export function fixtureTranscript(id: string): TranscriptPayload {
   if (id === "fix-wakeups-long") return FIXTURE_FANOUT;
   if (id === "fix-dialog") return { ...tx, openQuestion: undefined, dialog: FIXTURE_DIALOG };
   if (id === "fix-approval") return { ...tx, openQuestion: undefined, approval: FIXTURE_APPROVAL };
-  // A typed draft, a stash-only box (shows nothing), a shell-mode command and a draft holding
+  // A typed draft, a stash-only box (a notice row), a shell-mode command and a draft holding
   // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
   if (id === "push-retry") {
     return {
@@ -1258,7 +1252,6 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
     if (id) return { ...FIXTURE_HISTORY, rows: FIXTURE_HISTORY.rows.filter((row) => row.id === id) };
     return params?.get("q") ? FIXTURE_HISTORY_SEARCH : FIXTURE_HISTORY;
   }
-  if (method === "GET" && path === "/pending") return [];
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
   if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
@@ -1285,8 +1278,6 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "POST" && path === "/dictation/forget") return { ok: true };
   if (
     method === "POST" &&
-    // `archive` included: its real handler now writes the inbox store even for pane-less
-    // ids (fixtures mode never populates discovery), which would pollute the real inbox.db.
     /^\/sessions\/[^/]+\/(decision|dialog|message|answer|read|rewind|snooze|block|unpark|unarchive|archive)$/.test(path)
   ) {
     return { ok: true };

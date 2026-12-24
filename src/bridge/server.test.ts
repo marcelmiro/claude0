@@ -1,6 +1,5 @@
 /**
- * Bridge routes — the Web Push surface (`/push/*`) and the `/sw.js` no-cache
- * guarantee, exercised over a real `startBridge` server on an ephemeral port.
+ * Bridge routes, exercised over a real `startBridge` server on an ephemeral port.
  * Access control is the real request guard (loopback bind Host); core state lands
  * under the temp HOME.
  *
@@ -290,7 +289,7 @@ test("/stream/open subscribes the device and pushes a transcript snapshot", asyn
     body: JSON.stringify({ sessionId: "no-such-session" }),
   });
   expect(await sub.json()).toEqual({ ok: true });
-  // A reconnect after subscribing must deliver the transcript snapshot on connect.
+  // The open's push is composed after it answers, so a stream connected right away gets it.
   const ev = await readStreamUntil("/stream?device=stream-test-dev", (e) => e.type === "transcript" && e.sessionId === "no-such-session");
   expect(ev).not.toBeNull();
   expect(ev!.kind).toBe("snapshot");
@@ -583,7 +582,7 @@ test("/composer serves the pinned skills (default /compact); a message needs tex
 });
 
 test("dictation is off without an OpenAI key, and validates input before any network call once on", async () => {
-  rmSync(OPENAI_KEY_PATH, { force: true }); // the temp home is fixed, so an earlier run left its key
+  rmSync(OPENAI_KEY_PATH, { force: true });
   expect(await (await get("/dictation")).json()).toEqual({ available: false });
   const dictate = (id: string) => {
     const fd = new FormData();

@@ -148,7 +148,7 @@ export function AgentList() {
   const join = (/** @type {unknown[]} */ parts) => parts.filter(Boolean).map((part, i) => html`${i > 0 ? " · " : ""}${part}`);
   // Every row has Home's shape: dot, name, one short sub-line, a time on the right (elapsed
   // under Running, time since under Finished — the section says which), › when tappable.
-  // Dots: mint running, white new since your last prompt, dim older; peach only warns.
+  // Dots: mint running, white new since your last prompt, dim older, red failed; peach only warns.
   // Inert rows (no drill-in target) are divs with an invisible chevron so times line up,
   // and carry their sentence as visually-hidden text with the visible parts aria-hidden:
   // one screen-reader stop. Real text, not an aria-label on a group — iOS VoiceOver can

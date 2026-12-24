@@ -2,8 +2,8 @@
  * The JSON lines the sidebar renderer and its search worker (`search-worker.ts`) exchange over
  * stdio. Its own module, so the renderer reads answers without loading the worker's search code.
  */
-import type { MatchField, Written } from "../types";
-import { has, isOneOf, isRecord, num, parseJson, str } from "../core/parse";
+import type { Written } from "../types";
+import { has, isRecord, num, parseJson, str } from "../core/parse";
 
 export interface SearchRequest {
   seq: number;
@@ -21,7 +21,6 @@ export interface SearchHit {
   projectPath: string;
   /** epoch ms of the last conversational turn */
   modified: number;
-  matchField?: MatchField;
   matchSnippet?: string;
 }
 
@@ -32,8 +31,6 @@ export interface SearchResponse {
   /** Percent done while the conversation index's first build runs. */
   indexing?: number;
 }
-
-const MATCH_FIELDS: Record<MatchField, true> = { summary: true, firstPrompt: true, name: true, branch: true, repo: true, content: true };
 
 function parseHit(v: unknown): SearchHit | null {
   if (
@@ -55,7 +52,6 @@ function parseHit(v: unknown): SearchHit | null {
     branch: v.branch,
     projectPath: v.projectPath,
     modified: v.modified,
-    matchField: isOneOf(v.matchField, MATCH_FIELDS) ? v.matchField : undefined,
     matchSnippet: str(v.matchSnippet),
   };
   return hit;

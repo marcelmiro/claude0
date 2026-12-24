@@ -1,13 +1,12 @@
 /**
  * Single sidebar renderer (docs/inbox.md, "Chassis"). ONE process
  * (inside `claude0 daemon`) paints every window's sidebar pane by writing ANSI
- * to the pane's tty; the panes themselves are dumb `claude0 sidebar-pane` stubs
+ * to the pane's tty; the panes themselves are dumb shell stubs (`STUB_CMD`)
  * that raw-mode their tty and relay stdin bytes back over a unix socket.
  *
- * What the per-pane blessed chassis needed cross-process choreography for —
- * focus handoff files, SIGUSR1/2, destination pre-warm — is plain in-process
- * state here: every window's sidebar is always current, so a window switch
- * lands on painted content by construction.
+ * Focus handoff and destination pre-warm are plain in-process state: every
+ * window's sidebar is always current, so a window switch lands on painted
+ * content by construction.
  *
  * Spike-proven mechanics (the spike itself wasn't kept): writing a
  * pane's pty slave IS pane output; DECSET 1004/1006 written to the tty give
@@ -15,7 +14,7 @@
  * (EPERM/ENOENT on the old one ⇒ re-resolve and repaint).
  *
  * Self-installs its tmux wiring and repaints per-line on its own 1s loop, run
- * early within ~150ms of any inbox.db commit.
+ * early within ~150ms of any inbox.db commit or state.json write.
  * Stands down while `M-S` hides sidebars or autostart is off.
  */
 import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync } from "node:fs";
@@ -45,9 +44,9 @@ import { errorText } from "../shared/error-text.js";
 const SHELL_RE = new RegExp(`^(${SHELL_NAMES.join("|")})$`);
 
 const COLS = Number(process.env.CLAUDE0_SIDEBAR_COLS ?? 30);
-// User-owned visibility toggles: autostart = sidebar on; hidden = M-S hid it.
+// Exists while M-S hides the sidebar.
 const HIDDEN = `${PATHS.dir}/inbox-sidebar-hidden-default`;
-/** start_command marker for stub panes (what discovery greps for). */
+/** start_command marker for stub panes (how the renderer and the monitor tell a stub from a work pane). */
 const STUB_MARK = "sidebar-pane";
 /** What `split-window -P` prints for a new stub pane. */
 const STUB_FIELDS = ["pane_id", "pane_tty"] as const;
@@ -65,12 +64,12 @@ const PREWARM_FIELDS = [
 const GLANCE_WHEEL_HOLD_MS = 10_000;
 /**
  * The pane stub is a SHELL line, not a bun process: a bun runtime per pane
- * costs ~30MB — more than the blessed chassis this replaces; sh+nc+cat is
+ * costs ~30MB; sh+nc+cat is
  * ~1MB. Raw-mode the tty so keys pass through unrendered, greet with the
  * pane id, then relay stdin bytes to the renderer socket verbatim. The
  * reconnect loop survives daemon restarts (nc dies with the socket, the
- * next keypress SIGPIPEs cat, the loop reconnects). `: sidebar-pane` is the
- * discovery marker in pane_start_command.
+ * next keypress SIGPIPEs cat, the loop reconnects). `: sidebar-pane` puts
+ * `STUB_MARK` in pane_start_command.
  */
 const STUB_CMD = `: sidebar-pane; stty raw -echo; while :; do (printf 'hello %s\\n' "$TMUX_PANE"; exec cat) | nc -U ${PATHS.sidebarSock} 2>/dev/null; sleep 1; done`;
 
@@ -167,7 +166,6 @@ export function runSidebarRenderer(): void {
   // the daemon remembers may now name an unrelated window (see the tick)
   let tmuxEpoch: string | null = null;
   let standing = false; // currently active (markers allow)
-  let lastMinute = -1;
 
   function reloadSessions(): void {
     try {
@@ -997,7 +995,7 @@ export function runSidebarRenderer(): void {
     }
   }
 
-  // ── verbs / keys (port of the prototype keypress handler) ───────────────
+  // ── verbs / keys ────────────────────────────────────────────────────────
 
   const VERBS: Record<Section, string[]> = {
     "needs-you": ["s", "b", "e"],
@@ -1010,7 +1008,7 @@ export function runSidebarRenderer(): void {
     win.clickArmed = true;
 
     // first key after regaining focus only reveals the cursor — a blind
-    // "M-s, e" used to archive whatever was selected on the LAST visit
+    // "M-s, e" would archive whatever was selected on the LAST visit
     if (!win.focused) {
       cancelPendingFocus(win);
       win.focused = true;
@@ -1071,8 +1069,8 @@ export function runSidebarRenderer(): void {
       // Snooze form: digits fill the amount (empty = placeholder 1), t/d/h or
       // Tab pick the unit, Enter commits, q/esc cancel. Everything else is
       // INERT — a stray key never closes the form, and nothing commits before
-      // Enter (the retired digits-then-unit grammar's instant unit-commit made
-      // a partial "16h" a destructive 1h snooze).
+      // Enter (a unit key that committed would make a partial "16h" a
+      // destructive 1h snooze).
       const id = win.snoozeMenuFor;
       if (ev.name === "q") {
         win.snoozeMenuFor = null;
@@ -1465,7 +1463,7 @@ export function runSidebarRenderer(): void {
   /**
    * Resurrect restores stub panes as bare shells (left=0, thin, no
    * start_command, idle shell) — reclaim them so ensure() can split real
-   * stubs. Ports the prototype's corpse detection.
+   * stubs.
    */
   async function reclaimCorpses(panes: PaneRow[]): Promise<void> {
     const suspects = panes.filter(
@@ -1759,18 +1757,17 @@ export function runSidebarRenderer(): void {
 
   // ── tmux wiring (bindings + bounce hook) ────────────────────────────────
   //
-  // Installed on every stand-up, idempotently: tmux server state dies with
+  // Installed periodically by tick(), idempotently: tmux server state dies with
   // the server, and the daemon outliving it is exactly the point — a fresh
-  // server gets rebound within a tick, no tmux.conf hook needed. The
-  // after-new-window hook the prototype needed is gone too: ensure() splits
-  // a missing stub within a second.
+  // server gets rebound on a later pass, no tmux.conf hook needed. No
+  // after-new-window hook either: ensure() splits a missing stub within a second.
   async function installTmuxWiring(): Promise<void> {
     const ctl = (cmd: string) => `${process.execPath} ${process.argv[1]} sidebar-ctl ${cmd} '#{pane_id}'`;
     // Keys from config (tmux.keys.sidebarFocus/sidebarToggle; defaults M-s/M-S).
     // The previous binds are remembered on disk so a config change unbinds them —
     // rebinding alone would leave the old key live until the tmux server restarts.
-    // (popup/next stale binds are handled differently: cli.ts's setup diffs the
-    // rendered tmux.conf fragment instead, since those binds live in a template.)
+    // (A stale `next` bind is handled differently: cli.ts's setup diffs the
+    // rendered tmux.conf fragment instead, since that bind lives in a template.)
     const keys = tmuxKeys(configCache());
     const bindArgs = (spec: string) => {
       const parsed = parseTmuxKey(spec);
@@ -1884,8 +1881,6 @@ export function runSidebarRenderer(): void {
     } catch (err) {
       traceCatch(err);
     }
-    const minute = Math.floor(Date.now() / 60_000);
-    if (minute !== lastMinute) lastMinute = minute;
     // an unfocused wheel hold has no next key to end it: release it so the
     // glance surface brings this window's own session back into view
     for (const win of wins.values()) {

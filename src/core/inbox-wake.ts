@@ -3,7 +3,7 @@
  * detached ⚡-named window — snooze means "it literally comes back", and since
  * the snooze verb killed the pane, the wake is what restores trust in killing.
  *
- * Run by `claude0 daemon` (launchd-kept-alive), NOT the status-right monitor: tmux
+ * Run by `claude0 daemon` (kept alive by systemd or launchd), NOT the status-right monitor: tmux
  * only evaluates the status line while a client is attached, so a midnight
  * wake with no terminal open would silently not fire from there.
  */
@@ -150,7 +150,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       // subscription, darwin has already alerted via the banner; a headless
       // host has no banner tier, so it broadcasts to every device instead
       // (replacing a tier that cannot exist off-darwin, not adding one).
-      // All media share the nativeNotification gate on purpose: it is the
+      // All media share the `notifications.native` gate on purpose: it is the
       // "alert me on wake" toggle, and which medium delivers it is the
       // platform's business, not a second setting.
       if (stamped && config.notifications.native) {
@@ -274,6 +274,8 @@ export function checkMessage(prompt: string): string {
   return `<cross-session-message from="claude0">\n[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}\n</cross-session-message>`;
 }
 
+const lastRefusal = new Map<string, string | null>();
+
 /**
  * Deliver due checks: the wake prompts sessions scheduled with `snooze-self`. A session with
  * claude running gets it through its messaging socket; a failed connection is retried next
@@ -281,8 +283,6 @@ export function checkMessage(prompt: string): string {
  * landed. An exited session is resumed with it, claimed first so a Done or an overlapping
  * pass can't resume it again; a failed resume is logged, not retried.
  */
-const lastRefusal = new Map<string, string | null>();
-
 export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
   const due = store.checks().filter((c) => c.at <= now);
   if (!due.length || !(await deps.tmuxUp())) return; // tmux down: keep every check for when it's back

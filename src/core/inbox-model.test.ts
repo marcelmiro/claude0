@@ -100,6 +100,9 @@ describe("wakeBanner", () => {
 
 import { deriveSections, effectiveSince, isWoken, sectionOf, showsWokeMark, type InboxSession } from "./inbox-model";
 
+/** A live pane mid-turn. */
+const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
+
 const M = 60_000;
 const H = 3_600_000;
 const D = 86_400_000;
@@ -125,9 +128,8 @@ describe("sectionOf", () => {
     expect(sectionOf(sess({ disposition: { kind: "snoozed", until: NOW - M, at: 0 } }), NOW)).toBe("needs-you");
   });
 
-  test("running until finishAt passes, then needs-you", () => {
-    expect(sectionOf(sess({ running: { finishAt: NOW + M } }), NOW)).toBe("running");
-    expect(sectionOf(sess({ running: { finishAt: NOW - M } }), NOW)).toBe("needs-you");
+  test("a running session files under running", () => {
+    expect(sectionOf(sess({ real: RUNNING }), NOW)).toBe("running");
   });
 
   test("archived wins over disposition", () => {
@@ -137,7 +139,6 @@ describe("sectionOf", () => {
 
 describe("effectiveSince", () => {
   test("ages from the derived flip, not the stale since", () => {
-    expect(effectiveSince(sess({ running: { finishAt: NOW - 5 * M } }), NOW)).toBe(NOW - 5 * M);
     expect(effectiveSince(sess({ disposition: { kind: "snoozed", until: NOW - 2 * M, at: 0 } }), NOW)).toBe(NOW - 2 * M);
     expect(effectiveSince(sess({}), NOW)).toBe(NOW - H);
   });
@@ -153,7 +154,7 @@ describe("showsWokeMark", () => {
 
   test("a wake prompt's finished turn shows it in Needs You, never while it runs or once re-parked", () => {
     expect(showsWokeMark(sess({ fromSnooze: true }), NOW)).toBe(true);
-    expect(showsWokeMark(sess({ fromSnooze: true, running: { finishAt: NOW + M } }), NOW)).toBe(false);
+    expect(showsWokeMark(sess({ fromSnooze: true, real: RUNNING }), NOW)).toBe(false);
     expect(showsWokeMark(sess({ fromSnooze: true, disposition: { kind: "snoozed", until: NOW + 1, at: 0 } }), NOW)).toBe(false);
   });
 });
@@ -172,8 +173,8 @@ describe("deriveSections", () => {
       [
         sess({ id: "young", since: NOW - M }),
         sess({ id: "old", since: NOW - D }),
-        sess({ id: "run-new", since: NOW - 2 * M, running: { finishAt: NOW + H } }),
-        sess({ id: "run-script", since: NOW - M, running: { finishAt: NOW + H }, script: true, scriptSince: NOW - H }),
+        sess({ id: "run-new", since: NOW - 2 * M, real: RUNNING }),
+        sess({ id: "run-script", since: NOW - M, real: RUNNING, script: true, scriptSince: NOW - H }),
       ],
       NOW,
     );
@@ -219,10 +220,6 @@ describe("prompt-sitters file under needs-you", () => {
     expect(sectionOf(sess({}), NOW)).toBe("needs-you");
     expect(sectionOf(sess({ fromSnooze: true }), NOW)).toBe("needs-you");
     expect(sectionOf(sess({ reason: "approval" }), NOW)).toBe("needs-you");
-  });
-
-  test("a derived finish (finishAt passed) is needs-you too", () => {
-    expect(sectionOf(sess({ running: { finishAt: NOW - M } }), NOW)).toBe("needs-you");
   });
 });
 

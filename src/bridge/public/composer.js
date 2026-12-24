@@ -73,15 +73,15 @@ import { traceCatch } from "./trace.js";
 /** @type {Map<string, import("./state.js").PendingSend>} */
 const lastSends = new Map();
 
-// Downscale a picked image in-browser to ≤1568px long edge (Claude's max useful
-// resolution) and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
+const MAX_IMAGE_EDGE = 1568; // px; Claude's max useful resolution
+// Downscale a picked image in-browser to that long edge and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
 // back to the original File if the browser can't decode it. `imageOrientation:"from-image"`
 // honours EXIF rotation so portrait photos don't arrive sideways.
 /** @param {File} file */
-async function downscale(file, maxEdge = 1568, quality = 0.85) {
+async function downscale(file) {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
+    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bmp.width, bmp.height));
     const w = Math.max(1, Math.round(bmp.width * scale));
     const h = Math.max(1, Math.round(bmp.height * scale));
     const canvas = document.createElement("canvas");
@@ -92,7 +92,7 @@ async function downscale(file, maxEdge = 1568, quality = 0.85) {
     ctx.drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
     /** @type {Blob | null} */
-    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
     return blob || file;
   } catch (err) {
     traceCatch(err);
@@ -314,10 +314,10 @@ function saveDraft(sid, text) {
 /** @param {string} text @param {string} [typed] */
 const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
 
-// Free-text composer — available in any state (the bridge sends keys to
-// the pane regardless of status; Claude queues input while running, accepts it at the
-// prompt). Sent text shows immediately as an optimistic bubble until the transcript
-// catches up. Enter sends, Shift+Enter / the multiline keyboard inserts a newline.
+// Free-text composer — usable while Claude runs too (it queues the input) as well as at its
+// prompt; a pending question, approval or dialog mounts PendingComposer instead. Sent text
+// shows immediately as an optimistic bubble until the transcript catches up. Enter inserts
+// a newline and a second Enter sends; Shift+Enter only ever inserts one.
 /** @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: RetryRef }} props */
 export function Composer({ disabled, status, retry }) {
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
@@ -665,7 +665,7 @@ export function Composer({ disabled, status, retry }) {
     attachments.value = attachments.value.filter((a) => a.url !== url);
     URL.revokeObjectURL(url);
   }
-  // Mic tap: starts recording, the next tap stops it, transcribes and inserts at the caret.
+  // Mic tap: starts recording, the next tap stops it, transcribes and appends to the draft.
   // A click (not pointer events) so a hardware keyboard's Space/Enter and VoiceOver work too.
   async function micTap() {
     const d = dict.current;
@@ -755,7 +755,6 @@ export function Composer({ disabled, status, retry }) {
     const fd = new FormData();
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
-    // Beyond the route's own refusals: no response at all, or the status of an unparseable reply.
     let res;
     // A dropped connection or a failed upstream call is retried with the same recording, so
     // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
@@ -961,7 +960,7 @@ export function Composer({ disabled, status, retry }) {
     };
     pendingImageSends.value = [...pendingImageSends.value, entry];
     // Files go up at full size: a slow upload must not time out after the bridge has typed
-    // the message, or the restored draft invites a second, duplicate send.
+    // the message, or the failed send's Retry invites a second, duplicate send.
     const ok = await action(sid, "message", fd, {
       pushed: true,
       signal: files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
@@ -1134,7 +1133,7 @@ export function Composer({ disabled, status, retry }) {
       else if (d.phase === "arming") d.phase = "idle";
     };
   }, []);
-  // One-shot autofill after a rewind: drop the rewound message back into the box, as Claude does.
+  // One-shot autofill (`composerPrefill`): drop a rewound or stopped message back into the box, as Claude does.
   // Guarded on sessionId so a stale prefill never lands in the wrong session's composer; the
   // steady-state/mount re-fire (value null) is a no-op.
   // Restore the draft and focus in the same render as the Chat tap, before iOS loses the gesture.

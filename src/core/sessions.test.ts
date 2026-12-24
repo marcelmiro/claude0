@@ -131,7 +131,7 @@ test("naming samples what you typed mid-session, a message queued mid-turn inclu
 });
 
 // --- resolveActiveId — a known id with no transcript --------------------------------
-// Claude writes a NEW session's JSONL lazily (first turn); /clear and forks write eagerly.
+// Claude writes a NEW session's or a fork's JSONL lazily (first turn); /clear writes eagerly.
 // With no transcript, the id the live process owns (Claude's per-pid native file, else
 // --session-id argv) is the answer — whether the pane map agrees, is stale, or hasn't been
 // written yet. Only with no live id does the pane blank for re-matching.

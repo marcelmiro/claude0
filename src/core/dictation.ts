@@ -201,7 +201,7 @@ const DROPPABLE = new Set([
  * Cleanup's edits remove a few words here and there — a filler, a false start, "if and only
  * if" → "iff", "PR triage" → "pr-triage". What it must never do is drop content: it once
  * deleted a whole sentence. So each raw sentence (3+ non-filler words) must keep at least
- * 40% of its words in the cleaned text, and so must the message overall; otherwise the
+ * 40% of its words in the cleaned text, and the message overall 60%; otherwise the
  * cleanup is discarded for the raw text. A word survives if a cleaned word equals or absorbed
  * it ("triage" in "pr-triage", "ui" in "UI/UX").
  */
@@ -272,7 +272,7 @@ export const LEARNED_PATH = `${PATHS.dir}/dictation-learned.json`;
 export const AUDIO_DIR = `${PATHS.dir}/dictation-audio`;
 
 /**
- * Keep a take's recording as `<take id>.<ext>`, so scripts/dictation-backtest.ts can replay a
+ * Keep a take's recording as `<take id>.<ext>`, so scripts/dictation-stt-replay.ts can replay a
  * transcription change against real audio. Only the newest `keep` recordings stay.
  */
 export async function keepDictationAudio(id: string, audio: Blob, keep = 200): Promise<void> {

@@ -9,8 +9,9 @@
 #   4. The statusline renders the effort level (the read-path scraped by readPaneStatusline).
 #
 # NOT part of `bun test` — it launches real sessions (~40s, consumes quota) and mutates the
-# GLOBAL default model/effort (restored on exit). Run manually after a Claude Code upgrade to
-# confirm the mechanics still hold: `bash test/smoke/model-effort.sh`. Exit 0 = all held.
+# GLOBAL default model/effort (restored on exit, but Claude saves effort per model, so Sonnet
+# can keep the `medium` set here). Run manually after a Claude Code upgrade to confirm
+# the mechanics still hold: `bash test/smoke/model-effort.sh`. Exit 0 = all held.
 #
 # Requires: tmux, a working `claude` on PATH, and the effort-in-statusline change to
 # ~/.claude/statusline.sh (see docs/model-effort-switcher.md — the effort assertion needs it).

@@ -166,7 +166,7 @@ export function startMeter(stream) {
   }
 }
 // A live mic doesn't hold off iOS auto-lock — only touches do — so a hands-off take hit the
-// lock mid-sentence. Requested inside the tap (before any await), released when the take ends;
+// lock mid-sentence. Requested once the mic is held (micTap says why), released when the take ends;
 // iOS drops it on its own when the app is hidden, which finishes the take anyway.
 export function holdScreenAwake() {
   const lock = navigator.wakeLock

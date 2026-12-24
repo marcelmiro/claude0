@@ -19,23 +19,21 @@ export interface Session {
   summary: string;
   modified: Date;
   /**
-   * Timestamp of the last user/assistant turn in the transcript — what the sidebar and
-   * the phone display as the session's age. Absent when no transcript record carries a
+   * Timestamp of the last user/assistant turn in the transcript — where the
+   * session's age starts (`core/last-turn.ts`). Absent when no transcript record carries a
    * timestamp; callers fall back to `modified` (the file mtime), which bookkeeping
    * writes and bulk resumes advance without any conversation happening.
    */
   lastTurnAt?: Date;
   firstPrompt: string;
-  /** Most recent user prompt from JSONL `last-prompt` entries — reflects current convo direction after /rewind */
+  /** Most recent user prompt near the transcript's end, else its newest `last-prompt` record — reflects current convo direction after /rewind */
   lastPrompt: string;
   name: string;
   tmuxPane?: TmuxPane;
-  /** Cached pane capture from status detection — reused by preview to avoid a duplicate tmux call */
+  /** Cached pane capture from status detection — reused to avoid a duplicate tmux call */
   lastCapture?: string;
   /** Where `status` came from: Claude's native status file › event-sourced hook log › viewport scraper. */
   statusSource?: "event" | "scraper" | "native";
-  /** Ready but still waiting on a live run_in_background script (⏳). Visibility only. */
-  scriptWaiting?: boolean;
 }
 
 /**
@@ -126,8 +124,6 @@ export interface State {
 export interface AggregateStatus {
   needsAttention: number;
   running: number;
-  waiting: number;
-  ready: number;
 }
 
 export interface TransitionEvent {
@@ -169,9 +165,7 @@ export interface WizardRepo {
   path: string; // absolute repo/worktree path
   currentBranch: string; // checked-out branch
   isWorktree?: boolean; // true = a linked worktree row nested under its base repo
-  isLastWorktree?: boolean; // true = last worktree child of its base (tree connector)
   hasSession?: boolean; // true = base repo has an active/recent session (sorts to top)
-  worktreeCount?: number; // linked worktrees under this base (from git worktree list); drives the collapsed-row badge
   head?: string; // worktree rows: checked-out commit sha
   committedAt?: number; // worktree rows: that commit's time (epoch ms)
 }
@@ -235,8 +229,7 @@ export interface Config {
  * Raw Claude Code hook payload, verbatim (snake_case). One JSON object per line
  * in `events/<session_id>.jsonl`, read through `parseHookEvent` (core/claude-formats.ts).
  * `event-status.test.ts` parses the committed fixtures (`hooks/*.json`) with it and
- * feeds them straight to `deriveStatus`, so this IS the on-disk shape — no normalization layer.
- * Re-exported from `core/event-status.ts` to satisfy the test import path.
+ * feeds them straight to `edgeStatus`, so this IS the on-disk shape — no normalization layer.
  * Unknown keys are tolerated (forward-compat across claude versions).
  */
 export interface HookEvent {
@@ -479,8 +472,7 @@ export type SlimToolInput = ToolArgs & { message?: string };
 export type ToolInput = { [K in ToolArgField]?: unknown } & { [key: string]: unknown };
 
 /**
- * A single block inside a transcript turn's `message.content[]`. Re-exported from
- * `core/transcript.ts` (the test imports it from "./transcript").
+ * A single block inside a transcript turn's `message.content[]`.
  */
 export type TranscriptBlock<Input = ToolInput> =
   | { type: "text"; text: string }
@@ -604,8 +596,7 @@ export type Written<T> = T extends object
  * parsed by every reader that has to decide which answer channel to use.
  *
  * `pid` is the holding hook's own process id — readers probe it to tell a live hold from
- * one orphaned by a killed hook. It is optional because a marker written by a hook
- * installed before the pid stamp carries no liveness info and must stay trusted.
+ * one orphaned by a killed hook.
  */
 export interface PendingHold {
   sessionId?: string;
@@ -624,9 +615,6 @@ export interface PendingApproval {
   tool: string;
   tool_use_id: string;
   input: ToolInput | undefined;
-  /** Absent ⇒ approval (back-compat with in-flight files). "question" records are a
-   * held AskUserQuestion intercept and are filtered out of the approvals list. */
-  kind?: "approval" | "question";
 }
 
 export interface PendingQuestion {
@@ -654,7 +642,7 @@ export interface PendingToolCall {
   content?: string;
   /** Glob/Grep: search pattern */
   pattern?: string;
-  /** AskUserQuestion: the first question (display consumers — preview, status bar). */
+  /** AskUserQuestion: the first question. */
   question?: PendingQuestion;
   /** AskUserQuestion: every question in the prompt (a prompt may carry several). */
   questions?: PendingQuestion[];
@@ -871,7 +859,7 @@ export interface SessionRow {
   modified: string;
   /** ISO: the last conversational turn, else `modified`. */
   lastTurn: string;
-  /** Live sessions only: the tmux pane, which outlives a /clear or /compact's new session id. */
+  /** Live sessions only: the tmux pane, which outlives a /clear's new session id. */
   paneId?: string;
   /** Archived sessions only. */
   restorable?: RestoreState;
@@ -886,7 +874,7 @@ export interface SessionRow {
 export type TierKey = "uncommitted" | "unpushed" | "pushed";
 
 /** Which field a query matched, for the "why did this row show up" line in both UIs. */
-export type MatchField = "summary" | "firstPrompt" | "name" | "branch" | "repo" | "content";
+export type MatchField = "firstPrompt" | "name" | "branch" | "repo" | "content";
 
 /** One row of `GET /history`: a session from the windowless archive, live or not. */
 export interface HistoryRow {
@@ -894,7 +882,6 @@ export interface HistoryRow {
   repo: string;
   branch: string;
   name: string;
-  summary: string;
   firstPrompt: string;
   lastAssistant?: string;
   /** ISO. */
@@ -1123,7 +1110,7 @@ export type HandoffRefusalText =
 /**
  * What a session verb answers (`POST /sessions/new` and `POST /sessions/:id/<verb>`): `ok`,
  * a `reason` when it failed, and the fields only some verbs set. Flat rather than a union per
- * verb: portkey's `action()` posts every verb through one reader. `R` narrows `reason` for a
+ * verb: portkey reads every verb's reply through one function (`send` in `request.js`). `R` narrows `reason` for a
  * reader that compares it (`AnswerReply`, `ClarifyReply`).
  */
 export interface ActionReply<R extends RefusalCode | HandoffRefusalText = RefusalCode | HandoffRefusalText> {

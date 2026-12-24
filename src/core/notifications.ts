@@ -55,7 +55,7 @@ export function abbreviateRepo(repo: string): string {
   return configCache().ui.repoAbbreviations?.[repo] ?? repo;
 }
 
-/** Build the base window name: {repo}[/{ai-name}][+] */
+/** Build the base window name: {repo}[/{ai-name}] */
 export function buildBaseName(repo: string, aiName?: string): string {
   let name = abbreviateRepo(repo);
   if (aiName) name += `${NAME_SEPARATOR}${aiName}`;
@@ -100,7 +100,7 @@ export function detectTransitions(previousStatuses: Map<string, SessionStatus>, 
 
 /**
  * Classify a status transition.
- * running → waiting = blocked (Claude needs tool approval)
+ * running or ready → waiting = blocked (Claude needs an approval or an answer)
  * running → ready = turnComplete (Claude finished its turn)
  * anything else = none
  */
@@ -271,8 +271,8 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
  * recent input, and only while that device isn't watching live via SSE (an open portkey
  * already shows the change).
  *
- * This used to ride `dispatchNotifications` above, inline with the transition, which made
- * delivery ONE-SHOT: a push suppressed because the device still looked connected was lost
+ * Not sent inline with the transition in `dispatchNotifications` above, which would make
+ * delivery ONE-SHOT: a push suppressed because the device still looked connected would be lost
  * for good, since `detectTransitions` never fires that edge again. Backgrounding does not
  * reliably clear a device's consumer marker — the goodbye beacon is intermittently lost
  * (docs/notifications.md), and then the marker only ages out via the staleness window — and that window is exactly when
@@ -283,7 +283,7 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
  * attention episode notifies once; anything that clears attention (the session runs again,
  * the pane is focused at the desk, the phone opens it) resets the flag and re-arms the next
  * episode. Sessions with no id are skipped (can't attribute), as are markers without a
- * device (pre-web-push format — self-heals on the next portkey action); no subscription ⇒
+ * device; no subscription ⇒
  * sendWebPush no-ops and the episode stays unpushed.
  */
 export async function dispatchAttentionPushes(
@@ -383,7 +383,7 @@ export function pushLabel(session: Session, cache?: NameCache): string {
 
 /**
  * Non-sensitive category derived from the pending tool's NAME only (never its
- * input) — safe to cross ntfy.sh + APNs.
+ * input) — safe to send through a push service.
  */
 export function pushAction(sessionId: string): string {
   const name = pendingToolCall(sessionId)?.name;
@@ -413,8 +413,8 @@ export function deviceConnected(deviceId: string): boolean {
 /**
  * Tier-4 payload. The service worker renders it verbatim and deep-links via the
  * sessionId. NEVER includes `lastCapture` or any tool input/diff/command/question
- * text — only the non-sensitive label + tool-name category (same policy as the
- * ntfy era, even though Web Push is end-to-end encrypted).
+ * text — only the non-sensitive label + tool-name category (even though Web Push
+ * is end-to-end encrypted).
  */
 export function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): PushPayload {
   // Compact on purpose: iOS appends its own "from portkey" attribution line, so the

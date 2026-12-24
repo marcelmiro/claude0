@@ -9,8 +9,8 @@
  * `fixture()` returns RAW file text; `detectStatus` needs ANSI-stripped input,
  * so the `.plain.txt` variants are used.
  *
- * Keep it while `detectStatus` is the per-session fallback for sessions with no
- * hook event log (hook-events.ts): the scroll-up misread is still live there.
+ * Keep it while `detectStatus` is the per-session fallback for sessions with neither
+ * a native status file nor a hook event log (`paneStatus`): the scroll-up misread is still live there.
  */
 
 import { test, expect } from "bun:test";
@@ -27,7 +27,7 @@ test("non-scrolled running viewport is correctly read as running (control)", () 
   expect(detectStatus(running).status).toBe("running");
 });
 
-// isPermissionPrompt — gates surfacing an ATTACHED session's tool approval to the phone.
+// isPermissionPrompt — gates surfacing a tool approval the hook doesn't hold to the phone.
 test("detects an on-screen tool permission prompt", () => {
   const prompt = fixture("viewport/permission-prompt.plain.txt");
   expect(isPermissionPrompt(prompt)).toBe(true);
@@ -39,7 +39,7 @@ test("a running viewport is not a permission prompt (no false approve card)", ()
 });
 
 test("AskUserQuestion checkbox UI is excluded (it has its own answer path)", () => {
-  // The ☐ checkbox marker is the AskUserQuestion tell; Enter/Escape must not hijack it.
+  // The ← ☐ → bar is the AskUserQuestion tell; Enter/Escape must not hijack it.
   const question = "Do you want to proceed?\n ☐ Option A\n ☐ Option B\n ← ☐ → to select";
   expect(isPermissionPrompt(question)).toBe(false);
 });

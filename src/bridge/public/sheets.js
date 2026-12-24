@@ -71,10 +71,6 @@ export function ActionSheet() {
   `;
 }
 
-// Long-press action sheet for a session ROW (home list). A header identifies the session
-// being acted on (status dot + name + repo · subline + age), then the actions. Archive is
-// destructive (kills the live Claude process), so it takes a second tap that swaps the
-// sheet to an explicit confirm — no accidental kills from a fat-fingered long-press.
 // Stroke icons for the sheets' glyph columns (session, message) — same feather family
 // as the bell/history buttons, tinted via currentColor (the reason these aren't emoji).
 const vicon = (/** @type {string} */ paths) =>
@@ -113,6 +109,10 @@ const SNOOZE_PRESETS = [
   ["7d", "7d"],
 ];
 
+// Action sheet for one session: a long-press on its row, or ⋯ in its header. A header
+// identifies the session being acted on (status dot + name + repo · subline + age), then the actions. Archive is
+// destructive (kills the live Claude process), so it takes a second tap that swaps the
+// sheet to an explicit confirm — no accidental kills from a fat-fingered long-press.
 export function SessionSheet() {
   const s = sessionMenu.value;
   const [confirm, setConfirm] = useState(/** @type {null | "archive" | "fork" | "snooze" | "block"} */ (null)); // the open sub-state
@@ -128,8 +128,8 @@ export function SessionSheet() {
   if (s == null) return null;
   const close = () => (sessionMenu.value = null);
   const sub = subLine(s);
-  // Inbox verbs show on rows the inbox knows (`inbox` tag from the payload), in both
-  // views. Done rows trade the disposal verbs for Un-archive; parked rows add Unpark.
+  // Inbox verbs show on rows the inbox knows (`inbox` tag from the payload). Done
+  // rows trade the disposal verbs for Un-archive; parked rows add Unpark.
   const section = s.inbox && s.inbox.section;
   const canPark = !!s.inbox && section !== "done";
   const parked = section === "parked";

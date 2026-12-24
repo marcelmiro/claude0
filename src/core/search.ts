@@ -19,22 +19,16 @@ export interface SearchEntry {
   baseRepoPath: string;
   repo: string;
   branch: string;
-  summary: string;
   firstPrompt: string; // truncated for display (~200 chars)
   name: string; // AI name from cache
   modified: Date;
-  messageCount: number;
   searchText: string; // pre-built lowercase concat of the metadata fields; conversation prose is in the index
   /** Last assistant message text (truncated) — display sub-line for archived rows. */
   lastAssistant?: string;
   isActive: boolean;
-  activePaneId?: string;
-  activeSessionName?: string;
-  activeWindowIndex?: number;
-  activeStatus?: Session["status"];
-  /** Set by filterAndRankEntries on returned entries: where the query matched. */
+  /** Set by searchEntries on returned entries: where the query matched. */
   matchField?: MatchField;
-  /** Set alongside matchField for content-ish fields: text around the first hit. */
+  /** Set alongside matchField for a first-prompt or conversation match: text around the first hit. */
   matchSnippet?: string;
   /** The query word behind a content match — addContentSnippets cuts its snippet. */
   matchWord?: string;
@@ -45,8 +39,6 @@ interface TranscriptHeader {
   sessionId: string;
   fullPath: string;
   firstPrompt: string;
-  summary: string;
-  messageCount: number;
   modified: string;
   gitBranch: string;
   projectPath: string;
@@ -62,7 +54,7 @@ interface TranscriptEntry extends TranscriptHeader {
 
 /**
  * Load every session from its transcript under the projects dir.
- * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
+ * No time cutoff. Skips subagent transcripts and sidechains.
  * Cross-references with active sessions to mark them.
  */
 export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = PATHS.transcripts): Promise<SearchEntry[]> {
@@ -83,8 +75,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         .split("/")
         .pop()!
         .replace(/\.jsonl$/, "");
-      // Skip subagent files (contain "/" in relative portion beyond project dir)
-      if (path.includes("/subagents/")) continue;
       if (!seen.has(sessionId)) {
         looseJsonlPaths.push(path);
         seen.add(sessionId);
@@ -120,7 +110,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
       const activeSession = activeById.get(entry.sessionId);
 
       const searchText = [
-        entry.summary,
         entry.firstPrompt,
         aiName,
         aiName ? slugify(aiName) : "", // abbreviated slug so "impl" still matches "Implementation Cleanup"
@@ -139,19 +128,13 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         baseRepoPath,
         repo,
         branch: entry.gitBranch || "",
-        summary: (entry.summary || "").replace(/\s+/g, " ").trim(),
         firstPrompt: (entry.firstPrompt || "").replace(/\s+/g, " ").trim(),
         name: aiName,
         // Real conversational recency when the transcript yields it; file mtime otherwise.
         modified: entry.lastTurnAt !== undefined ? new Date(entry.lastTurnAt) : new Date(entry.modified),
-        messageCount: entry.messageCount,
         searchText,
         lastAssistant: entry.lastAssistant,
         isActive: !!activeSession,
-        activePaneId: activeSession?.tmuxPane?.paneId,
-        activeSessionName: activeSession?.tmuxPane?.sessionName,
-        activeWindowIndex: activeSession?.tmuxPane?.windowIndex,
-        activeStatus: activeSession?.status,
       } satisfies SearchEntry;
     }),
   );
@@ -179,8 +162,8 @@ function wordFieldTier(field: string, word: string): number {
  * Multi-word search: every word must appear in searchText or, through the index, in the
  * session's conversation. Score > 0 when all words match, else 0: the sum of per-word best
  * match scores plus a recency bonus. With provenance: which field won (for the "why did this match" line). Named
- * fields (summary, name, etc.) score higher than raw searchText (which includes
- * conversation content) so metadata matches rank above conversation-only matches —
+ * fields (first prompt, name, branch, repo) score higher than the rest of searchText and the
+ * conversation, so metadata matches rank above conversation-only matches —
  * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
  * grouping in the sidebar), so "claude0 resurrect" should rank by "resurrect", not by every
  * session that merely lives in claude0.
@@ -196,7 +179,6 @@ export function scoreEntryDetailed(
   }
 
   const namedFields: Array<[MatchField, string]> = [
-    ["summary", entry.summary?.toLowerCase() || ""],
     ["firstPrompt", entry.firstPrompt?.toLowerCase() || ""],
     ["name", entry.name?.toLowerCase() || ""],
     ["branch", entry.branch?.toLowerCase() || ""],
@@ -331,8 +313,6 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
       sessionId,
       fullPath: filePath,
       firstPrompt: firstPromptDisplay,
-      summary: "",
-      messageCount: 0,
       modified: new Date(stat.mtimeMs).toISOString(),
       gitBranch,
       projectPath,
@@ -400,12 +380,7 @@ export function searchEntries(
       // only for content-ish fields: name/branch/repo are already visible on the row.
       entry.matchField = match?.field;
       entry.matchWord = match?.field === "content" ? match.word : undefined;
-      entry.matchSnippet =
-        match?.field === "summary"
-          ? buildSnippet(entry.summary, match.word)
-          : match?.field === "firstPrompt"
-            ? buildSnippet(entry.firstPrompt, match.word)
-            : undefined;
+      entry.matchSnippet = match?.field === "firstPrompt" ? buildSnippet(entry.firstPrompt, match.word) : undefined;
       scored.push({ entry, score });
     }
   }

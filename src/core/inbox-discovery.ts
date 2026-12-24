@@ -48,7 +48,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // deploy, a review) hasn't handed you anything yet, so it holds the row in
   // RUNNING; a session whose only live scripts are services (a dev server, a
   // tunnel) did hand you the turn, so it files under Needs You with ⏳. Same
-  // detector as the tmux ⏳ prefix (cached transcript parse + lsof liveness).
+  // detector as the tmux ⏳ prefix (cached transcript parse + open-fd liveness).
   const readyIds = sessions.filter((s) => s.tmuxPane && s.status === "ready").map((s) => s.id);
   const scriptWaits = readyIds.length ? await detectScriptWaits(readyIds) : new Map<string, ScriptWait>();
   const now = Date.now();
@@ -127,7 +127,6 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       repo: s.repo,
       repoPath: s.repoPath,
       branch: s.branch,
-      autoResumed: p?.autoResumed,
       // AI name from the shared cache (discovery only maps names onto
       // unmatched sessions, so look active ones up directly). Unnamed sessions
       // title on a first-prompt snippet — what the user asked for identifies
@@ -136,7 +135,6 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
       empty: !s.firstPrompt || undefined,
       reason: pending?.name === "AskUserQuestion" && pending.question ? "question" : s.status === "waiting" ? "approval" : "turn-done",
       since,
-      running: eff === "running" ? { finishAt: Number.MAX_SAFE_INTEGER } : undefined,
       script: scriptWait ? true : undefined,
       // a Running ⏳ row ages from when the script-wait STATE began (age = time
       // in state, like every other section): the observed turn→script
@@ -220,9 +218,9 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   for (const p of prevRows) {
     if (byId.has(p.id)) continue;
     // a preserved row has NO live pane this tick — drop the stale activity
-    // (`real` still points at the killed pane, `running`/`script` describe a
-    // state that ended with it) so Enter resumes instead of chasing a ghost
-    const kept: InboxSession = { ...p, real: undefined, running: undefined, script: undefined, scriptSince: undefined };
+    // (`real` still points at the killed pane, `script` describes a state that
+    // ended with it) so Enter resumes instead of chasing a ghost
+    const kept: InboxSession = { ...p, real: undefined, script: undefined, scriptSince: undefined };
     const archivedAt = arch.get(p.id);
     if (disp.has(p.id) || (archivedAt !== undefined && now - archivedAt < 86_400_000)) {
       rows.push(kept);
@@ -338,8 +336,8 @@ export function promptStartedRun(prevStatus: string | undefined, prevSince: numb
 
 /**
  * Whether the run that just started is a wake prompt working, not the user's
- * reply: a prompted snooze the daemon already resumed starts running on its
- * own, seconds after boot. Its finished turn keeps the woke mark until the
+ * reply: a prompted snooze whose prompt the daemon already delivered starts
+ * running on its own. Its finished turn keeps the woke mark until the
  * user replies; a plain wake's first run IS the reply, which ends the mark.
  */
 export function isWakePromptRun(d: DispositionRow | undefined): boolean {

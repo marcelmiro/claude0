@@ -68,8 +68,8 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
 
 - Each fork costs one copy of the parent's full JSONL.
 - The lazy-write behavior is version-pinned (Claude Code ~2.1.x). If a future Claude created
-  the file eagerly at boot, the seed would overwrite it with content-equivalent bytes (both
-  are the parent history at the fork point), so that failure mode is benign.
+  the file eagerly at boot, the seed would fail and leave Claude's file, which holds the
+  same parent history up to the fork point, so that failure mode is benign.
 - `/clear` writes the new session's JSONL eagerly (2.1.246), so it needs neither mechanism.
 
 ## Rejected

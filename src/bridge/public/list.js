@@ -119,9 +119,9 @@ export function List() {
     const isOriginal = ib.group?.id === s.id;
     const familyName = ib.group && !isOriginal ? ib.group.label : "";
     const sub = familyName || repo || detail;
-    // Marks are inline prefixes of the name (like ⏳/☾/⏰ always were) — a reserved dot
-    // column read as an empty gutter on rows with nothing to say. Pending/unread keep
-    // the glowing dot, running keeps its mint, parked shows its state glyph.
+    // Marks are inline prefixes of the name — a reserved dot column read as an empty
+    // gutter on rows with nothing to say. Pending keeps the glowing dot, parked shows its
+    // state glyph.
     // Row marks speak the tmux window-name vocabulary (⚡ unread, ⏳ script-waiting)
     // and mark the EXCEPTION, never the section's default — a running row inside
     // RUNNING carries nothing, ⏳ earns its place by contradicting the section

@@ -19,7 +19,7 @@ const TRANSCRIPTS: string = `${CLAUDE_DIR}/projects`;
 export const HOOK_FILES = {
   panes: "panes", // <pane id> → session id
   events: "events", // <session id>.jsonl
-  pending: "pending", // <session id>.json: an approval held for the phone
+  pending: "pending", // <session id>.json: an approval or question held for the phone
   decisions: "decisions", // <session id>.json: the phone's answer to it
   bridgeConsumer: "bridge-consumer", // touched while a phone is connected
   sessionContext: "session-context.md",
@@ -37,7 +37,7 @@ export const PATHS = {
   decisions: `${CONFIG_DIR}/${HOOK_FILES.decisions}`,
   bridgeConsumer: `${CONFIG_DIR}/${HOOK_FILES.bridgeConsumer}`,
   sidebarSock: `${CONFIG_DIR}/sidebar.sock`,
-  sidebarAutostart: `${CONFIG_DIR}/inbox-sidebar-autostart-default`, // exists: new windows open a sidebar
+  sidebarAutostart: `${CONFIG_DIR}/inbox-sidebar-autostart-default`, // exists: every window gets a sidebar, unless M-S hid them
   claude: CLAUDE_DIR, // Claude Code's own files
   transcripts: TRANSCRIPTS, // <project>/<session id>.jsonl
 } as const;
@@ -164,7 +164,7 @@ function booleanAt(value: unknown, path: string): boolean {
 
 const TMUX_KEY_NAMES = Object.keys(DEFAULT_CONFIG.tmux.keys).filter((k) => isOneOf(k, DEFAULT_CONFIG.tmux.keys));
 
-/** Refuses a key `known` lacks: a section of `DEFAULT_CONFIG`, which holds every key a user may set. */
+/** Refuses a key `known` lacks: a section of `DEFAULT_CONFIG`, which holds every key a user may set but `deployment`. */
 function onlyKeys(value: Record<string, unknown>, known: object, path: string): void {
   const unknown = Object.keys(value).filter((key) => !Object.hasOwn(known, key));
   if (unknown.length) throw new Error(`${path} contains unknown ${unknown.length === 1 ? "key" : "keys"}: ${unknown.join(", ")}`);
@@ -340,13 +340,13 @@ export function tmuxKeyProblem(spec: string): string | null {
   return `root-table binding "${key}" needs a modifier (e.g. "M-${key}") — an unmodified key would swallow that character in every pane; use "prefix ${key}" for a prefixed binding`;
 }
 
+const PBS_MODIFIERS: Record<string, string> = { cmd: "@", ctrl: "^", alt: "~", shift: "$" };
 /**
  * Render a "cmd+shift+v"-style chord as the `key_equivalent` string macOS `pbs`
  * stores for a Service hotkey: modifier glyphs (`@` cmd, `^` ctrl, `~` alt, `$`
  * shift) in that fixed order, then the single lowercase key character. Throws on
- * an unknown modifier or a key that isn't exactly one letter/digit.
+ * an unknown or missing modifier, or a key that isn't exactly one letter/digit.
  */
-const PBS_MODIFIERS: Record<string, string> = { cmd: "@", ctrl: "^", alt: "~", shift: "$" };
 export function pbsKeyEquivalent(spec: string): string {
   const parts = spec.trim().toLowerCase().split("+");
   const key = parts.pop() ?? "";
@@ -384,8 +384,9 @@ export function tmuxKeys(config: Config | null): TmuxKeys {
  * This machine's deployment role: the configured value when present, otherwise
  * inferred — linux runs the host; a Mac pointed at a remote terminal is the
  * client at the desk; anything else is the single-machine local deployment.
- * The inference is a point-of-use default (never merged into config.json);
- * writing `deployment.role` explicitly freezes it.
+ * The inference is a point-of-use default (the missing-key merge never adds it);
+ * `deployment.role` freezes it, and setup writes an inferred host or client there
+ * (`resolveSetupRole` in cli.ts).
  */
 export function resolveRole(config: Config | null, platform: NodeJS.Platform = process.platform): DeploymentRole {
   const configured = config?.deployment?.role;

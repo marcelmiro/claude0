@@ -1,5 +1,5 @@
 /**
- * Relative time UNTIL a wake — "45m" / "3h" / "2d" — shared by the Mac sidebar
+ * Relative time UNTIL a wake — "45m" / "3h" / "2d" — shared by the sidebar
  * (imported by `sidebar/ansi.ts`) and the mobile bridge UI (served to the
  * browser as `/wake-format.js`), so a snoozed row's countdown is the same
  * number on both surfaces. Ceil throughout: a wake never reads as closer than

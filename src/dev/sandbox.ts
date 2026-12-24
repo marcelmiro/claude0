@@ -56,7 +56,7 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
 
   // The hooks' `claude0 …` calls go by absolute path to this checkout: the pane's zsh
   // startup files put the installed claude0 first on PATH whatever the sandbox sets. HOME
-  // too, so they find the sandbox's transcripts (homedir()/.claude) like its bridge does.
+  // too, like its bridge, so code that reads homedir() instead of CLAUDE0_HOME stays inside.
   const cli = `env HOME="${p.home}" "${process.execPath}" "${join(opts.repo, "bin/claude0.ts")}" `;
   for (const { name, content } of HOOK_SCRIPTS) {
     const script = content.replaceAll("~/.config/claude0", p.c0).replaceAll("$HOME/.config/claude0", p.c0);

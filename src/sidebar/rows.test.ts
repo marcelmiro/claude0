@@ -56,7 +56,6 @@ const SAMPLE = [
   sess({ id: "n2", reason: "question", since: NOW - 10 * M }),
   sess({
     id: "r1",
-    running: { finishAt: Number.MAX_SAFE_INTEGER },
     since: NOW - 5 * M,
     real: { paneId: "%1", target: "main:1", status: "running" },
   }),
@@ -102,12 +101,10 @@ describe("renderView", () => {
   });
 
   test("running glyphs: ⚡⏳ unread script-wait, ⏳ script-wait, bare in-flight even when unread", () => {
-    const run = { finishAt: Number.MAX_SAFE_INTEGER };
     const rows = [
       sess({
         id: "us",
         name: "unread-script",
-        running: run,
         script: true,
         scriptSince: NOW - 4 * M,
         unread: true,
@@ -116,7 +113,6 @@ describe("renderView", () => {
       sess({
         id: "s",
         name: "script",
-        running: run,
         script: true,
         scriptSince: NOW - 3 * M,
         real: { paneId: "%2", target: "main:2", status: "running" },
@@ -124,7 +120,6 @@ describe("renderView", () => {
       sess({
         id: "f",
         name: "inflight",
-        running: run,
         since: NOW - 2 * M,
         unread: true,
         real: { paneId: "%3", target: "main:3", status: "running" },
@@ -266,7 +261,7 @@ describe("renderView", () => {
 
   test("selected parked row gets a detail line with the exact wake", () => {
     const view = renderView(SAMPLE, vs({ focused: true, selectedId: "p1" }), DIMS, NOW);
-    // same string the shared formatter produces (locale-dependent), wired via detailFor
+    // same string the shared formatter produces, wired via detailFor
     expect(view.rows[view.rows.length - 2]).toContain(`until ${fmtWakeAbs(NOW + 3 * H, NOW)}`);
   });
 
@@ -316,7 +311,6 @@ describe("renderView", () => {
     ...Array.from({ length: 3 }, (_, i) =>
       sess({
         id: `r${i}`,
-        running: { finishAt: Number.MAX_SAFE_INTEGER },
         since: NOW - i * M,
         real: { paneId: `%${i}`, target: `main:${i}`, status: "running" },
       }),

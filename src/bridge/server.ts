@@ -4,7 +4,7 @@
  * Claude-wrapping logic: a route checks its request and calls `core/`. It also serves the page
  * (`public/`, and the `shared/` modules both sides run).
  *
- * Security posture: bind fail-closed (loopback / tailnet only), and no token —
+ * Security posture: bind fail-closed (loopback only), and no token —
  * `request-guard.ts` admits the bind address and the node owner's tailnet identity,
  * same-origin only (ADR 33). `/decision`, `/message`, `/answer`, `/config`, `/dialog`,
  * `/shell` are remote-code-execution by design (`/config` is allowlist-clamped).
@@ -205,7 +205,7 @@ const FIXTURES = !!process.env.CLAUDE0_BRIDGE_FIXTURES;
 const DEV = !!process.env.CLAUDE0_DEV;
 // A sandbox dev bridge runs with HOME in a throwaway directory (src/dev/sandbox.ts).
 const SANDBOX = DEV && !!process.env.CLAUDE0_SANDBOX;
-// Only the installed bridge pushes, names sessions and runs maintenance.
+// Only the installed bridge takes push subscriptions, names sessions and runs maintenance.
 const PRIMARY = !FIXTURES && !DEV;
 // The bridges whose claude0 state is their own: they write markers and panes/ and own an
 // inbox. A live dev bridge shares the installed bridge's state, so it only reads it.
@@ -543,7 +543,7 @@ const typing = new Map<string, Promise<unknown>>();
 
 /** Send `text`; when Claude was busy, also answer whether it queued the message (an enqueue
  *  past the pre-send mark, `userEnqueueAfter`) and remember its text for a text-less enqueue
- *  (`rememberQueuedSend`). Image sends pass null and skip it: the phone hands back only text sends on Stop. */
+ *  (`rememberQueuedSend`). Sends with attachments pass null and skip it: the phone hands back only text sends on Stop. */
 async function sendTracked(id: string, send: () => Promise<SendResult>, text: string | null): Promise<SendResult> {
   // Registered before the status read, so a Stop arriving at once still waits for the typing.
   const typed = (async () => {
@@ -576,7 +576,7 @@ async function saveUploadedImages(files: File[]): Promise<{ paths: string[] } | 
   return { paths };
 }
 
-/** Best-effort prune of upload files older than 24h (the bytes live in the JSONL after submit). */
+/** Best-effort prune of upload files older than 24h (an image's bytes live in the JSONL after submit). */
 function pruneOldUploads(): void {
   try {
     const now = Date.now();
@@ -598,7 +598,7 @@ function pruneOldUploads(): void {
 
 // ---------------------------------------------------------------------------
 // /sessions — projection (drop the large lastCapture blob), served
-// stale-while-revalidate (see sessionsPayload) so a request never blocks on the
+// stale-while-revalidate (see sessionsPayload) so a request rarely waits on the
 // ps/tmux/git discovery sweep and SSE reconnect storms can't fan out into
 // concurrent subprocess swarms.
 // ---------------------------------------------------------------------------
@@ -650,7 +650,7 @@ function projectSession(
     label: sessionLabel(s),
     pending: pendingKind,
     // Unread = the monitor's ⚡ (needsAttention from state.json): a turn that completed
-    // or a block that you haven't seen on Mac OR phone yet. Drives the glow + header.
+    // or a block that you haven't seen on Mac OR phone yet. Drives the row's ⚡ and the go-read queue.
     unread,
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts): reading the session on the phone drops it, like unread.
@@ -663,7 +663,7 @@ function projectSession(
     // `modified` when the transcript holds no timestamped turn.
     lastTurn: sessionActivityAt(s).toISOString(),
     // The tmux pane this session lives on (active sessions only). The phone uses it to
-    // auto-follow /clear and /compact: both mint a NEW id on the SAME pane, so when the
+    // auto-follow /clear: it mints a NEW id on the SAME pane, so when the
     // open session goes archived and a live session now holds its pane, that's the successor.
     paneId: s.tmuxPane?.paneId,
     // Present only for archived sessions: whether/where the phone can resume it
@@ -672,7 +672,7 @@ function projectSession(
     // ≥1 background script still awaited (live sessions only) — the list's ⏳ badge, so
     // a `ready` session mid-wait doesn't read as done from the list.
     pendingScripts: pendingScriptCount || undefined,
-    // The task the row's sub-line names: a workflow's progress, a wait's or a service's label.
+    // The task the row's sub-line names: a workflow's progress, a wait's or a service's label, or the running agents.
     background: background || undefined,
   };
 }
@@ -736,12 +736,12 @@ async function reposPayload(): Promise<RepoEntry[]> {
 let sessionsCache: { ts: number; value: SessionsPayload } | null = null;
 // Stable age anchor for sessions whose transcript holds no timestamped turn yet
 // (lastTurnAt absent): first time this bridge saw the id. A fresh `now` per
-// recompute would make the payload differ every pass and self-sustain the
-// change-broadcast → refetch cycle (see DiscoverySeen.since). Pruned to the
+// recompute would make the payload differ every pass, so every recompute would be
+// pushed (see DiscoverySeen.since). Pruned to the
 // tracked set each pass, so it can't grow unbounded.
 const firstSeenAt = new Map<string, number>();
-// The full session set from the last completed discovery — reused by /repos so opening
-// the wizard doesn't re-run the ps/tmux/git sweep the projection just paid for.
+// The full session set from the last completed discovery — reused so a request
+// needn't re-run the ps/tmux/git sweep the projection just paid for.
 let lastDiscovered: Session[] | null = null;
 
 // ---------------------------------------------------------------------------
@@ -777,7 +777,7 @@ function inboxUnavailable(): Response {
  * would sit stranded. Seed a minimal snapshot row from the bridge's own
  * discovery; the daemon's preserve rule then carries it like any parked/done
  * row. Best-effort — with no discovery row to describe the session, the verb
- * still applies and the id degrades to History-only, as before.
+ * still applies and the id degrades to History-only.
  */
 function seedInboxRow(store: InboxStore, id: string, now: number): void {
   try {
@@ -849,7 +849,7 @@ async function projectSnapshotOnly(s: InboxSession, since: number): Promise<Sess
   };
 }
 
-// The wizard is the only consumer and a repo appearing/disappearing is a human-timescale
+// A repo appearing/disappearing is a human-timescale
 // event; 15s keeps a reopened wizard instant while an expired hit revalidates behind it.
 const REPOS_TTL = 15_000;
 const cachedRepos = swrCache(REPOS_TTL, () => reposPayload());
@@ -893,9 +893,9 @@ function swrCache<V>(ttl: number, compute: (key: string) => Promise<V>, servable
 
 // The changed-files card and the full list are separate components rendering the same URL,
 // and the list is an overlay — opening it doesn't unmount the card, so every transcript
-// revision ran the whole git sweep twice. 1s freshness, matching /sessions: short enough
-// that opening the list still reflects an out-of-band edit (you editing on the Mac, a
-// formatter running), long enough to collapse the duplicate. `/diff` shares it to resolve
+// revision asks twice: 1s of freshness collapses that into one git sweep. An older answer is
+// served once more while the sweep reruns (`swrCache`), so an out-of-band edit (you editing
+// on the Mac, a formatter running) shows on the fetch after. `/diff` shares it to resolve
 // renames (a slightly stale `orig` self-corrects on the next fetch).
 const CHANGES_TTL = 1000;
 const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(sessionId));
@@ -903,8 +903,8 @@ const cachedBranchChanges = swrCache(CHANGES_TTL, (sessionId) => branchChanges(s
 // GitHub is the slow part (one `gh` call per PR, over the network) and a PR's state changes on
 // human timescales, so each lookup is reused for a minute, stale-while-revalidate. The set itself
 // is rebuilt from the transcript on every request: a PR the session just opened is a cold miss,
-// looked up then, so it shows at once. The branch lookup is per session, as each session's whole
-// answer was before: one opened just after its checkout switched branches looks the new one up.
+// looked up then, so it shows at once. The branch lookup is per session:
+// one opened just after its checkout switched branches looks the new one up.
 const PR_TTL = 60_000;
 // A lookup whose subprocess exit is lost (core/deadline.ts) would sit in its cache in flight
 // forever; rejecting clears it, so the next request retries.
@@ -998,7 +998,7 @@ async function sessionSkills(sessionId: string): Promise<SlashCommand[]> {
  * Serve /sessions stale-while-revalidate with BOUNDED staleness: a projection younger
  * than SESSIONS_FRESH_MS serves as-is; older kicks one deduped background recompute and
  * serves the stale copy — but only up to SESSIONS_MAX_STALE_MS. Past that (the phone
- * returning from a long background, where the "fresher data exists" broadcast may have
+ * returning from a long background, where a push may have
  * been missed on a dead socket), the request WAITS for the recompute: a resume must
  * paint the current world, not however-old the last connected moment was. Nothing
  * cached at all (first request / explicit `sessionsCache = null` invalidation) also
@@ -1124,7 +1124,6 @@ export async function historyPayload(params: URLSearchParams, entries: SearchEnt
       repo: e.repo,
       branch: e.branch,
       name: e.name,
-      summary: e.summary,
       firstPrompt: e.firstPrompt,
       lastAssistant: e.lastAssistant,
       modified: e.modified.toISOString(),
@@ -1151,7 +1150,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const now = Date.now();
   const nameCache = await loadNameCache();
   const { sessions } = await discover({ nameMap: nameCache.names, archivedTtlMs: 15_000 });
-  lastDiscovered = sessions; // snapshot for /repos (see reposPayload)
+  lastDiscovered = sessions; // reused by later requests
   const approvalIds = new Set(listPendingApprovals().map((a) => a.sessionId));
   const { unread, held } = await attentionPanes();
   const tracked = sessions.filter((s) => s.id); // untracked panes (no id) are unaddressable
@@ -1164,9 +1163,9 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   const pendingById = new Map(
     tracked.map((s): [string, ReturnType<typeof pendingToolCall>] => [s.id, sessionPendingToolCall(s.id, parkedJobs)]),
   );
-  // Attached sessions never get a pending-file (the PreToolUse hook exits neutral so the
-  // instant desk prompt shows) — so a phone-approvable permission prompt must be sourced
-  // from the live pane. For each WAITING session with no file-pending and no open question,
+  // A permission prompt has a pending-file only when the PreToolUse hook holds it for the
+  // phone (you're away and a phone is watching) — any other phone-approvable one must be
+  // sourced from the live pane. For each WAITING session with no file-pending and no open question,
   // flag it with the same predicates the conversation's cards use (resolveApproval /
   // resolveDialog), so the row's badge never promises a card that doesn't render.
   // Captures are independent per pane — run them concurrently.
@@ -1204,7 +1203,7 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
   // Pending-script counts for sessions with a live Claude process only: without one the
   // task runner is gone, no notification can ever arrive, and a stale "pending" would
   // badge a dead session forever. Cached by (size, mtime) in pendingScriptsAt, so an
-  // unchanged transcript costs one stat here.
+  // unchanged transcript isn't parsed again.
   // A parked job's scripts run in the session's pane but are recorded in the JOB's
   // transcript, so both are counted against the session the phone lists.
   const scriptCounts = new Map<string, number>();
@@ -1387,15 +1386,15 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 
 // ---------------------------------------------------------------------------
 // SSE — versioned state push (src/bridge/stream.ts owns the registry/protocol).
-// Connect delivers a `sessions` snapshot (+ the device's subscribed transcript),
-// so a foregrounding phone paints correct state in one round-trip. Heartbeat
+// Connect delivers a `sessions` snapshot; the client then re-declares its transcript
+// subscription (`POST /stream/open`), which pushes that thread. Heartbeat
 // every 15s (iOS drops idle background sockets ~30s).
 // ---------------------------------------------------------------------------
 
 // Liveness marker for the focus-aware question-intercept hook: its mtime is the only
-// on-disk signal that a phone is actually connected (the `clients` set is in-memory).
-// The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
-// so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
+// on-disk signal that a phone is actually connected (the connection registry is in-memory).
+// The hook holds an AskUserQuestion for hours (`QUESTION_HOLD_MS`) ONLY when this marker is fresh
+// (≤40s old), so nobody's-phone-connected never causes that stall. Never crash the bridge.
 // A live dev bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
   if (!OWNS_HOME) return;
@@ -1471,17 +1470,17 @@ function deviceOf(req: Request): string | undefined {
   return isValidDeviceId(d) ? d : undefined;
 }
 
-/**
- * Invalidate the /sessions projection and kick one recompute; the recompute
- * pushes the fresh payload to every stream client when it differs from the last
- * pushed one (dedupe lives in stream.pushSessions). This replaces the old
- * `session-changed` doorbell: the push carries the data, so clients apply
- * instead of refetching. A sessionId additionally schedules a transcript push
- * for that session's subscribers.
- */
 const IDLE_RECOMPUTE_MS = 15_000;
 let idleRecompute: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * Invalidate the /sessions projection and kick one recompute; the recompute
+ * pushes the fresh payload to every stream client when it differs from the last
+ * pushed one (dedupe lives in stream.pushSessions). The push
+ * carries the data, so clients apply
+ * instead of refetching. A sessionId additionally schedules a transcript push
+ * for that session's subscribers.
+ */
 function kickSessionsPush(sessionId?: string): void {
   // Fixtures mode: the canned payload IS the state — never let a real recompute
   // (whose discovery output would differ) get pushed over it.
@@ -1584,8 +1583,7 @@ async function pushTranscriptNow(sessionId: string): Promise<void> {
 // One JSONL watcher per subscribed device: the transcript grows mid-turn with no
 // hook event (streamed assistant text, queue consumption), and this is what makes
 // those pushes live. Watches the PARENT dir filtered to the file's basename —
-// fs.watch on the file itself breaks on atomic rename-replace, and the file may
-// not exist yet at all (a fork before its first turn).
+// fs.watch on the file itself breaks on atomic rename-replace.
 const subWatchers = new Map<string, FSWatcher>();
 // Per-device call generation: an older watchSubscription call whose async path
 // resolution finishes AFTER a newer call must never install its watcher — a
@@ -1657,7 +1655,7 @@ function streamResponse(deviceId?: string): Response {
       // Snapshot-on-connect, to THIS controller only: the current sessions payload
       // (plus a fresh recompute behind it). No transcript here — the client re-declares
       // its subscription on every open, carrying the rev it holds, and that request
-      // decides between a snapshot and a zero-turn append.
+      // decides between a snapshot and an append.
       const cached = FIXTURES ? fixtureSessions() : sessionsCache?.value;
       const cachedAt = sessionsCache?.ts ?? Date.now();
       if (cached) stream.pushSessions(cached, cachedAt, controller);
@@ -1693,8 +1691,8 @@ function streamResponse(deviceId?: string): Response {
 // ---------------------------------------------------------------------------
 
 // Real awaiting-decision approval (blocking hook), NOT the in-flight pendingTool —
-// so Allow/Deny only appears when a decision is genuinely required. Detached sessions
-// surface it via the pending-file; an ATTACHED session has no file, so confirm a
+// so Allow/Deny only appears when a decision is genuinely required. A call the PreToolUse
+// hook holds for the phone has a pending-file; one left at the desk has none, so confirm a
 // permission prompt is live on the pane and synthesize the same card shape from the
 // pending tool call (identical Allow/Deny UI; /decision drives the keys instead).
 function resolveApproval(
@@ -1821,8 +1819,8 @@ type Method = "GET" | "POST";
 type RouteCtx = { req: Request; url: URL };
 type Handler = (ctx: RouteCtx) => Response | Promise<Response>;
 
-// --- Repo-scoped read-only diff access (Portkey Layer 1) — containment-guarded to the
-// session's live repo root. 404 on no-live-repo (idle/archived) or an escaping path.
+// --- Repo-scoped read-only diff access — containment-guarded to the
+// session's live repo root. 404 on no live pane or an escaping path.
 // `relTo` re-derives the repo-relative path from the guard's validated abs (which may have
 // normalized `..`), so git only ever sees a path known to be inside the repo. ---
 const relTo = (root: string, abs: string) => relative(root, abs);
@@ -1830,7 +1828,6 @@ const relTo = (root: string, abs: string) => relative(root, abs);
 /** Protected routes by exact path, keyed `<method> <path>`. */
 const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${keyof BridgePosts}`, Handler> = {
   "GET /sessions": async () => json(await sessionsPayload()),
-  "GET /pending": () => json(listPendingApprovals()),
   // EventSource can't set headers, so the deviceId rides a query param here.
   "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");
@@ -1901,8 +1898,8 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   "GET /repos": async () => json(await cachedRepos("")),
   "GET /history": async ({ url }) => json(await historyPayload(url.searchParams, await historyEntries())),
   // --- Shell runner (portkey's shell sheet): one command in, its output out ---
-  // Runs are kept in memory only — a pasted line can carry a credential, so neither the
-  // scrollback nor the log ever holds the command text.
+  // Runs are kept in memory only, and the log line never holds the command text: a
+  // pasted line can carry a credential.
   "GET /shell": () => json({ runs: shellRuns } satisfies ShellScrollback, 200, { "cache-control": "no-store" }),
   "POST /shell": async ({ req }) => {
     const body = await jsonBody<ShellRequest>(req);
@@ -1933,8 +1930,8 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   },
   // Transcript subscription (versioned state push): the device tells the bridge which
   // ONE session it has open; the bridge pushes that session's transcript over the
-  // stream — a snapshot now (a zero-turn append when `rev` says the device already
-  // holds the current transcript revision), then append/snapshot deltas as it changes
+  // stream — a snapshot now (an append of what changed since `rev` when the bridge
+  // still knows that revision), then append/snapshot deltas as it changes
   // (JSONL watcher + hook events). `sessionId: null` unsubscribes.
   "POST /stream/open": async ({ req }) => {
     const body = await jsonBody<StreamOpenRequest>(req);
@@ -2495,9 +2492,8 @@ const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, 
       });
     },
   },
-  // Drill into ONE subagent's full conversation. Anchored like `…/transcript$` so it isn't
-  // shadowed; getSubagentTranscript validates the agentId (traversal guard) and 404s on a
-  // bad id / missing file.
+  // Drill into ONE subagent's full conversation. getSubagentTranscript validates the
+  // agentId (traversal guard); a bad id / missing file is a 404.
   {
     method: "GET",
     path: /^\/sessions\/([^/]+)\/subagents\/([^/]+)$/,
@@ -2602,11 +2598,10 @@ function watchLiveState(): void {
   watchEvents((id) => kickSessionsPush(id));
 
   // Sync the unread/⚡ set from the monitor (which rewrites state.json ~every 3s). Only
-  // push when the set of needs-attention panes actually changes, so a Mac-side
-  // focus-clear or a fresh attention reaches the phone without refresh spam. Watching
+  // push when the set of needs-attention or held panes actually changes, so a Mac-side
+  // focus-clear or a fresh attention reaches the phone without refresh spam. Watch
   // the config dir (state.json is replaced by rename, so a watch on the file itself would
-  // lose the inode) removes the old 3s bridge-side poll from the ⚡ latency chain; if the
-  // watch can't be established, fall back to that poll.
+  // lose the inode); if the watch can't be established, fall back to a 3s poll.
   let lastUnreadKey: string | null = null;
   const checkUnread = async () => {
     if (!PRIMARY && stream.clientCount() === 0) return;

@@ -62,11 +62,6 @@ const TM_COLORS = {
   purple: "var(--tm-purple)",
 };
 
-// A substantive teammate message (it carries a summary): a bylined left bubble —
-// colored sender id + chevron, the summary as the readable line, and the full payload
-// behind the chevron. JSON bodies pretty-print; anything else renders as markdown
-// (reports are agent prose, same trust level as assistant output). The toggle lives on
-// the byline+summary only, so selecting text in an expanded body can't collapse it.
 // Head preview for agent-message reports, which carry no summary — first non-empty
 // body line, ellipsized so a long opening sentence doesn't balloon the collapsed row.
 /** @param {string} body */
@@ -84,6 +79,12 @@ export const isIdlePing = (/** @type {TeammateMessage} */ m) => !m.summary && /"
 export const senderName = (/** @type {TeammateMessage} */ msg) =>
   ((transcript.value && transcript.value.subagents) || []).find((a) => a.agentId === msg.id)?.description || msg.id;
 
+// A substantive teammate message (anything but an idle ping): a bylined left bubble —
+// colored sender name + chevron, the summary (else the body's first line) as the readable
+// line, and the full payload behind the chevron. JSON bodies pretty-print; anything else
+// renders as markdown (reports are agent prose, same trust level as assistant output). The
+// toggle lives on the byline+summary only, so selecting text in an expanded body can't
+// collapse it.
 /** @param {{ msg: TeammateMessage, at?: string }} props */
 function TeammateRow({ msg, at }) {
   const [open, setOpen] = useState(false);
@@ -132,7 +133,7 @@ export function fmtElapsed(secs) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
-// Re-render once a second while mounted (the live chip's elapsed timer).
+// Re-render once a second while `on` (elapsed timers).
 /** @param {boolean} on */
 export function useTick(on) {
   const [, set] = useState(0);
@@ -143,6 +144,9 @@ export function useTick(on) {
   }, [on]);
 }
 
+// Set by a Worked step around its calls (report.js `Step`).
+export const StepRows = createContext(false);
+
 // One tool call → a compact chip: `▸ Name label`, one ellipsized line. Success is the
 // norm and says nothing; a failed call gets a light trailing "failed". Tapping toggles the full label plus what
 // came back (first line + line count); an Agent chip taps into its subagent instead.
@@ -150,9 +154,6 @@ export function useTick(on) {
 // since its record landed) so it turns into the finished chip in place.
 // Edit/Read chips: the dir shrinks (dimmed, ellipsized) and the basename never does — the
 // filename must survive any width, the same treatment as the changed-files list.
-// Set by a Worked step around its calls (report.js `Step`).
-export const StepRows = createContext(false);
-
 /** @param {{ b: ToolUse, at: string | undefined }} props */
 function ToolChip({ b, at }) {
   const [open, setOpen] = useState(false);
@@ -222,7 +223,6 @@ function ToolChip({ b, at }) {
   </div>`;
 }
 
-// Time-gap label between turns: the clock alone today, "Yesterday 13:06", else "24/08 13:06".
 // One conversational turn → a sequence of chat elements: text blocks become
 // bubbles (user right / assistant left), tool calls become chips (ToolChip), images
 // become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
@@ -255,8 +255,8 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
   }
 
   // Teams mailbox delivery — a teammate session's message injected as a user record,
-  // never a user bubble: the human didn't type it. Messages carrying a summary are
-  // reports worth reading (bylined bubble); bare idle pings are plumbing, collapsed to
+  // never a user bubble: the human didn't type it. Anything but a bare idle ping is a
+  // report worth reading (bylined bubble); idle pings are plumbing, collapsed to
   // one near-invisible line per turn. No long-press handlers — no text to restore.
   if (turn.teammate) {
     const reports = turn.teammate.filter((m) => !isIdlePing(m));
@@ -298,7 +298,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
       continue;
     }
     // User captions arrive prefixed with "[Image #N]" markers and "[File: <path>]" refs —
-    // strip for display (🖼/📎 chips convey them; keep the raw text for long-press/rewind).
+    // strip for display (thumbnails and 📎 chips convey them; keep the raw text for long-press/rewind).
     if (b.type === "text" && role === "user") {
       for (const name of attachedFileNames(b.text)) els.push(html`<div class="imgmark">📎 ${name}</div>`);
     }
@@ -337,7 +337,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
 // In-flight tool with NO decision required (e.g. auto-approved) whose tool_use record
 // hasn't reached the thread yet — a live chip standing in until ToolChip takes over in
 // place. Read-only info, never Allow/Deny. Its timer counts from when this client first
-// saw the call (hook events carry no timestamp); bounded so the map can't grow forever.
+// saw the call (`pendingTool` carries no start time); bounded so the map can't grow forever.
 /** @type {Map<string, number>} */
 const liveSeen = new Map();
 /** @param {string} toolUseId */

@@ -9,23 +9,23 @@ import { traceCatch } from "../src/core/debug";
 import { errorText } from "../src/shared/error-text.js";
 import { projectDirName, projectDirNames } from "../src/core/project-dir";
 
-export type WorktreePlan = {
+type WorktreePlan = {
   sourcePath: string;
   targetPath: string;
   branch: string | null;
   initializedSubmodules: boolean;
 };
 
-export type RepoPlan = {
+type RepoPlan = {
   name: string;
   sourcePath: string;
   targetPath: string;
   worktrees: WorktreePlan[];
 };
 
-export type ProjectDirPlan = { sourceName: string; targetName: string };
+type ProjectDirPlan = { sourceName: string; targetName: string };
 
-export type MigrationManifest = {
+type MigrationManifest = {
   schemaVersion: 1;
   createdAt: string;
   host: string;
@@ -519,7 +519,7 @@ async function applyManifest(manifestPath: string): Promise<void> {
   };
   await writeFile(join(backupRoot, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report, null, 2));
-  console.log(`\nNext: bun run ${join(manifest.targetRoot, "claude0", "bin", "c0.ts")} setup`);
+  console.log(`\nNext: bun run ${join(manifest.targetRoot, "claude0", "bin", "claude0.ts")} setup`);
 }
 
 async function latestManifest(home: string): Promise<string | undefined> {

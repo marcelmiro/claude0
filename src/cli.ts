@@ -1,14 +1,4 @@
-/**
- * Claude0 CLI subcommands.
- *
- * claude0 next              — switch to the next session needing attention
- * claude0 reset             — reset all window names back to repo names
- * claude0 list              — print a text-only session list
- * claude0 switch <name>     — fuzzy-match a session by name and switch to it
- * claude0 save-sessions     — snapshot pane→session mappings for tmux-resurrect
- * claude0 restore-sessions  — restore Claude sessions after tmux-resurrect restore
- * claude0 resurrect         — run tmux-resurrect's own save/restore script
- */
+/** Claude0 CLI subcommands, routed here by bin/claude0.ts (`claude0 --help` lists the public ones). */
 
 import { homedir } from "os";
 import { loadState, loadPaneSessions, markPaneRead, markRead, updateState } from "./core/state";
@@ -266,7 +256,7 @@ const KEEP_NAMES = new Set([...SHELL_NAMES, "dev"]);
 
 /**
  * Reset all tmux window names back to repo name.
- * Strips ⚡/🔄 prefixes and AI-generated names. Also clears attention state.
+ * Strips the ⚡/🔄/⏳ prefixes and AI-generated names. Also clears attention state.
  */
 export async function reset(): Promise<void> {
   try {
@@ -487,9 +477,8 @@ const CONSUMER_FRESH_S = 40;
 // hook's stdout to the context (docs/portkey.md § The thread as reports).
 
 // SessionStart pane→session mapper. Writes one file per pane (panes/<paneId> → sessionId)
-// atomically (temp+rename) — the hook OWNS the map, so there's no shared-file write race and
-// no consume-once log for readers to fight over (v6 appended to a truncate-once hook-events
-// file that only the monitor persisted, leaving sessions listed-but-unsendable).
+// atomically (temp+rename), so there's no shared-file write race and every reader sees the
+// same map.
 const HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 INPUT=$(cat)
@@ -511,7 +500,7 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
 fi
 `;
 
-// Shared event logger. Appends the raw hook payload, one JSON object per
+// Shared event logger. Appends the hook payload plus a `logged_at` stamp, one JSON object per
 // line, to events/<session_id>.jsonl. Newlines in the stdin payload are collapsed
 // to spaces so each event is exactly one line — JSON escapes real newlines inside
 // strings (\\n), so this only flattens pretty-print formatting, never string
@@ -584,8 +573,8 @@ fi
 // PreToolUse handler. Logs the event (always before the decision), then
 // attach-aware approval (A6, test/fixtures/SCHEMA.md): user present at the desk → exit neutral so the
 // desk TUI prompt appears instantly (no added lag); away AND a phone watching →
-// write pending/<id>.json and block-poll decisions/<id>.json every 500ms up to the
-// 600s hook timeout, emitting the permission decision (or neutral fallthrough on
+// write pending/<id>.json and block-poll decisions/<id>.json every 500ms up to
+// HOLD_WINDOW_MS, emitting the permission decision (or neutral fallthrough on
 // timeout — the desk prompt is always the floor). Pure shell, no jq/new deps; the
 // full tool_input is recovered by listPendingApprovals from the logged event.
 const PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
@@ -934,13 +923,6 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   return changed;
 }
 
-/**
- * Install the Claude0 hooks into ~/.claude/settings.json and create the hook scripts.
- *
- * Registers Claude0's tracking and approval hooks. Safe to run multiple
- * times — rewrites outdated scripts and adds only missing registrations, so a
- * second run is a no-op and user hooks are preserved.
- */
 const ROLES: readonly DeploymentRole[] = ["local", "host", "client"];
 
 async function promptLine(question: string): Promise<string> {
@@ -1000,7 +982,7 @@ export async function resolveSetupRole(
   return role;
 }
 
-export interface SetupOptions {
+interface SetupOptions {
   tz?: string;
   swapGb?: string;
   dryRun?: boolean;
@@ -1028,6 +1010,12 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
+/**
+ * `claude0 setup`: install what this machine's role needs — config, the terminal fragments
+ * and commands, the hook scripts and their registrations in ~/.claude/settings.json, a Mac's
+ * daemon agent and image-paste Service, a Linux host's provisioning. Safe to run multiple
+ * times: it replaces what is missing or outdated, and user hooks are preserved.
+ */
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1190,9 +1178,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const imagePasteResult = await installImagePasteService(home, role);
 
   // Sidebar default-on: the renderer stands up only while this marker exists,
-  // and nothing else creates it — a
-  // fresh machine would run an invisible inbox engine, with no M-S binding
-  // installed to turn it on. M-S visibility rides its own hidden marker.
+  // and nothing else creates it — a fresh machine would run an invisible inbox
+  // engine that M-S couldn't show: M-S only flips its own hidden marker.
   // Client machines run no daemon, so the marker would be inert — skip it.
   if (role !== "client") {
     try {
@@ -1561,11 +1548,10 @@ function parseResurrectSessionMap(text: string): ResurrectSessionMap | null {
 
 /**
  * Resurrect save/restore must only ever run against the DEFAULT tmux server.
- * The resurrect/continuum hooks live in global tmux.conf, so they fire on ANY
- * server start — a scratch server (`tmux -L whatever`) would restore the real
- * layout and resume every mapped Claude session a second time (two processes
- * appending to one transcript), or overwrite the coordinate map with scratch
- * coordinates.
+ * The resurrect hooks live in global tmux.conf, so a save or restore on ANY
+ * server fires them — a scratch server (`tmux -L whatever`) would resume every
+ * mapped Claude session a second time (two processes appending to one
+ * transcript), or overwrite the coordinate map with scratch coordinates.
  */
 async function onDefaultTmuxServer(): Promise<boolean> {
   try {
@@ -1672,7 +1658,7 @@ export async function restoreSessions(): Promise<void> {
     return;
   }
 
-  if (!map.sessions || Object.keys(map.sessions).length === 0) {
+  if (Object.keys(map.sessions).length === 0) {
     console.log("No Claude sessions to restore.");
     return;
   }
@@ -1739,7 +1725,7 @@ export async function restoreSessions(): Promise<void> {
     // resumed — degraded, not missing.
     // Resolving the directory touches the filesystem (and may consolidate a moved transcript).
     // A throw here must cost this one pane its cwd, not abort the loop and leave every later
-    // pane unrestored — so it degrades to the bare resume this command has always done.
+    // pane unrestored — so it degrades to a bare resume.
     const dir = await resolveRestoreTarget(entry.sessionId, entry.cwd).catch((err: unknown) => {
       traceCatch(err);
       return null;
@@ -1804,12 +1790,12 @@ export async function resurrect(action?: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// claude0 question-hook (invoked by pretooluse.sh for an intercepted AskUserQuestion)
+// claude0 question-hook (invoked by question-pretooluse.sh for an intercepted AskUserQuestion)
 // ---------------------------------------------------------------------------
 
 /**
- * `claude0 question-hook` — invoked by `pretooluse.sh` ONLY for an intercept-eligible
- * AskUserQuestion (tracked pane + live phone + not focused).
+ * `claude0 question-hook` — invoked by `question-pretooluse.sh` ONLY for an
+ * intercept-eligible AskUserQuestion (tracked pane + live phone + not focused).
  * Reads the hook stdin, registers a `pending/<session_id>.json` (kind:"question")
  * marker so both surfaces know a question is held, then block-polls
  * `decisions/<session_id>.json` for a matching decision (every 500ms, to the end of the
@@ -1931,7 +1917,8 @@ export async function questionHook(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * Long-lived inbox daemon (launchd-kept-alive, installed by `claude0 setup`).
+ * Long-lived inbox daemon (kept alive by launchd on a Mac, claude0-daemon.service on a
+ * Linux host; `claude0 setup` installs either).
  * Owns the snooze wake pass — the status-right monitor can't: tmux only
  * evaluates the status line while a client is attached, so a midnight wake
  * with no terminal open would never fire from there. `--once` runs a single
@@ -2128,7 +2115,7 @@ async function periodicResurrectSave(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// claude0 sidebar-pane / sidebar-ctl  (M2 single-renderer chassis)
+// claude0 sidebar-ctl
 // ---------------------------------------------------------------------------
 
 /** One-shot control message to the renderer (M-s focus / M-S toggle bindings). */
@@ -2196,7 +2183,7 @@ export async function notify(message: string): Promise<void> {
   }
   // Empty sessionId on purpose: it keeps the push out of the tap-attribution ledger
   // (a tap must NOT navigate to a session — there is none behind an ops alert; the
-  // service worker falls back to a shared "c0" tag so repeats still collapse).
+  // service worker tags it "claude0" instead, so a repeat still replaces the last one).
   await Promise.all(ids.map((id) => sendWebPush(id, { title: "Claude0", body: message, sessionId: "" })));
   console.log(`claude0: pushed to ${ids.length} device(s)`);
 }

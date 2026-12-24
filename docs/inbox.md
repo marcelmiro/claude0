@@ -13,7 +13,7 @@ docblocks carry the implementation detail. Decisions:
   may only seed an absent row, `seedSnapshotRow`).
 - **Sections** (`sectionOf` → `deriveSections`, `core/inbox-model.ts`). Every
   non-running, non-parked, non-archived live session is Needs You. Observed status
-  edges are written as `transition` events, for history only. A derived finish (a `finishAt` passing) and a due snooze also land in Needs You.
+  edges are written as `transition` events, for history only. A due snooze also lands in Needs You.
 - **Sort.** Needs You: oldest-ignored first, one band, shared by every surface. Parked:
   snoozed before blocked; snoozed by soonest wake, blocked by least time blocked. The two
   stay separate groups because a future wake time and a past block start share no sort key.
@@ -343,7 +343,7 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   repainting, and tmux 3.4 and `Bun.stringWidth` both measure them as two cells.
 - **Right slot.** `⚡` = unread (the monitor's `needsAttention` flag for the row's pane —
   the same flag behind the window prefix and portkey's row glow, so all three clear
-  together; overlaid per paint by `overlayAttention`). Then the reply due: `❓` question,
+  together; overlaid per sidebar tick by `overlayAttention`). Then the reply due: `❓` question,
   `✋` approval, `⏰` snooze wake; marks stack, left-most = most important (`⚡✋⏰` = unread,
   on a permission prompt, and woken from a snooze); a plain ready session shows only its age, and `⏳` follows
   the marks while a service still runs. Running rows show `⏳` for script-wait; an unread

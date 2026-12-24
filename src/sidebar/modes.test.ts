@@ -163,7 +163,7 @@ describe("new-session mode", () => {
     expect(filterRepos(REPOS, "throxy fts")).toEqual([]);
   });
 
-  test("^J/^K jump over worktrees to repo base rows, staying put at either end", () => {
+  test("Ctrl+Shift+J/K jump over worktrees to repo base rows, staying put at either end", () => {
     expect(jumpRepo(REPOS, 0, 1)).toBe(3);
     expect(jumpRepo(REPOS, 1, 1)).toBe(3);
     expect(jumpRepo(REPOS, 3, 1)).toBe(3);

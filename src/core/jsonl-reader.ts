@@ -1,7 +1,7 @@
 /**
  * The three ways to read a JSONL file: whole (`jsonlLines`), onward from a byte offset
  * (`completeLines`) and from its end (`linesNewestFirst`). Plus the AskUserQuestion parsing the
- * hook log and the bridge share (the shapes live in src/types.ts).
+ * hook log and the question hook share (the shapes live in src/types.ts).
  */
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { PendingQuestion } from "../types";
@@ -124,7 +124,7 @@ export function* linesNewestFirst(path: string, maxBytes = Infinity): Generator<
   }
 }
 
-// --- Pending tool call detection for Space menu approve flow + preview ---
+// --- AskUserQuestion parsing ---
 
 /** One `AskUserQuestion` question as Claude Code logs it: parsed JSON, so any field may be missing. */
 export interface RawQuestion {

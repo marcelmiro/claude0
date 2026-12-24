@@ -191,15 +191,13 @@ export async function discoverRepos(sessionRepos: Array<{ name: string; path: st
       path: base.path,
       currentBranch: main?.branch || "main",
       hasSession: base.hasSession,
-      worktreeCount: linked.length,
     });
-    linked.forEach((w, i) => {
+    linked.forEach((w) => {
       repos.push({
         name: base.name,
         path: w.path,
         currentBranch: w.branch,
         isWorktree: true,
-        isLastWorktree: i === linked.length - 1,
         head: w.head,
         committedAt: committed.get(w.head),
       });

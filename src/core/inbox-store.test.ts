@@ -68,7 +68,7 @@ describe("verbs", () => {
     expect(s.latestEvent("b")).toEqual({ type: "archive", meta: null });
   });
 
-  test("clearDisposition reports what it cleared (drives the ↺ marker)", () => {
+  test("clearDisposition reports what it cleared", () => {
     const s = fresh();
     s.snooze("a", 1000, 1);
     expect(s.clearDisposition("a", 2, "reply")).toBe("snoozed");

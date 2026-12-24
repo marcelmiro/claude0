@@ -1,12 +1,10 @@
 /**
- * Input-source attribution (portkey push gating). Pins the truncation-safe
+ * Input-source attribution (portkey push gating). Pins the rotation-safe
  * anchor logic: text-match on the current turn's UserPromptSubmit, prompt_id-match
  * for approvals/answers, and the fail-to-"tui" direction when the anchor turn has
- * scrolled out of the 200-line log tail. Markers carry the originating deviceId —
+ * rotated out of the event log. Markers carry the originating deviceId —
  * the per-device push target — and clearSource() drops the marker entirely
  * (Mac-takeover: focusing the pane in the terminal silences later pushes).
- *
- * `home` helper first — freezes SOURCE_DIR/EVENTS_DIR under a temp HOME.
  */
 
 import "../../test/helpers/home";
@@ -136,9 +134,9 @@ test('"portkey" for a message queued mid-turn (no UPS of its own — prompt_id a
   expect(sourceForSession("s7")).toEqual({ source: "portkey", deviceId: "iphone-1" });
 });
 
-test('truncation: anchor UserPromptSubmit trimmed out of the tail ⇒ "tui", never a stuck "portkey"', () => {
+test('rotation: anchor UserPromptSubmit rotated out of the log ⇒ "tui", never a stuck "portkey"', () => {
   markPortkeySource("s5", { deviceId: "iphone-1", text: "the original message" });
-  // The 200-line trim scrolled the anchor turn out; only later events remain.
+  // The log's rotation dropped the anchor turn; only later events remain.
   writeLog("s5", [{ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, { hook_event_name: "Stop" }]);
   expect(sourceForSession("s5")).toEqual({ source: "tui" });
 });

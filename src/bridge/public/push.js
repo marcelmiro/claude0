@@ -46,8 +46,8 @@ async function subscribePush(reg) {
   if (!saved.ok) throw new Error(saved.reason);
 }
 
-// Runs after auth. Registers the SW (also wiring the notification-tap deep link),
-// then: permission granted → verify against SERVER truth (`/push/subscribed` — a
+// Runs once the bridge has admitted this page. Registers the SW (also wiring the
+// notification-tap deep link), then: permission granted → verify against SERVER truth (`/push/subscribed` — a
 // pruned subscription is invisible to pushManager.getSubscription) and resubscribe
 // silently; permission never asked → surface the bell; denied → nothing to offer.
 export async function initPush() {
@@ -124,7 +124,7 @@ export function applyDeepLink() {
   const id = new URLSearchParams(location.search).get("s");
   if (!id) return;
   if (sessions.value.some((s) => s.id === id)) open(id, { tap: true });
-  window.history.replaceState(null, "", location.pathname); // bare `history` is the History-screen signal
+  window.history.replaceState(null, "", location.pathname);
 }
 
 // Push-tap handoff via the SW's cache (see stashTarget in sw.js). Only the COLD launch

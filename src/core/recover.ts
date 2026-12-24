@@ -46,12 +46,13 @@ async function findTranscriptCopies(sessionId: string, projectsDir: string): Pro
  * current cwd's folder. Two things follow: a session whose git worktree was deleted can't be
  * resumed from the base repo (its `<id>.jsonl` still sits under the gone worktree's folder),
  * and a session whose cwd *moved* (worktree → base) can leave the SAME id as a `<id>.jsonl` in
- * BOTH folders. Duplicates are the bug behind "the phone sends but nothing comes back": the
- * send lands in the live pane while readers (transcript, mark-read) tail a frozen copy.
+ * BOTH folders. Claude resumes the one in the folder it starts in, so that one has to be the
+ * live copy, not a frozen one.
  *
  * This makes the base repo's folder the single source of truth: the newest copy (the live
  * conversation) wins and is moved into the base folder, and every older copy is removed. A copy larger than the one we keep is left
- * untouched (a divergence we won't silently discard). A live worktree still on disk resumes in
+ * untouched (a divergence we won't silently discard), except an older copy already in the base
+ * folder, which the move overwrites whatever its size. A live worktree still on disk resumes in
  * place, untouched. Idempotent: once consolidated, a second call is a no-op.
  */
 export async function recoverWorktreeTranscript(
@@ -72,13 +73,12 @@ export async function recoverWorktreeTranscript(
   // No transcript recorded anywhere → resume in base; a genuine miss surfaces upstream as before.
   if (copies.length === 0) return baseRepoPath;
 
-  // Newest = the live conversation (a relocated copy is a superset of the copy it grew from).
+  // Newest = the live conversation. The steps below treat it as holding all the older copies do.
   const newest = copies.reduce((a, b) => (b.mtime > a.mtime ? b : a));
 
   await mkdir(baseDir, { recursive: true });
   if (newest.path !== baseFile) {
-    // Promote the live copy into the base folder. If an older base file exists it's superseded,
-    // so overwriting it is safe (and the newest can't be smaller — it descends from it).
+    // Promote the live copy into the base folder, over an older base file if there is one.
     await rename(newest.path, baseFile);
   }
 

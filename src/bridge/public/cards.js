@@ -43,13 +43,12 @@ function DecisionHeading({ label, hint, title }) {
 /** @param {{ questions: PendingQuestion[], toolUseId: string, onResize: () => void }} props */
 export function QuestionCard({ questions, toolUseId, onResize }) {
   // Optimistic: unlock the composer on answer, before the POST and refetch. Reverts with
-  // a bespoke message on failure. `postVerb` (not action(), which auto-flashes the raw
-  // reason code). After a SUCCESSFUL answer there is no idle transcript poll and a
+  // a bespoke message on failure. `postVerb` (not action(), which flashes its own
+  // wording). After a SUCCESSFUL answer there is no idle transcript poll and a
   // swallowed answer produces no SSE event, so a verify timer drives the refetch: if
   // the SAME question is still open ~8s after the server accepted, the answer didn't
-  // land — re-show the card so the user can retry, instead of hiding it forever.
-  // (The old blind 5s timer re-showed the card during ordinarily-slow successful
-  // resolutions, inviting the double-tap this replaced.)
+  // land — re-show the card so the user can retry, instead of hiding it forever. Never
+  // on a timer alone: an ordinarily-slow successful resolution would invite a double-tap.
   const post = async (/** @type {AnswerRequest["selections"]} */ selections) => {
     const id = selectedId.value;
     if (!id) return;
@@ -104,9 +103,8 @@ export function QuestionCard({ questions, toolUseId, onResize }) {
       return;
     }
     // The deny resolving produces no reliable broadcast, so drive the reconcile
-    // ourselves — same shape as the answer path's verify timer. The old blind 5s
-    // timeout re-showed the card from STALE data whenever nothing had refetched in
-    // between; only a question still open in a fresh transcript may re-show it.
+    // ourselves — same shape as the answer path's verify timer: only a question still
+    // open in a fresh transcript may re-show the card, never the STALE copy held here.
     refreshTranscriptSoon();
     setTimeout(() => {
       if (clarifying.value !== id) return; // reconciled — the question resolved

@@ -83,7 +83,7 @@ export interface RenderedView {
   /** Exactly dims.height lines, ANSI-styled, each ≤ width printable cells. */
   rows: string[];
   visible: VisibleRow[];
-  /** Content line index (pre-scroll) → session id, both lines of a 2-line row. */
+  /** Content line index (pre-scroll) → session id, both lines of a 2-line row. A mode's: screen line → its row's session id or repo path. */
   rowAtLine: (string | undefined)[];
   /** Clamped/adjusted scroll — the renderer writes it back to the state. */
   scrollTop: number;
@@ -263,8 +263,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     // ⚡ = unread (the window-name flag), then the reply due: ❓ question,
     // ✋ approval, ⏰ snooze wake. Marks stack, left-most = most important: a
     // woken session that stops on a prompt shows ❓/✋ then ⏰. Emoji are two cells; tmux 3.4 and
-    // Bun.stringWidth agree on that, so the width math holds (the ADR's
-    // one-cell rule was about blessed, which this renderer bypasses).
+    // Bun.stringWidth agree on that, so the width math holds.
     const marks = (s.unread ? "⚡" : "") + (s.reason === "question" ? "❓" : s.reason === "approval" ? "✋" : "") + (woken ? "⏰" : "");
     // ⏳ here = a script still runs: a service (a dev server, a tunnel), a wait past the cap, or an unread wait
     const script = s.script ? "⏳" : "";

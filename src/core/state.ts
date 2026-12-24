@@ -7,9 +7,8 @@ import { updateFile } from "./shared-file";
 
 // The pane→session map is hook-owned: the SessionStart hook writes one file per pane
 // (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
-// source of truth with no shared-file write race and no consume-once log. Every reader
-// (daemon, monitor, bridge) sees the same state — fixing the old bug where a session was
-// listed but unsendable because only the monitor persisted the truncate-once event log.
+// source of truth with no shared-file write race. Every reader (daemon, monitor, bridge)
+// sees the same state, so a session one of them lists is one the others can send to.
 const PANES_DIR = PATHS.panes;
 
 /** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. `dir` is for
@@ -70,11 +69,11 @@ const TMP_ABANDONED_MS = 60_000;
 
 /** Drop per-pane files for panes that have truly left tmux, bounding dir growth. Liveness-gated
  *  on the full live-pane set (not "has a claude process") so a transient ps/tmux miss can't
- *  delete a still-live mapping — preserving the old disk-survives-a-cache-miss safety net.
+ *  delete a still-live mapping.
  *  An empty set never prunes: `listPanes()` returns [] when tmux hangs or errors, and pruning
- *  on that wipes every mapping, leaving live panes id-less until their next SessionStart.
+ *  on that wipes every mapping, and the hook won't write one again until a pane's next SessionStart.
  *  A file written at or after `listedAt` belongs to a pane opened after the list was taken:
- *  only its SessionStart hook writes it, so pruning it would leave that pane id-less for good.
+ *  its SessionStart hook has already run, so pruning it would lose what the hook recorded.
  *  Also sweeps temp files their writer was killed over (a monitor tick is force-exited). */
 export async function reconcilePaneFiles(livePaneIds: Set<string>, listedAt: number): Promise<void> {
   if (livePaneIds.size === 0) return;
@@ -221,22 +220,19 @@ export function mergeTick(
 export function computeAggregate(state: State): AggregateStatus {
   let needsAttention = 0;
   let running = 0;
-  let waiting = 0;
-  let ready = 0;
 
   for (const s of Object.values(state.sessions)) {
     if (s.needsAttention) needsAttention++;
     if (s.status === "running") running++;
-    if (s.status === "waiting") waiting++;
-    if (s.status === "ready") ready++;
   }
 
-  return { needsAttention, running, waiting, ready };
+  return { needsAttention, running };
 }
 
 /**
  * Build session notification state map from current sessions.
- * Preserves attention flags from existing state when sessions still need attention.
+ * While a session still needs attention, carries over from existing state when that began
+ * and whether the phone was already pushed.
  */
 export function buildSessionStates(
   sessions: Session[],
@@ -283,10 +279,9 @@ export function buildSessionStates(
 
 /**
  * Sync the in-memory pane→session map with the hook-owned per-pane files and report which
- * panes changed id (/clear, /compact mint a new id without restarting the process). Replaces
- * the old consume-once hook-events log: reading is now non-destructive, so the monitor, daemon
- * and bridge no longer race to persist a truncate-once file. `changedPaneIds` flags only panes
- * whose id CHANGED — a brand-new pane is not a "change" — preserving the original contract.
+ * panes changed id (/clear mints a new id without restarting the process). Reading
+ * is non-destructive, so the monitor, daemon and bridge can each do it. `changedPaneIds` flags
+ * only panes whose id CHANGED — a brand-new pane is not a "change".
  */
 export async function processHookEvents(
   paneSessionMap: Record<string, string>,

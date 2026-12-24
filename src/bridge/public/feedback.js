@@ -31,9 +31,9 @@ export function flashError(msg) {
   if (msg) flashTimer = setTimeout(() => (flash.value = ""), 5000);
 }
 
-// One exception to "successes are silent": restore-on-interrupt. The message silently
-// moving from the thread to the composer is easy to miss (iOS blocks the keyboard raise),
-// so it gets a neutral, non-error toast in the same slot above the input box.
+// The exception to "successes are silent": an outcome that is easy to miss gets a neutral,
+// non-error toast in the same slot above the input box. A stopped message moving from the
+// thread back to the composer is one (iOS blocks the keyboard raise). `undo` adds a button.
 /**
  * @param {string} msg
  * @param {(() => void) | null} [undo]
@@ -56,8 +56,9 @@ export function flashCopied() {
   copiedTimer = setTimeout(() => (copied.value = false), 1100);
 }
 
-// A longer-lived success notice (vs the 1.1s copied pill) — used to surface Claude's own
-// model/effort confirmation line verbatim, including the scope it reports (global vs session).
+// A longer-lived success notice (vs the 1.1s copied pill) — for a result
+// worth reading, like Claude's own model/effort confirmation line, verbatim, including the
+// scope it reports (global vs session).
 /** @type {number | undefined} */
 let noticeTimer;
 /** @param {string} msg */

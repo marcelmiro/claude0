@@ -25,9 +25,9 @@ export function repoNameFromPath(p: string): string {
   return p.split("/").filter(Boolean).pop() ?? "unknown";
 }
 
-// Persistent cache: paneId → sessionId, survives across refresh cycles.
-// Populated by hook events, --resume flag, or JSONL mtime heuristic (best-guess).
-// Once set, prevents re-running the expensive heuristic every 3s.
+// In-memory cache: paneId → sessionId, survives across this process's refresh cycles.
+// Populated by the hook's pane files, a fork's real id, and window-name or content matches.
+// Once set, prevents re-running the expensive matching every cycle.
 const paneSessionCache = new Map<string, string>();
 
 /** A hook file this old that still disagrees with Claude's own (which follows a /clear within
@@ -54,14 +54,13 @@ export async function discoverSessions(opts?: {
   skipArchived?: boolean;
   nameMap?: Record<string, string>;
   archivedTtlMs?: number;
-}): Promise<{ sessions: Session[]; changedPaneIds: Set<string> }> {
+}): Promise<{ sessions: Session[] }> {
   const projectsDir = PATHS.transcripts;
 
   // Process hook events before discovery to pick up fresh pane→sessionId mappings
   const paneSessionMap = Object.fromEntries(paneSessionCache);
   const {
     changed: hookChanged,
-    changedPaneIds: hookChangedPanes,
     // The persisted map (the same source `claude0 list` trusts) is a fallback for panes the
     // in-memory cache has pruned: a freshly-launched session's hook event can be read on
     // a cycle before its pane has a running claude process, and without this fallback
@@ -111,13 +110,11 @@ export async function discoverSessions(opts?: {
   });
   const activeSessions = await Promise.all(activeSessionPromises);
 
-  // Session-ID changes (/clear, /compact) come from the SessionStart hook — the
-  // authoritative signal. We deliberately do NOT derive changes from, or cache, the
+  // Session-ID changes (/clear) come from the SessionStart hook's pane files.
+  // We deliberately do NOT derive changes from, or cache, the
   // command-line --resume id: it's the launch id and never changes, so it would miss
   // nothing the hook didn't already report yet fire spuriously every cycle — and caching
-  // it would clobber the post-/clear mapping back onto the stale id. Keeping the cache
-  // hook-only is what makes the precedence above hold across discovery cycles.
-  const changedPaneIds = new Set<string>(hookChangedPanes);
+  // it would clobber the post-/clear mapping back onto the stale id.
 
   // Enrich active sessions that still couldn't resolve a session ID
   await enrichUnmatchedSessions(
@@ -134,7 +131,7 @@ export async function discoverSessions(opts?: {
   }
 
   // Persist the resolved map to the hook-owned per-pane files so every discoverer (incl. the
-  // always-on bridge) keeps `resolveSessionPane` current — capturing window-name/mtime fallback
+  // always-on bridge) keeps `resolveSessionPane` current — capturing window-name/content fallback
   // resolutions the hook never wrote, never over a file the hook already wrote. Prune files for
   // panes that have left tmux entirely (the full pane set, not just claude panes, so a
   // transient miss can't drop a live mapping).
@@ -166,15 +163,15 @@ export async function discoverSessions(opts?: {
 
   const sessions = [...activeSessions, ...archivedSessions];
   await attachLastTurn(sessions);
-  return { sessions, changedPaneIds };
+  return { sessions };
 }
 
 /**
- * Fill in `lastTurnAt` for every identified session — the age the sidebar and the
- * phone display. `modified` is the transcript's file mtime, which bookkeeping writes
+ * Fill in `lastTurnAt` for every identified session — where its age starts
+ * (see `last-turn.ts`). `modified` is the transcript's file mtime, which bookkeeping writes
  * and bulk resumes push forward without any conversation happening; the last
- * conversational record's timestamp is the real thing. Reads are memoized on mtime
- * (see `last-turn.ts`), so a settled list re-reads nothing.
+ * conversational record's timestamp is the real thing. Reads are memoized on mtime,
+ * so in a process that stays up a settled list re-reads nothing.
  */
 async function attachLastTurn(sessions: Session[]): Promise<void> {
   await Promise.all(
@@ -202,14 +199,17 @@ export function newestPerSession<T extends { sessionId: string; mtime: number }>
 }
 
 /**
- * For active sessions that couldn't resolve a session ID via lsof or
- * command-line flags, try to match them using two strategies:
+ * For active sessions that couldn't resolve a session ID from Claude's native file,
+ * the hook or the command line, try to match them using three strategies:
  *
  * 1. Window name reverse lookup (reliable): If the tmux window was previously
  *    named by Claude0, look up the name in the name cache to find the session ID.
- *    Only matches unique names (skips collisions within same repo).
+ *    Only matches unique names (skips one shared by any two sessions).
  *
- * 2. JSONL mtime heuristic (1:1 only): When exactly one unmatched session
+ * 2. Content matching: compare the pane's text with the recent prompts of the
+ *    repo's unclaimed transcripts.
+ *
+ * 3. JSONL mtime heuristic (1:1 only): When exactly one unmatched session
  *    exists per repo, assign the most recently modified JSONL. With multiple
  *    sessions, this is unreliable (tmux pane order doesn't correlate with
  *    JSONL mtime order) so we skip it to avoid swapping metadata.
@@ -313,7 +313,7 @@ async function enrichUnmatchedSessions(
         for (const session of repoSessions) {
           if (session.id) continue; // already matched
 
-          // Skip panes in shared windows — window name is ambiguous (set to "claude/{repo}")
+          // Skip panes in shared windows — window name is ambiguous (it names repos, not a session)
           if (session.tmuxPane) {
             const wKey = `${session.tmuxPane.sessionName}:${session.tmuxPane.windowIndex}`;
             if ((panesPerWindow.get(wKey) ?? 0) > 1) continue;
@@ -424,8 +424,8 @@ async function enrichUnmatchedSessions(
         claimedIds.add(sessionId);
 
         // NOTE: We intentionally do NOT cache mtime-heuristic assignments in
-        // paneSessionCache. Only lsof-confirmed and window-name-confirmed
-        // mappings should be cached, to prevent wrong mappings from persisting.
+        // paneSessionCache. Of the three strategies, only window-name and content
+        // matches should be cached, to prevent wrong mappings from persisting.
       }
     } catch (err) {
       traceCatch(err);
@@ -471,7 +471,7 @@ export function pickRepoPath(paneCwd: string, transcriptCwd: string | null, home
 /**
  * The id a live pane resolves to. A known id with no JSONL behind it is either a stale
  * pane→session mapping or a session whose transcript doesn't exist yet (Claude writes a NEW
- * session's JSONL lazily, on the first turn; /clear and forks write eagerly). Either way the
+ * session's or a fork's JSONL lazily, on the first turn; /clear writes eagerly). Either way the
  * answer is `liveId`, the id the pane's live Claude process owns (Claude's per-pid native
  * file, else its `--session-id` argv): a stale mapping can't produce it, and it is known
  * before the SessionStart hook writes the pane file. Only with no liveId does the pane reset
@@ -488,7 +488,7 @@ export function resolveActiveId(
 
 /**
  * Build a Session from an active tmux pane running Claude.
- * Derives repo info from tmux + git, with best-effort enrichment from JSONL/index.
+ * Derives repo info from tmux + git, with best-effort enrichment from its JSONL.
  */
 async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSessionId?: string, liveId?: string): Promise<Session> {
   // A pane sitting in $HOME is almost always one tmux-resurrect brought back without its
@@ -496,14 +496,14 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
   // files under the "~" group instead of its repo. Claude's own last-recorded cwd is the
   // authority, so fall back to it — but only for $HOME, so the transcript read stays off the
   // 3s refresh for every normal pane. Must settle before the Promise.all below: the branch,
-  // index lookup and base-repo resolution all key off repoPath.
+  // transcript lookup and base-repo resolution all key off repoPath.
   let repoPath = pane.currentPath;
   if (repoPath === home && knownSessionId) {
     const transcript = await resolveTranscriptPath(knownSessionId);
     repoPath = pickRepoPath(repoPath, transcript ? latestTranscriptCwd(transcript) : null);
   }
 
-  // Run all enrichments in parallel — capture pane with escapes for reuse in preview
+  // Run all enrichments in parallel
   const [lastCapture, branch, activeInfo, baseRepoPath] = await Promise.all([
     capturePane(pane.paneId, { escapes: true }),
     getGitBranch(repoPath),
@@ -545,7 +545,7 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
 }
 
 /**
- * Find an active session's info from its JSONL, looked up by the session id lsof found
+ * Find an active session's info from its JSONL, looked up by the pane's session id
  * (null without one).
  */
 export async function findActiveSessionInfo(
@@ -573,8 +573,8 @@ export async function findActiveSessionInfo(
 }
 
 /**
- * Assistant-reply snippets for AI naming, read lazily at naming time only (never on
- * discovery sweeps — two extra transcript scans are fine per `claude -p` call, not per
+ * Transcript signals for AI naming, read lazily at naming time only (never on
+ * discovery sweeps — the extra transcript scans are fine per `claude -p` call, not per
  * tick). The first assistant reply matters most: for meta-prompts ("grill me on this
  * plan") it's the only place the actual subject of the work appears.
  */
@@ -791,7 +791,6 @@ async function readSessionInfo(
 ): Promise<{ sessionId: string; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
   let modified: string | undefined;
 
-  // The JSONL file mtime is the last-activity time
   const jsonlPath = `${projectDir}/${sessionId}.jsonl`;
   try {
     const stat = await Bun.file(jsonlPath).stat();

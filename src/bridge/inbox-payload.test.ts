@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { orderInboxRows, type DiscoverySeen } from "./inbox-payload";
 import type { InboxSession } from "../core/inbox-model";
 
+/** A live pane mid-turn. */
+const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
+
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
 const H = 3_600_000;
 const D = 86_400_000;
@@ -21,7 +24,7 @@ describe("orderInboxRows", () => {
         sess({ id: "done1", archivedAt: NOW - H }),
         sess({ id: "park-snz", disposition: { kind: "snoozed", until: NOW + 2 * H, at: NOW - 2 * H } }),
         sess({ id: "park-blk", disposition: { kind: "blocked", note: "waiting on keys", at: NOW - 3 * H } }),
-        sess({ id: "run", running: { finishAt: NOW + H } }),
+        sess({ id: "run", real: RUNNING }),
         sess({ id: "needs" }),
       ],
       new Map(),
@@ -44,10 +47,7 @@ describe("orderInboxRows", () => {
 
   test("a script-waiting running row ages from the script handover, like the sidebar", () => {
     const rows = orderInboxRows(
-      [
-        sess({ id: "scr", running: { finishAt: Number.MAX_SAFE_INTEGER }, script: true, scriptSince: NOW - 10 * 60_000 }),
-        sess({ id: "turn", running: { finishAt: Number.MAX_SAFE_INTEGER } }),
-      ],
+      [sess({ id: "scr", real: RUNNING, script: true, scriptSince: NOW - 10 * 60_000 }), sess({ id: "turn", real: RUNNING })],
       new Map(),
       NOW,
     );
@@ -73,7 +73,7 @@ describe("orderInboxRows", () => {
 
   test("discovery-only newborns append within their section, since = now", () => {
     const rows = orderInboxRows(
-      [sess({ id: "needs" }), sess({ id: "run", running: { finishAt: NOW + H } })],
+      [sess({ id: "needs" }), sess({ id: "run", real: RUNNING })],
       new Map([
         ["born-run", seen({ status: "running" })],
         ["born-ready", seen({ status: "ready" })],

@@ -95,7 +95,7 @@ function blockquoteSource(src, index) {
   return quotes[index] ?? null;
 }
 
-// Long-press on a session ROW opens the session action sheet (archive). Shares the
+// Long-press on a session ROW opens the session action sheet. Shares the
 // single lpTimer (one press at a time). lpFired suppresses the tap-to-open click that
 // iOS fires on release, so a long-press never also navigates into the session.
 let lpFired = false;

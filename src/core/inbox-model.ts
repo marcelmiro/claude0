@@ -1,5 +1,5 @@
 // Pure inbox lifecycle math (ADR 0013), shared by every surface that sets or
-// interprets inbox state — wake daemon, sidebar renderer, CLI verbs. No IO.
+// interprets inbox state — the daemon, the sidebar, the bridge. No IO.
 // Authored facts live in InboxStore; activity rows come from the discovery
 // snapshot; everything time-driven (a wake coming due, a done row expiring)
 // is DERIVED here at read time from timestamps, so concurrent renderers
@@ -10,7 +10,7 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
 export type Disposition =
-  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp; Mac day snoozes are exact 24h offsets, phone day presets land at 8AM local
+  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp, resolved by `wakeAt`
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
 // Link insertion order keeps re-sorts from changing colors. Prefer the same
@@ -68,7 +68,6 @@ export interface InboxSession {
   reason: "question" | "approval" | "turn-done";
   /** When it entered its current activity state. */
   since: number;
-  running?: { finishAt: number };
   disposition?: Disposition;
   archivedAt?: number;
   /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
@@ -78,8 +77,6 @@ export interface InboxSession {
   /** Where the session lives on disk — resume-on-demand runs `claude -r` here. */
   repoPath?: string;
   branch?: string;
-  /** A woken snooze already auto-reopened its pane — never spawn twice. */
-  autoResumed?: boolean;
   /** Turn is over but a live run_in_background script is still going (the ⏳ mark). */
   script?: boolean;
   /** The monitor's attention flag (state.json) — the same ⚡ the tmux window name and portkey show. */
@@ -124,14 +121,13 @@ export function parseInboxSession(text: string): SnapshotRow | null {
     !has(v, "since", "number")
   )
     return null;
-  const { running, real, pr, workScan } = v;
+  const { real, pr, workScan } = v;
   const row: Written<SnapshotRow> = {
     id: v.id,
     repo: v.repo,
     name: v.name,
     reason: v.reason,
     since: v.since,
-    running: isRecord(running) && has(running, "finishAt", "number") ? { finishAt: running.finishAt } : undefined,
     fromSnooze: bool(v.fromSnooze),
     real:
       isRecord(real) && has(real, "paneId", "string") && has(real, "target", "string") && hasOneOf(real, "status", PANE_STATUSES)
@@ -156,8 +152,8 @@ export function parseInboxSession(text: string): SnapshotRow | null {
   return row;
 }
 
-// LOCAL dates, not UTC — with ISO slicing a "snooze 1d" pressed at 00:30 local
-// wakes ~90 minutes later (UTC midnight = 02:00 CEST). Day granularity means
+// LOCAL dates, not UTC — with ISO slicing a one-day `t` snooze pressed at 00:30 CEST
+// (still yesterday in UTC) wakes at 8AM the same morning. Day granularity means
 // the user's day, so all day math uses local calendar components.
 function localYMD(t: number): string {
   const dt = new Date(t);
@@ -236,10 +232,7 @@ export function sectionOf(s: InboxSession, now: number): Section | null {
     }
     return "parked";
   }
-  if (s.running) {
-    if (s.running.finishAt > now) return "running";
-    return "needs-you"; // finished while unattended — the timestamp IS the transition
-  }
+  if (s.real?.status === "running") return "running";
   // Every live session sitting at a prompt is unfinished business: it files
   // under Needs You until dispatched — reply, snooze, block, or archive. (A
   // neutral OPEN bucket for prompt-sitters existed briefly; lived-with verdict
@@ -249,9 +242,6 @@ export function sectionOf(s: InboxSession, now: number): Section | null {
 
 /** Effective "in this state since" for age display (accounts for derived flips). */
 export function effectiveSince(s: InboxSession, now: number): number {
-  if (s.running && s.running.finishAt <= now && !s.disposition && !s.archivedAt) {
-    return s.running.finishAt; // finished while unattended — age from finish
-  }
   if (s.disposition?.kind === "snoozed" && s.disposition.until <= now) {
     return s.disposition.until; // age from the wake moment
   }
@@ -316,14 +306,14 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
 import type { InboxStore } from "./inbox-store";
 
 /**
- * A row as the snapshot stores it: without the authored facts (disposition, archived,
- * autoResumed), which composeSessions overlays from their own tables and which the activity
+ * A row as the snapshot stores it: without the authored facts (disposition,
+ * archived), which composeSessions overlays from their own tables and which the activity
  * snapshot must never shadow.
  */
-type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "autoResumed" | "group">;
+type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "group">;
 
 export function stripOverlay(s: InboxSession): SnapshotRow {
-  const { disposition, archivedAt, autoResumed, group, ...rest } = s;
+  const { disposition, archivedAt, group, ...rest } = s;
   return rest;
 }
 
@@ -331,7 +321,7 @@ export function stripOverlay(s: InboxSession): SnapshotRow {
  * Refresh `unread` from the monitor's live attention flags. The snapshot's
  * copy is one discovery tick behind (monitor → state.json → discovery →
  * snapshot), so the window name would drop ⚡ seconds before the row did;
- * reading state.json per paint closes that gap. Pane-less rows keep the
+ * reading state.json per sidebar tick closes that gap. Pane-less rows keep the
  * snapshot value — they have no pane to key on.
  */
 export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean }>): void {
@@ -355,7 +345,6 @@ export function composeSessions(store: InboxStore): InboxSession[] {
       d.kind === "snoozed"
         ? { kind: "snoozed", until: d.until, at: d.createdAt }
         : { kind: "blocked", note: d.note ?? "", at: d.createdAt };
-    s.autoResumed = d.autoResumed;
   }
   for (const [id, at] of store.archivedAt()) {
     const s = byId.get(id);

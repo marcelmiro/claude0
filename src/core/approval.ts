@@ -1,14 +1,15 @@
 /**
- * Approval IPC — the consumer side of the attach-aware blocking PreToolUse
+ * Approval IPC — the consumer side of the presence-aware blocking PreToolUse
  * hook.
  *
- * When a tool needs permission on a DETACHED session, `pretooluse.sh` writes
- * `pending/<sessionId>.json` and block-polls `decisions/<sessionId>.json`.
- * `decideApproval` writes that decision file; the hook reads it and returns the
- * permission decision to Claude. Attached desk sessions never block (the hook
- * exits neutral), so only detached sessions appear in `listPendingApprovals`.
+ * When a tool needs permission while the user is away from the desk and a phone is
+ * watching, `pretooluse.sh` writes `pending/<sessionId>.json` and block-polls
+ * `decisions/<sessionId>.json`. `decideApproval` writes that decision file; the hook
+ * reads it and returns the permission decision to Claude. Otherwise the hook exits
+ * neutral and the prompt shows in the pane, so only held calls appear in
+ * `listPendingApprovals`.
  *
- * Sync (matching the contract `void` signatures); these files are tiny.
+ * Sync: these files are tiny.
  */
 
 import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
@@ -103,12 +104,10 @@ const QUESTION_MAX_HOLD_MS = QUESTION_HOLD_MS + 10_000;
  * its own pid; when that process is gone the marker was orphaned (hook killed or crashed
  * mid-block) and nothing will ever read a decision written for it — so callers must fall
  * back to driving the pane instead of writing into the void. The `ts` bound additionally
- * rules out an unrelated process that inherited a recycled pid. Markers with no pid come
- * from a hook installed before the pid stamp and are trusted, so an un-upgraded hook
- * behaves exactly as it did before.
+ * rules out an unrelated process that inherited a recycled pid.
  */
 function holdIsLive(raw: PendingHold): boolean {
-  if (typeof raw.pid !== "number") return true;
+  if (raw.pid === undefined) return false;
   // Question holds poll for hours; the ts bound must match their window or every
   // reader would reap a perfectly live question hold ten minutes in.
   const maxMs = raw.kind === "question" ? QUESTION_MAX_HOLD_MS : MAX_HOLD_MS;
@@ -152,7 +151,7 @@ export function questionHeld(sessionId: string): boolean {
   return readOrReapHold(sessionId)?.kind === "question";
 }
 
-/** All sessions blocked on a detached approval (globs `pending/*.json`). */
+/** All sessions blocked on a held approval (globs `pending/*.json`). */
 export function listPendingApprovals(): PendingApproval[] {
   let files: string[];
   try {
@@ -233,7 +232,7 @@ export function snoozeSelfRequest(command: string, now: number): { until: number
 }
 
 /**
- * Garbage-collect on-disk session files (`events/`, `pending/`, `decisions/`)
+ * Garbage-collect on-disk session files (`events/`, `pending/`, `decisions/`, `source/`)
  * whose `<session_id>` has no live tmux pane.
  * `liveSessionIds` is the pane↔session liveness already computed during discovery
  * — reuse it, don't add a scan. Reaps zombie approvals from a killed-mid-block
@@ -313,7 +312,7 @@ function writeQuestionDecision(sessionId: string, toolUseId: string, outcome: Qu
     return true;
   } catch (err) {
     traceCatch(err);
-    // No matching pending question (no hook holding) → caller sends keys instead.
+    // Nothing written: the caller falls back as if no hook held it.
     return false;
   }
 }
@@ -333,8 +332,8 @@ export function decideQuestion(sessionId: string, toolUseId: string, answers: Re
  * (the phone's "Chat about this"). Writes `decisions/<sessionId>.json` with `clarify:true`
  * instead of answers — the question-hook turns this into a `permissionDecision:"deny"`.
  * Returns `false` (no live hold) for the un-intercepted native-widget case and for an
- * abandoned hold, neither of which has a decline-via-file path — declining is the one
- * action with no keystroke equivalent, so the caller surfaces it as a rejection.
+ * abandoned hold: neither has a decline-via-file path, so the caller drives the picker's
+ * own "Chat about this" row instead.
  */
 export function declineQuestion(sessionId: string, toolUseId: string): boolean {
   return writeQuestionDecision(sessionId, toolUseId, { clarify: true });

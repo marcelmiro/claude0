@@ -2,7 +2,7 @@
  * Integration coverage for the generated event logger (`event.sh`, the same snippet
  * `pretooluse.sh` logs with), run under real concurrency. Claude fires hooks in
  * parallel (parallel tool calls, a PreToolUse and its PostToolUse racing a sibling's),
- * and a line lost in the trim drops a PostToolUse (a phantom pending tool) or an
+ * and a line lost in the rotation drops a PostToolUse (a phantom pending tool) or an
  * AskUserQuestion PreToolUse (an unflagged question).
  *
  * `home` helper first — the hook writes under the temp $HOME root.

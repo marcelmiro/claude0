@@ -1,5 +1,5 @@
 /**
- * "Is this session waiting on a background script?" — the ⏳ badge, for every caller.
+ * "Is this session waiting on a background script?" — the ⏳ window prefix and inbox placement.
  *
  * Two caches sit behind the answer, split by what they actually key on:
  *  - this file: the per-session TRANSCRIPT PARSE, keyed by (size, mtime). A full
@@ -9,10 +9,10 @@
  *
  * Both are on disk because none of the callers outlive the work: the monitor is a
  * fresh process per tmux status tick. Steady-state cost per call is one stat per candidate session
- * and per agent transcript it has, and one `lsof` for all genuinely-live runners every ~15s.
+ * and per agent transcript it has, and one fd walk for all genuinely-live runners every ~15s.
  *
  * Note the two use different concurrency strategies, deliberately. Verdicts get one
- * file per task because a lost verdict costs a fresh ~115ms `lsof` and is a fact about
+ * file per task because a lost verdict costs a fresh fd walk and is a fact about
  * a process that may since have exited. This file stays a single JSON document under
  * last-write-wins: it is a pure memo of the transcript, so the worst a lost entry can
  * do is force one re-read that reproduces exactly the same answer.
@@ -228,8 +228,8 @@ export async function liveScriptTasks(
   }
   if (current.size === 0) return new Map();
 
-  // One probe round for every candidate session at once, so the batched `lsof` gets
-  // the whole set rather than one call per session.
+  // One probe round for every candidate session at once, so the one fd walk covers
+  // the whole set rather than one per session.
   const verdicts = await resolveVerdicts(probeTargets([...current.values()]), now, probe);
   const out = new Map<string, ScriptWaitEntry["pending"]>();
   for (const id of sessionIds) {

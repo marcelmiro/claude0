@@ -26,7 +26,7 @@
  * The TTL bounds the one hole this can't close: clear the shade by hand, then open the
  * app later, and that single vanished push still reads as a tap until it ages out.
  *
- * @param {Record<string, number>} pushed  sessionId → epoch ms the push was shown
+ * @param {Record<string, number>} pushed  sessionId → epoch ms the push was sent
  * @param {Iterable<string>} shownTags     session ids of notifications still in the shade
  *                                         (the page strips the tag's `|ts` uniquifier)
  * @param {number} now                     epoch ms

@@ -22,7 +22,7 @@ export const takeNamingLock = (): (() => void) | null => takeLock("naming");
 const NAMING_SKIP_DIR = `${PATHS.dir}/naming-skip`;
 const NAMING_SKIP_TTL = 5 * 60_000; // renames: the drift-thrash guard
 // A failed attempt on a NEVER-named session is usually "transcript not ready yet"
-// (fresh /compact or /clear) — there's no name to churn, so back off briefly
+// (a fresh /clear) — there's no name to churn, so back off briefly
 // instead of leaving the session unnamed for the full rename cooldown.
 const NAMING_RETRY_UNNAMED = 60_000;
 
@@ -83,8 +83,8 @@ export interface NameCache {
   names: Record<string, string>; // sessionId → AI-generated name (human-readable, e.g. "Fix Auth")
   sources: Record<string, string>; // sessionId → summary/prompt used for naming
   /** sessionId → transcript bytes when the name was written. Drives the
-   *  re-baseline rule (see `shouldRebaseline`); absent for pre-existing entries,
-   *  which simply keep their anchor until their next rename records a size. */
+   *  re-baseline rule (see `shouldRebaseline`); absent when none was recorded:
+   *  that entry keeps its anchor until its next rename records a size. */
   sizes?: Record<string, number>;
 }
 
@@ -104,8 +104,8 @@ export function shouldRebaseline(cache: NameCache, sessionId: string, transcript
 
 /**
  * Deterministic abbreviation map applied ONLY by `slugify` (tmux width). Keys are
- * lowercase whole words; both long and short forms map to the compact form so an AI
- * name and a hand-typed one collapse the same way. Best-effort — words outside the
+ * lowercase whole words; both long and short forms map to the compact form so names
+ * using either collapse the same way. Best-effort — words outside the
  * map pass through full, and `slugify`'s 24-char cap is the hard width backstop.
  */
 export const ABBREV: Record<string, string> = {
@@ -255,7 +255,7 @@ export function looksLikeRefusal(text: string): boolean {
  * ("Sure — Dark Mode Toggle" → "Dark Mode Toggle"): strip one conversational OPENER
  * (never a hard refusal — those contain no name), clamp to the first 4 words, drop
  * trailing sentence punctuation. Returns "" when the remainder still reads as a
- * refusal — a rejected name costs "unnamed for 5 minutes", so salvage tries first.
+ * refusal — a rejected name leaves the session unnamed until its next attempt, so salvage tries first.
  */
 export function salvageName(text: string): string {
   let t = text.trim();
@@ -280,8 +280,8 @@ export function salvageName(text: string): string {
  */
 export function normalizeName(input: string): string {
   const cleaned = input
-    // Control chars, window separators (`/·⚡🔄+` — `·` is the retired separator,
-    // still stripped), and word-joining punctuation (`\ : _ — –`) → space, so
+    // Control chars, window separators (`/·⚡🔄+` — `·` separates the name
+    // in phone and push labels), and word-joining punctuation (`\ : _ — –`) → space, so
     // slugify splits on them instead of gluing words
     // ("clarification—the" → "clarification the", not "clarificationthe"). Hyphen
     // is intentionally kept (kebab-friendly).
@@ -525,7 +525,7 @@ async function generateOneName(ctx: NamingContext): Promise<{ name: string; fail
   if ("error" in run) return { name: "", failure: run.error };
   if (looksLikeCliError(run.text)) return { name: "", failure: `error output ${clip(run.text)}` };
   // Refusal-shaped output: try to salvage a name from it before giving up —
-  // rejection leaves the session unnamed for the whole skip cooldown.
+  // rejection leaves the session unnamed until its next attempt.
   const usable = looksLikeRefusal(run.text) ? salvageName(run.text) : run.text;
   if (!usable) return { name: "", failure: `refusal ${clip(run.text)}` };
   const name = normalizeName(usable);

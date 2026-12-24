@@ -1,7 +1,7 @@
 /**
  * Host-provisioning planner: pure verdicts + exact commands from a probed
  * system state (no root/systemd needed), the thin executor's set -e semantics,
- * the bridge-token action, and the guided-stop checklist. probeSystemState is
+ * the bridge-port action, and the guided-stop checklist. probeSystemState is
  * deliberately untested — it is read-only glue over probe()/existsSync.
  */
 
@@ -9,16 +9,8 @@ import "../../test/helpers/home";
 import { TEST_HOME } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import {
-  HOST_PACKAGES,
-  PRODUCT_UNITS,
-  SYSCTL_FILE,
-  planProvision,
-  executeProvision,
-  guidedStops,
-  ensureBridgeEnv,
-  renderDryRun,
-} from "./provision";
+import { HOST_PACKAGES, SYSCTL_FILE, planProvision, executeProvision, guidedStops, ensureBridgeEnv, renderDryRun } from "./provision";
+import { PRODUCT_UNITS } from "./doctor";
 import type { Command, ProvisionContext, ProvisionStep, SystemState } from "./provision";
 
 const ctx: ProvisionContext = {

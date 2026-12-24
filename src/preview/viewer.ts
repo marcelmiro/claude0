@@ -3,7 +3,7 @@
  * opens in a tmux popup (docs/preview.md). It reads the result list the daemon
  * wrote, renders one transcript at a time, and talks back over the sidebar
  * socket: `preview-cursor` moves the sidebar's highlight as J/K flip results,
- * `preview-open` hands the open to the daemon (search's Enter path) and exits.
+ * `preview-open` hands the open to the daemon (`openSession`) and exits.
  */
 import { appendFileSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { PATHS } from "../core/config";

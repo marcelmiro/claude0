@@ -1,6 +1,6 @@
 /**
- * classifyActivity is the load-bearing pure core of Linux presence: every polarity
- * decision downstream (monitor push-suppression, question-hold release, hook gates)
+ * classifyActivity is the load-bearing pure core of presence: every polarity
+ * decision downstream (the monitor's viewed pane, question-hold release)
  * keys off its three-way answer, so the boundaries are pinned exactly.
  */
 import { test, expect } from "bun:test";

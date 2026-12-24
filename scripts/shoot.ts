@@ -458,7 +458,7 @@ async function standardScreens(cdp: CDP, base: string) {
   await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
-  // Open the first (blocked) session → detail with the question card + styled tags.
+  // Open the first session (waiting on a question) → detail with the question card + styled tags.
   await home(cdp, base);
   await tap(cdp, ".inboxrow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);

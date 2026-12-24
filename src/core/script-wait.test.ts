@@ -1,9 +1,7 @@
 /**
  * ⏳ script-wait: prefix precedence, the waiting predicate, and the persisted
- * verdict store every caller shares (TUI, monitor and bridge are all short-lived
+ * verdict store every caller shares (discovery, monitor and bridge are all short-lived
  * or concurrent, so nothing in-memory can be relied on).
- *
- * Home helper FIRST so CLAUDE0_HOME is set before config.ts freezes PATHS.dir.
  */
 
 import "../../test/helpers/home";
@@ -124,7 +122,7 @@ test("an alive verdict is trusted within the TTL, re-probed after", async () => 
 
 test("verdicts survive across processes — a fresh caller pays no probe", async () => {
   await resolveVerdicts([target("t1"), target("t2")], 1000, probeAll(false));
-  // Simulates the next `display-popup` launch: nothing in memory, everything on disk.
+  // Simulates the next monitor tick or discovery pass: nothing in memory, everything on disk.
   expect(await resolveVerdicts([target("t1"), target("t2")], 2000, boom)).toEqual(
     new Map([
       ["t1", false],
@@ -143,7 +141,7 @@ test("only unknown targets are probed, and they go in one batch", async () => {
 });
 
 test("concurrent callers merge instead of evicting each other's verdicts", async () => {
-  // The TUI and the monitor hold different candidate sets. Neither may drop the other's.
+  // Discovery and the monitor hold different candidate sets. Neither may drop the other's.
   await Promise.all([
     resolveVerdicts([target("tui1"), target("tui2")], 1000, probeAll(false)),
     resolveVerdicts([target("mon1"), target("mon2")], 1000, probeAll(false)),
@@ -266,7 +264,7 @@ test("a session whose only live script is a service reads as service", async () 
   expect(await detectScriptWaits(["sessS"], probeAll(true), PROJECTS)).toEqual(new Map([["sessS", "service"]]));
 });
 
-test("an unchanged cycle rewrites nothing — the TUI polls at 3s and the monitor per tick", async () => {
+test("an unchanged cycle rewrites nothing — discovery and the monitor both ask every few seconds", async () => {
   rmSync(PROJECTS, { recursive: true, force: true });
   rmSync(CACHE, { force: true });
   transcript("sessA", "bdead");
@@ -282,7 +280,7 @@ test("sessions the caller didn't ask about keep their cache entries", async () =
   rmSync(CACHE, { force: true });
   transcript("sessA", "ba");
   transcript("sessB", "bb");
-  // Stands in for the monitor and the TUI arriving with different candidate sets.
+  // Stands in for the monitor and discovery arriving with different candidate sets.
   await detectScriptWaits(["sessA"], probeAll(false), PROJECTS);
   await detectScriptWaits(["sessB"], probeAll(false), PROJECTS);
   expect(Object.keys(readCache()).sort()).toEqual(["sessA", "sessB"]);
@@ -291,7 +289,7 @@ test("sessions the caller didn't ask about keep their cache entries", async () =
 test("fields from an older cache shape are dropped rather than copied forward", async () => {
   rmSync(PROJECTS, { recursive: true, force: true });
   transcript("sessA", "bdead");
-  // The pre-split shape carried per-entry `verdicts`; those now live in their own store.
+  // `verdicts` stands for a field an entry no longer has: they live in their own store.
   const { size, mtimeMs } = statSync(join(PROJECTS, "proj", "sessA.jsonl"));
   writeFileSync(
     CACHE,

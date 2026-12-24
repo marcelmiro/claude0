@@ -26,7 +26,7 @@ const changesDataCache = new Map(); // sessionId → last /changes payload (Chan
 /** @type {Map<string, SessionPrs>} */
 const prDataCache = new Map(); // sessionId → last /pr payload (useSessionPrs)
 
-// Git status letter → color class (A added, M modified, D deleted; else muted).
+// Git status letter → color class (A added, M modified, D deleted, R renamed; else muted).
 /** @type {Record<string, string>} */
 const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
 
@@ -45,7 +45,7 @@ const stripBaseline = (d) =>
   d && d.branch ? baseline({ ...d, branch: d.branch.slice(d.branch.lastIndexOf("/") + 1), base: d.base === "main" ? "" : d.base }) : "";
 
 // Group chrome for the sync chain (see syncTiers). The un-landed tiers are peach — peach means
-// one thing here, "hasn't left this Mac" — and the landed one is muted: it's context, not news.
+// one thing here, "hasn't left this machine" — and the landed one is muted: it's context, not news.
 const TIER_META = {
   uncommitted: { label: "Uncommitted", tone: "t-live" },
   unpushed: { label: "Committed, not pushed", tone: "t-live" },
@@ -68,9 +68,8 @@ function tierHead(tier) {
   </div>`;
 }
 
-// The card's one-line answer to "has any of this left the Mac?", from the same /changes
-// payload the totals come from. Null when everything is on GitHub — then the PR's own LOC
-// keeps the slot, as it always has.
+// The card's one-line answer to "has any of this left the machine?", from the same /changes
+// payload the totals come from. Null when everything is on GitHub.
 /** @param {BranchChanges | null} d */
 const syncChip = (d) => (!d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null);
 
@@ -431,7 +430,7 @@ function ListPrs({ sid }) {
   return html`
     ${
       b.state === "local-only" &&
-      // Absence would read as "no PR exists" when the truth is "this work has never left your Mac".
+      // Absence would read as "no PR exists" when the truth is "this work has never left the machine".
       html`<div class="pr-row pr-inert">
       <span class="pr-chip pr-closed">local</span>
       <span class="pr-text">${b.branch} isn't pushed yet</span>
@@ -449,7 +448,7 @@ function ListPrs({ sid }) {
   `;
 }
 
-// Full changed-files list pushed over the detail (the card's "view all" target). Same
+// Full changed-files list pushed over the detail (what tapping the card opens). Same
 // session-scoped /changes source, latest-modified first; tapping a row opens that file's diff.
 export function FilesView() {
   const open = filesView.value;

@@ -2,12 +2,11 @@
  * Coverage for the subagent drill-in surface (`session-api.ts` subagent functions).
  *
  * Hermetic, repo style: pure fns asserted directly; the I/O fns are handed explicit
- * paths under the redirected CLAUDE0_HOME (so no homedir glob). `../../test/helpers/home`
- * MUST stay the first import — it redirects CLAUDE0_HOME before `config` freezes `PATHS.dir`.
+ * paths under the redirected CLAUDE0_HOME (so no homedir glob).
  *
  * The status rule is the validated core (content-shape, NOT `stop_reason`): `done` iff the
- * last conversational record is an `assistant` turn ending in a `text` block, or a successful
- * `SubagentHandback` call's tool_result. The
+ * last conversational record is an `assistant` turn ending in a `text` block, or a terminal tool's
+ * (`SubagentHandback`, `StructuredOutput`) successful tool_result. The
  * >64KB-final-record and torn-trailing-line cases exercise `linesNewestFirst` through
  * `subagentStatus`.
  */
@@ -171,10 +170,10 @@ test("subagentStatus: empty file / missing file → running", async () => {
   expect(await subagentStatus(join(WORK, "nope.jsonl"))).toBe("running");
 });
 
-test("subagentStatus: recovers a final record exceeding 64KB (window doubling) → done", async () => {
+test("subagentStatus: recovers a final record exceeding 64KB (two reader windows) → done", async () => {
   const p = join(WORK, "big.jsonl");
-  // Final record ~80KB > the 64KB initial window — a fixed window would see only a
-  // newline-less fragment and misclassify; the backward reader must double to recover it.
+  // Final record ~80KB > the reader's 64KB window — one window holds only a newline-less
+  // fragment; the backward reader must join it with the next window's.
   writeFileSync(p, asst([txt("start")]) + "\n" + asst([txt("x".repeat(80_000))]) + "\n");
   expect(await subagentStatus(p)).toBe("done");
 });

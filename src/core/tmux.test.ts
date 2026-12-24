@@ -100,8 +100,8 @@ Test question 1: pick one
   4. Chat about this
 Enter to select · ↑/↓ to navigate · Esc to cancel`;
 
-// A running pane with a todo list — ☐ glyphs present, but NO picker. The old bare-☐
-// heuristic would have misread this and fired keystrokes into the spinner.
+// A running pane with a todo list — ☐ glyphs present, but NO picker. A bare-☐
+// check would misread this and fire keystrokes into the spinner.
 const SPINNER_WITH_TASKS = `⏺ Working through the list
   ⎿  ☐ Fix the bug
      ☐ Add the test

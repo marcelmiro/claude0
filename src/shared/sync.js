@@ -3,15 +3,6 @@
 // covered by shared/sync.test.ts — keep it side-effect-free, and its only import another
 // unbuilt shared module (the browser resolves it to that module's /<name>.js route).
 
-/**
- * Apply one `transcript` stream event over the transcript object the client
- * holds. Returns `{ data }` with the complete new transcript, or
- * `{ needsFetch: true }` when an append can't be applied (the held copy isn't the
- * rev it names as `baseRev`, or is shorter than `fromIndex`) — the caller refetches. A snapshot always replaces wholesale; an append rebuilds
- * `turns` as `held[0..fromIndex) + newTurns` and takes every OTHER field from
- * the event's payload (the server ships the full non-turn state on every push —
- * an omitted field means cleared).
- */
 import { stripAttachmentPrefix } from "./message-text.js";
 
 /**
@@ -20,6 +11,14 @@ import { stripAttachmentPrefix } from "./message-text.js";
  */
 
 /**
+ * Apply one `transcript` stream event over the transcript object the client
+ * holds. Returns `{ data }` with the complete new transcript, or
+ * `{ needsFetch: true }` when an append can't be applied (the held copy isn't the
+ * rev it names as `baseRev`, or is shorter than `fromIndex`) — the caller refetches. A snapshot always replaces wholesale; an append rebuilds
+ * `turns` as `held[0..fromIndex) + newTurns` and takes every OTHER field from
+ * the event's payload (the server ships the full non-turn state on every push —
+ * an omitted field means cleared).
+ *
  * @param {TranscriptPayload | null} held
  * @param {{ kind: "snapshot", payload: TranscriptPayload } | { kind: "append", payload: Omit<TranscriptPayload, "turns">, baseRev: string | null, fromIndex: number, newTurns: TranscriptTurn[] }} ev
  * @returns {{ data: TranscriptPayload } | { needsFetch: true }}
