@@ -936,8 +936,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     return;
   }
 
-  // First, so a file it can't read stops setup before anything is written.
-  const settings = await readUserSettings(settingsPath);
+  await readUserSettings(settingsPath); // first, so a file it can't read stops setup before anything is written
   const configCreated = await ensureUserConfig();
   const role = await resolveSetupRole(roleFlag);
 
@@ -973,6 +972,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
+  // Read again: the prompts and installs above leave time for another program to change it.
+  const settings = await readUserSettings(settingsPath);
   if (!settings.hooks) settings.hooks = {};
   let settingsChanged = false;
 
