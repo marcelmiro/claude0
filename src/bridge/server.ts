@@ -2131,8 +2131,9 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     if (s && s.status !== "archived") return json({ ok: true, sessionId: id } satisfies ActionReply);
     const paths = await sessionPaths(id, s);
     if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-    // A session whose worktree was deleted resumes in its base repo.
-    const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
+    // A session whose worktree was deleted resumes in its base repo. In order, since two restores at once
+    // would write and delete the same transcript files.
+    const effectivePath = await inOrder(id, () => recoverWorktreeTranscript(id, paths.repoPath, paths.basePath));
     const result = await restoreSession(id, effectivePath);
     // Restoring clears the parked or archived fact (ADR 35), but only once the window exists, so a
     // failed restore keeps the snooze or block.
