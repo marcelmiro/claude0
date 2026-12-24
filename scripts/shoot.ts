@@ -28,8 +28,9 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, cpSync } from 
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
-import { isOneOf, isRecord, parseJson, str } from "../src/core/parse";
+import { isOneOf, isRecord, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
+import { DEVICES, evaluate, hold, navigate, launchChrome, tap, type, waitFor, waitForSelector, type CDP } from "../src/e2e/phone-browser";
 import { errorText } from "../src/shared/error-text.js";
 
 const ROOT = join(import.meta.dir, "..");
@@ -47,36 +48,6 @@ const KEEP = args.includes("--keep");
 const positional = args.filter((a) => a !== "--keep");
 
 const log = (m: string) => console.error(`[shoot] ${m}`);
-
-// As the bridge's `viewport-trace:` lines report them for the installed home-screen app. Its page
-// starts below the status bar, so `height` is the page's, not the screen's.
-const DEVICES = {
-  iphone: {
-    width: 393,
-    height: 793,
-    dpr: 3,
-    screen: [393, 852],
-    safeBottom: 34,
-    ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0.1 Mobile/15E148 Safari/604.1",
-  },
-  ipad: {
-    width: 1366,
-    height: 992,
-    dpr: 2,
-    screen: [1366, 1024],
-    safeBottom: 25,
-    ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
-  },
-  "ipad-portrait": {
-    width: 1024,
-    height: 1334,
-    dpr: 2,
-    screen: [1024, 1366],
-    safeBottom: 25,
-    ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
-  },
-};
-type Device = (typeof DEVICES)[keyof typeof DEVICES];
 
 // A Linux Chrome has no -apple-system or ui-monospace: without Apple's fonts portkey's text falls
 // through to plain monospace.
@@ -130,281 +101,11 @@ async function setup() {
   log("set up");
 }
 
-// installedApp and iosTracking run inside the page, before the app's own scripts. They are sent as
-// source text (Function.prototype.toString), so they may use only browser globals.
-
-/** Makes the page see the installed home-screen app. Chrome's media emulation doesn't apply
- *  `(display-mode: standalone)`, so it is rewritten to `all` in matchMedia and the @media rules. */
-function installedApp() {
-  Object.defineProperty(Navigator.prototype, "standalone", { get: () => true });
-  const standalone = /\(\s*display-mode\s*:\s*standalone\s*\)/g;
-  const matchMedia = window.matchMedia.bind(window);
-  window.matchMedia = (query: string) => matchMedia(query.replace(standalone, "all"));
-  const rewrite = (rules: CSSRuleList) => {
-    for (const r of rules) {
-      if (r instanceof CSSMediaRule) {
-        const text = r.media.mediaText.replace(standalone, "all");
-        if (text !== r.media.mediaText) r.media.mediaText = text;
-      }
-      if (r instanceof CSSGroupingRule) rewrite(r.cssRules);
-    }
-  };
-  document.addEventListener("DOMContentLoaded", () => {
-    for (const sheet of document.styleSheets) rewrite(sheet.cssRules);
-  });
-}
-
-/** iOS's text tracking. iOS draws `-apple-system` in SF Pro Text below 20pt and SF Pro Display
- *  from 20pt, and Core Text adds the font's size-dependent tracking (its `trak` table), which
- *  Chrome ignores: text comes out up to 3.8% wide without this. Monospace keeps the author's
- *  spacing (SF Mono has no `trak`). */
-function iosTracking() {
-  // SF-Pro.ttf's `trak` table, normal track: [point size, 1/2048 em].
-  const TRAK: Array<[number, number]> = [
-    [6, 82],
-    [9, 38],
-    [10, 24],
-    [11, 12],
-    [12, 0],
-    [13, -12],
-    [14, -22],
-    [15, -32],
-    [16, -40],
-    [17, -52],
-    [20, -46],
-    [22, -24],
-    [24, 6],
-    [28, 28],
-    [32, 26],
-    [36, 21],
-    [50, 14],
-    [64, 7],
-    [80, 0],
-  ];
-  const trackEm = (size: number) => {
-    let prev = TRAK[0]!;
-    if (size <= prev[0]) return prev[1] / 2048;
-    for (const next of TRAK) {
-      if (size <= next[0]) return (prev[1] + ((next[1] - prev[1]) * (size - prev[0])) / (next[0] - prev[0])) / 2048;
-      prev = next;
-    }
-    return 0;
-  };
-  const system = /^\s*(-apple-system|BlinkMacSystemFont|system-ui|"SF Pro (Text|Display)")\b/;
-  const touched = new Set<HTMLElement>();
-  const apply = () => {
-    // Clear ours first, so every read below is the author's value, not one we set.
-    for (const e of touched) {
-      e.style.removeProperty("letter-spacing");
-      e.style.removeProperty("font-family");
-    }
-    touched.clear();
-    const plan: Array<[HTMLElement, number, string | null]> = [];
-    for (const e of document.querySelectorAll<HTMLElement>("body, body *")) {
-      const cs = getComputedStyle(e);
-      const size = parseFloat(cs.fontSize);
-      const base = cs.letterSpacing === "normal" ? 0 : parseFloat(cs.letterSpacing);
-      const sys = system.test(cs.fontFamily);
-      plan.push([e, sys ? base + trackEm(size) * size : base, sys && size >= 20 ? `"SF Pro Display", ${cs.fontFamily}` : null]);
-    }
-    for (const [e, spacing, family] of plan) {
-      e.style.setProperty("letter-spacing", `${spacing}px`);
-      if (family) e.style.setProperty("font-family", family);
-      touched.add(e);
-    }
-  };
-  const watch = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] };
-  let queued = false;
-  const observer = new MutationObserver(() => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
-      observer.disconnect();
-      apply();
-      observer.observe(document.body, watch);
-    });
-  });
-  document.addEventListener("DOMContentLoaded", () => {
-    apply();
-    observer.observe(document.body, watch);
-  });
-}
-
-function resolveChrome(): string {
-  if (process.env.CHROME) return process.env.CHROME;
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-  ];
-  for (const c of candidates) if (existsSync(c)) return c;
-  for (const name of ["google-chrome", "chromium", "chromium-browser"]) {
-    const found = Bun.which(name);
-    if (found) return found;
-  }
-  throw new Error("Chrome not found — install it, put chromium on PATH, or set CHROME=/path/to/chrome");
-}
-
-async function waitFor<T>(fn: () => Promise<T | undefined>, label: string): Promise<T> {
-  for (let i = 0; i < 80; i++) {
-    try {
-      const v = await fn();
-      if (v) return v;
-    } catch (err) {
-      traceCatch(err);
-    }
-    await Bun.sleep(100);
-  }
-  throw new Error(`timed out waiting for ${label}`);
-}
-
 function freePort(): number {
   const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = s.port;
   s.stop(true);
   return port;
-}
-
-// A minimal Chrome DevTools Protocol client.
-class CDP {
-  private id = 0;
-  private pending = new Map<number, { res: (v: unknown) => void; rej: (e: Error) => void }>();
-  private events = new Map<string, Array<(p: unknown) => void>>();
-  constructor(private ws: WebSocket) {
-    ws.addEventListener("message", (e) => {
-      const msg = parseJson(String(e.data));
-      if (!isRecord(msg)) return;
-      const id = typeof msg.id === "number" ? msg.id : undefined;
-      const waiter = id === undefined ? undefined : this.pending.get(id);
-      if (id !== undefined && waiter) {
-        this.pending.delete(id);
-        if (msg.error) waiter.rej(new Error((isRecord(msg.error) ? str(msg.error.message) : undefined) ?? "CDP error"));
-        else waiter.res(msg.result);
-      } else if (typeof msg.method === "string") {
-        for (const cb of this.events.get(msg.method) ?? []) cb(msg.params);
-      }
-    });
-  }
-  send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((res, rej) => this.pending.set(id, { res, rej }));
-  }
-  once(method: string): Promise<unknown> {
-    return new Promise((res) => {
-      const cb = (p: unknown) => {
-        this.events.set(
-          method,
-          (this.events.get(method) ?? []).filter((c) => c !== cb),
-        );
-        res(p);
-      };
-      this.events.set(method, [...(this.events.get(method) ?? []), cb]);
-    });
-  }
-}
-
-async function openCDP(cdpPort: number): Promise<CDP> {
-  // DevTools answers a moment before Chrome lists its first page, so one read can find none.
-  const page = await waitFor(async () => {
-    const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json();
-    if (!Array.isArray(targets)) return undefined;
-    for (const t of targets)
-      if (isRecord(t) && t.type === "page" && typeof t.webSocketDebuggerUrl === "string") return t.webSocketDebuggerUrl;
-    return undefined;
-  }, "Chrome's page target");
-  const ws = new WebSocket(page);
-  await new Promise<void>((res, rej) => {
-    ws.addEventListener("open", () => res());
-    ws.addEventListener("error", () => rej(new Error("CDP websocket failed")));
-  });
-  return new CDP(ws);
-}
-
-async function emulate(cdp: CDP, d: Device) {
-  await cdp.send("Emulation.setDeviceMetricsOverride", {
-    width: d.width,
-    height: d.height,
-    deviceScaleFactor: d.dpr,
-    mobile: true,
-    screenWidth: d.screen[0],
-    screenHeight: d.screen[1],
-  });
-  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, left: 0, right: 0, bottom: d.safeBottom } });
-  await cdp.send("Emulation.setUserAgentOverride", { userAgent: d.ua });
-  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${installedApp.toString()})();(${iosTracking.toString()})();` });
-}
-
-async function navigate(cdp: CDP, url: string) {
-  const loaded = cdp.once("Page.loadEventFired");
-  await cdp.send("Page.navigate", { url });
-  await loaded;
-}
-
-async function evaluate(cdp: CDP, expression: string): Promise<unknown> {
-  const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (!isRecord(r)) throw new Error("Runtime.evaluate returned no result");
-  const { result, exceptionDetails: details } = r;
-  if (isRecord(details))
-    throw new Error((isRecord(details.exception) ? str(details.exception.description) : undefined) ?? str(details.text) ?? "");
-  return isRecord(result) ? result.value : undefined;
-}
-
-// The app renders after the load event (index.html imports app.js dynamically), so every step waits
-// for its element first. A missing one throws, so a broken navigation can't save the list's pixels
-// under another screen's name.
-async function waitForSelector(cdp: CDP, selector: string) {
-  const expression = `!!document.querySelector(${JSON.stringify(selector)})`;
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    if ((await evaluate(cdp, expression)) === true) return;
-    await Bun.sleep(100);
-  }
-  throw new Error(`${selector} never appeared`);
-}
-
-async function touchPoint(cdp: CDP, selector: string): Promise<{ x: number; y: number }> {
-  await waitForSelector(cdp, selector);
-  const p = await evaluate(
-    cdp,
-    `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" });
-      const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
-  );
-  if (!isRecord(p) || typeof p.x !== "number" || typeof p.y !== "number") throw new Error(`${selector} has no box`);
-  return { x: p.x, y: p.y };
-}
-
-// A real touch, so pointer and touch handlers run as on the phone.
-async function tap(cdp: CDP, selector: string) {
-  const point = await touchPoint(cdp, selector);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
-}
-
-async function hold(cdp: CDP, selector: string) {
-  const point = await touchPoint(cdp, selector);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-  await Bun.sleep(600);
-  // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the
-  // sheet's backdrop, which closes it), where iOS keeps it on the row.
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-}
-
-// The native setter, so Preact's onInput fires as for a real keystroke.
-async function type(cdp: CDP, selector: string, text: string) {
-  await waitForSelector(cdp, selector);
-  await evaluate(
-    cdp,
-    `(() => {
-      const i = document.querySelector(${JSON.stringify(selector)});
-      const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(i, ${JSON.stringify(text)});
-      i.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`,
-  );
 }
 
 // The app stamps the open session into localStorage on pagehide and reopens it at boot
@@ -487,7 +188,7 @@ async function steps(cdp: CDP, url: string, list: string[]) {
 
 let bridge: ReturnType<typeof Bun.spawn> | null = null;
 const bridgeLog: string[] = [];
-let chrome: ReturnType<typeof Bun.spawn> | null = null;
+let closeChrome = async () => {};
 
 async function main() {
   if (positional[0] === "setup") return setup();
@@ -498,7 +199,6 @@ async function main() {
   if (!isOneOf(DEVICE_NAME, DEVICES)) throw new Error(`--device is one of ${Object.keys(DEVICES).join(", ")}`);
   const device = DEVICES[DEVICE_NAME];
   if (!(await fontsOk())) throw new Error("Apple's fonts aren't set up here: run bun run shoot setup");
-  const CHROME = resolveChrome();
   const url = positional[0];
   OUT = OUT_FLAG || mkdtempSync(join(tmpdir(), "c0-shots-"));
 
@@ -525,30 +225,9 @@ async function main() {
     log(`bridge up on ${base} (fixtures)`);
   }
 
-  // A throwaway profile, so Chrome reads the fonts fresh.
-  const profile = mkdtempSync(join(tmpdir(), "c0-chrome-"));
-  chrome = Bun.spawn(
-    [
-      CHROME,
-      "--headless=new",
-      "--hide-scrollbars",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      "about:blank",
-    ],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  const cdpPort = await waitFor(
-    async () => Number((await Bun.file(join(profile, "DevToolsActivePort")).text()).split("\n")[0]) || undefined,
-    "chrome devtools",
-  );
-
-  const cdp = await openCDP(cdpPort);
-  await cdp.send("Page.enable");
-  await cdp.send("Network.enable");
-  await emulate(cdp, device);
+  const chrome = await launchChrome();
+  closeChrome = chrome.close;
+  const cdp = await chrome.phone(device);
   log(`${DEVICE_NAME} ${device.width}×${device.height} @${device.dpr}x`);
 
   if (url) await steps(cdp, url, positional.slice(1));
@@ -563,13 +242,13 @@ main()
     log(`error: ${errorText(e)}`);
     process.exitCode = 1;
   })
-  .finally(() => {
+  .finally(async () => {
     if (KEEP) {
       log("--keep set: leaving bridge + chrome running");
       return;
     }
     try {
-      chrome?.kill();
+      await closeChrome();
     } catch (err) {
       traceCatch(err);
     }

@@ -14,8 +14,9 @@ This file is the map. Vocabulary lives in [GLOSSARY.md](GLOSSARY.md).
 
 ```sh
 bun run status            # Tmux status-right monitor
-bun run check             # Before calling it done: typecheck, lint, format check, then bun test
-bun test                  # Run tests (bun:test)
+bun run check             # Before calling it done: typecheck, lint, format check, then bun run test
+bun run test              # Every test, four files at a time: unit tests beside the code, then src/e2e (a stand-in Claude in a real tmux, the phone page in a real Chrome)
+bun run test:claude       # src/e2e's sessions against the installed Claude (~30s, uses quota). Run it after a Claude Code update
 bun run typecheck         # bun check on the TS, then on portkey's JS in strict mode (tsconfig.web.json) and its service worker (tsconfig.sw.json); bun runs none of them itself, the pre-commit hook does
 bun run lint              # bun lint --type-aware in three passes (scripts/lint.ts): portkey's browser JS against tsconfig.web.json, its service worker against tsconfig.sw.json, the rest against tsconfig.json. Rules in bunfig.toml [lint]; a warning fails it. Then three checks of our own: catches that drop an error (scripts/quiet-catches.ts), doc comments separated from their owner (scripts/detached-comments.ts) and, on a whole run, exports no other file uses (scripts/unused-exports.ts). The pre-commit hook lints the staged files
 bun run fmt               # bun fmt, writes in place; options in bunfig.toml [fmt]. The pre-commit hook checks the staged files
@@ -97,7 +98,8 @@ Processes & caches:
 
 ## Where the mechanism lives
 
-Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry points.
+- **Tests: what goes where, the stand-in Claude, checking it against the real one**: doc [testing](docs/testing.md); code `src/e2e/`.
+  Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry points.
 
 - **Wrapping Claude Code (structured channels vs guarded keystrokes)**: ADR [6](docs/adr/0006-wrapping-claude-code.md); doc [pane-input](docs/pane-input.md); code `core/tmux.ts`, `core/session-api.ts`.
 - **Inbox lifecycle, sidebar, daemon, snooze/wake, peer messages waking exited sessions, portkey Home; Enter on parked/recent previews, `b`/`e` re-enter**: ADR [13](docs/adr/0013-inbox-lifecycle-model.md), [35](docs/adr/0035-enter-never-refiles-a-parked-or-recent-row.md); doc [inbox](docs/inbox.md), [portkey](docs/portkey.md); code `core/inbox-*.ts`, `core/peer-wake.ts`, `src/sidebar/`.

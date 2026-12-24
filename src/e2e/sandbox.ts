@@ -1,0 +1,182 @@
+/**
+ * One throwaway claude0 for an end-to-end test file: a tmux server of its own, the real bridge and the
+ * real hooks, all under a temp home. `claude` in its panes is fake-claude.ts, or the installed Claude
+ * when CLAUDE0_E2E_REAL is set (`bun run test:claude`), which uses quota.
+ */
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { traceCatch } from "../core/debug";
+import { isRecord, parseJson } from "../core/parse";
+import { buildSandbox, sandboxPaths } from "../dev/sandbox";
+import { whenGone } from "./when-gone";
+import type { SessionVerb, SessionVerbBodies } from "../types";
+
+export const REAL = !!process.env.CLAUDE0_E2E_REAL;
+const REPO = join(import.meta.dir, "../..");
+/** Long enough for a machine several agents are testing on at once; only a failure waits it out. */
+const PATIENCE_MS = REAL ? 60_000 : 25_000;
+
+/** Polls until `probe` returns something truthy; throws with `what`, and `state()`'s text, when it never does. */
+export async function until<T>(what: string, probe: () => T | Promise<T>, state?: () => string | Promise<string>): Promise<NonNullable<T>> {
+  const deadline = Date.now() + PATIENCE_MS;
+  for (;;) {
+    const got = await probe();
+    if (got) return got;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}${state ? `; it shows:\n${await state()}` : ""}`);
+    await Bun.sleep(50);
+  }
+}
+
+export type Sandbox = Awaited<ReturnType<typeof startSandbox>>;
+export type ClaudeSession = Awaited<ReturnType<Sandbox["open"]>>;
+
+export async function startSandbox() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "c0-e2e-")));
+  const paths = sandboxPaths(dir);
+  await buildSandbox(paths, { repo: REPO, realHome: REAL ? homedir() : join(dir, "nobody"), withSessions: [] });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  if (!REAL) {
+    // `exec -a`: claude0 finds a Claude by its command line in `ps`.
+    await Bun.write(
+      join(bin, "claude"),
+      `#!/bin/bash\nexec -a claude "${process.execPath}" "${join(import.meta.dir, "fake-claude.ts")}" "$@"\n`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+  }
+  const env = {
+    PATH: `${bin}:${process.env.PATH}`,
+    SHELL: "/bin/sh",
+    CLAUDE0_HOME: paths.home,
+    CLAUDE_CONFIG_DIR: paths.config,
+    DISABLE_AUTOUPDATER: "1",
+  };
+  const { TMUX: _, TMUX_PANE: __, ...outside } = process.env;
+  const tmux = (...args: string[]) =>
+    Bun.$`tmux -S ${paths.socket} ${args}`
+      .env({ ...outside, ...env })
+      .quiet()
+      .text();
+  await tmux("-f", "/dev/null", "new-session", "-d", "-s", "e2e", "-x", "120", "-y", "40", "-c", paths.project, "sleep infinity");
+  await tmux("set-option", "-g", "default-shell", "/bin/sh");
+  await tmux("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
+
+  const bridge = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), "bridge"], {
+    env: {
+      ...outside,
+      ...env,
+      HOME: paths.home,
+      TMUX: `${paths.socket},0,0`,
+      CLAUDE0_DEV: "1",
+      CLAUDE0_SANDBOX: "1",
+      CLAUDE0_BRIDGE_PORT: "0",
+    },
+    stdout: "ignore",
+    stderr: Bun.file(join(dir, "bridge.log")),
+  });
+  whenGone(`tmux -S ${paths.socket} kill-server; kill ${bridge.pid}; rm -rf ${dir}`);
+  const log = () => readFileSync(join(dir, "bridge.log"), "utf8");
+  const url = await until("the bridge", () => existsSync(join(dir, "bridge.log")) && log().match(/listening on (\S+)/)?.[1], log);
+
+  async function post<V extends SessionVerb>(
+    id: string,
+    verb: V,
+    body?: SessionVerbBodies[V] extends FormData ? never : SessionVerbBodies[V],
+  ) {
+    const res = await fetch(`${url}/sessions/${id}/${verb}`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+      headers: { "content-type": "application/json" },
+    });
+    return (await res.json()) satisfies unknown;
+  }
+
+  const read = async (path: string): Promise<Record<string, unknown>> => {
+    const body = await (await fetch(url + path)).json();
+    return isRecord(body) ? body : {};
+  };
+
+  /** Holds the event stream open, as a phone on screen does: from then on hooks wait for its answers. */
+  async function watch(): Promise<void> {
+    const reader = (await fetch(`${url}/stream?device=e2e-phone`)).body!.getReader();
+    await reader.read();
+    // Read on: a response nobody holds is collected, which hangs up.
+    void (async () => {
+      while (!(await reader.read()).done);
+    })().catch((err: unknown) => {
+      traceCatch(err); // the bridge stopped
+    });
+  }
+
+  async function open() {
+    const id: string = crypto.randomUUID();
+    const launch = `claude ${REAL ? "--model sonnet --permission-mode default " : ""}--session-id ${id}`;
+    const pane = (await tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-c", paths.project, `${launch}; exec /bin/sh`)).trim();
+    const show = async () => (await tmux("capture-pane", "-p", "-t", pane)).trimEnd();
+    const session = {
+      id,
+      pane,
+      show,
+      /** Waits for text on the session's screen. */
+      sees: (text: RegExp) => until(String(text), async () => text.test(await show()), show),
+      keys: (...k: string[]) => tmux("send-keys", "-t", pane, ...k),
+      type: (text: string) => tmux("send-keys", "-t", pane, "-l", "--", text),
+      send: <V extends SessionVerb>(verb: V, body?: Parameters<typeof post<V>>[2]) => post(id, verb, body),
+      /** Row by row with Alt+Enter, as a person types a long draft: one burst would become `[Pasted text]`. */
+      typeRows: (rows: string[]) =>
+        tmux(
+          ...rows.flatMap((r, i) => [...(i ? [";", "send-keys", "-t", pane, "M-Enter", ";"] : []), "send-keys", "-t", pane, "-l", "--", r]),
+        ),
+      message: (text: string) => post(id, "message", { text }),
+      transcript: () => read(`/sessions/${id}/transcript`),
+      /** The conversation as the phone gets it: each turn's role and text. */
+      async thread(): Promise<string[]> {
+        const tx = await session.transcript();
+        const turns = Array.isArray(tx.turns) ? tx.turns.filter(isRecord) : [];
+        return turns.map((t) => {
+          const blocks = Array.isArray(t.content) ? t.content.filter(isRecord) : [];
+          return `${String(t.role)}: ${blocks.flatMap((b) => (typeof b.text === "string" ? [b.text] : [])).join(" ")}`;
+        });
+      },
+      /** Waits for a whole turn of the thread, and for Claude to finish. */
+      async says(line: string): Promise<void> {
+        const thread = async () => (await session.thread()).join("\n");
+        await until(`the thread to say "${line}"`, async () => (await session.thread()).includes(line), thread);
+        await session.idle();
+      },
+      /** By Claude's own word: its answer is on file while its Stop hooks still run. */
+      idle: () =>
+        until(
+          "Claude to finish",
+          () =>
+            readdirSync(join(paths.config, "sessions")).some((f) => {
+              const native = parseJson(readFileSync(join(paths.config, "sessions", f), "utf8"));
+              return isRecord(native) && native.sessionId === id && native.status === "idle";
+            }),
+          show,
+        ),
+      ready: () => until("the input box", async () => /^❯/m.test(await show()) && existsSync(join(paths.c0, "panes", pane)), show),
+    };
+    await session.ready();
+    return session;
+  }
+
+  return {
+    url,
+    paths,
+    tmux,
+    open,
+    read,
+    watch,
+    post,
+    log,
+    files: (path: string) => (existsSync(path) ? readdirSync(path) : []),
+    async stop() {
+      bridge.kill();
+      await tmux("kill-server");
+      await bridge.exited;
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
