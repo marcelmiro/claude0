@@ -1,21 +1,7 @@
 /**
- * "Is this session waiting on a background script?" — the ⏳ window prefix and inbox placement.
- *
- * Two caches sit behind the answer, split by what they actually key on:
- *  - this file: the per-session TRANSCRIPT PARSE, keyed by (size, mtime). A full
- *    transcript read only happens when a candidate's transcript changes.
- *  - `runner-verdicts.ts`: the per-task LIVENESS verdict, keyed by task id. Shared
- *    with `liveScripts`, which has tasks but no session id.
- *
- * Both are on disk because none of the callers outlive the work: the monitor is a
- * fresh process per tmux status tick. Steady-state cost per call is one stat per candidate session
- * and per agent transcript it has, and one fd walk for all genuinely-live runners every ~15s.
- *
- * Note the two use different concurrency strategies, deliberately. Verdicts get one
- * file per task because a lost verdict costs a fresh fd walk and is a fact about
- * a process that may since have exited. This file stays a single JSON document under
- * last-write-wins: it is a pure memo of the transcript, so the worst a lost entry can
- * do is force one re-read that reproduces exactly the same answer.
+ * Caches each session's transcript parse on disk, keyed by size and mtime, because the monitor is a
+ * fresh process per tick. One shared file under last-write-wins is enough here, unlike for the
+ * verdicts (`runner-verdicts.ts`): a lost entry only costs reading that transcript again.
  */
 import {
   parseAgentScript,
@@ -35,23 +21,16 @@ import { bool, has, isRecord, num, parseJson, str } from "./parse";
 import { traceCatch } from "./debug";
 
 const CACHE_PATH = `${PATHS.dir}/script-wait.json`;
-/** Drop entries untouched for this long, so the file tracks recent sessions only. */
 const PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
-/**
- * How stale `seenAt` may get before a read refreshes it. Only pruning consumes it, at
- * week granularity, so re-stamping it on every call would rewrite the whole file every
- * few seconds — discovery and the monitor each ask every few.
- */
+/** `seenAt` is read only for pruning. Refreshing it on every call would rewrite the whole file every few seconds. */
 const SEEN_REFRESH_MS = 60 * 60 * 1000;
 
 export interface ScriptWaitEntry {
   size: number;
   mtimeMs: number;
-  /** Pending scripts per the transcript: identity, probe target, and whether it's a service (`isServiceScript`). */
   pending: Array<{ key: string; outputPath?: string; service?: boolean; deadline?: number; launchedAt?: number }>;
-  /** Pending scripts the session's agents launched, with the scan state that keeps them current (`scanAgentScripts`). */
+  /** Scripts the session's agents launched, with the scan state that keeps them current (`scanAgentScripts`). */
   agents?: AgentScripts;
-  /** Last time a caller looked this session up — drives age-based pruning. */
   seenAt: number;
 }
 
@@ -65,14 +44,12 @@ function slim(t: BackgroundTask): Written<ScriptWaitEntry["pending"][number]> {
   };
 }
 
-/** Every pending script of an entry: the session's own and its agents'. */
 function candidates(entry: ScriptWaitEntry): ScriptWaitEntry["pending"] {
   return entry.agents ? [...entry.pending, ...entry.agents.pending.map(slim)] : entry.pending;
 }
 
 type ScriptWaitCache = Record<string, ScriptWaitEntry>;
 
-/** One cached entry, each optional field kept when it has its type; null without the required ones. */
 function parseEntry(v: unknown): ScriptWaitEntry | null {
   if (!isRecord(v) || !has(v, "size", "number") || !has(v, "mtimeMs", "number") || !has(v, "seenAt", "number") || !Array.isArray(v.pending))
     return null;
@@ -104,7 +81,6 @@ async function loadCache(): Promise<ScriptWaitCache> {
   }
 }
 
-/** `script-wait.json`: its whole entries; empty when it doesn't parse. */
 export function parseScriptWaitCache(text: string): ScriptWaitCache {
   const v = parseJson(text);
   const cache: ScriptWaitCache = {};
@@ -116,7 +92,6 @@ export function parseScriptWaitCache(text: string): ScriptWaitCache {
   return cache;
 }
 
-/** Every probeable task across `entries`, deduped so one task is probed once. */
 function probeTargets(entries: ScriptWaitEntry[]): ProbeTarget[] {
   const byKey = new Map<string, ProbeTarget>();
   for (const entry of entries) {
@@ -127,10 +102,6 @@ function probeTargets(entries: ScriptWaitEntry[]): ProbeTarget[] {
   return [...byKey.values()];
 }
 
-/**
- * An entry's pending scripts that are still running, given already-resolved verdicts
- * (`taskLive`).
- */
 export function liveTasks(entry: ScriptWaitEntry, verdicts: Map<string, boolean>, now = Date.now()): ScriptWaitEntry["pending"] {
   return candidates(entry).filter((t) => taskLive(t, verdicts.get(t.key), now));
 }
@@ -143,10 +114,7 @@ export function waitKind(live: ScriptWaitEntry["pending"]): ScriptWait | null {
   return live.every((t) => t.service) ? "service" : "wait";
 }
 
-/**
- * The subset of `sessionIds` with a live background script (the ⏳ mark), each with
- * its `waitKind` — only inbox placement reads the kind.
- */
+/** Only the sessions with a live script (the ⏳ mark). */
 export async function detectScriptWaits(
   sessionIds: string[],
   probe: RunnerProbe = runnersAlive,
@@ -162,14 +130,9 @@ export async function detectScriptWaits(
 }
 
 /**
- * The live background scripts of each of `sessionIds` that has any — its own and its
- * parked job's, its agents' included. `detectScriptWaits` reduces them to a kind; the
- * monitor also reads their launch times (`core/turn-hold.ts`).
- *
- * Entries for other sessions are preserved, not pruned: discovery and the monitor both
- * call this with their own candidate sets, and dropping "everything the current
- * caller didn't ask about" would have them evicting each other's parse caches on
- * every cycle. Stale entries age out instead.
+ * A session's scripts include those of its parked job and its agents. Cached entries for other
+ * sessions are kept: discovery and the monitor each call this with their own set, and would
+ * otherwise evict each other's entries on every cycle.
  */
 export async function liveScriptTasks(
   sessionIds: string[],
@@ -182,10 +145,8 @@ export async function liveScriptTasks(
   const current = new Map<string, ScriptWaitEntry>();
   let dirty = false;
 
-  // A parked job's script runs in the parent's pane but is recorded in the JOB's
-  // transcript, and the parent's own transcript goes quiet for the duration — so
-  // asking only about the parent's session id misses the wait entirely. Parse both
-  // and credit the job's verdict to the parent, since the pane is what gets badged.
+  // A parked job's script runs in the parent's pane but is recorded in the job's transcript, and the
+  // parent's own goes quiet. So read both, and credit the parent, whose pane gets the badge.
   const jobBySession = jobs ?? (await parkedJobSessions());
   const lookupIds = [
     ...new Set(
@@ -223,13 +184,11 @@ export async function liveScriptTasks(
       current.set(id, entry);
     } catch (err) {
       traceCatch(err);
-      // unreadable transcript — no verdict, no ⏳
     }
   }
   if (current.size === 0) return new Map();
 
-  // One probe round for every candidate session at once, so the one fd walk covers
-  // the whole set rather than one per session.
+  // One probe round for every session, so the fd walk runs once.
   const verdicts = await resolveVerdicts(probeTargets([...current.values()]), now, probe);
   const out = new Map<string, ScriptWaitEntry["pending"]>();
   for (const id of sessionIds) {
@@ -239,8 +198,7 @@ export async function liveScriptTasks(
     if (live.length > 0) out.set(id, live);
   }
 
-  // Re-read before writing: concurrent callers each hold a different slice, and a
-  // caller must never drop entries it simply didn't ask about.
+  // Re-read before writing: a concurrent caller holds other sessions' entries, which must not be dropped.
   try {
     const merged = await loadCache();
     for (const [id, entry] of current) {
@@ -263,7 +221,6 @@ export async function liveScriptTasks(
     if (dirty) writeAtomic(CACHE_PATH, JSON.stringify(merged));
   } catch (err) {
     traceCatch(err);
-    // Unwritable cache — the verdicts above are still correct for this call.
   }
   return out;
 }

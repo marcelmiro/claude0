@@ -53,8 +53,6 @@ const toolResult = { type: "user", message: { role: "user", content: [{ type: "t
 const say = (text: string) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
 const bookkeeping = { type: "system", subtype: "turn_duration" };
 
-// --- readTurnEnd ---
-
 test("readTurnEnd: a typed prompt's turn is not harness-started", async () => {
   const path = transcript([human("fix it"), toolUse, toolResult, say("Pushed. Waiting on CI."), bookkeeping]);
   expect(await readTurnEnd(path)).toEqual({ text: "Pushed. Waiting on CI.", harnessStarted: false });
@@ -137,8 +135,6 @@ test("readTurnEnd: a multi-byte start record across a window edge is read whole"
   expect(await readTurnEnd(path)).toEqual({ text: "Round done.", harnessStarted: true });
 });
 
-// --- asksUser / endsRunning ---
-
 test("asksUser: a question near the end, or a Needs you line anywhere", () => {
   expect(asksUser("Merged the fix. Should I also backfill?")).toBe(true);
   expect(asksUser("Needs you: merge #12 (I recommend yes)\n\nRunning: CI")).toBe(true);
@@ -165,8 +161,6 @@ test("endsRunning: only a Running status line as the last line", () => {
   expect(endsRunning("Still running the backfill.")).toBe(false);
 });
 
-// --- holdsAlert ---
-
 test("holdsAlert: holds a harness-started or still-running turn that asks nothing, with an own wait", () => {
   const plain = "CI is still running; I'll report when it finishes.";
   const running = "Pushed.\n\nRunning: CI, ETA 8m, armed: ci-wait";
@@ -178,8 +172,6 @@ test("holdsAlert: holds a harness-started or still-running turn that asks nothin
   expect(holdsAlert(null, true)).toBe(false); // unreadable turn
 });
 
-// --- hasOwnWait ---
-
 test("hasOwnWait: only a non-service task the current process launched", () => {
   const start = 1_000;
   expect(hasOwnWait([{ launchedAt: 1_500 }], start)).toBe(true);
@@ -188,8 +180,6 @@ test("hasOwnWait: only a non-service task the current process launched", () => {
   expect(hasOwnWait([{}], start)).toBe(false); // launch time unknown
   expect(hasOwnWait([{ launchedAt: 1_500 }], null)).toBe(false); // no live process
 });
-
-// --- stepHold ---
 
 const held = { since: 10_000, sessionId: "s1" };
 const pane = { sessionId: "s1", status: "ready" as const, viewed: false, ownWait: true, turnHolds: true };

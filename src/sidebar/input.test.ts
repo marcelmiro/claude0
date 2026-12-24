@@ -18,11 +18,11 @@ describe("parseInput", () => {
   test("line-editing ctrl keys decode by name; other control bytes stay dropped", () => {
     expect(parseInput("\x15")).toEqual([{ type: "key", name: "u", ctrl: true }]);
     expect(parseInput("\x17")).toEqual([{ type: "key", name: "w", ctrl: true }]);
-    // Option+Backspace (ESC DEL, as tmux relays it) deletes a word like ^W — not Escape then Backspace
+    // Option+Backspace (ESC DEL, as tmux relays it)
     expect(parseInput("\x1b\x7f")).toEqual([{ type: "key", name: "w", ctrl: true }]);
     expect(parseInput("\n")).toEqual([{ type: "key", name: "j", ctrl: true }]); // LF is ^J, not Enter
     expect(parseInput("\x0b")).toEqual([{ type: "key", name: "k", ctrl: true }]);
-    expect(parseInput("\x04")).toEqual([{ type: "key", name: "d", ctrl: true }]); // preview half-page
+    expect(parseInput("\x04")).toEqual([{ type: "key", name: "d", ctrl: true }]);
     expect(parseInput("\x07")).toEqual([]); // ^G must never act as g
     expect(parseInput("\x0e")).toEqual([]); // nor ^N as n
   });
@@ -38,7 +38,6 @@ describe("parseInput", () => {
   test("shift+arrows (CSI 1;2) carry the shift flag; other modifiers don't", () => {
     expect(parseInput("\x1b[1;2A")).toEqual([{ type: "key", name: "up", shift: true }]);
     expect(parseInput("\x1b[1;2B")).toEqual([{ type: "key", name: "down", shift: true }]);
-    // Alt (1;3) / Ctrl (1;5) arrows stay plain moves rather than section jumps.
     expect(parseInput("\x1b[1;5A")).toEqual([{ type: "key", name: "up" }]);
   });
 
@@ -60,7 +59,7 @@ describe("parseInput", () => {
     expect(parseInput("\x1b[<0;12;5m")).toEqual([]);
     expect(parseInput("\x1b[<64;1;1M")).toEqual([{ type: "wheel", dir: -1 }]);
     expect(parseInput("\x1b[<65;1;1M")).toEqual([{ type: "wheel", dir: 1 }]);
-    // motion (32) and other buttons are noise
+    // Motion (bit 32) and other buttons are noise.
     expect(parseInput("\x1b[<35;3;3M")).toEqual([]);
     expect(parseInput("\x1b[<2;3;3M")).toEqual([]);
   });

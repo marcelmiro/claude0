@@ -1,29 +1,26 @@
 import { homedir } from "node:os";
 import { traceCatch } from "./debug";
 
-/** Resolve the full path to `claude` CLI, searching common install locations beyond PATH. */
 function resolveClaudePath(): string {
   const found = Bun.which("claude");
   if (found) return found;
-  // tmux #() inherits a limited PATH — check common install locations
+  // tmux #() inherits a limited PATH.
   const home = homedir();
   const candidates = [`${home}/.local/bin`, `${home}/.claude/bin`, "/usr/local/bin"];
   for (const dir of candidates) {
     const path = Bun.which("claude", { PATH: dir });
     if (path) return path;
   }
-  return "claude"; // fallback — will fail at spawn
+  return "claude"; // fails at spawn
 }
 
 const CLAUDE_PATH = resolveClaudePath();
 
-/** Error text cut to one log line. */
 const oneLine = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 200);
 
 /**
- * One `claude -p` call: the text it printed, or why there isn't any. The only way claude0 runs
- * one. Text in, text out: no tools, MCP servers or skills, whose definitions otherwise make up
- * ~22K of a dictation cleanup's ~32K input tokens, and with which haiku tried to read files a
+ * The only way claude0 runs `claude -p`. No tools, MCP servers or skills: their definitions would
+ * be ~22K of a dictation cleanup's ~32K input tokens, and with them haiku tried to read files a
  * naming prompt mentioned instead of naming.
  */
 export async function claudePrint(opts: {
@@ -40,14 +37,13 @@ export async function claudePrint(opts: {
       stdin: new Response(input),
       stdout: "pipe",
       stderr: "pipe",
-      // Neutral cwd: `claude -p` loads workspace context from its working directory, and the
-      // caller's biased names toward the CALLER'S repo.
+      // `claude -p` loads workspace context from its cwd, which biased names toward the caller's repo.
       cwd: homedir(),
       // CLAUDECODE=1 and the cli entrypoint bill it to the subscription, like a session.
       env: { ...process.env, TMUX: "", TMUX_PANE: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" },
     });
-    // The kill alone doesn't bound this: a child of `claude -p` can outlive it with the pipes
-    // open, and a caller that holds a lock (naming) would then never release it.
+    // The kill alone isn't enough: a child of `claude -p` can outlive it with the pipes open, and
+    // a caller holding a lock would then never release it.
     let killTimer: Timer | undefined;
     const timeout = new Promise<null>((resolve) => {
       killTimer = setTimeout(() => {

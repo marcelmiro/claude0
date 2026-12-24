@@ -9,9 +9,8 @@
  * Variants: a1, a2 = production `sttFields` twice (the gap between them is the model's own noise);
  * b = production plus the end of Claude's last message in `prompt`; c = the documented
  * gpt-transcribe split: the vocabulary as `keywords[]`, Claude's last message as `prompt`,
- * `languages[]=en`. Context is rebuilt from the session transcript up to the take's time, with only
- * the mis-hearings learned before it. Results are cached in /tmp/dictation-stt-replay/<variant>.jsonl,
- * so re-running resumes; delete a file to redo it.
+ * `languages[]=en`. Results are cached in /tmp/dictation-stt-replay/<variant>.jsonl, so re-running
+ * resumes; delete a file to redo it.
  */
 import { appendFileSync, mkdirSync, readdirSync } from "node:fs";
 import { AUDIO_DIR, buildContext, openaiKey, readLearned, sttFields, transcribe, type DictationContext } from "../src/core/dictation";
@@ -33,7 +32,6 @@ import {
 
 type Result = { id: string; ms: number; text: string; error?: string };
 
-/** A line this script appended to its results file, or null. */
 const parseResult = (line: string): Result | null => {
   const r = parseJson(line);
   return isRecord(r) && typeof r.id === "string" && typeof r.ms === "number" && typeof r.text === "string"
@@ -53,7 +51,6 @@ if (!key) throw new Error("no OpenAI key");
 const audio = new Map(readdirSync(AUDIO_DIR).map((f) => [f.replace(/\.[^.]+$/, ""), `${AUDIO_DIR}/${f}`]));
 const { takes, sents } = readLog({ since: SINCE, only: ONLY, keep: (t) => audio.has(t.id) });
 
-// --- context at the take's time ---
 const learnedAll = readLearned();
 const personal = readPersonalVocab()?.terms ?? [];
 async function contextFor(t: Take): Promise<{ ctx: DictationContext; last: string }> {
@@ -82,7 +79,6 @@ const variants: Record<string, (ctx: DictationContext, last: string) => [string,
   ],
 };
 
-// --- run ---
 for (const [name, shape] of Object.entries(variants)) {
   const file = `${OUT}/${name}.jsonl`;
   const done = new Set(readResults(file, parseResult).map((r) => r.id));
@@ -109,7 +105,6 @@ for (const [name, shape] of Object.entries(variants)) {
   );
 }
 
-// --- score ---
 const truth = groundTruth(sents);
 
 const results = Object.fromEntries(
@@ -144,7 +139,6 @@ for (const name of ["a2", "b", "c"]) {
   console.log(`${name} vs a1: closer to the send on ${better} takes, further on ${worse} (of ${scored.length}, ±2% of words)`);
 }
 
-// Per hand edit, which variants produced the word you typed.
 console.log("\nhand edits (heard in the box → what you sent): variants that transcribed it right");
 for (const t of scored)
   for (const e of truth.get(t.id)!.handEdits) {
@@ -152,7 +146,6 @@ for (const t of scored)
     console.log(`  ${t.id.slice(0, 8)} "${e.del}" → "${e.ins}": ${right.join(" ") || "none"}`);
   }
 
-// Prompt echo: a run of 4+ words from Claude's last message that the variant wrote and you didn't send.
 console.log("\nprompt echo (4+ words of the hint in the transcript, absent from the send):");
 for (const name of ["b", "c"]) {
   let hits = 0;

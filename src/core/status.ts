@@ -1,7 +1,3 @@
-/**
- * Detects the status of a Claude Code session from captured tmux pane output.
- */
-
 import type { SessionStatus } from "../types";
 
 interface StatusResult {
@@ -10,61 +6,50 @@ interface StatusResult {
 }
 
 const RUNNING_PATTERNS = [
-  /^ *[·✢✳✶∗✻✽] .*…/m, // Spinner char + active verb with ellipsis (e.g. "✳ Adding…")
-  /^ *·\s*$/m, // Standalone middle dot (initial thinking state, no text yet)
-  /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, // Legacy braille spinner characters
+  /^ *[·✢✳✶∗✻✽] .*…/m, // "✳ Adding…"
+  /^ *·\s*$/m, // thinking, before any text
+  /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, // older braille spinner
 ];
 
 const WAITING_PATTERNS = [
-  /Do you want to /i, // Tool confirmation prompts (proceed, make this edit, etc.)
-  /Claude wants to/, // Tool use confirmation
-  /Allow\s+Deny/, // Permission buttons
-  /Always allow/, // Permission option
-  /\(y\/n\)/i, // "(y/n)" confirmation
-  /\[Y\/n\]/, // "[Y/n]" confirmation
-  /\[y\/N\]/, // "[y/N]" confirmation
-  /Would you like to proceed/i, // Plan mode approval prompt
+  /Do you want to /i, // tool confirmation (proceed, make this edit)
+  /Claude wants to/,
+  /Allow\s+Deny/,
+  /Always allow/,
+  /\(y\/n\)/i,
+  /\[Y\/n\]/,
+  /\[y\/N\]/,
+  /Would you like to proceed/i, // plan approval
 ];
 
-// The AskUserQuestion widget's own tells, safe against look-alikes: the option-list
-// footer says "Enter to select" (the rewind picker says "Enter to continue", permission
-// prompts have no such footer), and the multi-question wizard adds a ←/→ checkbox nav
-// bar. Deliberately NOT the ☐ glyph alone — task-list lines reuse it, so a running
-// session's todo list would read as an open picker.
+// Look-alikes to stay clear of: the rewind picker's footer says "Enter to continue", and a running
+// session's todo list has ☐ rows, so never match ☐ alone.
 const QUESTION_PICKER_PATTERNS = [
-  /Enter to select/i, // option-list footer (single- and multi-question widgets); lowercase since 2.1.346
+  /Enter to select/i, // option-list footer; lowercase since 2.1.346
   /←.*[☐✔].*→/, // multi-question tab nav bar
 ];
 
 /**
- * Whether an AskUserQuestion widget is visibly on the captured pane bottom.
- * Trailing blank rows are trimmed first: a capture spans the full pane height, and on
- * a short session the widget sits at the top of mostly-empty rows — the sample must be
- * the bottom of the CONTENT, not the bottom of the pane. Pure classifier.
+ * Trailing blank rows are trimmed first: a capture spans the full pane height, and a short
+ * session's widget sits near its top.
  */
 export function questionPickerVisible(capturedOutput: string): boolean {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
   return QUESTION_PICKER_PATTERNS.some((p) => p.test(bottom));
 }
 
-// A tool PERMISSION prompt (Edit/Bash/etc.) — Claude's numbered Yes/No confirmation shown
-// before a tool runs. Answered by Enter (option 1 "Yes" is pre-selected) / Escape (deny),
-// unlike AskUserQuestion (index-nav over checkboxes). Used to surface approvals the hook
-// doesn't hold: with the user at the desk or no phone watching, the blocking PreToolUse hook
-// exits neutral (so the desk prompt shows) and never writes a pending file, so the live pane is
-// the only authoritative source that a decision is genuinely required.
+// Claude's numbered Yes/No confirmation: Enter takes the pre-selected "Yes", Escape denies. With
+// the user at the desk or no phone watching, the PreToolUse hook doesn't hold the tool and writes
+// no pending file, so only the pane shows that a decision is needed.
 const PERMISSION_PROMPT_PATTERNS = [
-  /Do you want to /i, // "Do you want to proceed? / make this edit?"
-  /Would you like to proceed/i, // Plan-mode approval prompt
-  /^\s*❯?\s*1\.\s*Yes\b/m, // The numbered "1. Yes" affirmative option
+  /Do you want to /i,
+  /Would you like to proceed/i, // plan approval
+  /^\s*❯?\s*1\.\s*Yes\b/m,
 ];
 
 /**
- * Whether a tool permission prompt is currently on-screen. Scoped to the bottom of the
- * capture (where the prompt renders) so stale "do you want to…" text in scrollback can't
- * trigger it, and excludes the AskUserQuestion checkbox UI (that has its own answer path).
- * It confirms the pane is blocked ON a permission decision; `detectStatus` is the
- * waiting/running classifier.
+ * Only the bottom of the capture counts, so old "do you want to…" text in scrollback can't match.
+ * AskUserQuestion is excluded: it has its own answer path.
  */
 export function isPermissionPrompt(capturedOutput: string): boolean {
   const bottom = capturedOutput.split("\n").slice(-20).join("\n");
@@ -73,13 +58,12 @@ export function isPermissionPrompt(capturedOutput: string): boolean {
 }
 
 const SEPARATOR_RE = /^[─━═─\-▪][─━═─\-\s▪]{3,}/;
-const TIP_RE = /^⎿\s+Tip:/; // UI tip lines shown during running — skip like separators
-const TASK_RE = /^(?:⎿\s+)?[✔◼◻☐]\s/; // Task list items (completed/in-progress/pending) — skip to reach spinner
-const TASK_SUMMARY_RE = /^…\s+\+\d+/; // Collapsed task summary (e.g. "… +6 completed") — skip to reach spinner
+const TIP_RE = /^⎿\s+Tip:/; // tip shown while running
+const TASK_RE = /^(?:⎿\s+)?[✔◼◻☐]\s/; // task list
+const TASK_SUMMARY_RE = /^…\s+\+\d+/; // "… +6 completed"
 
 /**
- * Extract content lines immediately above the ❯ prompt.
- * Claude Code TUI layout (bottom of screen):
+ * The lines above the ❯ prompt. Claude's layout at the bottom of the screen:
  *   [content lines]         ← conversation/tool output
  *   [status line]           ← spinner or completion indicator
  *   [queued message UI]     ← optional, when user types while Claude is running
@@ -90,13 +74,11 @@ const TASK_SUMMARY_RE = /^…\s+\+\d+/; // Collapsed task summary (e.g. "… +6 
  *   toolbar                 ← accept edits, etc.
  *   [subagent list UI]      ← optional ❯ ◯-prefixed items shown on hover
  *
- * Returns { statusLine, nearbyLines } where:
- *   statusLine = the spinner line if found within range, else the first content line above the prompt
- *   nearbyLines = up to 3 such lines (for multi-line waiting prompts)
+ * `statusLine` is the spinner line when one is in range, else the line nearest the prompt.
  */
 export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLines: string } {
-  // Find the real ❯ input prompt: a ❯ line whose preceding non-empty line is a separator.
-  // This excludes subagent list items ("❯ ◯ .plan-reviewer") that appear below the prompt.
+  // The input prompt is the ❯ under a separator. Subagent list items show one too ("❯ ◯
+  // .plan-reviewer").
   let promptIdx = -1;
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]!.includes("❯")) continue;
@@ -112,7 +94,7 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
       break;
     }
   }
-  // Fallback: last ❯ (handles edge cases where the separator is missing or off-screen)
+  // The separator can be missing or off-screen: take the last ❯.
   if (promptIdx === -1) {
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i]!.includes("❯")) {
@@ -123,30 +105,24 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   }
   if (promptIdx === -1) return { statusLine: "", nearbyLines: "" };
 
-  // Collect non-empty, non-separator lines above the prompt.
-  // Collect more than the 3 lines `nearbyLines` returns, so we can
-  // find a spinner sitting above a queued-message UI between it and the prompt.
+  // Look past the 3 lines returned: queued messages can sit between the spinner and the prompt.
   const above: string[] = [];
   let spinnerLine = "";
   for (let i = promptIdx - 1; i >= Math.max(0, promptIdx - 25); i--) {
     const line = lines[i]!;
     const trimmed = line.trim();
     if (!trimmed || SEPARATOR_RE.test(trimmed) || TASK_RE.test(trimmed) || TASK_SUMMARY_RE.test(trimmed)) continue;
-    // Skip right-aligned decorative content (e.g. Mottlex companion art)
+    // Right-aligned decoration, such as companion art.
     const leadingSpaces = line.length - line.trimStart().length;
     if (leadingSpaces > line.length * 0.6 && trimmed.length < 30) continue;
     if (TIP_RE.test(trimmed)) {
-      // Tip line found — discard any continuation lines we already collected
-      // (in narrow panes, tips wrap and continuations appear between tip header and separator)
+      // A tip wraps in a narrow pane: drop the continuation lines collected below it.
       above.length = 0;
       spinnerLine = "";
       continue;
     }
     if (!spinnerLine && RUNNING_PATTERNS.some((p) => p.test(trimmed))) {
-      // Spinner marks the bottom of the active region — older content above it
-      // is pre-spinner history (past assistant messages, user answers, etc.) and
-      // must not pollute nearbyLines, or stray "do you want to" text from
-      // earlier in the conversation will falsely trigger the waiting check.
+      // Above the spinner is history: an old "do you want to" there would read as waiting.
       spinnerLine = trimmed;
       above.push(trimmed);
       break;
@@ -160,35 +136,31 @@ export function getAbovePrompt(lines: string[]): { statusLine: string; nearbyLin
   };
 }
 
-/** What a Claude pane's plain-text capture shows. Escapes break it: `stripAnsi` a capture taken with them. */
+/** `capturedOutput` must be plain text: `stripAnsi` a capture taken with escapes. */
 export function detectStatus(capturedOutput: string): StatusResult {
   const lines = capturedOutput.split("\n");
   const contextPercent = parseContextPercent(capturedOutput);
   const { statusLine, nearbyLines } = getAbovePrompt(lines);
 
-  // 1. Waiting: permission/confirmation prompts take priority over running
-  //    (spinner chars can linger in pane output while a prompt is displayed)
+  // Before running: spinner characters can linger while a prompt is up.
   for (const pattern of WAITING_PATTERNS) {
     if (pattern.test(nearbyLines)) {
       return { status: "waiting", contextPercent };
     }
   }
 
-  // 2. Waiting: an AskUserQuestion widget replaces the input box at the bottom of screen
   if (questionPickerVisible(capturedOutput)) {
     return { status: "waiting", contextPercent };
   }
 
-  // 3. Running: spinner on the status line (first line above prompt separator).
-  //    Only check statusLine — old spinner text (e.g. "✻ Optimus Priming…") lingers
-  //    in nearbyLines/scrollback after Claude finishes, causing false positives.
+  // Only the status line: old spinner text ("✻ Optimus Priming…") lingers in nearbyLines after
+  // Claude finishes.
   for (const pattern of RUNNING_PATTERNS) {
     if (pattern.test(statusLine)) {
       return { status: "running", contextPercent };
     }
   }
 
-  // 4. Ready: no spinner or prompt detected
   return { status: "ready", contextPercent };
 }
 
@@ -201,10 +173,8 @@ function parseContextPercent(capturedOutput: string): number | undefined {
 }
 
 /**
- * The instant a session last did something, for display. Prefers the last
- * conversational turn over the transcript's file mtime: bookkeeping writes and bulk
- * resumes advance mtime with no conversation behind them, which made long-idle
- * sessions read as minutes old.
+ * The last conversational turn, not the transcript's mtime: bookkeeping writes and bulk resumes
+ * advance that, and long-idle sessions would read as minutes old.
  */
 export function sessionActivityAt(session: { lastTurnAt?: Date; modified: Date }): Date {
   return session.lastTurnAt ?? session.modified;

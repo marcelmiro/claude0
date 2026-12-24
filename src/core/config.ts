@@ -8,14 +8,14 @@ import { isOneOf, isRecord as isObject } from "./parse";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-// CLAUDE0_HOME overrides the home root, for claude0's files and for Claude Code's (tests point it at a temp dir; bun's
-// os.homedir() ignores a runtime-set $HOME, so an env seam is the reliable hook).
+// CLAUDE0_HOME overrides the home root for claude0's files and Claude Code's. Tests need it: bun's
+// os.homedir() ignores a runtime-set $HOME.
 const HOME = process.env.CLAUDE0_HOME ?? homedir();
 const CONFIG_DIR = `${HOME}/.config/claude0`;
 const CLAUDE_DIR: string = `${HOME}/.claude`;
 const TRANSCRIPTS: string = `${CLAUDE_DIR}/projects`;
 
-/** What the hook scripts (bash, src/cli.ts) read and write as well, by name under `PATHS.dir`. */
+/** The hook scripts (bash, src/cli.ts) read and write these by the same names under `PATHS.dir`. */
 export const HOOK_FILES = {
   panes: "panes", // <pane id> → session id
   events: "events", // <session id>.jsonl
@@ -43,10 +43,8 @@ export const PATHS = {
 } as const;
 
 /**
- * Complete defaults — the single source for fresh-config generation, per-key
- * fallbacks at points of use, and the missing-key merge in `ensureUserConfig`.
- * Lives in code (not a shipped JSON file) so a code fallback and the written
- * template can never drift apart.
+ * The single source for a fresh config, the fallbacks at points of use, and the missing-key merge. In
+ * code, not a shipped JSON file, so a fallback and the written template can't drift apart.
  */
 export const DEFAULT_CONFIG = {
   $schema: "./config.schema.json",
@@ -70,7 +68,7 @@ export const DEFAULT_CONFIG = {
   notifications: {
     native: true,
     terminalBundleId: "com.mitchellh.ghostty",
-    // "" ⇒ derive from `git config user.email` at point of use
+    // "" means: derive from `git config user.email` at point of use
     pushContact: "",
   },
   tmux: {
@@ -82,15 +80,11 @@ export const DEFAULT_CONFIG = {
   },
 } satisfies Config;
 let atomicSeq = 0;
-// Unique to this process and write: two writers sharing one temp file can rename each other's half-written text
-// into place. Ends in `.tmp`, which directory scans skip as an in-flight write.
+// Unique to this process and write: two writers sharing one temp file can rename each other's
+// half-written text into place. Directory scans skip `.tmp` as an in-flight write.
 const tmpFor = (path: string) => `${path}.${process.pid}.${++atomicSeq}.tmp`;
 
-/**
- * Write `text` to `path` atomically (tmp→rename) so a concurrent reader never
- * sees a half-written file, and a concurrent writer never shares its temp file.
- * Throws on failure, leaving no temp file — callers decide whether that's fatal.
- */
+/** tmp→rename, so a concurrent reader never sees a half-written file. Throws on failure, leaving no temp file. */
 export function writeAtomic(path: string, text: string): void {
   const tmp = tmpFor(path);
   try {
@@ -102,7 +96,6 @@ export function writeAtomic(path: string, text: string): void {
   }
 }
 
-/** `writeAtomic` without blocking the event loop. */
 export async function writeAtomicAsync(path: string, text: string): Promise<void> {
   const tmp = tmpFor(path);
   try {
@@ -114,7 +107,7 @@ export async function writeAtomicAsync(path: string, text: string): Promise<void
   }
 }
 
-/** `writeAtomicAsync`, only when `path` doesn't exist: false, and nothing written, when it does. */
+/** False, and nothing written, when `path` exists. */
 export async function createAtomicAsync(path: string, text: string): Promise<boolean> {
   const tmp = tmpFor(path);
   try {
@@ -130,7 +123,6 @@ export async function createAtomicAsync(path: string, text: string): Promise<boo
   }
 }
 
-/** A file's text, or null when it can't be read (missing, unreadable). */
 export async function readText(path: string): Promise<string | null> {
   try {
     return await Bun.file(path).text();
@@ -164,22 +156,21 @@ function booleanAt(value: unknown, path: string): boolean {
 
 const TMUX_KEY_NAMES = Object.keys(DEFAULT_CONFIG.tmux.keys).filter((k) => isOneOf(k, DEFAULT_CONFIG.tmux.keys));
 
-/** Refuses a key `known` lacks: a section of `DEFAULT_CONFIG`, which holds every key a user may set but `deployment`. */
+/** `known` is a section of `DEFAULT_CONFIG`, which holds every key a user may set but `deployment`. */
 function onlyKeys(value: Record<string, unknown>, known: object, path: string): void {
   const unknown = Object.keys(value).filter((key) => !Object.hasOwn(known, key));
   if (unknown.length) throw new Error(`${path} contains unknown ${unknown.length === 1 ? "key" : "keys"}: ${unknown.join(", ")}`);
 }
 
-/** Validate the complete v1 file. Config mistakes are surfaced, never silently defaulted. */
+/** Config mistakes are surfaced, never silently defaulted. */
 export function validateConfig(value: unknown): Config {
   if (!isObject(value)) throw new Error("config must be a JSON object");
   onlyKeys(value, { ...DEFAULT_CONFIG, deployment: true }, "config");
   if (value.schemaVersion !== 1) throw new Error(`schemaVersion must be 1 (received ${String(value.schemaVersion)})`);
   if (value.$schema !== undefined && typeof value.$schema !== "string") throw new Error("$schema must be a string");
 
-  // Optional on purpose, and deliberately NOT in DEFAULT_CONFIG: the missing-key
-  // merge would stamp role "local" onto a machine whose real role is inferred
-  // differently. Absent ⇒ resolveRole infers at point of use.
+  // Deliberately not in DEFAULT_CONFIG: the missing-key merge would stamp role "local" onto a
+  // machine whose real role is inferred differently (`resolveRole`).
   let deployment: Config["deployment"];
   if (value.deployment !== undefined) {
     if (!isObject(value.deployment)) throw new Error("deployment must be an object");
@@ -204,7 +195,7 @@ export function validateConfig(value: unknown): Config {
   if (value.terminal.remoteHost !== null && typeof value.terminal.remoteHost !== "string") {
     throw new Error("terminal.remoteHost must be a string or null");
   }
-  // Optional (back-filled by ensureUserConfig): absent ⇒ the default chord at point of use.
+  // Absent means the default chord, at point of use.
   let imagePasteKey: string | undefined;
   if (value.terminal.imagePasteKey !== undefined) {
     imagePasteKey = stringAt(value.terminal.imagePasteKey, "terminal.imagePasteKey");
@@ -235,12 +226,11 @@ export function validateConfig(value: unknown): Config {
   }
   if (!isObject(value.notifications)) throw new Error("notifications must be an object");
   onlyKeys(value.notifications, DEFAULT_CONFIG.notifications, "notifications");
-  // Optional on purpose ($schema precedent): absent falls back to the Ghostty default
-  // at the point of use; "" is a real value meaning "no -activate on click".
+  // Absent means the Ghostty default, at point of use; "" is a real value: no -activate on click.
   if (value.notifications.terminalBundleId !== undefined && typeof value.notifications.terminalBundleId !== "string") {
     throw new Error("notifications.terminalBundleId must be a string");
   }
-  // Absent or "" ⇒ derive from `git config user.email` at point of use.
+  // Absent or "" means: derive from `git config user.email` at point of use.
   if (value.notifications.pushContact !== undefined && typeof value.notifications.pushContact !== "string") {
     throw new Error("notifications.pushContact must be a string");
   }
@@ -266,10 +256,8 @@ export function validateConfig(value: unknown): Config {
     }
   }
   if (tmux?.keys) {
-    // Collisions are checked on the RESOLVED set: a user key can also collide with
-    // another binding's default (e.g. next "M-s" vs sidebarFocus's default "M-s").
-    // tmux keeps only the last bind for a table+key, so a collision would silently
-    // disable one of the two actions.
+    // Checked on the resolved set, because a user key can also collide with another binding's default.
+    // tmux keeps only the last bind for a table+key, so a collision would silently disable one action.
     const resolved = tmuxKeys({ ...DEFAULT_CONFIG, tmux });
     const byBind = new Map<string, string>();
     for (const name of TMUX_KEY_NAMES) {
@@ -310,18 +298,14 @@ export function validateConfig(value: unknown): Config {
 }
 
 const KEY_TOKEN = /^[A-Za-z0-9]+$/;
-/** Modifiers stripped, is the remaining key name letters/digits only? */
 function safeKeyToken(key: string): boolean {
   return KEY_TOKEN.test(key.replace(/^(?:[MCS]-)+/, ""));
 }
 /**
- * Validate a tmux key spec ("prefix a" ⇒ prefix table, bare "M-s" ⇒ root table).
- * Returns a problem description, or null when valid. A bare unmodified key in the
- * root table is rejected: `bind-key -n a` would swallow every literal `a` typed
- * into any pane. Key tokens are limited to letters/digits — which covers named keys
- * (Up, Space, BSpace, F5, …) — because quotes, `;` and `\` re-tokenize the rendered
- * `bind-key` line when tmux sources the fragment (a bare `;` key even turns the
- * bound command into one that runs immediately at source time).
+ * Returns the problem with a key spec, or null. "prefix a" binds in the prefix table, a bare "M-s" in
+ * the root table, where an unmodified key would swallow that letter in every pane. Key names are
+ * letters and digits only (Up, F5, …): quotes, `;` and `\` re-tokenize the rendered `bind-key` line
+ * when tmux sources it, and a bare `;` even runs the bound command at source time.
  */
 export function tmuxKeyProblem(spec: string): string | null {
   const parts = spec.trim().split(/\s+/);
@@ -342,10 +326,8 @@ export function tmuxKeyProblem(spec: string): string | null {
 
 const PBS_MODIFIERS: Record<string, string> = { cmd: "@", ctrl: "^", alt: "~", shift: "$" };
 /**
- * Render a "cmd+shift+v"-style chord as the `key_equivalent` string macOS `pbs`
- * stores for a Service hotkey: modifier glyphs (`@` cmd, `^` ctrl, `~` alt, `$`
- * shift) in that fixed order, then the single lowercase key character. Throws on
- * an unknown or missing modifier, or a key that isn't exactly one letter/digit.
+ * The `key_equivalent` string macOS `pbs` stores for a Service hotkey: modifier glyphs in this fixed
+ * order (`@` cmd, `^` ctrl, `~` alt, `$` shift), then the lowercase key.
  */
 export function pbsKeyEquivalent(spec: string): string {
   const parts = spec.trim().toLowerCase().split("+");
@@ -361,7 +343,6 @@ export function pbsKeyEquivalent(spec: string): string {
   return ["@", "^", "~", "$"].filter((glyph) => glyphs.has(glyph)).join("") + key;
 }
 
-/** Parse a validated tmux key spec into its bind table + key. */
 export function parseTmuxKey(spec: string): { table: "prefix" | "root"; key: string } {
   const problem = tmuxKeyProblem(spec);
   if (problem) throw new Error(`invalid tmux key "${spec}": ${problem}`);
@@ -369,7 +350,6 @@ export function parseTmuxKey(spec: string): { table: "prefix" | "root"; key: str
   return parts.length === 2 ? { table: "prefix", key: parts[1]! } : { table: "root", key: parts[0]! };
 }
 
-/** Resolved tmux.keys with defaults filled per key. */
 export function tmuxKeys(config: Config | null): TmuxKeys {
   const defaults = DEFAULT_CONFIG.tmux.keys;
   const user = config?.tmux?.keys ?? {};
@@ -381,12 +361,8 @@ export function tmuxKeys(config: Config | null): TmuxKeys {
 }
 
 /**
- * This machine's deployment role: the configured value when present, otherwise
- * inferred — linux runs the host; a Mac pointed at a remote terminal is the
- * client at the desk; anything else is the single-machine local deployment.
- * The inference is a point-of-use default (the missing-key merge never adds it);
- * `deployment.role` freezes it, and setup writes an inferred host or client there
- * (`resolveSetupRole` in cli.ts).
+ * Inferred when not configured. The missing-key merge never adds it; setup writes an inferred host or
+ * client to `deployment.role` (`resolveSetupRole` in cli.ts), which freezes it.
  */
 export function resolveRole(config: Config | null, platform: NodeJS.Platform = process.platform): DeploymentRole {
   const configured = config?.deployment?.role;
@@ -396,7 +372,6 @@ export function resolveRole(config: Config | null, platform: NodeJS.Platform = p
   return "local";
 }
 
-/** Parse JSON separately so syntax diagnostics can be tested without mutating user state. */
 export function parseConfigJson(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -405,12 +380,11 @@ export function parseConfigJson(text: string): unknown {
   }
 }
 
-// Last successfully loaded config. Sync hot paths that can't await (e.g.
-// abbreviateRepo inside window-name building) read it via configCache();
-// entry points populate it with their startup loadConfig().
+// Lets sync hot paths that can't await (e.g. abbreviateRepo inside window-name building) read the
+// config; entry points fill it with their startup loadConfig().
 let cachedConfig: Config | null = null;
 
-/** The last loadConfig() result, falling back to defaults if none loaded yet. */
+/** Defaults until loadConfig() has run. */
 export function configCache(): Config {
   return cachedConfig ?? cloneDefault();
 }
@@ -442,11 +416,8 @@ export async function loadConfig(): Promise<Config> {
 }
 
 /**
- * Add keys the defaults have and the user's file lacks — never overwrite a present
- * value (an explicit "" included). Keeps the materialized file complete (every knob
- * visible) as new keys ship, while `validateConfig` keeps new keys optional so a
- * not-yet-merged file still loads between an upgrade and the next `claude0 setup`.
- * Runs after validation in `ensureUserConfig`, so the input is a valid v1 shape.
+ * Never overwrites a present value, an explicit "" included. `validateConfig` keeps new keys optional,
+ * so a file not merged yet still loads between an upgrade and the next `claude0 setup`.
  */
 function mergeMissingKeys(user: Record<string, unknown>, defaults: Record<string, unknown>): boolean {
   let changed = false;
@@ -462,23 +433,18 @@ function mergeMissingKeys(user: Record<string, unknown>, defaults: Record<string
   return changed;
 }
 
-/** Inverse of the `~` expansion applied at points of use (see git.ts). */
 function collapseHome(path: string): string {
   const home = homedir();
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-/** Install discoverable defaults/schema; back-fills keys shipped since the user's
- *  file was written, never replacing a present value. */
+/** Returns whether it created config.json. */
 export async function ensureUserConfig(): Promise<boolean> {
   mkdirSync(PATHS.dir, { recursive: true });
   let created = false;
   if (!(await Bun.file(PATHS.config).exists())) {
-    // Fresh config only: seed repositories.roots with the directory the claude0
-    // checkout lives in, so a clone anywhere works without editing config. Code
-    // running from a worktree (<repo>/.claude/worktrees/<name>) seeds from the
-    // base repo, not the worktrees dir. The static "~/dev" default remains the
-    // fallback and back-fill value.
+    // The root is the directory the claude0 checkout lives in, so a clone anywhere works without
+    // editing config. A worktree seeds from its base repo.
     const fresh = structuredClone(DEFAULT_CONFIG);
     const checkoutPath = resolve(`${import.meta.dir}/../..`);
     const wtAt = checkoutPath.lastIndexOf(`/${WORKTREES_DIR}/`);
@@ -492,10 +458,9 @@ export async function ensureUserConfig(): Promise<boolean> {
   if (!(await Bun.file(PATHS.configSchema).exists()) || (await Bun.file(PATHS.configSchema).text()) !== schema) {
     writeAtomic(PATHS.configSchema, schema);
   }
-  // Validate after the schema is present so editor diagnostics work immediately.
+  // After the schema is present, so editor diagnostics work immediately.
   await loadConfig();
-  // Back-fill AFTER validation: an invalid file has already thrown above, untouched.
-  // Merged keys come from DEFAULT_CONFIG, so the result stays valid by construction.
+  // Back-fill after validation: an invalid file has already thrown above, untouched.
   const raw = parseConfigJson(await Bun.file(PATHS.config).text());
   if (isObject(raw) && mergeMissingKeys(raw, DEFAULT_CONFIG)) {
     writeAtomic(PATHS.config, `${JSON.stringify(raw, null, 2)}\n`);

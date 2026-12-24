@@ -1,10 +1,8 @@
 /**
- * One-shot shell runner behind portkey's shell sheet: run a pasted line through the
- * user's login shell and hand back what it printed. Not a terminal — no tty, stdin
- * closed, one command in, exit code + output out. Interactive commands are the desk's job.
- *
- * The login shell (`-l`) matters: the bridge is a systemd user unit with a minimal
- * environment, and a command pasted from a phone expects the PATH a tmux popup has.
+ * One-shot command runner behind portkey's shell sheet: no tty, stdin closed
+ * (docs/adr/0030-portkey-shell-is-a-one-shot-runner.md).
+ * The login shell (`-l`) matters: the bridge is a systemd user unit with a minimal environment, and
+ * a pasted command expects the desk's PATH.
  */
 
 import { homedir } from "os";
@@ -16,10 +14,7 @@ import { SHELL_RUN_LIMIT_MS } from "../shared/shell-limit.js";
 const SHELL_OUTPUT_CAP = 64 * 1024;
 export const SHELL_HISTORY = 20;
 
-/**
- * Drain a stream into a string capped at `cap` bytes. Bytes past the cap are read and
- * discarded so the child never blocks on a full pipe; the caller learns via `truncated`.
- */
+/** Bytes past `cap` are read and dropped, so the child never blocks on a full pipe. */
 async function drain(stream: ReadableStream<Uint8Array> | null, cap: number): Promise<{ text: string; truncated: boolean }> {
   if (!stream) return { text: "", truncated: false };
   const chunks: Uint8Array[] = [];
@@ -47,9 +42,8 @@ async function drain(stream: ReadableStream<Uint8Array> | null, cap: number): Pr
 }
 
 /**
- * Run `command` via `$SHELL -lc` in the home directory. `setsid` (Linux) makes the shell
- * a process-group leader so a timeout kills everything it spawned, not just the shell;
- * without it (macOS) only the shell pid is killed.
+ * `setsid` (Linux) gives the shell its own process group, so a timeout kills everything it spawned;
+ * without it (macOS) only the shell is killed.
  */
 export async function runShell(command: string, opts: { timeoutMs?: number; cap?: number } = {}): Promise<ShellRun> {
   const timeoutMs = opts.timeoutMs ?? SHELL_RUN_LIMIT_MS;
@@ -81,12 +75,10 @@ export async function runShell(command: string, opts: { timeoutMs?: number; cap?
       else proc.kill("SIGKILL");
     } catch (err) {
       traceCatch(err);
-      // already gone
     }
   };
   const timer = setTimeout(kill, timeoutMs);
   const [out, err] = await Promise.all([drain(proc.stdout, cap), drain(proc.stderr, cap)]);
-  // Output past the cap is discarded, not a reason to stop: a noisy command still finishes.
   const exit = await proc.exited;
   clearTimeout(timer);
   return {

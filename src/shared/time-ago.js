@@ -1,16 +1,8 @@
 /**
- * Relative and clock times, shared by the sidebar, the preview and portkey (served to the browser
- * as `/time-ago.js`). Plain ESM typed by
- * JSDoc so both runtimes consume the SAME code — the two surfaces previously had
- * separate copies that drifted (only one grew the `6d 3h` remainder branch).
+ * Relative and clock times. Plain ESM typed by JSDoc: the browser loads it unbuilt.
  *
- * Rounding, not truncation: `Math.floor` reported `1h59m` as "1h", a 59-minute
- * under-report at the exact magnitude a user is deciding whether a session is stale.
- * Values round to the nearest displayed unit and carry into the next tier ("59.6m"
- * → "1h", not "60m").
- *
- * Compact form (default) is ≤4 chars so it fits the sidebar's fixed 5-col time column.
- * `verbose: true` adds the remainder unit ("1h 59m", "6d 3h") where there's room.
+ * Values round to the nearest displayed unit: flooring would show 1h59m as "1h". The compact form
+ * is at most 4 characters, to fit the sidebar's fixed time column.
  */
 
 const MIN = 60;
@@ -19,7 +11,7 @@ const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 const MONTH = 30 * DAY;
 
-/** Tiers for the compact form: below `limit`, render in `unit`; overflow promotes to `next`. */
+/** Below `limit`, render in `unit`; a value that rounds up to `limit` shows `next`. */
 const TIERS = [
   { limit: HOUR, unit: MIN, label: "m", next: "1h" },
   { limit: DAY, unit: HOUR, label: "h", next: "1d" },
@@ -28,7 +20,7 @@ const TIERS = [
 ];
 
 /**
- * Accept a Date, an ISO string (the bridge's wire format), or epoch ms. NaN if unparseable.
+ * NaN when missing or unparseable.
  * @param {Date | string | number | null | undefined} when
  */
 function toMs(when) {
@@ -39,9 +31,7 @@ function toMs(when) {
 }
 
 /**
- * Two-unit form: floor the major unit, round the remainder into the minor one, and
- * carry when the remainder rounds up to a whole major unit (89m59s → "1h 30m", not
- * "1h 60m"). Promotes to `next` when the carry crosses the tier boundary.
+ * Floors the major unit, and carries when the remainder rounds up to a whole one (never "1h 60m").
  * @param {number} sec
  * @param {number} major
  * @param {number} minor
@@ -62,19 +52,17 @@ function pair(sec, major, minor, majorLabel, minorLabel, limit, next) {
 }
 
 /**
- * Format a past instant as elapsed time: "now", "42m", "3h", "6d", "2w", "5mo".
+ * A past instant as elapsed time: "now", "42m", "3h", "6d", "2w", "5mo".
  *
- * @param {Date|string|number|null|undefined} when instant to measure from
- * @param {{now?: number, verbose?: boolean}} [opts] `now` overrides the clock (tests);
- *   `verbose` adds the remainder unit at hour/day scale ("1h 59m", "6d 3h")
- * @returns {string} the label, or "" when `when` is missing/unparseable
+ * @param {Date|string|number|null|undefined} when
+ * @param {{now?: number, verbose?: boolean}} [opts] `verbose` adds the remainder unit: "1h 59m", "6d 3h"
+ * @returns {string} "" when `when` is missing or unparseable
  */
 export function formatTimeAgo(when, opts = {}) {
   const now = opts.now ?? Date.now();
   const then = toMs(when);
   if (!Number.isFinite(then)) return "";
-  // Clamp: a future timestamp (clock skew between phone and host) reads as "now",
-  // never as a negative age.
+  // Clock skew between phone and host can put `then` in the future.
   const sec = Math.max(0, (now - then) / 1000);
 
   if (sec < 30) return "now";
@@ -90,8 +78,7 @@ export function formatTimeAgo(when, opts = {}) {
   return `${Math.round(sec / MONTH)}mo`;
 }
 
-// Hard-coded 24h + dd/MM like wake-abs.js — locale-sensitive Intl formatting is deliberately not
-// relied on in this repo (CLAUDE.md, Conventions).
+// Hard-coded formats, never Intl (CLAUDE.md, Conventions).
 /**
  * The clock alone today, "Yesterday 13:06", else "24/08 13:06".
  * @param {number} ms @param {number} [now]
@@ -110,10 +97,7 @@ export function fmtGap(ms, now = Date.now()) {
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-/**
- * The day a History row falls under: "today", "yesterday", else "fri 18 jul".
- * @param {number} ms @param {number} [now]
- */
+/** @param {number} ms @param {number} [now] */
 export function fmtDay(ms, now = Date.now()) {
   const d = new Date(ms);
   const midnight = (/** @type {Date} */ x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();

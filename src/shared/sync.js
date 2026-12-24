@@ -1,7 +1,5 @@
-// Client-side apply logic for the bridge's versioned state push (see
-// src/bridge/stream.ts for the wire protocol). Served unbuilt as /sync.js and
-// covered by shared/sync.test.ts — keep it side-effect-free, and its only import another
-// unbuilt shared module (the browser resolves it to that module's /<name>.js route).
+// Applies the bridge's versioned state push (docs/sync.md). The browser loads this file unbuilt, so
+// it may import only another unbuilt shared module, by the /<name>.js route it is served under.
 
 import { stripAttachmentPrefix } from "./message-text.js";
 
@@ -11,13 +9,8 @@ import { stripAttachmentPrefix } from "./message-text.js";
  */
 
 /**
- * Apply one `transcript` stream event over the transcript object the client
- * holds. Returns `{ data }` with the complete new transcript, or
- * `{ needsFetch: true }` when an append can't be applied (the held copy isn't the
- * rev it names as `baseRev`, or is shorter than `fromIndex`) — the caller refetches. A snapshot always replaces wholesale; an append rebuilds
- * `turns` as `held[0..fromIndex) + newTurns` and takes every OTHER field from
- * the event's payload (the server ships the full non-turn state on every push —
- * an omitted field means cleared).
+ * `needsFetch`: the append doesn't fit the held copy, so the caller refetches. Every event carries
+ * all the non-turn fields: an omitted one means cleared.
  *
  * @param {TranscriptPayload | null} held
  * @param {{ kind: "snapshot", payload: TranscriptPayload } | { kind: "append", payload: Omit<TranscriptPayload, "turns">, baseRev: string | null, fromIndex: number, newTurns: TranscriptTurn[] }} ev
@@ -26,11 +19,10 @@ import { stripAttachmentPrefix } from "./message-text.js";
 export function applyTranscriptEvent(held, ev) {
   if (ev.kind === "snapshot") return { data: ev.payload };
   if (ev.kind !== "append" || typeof ev.fromIndex !== "number") return { needsFetch: true };
-  // The append keeps the held turns before fromIndex, so they must be the copy the bridge
-  // built it on — after a push this device missed or dropped, they aren't.
+  // The append keeps the held turns before fromIndex, so they must be the copy it was built on:
+  // after a push this device missed or dropped, they aren't.
   if (((held && held.rev) ?? null) !== ev.baseRev) return { needsFetch: true };
   const base = held && Array.isArray(held.turns) ? held.turns : [];
-  // fromIndex 0 rebuilds from nothing — valid even with no held copy.
   if (ev.fromIndex > base.length) return { needsFetch: true };
   return {
     data: { ...ev.payload, turns: base.slice(0, ev.fromIndex).concat(ev.newTurns || []) },
@@ -38,9 +30,8 @@ export function applyTranscriptEvent(held, ev) {
 }
 
 /**
- * The full transcript from a `?rev=…&delta=1` GET that came back as an append (`append`
- * beside the non-turn fields, built by `transcriptGetBody` in bridge/stream.ts), or null when
- * the held copy isn't the rev the append was built on.
+ * The full transcript from a `?rev=…&delta=1` GET answered with an append (`transcriptGetBody`,
+ * bridge/stream.ts), or null when the held copy isn't the rev it was built on.
  * @param {TranscriptPayload | null} held
  * @param {import("../types").TranscriptAppend} body
  * @returns {TranscriptPayload | null}
@@ -52,12 +43,8 @@ export function withAppend(held, body) {
 }
 
 /**
- * Whether a client-side status overlay (optimistic `running` after a send /
- * approve, optimistic `ready` after an interrupt) is resolved and should be
- * dropped, given the server's current status for that session. Overlays retire
- * on CONFIRMATION or EXPIRY, never on contradiction — a snapshot computed just
- * before the action landed would otherwise clobber the overlay backwards
- * (ready→running→ready flicker).
+ * Overlays retire on confirmation or expiry, never on contradiction: a snapshot computed just
+ * before the action landed would flip the row backwards (ready→running→ready).
  * @param {{ status: "running" | "ready", until: number, unblock?: boolean }} overlay
  * @param {string} serverStatus
  * @param {number} now
@@ -66,9 +53,8 @@ export function withAppend(held, body) {
  */
 export function overlayResolved(overlay, serverStatus, now, serverPending) {
   if (now > overlay.until) return true;
-  // Answer/approve: the session was `waiting` at tap, `pending` (hook log) can trail
-  // `status` (pane capture), and a row can carry either without the other — only a
-  // payload showing neither confirms.
+  // `pending` (hook log) can trail `status` (pane capture), and a row can carry either without the
+  // other: only a payload showing neither confirms.
   if (overlay.unblock) return !serverPending && serverStatus !== "waiting";
   if (overlay.status === "running") return serverStatus === "running" || serverStatus === "waiting";
   if (overlay.status === "ready") return serverStatus !== "running";
@@ -76,15 +62,10 @@ export function overlayResolved(overlay, serverStatus, now, serverPending) {
 }
 
 /**
- * Which inbox section a row RENDERS in, given the server's section and the
- * row's effective status (status overlays already applied). The two server
- * facts can disagree: `status` is the bridge's live pane capture, `section`
- * derives from the daemon's snapshot (a 3s tick behind, plus push latency) —
- * so between a send and the snapshot catching up, a genuinely-running session
- * still carries section "needs-you". The fresher fact wins for display only;
- * the store stays the section brain for everything authored (parked/done are
- * never rerouted). Script-waiters (turn over, background script live) keep
- * their Running placement — that contradiction is deliberate (the ⏳ mark).
+ * `status` is the bridge's live pane capture; `section` comes from the daemon's snapshot, a 3s tick
+ * or more behind. The fresher one wins, for display only, and never for parked or done rows. A
+ * session waiting on its background script (`pendingScripts`) stays under Running though its turn
+ * has ended.
  * @param {string} section
  * @param {string} status
  * @param {number | undefined} pendingScripts
@@ -99,13 +80,11 @@ export function displaySection(section, status, pendingScripts) {
 const atMs = (/** @type {{ at?: string } | undefined} */ turn) => (turn && turn.at ? Date.parse(turn.at) || 0 : 0);
 
 /**
- * The anchor an optimistic send is stamped with at tap: the newest turn `at` (epoch ms)
- * in the transcript the client holds. A send has landed only once a user turn with its
- * text is stamped AFTER its anchor (`landedSends`) — matching the whole thread let an
- * older identical message (a second `/compact`, another "yes") retire the bubble at once.
- * Both sides are host JSONL timestamps, so the phone's clock never enters. The max, not
- * the last turn: a `/compact` record and a dequeued message carry their submit time but
- * are written later, out of timestamp order.
+ * The newest turn `at` (epoch ms), stamped on an optimistic send at the tap. The send has landed
+ * only once a user turn with its text is newer (`landedSends`): matching the whole thread would let
+ * an older identical message (another "yes") retire the bubble at once. Both are the host's
+ * timestamps, so the phone's clock never enters. The max, not the last turn: a `/compact` record
+ * and a dequeued message carry their submit time but are written later.
  * @param {{ at?: string }[] | undefined} turns
  * @returns {number}
  */
@@ -116,9 +95,8 @@ export function newestTurnAt(turns) {
 }
 
 /**
- * The form a send and a landed turn are compared in: the pane drops tabs and format
- * characters (zero-width space, BOM) from typed input and records U+2028 as a newline,
- * so the raw text never matched a turn that had any.
+ * The form a send and a landed turn are compared in: the pane drops tabs and format characters
+ * (zero-width space, BOM) from typed input and records U+2028 as a newline.
  * @param {string | undefined} text
  * @returns {string}
  */
@@ -130,9 +108,7 @@ export function sendKey(text) {
 }
 
 /**
- * Each text that landed as a user turn → the newest such turn's `at` (epoch ms). Keys
- * match what a send carries: a slash command's `command`, a `!cmd` as "!" + its trimmed
- * command, prompt text trimmed with any attachment prefix stripped — all in `sendKey` form.
+ * Each text that landed as a user turn, in `sendKey` form → the newest such turn's `at` (epoch ms).
  * @param {{ role: string, at?: string, command?: string, compact?: { command?: string }, bash?: { command: string }, content?: { type: string, text?: string }[] }[] | undefined} turns
  * @returns {Map<string, number>}
  */
@@ -168,7 +144,6 @@ export function landedSends(turns) {
 }
 
 /**
- * A `/compact` slash command, with or without instructions.
  * @param {string | undefined} text
  * @returns {boolean}
  */
@@ -177,9 +152,8 @@ export function isCompactCommand(text) {
 }
 
 /**
- * Claude Code writes a queued `!cmd` to its input queue without the "!", so its entry
- * reads like a prompt. Restore the "!" on entries matching a command this client sent
- * (`sentBangs`, without the "!") so it renders, and dedupes, as the bash command it is.
+ * Claude Code queues a `!cmd` without its "!", so the entry reads like a prompt. Restores the "!"
+ * on commands this client sent (`sentBangs`, also without it).
  * @param {string[] | undefined} queued
  * @param {Set<string>} sentBangs
  * @returns {string[]}

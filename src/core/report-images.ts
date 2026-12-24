@@ -18,7 +18,7 @@ interface Report {
   images: ReportImage[];
 }
 
-/** A `report.json` as `saveReport` wrote it, or null: an image that doesn't parse would shift the numbering of the rest. */
+/** Null for the whole report when one image doesn't parse: skipping it would shift the numbering of the rest. */
 function parseReport(v: unknown): Report | null {
   if (!isRecord(v) || !has(v, "sessionId", "string") || !has(v, "url", "string") || !Array.isArray(v.images)) return null;
   const images: ReportImage[] = [];
@@ -38,7 +38,7 @@ async function saveImage(path: string, dest: string) {
   if (!["png", "jpeg", "webp"].includes(format) || width * height > 32_000_000) {
     throw new Error("Expected a PNG, JPEG or WebP up to 32 megapixels");
   }
-  // Metadata alone accepts truncated screenshots. Decode once here, off the bridge, and preserve the original bytes.
+  // Metadata alone accepts a truncated screenshot, so decode once here, off the bridge.
   await image.png().bytes();
   await writeFile(dest, bytes, { mode: 0o600, flag: "wx" });
   return { width, height, type: `image/${format}` };

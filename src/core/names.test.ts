@@ -68,7 +68,7 @@ test("normalizeName: over-30 trims at a word boundary, never mid-word", () => {
   const out = normalizeName("This doesn't appear to be a source file");
   expect(out.length).toBeLessThanOrEqual(30);
   expect(out.endsWith(" ")).toBe(false);
-  expect(out).toBe("This doesn't appear to be a"); // no dangling "so"
+  expect(out).toBe("This doesn't appear to be a");
 });
 
 test("slugify: lowercases, hyphenates, abbreviates via ABBREV", () => {
@@ -76,7 +76,6 @@ test("slugify: lowercases, hyphenates, abbreviates via ABBREV", () => {
   expect(slugify("Implementation Cleanup")).toBe("impl-cleanup");
   expect(slugify("Database Perf")).toBe("db-perf");
   expect(slugify("Fix Auth 2")).toBe("fix-auth-2");
-  // domain-noun abbreviations that actually recur in real names
   expect(slugify("Delete Dead Organizations")).toBe("delete-dead-org");
   expect(slugify("Add Tomba Provider")).toBe("add-tomba-prov");
   expect(slugify("Disposition History Backfill")).toBe("disp-history-backfill");
@@ -112,7 +111,6 @@ test("looksLikeRefusal: rejects refusals/meta-replies, keeps real names", () => 
 });
 
 test("looksLikeRefusal: rejects self-introductions the namer emits for non-coding tasks", () => {
-  // real garbage names observed in the wild
   expect(looksLikeRefusal("I'm Claude Code, designed for")).toBe(true);
   expect(looksLikeRefusal("I'm Claude Code, a")).toBe(true);
   expect(looksLikeRefusal("I'm a set up for")).toBe(true);
@@ -122,7 +120,7 @@ test("looksLikeRefusal: rejects self-introductions the namer emits for non-codin
 test("looksLikeRefusal: rejects rambles (comma or >4 words), keeps terse names", () => {
   expect(looksLikeRefusal("Fix, then refactor")).toBe(true); // comma
   expect(looksLikeRefusal("Update The Index And Types")).toBe(true); // 5 words
-  expect(looksLikeRefusal("Delete Dead Organizations")).toBe(false); // 3 words, real
+  expect(looksLikeRefusal("Delete Dead Organizations")).toBe(false);
   expect(looksLikeRefusal("Add Tomba Provider")).toBe(false);
 });
 
@@ -173,7 +171,6 @@ test("looksLikeRefusal: prefixes match on word boundaries only", () => {
 });
 
 test("looksLikeRefusal: clipped sentences and I-don't replies are rejected", () => {
-  // real garbage that reached names.json in the wild
   expect(looksLikeRefusal("I don't see an")).toBe(true);
   expect(looksLikeRefusal("Need PR details to")).toBe(true);
   expect(salvageName("I don't see an")).toBe("");
@@ -187,7 +184,6 @@ test("looksLikeRefusal: keeps real names that mention Claude Code or end in 'thi
   // claude0 manages Claude Code, so these are legitimate subjects, not self-introductions
   expect(looksLikeRefusal("Claude Code Health Check")).toBe(false);
   expect(looksLikeRefusal("Chat About This")).toBe(false);
-  // self-introductions still rejected
   expect(looksLikeRefusal("I'm Claude Code, designed for")).toBe(true);
 });
 
@@ -197,9 +193,9 @@ test("salvageName: never mangles a boundary-adjacent real name", () => {
 
 test("needsNaming: unnamed, drifted, and stable cases", () => {
   const c = cache({ names: { s1: "Fix Auth" }, sources: { s1: "old signal" } });
-  expect(needsNaming(c, "s2", "anything")).toBe(true); // unnamed
-  expect(needsNaming(c, "s1", "new signal")).toBe(true); // drifted
-  expect(needsNaming(c, "s1", "old signal")).toBe(false); // stable
+  expect(needsNaming(c, "s2", "anything")).toBe(true);
+  expect(needsNaming(c, "s1", "new signal")).toBe(true);
+  expect(needsNaming(c, "s1", "old signal")).toBe(false);
   expect(needsNaming(c, "s1", "")).toBe(false); // no signal, keep the name
 });
 
@@ -216,7 +212,6 @@ test("buildNamingPrompt: assistant replies land in the prompt, deduped and trunc
   const mid = buildNamingPrompt({ firstPrompt: "x", middlePrompts: ["backfill the residuals", "reclassify calls"] });
   expect(mid).toContain('Mid-session user message: "backfill the residuals"');
   expect(mid).toContain('Mid-session user message: "reclassify calls"');
-  // Identical first/last assistant reply appears once.
   const dup = buildNamingPrompt({ firstPrompt: "x", firstAssistant: "same", lastAssistant: "same" });
   expect(dup).not.toContain("Most recent assistant reply");
 });
@@ -249,15 +244,14 @@ test("buildNamingPrompt: sibling names are listed, capped, and never echo the cu
     siblingNames: ["Postgres Migration", "Dial Targets Scoring", ""],
   });
   expect(p).toContain('Other sessions in this repo are already named: "Dial Targets Scoring"');
-  expect(p).not.toContain('already named: "Postgres Migration"'); // own name filtered out
+  expect(p).not.toContain('already named: "Postgres Migration"');
   const many = buildNamingPrompt({ firstPrompt: "x", siblingNames: Array.from({ length: 12 }, (_, i) => `Name ${i}`) });
   expect(many).toContain("Name 7");
-  expect(many).not.toContain("Name 8"); // capped at 8
+  expect(many).not.toContain("Name 8");
   expect(buildNamingPrompt({ firstPrompt: "x" })).not.toContain("Other sessions in this repo");
 });
 
 test("pickConsensusName: returns the draw the others agree with most", () => {
-  // two draws share the subject, the third is an outlier — consensus wins
   expect(pickConsensusName(["Contact Self-Heal Flow", "Contact Self-Heal", "SNS Restructure"])).toBe("Contact Self-Heal Flow");
   expect(pickConsensusName(["", "Web Push Notifications", ""])).toBe("Web Push Notifications");
   expect(pickConsensusName(["", "", ""])).toBe("");
@@ -267,8 +261,8 @@ test("pickConsensusName: returns the draw the others agree with most", () => {
 
 test("shouldRebaseline: drops the anchor only once a session outgrows its name", () => {
   const c = cache({ names: { s1: "Ticket Queue Load" }, sizes: { s1: 1000 } });
-  expect(shouldRebaseline(c, "s1", 1500)).toBe(false); // normal growth — keep the anchor
-  expect(shouldRebaseline(c, "s1", 2000)).toBe(true); // doubled — re-derive
+  expect(shouldRebaseline(c, "s1", 1500)).toBe(false);
+  expect(shouldRebaseline(c, "s1", 2000)).toBe(true);
   expect(shouldRebaseline(c, "s1", 9000)).toBe(true);
   expect(shouldRebaseline(c, "unknown", 9000)).toBe(false); // no baseline recorded
   expect(shouldRebaseline(c, "s1", 0)).toBe(false); // unreadable transcript
@@ -335,8 +329,6 @@ test("generateAIName: a timed-out draw returns even when a child of claude keeps
   rmSync(bin, { recursive: true, force: true });
 });
 
-// --- fork name inheritance ------------------------------------------------------------
-
 test("nameOrder: ranks sessions by when they were first named; a rename keeps the rank", () => {
   const cache: NameCache = { version: 6, names: {}, sources: {} };
   cache.names["b-older"] = "One";
@@ -354,7 +346,7 @@ test("inheritName: the fork takes the parent's name, ranks after it, and drifts 
   expect(inheritName(cache, "parent", "fork", "latest prompt")).toBe(true);
   expect(cache.names.fork).toBe("Fix Auth");
   expect(nameOrder(cache).get("fork")).toBeGreaterThan(nameOrder(cache).get("parent")!);
-  expect(needsNaming(cache, "fork", "latest prompt")).toBe(false); // nothing new yet
+  expect(needsNaming(cache, "fork", "latest prompt")).toBe(false);
   expect(needsNaming(cache, "fork", "the fork's own prompt")).toBe(true);
 });
 

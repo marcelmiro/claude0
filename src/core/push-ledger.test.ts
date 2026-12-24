@@ -1,11 +1,3 @@
-/**
- * Recent-push ledger: what the phone reads to attribute a notification tap.
- *
- * This exists because the service worker cannot hand the record to the page — iOS gives a
- * warm-resumed page a stale CacheStorage snapshot, so a record written by the worker reads
- * back empty seconds later. The sender keeps the ledger instead.
- */
-
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { rmSync } from "node:fs";
@@ -24,8 +16,7 @@ test("records a push and hands it back once", () => {
   expect(takeRecentPushes(DEV, NOW)).toEqual({ s1: NOW });
 });
 
-// Delete-on-read: otherwise one push attributes a session on every foreground, and opening
-// the app an hour later would jump you into a session you already dealt with.
+// Otherwise opening the app an hour later would jump you into a session you already dealt with.
 test("a push is consumed exactly once", () => {
   recordSentPush(DEV, "s1", NOW);
   takeRecentPushes(DEV, NOW);
@@ -71,14 +62,13 @@ test("no ledger at all reads as empty, not as an error", () => {
   expect(takeRecentPushes(DEV, NOW)).toEqual({});
 });
 
-// The end-to-end rule the phone applies: ledger + shade → session to open.
 test("ledger feeds the tap attribution the page actually runs", () => {
   recordSentPush(DEV, "tapped", NOW - 3_000);
   recordSentPush(DEV, "ignored", NOW - 2_000);
   const pushes = takeRecentPushes(DEV, NOW);
 
-  // "ignored" is still in the shade; "tapped" left it when the user tapped it.
+  // "tapped" left the shade when the user tapped it; "ignored" is still there.
   expect(tapTarget(pushes, ["ignored"], NOW)).toBe("tapped");
-  // Nothing tapped — both still shown — so nothing moves.
+  // Both are still shown, so nothing was tapped.
   expect(tapTarget(pushes, ["ignored", "tapped"], NOW)).toBe(null);
 });

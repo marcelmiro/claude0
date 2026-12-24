@@ -19,15 +19,13 @@ import { PATHS } from "./config";
 
 const home = homedir();
 
-/** Derive a display-friendly repo name from a path. Returns "~" for home dir. */
 export function repoNameFromPath(p: string): string {
   if (p === home) return "~";
   return p.split("/").filter(Boolean).pop() ?? "unknown";
 }
 
-// In-memory cache: paneId → sessionId, survives across this process's refresh cycles.
-// Populated by the hook's pane files, a fork's real id, and window-name or content matches.
-// Once set, prevents re-running the expensive matching every cycle.
+// paneId → sessionId, for this process's life: the matching below is too slow to repeat every
+// cycle.
 const paneSessionCache = new Map<string, string>();
 
 /** A hook file this old that still disagrees with Claude's own (which follows a /clear within
@@ -35,20 +33,12 @@ const paneSessionCache = new Map<string, string>();
 const HOOK_SETTLED_MS = 5_000;
 
 /**
- * Phase B (archived sweep) result cache, opt-in via `archivedTtlMs`. The sweep globs
- * every project dir and re-reads recent transcripts, dominating a discovery cycle, yet archived
- * sessions change on human timescales. Reused only while BOTH hold: the entry is younger
- * than the caller's TTL, and the ACTIVE session-id set is unchanged — a just-killed pane
- * must re-enter the archived list immediately (not vanish from both lists until the TTL
- * expires), and a just-restored session must not appear twice.
+ * The archived sweep reads recent transcripts in every project dir. Its result is reused only while
+ * it is younger than the caller's TTL and the active ids are unchanged: a just-killed pane must
+ * enter the archived list at once, and a just-restored session must not appear twice.
  */
 let archivedCache: { ts: number; activeKey: string; sessions: Session[] } | null = null;
 
-/**
- * Discover all Claude Code sessions using a two-phase approach:
- * Phase A: Active sessions from tmux panes (source of truth)
- * Phase B: Idle sessions from recent transcripts (secondary, filtered)
- */
 export async function discoverSessions(opts?: {
   persistPanes?: boolean;
   skipArchived?: boolean;
@@ -57,15 +47,11 @@ export async function discoverSessions(opts?: {
 }): Promise<{ sessions: Session[] }> {
   const projectsDir = PATHS.transcripts;
 
-  // Process hook events before discovery to pick up fresh pane→sessionId mappings
   const paneSessionMap = Object.fromEntries(paneSessionCache);
   const {
     changed: hookChanged,
-    // The persisted map (the same source `claude0 list` trusts) is a fallback for panes the
-    // in-memory cache has pruned: a freshly-launched session's hook event can be read on
-    // a cycle before its pane has a running claude process, and without this fallback
-    // that session would never resolve an id. processHookEvents just loaded it — reuse
-    // it instead of re-reading the per-pane files.
+    // A fresh session's hook file can be read on a cycle before its pane runs claude, and that
+    // cycle's end prunes the pane from the in-memory cache. This map still has it.
     paneMap: persistedPaneMap,
   } = await processHookEvents(paneSessionMap);
   if (hookChanged) {
@@ -74,13 +60,12 @@ export async function discoverSessions(opts?: {
     }
   }
 
-  // Phase A: Gather tmux panes and Claude processes in parallel.
   const panesListedAt = Date.now();
   const [panes, claudeProcesses] = await Promise.all([listPanes(), findClaudeProcesses()]);
 
   const claude = claudePanes(panes, claudeProcesses);
-  // Panes whose Claude is still booting: no source knows their id yet, so a fallback guess here
-  // can only be wrong (a prompt shared with an older session matches it and revives that one).
+  // Claude is still booting there: nothing knows the pane's id yet, so a fallback guess can only be
+  // wrong (a prompt shared with an older session matches it and revives that one).
   const bootingPaneIds = new Set<string>();
   const liveIds = new Map<string, string>();
   for (const { pane, proc } of claude) {
@@ -89,11 +74,10 @@ export async function discoverSessions(opts?: {
     else if (await nativeFilePending(proc.pid)) bootingPaneIds.add(pane.paneId);
   }
 
-  // Phase A: Build active sessions from Claude panes. A fork's hook-map entry is its parent's id
-  // (see paneSessionId): cache its real one and overwrite the wrong hook-written pane file, so
-  // every reader self-heals. Any other pane's file is wrong only if its hook never ran (a session
-  // left behind in a reused pane): sends, archives and restores find panes through these files, so
-  // left alone it would point them at another session's pane.
+  // A fork's hook file holds its parent's id (see paneSessionId), so the real one is cached and
+  // overwrites it. Any other pane's file is wrong only if its hook never ran (a session left behind
+  // in a reused pane): sends, archives and restores find panes through these files, so left alone
+  // it would point them at another session's pane.
   const hookMap = { ...persistedPaneMap, ...Object.fromEntries(paneSessionCache) };
   const forkFixes: Record<string, string> = {};
   const staleFixes: Record<string, string> = {};
@@ -110,13 +94,9 @@ export async function discoverSessions(opts?: {
   });
   const activeSessions = await Promise.all(activeSessionPromises);
 
-  // Session-ID changes (/clear) come from the SessionStart hook's pane files.
-  // We deliberately do NOT derive changes from, or cache, the
-  // command-line --resume id: it's the launch id and never changes, so it would miss
-  // nothing the hook didn't already report yet fire spuriously every cycle — and caching
-  // it would clobber the post-/clear mapping back onto the stale id.
+  // Never cache the command line's --resume id: it stays the launch id, so after a /clear it would
+  // put the pane back on the old session.
 
-  // Enrich active sessions that still couldn't resolve a session ID
   await enrichUnmatchedSessions(
     activeSessions.filter((s) => !(s.tmuxPane && bootingPaneIds.has(s.tmuxPane.paneId))),
     projectsDir,
@@ -124,17 +104,14 @@ export async function discoverSessions(opts?: {
     opts?.nameMap,
   );
 
-  // Clean stale cache entries for panes that no longer exist
   const activePaneIds = new Set(claude.map(({ pane }) => pane.paneId));
   for (const paneId of paneSessionCache.keys()) {
     if (!activePaneIds.has(paneId)) paneSessionCache.delete(paneId);
   }
 
-  // Persist the resolved map to the hook-owned per-pane files so every discoverer (incl. the
-  // always-on bridge) keeps `resolveSessionPane` current — capturing window-name/content fallback
-  // resolutions the hook never wrote, never over a file the hook already wrote. Prune files for
-  // panes that have left tmux entirely (the full pane set, not just claude panes, so a
-  // transient miss can't drop a live mapping).
+  // Panes the hook never wrote a file for get the fallback's match, so `resolveSessionPane` finds
+  // them too. Pruning goes by every tmux pane, not just Claude's: a missed process must not drop a
+  // live mapping.
   if (opts?.persistPanes !== false) {
     await savePaneSessions(forkFixes);
     await savePaneSessions(staleFixes, { writtenBefore: panesListedAt - HOOK_SETTLED_MS });
@@ -142,8 +119,6 @@ export async function discoverSessions(opts?: {
     await reconcilePaneFiles(new Set(panes.map((p) => p.paneId)), panesListedAt);
   }
 
-  // Phase B: Discover archived sessions from recent transcripts. With `archivedTtlMs` (bridge
-  // opt-in), reuse the cached sweep while it's fresh AND the active id set is unchanged.
   const ttl = opts?.archivedTtlMs;
   const cacheable = ttl !== undefined && !opts?.skipArchived;
   const activeKey = activeSessions
@@ -167,11 +142,8 @@ export async function discoverSessions(opts?: {
 }
 
 /**
- * Fill in `lastTurnAt` for every identified session — where its age starts
- * (see `last-turn.ts`). `modified` is the transcript's file mtime, which bookkeeping writes
- * and bulk resumes push forward without any conversation happening; the last
- * conversational record's timestamp is the real thing. Reads are memoized on mtime,
- * so in a process that stays up a settled list re-reads nothing.
+ * `modified` is the transcript's mtime, which bookkeeping writes and bulk resumes push forward with
+ * no conversation behind them. `lastTurnAt` is the last conversational record's own time.
  */
 async function attachLastTurn(sessions: Session[]): Promise<void> {
   await Promise.all(
@@ -186,8 +158,8 @@ async function attachLastTurn(sessions: Session[]): Promise<void> {
 }
 
 /**
- * One candidate per session id, its newest copy. A transcript can sit under both of a
- * repo's folder names (`projectDirNames`); two copies would let two panes claim one id.
+ * A transcript can sit under both of a repo's folder names (`projectDirNames`); two copies would
+ * let two panes claim one id.
  */
 export function newestPerSession<T extends { sessionId: string; mtime: number }>(candidates: T[]): T[] {
   const byId = new Map<string, T>();
@@ -199,20 +171,12 @@ export function newestPerSession<T extends { sessionId: string; mtime: number }>
 }
 
 /**
- * For active sessions that couldn't resolve a session ID from Claude's native file,
- * the hook or the command line, try to match them using three strategies:
- *
- * 1. Window name reverse lookup (reliable): If the tmux window was previously
- *    named by Claude0, look up the name in the name cache to find the session ID.
- *    Only matches unique names (skips one shared by any two sessions).
- *
- * 2. Content matching: compare the pane's text with the recent prompts of the
- *    repo's unclaimed transcripts.
- *
- * 3. JSONL mtime heuristic (1:1 only): When exactly one unmatched session
- *    exists per repo, assign the most recently modified JSONL. With multiple
- *    sessions, this is unreliable (tmux pane order doesn't correlate with
- *    JSONL mtime order) so we skip it to avoid swapping metadata.
+ * Guess the id of each active session that Claude's native file, the hook and the command line left
+ * without one, in this order:
+ * - the window name, when claude0 set it and no other session shares it
+ * - the pane's text against the recent prompts of the repo's unclaimed transcripts
+ * - the repo's newest unclaimed transcript, only for a sole session left over: pane order says
+ *   nothing about transcript order, so with two it could swap them
  */
 async function enrichUnmatchedSessions(
   sessions: Session[],
@@ -223,10 +187,8 @@ async function enrichUnmatchedSessions(
   const unmatched = sessions.filter((s) => !s.id);
   if (unmatched.length === 0) return;
 
-  // Collect session IDs already claimed by matched sessions
   const claimedIds = new Set(sessions.filter((s) => s.id).map((s) => s.id));
 
-  // Detect panes that share a tmux window (window name is unreliable for these)
   const panesPerWindow = new Map<string, number>();
   for (const session of sessions) {
     if (!session.tmuxPane) continue;
@@ -234,15 +196,12 @@ async function enrichUnmatchedSessions(
     panesPerWindow.set(wKey, (panesPerWindow.get(wKey) ?? 0) + 1);
   }
 
-  // Build reverse name lookup: windowSlug → sessionId. Window names carry the
-  // slug (what `extractAIName` pulls out), while the cache stores the normalized
-  // name — so key on `slugify(name)` for the round-trip to resolve.
+  // Keyed by slug: window names carry the slug, the cache holds the full name.
   const reverseNameMap = new Map<string, string>();
   if (nameMap) {
     for (const [sessionId, name] of Object.entries(nameMap)) {
       const slug = slugify(name);
       if (!slug) continue;
-      // If two sessions share a slug, mark it as ambiguous (skip during matching)
       if (reverseNameMap.has(slug)) {
         reverseNameMap.set(slug, ""); // empty = ambiguous
       } else {
@@ -251,7 +210,6 @@ async function enrichUnmatchedSessions(
     }
   }
 
-  // Group unmatched sessions by repoPath
   const byRepo = new Map<string, Session[]>();
   for (const session of unmatched) {
     const existing = byRepo.get(session.repoPath);
@@ -266,7 +224,6 @@ async function enrichUnmatchedSessions(
     try {
       const repoName = repoNameFromPath(repoPath);
 
-      // Scan JSONL files and rank by actual file mtime (most recently written = active)
       const jsonlGlob = new Bun.Glob("*.jsonl");
       const scanned: Array<{ sessionId: string; mtime: number; projectDir: string }> = [];
 
@@ -297,13 +254,7 @@ async function enrichUnmatchedSessions(
       candidates.sort((a, b) => b.mtime - a.mtime);
       const candidateSet = new Set(candidates.map((c) => c.sessionId));
 
-      // Strategy 1: Window name reverse lookup
-      // Match tmux window names against the name cache to find session IDs.
-      // Skip default names ("claude", repo name) and names that appear on
-      // multiple unmatched panes in this repo (ambiguous).
       if (reverseNameMap.size > 0) {
-        // Count window name occurrences among unmatched panes in this repo
-        // to detect collisions (e.g., two panes both named "you-recently-implemented")
         const nameCount = new Map<string, number>();
         for (const session of repoSessions) {
           const wn = normalizeWindowName(session.tmuxPane?.windowName, repoName);
@@ -311,9 +262,9 @@ async function enrichUnmatchedSessions(
         }
 
         for (const session of repoSessions) {
-          if (session.id) continue; // already matched
+          if (session.id) continue;
 
-          // Skip panes in shared windows — window name is ambiguous (it names repos, not a session)
+          // A shared window's name lists repos, not a session.
           if (session.tmuxPane) {
             const wKey = `${session.tmuxPane.sessionName}:${session.tmuxPane.windowIndex}`;
             if ((panesPerWindow.get(wKey) ?? 0) > 1) continue;
@@ -322,13 +273,11 @@ async function enrichUnmatchedSessions(
           const windowName = normalizeWindowName(session.tmuxPane?.windowName, repoName);
           if (!windowName) continue;
 
-          // Skip if multiple unmatched panes share this window name (ambiguous)
           if ((nameCount.get(windowName) ?? 0) > 1) continue;
 
           const sessionId = reverseNameMap.get(windowName);
           if (!sessionId || claimedIds.has(sessionId)) continue;
 
-          // Verify this session ID has a JSONL candidate in this project
           if (!candidateSet.has(sessionId)) continue;
 
           const candidate = candidates.find((c) => c.sessionId === sessionId);
@@ -336,17 +285,12 @@ async function enrichUnmatchedSessions(
           await enrichSession(session, sessionId, candidate.mtime, candidate.projectDir);
           claimedIds.add(sessionId);
 
-          // Cache window-name matches — these are reliable (Claude0 set the name)
           if (session.tmuxPane) {
             paneSessionCache.set(session.tmuxPane.paneId, sessionId);
           }
         }
       }
 
-      // Strategy 2: Content matching (pane capture vs JSONL user messages)
-      // Match visible pane content against recent user messages from JSONL
-      // candidates. User prompts are plain text displayed verbatim in the
-      // terminal, so they match reliably after whitespace normalization.
       const unmatchedForContent = repoSessions.filter((s): s is Session & { lastCapture: string } => !s.id && !!s.lastCapture);
       const unclaimedForContent = candidates.filter((c) => !claimedIds.has(c.sessionId));
 
@@ -358,14 +302,13 @@ async function enrichUnmatchedSessions(
           })),
         );
 
-        // Normalize pane text: strip ANSI and collapse whitespace
+        // Claude shows prompts verbatim, so they match once escapes and line wrapping are gone.
         const paneTexts = new Map<Session, string>();
         for (const session of unmatchedForContent) {
           const plain = stripAnsi(session.lastCapture).replace(/\s+/g, " ");
           paneTexts.set(session, plain);
         }
 
-        // Score each (session, candidate) pair by counting matching snippets
         const scores: Array<{ session: Session; candidateIdx: number; score: number }> = [];
         for (const [session, paneText] of paneTexts) {
           for (const [ci, candidate] of candidateMessages.entries()) {
@@ -379,7 +322,6 @@ async function enrichUnmatchedSessions(
           }
         }
 
-        // Greedy assignment: highest score first
         scores.sort((a, b) => b.score - a.score);
         const assignedSessions = new Set<Session>();
         const assignedCandidates = new Set<number>();
@@ -392,25 +334,19 @@ async function enrichUnmatchedSessions(
           assignedSessions.add(session);
           assignedCandidates.add(candidateIdx);
 
-          // Cache content-matched assignments — conversation content is unique
           if (session.tmuxPane) {
             paneSessionCache.set(session.tmuxPane.paneId, sessionId);
           }
         }
       }
 
-      // Strategy 3: JSONL mtime heuristic (only for 1:1 case)
-      // After content matching, if exactly one unmatched session remains,
-      // assign the most recently modified JSONL as a last resort.
       const stillUnmatched = repoSessions.filter((s) => !s.id);
       const unclaimed = candidates.filter((c) => !claimedIds.has(c.sessionId));
 
-      // Skip the mtime guess for a pane the hook ALREADY claimed: its persisted id was
-      // cleared by buildActiveSession only because that session's JSONL is gone (stale
-      // hook id, e.g. a fresh attached session before its first JSONL write). Overriding
-      // the hook with an unrelated most-recent JSONL mislabels a live, unresolvable pane
-      // with a DEAD session's identity — which then can't be archived from the phone and
-      // reappears every cycle. Leave it untracked (hidden) until its real id resolves.
+      // A pane the hook already claimed is without an id only because that session has no
+      // transcript (a fresh one, before its first write). A guess would give this live pane a dead
+      // session's identity, which can't be archived from the phone and comes back every cycle.
+      // Leave it hidden until its real id resolves.
       const soleUnmatched = stillUnmatched.length === 1 ? stillUnmatched[0] : undefined;
       const soleUnmatchedPane = soleUnmatched?.tmuxPane?.paneId;
       const hookClaimedPane = !!(soleUnmatchedPane && persistedPaneMap[soleUnmatchedPane]);
@@ -423,31 +359,26 @@ async function enrichUnmatchedSessions(
         await enrichSession(session, sessionId, mtime, projectDir);
         claimedIds.add(sessionId);
 
-        // NOTE: We intentionally do NOT cache mtime-heuristic assignments in
-        // paneSessionCache. Of the three strategies, only window-name and content
-        // matches should be cached, to prevent wrong mappings from persisting.
+        // Not cached in paneSessionCache, unlike the two matches above: this guess can be wrong,
+        // and caching would keep it.
       }
     } catch (err) {
       traceCatch(err);
-      // Skip this repo
     }
   }
 }
 
-/** Normalize a tmux window name for matching: strip prefix, extract AI name for cache lookup */
+/** The AI name in a window's name; null when the window only has a default name. */
 function normalizeWindowName(windowName: string | undefined, repoName: string): string | null {
   if (!windowName) return null;
   const stripped = stripAllPrefixes(windowName);
-  // "{repo}/{ai-name}" → extract AI name
   const aiName = extractAIName(windowName);
   if (aiName) return aiName;
-  // Fallback: bare name after stripping prefixes ("claude" = tmux's automatic
-  // rename after the running command — not a name worth caching)
+  // tmux renames a window "claude" by itself, after the running command.
   if (stripped === "claude" || stripped === repoName || stripped === "zsh" || stripped === "bash") return null;
   return stripped;
 }
 
-/** Populate a session object with metadata from its JSONL */
 async function enrichSession(session: Session, sessionId: string, mtime: number | undefined, projectDir: string): Promise<void> {
   session.id = sessionId;
   if (mtime) session.modified = new Date(mtime);
@@ -457,10 +388,8 @@ async function enrichSession(session: Session, sessionId: string, mtime: number 
 }
 
 /**
- * The directory a session's repo info should be derived from: the pane's cwd, unless that is
- * the home dir and Claude's transcript records somewhere better. Home is the only case worth
- * overriding — it's what a tmux-resurrect-restored pane reports before it gets its directory
- * back, and it groups the session under "~" instead of its repo.
+ * The pane's cwd, except home: a pane restored by tmux-resurrect reports home until it gets its
+ * directory back, which would group the session under "~" instead of its repo.
  */
 export function pickRepoPath(paneCwd: string, transcriptCwd: string | null, homeDir: string = home): string {
   if (paneCwd !== homeDir) return paneCwd;
@@ -468,13 +397,10 @@ export function pickRepoPath(paneCwd: string, transcriptCwd: string | null, home
 }
 
 /**
- * The id a live pane resolves to. A known id with no JSONL behind it is either a stale
- * pane→session mapping or a session whose transcript doesn't exist yet (Claude writes a NEW
- * session's or a fork's JSONL lazily, on the first turn; /clear writes eagerly). Either way the
- * answer is `liveId`, the id the pane's live Claude process owns (Claude's per-pid native
- * file, else its `--session-id` argv): a stale mapping can't produce it, and it is known
- * before the SessionStart hook writes the pane file. Only with no liveId does the pane reset
- * to "" and fall through to enrichUnmatchedSessions()'s guesses.
+ * A known id with no transcript behind it is either a stale pane mapping or a session that hasn't
+ * written one yet (a new session or a fork writes it on its first turn; /clear writes at once).
+ * Either way the answer is `liveId`, the id the pane's live process owns, which a stale mapping
+ * can't produce. Without one the id is "" and enrichUnmatchedSessions() guesses.
  */
 export function resolveActiveId(
   knownSessionId: string | undefined,
@@ -485,24 +411,15 @@ export function resolveActiveId(
   return liveId ?? "";
 }
 
-/**
- * Build a Session from an active tmux pane running Claude.
- * Derives repo info from tmux + git, with best-effort enrichment from its JSONL.
- */
 async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSessionId?: string, liveId?: string): Promise<Session> {
-  // A pane sitting in $HOME is almost always one tmux-resurrect brought back without its
-  // directory: the shell starts in $HOME, `claude --resume` roots there, and the session then
-  // files under the "~" group instead of its repo. Claude's own last-recorded cwd is the
-  // authority, so fall back to it — but only for $HOME, so the transcript read stays off the
-  // 3s refresh for every normal pane. Must settle before the Promise.all below: the branch,
-  // transcript lookup and base-repo resolution all key off repoPath.
+  // Only for home (see pickRepoPath), so the transcript read stays off every other pane's refresh.
+  // Must settle before the Promise.all below, which keys off repoPath.
   let repoPath = pane.currentPath;
   if (repoPath === home && knownSessionId) {
     const transcript = await resolveTranscriptPath(knownSessionId);
     repoPath = pickRepoPath(repoPath, transcript ? latestTranscriptCwd(transcript) : null);
   }
 
-  // Run all enrichments in parallel
   const [lastCapture, branch, activeInfo, baseRepoPath] = await Promise.all([
     capturePane(pane.paneId, { escapes: true }),
     getGitBranch(repoPath),
@@ -541,10 +458,6 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
   };
 }
 
-/**
- * Find an active session's info from its JSONL, looked up by the pane's session id
- * (null without one).
- */
 export async function findActiveSessionInfo(
   projectsDir: string,
   repoPath: string,
@@ -555,13 +468,9 @@ export async function findActiveSessionInfo(
   firstPrompt: string;
   lastPrompt: string;
 } | null> {
-  // Without a known session ID we can't reliably match — enrichment
-  // for unmatched sessions happens in enrichUnmatchedSessions() instead
   if (!knownSessionId) return null;
 
-  // Try the expected project dir first, then fall back to searching all dirs.
-  // The pane CWD can diverge from the project dir Claude was launched in
-  // (e.g. user cd'd after starting Claude), so the JSONL may live elsewhere.
+  // The transcript can be under another project dir: the user may have cd'd since starting Claude.
   const projectDir = await resolveProjectDir(projectsDir, projectDirName(repoPath), knownSessionId);
   if (!projectDir) return null;
 
@@ -569,10 +478,9 @@ export async function findActiveSessionInfo(
 }
 
 /**
- * Transcript signals for AI naming, read lazily at naming time only (never on
- * discovery sweeps — the extra transcript scans are fine per `claude -p` call, not per
- * tick). The first assistant reply matters most: for meta-prompts ("grill me on this
- * plan") it's the only place the actual subject of the work appears.
+ * Call at naming time only: these scans read whole transcripts, too much for a discovery sweep. The
+ * first assistant reply matters most: after a meta-prompt ("grill me on this plan") it's the only
+ * place the subject of the work appears.
  */
 export async function readNamingExtras(
   repoPath: string,
@@ -608,28 +516,20 @@ export async function readNamingExtras(
 }
 
 /**
- * Mid-sample noise: prompts that carry no subject and, when sampled, crowd out the ones
- * that do. Observed in real transcripts: pasted JSON, answer-keys ("11. a / 12. yes") and
- * terse ops commands ("proceed", "merge pr").
+ * Prompts that carry no subject and would crowd out the ones that do: pasted JSON, answer keys
+ * ("11. a / 12. yes") and terse commands ("proceed", "merge pr").
  */
 function isNamingNoise(clean: string): boolean {
   if (clean.length < 20) return true;
   if (clean.startsWith("{") || clean.startsWith("[")) return true;
-  return /^\d+[.)]\s/.test(clean); // answer-key replies to numbered questions
+  return /^\d+[.)]\s/.test(clean);
 }
 
 /**
- * One pass for the two whole-file naming signals: mid-session user messages and
- * the branch this session actually worked on.
- *
- * Up to three messages, sampled evenly from the MIDDLE: the first and last often carry no
- * subject ("read TF-245 and begin", "yes and run /pr-triage") while the middle names the actual
- * work, and without them long sessions get generic labels.
- *
- * The branch must come from the transcript, not from the checkout's current HEAD:
- * in a base checkout shared by several agents, HEAD is whoever checked out last,
- * and naming a session after a *different* session's branch is exactly the failure
- * this avoids. The mode (most entries) beats the last value for the same reason.
+ * Up to three user messages from the middle of the session, and the branch it worked on.
+ * The first and last messages often name no subject ("read TF-245 and begin"); the middle ones do.
+ * The branch is the one most records carry, not the checkout's HEAD: in a base checkout shared by
+ * several agents, HEAD is whoever checked out last.
  */
 async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePrompts: string[]; dominantBranch: string }> {
   try {
@@ -673,11 +573,9 @@ async function scanTranscriptForNaming(jsonlPath: string): Promise<{ middlePromp
 }
 
 /**
- * Stream from the top and return the first SUBSTANTIVE assistant text reply.
- * Skill/ticket sessions open with meta acknowledgments ("I'll load both skills
- * first") — the reply that actually states the subject (usually right after the
- * ticket fetch) comes a few turns later, so scan up to the first 15 assistant
- * replies for one ≥100 chars and fall back to the first non-empty one.
+ * The first reply of 100+ characters among the first 15, else the first non-empty one. Skill and
+ * ticket sessions open with acknowledgments ("I'll load both skills first"); the reply that states
+ * the subject comes a few turns later.
  */
 async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
   try {
@@ -706,11 +604,8 @@ async function getFirstAssistantReply(jsonlPath: string): Promise<string> {
 }
 
 /**
- * Latest compaction continuation's "Primary Request and Intent" section — the
- * single best statement of a long session's global subject. Sessions that open
- * with a slash-command/ticket-ID prompt often have NO other input that names the
- * work; without this the namer degrades to naming the delivery-phase tail
- * ("PR Review Triage" for a pipeline feature).
+ * The latest compaction summary's "Primary Request and Intent". In a long session opened by a slash
+ * command or ticket id, it is often the only text that names the work.
  */
 function getCompactIntent(jsonlPath: string): string {
   return newestInFile(jsonlPath, (line) => {
@@ -736,7 +631,6 @@ function getCompactIntent(jsonlPath: string): string {
   });
 }
 
-/** Latest assistant text reply. */
 function getLatestAssistantReply(jsonlPath: string): string {
   return newestInFile(jsonlPath, (line) => {
     const rec = line.includes('"type":"assistant"') ? parseRecord(line) : null;
@@ -744,7 +638,7 @@ function getLatestAssistantReply(jsonlPath: string): string {
   });
 }
 
-/** The first non-empty string `matcher` returns, walking the file's lines newest first ("" on none or failure). */
+/** The first non-empty string `matcher` returns, newest line first; "" when there is none. */
 function newestInFile(path: string, matcher: (line: string) => string | undefined, maxBytes?: number): string {
   try {
     for (const line of linesNewestFirst(path, maxBytes)) {
@@ -757,7 +651,6 @@ function newestInFile(path: string, matcher: (line: string) => string | undefine
   return "";
 }
 
-/** Find the project dir containing a session's JSONL. Tries expected dir first, then scans. */
 async function resolveProjectDir(projectsDir: string, encodedPath: string, sessionId: string): Promise<string | null> {
   const expectedDir = `${projectsDir}/${encodedPath}`;
   try {
@@ -767,7 +660,6 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
     traceCatch(err);
   }
 
-  // Fallback: scan all project dirs for this session's JSONL
   try {
     const glob = new Bun.Glob(`*/${sessionId}.jsonl`);
     for await (const path of glob.scan({ cwd: projectsDir, absolute: true })) {
@@ -780,7 +672,6 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
   return null;
 }
 
-/** Read session metadata from a resolved project directory. */
 async function readSessionInfo(
   projectDir: string,
   sessionId: string,
@@ -803,12 +694,7 @@ async function readSessionInfo(
   return { sessionId, modified, firstPrompt, lastPrompt };
 }
 
-/**
- * Phase B: Discover archived sessions from transcripts written in the last 24 hours.
- * Skips transcripts that match an active session.
- */
 async function discoverArchivedSessions(projectsDir: string, activeSessions: Session[]): Promise<Session[]> {
-  // Build set of active session IDs to avoid duplicating active sessions as archived
   const activeSessionIds = new Set<string>(activeSessions.filter((s) => s.id).map((s) => s.id));
 
   const sessions: Session[] = [];
@@ -825,14 +711,12 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
 
         if (activeSessionIds.has(sessionId)) continue;
 
-        // Check mtime — skip files older than 24h (cheap stat, no file read)
         const file = Bun.file(path);
         const stat = await file.stat();
         if (!stat) continue;
         const ageMs = Date.now() - stat.mtimeMs;
         if (ageMs > archiveWindow) continue;
 
-        // Parse the JSONL for metadata
         const metadata = await parseJsonlMetadata(path);
         if (!metadata) continue;
 
@@ -864,27 +748,19 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
     }
   } catch (err) {
     traceCatch(err);
-    // Glob scan failed — not fatal
   }
 
   return sessions;
 }
 
-/**
- * Get the current git branch for a project path.
- * Returns empty string if not a git repo or command fails.
- * Cached briefly per path — one subprocess per repo per discovery cycle, not per
- * caller; a checkout on the Mac shows up within the TTL. The cache holds the
- * in-flight promise, so the concurrent per-pane lookups share one spawn.
- */
+/** Holds the in-flight promise, so concurrent per-pane lookups share one git process. */
 const GIT_BRANCH_TTL = 5000;
 const gitBranchCache = new Map<string, { ts: number; branch: Promise<string> }>();
 
 function getGitBranch(projectPath: string): Promise<string> {
   const hit = gitBranchCache.get(projectPath);
   if (hit && Date.now() - hit.ts < GIT_BRANCH_TTL) return hit.branch;
-  // not a git repo / git failed — cache the miss too (same TTL) so a non-repo
-  // pane doesn't re-spawn git every cycle
+  // A failure is cached too, so a pane outside any repo doesn't spawn git every cycle.
   const branch = Bun.$`git -C ${projectPath} branch --show-current`
     .quiet()
     .text()
@@ -905,16 +781,11 @@ interface JsonlMetadata {
   firstPrompt: string;
 }
 
-// The archived-sessions fallback scan re-runs on every uncached discovery, and a full
-// metadata parse walks the whole file — cache per path keyed by (size, mtime), like
-// background-tasks' pathCache, so unchanged files cost one stat.
+// By size and mtime: the archived sweep re-runs on every uncached discovery, and a parse can walk
+// the whole file.
 const jsonlMetadataCache = new Map<string, { size: number; mtimeMs: number; meta: JsonlMetadata | null }>();
 
-/**
- * Parse a JSONL session file and extract metadata for archived session discovery.
- * Returns null if the session is a sidechain or the file is invalid.
- * Streams the file line-by-line (never one contiguous string) — see jsonlLines.
- */
+/** Null for a sidechain, or a file that names no project. */
 async function parseJsonlMetadata(filePath: string): Promise<JsonlMetadata | null> {
   try {
     const stat = await Bun.file(filePath).stat();
@@ -942,8 +813,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
         const parsed = parseRecord(line);
         if (!parsed) continue;
 
-        // Extract project metadata from the first line that has cwd
-        // (metadata fields like cwd, gitBranch, isSidechain appear on user/assistant/system lines)
+        // cwd, gitBranch and isSidechain are only on user, assistant and system records.
         if (!projectPath && parsed.cwd) {
           if (parsed.isSidechain) return null;
           projectPath = parsed.cwd || "";
@@ -958,7 +828,6 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
       }
     }
 
-    // If we couldn't determine a project path, the file is not useful
     if (!projectPath) return null;
 
     return { projectPath, gitBranch, firstPrompt };
@@ -968,9 +837,6 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
   }
 }
 
-/**
- * The session's `openingTitle` ("" on failure). Streams and stops there: it sits near the top.
- */
 async function getFirstUserPrompt(sessionPath: string): Promise<string> {
   try {
     for await (const line of jsonlLines(sessionPath)) {
@@ -986,16 +852,13 @@ async function getFirstUserPrompt(sessionPath: string): Promise<string> {
 }
 
 /**
- * The session's most recent prompt, truncated to 200 chars ("" on failure): the newest
- * typed prompt (or slash-command intent) in the transcript's last 64KB, else the newest
- * `last-prompt` record. Claude's `last-prompt` records lag and, in a `--fork-session`
- * fork, keep holding the PARENT's prompt after the fork's own turns (2.1.295) — so a real
- * prompt record wins when one is near the tail. Long agentic turns push the prompt past
- * that window; there the `last-prompt` record, which Claude rewrites through the turn,
- * stands in.
+ * The newest typed prompt (or slash command) in the last 64KB, else the newest `last-prompt`
+ * record. Those records lag, and in a `--fork-session` fork they keep the parent's prompt after the
+ * fork's own turns (2.1.295), so a real prompt wins. A long agentic turn pushes the prompt out of
+ * that window; Claude rewrites `last-prompt` through the turn, so it stands in.
  */
 export function getLatestUserPrompt(sessionPath: string): string {
-  // Bounded: this runs for EVERY active session on EVERY discovery sweep.
+  // Bounded: this runs for every active session on every discovery sweep.
   const recent = newestInFile(
     sessionPath,
     (line) => {
@@ -1014,7 +877,6 @@ export function getLatestUserPrompt(sessionPath: string): string {
 
 const PROMPT_TAIL_BYTES = 64 * 1024;
 
-/** Strip ANSI escape sequences and control characters from terminal output. */
 function stripAnsi(text: string): string {
   return text
     .replace(/\x1b\[[0-9;?]*[\x40-\x7e]/g, "")
@@ -1023,10 +885,6 @@ function stripAnsi(text: string): string {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
 }
 
-/**
- * The last three prompts in the file's final 32KB, for matching against a pane's text:
- * whitespace-normalized, first 100 chars each, min 20 chars.
- */
 function extractRecentUserMessages(sessionPath: string): string[] {
   const snippets: string[] = [];
   try {

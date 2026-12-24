@@ -1,10 +1,6 @@
 /**
- * Claude0 Monitor — single state authority for tmux status-right.
- *
- * Called by tmux every `status-interval` seconds.
- * Phase 1 (fast): Process hook events, detect /clear and transitions, manage attention, sync
- * prefixes, output status.
- * Phase 2 (after stdout): Clean up after dead panes and sessions, generate AI names.
+ * tmux runs this every `status-interval` seconds for its status-right. Phase 2 (cleanup and naming)
+ * runs after the status text is out.
  */
 
 import { listPanes, capturePane, renameWindow } from "./core/tmux";
@@ -65,22 +61,11 @@ import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
 import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent, SessionStatus } from "./types";
 
-/** A session found in a live tmux pane: quick discovery only builds these. */
 type PaneSession = Session & { tmuxPane: TmuxPane };
 import { takeLock } from "./core/shared-file";
 import { errorText } from "./shared/error-text.js";
 
-// ---------------------------------------------------------------------------
-// Debug logging — only active when ~/.config/claude0/debug.log exists
-// (shared logger in core/debug.ts; see debugLog import)
-// ---------------------------------------------------------------------------
-
-/**
- * Quick-discover active Claude sessions. Much lighter than discoverSessions() —
- * skips archive scanning, git branch, name resolution.
- * Only needs: which panes have Claude, what status are they in.
- * Returns sessions with their current status and all tmux panes.
- */
+/** Lighter than `discoverSessions`: no archive scan, git branch or name resolution. */
 async function quickDiscoverActive(
   paneSessionMap: Record<string, string>,
 ): Promise<{ sessions: PaneSession[]; allPanes: PaneInfo[]; claude: ClaudePane[] }> {
@@ -88,7 +73,6 @@ async function quickDiscoverActive(
 
   const claude = claudePanes(panes, processes);
 
-  // Capture and detect status for each pane in parallel
   const sessions = await Promise.all(
     claude.map(async (claudePane): Promise<PaneSession> => {
       const { pane } = claudePane;
@@ -122,11 +106,9 @@ async function quickDiscoverActive(
   return { sessions, allPanes: panes, claude };
 }
 
-// tmux runs status-line `#()` jobs once PER ATTACHED CLIENT, so N clients spawn N
-// monitors in the same instant. Each would read the same pre-transition state.json
-// and dispatch the same push/notification before any of them saves — one lock makes
-// the tick single-flight; losers print the saved aggregate. Held for phase 1 only:
-// phase 2 has its own naming lock.
+// tmux runs status-line `#()` jobs once per attached client, so N clients start N monitors in the
+// same instant. Without this lock each would read the same pre-transition state.json and send the
+// same push. The losers print the saved aggregate. Phase 2 has its own naming lock.
 const takeMonitorLock = () => takeLock("monitor");
 
 function formatStatus(aggregate: AggregateStatus): string {
@@ -145,8 +127,7 @@ async function main(): Promise<void> {
   }
 
   const [config, state, paneSessionMap, nameCache] = await Promise.all([
-    // An invalid config must not kill the monitor tick — status-right would go
-    // blank until the file is fixed. Degrade to defaults and say so on stderr.
+    // An invalid config must not blank status-right: use the defaults and say so on stderr.
     loadConfig().catch((error: unknown) => {
       traceCatch(error);
       console.error(`claude0 status: ${errorText(error)} — using defaults`);
@@ -157,22 +138,18 @@ async function main(): Promise<void> {
     loadNameCache(),
   ]);
 
-  // Auto-clear: sync prefix on the window the user is currently viewing,
-  // but ONLY when the user is actually at the terminal (a client keystroke
-  // inside the presence window). Otherwise the user isn't looking — keep
-  // attention flags and ⚡ prefix so notifications still fire.
+  // ⚡ is cleared only while the user is at the terminal (a client keystroke inside the presence
+  // window): otherwise nobody is looking, and the flags must stay so notifications still fire.
   let activePaneId: string | undefined;
   let activeWindow: string | undefined;
   let activeSession: string | undefined;
   let terminalFocused = false;
-  // The pane being read: the active pane, or — with the cursor in the window's sidebar —
-  // the window's last-active pane, the session the sidebar sits beside.
+  // The active pane or, with the cursor in the window's sidebar, the window's last-active pane:
+  // the session the sidebar sits beside.
   let viewedPaneId: string | undefined;
   let readDwellMet = false;
   try {
-    // Most recently active client decides presence AND supplies the viewed window.
     const client = await mostActiveClient();
-    // client_activity rides the same display-message call: no extra fork.
     const info = client
       ? (
           await tmuxRows(
@@ -190,8 +167,8 @@ async function main(): Promise<void> {
       activeSession = info.session_name;
       const activeWindowName = info.window_name;
 
-      // Presence = this client's last keystroke inside the window. "unknown" maps to
-      // focused — a broken probe must not spray attention/pushes at the active pane.
+      // "unknown" counts as focused: a broken probe must not spray attention and pushes at the
+      // active pane.
       terminalFocused = classifyActivity([Number(clientActivity)], Date.now()) !== "absent";
 
       viewedPaneId = activePaneId;
@@ -202,21 +179,20 @@ async function main(): Promise<void> {
         });
         viewedPaneId = (panes.find((p) => p.pane_last === "1") ?? panes.find((p) => p.in_sidebar === "0"))?.pane_id ?? activePaneId;
       }
-      // The dwell's two ends are runs tmux starts on cue — a switch runs one (hooks in
-      // config/tmux.conf), the redraw below ends it — so the process start is the
-      // moment that counts, not the ~120ms+ of boot and tmux calls after it.
+      // tmux starts a run at both ends of the dwell: on a switch (hooks in config/tmux.conf) and at
+      // the redraw below. So the process start is the moment to count from, not the ~120ms+ of boot
+      // and tmux calls after it.
       const now = Math.round(performance.timeOrigin);
       const viewing = nextViewing(loadViewing(), terminalFocused ? viewedPaneId : undefined, now);
       saveViewing(viewing);
       readDwellMet = !!viewing && now - viewing.since >= READ_DWELL_MS;
-      // Ticks come every status-interval (3s), so a dwell that ends between them would
-      // wait for the next one: ask tmux for a status redraw — a fresh tick — right at its end.
+      // Ticks come every status-interval (3s): ask tmux for a status redraw, a fresh tick, right at
+      // the dwell's end rather than wait for the next one.
       if (viewing && !readDwellMet && state.sessions[viewing.pane]?.needsAttention) {
         const wait = Math.max(0, (viewing.since + READ_DWELL_MS - Date.now()) / 1000).toFixed(2);
         Bun.spawn(["sh", "-c", `sleep ${wait}; tmux refresh-client -S -t '${client}'`], { stdio: ["ignore", "ignore", "ignore"] }).unref();
       }
 
-      // Only auto-clear ⚡ when the user has been looking at the terminal for the dwell
       if (readDwellMet && activeWindowName?.startsWith(ATTENTION_PREFIX)) {
         await debugLog(`auto-clear ⚡ on active window ${activeSession}:${activeWindow} (${activeWindowName})`);
         await clearWindowAttention(state.sessions, {
@@ -228,51 +204,45 @@ async function main(): Promise<void> {
     }
   } catch (err) {
     traceCatch(err);
-    // Not in tmux context
   }
 
   // The gate in bin/claude0.ts compares this against the client's focus on its next run.
   const focused = activeSession !== undefined && activeWindow !== undefined ? `${activeSession}:${activeWindow}` : "";
 
-  // Quick poll active sessions
   const { sessions, allPanes, claude } = await quickDiscoverActive(paneSessionMap);
   await debugLog(
     `discovered ${sessions.length} sessions: ${sessions.map((s) => `${s.tmuxPane.paneId}=${s.status}`).join(", ") || "(none)"}`,
   );
 
-  // Process hook events early (before prefix sync) so /clear renames happen in the same cycle.
-  // This prevents the prefix sync from re-applying a stale AI name from the old session.
+  // Before the prefix sync, so a /clear's rename lands in this tick and the old session's AI name
+  // isn't written back.
   const { changed: hookChanged, changedPaneIds: clearPaneIds } = await processHookEvents(paneSessionMap);
   if (hookChanged) {
     await debugLog(`hook events processed (early), changed panes: ${[...clearPaneIds].join(", ") || "(new only)"}`);
   }
 
   // The map holds only what the hook recorded: apply the shared rule over it, after
-  // processHookEvents, which re-reads the hook's files. In memory only: discovery is what
-  // corrects a wrong file.
+  // processHookEvents, which re-reads the hook's files. In memory only: discovery corrects the files.
   for (const claudePane of claude) {
     const sessionId = paneSessionId(claudePane, paneSessionMap);
     if (sessionId) paneSessionMap[claudePane.pane.paneId] = sessionId;
   }
 
-  // Rebuild previous statuses from saved state
   const previousStatuses = new Map<string, SessionStatus>();
   for (const [key, s] of Object.entries(state.sessions)) {
     previousStatuses.set(key, s.status);
   }
 
-  // Detect transitions
   const transitions = detectTransitions(previousStatuses, sessions);
   for (const t of transitions) {
     await debugLog(`transition ${t.sessionKey}: ${t.previousStatus}→${t.currentStatus} (${t.classification})`);
   }
 
-  // Script-wait detection: a ready session may still be driving a run_in_background
-  // script (the turn genuinely ends while the runner lives — pr-triage waits this way
-  // for tens of minutes). It feeds the ⏳ window prefix and holds turn-end alerts
-  // (core/turn-hold.ts), never the status-right counts. paneSessionMap is consulted
-  // first — quickDiscoverActive resolved ids before hook events / fork correction.
+  // paneSessionMap first: quickDiscoverActive resolved ids before the hook events and the rule above.
   const sidOf = (s: Session): string => (s.tmuxPane ? paneSessionMap[s.tmuxPane.paneId] : undefined) ?? s.id;
+  // A ready session may still be driving a run_in_background script: the turn ends while the runner
+  // lives. That feeds the ⏳ prefix and holds turn-end alerts (core/turn-hold.ts), never the
+  // status-right counts.
   const readyIds = [...new Set(sessions.filter((s) => s.status === "ready" && sidOf(s)).map(sidOf))];
   const liveTasks: Map<string, ScriptWaitEntry["pending"]> =
     readyIds.length > 0 ? await liveScriptTasks(readyIds) : new Map<string, ScriptWaitEntry["pending"]>();
@@ -296,20 +266,17 @@ async function main(): Promise<void> {
   const holdsTurnEnd = async (sid: string): Promise<boolean> =>
     (await ownWait(sid)) && !(await hasParkedJob(sid)) && holdsAlert(await readTurn(sid), true);
 
-  // Carry over existing attention flags from state
   const needsAttention = new Set<string>();
   const attentionTypes = new Map<string, "blocked" | "turnComplete">();
-  // Build a quick lookup of current statuses
   const currentStatusMap = new Map(sessions.map((s) => [s.tmuxPane.paneId, s.status]));
   for (const [key, s] of Object.entries(state.sessions)) {
     if (s.needsAttention) {
       const currentStatus = currentStatusMap.get(key);
-      // Clear stale attention: if session went back to running, user already interacted
+      // Running again means the user already answered it.
       if (currentStatus === "running") {
         await debugLog(`carry-over ${key}: cleared (now running)`);
         continue;
       }
-      // Clear if pane no longer exists
       if (!currentStatus) {
         await debugLog(`carry-over ${key}: cleared (pane gone)`);
         continue;
@@ -320,8 +287,8 @@ async function main(): Promise<void> {
     }
   }
 
-  // Held turn-end alerts (core/turn-hold.ts): carried, dropped, or released as if the
-  // turn had just ended — attention, push, and a synthesized edge for the banner.
+  // Held turn-end alerts (core/turn-hold.ts). A released one alerts as if the turn had just ended:
+  // attention, push, and a synthesized edge for the banner.
   const now = Date.now();
   const sessionByPane = new Map(sessions.map((s) => [s.tmuxPane.paneId, s]));
   const holds = new Map<string, HeldAlert>();
@@ -354,9 +321,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // Add new attention from transitions. Exclude the viewed pane only when the
-  // terminal is focused — the user is actually looking at it. When unfocused,
-  // the viewed pane should still get attention + notifications.
+  // The viewed pane is skipped only while the terminal is focused: otherwise nobody is looking at it.
   const notable = transitions.filter((e) => e.classification !== "none" && !(terminalFocused && e.sessionKey === viewedPaneId));
   const raised = new Set<string>();
   for (const event of notable) {
@@ -371,23 +336,19 @@ async function main(): Promise<void> {
     attentionTypes.set(event.sessionKey, event.classification);
   }
 
-  // Clear attention for the pane the user has been looking at for the read dwell
-  // (readDwellMet implies the terminal is focused)
+  // readDwellMet implies the terminal is focused.
   if (viewedPaneId && readDwellMet) {
     needsAttention.delete(viewedPaneId);
     attentionTypes.delete(viewedPaneId);
   }
   if (activePaneId && terminalFocused) {
-    // Mac takeover: the user is looking at this pane, so the session is theirs at
-    // the desk now — drop any portkey source marker so later transitions don't
-    // push to a phone. paneSessionMap is the authoritative pane→id source here
-    // (hook events processed + fork-corrected above; a session object's own id
-    // can lag it).
+    // The user is at this pane, so the session is theirs at the desk now: drop its portkey source,
+    // or later transitions push to a phone. The id comes from paneSessionMap because a session
+    // object's own id can lag it.
     const takenOver = paneSessionMap[activePaneId];
     if (takenOver) clearSource(takenOver);
   }
 
-  // Dispatch notifications only for sessions that still have attention
   const notableWithAttention = [...notable, ...released].filter((e) => needsAttention.has(e.sessionKey));
   if (notableWithAttention.length > 0) {
     await dispatchNotifications(
@@ -402,9 +363,9 @@ async function main(): Promise<void> {
     );
   }
 
-  // Tier-4 pushes run off the attention SET, not the transition edge, so one that the
-  // driving device was still (apparently) watching retries on later ticks instead of
-  // being lost — backgrounding a phone does not reliably clear its consumer marker.
+  // Pushes run off the attention set, not the transition edge, so one held back while the driving
+  // device still seemed to be watching retries on later ticks: backgrounding a phone does not
+  // reliably clear its consumer marker.
   const phonePushedKeys = await dispatchAttentionPushes(
     sessions,
     needsAttention,
@@ -413,13 +374,10 @@ async function main(): Promise<void> {
     nameCache,
   );
 
-  // Approvals HELD by the PreToolUse hook never render the pane picker, so the
-  // status stays `running` and no transition can push for them — tell the driving
-  // phone directly (once per hold, skipped while it watches via SSE).
+  // An approval held by the PreToolUse hook never renders the pane picker, so the status stays
+  // `running` and no transition can push for it.
   await dispatchHeldApprovalPushes(sessions, nameCache);
 
-  // Sync prefixes on tmux window names.
-  // Group sessions by window, compute desired prefix + name-aware base name.
   const windowMap = new Map<
     string,
     {
@@ -459,7 +417,6 @@ async function main(): Promise<void> {
   for (const win of windowMap.values()) {
     const prefix = desiredPrefix(win.hasAttention, win.hasRunning, win.hasScriptWait);
 
-    // Resolve repo name(s) for this window's panes
     const paneRepos = win.paneIds.map((id) => {
       const s = sessions.find((s) => s.tmuxPane?.paneId === id);
       return s ? repoNameFromPath(s.baseRepoPath) : "unknown";
@@ -469,17 +426,14 @@ async function main(): Promise<void> {
 
     let baseName: string;
 
-    // If any pane in this window just had /clear, reset to repo name
     const hasCleared = win.paneIds.some((id) => clearPaneIds.has(id));
     if (hasCleared) {
       baseName = abbreviateRepo(repo);
     } else if (win.paneIds.length === 1) {
-      // Single-pane: {repo}/{ai-name} or just {repo}
       const sessionId = paneSessionMap[win.paneIds[0]!];
       const aiName = sessionId ? (dnMap.get(sessionId) ?? getSessionName(sessionId, nameCache)) : undefined;
       baseName = buildBaseName(repo, aiName ? slugify(aiName) || undefined : undefined);
     } else {
-      // Multi-pane: show all unique repos joined with "+"
       baseName = uniqueRepos.length > 1 ? uniqueRepos.map(abbreviateRepo).join("+") : abbreviateRepo(repo);
     }
 
@@ -490,8 +444,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // Strip stale prefixes from windows that no longer have Claude sessions.
-  // When a session exits, its window is invisible to the sync loop above.
+  // The sync above sees only windows that still have a Claude session.
   for (const pane of allPanes) {
     const wKey = `${pane.sessionName}:${pane.windowIndex}`;
     if (!windowMap.has(wKey) && pane.windowName !== stripAllPrefixes(pane.windowName)) {
@@ -508,23 +461,17 @@ async function main(): Promise<void> {
     return true;
   });
 
-  // Output status text to stdout — tmux renders this in the status bar
   const aggregate = computeAggregate(saved ?? { sessions: tick });
   process.stdout.write(formatStatus(aggregate));
   recordTick(focused, formatStatus(aggregate), tickStart);
   releaseMonitorLock();
 
-  // Phase 2: pane cleanup + AI naming (runs after stdout, doesn't block tmux)
   phase2(sessions, paneSessionMap, nameCache, hookChanged).catch((err: unknown) => {
     traceCatch(err);
   });
 }
 
-/**
- * Per-repo name disambiguation over every live named session — keyed on sessionId
- * and fed the same per-repo session set the bridge uses, so tmux and the phone
- * assign identical " 2"/" 3" suffixes.
- */
+/** Fed the same per-repo session set as the bridge, so tmux and the phone give identical " 2"/" 3" suffixes. */
 function buildRepoDnMap(sessions: Session[], paneSessionMap: Record<string, string>, cache: NameCache): Map<string, string> {
   const items: Array<{ id: string; name: string; repo: string }> = [];
   for (const s of sessions) {
@@ -538,10 +485,6 @@ function buildRepoDnMap(sessions: Session[], paneSessionMap: Record<string, stri
   return disambiguateByRepo(items, nameOrder(cache));
 }
 
-/**
- * Phase 2 — runs after stdout output so tmux doesn't wait.
- * Hook events are already processed in Phase 1. This handles pane cleanup and AI naming.
- */
 async function phase2(
   sessions: PaneSession[],
   paneSessionMap: Record<string, string>,
@@ -552,7 +495,6 @@ async function phase2(
 
   let mapChanged = hookChanged;
 
-  // Clean stale pane entries (panes that no longer have sessions)
   const activePaneIds = new Set(sessions.map((s) => s.tmuxPane?.paneId).filter(Boolean));
   for (const paneId of Object.keys(paneSessionMap)) {
     if (!activePaneIds.has(paneId)) {
@@ -567,12 +509,11 @@ async function phase2(
     await savePaneSessions(paneSessionMap, { onlyNew: true });
   }
 
-  // Reap on-disk files for dead sessions. After the cleanup above,
-  // the map's values are exactly the live sessions — reuse that liveness, no scan.
+  // After the cleanup above, the map's values are exactly the live sessions.
   reapDeadSessionFiles(new Set(Object.values(paneSessionMap)));
 
-  // AI naming: find one session with no name yet, skipping cooldowns. Renaming one whose
-  // subject drifted is the bridge's job: a tick doesn't read what each session last said.
+  // One session per tick. Renaming one whose subject drifted is the bridge's job: a tick doesn't
+  // read what each session last said.
   const namingSkips = await loadNamingSkips();
 
   const unnamed = sessions.find((s) => {
@@ -591,7 +532,6 @@ async function phase2(
         const firstPrompt = info?.firstPrompt ?? "";
         const lastPrompt = info?.lastPrompt ?? "";
         if (firstPrompt || lastPrompt) {
-          // Get branch for naming context
           let branch = "";
           try {
             branch = (await Bun.$`git -C ${unnamed.repoPath} branch --show-current`.quiet().text()).trim();
@@ -599,8 +539,6 @@ async function phase2(
             traceCatch(err);
           }
           const { transcriptBytes, ...extras } = await readNamingExtras(unnamed.repoPath, sessionId);
-          // Names already taken in this repo, so the new one is distinguishable
-          // from them rather than a second copy of the project's own label.
           const siblingNames = sessions
             .filter((s) => s.repoPath === unnamed.repoPath && paneSessionMap[s.tmuxPane.paneId] !== sessionId)
             .map((s) => {
@@ -613,8 +551,8 @@ async function phase2(
             firstPrompt,
             lastPrompt,
             ...extras,
-            // The transcript's own branch beats the checkout's HEAD — a base checkout
-            // shared with other agents may sit on someone else's branch right now.
+            // The transcript's own branch beats the checkout's HEAD: a base checkout shared with
+            // other agents may be on someone else's branch.
             branch: extras.dominantBranch || branch,
             siblingNames,
           });
@@ -624,9 +562,8 @@ async function phase2(
             await setNamingSkip(sessionId);
             await debugLog(`phase2: named session ${sessionId} → "${name}"`);
 
-            // Apply name to window immediately, preserving the current prefix and
-            // running the same per-repo disambiguation as the sync loop so a fresh
-            // collision gets its " 2" now, not one tick later.
+            // The same per-repo disambiguation as the sync loop, so a collision gets its " 2" now,
+            // not a tick later.
             const currentWindowName = unnamed.tmuxPane.windowName;
             const prefix = currentWindowName.startsWith(ATTENTION_PREFIX)
               ? ATTENTION_PREFIX
@@ -643,12 +580,10 @@ async function phase2(
               `${prefix}${buildBaseName(repo, slugify(dn) || undefined)}`,
             );
           } else {
-            // AI naming returned empty — skip for a while
             await setNamingSkip(sessionId);
             await debugLog(`phase2: skipping session ${sessionId} (AI returned empty name)`);
           }
         } else {
-          // No session data found — skip for a while
           await setNamingSkip(sessionId);
           await debugLog(`phase2: skipping session ${sessionId} (no session data)`);
         }
@@ -659,11 +594,10 @@ async function phase2(
   }
 }
 
-// Safety net: force-exit after 20s to prevent blocking tmux's #() command.
-// If phase2 (AI naming via claude -p) hangs, tmux won't start new monitor
-// invocations and the status bar goes stale.
+// If phase 2 (naming through `claude -p`) hangs, tmux starts no new monitor and the status bar goes
+// stale.
 setTimeout(() => process.exit(0), 20_000).unref();
 
 main().catch((err: unknown) => {
-  traceCatch(err); // never crash — just output nothing
+  traceCatch(err);
 });

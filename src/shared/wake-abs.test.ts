@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatWakeAbs } from "./wake-abs";
 
-// Timestamps built from local components — the formatter's day math is local-calendar.
+// Local components: the formatter's day math is local-calendar.
 const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 
 describe("formatWakeAbs", () => {

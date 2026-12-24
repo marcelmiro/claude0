@@ -4,16 +4,9 @@ import { retryOnDeadline } from "./deadline";
 import { traceCatch } from "./debug";
 
 /**
- * Session id from a claude process command line, or undefined.
- *
- * A `--fork-session` resume gets a BRAND-NEW session id — the `--resume` value is
- * only the source it copied from. Using it would alias the fork onto its parent:
- * both panes resolve to one session id, read one event log, and render the same
- * status (the symptom: a running parent makes a `ready` fork show running too).
- * So we return undefined here. The fork's real id can't come from the SessionStart
- * hook either — that fires with the PARENT id (the fork's own id isn't minted yet),
- * so the pane file it writes is wrong for a fork until discovery corrects it. Claude's
- * per-pid native file (`nativeSessionIdByPid`) has it.
+ * Undefined for a `--fork-session` launch: `--resume` names the parent there, and using it would
+ * show the parent's status on the fork. The SessionStart hook records the parent's id for a fork
+ * too; its own id is in Claude's per-pid native file (`nativeSessionIdByPid`).
  */
 export function sessionIdFromCommand(command: string): string | undefined {
   if (/--fork-session\b/.test(command)) return undefined;
@@ -23,35 +16,21 @@ export function sessionIdFromCommand(command: string): string | undefined {
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
-/** The id Claude0 dictated with `--session-id <uuid>` (create-only, so it IS the session's own id
- *  until a /clear starts another), or undefined. Holds for BOTH a Claude0 fork (whose hook
- *  records the parent id) and a Claude0-created session — it's on the command line the instant
- *  the pane launches, before any hook or native file exists. */
+/** claude0 passes `--session-id` for the sessions and forks it launches, so their id is known before any
+ *  hook or native file exists. It stays the session's own id until a /clear starts another. */
 export function dictatedSessionId(command: string): string | undefined {
   return command.match(new RegExp(`--session-id[\\s=]+(${UUID_RE.source})`))?.[1];
 }
 
 /**
- * Whether a `ps` command line is the Claude Code CLI itself, not an MCP server or other
- * helper under `~/.claude/` paths, and not a `grep`/`pgrep claude` probe. Matches "claude",
- * "/usr/local/bin/claude --flag", "node .../claude-code/cli.mjs"; rejects
- * "node /Users/x/.claude/local/mcp-server-foo/index.js". Judge grep by the program
- * name only: the rest of the line carries the session's AI name (`-n …`), free text.
+ * The CLI itself, not an MCP server or helper under `~/.claude/`, and not a `grep claude`. Judge grep
+ * by the program name only: the rest of the line holds the session's AI name (`-n …`), free text.
  */
 export function isClaudeCommand(command: string): boolean {
   if (/^(?:\S*\/)?[ep]?grep\s/.test(command)) return false;
   return /(?:^|\s|\/)claude(?:\s|$)/.test(command) || /\/claude-code\//.test(command);
 }
 
-/**
- * Finds running Claude Code CLI processes and maps them to TTYs.
- * Parses `ps -eo pid,tty,command` output to locate processes whose
- * command is the Claude CLI (`isClaudeCommand`), skipping entries with no
- * associated TTY.
- *
- * Which session each one runs is `paneSessionId`'s call, from the ids gathered here and the
- * SessionStart hook's record.
- */
 export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
   try {
     const output = await retryOnDeadline(() => Bun.$`ps -eo pid,tty,command`.quiet().text(), 5000, "ps");
@@ -63,11 +42,8 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
       const trimmed = line.trim();
       if (!trimmed) continue;
 
-      // Skip the header line
       if (trimmed.startsWith("PID")) continue;
 
-      // ps output format: PID TTY COMMAND (where COMMAND is the rest of the line)
-      // PID and TTY are fixed-width columns, COMMAND spans the remainder.
       const match = trimmed.match(/^\s*(\d+)\s+(\S+)\s+(.+)$/);
       if (!match) continue;
 
@@ -77,7 +53,7 @@ export async function findClaudeProcesses(): Promise<ClaudeProcess[]> {
 
       if (!isClaudeCommand(command)) continue;
 
-      // Skip entries with no associated TTY (macOS ps prints "??", Linux prints "?")
+      // No TTY: macOS ps prints "??", Linux "?".
       if (tty === "??" || tty === "?") continue;
 
       const pid = parseInt(pidStr, 10);

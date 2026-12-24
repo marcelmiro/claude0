@@ -1,8 +1,3 @@
-/**
- * The thread as exchanges (docs/portkey.md § The thread as reports): what folds into
- * "Worked", what stays visible, what the replies are, how one prompt's Claude turns split,
- * and how waits on the user and idle gaps come out of the time.
- */
 import { test, expect } from "bun:test";
 import {
   buildSteps,
@@ -89,7 +84,7 @@ test("a ToolSearch call (the harness loading tool schemas) makes no step of its 
 
 test("a step never crosses a Claude turn, and its time leaves out a wait on you", () => {
   const done: Turn = { role: "user", at: at(40), taskNotice: "bench finished", content: [] };
-  // Answered, a question carries `qa` and stays in view, out of the work the steps hold.
+  // Answered, a question carries `qa` and stays in view, out of the steps.
   const asked = tool("AskUserQuestion", 3, { answeredAt: at(13), qa: [{ q: "Which?", a: "core" }] });
   const [ex] = exchanges(
     items(
@@ -112,7 +107,7 @@ test("a step never crosses a Claude turn, and its time leaves out a wait on you"
   );
   expect(steps.map((st) => ({ note: st.note, ms: st.ms }))).toEqual([
     { note: "Asking.", ms: 9_000 }, // 1s → 20s, minus the 10s the question waited on you
-    { note: "", ms: 1_000 }, // the notice opening the second turn: an event line, not a toggle (report.js)
+    { note: "", ms: 1_000 }, // the notice opening the second turn
     { note: "Back.", ms: 9_000 }, // the 20s → 40s idle gap between the turns is in no step
   ]);
 });
@@ -158,7 +153,7 @@ test("turns before the first prompt in view form an exchange with no prompt", ()
 test("waits: each answered question or plan approval, plus the open one; overlaps merge", () => {
   const q = tool("AskUserQuestion", 10, { answeredAt: at(70) });
   const plan = tool("ExitPlanMode", 60, { answeredAt: at(80) });
-  const bash = tool("Bash", 90); // no answeredAt: not a wait
+  const bash = tool("Bash", 90);
   const spans = waitSpans([q, plan, bash], [ms(200), ms(230)]);
   expect(spans).toEqual([
     [ms(10), ms(80)],
@@ -172,7 +167,6 @@ test("the live row owns the last exchange while a turn runs, not while a new pro
   const turns = [user("one", 0), say("a", 1), user("two", 100)];
   const s = { status: "running", asked: false, dialog: false, compacting: false, sending: false };
   expect(liveOwned(turns, s, isPromptTurn)).toBe(true);
-  // A message sent mid-turn lands queued: the turn is still this exchange's.
   const mid: Turn = { role: "user", at: at(130), queued: true, content: [{ type: "text", text: "also B" }] };
   expect(liveOwned([...turns, tool("Bash", 120), mid], s, isPromptTurn)).toBe(true);
   expect(liveOwned(turns, { ...s, sending: true }, isPromptTurn)).toBe(false); // a prompt to an idle session hasn't landed
@@ -186,7 +180,7 @@ test("the live row owns the last exchange while a turn runs, not while a new pro
   expect(liveOwned([...turns, tool("Bash", 110)], { ...s, status: "waiting", dialog: true, pendingId: "t110" }, isPromptTurn)).toBe(false);
   expect(liveOwned(turns, { ...s, status: "ready", asked: true }, isPromptTurn)).toBe(true);
   expect(liveOwned(turns, { ...s, compacting: true }, isPromptTurn)).toBe(false);
-  expect(liveOwned([say("a", 1)], s, isPromptTurn)).toBe(false); // no prompt in the thread
+  expect(liveOwned([say("a", 1)], s, isPromptTurn)).toBe(false);
 });
 
 const notice = (s: number, summary = "bench finished", turnIndex?: number): Turn => ({
@@ -210,13 +204,13 @@ test("a background task finishing on an idle session is a further turn of the sa
   const exs = exchanges(items(user("go", 0), say("Started.", 60), notice(600), tool("Bash", 610), say("12% faster.", 660)), isPromptTurn);
   expect(exs).toHaveLength(1);
   expect(replies(exs[0]!)).toEqual(["Started.", "12% faster."]);
-  expect(exs[0]!.reply).toBe("12% faster."); // the newest, which the scroll-on-finish anchors to
+  expect(exs[0]!.reply).toBe("12% faster.");
   expect(workedMs(exs[0]!, [])).toBe(120_000);
-  expect(exs[0]!.work.map((x) => x.i)).toEqual([2, 3]); // a routine notice folds
+  expect(exs[0]!.work.map((x) => x.i)).toEqual([2, 3]);
 });
 
 test("Claude Code's turn numbers split the turns: peer messages and a delivery batch, each reply kept", () => {
-  // Client Data Pack, 14:18:49–14:25:59: 6s + 11s + 41s of work across 7 minutes.
+  // 6s + 11s + 41s of work across 7 minutes.
   const exs = exchanges(
     items(
       user("go", 0),
@@ -263,7 +257,7 @@ test("only the newest reply shows: every turn before it folds, questions include
   const { earlier, latest } = foldEarlier(exs[0]!.segs);
   expect(earlier.map((sg) => sg.reply)).toEqual(["Started.\n\nRunning: bench", "ink is blocked.\n\nNeeds you: pin it?"]);
   expect(latest.map((sg) => sg.reply)).toEqual(["Reviewer passed it.\n\nNeeds you: merge?"]);
-  expect(latest[0]!.convo).toHaveLength(1); // the peer message that woke it stays with it
+  expect(latest[0]!.convo).toHaveLength(1);
 });
 
 test("nothing folds with one reply, or when the only reply is the first turn's", () => {
@@ -347,19 +341,18 @@ const compact = (s: number, turnIndex?: number, command?: string): Turn => ({
 test("the render window and the thread agree on where an exchange starts", () => {
   const starts = (turns: Turn[]) => turns.map((t) => startsExchange(t, isPromptTurn));
   expect(starts([user("go", 0), say("a", 1), notice(5)])).toEqual([true, false, false]);
-  // A numbered autocompaction stays inside the exchange; a /compact, or an unnumbered one, opens.
   const mid = [{ ...user("go", 0), turnIndex: 4 }, tool("Bash", 1), compact(5, 4), say("b", 6)];
   expect(starts(mid)).toEqual([true, false, false, false]);
   expect(exchanges(items(...mid), isPromptTurn)[0]!.segs[0]!.convo.map((x) => x.i)).toEqual([2]);
   expect(starts([compact(5, 3, "/compact"), compact(9)])).toEqual([true, true]);
-  // A teammate delivery without a number (older transcripts) still opens one; a numbered one doesn't.
+  // A teammate delivery has no number on older transcripts.
   const oldPeer: Turn = { role: "user", at: at(9), teammate: [{ id: "a", summary: "", body: "hi" }], content: [] };
   expect(starts([user("go", 0), say("a", 1), oldPeer, { ...oldPeer, turnIndex: 7 }])).toEqual([true, false, true, false]);
 });
 
 test("an autocompaction as a turn starts carries the previous turn's number and stays inside the new turn", () => {
-  // Shape from a real transcript: two peer messages start turn 101, then the compaction
-  // stamped 100 lands 70s later, then the turn's work.
+  // Shape from a real transcript: two peer messages start turn 101, then a compaction stamped 100
+  // lands 70s later, then the turn's work.
   const exs = exchanges(
     items(
       { ...user("go", 0), turnIndex: 99 },

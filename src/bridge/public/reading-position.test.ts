@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { matchTop, reportBounds } from "./reading-position.js";
 
-// reading-position.js narrows the elements it queries with `instanceof HTMLElement`, which
-// Bun doesn't define: the fakes it queries are instances of a stand-in, set only here.
+// reading-position.js narrows with `instanceof HTMLElement`, which Bun doesn't define.
 class FakeHTMLElement {}
 const hadHTMLElement = "HTMLElement" in globalThis;
 beforeAll(() => {
@@ -17,7 +16,6 @@ const node = <T extends object>(fake: T): T => {
 };
 
 const box = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
-// A fake carrying only the members reading-position.js reads.
 // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a fake element with only the fields the reader touches
 const el = (fake: object) => fake as unknown as HTMLElement;
 const viewport = { ...box(60), scrollTop: 1000, clientHeight: 600 };

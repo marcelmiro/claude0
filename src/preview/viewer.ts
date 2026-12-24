@@ -1,10 +1,4 @@
-/**
- * `claude0 preview <windowId>` — the read-only transcript viewer the sidebar
- * opens in a tmux popup (docs/preview.md). It reads the result list the daemon
- * wrote, renders one transcript at a time, and talks back over the sidebar
- * socket: `preview-cursor` moves the sidebar's highlight as J/K flip results,
- * `preview-open` hands the open to the daemon (`openSession`) and exits.
- */
+/** `claude0 preview <windowId>`: the read-only transcript viewer (docs/preview.md). */
 import { appendFileSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { PATHS } from "../core/config";
 import { forgetTranscripts, getTranscript } from "../core/session-api";
@@ -17,16 +11,14 @@ import { isRecord, num, str, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
 import { errorText } from "../shared/error-text.js";
 
-/** What the daemon hands the viewer: the rows J/K flip through and where to start. */
 export interface PreviewFile {
   /** session ids, in the order the sidebar lists them */
   ids: string[];
   index: number;
-  /** seeds find — the search query, or "" from the inbox */
+  /** The search query, which seeds find, or "" from the inbox. */
   query: string;
 }
 
-/** A preview file as the daemon wrote it, or null without session ids. */
 function parsePreviewFile(v: unknown): PreviewFile | null {
   const ids = isRecord(v) ? strings(v.ids) : undefined;
   if (!isRecord(v) || !ids?.length) return null;
@@ -35,16 +27,12 @@ function parsePreviewFile(v: unknown): PreviewFile | null {
 
 export const previewPath = (windowId: string) => `${PATHS.dir}/preview/${windowId}.json`;
 const LOG = `${PATHS.dir}/preview.log`;
-/** Wrap width cap: past ~120 columns prose stops reading as lines. */
+/** Past ~120 columns prose stops reading as lines. */
 const MAX_TEXT = 120;
 /** Popup width that fits MAX_TEXT: border 2 + left margin 2 + gap 1 + scrollbar 1. */
 const POPUP_WIDTH = MAX_TEXT + 6;
 
-/**
- * `tmux display-popup` position and size: 92% of the work area right of the
- * sidebar (never wider than the text cap needs) by 90% of its height, centred
- * over it. A work area under 60 columns gets a centred 90% popup instead.
- */
+/** `tmux display-popup` flags that centre it over the work area right of the sidebar. */
 export function popupGeometry(o: { sidebar: number; width: number; height: number; statusLines: number; statusTop: boolean }): string[] {
   const left = o.sidebar + 1; // first column past the sidebar's pane border
   const areaW = o.width - left;
@@ -54,10 +42,10 @@ export function popupGeometry(o: { sidebar: number; width: number; height: numbe
   const h = Math.max(10, Math.round(areaH * 0.9));
   const x = left + Math.floor((areaW - w) / 2);
   const top = (o.statusTop ? o.statusLines : 0) + Math.floor((areaH - h) / 2);
-  // -y names the popup's BOTTOM row: tmux subtracts the height from it
+  // -y names the popup's bottom row: tmux subtracts the height from it.
   return ["-x", String(x), "-y", String(top + h), "-w", String(w), "-h", String(h)];
 }
-/** Neighbours bigger than this load on demand — a 100MB transcript costs ~570MB RSS to parse. */
+/** A 100MB transcript costs ~570MB RSS to parse, so bigger neighbours load on demand. */
 const PREFETCH_MAX_BYTES = 30 * 1024 * 1024;
 
 interface Loaded {
@@ -87,7 +75,7 @@ function log(msg: string): void {
   }
 }
 
-/** One command per connection — the renderer reads only a connection's first line. */
+/** One command per connection: the renderer reads only a connection's first line. */
 function send(line: string): Promise<void> {
   return new Promise<void>((resolve) => {
     Bun.connect({
@@ -130,7 +118,6 @@ async function transcriptBytes(id: string): Promise<number> {
   return total;
 }
 
-/** Find words: every whitespace-separated term; 1-char terms only when alone. */
 export function findWords(query: string): string[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length > 1 ? words.filter((w) => w.length > 1) : words;
@@ -148,7 +135,7 @@ export function findMatches(doc: Doc, words: string[]): Match[] {
   return out.sort((a, b) => a.line - b.line || a.from - b.from);
 }
 
-/** Where to open: the first match on the earliest line holding the most distinct query words. */
+/** The first match on the earliest line holding the most distinct query words. */
 export function bestMatch(matches: Match[]): number {
   const words = new Map<number, Set<string>>();
   for (const m of matches) words.set(m.line, (words.get(m.line) ?? new Set()).add(m.word));
@@ -172,7 +159,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
     return;
   }
   const preview = parsePreviewFile(file);
-  // a daemon still running older code writes another shape — say so instead of a silent flash
+  // A daemon still running older code can write another shape.
   if (!preview) {
     log(`open window=${windowId} no session ids in the preview file (daemon needs a restart?)`);
     return;
@@ -184,7 +171,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   let top = 0;
   let matches: Match[] = [];
   let cur = -1;
-  let status = ""; // "loading…" / "no transcript"
+  let status = "";
 
   const cache = new Map<string, Loaded>();
   const pending = new Map<string, Promise<Loaded>>();
@@ -238,7 +225,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
     clampTop(doc);
   };
 
-  /** Recompute matches for the current doc; `seed` places the view at the best one (else the end). */
+  /** `seed` places the view at the best match, else at the end. */
   function refind(seed: boolean): void {
     const l = current();
     if (!l) return;
@@ -263,8 +250,7 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
       const right = "↵ find  ⎋ cancel";
       return ` ${fg(C.peach, "/")} ${fg(C.fg, editing)}${fg(C.peach, "▏")}${" ".repeat(Math.max(1, w - 5 - Bun.stringWidth(editing) - right.length))}${fg(C.dim, right)}`;
     }
-    // [key, label]; while find is active its result rides on the n/N hint, which stays
-    // at any width — "no matches" is the only sign a find came up empty
+    // `always` hints stay at any width: "no matches" is the only sign a find came up empty.
     const find: [string, string][] = !query
       ? []
       : matches.length

@@ -6,29 +6,20 @@ import { clientActivityPresence } from "./presence";
 import { traceCatch } from "./debug";
 import { FIELD_SEP, mostActive, mostActiveClient, parseTmuxRows, tmuxFormat, tmuxRows } from "./tmux-rows";
 
-/** Plain shells, as `pane_current_command`/window names — the shared answer to
- *  "is this pane just sitting at a shell?" (reset keep-list, restore-sessions
- *  safety check, sidebar corpse detection). */
 export const SHELL_NAMES = ["zsh", "bash", "fish", "sh"];
 
 /**
- * Where to open a new window: the user's tmux session and its active window, as
- * `session:windowId`.
- *
- * Prefers the session of the most recently active attached client: the bridge runs as a detached
- * background process, so `display-message -p '#S'` would resolve to tmux's
- * most-recently-active session — non-deterministic, and not necessarily the one
- * the user is sitting in. Targeting the attached client keeps phone-created
- * sessions landing where the user actually works. Falls back to the current
- * session when nothing is attached.
+ * Where to open a new window: the most recently active client's session and its active window, as
+ * `session:windowId`. The bridge has no client of its own, so `display-message -p '#S'` names
+ * whichever session tmux used last, not necessarily the one the user sits in; it is only the
+ * fallback with no client attached.
  */
 export async function getMainSession(): Promise<string | null> {
   try {
-    // An attached client's session is the user's real session; the bridge isn't a client.
     const attached = mostActive(await tmuxRows(["list-clients"], ["client_activity", "client_session"]))?.client_session;
     const session = attached || (await Bun.$`tmux display-message -p '#S'`.quiet().text()).trim();
     if (!session) return null;
-    // Return session:windowId so new-window -a inserts after the active window
+    // With the window id, `new-window -a` inserts right after the active window.
     const windowId = (await Bun.$`tmux display-message -t ${session} -p '#{window_id}'`.quiet().text()).trim();
     return windowId ? `${session}:${windowId}` : session;
   } catch (err) {
@@ -38,10 +29,8 @@ export async function getMainSession(): Promise<string | null> {
 }
 
 /**
- * Split `line` at the first `sep`: the head is a fixed field, the rest keeps any further
- * `sep` hits. A `-F` parser peels its fixed fields off the front with this, so the
- * free-text field a format ends on (a session or window name, a path) can't shift them.
- * Null when `sep` is absent.
+ * A `-F` parser peels its fixed fields off the front with this, so the free-text field a format
+ * ends on can hold `sep` without shifting them. Null when `sep` is absent.
  */
 export function splitOnce(line: string, sep: string): [string, string] | null {
   const i = line.indexOf(sep);
@@ -49,14 +38,12 @@ export function splitOnce(line: string, sep: string): [string, string] | null {
 }
 
 /**
- * tmux rewrites `:` and `.` in a session name to `_`, so the first `:` after
- * `#{session_name}` always ends it. The window name is the free-text tail; the path
- * before it ends at the first `FIELD_SEP` — the one field order can't make exact, since a
- * window name and a path can each hold any printable text.
+ * tmux rewrites `:` and `.` in a session name to `_`, so the first `:` after `#{session_name}`
+ * always ends it. The path ends at the first `FIELD_SEP`, the one split that isn't exact: a path
+ * and a window name can each hold any text.
  */
 export const PANE_FORMAT = `#{pane_tty} #{pane_id} #{window_index} #{session_name}:#{pane_current_path}${FIELD_SEP}#{window_name}`;
 
-/** One `PANE_FORMAT` line, or null when it isn't one. */
 export function parsePaneLine(line: string): PaneInfo | null {
   const [tty, paneId, windowIndex, ...rest] = line.split(" ");
   const session = splitOnce(rest.join(" "), ":");
@@ -72,10 +59,7 @@ export function parsePaneLine(line: string): PaneInfo | null {
   };
 }
 
-/**
- * List all tmux panes across every session and window.
- * Returns an empty array if tmux is not running or the command fails.
- */
+/** Empty when tmux fails or hangs too, so an empty list doesn't mean there are no panes. */
 export async function listPanes(): Promise<PaneInfo[]> {
   try {
     const output = await retryOnDeadline(() => Bun.$`tmux list-panes -a -F ${PANE_FORMAT}`.quiet().text(), 5000, "tmux list-panes");
@@ -91,10 +75,9 @@ export async function listPanes(): Promise<PaneInfo[]> {
   }
 }
 
-/** `#{session_name}` before a `:` for the reason on `PANE_FORMAT`; the cwd is the free-text tail. */
+/** The `:` ends the session name, as in `PANE_FORMAT`; the free-text path is last. */
 export const PANE_COORD_FORMAT = "#{pane_id} #{window_index}.#{pane_index} #{session_name}:#{pane_current_path}";
 
-/** One `PANE_COORD_FORMAT` line → the pane and its resurrect coordinate (`session:window.pane`), or null. */
 export function parsePaneCoordLine(line: string): PaneCoord | null {
   const [paneId, windowPane, ...rest] = line.split(" ");
   const session = splitOnce(rest.join(" "), ":");
@@ -102,10 +85,9 @@ export function parsePaneCoordLine(line: string): PaneCoord | null {
   return { paneId, coord: `${session[0]}:${windowPane}`, cwd: session[1] };
 }
 
-/** `#{session_name}` before a `:` for the reason on `PANE_FORMAT`; the window name is the free-text tail. */
+/** The `:` ends the session name, as in `PANE_FORMAT`; the free-text window name is last. */
 export const WINDOW_FORMAT = "#{window_index} #{session_name}:#{window_name}";
 
-/** One `WINDOW_FORMAT` line, or null when it isn't one. */
 export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "windowIndex" | "windowName"> | null {
   const index = splitOnce(line, " ");
   const session = index && splitOnce(index[1], ":");
@@ -114,15 +96,9 @@ export function parseWindowLine(line: string): Pick<PaneInfo, "sessionName" | "w
 }
 
 /**
- * Capture the given tmux pane's visible content plus up to 50 lines of scrollback above it.
- * Pass escapes: true to include ANSI escape sequences (for color rendering).
- * Returns an empty string if the pane doesn't exist or tmux isn't running.
- *
- * Scraper-fallback width caveat: `detectStatus` patterns assume a wide
- * enough pane that the spinner/prompt lines don't wrap. Claude0 launches sessions with
- * `tmux new-window` (inherits the client width) and must not reflow existing panes,
- * so there is no `new-session -x 120` site to pin. This only affects
- * sessions on the scraper path; the native and hook-log statuses are width-independent.
+ * The pane's visible text plus up to 50 lines of scrollback; "" when tmux fails.
+ * `detectStatus` patterns need a pane wide enough that the spinner and prompt lines don't wrap.
+ * Don't reflow a pane to get that: only sessions without a native or hook-log status depend on it.
  */
 export async function capturePane(paneId: string, options?: { escapes?: boolean }): Promise<string> {
   try {
@@ -136,36 +112,24 @@ export async function capturePane(paneId: string, options?: { escapes?: boolean 
   }
 }
 
-/**
- * Rename a tmux window.
- */
 export async function renameWindow(sessionName: string, windowIndex: number, name: string): Promise<void> {
   try {
-    // Use Bun.spawnSync instead of Bun.$ to avoid a Bun shell bug where
-    // multiple interpolated variables with Unicode chars (like ⚡) cause
-    // internal variable names to leak into arguments.
+    // Not Bun.$: with several interpolated variables holding characters like ⚡, its internal
+    // variable names leak into the arguments.
     Bun.spawnSync(["tmux", "rename-window", "-t", `${sessionName}:${windowIndex}`, name]);
   } catch (err) {
     traceCatch(err);
-    // window may have closed
   }
 }
 
-/**
- * Kill a tmux pane by its ID.
- */
 export async function killPane(paneId: string): Promise<void> {
   try {
     await Bun.$`tmux kill-pane -t ${paneId}`.quiet();
   } catch (err) {
     traceCatch(err);
-    // pane may already be gone
   }
 }
 
-/**
- * Get the current window name for a tmux session:window.
- */
 export async function getWindowName(sessionName: string, windowIndex: number): Promise<string> {
   try {
     const output = await Bun.$`tmux display-message -t ${sessionName}:${windowIndex} -p '#{window_name}'`.quiet().text();
@@ -176,11 +140,7 @@ export async function getWindowName(sessionName: string, windowIndex: number): P
   }
 }
 
-/**
- * Display a brief message in the tmux status bar.
- * Uses -c to target the most recently active client, so it works from
- * background processes that aren't attached to a tmux client.
- */
+/** `-c` names a client, so it works from background processes that aren't attached to one. */
 export async function displayMessage(message: string): Promise<void> {
   try {
     const client = await mostActiveClient();
@@ -189,11 +149,10 @@ export async function displayMessage(message: string): Promise<void> {
     }
   } catch (err) {
     traceCatch(err);
-    // no tmux clients attached
   }
 }
 
-/** Run one `tmux send-keys`. False when tmux refused it, which means the pane closed: nothing was typed. */
+/** False when tmux refused the keys, which means the pane closed and nothing was typed. */
 function typeInto(paneId: string, args: string[]): boolean {
   try {
     return Bun.spawnSync(["tmux", "send-keys", "-t", paneId, ...args]).exitCode === 0;
@@ -204,16 +163,8 @@ function typeInto(paneId: string, args: string[]): boolean {
 }
 
 /**
- * Send literal text followed by Enter to a tmux pane.
- *
- * The text and the Enter MUST be separate tmux writes with a gap between them.
- * A chained `send-keys -l text ; send-keys Enter` (one coalesced write) makes the
- * bytes arrive in a single burst, which Claude's TUI reads as a *paste*: the
- * trailing `\r` is absorbed as a newline inside the input box instead of
- * submitting, so the message sits in the prompt unsent (and stacks up on retry).
- * This is the same coalescing hazard documented in `sendKeysSequential`. Sending
- * the text, pausing, then sending a standalone Enter lets Claude commit the input
- * and interpret the Enter as a submit.
+ * The text and the Enter must be separate writes with a gap between them: in one burst Claude's TUI
+ * reads them as a paste, and the Enter becomes a newline in the input box instead of a submit.
  */
 export async function sendTextAndEnter(paneId: string, text: string): Promise<boolean> {
   if (!(await sendLiteral(paneId, text))) return false;
@@ -221,39 +172,33 @@ export async function sendTextAndEnter(paneId: string, text: string): Promise<bo
   return sendKey(paneId, "Enter");
 }
 
-/** Send a single tmux key/chord (e.g. "Up", "Enter", "Escape", "C-u") to a pane. False: see `typeInto`. */
+/** `key` is a tmux key name ("Up", "C-u"). False: see `typeInto`. */
 export async function sendKey(paneId: string, key: string): Promise<boolean> {
   return typeInto(paneId, [key]);
 }
 
-/** Send literal text to a pane WITHOUT a trailing Enter (cf. sendTextAndEnter). False: see `typeInto`. */
+/** Sends no Enter. False: see `typeInto`. */
 export async function sendLiteral(paneId: string, text: string): Promise<boolean> {
-  // `--` ends option parsing: a message starting with `-` (a bullet list) is otherwise
-  // read by tmux as a flag ("invalid flag"), and nothing is typed.
+  // `--` ends option parsing: tmux reads a message starting with `-` (a bullet list) as a flag
+  // otherwise, and types nothing.
   return typeInto(paneId, ["-l", "--", text]);
 }
 
 /**
- * Send text wrapped in bracketed-paste markers (`ESC[200~ … ESC[201~`), i.e. exactly what
- * a real terminal paste looks like. This is the trigger that makes Claude Code's TUI treat
- * an image file path as an inline `[Image #N]` attachment (verified live: a BARE
- * `send-keys -l <path>` stays literal text; the bracketed-paste form attaches). Claude
- * base64-embeds the file's bytes at paste time, so the file must exist now but is safe to
- * delete after submit.
+ * Bracketed-paste markers make this a terminal paste, which is what gets an image path attached as
+ * `[Image #N]`; typed bare, the path stays text. Claude reads the file's bytes at paste time, so it
+ * must exist now and can be deleted after submit.
  */
 export async function sendBracketedPaste(paneId: string, text: string): Promise<boolean> {
   return typeInto(paneId, ["-l", `\x1b[200~${text}\x1b[201~`]);
 }
 
-/** A window `openClaudeWindow` opened, with claude as its only pane. */
 export type ClaudeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex"> & { windowId: string };
 
 const NEW_WINDOW_FIELDS = ["pane_id", "window_id", "window_index", "session_name"] as const;
 
-/** `new-window -P` output in this format: session_name is the free-text tail. */
 export const NEW_WINDOW_FORMAT = tmuxFormat(NEW_WINDOW_FIELDS);
 
-/** `new-window -P` output (one `NEW_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
 export function parseNewWindow(out: string): ClaudeWindow | null {
   const [row] = parseTmuxRows(NEW_WINDOW_FIELDS, out);
   if (!row?.pane_id || !row.window_id || !row.window_index || !row.session_name) return null;
@@ -271,14 +216,12 @@ interface ClaudeWindowOptions {
 }
 
 /**
- * Start Claude in a new tmux window: the only way claude0 opens one. Throws when tmux refused
- * or reported no window back.
- *
- * `-d`: a non-detached `new-window` never returns to a process with no terminal, and it would
- * steal the focus of whoever is at the desk. The caller selects the window if it should show.
+ * The only way claude0 opens a Claude window. Throws when tmux refused or reported no window back.
+ * `-d`: a non-detached `new-window` never returns to a process with no terminal, and it would steal
+ * the focus of whoever is at the desk. The caller selects the window if it should show.
  * One string, not a word list: tmux runs that through `$SHELL -c`, and only a shell gives the
- * bridge's and the daemon's windows the PATH and environment claude needs. The trailing login
- * shell keeps the window open after claude exits, so a failed launch can be read.
+ * bridge's and the daemon's windows the PATH and environment claude needs. The trailing login shell
+ * keeps the window open after claude exits, so a failed launch can be read.
  */
 export async function openClaudeWindow(launch: ClaudeLaunch, { dir, after, name, banner }: ClaudeWindowOptions): Promise<ClaudeWindow> {
   const command = `${banner ? `echo ${shellQuote(banner)}; ` : ""}${claudeCommand(launch)}; exec ${USER_SHELL} -l`;
@@ -291,15 +234,9 @@ export async function openClaudeWindow(launch: ClaudeLaunch, { dir, after, name,
 }
 
 /**
- * Send keys ONE AT A TIME with a small gap between them.
- *
- * tmux coalesces a multi-key `send-keys` into a single write, and Claude's TUI
- * then silently DROPS arrow-key escape sequences (`Down`/`Right` = `\e[B`/`\e[C`)
- * and mangles rapid digit toggles when they arrive back-to-back — verified live:
- * batched `Down Down Enter` selected the default option, not the third. Spacing the
- * keys out makes every one register in order. The 250ms gap is empirically the
- * floor that reliably lands a multiSelect digit→digit→Right→Enter sequence (130ms
- * dropped keys; 250ms verified live end-to-end).
+ * One key at a time: tmux sends a batch in one write, and Claude's TUI then drops arrow keys and
+ * mangles quick digits. 250ms is the shortest gap that landed a multi-select's digit, digit, Right,
+ * Enter; 130ms dropped keys.
  */
 async function sendKeysSequential(paneId: string, keys: string[]): Promise<boolean> {
   for (const key of keys) {
@@ -310,53 +247,29 @@ async function sendKeysSequential(paneId: string, keys: string[]): Promise<boole
 }
 
 /**
- * Answer an on-screen AskUserQuestion by pressing the option's NUMBER.
- *
- * Claude's question menu is numbered (`1. Apple`, `2. Banana`, …), so the digit is
- * an ABSOLUTE selector — it can't be thrown off by where the cursor starts or by
- * arrow keys being dropped (the old `Down`×n navigation silently picked the first
- * option; verified live). Keys go out sequentially via `sendKeysSequential`.
- *
- * - single-select (`number`): press the option's digit, then `Enter`. On current
- *   Claude (2.1.x) the digit alone auto-submits, so the `Enter` is a harmless no-op
- *   on the empty composer; it's kept as a fallback for older builds where the digit
- *   only highlighted and `Enter` did the submitting.
- * - multiSelect (`number[]`): press each option's digit to toggle its checkbox,
- *   then `Right` (to the Submit tab) + `Enter`.
- *
- * The bridge resolves sessionId→paneId before calling. Callers check first that the
- * picker is on screen (`isQuestionPickerOpen`).
- * False when the pane closed before every key landed.
+ * Answers the on-screen AskUserQuestion with option numbers: a digit picks the same option wherever
+ * the cursor is, and arrow keys can get dropped. Check first that the picker is on screen
+ * (`isQuestionPickerOpen`). False when the pane closed before every key landed.
  */
 export async function answerQuestion(paneId: string, selections: (number | number[])[]): Promise<boolean> {
   if (!(await sendKeysSequential(paneId, answerKeys(selections)))) return false;
-  // Recent Claude versions add a "Review your answers" confirmation on the Submit tab
-  // (❯ 1. Submit answers). The sequence above ends with an Enter that submits it — but
-  // on a busy pane that Enter can arrive before the review screen has painted and get
-  // dropped, leaving the answers selected but unconfirmed (the failure the bridge hit).
-  // Confirm from the live pane and re-press Enter only when the review is still showing.
+  // The keys end with the Enter that submits the "Review your answers" screen. A busy pane can get
+  // it before that screen has painted and drop it, so press it again, but only while the screen
+  // still shows.
   if (await isAnswerReviewOpen(paneId)) return sendKey(paneId, "Enter");
   return true;
 }
 
-/**
- * Whether the AskUserQuestion "Review your answers" confirmation screen is still on-screen
- * (its `❯ 1. Submit answers` / `Ready to submit your answers?` prompt). Scoped narrowly so
- * it fires ONLY for an unconfirmed review — not for a mid-widget state — so the extra Enter
- * can't mis-answer a question tab.
- */
+/** Matches only the unconfirmed review screen, so the extra Enter can't answer a question tab. */
 async function isAnswerReviewOpen(paneId: string): Promise<boolean> {
-  await Bun.sleep(400); // let the review screen finish painting before we sample it
+  await Bun.sleep(400); // let the review screen finish painting
   const bottom = (await capturePane(paneId)).split("\n").slice(-20).join("\n");
   return /Ready to submit your answers\?|❯\s*1\.\s*Submit answers/.test(bottom);
 }
 
 /**
- * Whether the AskUserQuestion widget is actually on-screen right now. Gates the
- * send-keys answer fallback: keystrokes fired at a pane that isn't showing the picker
- * (spinner, plain composer) are silently swallowed, so answering must fail honestly
- * instead of reporting ok. Samples after a short settle so a widget mid-repaint isn't
- * misread as absent (same discipline as `isAnswerReviewOpen`).
+ * Check before sending answer keys: a pane that isn't showing the picker swallows them silently.
+ * The pause keeps a widget caught mid-repaint from reading as absent.
  */
 export async function isQuestionPickerOpen(paneId: string): Promise<boolean> {
   await Bun.sleep(400);
@@ -364,11 +277,10 @@ export async function isQuestionPickerOpen(paneId: string): Promise<boolean> {
 }
 
 /**
- * Scroll a fullscreen (alt-screen) Claude pane back to its bottom. A native picker that
- * arrives while the user is scrolled up renders in the scrolled-away part (only a
- * "Waiting for your answer (ctrl+End) ↓" pill shows), so every on-screen pre-flight reads
- * it as absent. Ctrl+End is Claude's `scroll:bottom`: a no-op at the bottom, and it leaves
- * a draft and its cursor alone. Callers sample after their own settle.
+ * Scroll a fullscreen Claude pane to its bottom. A picker that arrives while the user is scrolled
+ * up is off-screen (only a "Waiting for your answer (ctrl+End) ↓" pill shows), so every on-screen
+ * check reads it as absent. Ctrl+End does nothing at the bottom, and leaves a draft and its cursor
+ * alone.
  */
 export async function scrollToBottom(paneId: string): Promise<void> {
   try {
@@ -376,18 +288,14 @@ export async function scrollToBottom(paneId: string): Promise<void> {
     if (alt === "1") await sendKey(paneId, "C-End");
   } catch (err) {
     traceCatch(err);
-    // pane may have closed
   }
 }
 
 /**
- * Whether the user is demonstrably at the desk looking at this pane: active tmux
- * window + attached client + a client keystroke inside the presence window. TS port
- * of the three probes in `question-pretooluse.sh`'s focus gate (cli.ts) — keep the
- * two in sync. Polarity is the OPPOSITE of the gate's: this feeds the hold's release
- * check, so any probe error/ambiguity returns false (keep holding), whereas the gate
- * fails toward the native widget (don't intercept). Only a positively-confirmed
- * presence releases.
+ * Whether the user is at the desk looking at this pane. Keep the three probes in sync with the
+ * focus gate of `question-pretooluse.sh` (cli.ts), but not its polarity: this one releases a hold,
+ * so any error or doubt returns false (keep holding), while the gate fails toward the native
+ * widget.
  */
 export async function atDeskFocus(paneId: string): Promise<boolean> {
   try {
@@ -397,8 +305,6 @@ export async function atDeskFocus(paneId: string): Promise<boolean> {
     if (!session) return false;
     const clients = (await Bun.$`tmux list-clients -t ${session}`.quiet().text()).trim();
     if (!clients) return false;
-    // Presence = a client of this session typed within the window. Only a positive
-    // "present" releases — "unknown" keeps holding.
     return (await clientActivityPresence(session)) === "present";
   } catch (err) {
     traceCatch(err);
@@ -407,10 +313,8 @@ export async function atDeskFocus(paneId: string): Promise<boolean> {
 }
 
 /**
- * Whether the picker's "Type something." inline input has focus. In that state digits
- * type characters instead of selecting an option — no key is safe to send. The tell is
- * the `ctrl+g to edit` footer hint, which only renders while that row is focused.
- * Pure classifier, exported for tests.
+ * Whether the picker's "Type something." row has focus: digits then type text instead of picking an
+ * option, so no key is safe to send. The `ctrl+g to edit` footer shows only while it does.
  */
 export function freeTextRowFocused(capturedOutput: string): boolean {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
@@ -418,10 +322,8 @@ export function freeTextRowFocused(capturedOutput: string): boolean {
 }
 
 /**
- * The keystroke for the native picker's own "Chat about this" row, read from the
- * RENDERED capture — never computed from the question spec, so it survives layout
- * differences (multi-question tabs, option-count changes). Null when the row isn't
- * identifiable. Pure classifier, exported for tests.
+ * The digit of the picker's own "Chat about this" row, read from the screen and never computed from
+ * the question, so it survives layout differences. Null when the row isn't found.
  */
 export function chatRowKey(capturedOutput: string): string | null {
   const bottom = capturedOutput.trimEnd().split("\n").slice(-20).join("\n");
@@ -430,42 +332,30 @@ export function chatRowKey(capturedOutput: string): string | null {
 }
 
 /**
- * Drive the on-screen picker's "Chat about this" row — the un-held equivalent of the
- * hook's clarify decision (the tool resolves as decline-and-wait, then the phone's
- * typed message continues the conversation). Pre-flights from a fresh capture: no
- * picker, or a permission prompt (also digit-actionable — a digit here would answer
- * it), or a focused free-text row → `not-presented`, nothing sent. A visible picker whose chat
- * row can't be parsed (future copy change) falls back to Escape, which declines the
- * question the blunter way but still yields the turn for the follow-up message.
- * Returns why it declined nothing, or null once the key is sent.
+ * Press the picker's "Chat about this" row: Claude gives up the question and waits for the phone's
+ * message, as after the hook's clarify decision.
+ * Sends nothing (`not-presented`) without a picker, over a permission prompt (a digit would answer
+ * it), or on a focused free-text row. When the chat row can't be read, Escape declines the question
+ * instead, which still yields the turn for that message. Null once the key is sent.
  */
 export async function clarifyQuestion(paneId: string): Promise<"not-presented" | "no-pane" | null> {
-  await Bun.sleep(400); // settle, matching isQuestionPickerOpen's repaint discipline
+  await Bun.sleep(400); // settle, as in isQuestionPickerOpen
   const captured = await capturePane(paneId);
   if (!questionPickerVisible(captured) || isPermissionPrompt(captured)) return "not-presented";
   if (freeTextRowFocused(captured)) return "not-presented";
   return (await sendKey(paneId, chatRowKey(captured) ?? "Escape")) ? null : "no-pane";
 }
 
-/**
- * Dispatch to the right keystroke model by question count (the two are different
- * widgets — see `questionAnswerKeys` vs `multiQuestionKeys`). A single-question
- * answer is a 1-element array; N>1 is the tabbed prompt.
- */
+/** One question and several are different widgets. */
 export function answerKeys(selections: (number | number[])[]): string[] {
   return selections.length === 1 ? questionAnswerKeys(selections[0]!) : multiQuestionKeys(selections);
 }
 
 /**
- * Pure key-sequence builder for `answerQuestion` (extracted for testability).
- * `selection` is 0-based; the emitted digit is 1-based to match the menu labels.
- *
- * - single-select (`number`): `[String(idx + 1), "Enter"]` — on current Claude (2.1.x)
- *   the digit auto-submits (verified live) so the `Enter` is a no-op on the empty
- *   composer; kept as a fallback for older builds where the digit only highlighted and
- *   `Enter` did the submitting.
- * - multiSelect (`number[]`): de-duped + ascending digits (toggle each), then
- *   `Right`+`Enter` (→ Submit tab, then submit).
+ * `selection` is 0-based, the menu's digits 1-based.
+ * A single-select digit submits by itself on current Claude (2.1.x). The Enter does nothing there,
+ * on the empty composer; older builds only highlighted the option and need it.
+ * A multi-select's digits toggle, then `Right` moves to the Submit tab.
  */
 export function questionAnswerKeys(selection: number | number[]): string[] {
   if (typeof selection === "number") {
@@ -475,58 +365,36 @@ export function questionAnswerKeys(selection: number | number[]): string[] {
   return [...sorted.map((idx) => String(idx + 1)), "Right", "Enter"];
 }
 
-/** 1-based menu digits for one question's selection (single → [digit]; multi →
- *  ascending de-duped digits; empty multi → []). Used per-question by `multiQuestionKeys`. */
 function selectionDigits(selection: number | number[]): string[] {
   if (typeof selection === "number") return [String(selection + 1)];
   return [...new Set(selection)].sort((a, b) => a - b).map((idx) => String(idx + 1));
 }
 
 /**
- * Key sequence for a MULTI-question AskUserQuestion (N>1), which renders as
- * Left/Right-navigable tabs ending in a Submit tab — a different widget from the
- * single-question menu (hence a separate builder from `questionAnswerKeys`).
- *
- * `selections[i]` is question i's answer (0-based option indices): a `number` for
- * single-select, a `number[]` for multi-select (may be empty — an unanswered
- * multi-select is allowed to submit).
- *
- * Model (LIVE-VERIFIED on claude 2.1.x, 2026-07-01, two real prompts):
- *   1. `Left` × N to clamp focus onto the first question tab. The prompt opens on
- *      Q1, but relative arrows can't assume that; `Left` is a no-op at the leftmost
- *      tab (verified — it does NOT wrap), so over-pressing is safe and N covers the
- *      worst case (focus parked on the Submit tab, N tabs to the right of Q1).
- *   2. For each question in order:
- *      - single-select: press the option digit. This selects AND auto-advances to
- *        the next tab (→ Submit after the last question) — so NO `Right` follows.
- *      - multi-select: press the option digit(s) to toggle (no auto-advance), then
- *        `Right` to step to the next tab. An empty multi-select emits just `Right`.
- *   3. `Enter` on the Submit tab.
- * A bare digit selects/toggles within a question (no per-question Enter — that is
- * only the single-question menu's behaviour).
+ * Keys for several questions, which show as tabs ending in a Submit tab (checked live on Claude
+ * 2.1.x).
+ * `Left` once per question brings focus to the first tab from any other, the Submit tab included;
+ * it doesn't wrap, so extra presses are safe.
+ * A single-select digit also moves to the next tab, so no `Right` follows it. A multi-select's
+ * digits only toggle, so `Right` moves on, even with none chosen. No question takes an Enter of its
+ * own.
  */
 export function multiQuestionKeys(selections: (number | number[])[]): string[] {
   const keys: string[] = [];
   for (let i = 0; i < selections.length; i++) keys.push("Left");
   for (const selection of selections) {
     keys.push(...selectionDigits(selection));
-    // Single-select auto-advances on the digit; multi-select (incl. empty) needs Right.
     if (Array.isArray(selection)) keys.push("Right");
   }
   keys.push("Enter");
   return keys;
 }
 
-/**
- * Switch to the target tmux pane directly via tmux commands.
- * Works from within a tmux display-popup since tmux commands are server-side.
- */
 export async function switchToPane(paneId: string, sessionName: string, windowIndex: number): Promise<void> {
   try {
     await Bun.$`tmux select-window -t ${sessionName}:${windowIndex}`.quiet();
     await Bun.$`tmux select-pane -t ${paneId}`.quiet();
   } catch (err) {
     traceCatch(err);
-    // ignore — pane may have closed between selection and switch
   }
 }

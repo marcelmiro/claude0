@@ -1,16 +1,11 @@
 #!/usr/bin/env bun
 /**
- * `bun run lint`: bun lint in three passes, because a type-aware rule reads a file's types from the
- * program it belongs to: portkey's browser JS has its own (tsconfig.web.json: the DOM, `/` imports),
- * its service worker another (tsconfig.sw.json: the WebWorker lib; against the DOM its worker APIs
- * read as `any` and an unawaited `clients.claim()` passes), everything else is the Bun program
- * (tsconfig.json). Extra arguments go to every pass, so the pre-commit hook's `--staged` lints only
- * staged files. Every pass runs; any failing fails it. Then the quiet-catch check (quiet-catches.ts)
- * over the Bun program's TypeScript (scripts/ included) and portkey's page modules and service
- * worker, or only the staged ones under `--staged`, and the detached-comment check
- * (detached-comments.ts) over the same files. A whole run also fails an export no other file uses
- * (unused-exports.ts); a staged one skips it, since that needs every file.
- * src/shared/ is left out: the bridge imports it too, so it has no one traceCatch to call.
+ * bun lint in three passes, because a type-aware rule reads a file's types from the program it
+ * belongs to. The service worker has its own (tsconfig.sw.json): against the DOM its worker APIs
+ * read as `any`, and an unawaited `clients.claim()` passes.
+ *
+ * src/shared/ skips the quiet-catch check: the bridge imports it too, so it has no one traceCatch
+ * to call. The unused-export check needs every file, so a `--staged` run skips it.
  */
 import "./require-bun";
 import { detachedComments } from "./detached-comments";

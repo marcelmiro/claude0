@@ -1,21 +1,7 @@
 /**
- * Transcript parsing — resolved conversational history only.
- *
- * Reads a Claude Code JSONL transcript into ordered `TranscriptTurn`s. Per A5 (test/fixtures/SCHEMA.md), conversational records have a
- * top-level `type` of `user` | `assistant`; everything else (mode, permission-mode,
- * last-prompt, ai-title, system, file-history-snapshot, …) is meta and dropped —
- * EXCEPT a `queued_command` prompt attachment, which is a real human message consumed
- * mid-turn (see `isQueuedPromptAttachment`) and maps to a `queued` user turn, and the
- * `compact_boundary` system record, whose metadata `parseActiveBranch` puts on the summary turn.
- * A record nests an Anthropic `message` whose `content` is either a string
- * (→ one text block) or an array of blocks.
- *
- * SCOPE (A3, same file): pending interactions are NOT here — a tool awaiting approval has no
- * record until resolved. Pending data comes from the PreToolUse hook's
+ * Transcript parsing: what was said and done, never what is pending. A tool awaiting approval has
+ * no record until it is resolved (A3 in test/fixtures/SCHEMA.md); pending calls come from the hook
  * event log (`hook-events.ts`).
- *
- * Tolerant by contract: unknown keys ignored, a truncated/half-written final line
- * is dropped (per-line try/parse). Forward-compat with claude minor versions.
  */
 
 import type { CompactInfo, RecordBlock, RecordContent, ToolUseResult, TranscriptBlock, TranscriptRecord, TranscriptTurn } from "../types";
@@ -25,76 +11,63 @@ import { isRecord } from "./parse";
 import { traceCatch } from "./debug";
 
 /**
- * Slash-command runner records (`/compact`, `/clear`, …). Claude Code emits these
- * as `user` turns wrapped in reserved tags and renders them as a command pill, not
- * raw text. The one naming the command becomes a `command` turn; we drop the rest so the
- * transcript shows conversation, not the plumbing.
+ * The tags Claude Code wraps a slash command's records in. The record naming the command becomes a
+ * `command` turn; the rest are dropped.
  */
 const LOCAL_COMMAND_META = /^\s*<(?:local-command-[a-z]+|command-name|command-message|command-args|command-contents)>/;
 
 /**
- * Async-subagent completion reports. When a background `Agent`/Task finishes, Claude
- * Code injects a `<task-notification>…</task-notification>` block as a `user` record and
- * renders it as a system notification, NOT a user message. Its text never shows, so a session
- * that fans out to background agents doesn't read as the user posting walls of subagent
- * output: a turn-end one becomes a `taskNotice` marker turn, a mid-turn one is dropped.
+ * A background agent or task finishing, which Claude Code writes as a `user` record. One at a
+ * turn's end becomes a `taskNotice` marker turn; one mid-turn is dropped.
  */
 const TASK_NOTIFICATION = /^\s*<task-notification>/;
 
 /**
- * `!cmd` bash passthrough. Claude Code writes two ADJACENT `user` records: the command
- * (`<bash-input>cmd</bash-input>`) and its output (`<bash-stdout>…</bash-stdout>
- * <bash-stderr>…</bash-stderr>` — both tags observed on every record, stderr empty
- * included, but the parser must not depend on that shape). `recordToTurn` maps the
- * input to a `bash` turn and the output to a fold marker; `foldBashTurns` merges the
- * marker into the preceding command turn so the pair renders as one turn.
+ * `!cmd` leaves two adjacent `user` records: the command, then its output
+ * (`<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>`). `foldBashTurns` merges them into
+ * one turn.
  */
 const BASH_INPUT = /^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/;
 const BASH_OUTPUT_OPEN = /^\s*<bash-(?:stdout|stderr)>/;
 
 /**
- * Claude-teams mailbox delivery: a teammate session's message injected into this
- * transcript as a `user` record — "Another Claude session sent a message:" followed by
- * one or more tagged blocks and a trailing trust-boundary boilerplate. Three wrappers
- * exist: `<teammate-message teammate_id= color= [summary=]>` (mailbox deliveries),
- * `<agent-message from=>` (direct agent reports — no color or summary attributes) and
- * `<cross-session-message from= [hop-chain=] from-name= from-mode=>` (another top-level
- * session on this machine; `from` is its socket path, `from-name` the readable sender).
- * Gate on the injected PREFIX, not the tag alone: a user pasting a quoted teammate
- * block mid-message must keep rendering as their own text. The summary lives either as
- * a `summary` attribute on the tag or as a `summary` field in a JSON payload
- * (idle_notification records use the latter).
+ * Another session's message, written into this transcript as a `user` record: this prefix, one or
+ * more tagged blocks, then boilerplate. The tags:
+ * - `<teammate-message teammate_id= color= [summary=]>`: teams mailbox; the summary can be in a
+ *   JSON body instead
+ * - `<agent-message from=>`: a direct agent report
+ * - `<cross-session-message from= from-name= …>`: another top-level session; `from` is its socket
+ *   path, `from-name` its readable name
+ * Match the prefix, not a tag alone: a user pasting a quoted block must keep rendering as their own
+ * text.
  */
 const TEAMMATE_PREFIX = /^\s*Another Claude session sent a message:/;
 const DELIVERY_TAG = "teammate-message|agent-message|cross-session-message";
 const TEAMMATE_MESSAGE = new RegExp(`<(${DELIVERY_TAG})\\b([^>]*)>([\\s\\S]*?)</\\1>`, "g");
-// A direct report delivered with no prefix at all: the record is exactly one tagged block
-// (observed for `SendMessage` to "main" from a named subagent, and for every peer-session
-// message on the input queue: its `queue-operation` and its mid-turn `queued_command`
-// attachment). Nothing surrounds the tag, so a pasted quote — which sits inside the
-// user's own prose — still can't match.
+// A delivery can also come with no prefix, as exactly one tagged block (a subagent's `SendMessage`
+// to "main", and every peer session's message on the input queue). A quote pasted into the user's
+// own prose still can't match.
 const BARE_DELIVERY = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b[^>]*>[\\s\\S]*</\\1>\\s*$`);
 const DELIVERY_OPENING = new RegExp(`^\\s*<(${DELIVERY_TAG})\\b`);
 
-/** Text that opens like another session's message, one cut short of its closing tag included. */
+/** True for one cut short of its closing tag too. */
 export function opensDelivery(text: string): boolean {
   return TEAMMATE_PREFIX.test(text) || DELIVERY_OPENING.test(text);
 }
 
-/** The line Claude Code writes as a `user` record when you stop a turn ("[Request interrupted by user…]"). */
+/** The line Claude Code writes as a `user` record when you stop a turn. */
 export function isInterruptText(text: string): boolean {
   return text.startsWith("[Request interrupted by user");
 }
 
-/** Harness-injected teams delivery (prefixed, or a bare tagged block) — never the user's own text. */
 export function isTeammateDelivery(text: string): boolean {
   return TEAMMATE_PREFIX.test(text) || BARE_DELIVERY.test(text);
 }
 
 /**
- * A subagent's `SubagentHandback` report reaches its parent as an `<agent-message>` whose
- * body is a trust-boundary paragraph ending "The report follows:", then the report with
- * every line indented two spaces. Returns the bare report, or null for any other body.
+ * A subagent's `SubagentHandback` report reaches its parent as an `<agent-message>`: a paragraph
+ * ending "The report follows:", then the report with every line indented two spaces. Null for any
+ * other body.
  */
 const HANDBACK_FRAME = /^\[Subagent hand-back\][^\n]*The report follows:\n/;
 function handbackReport(body: string): string | null {
@@ -108,7 +81,7 @@ function handbackReport(body: string): string | null {
     .trim();
 }
 
-/** Parse a teams delivery's tagged blocks; null when it isn't one, or holds no whole tag. */
+/** Null when it isn't a delivery, or holds no whole tag. */
 function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null {
   if (!isTeammateDelivery(text)) return null;
   const msgs: NonNullable<TranscriptTurn["teammate"]> = [];
@@ -134,41 +107,28 @@ function parseTeammateDelivery(text: string): TranscriptTurn["teammate"] | null 
   return msgs.length ? msgs : null;
 }
 
-/** Internal pre-fold turn: `bashOutput` marks an output record and never leaves this module. */
+/** `bashOutput` marks an output record for `foldBashTurns` to merge. */
 interface FoldableTurn extends TranscriptTurn {
   bashOutput?: { stdout: string; stderr: string };
 }
 
-/** A record's `toolUseResult` in its object form, the one carrying named fields. */
 export function toolUseResultObject(record: TranscriptRecord): Exclude<ToolUseResult, string | unknown[]> | undefined {
   const result = record.toolUseResult;
   return typeof result === "object" && !Array.isArray(result) ? result : undefined;
 }
 
 /**
- * A message sent while the session is mid-turn sits in Claude Code's input queue. When
- * it is consumed MID-turn (inside a tool loop — the common case) it never becomes a
- * `user` record: the queue logs a `remove` op and the message lands on the active branch
- * as a `queued_command` attachment (the next assistant record parents onto its uuid).
- * Gate on `commandMode === "prompt"` — that is the human-typed kind; `task-notification`
- * attachments are background-task plumbing and must stay dropped. (`origin.kind` is NOT
- * the gate: some prompt-mode records in real history lack `origin` entirely.)
- *
- * Exported as THE gate for this record kind.
+ * A message sent mid-turn waits in Claude Code's input queue. Consumed inside a tool loop, it never
+ * becomes a `user` record: it lands on the active branch as a `queued_command` attachment, which
+ * the next assistant record parents onto.
+ * `commandMode` "prompt" is the human-typed kind. Don't test `origin.kind`: some of those records
+ * have no `origin`.
  */
 export function isQueuedPromptAttachment(record: TranscriptRecord): boolean {
   return record.type === "attachment" && record.attachment?.type === "queued_command" && record.attachment.commandMode === "prompt";
 }
 
-/**
- * Convert a conversational record (`type` of `user`/`assistant`) to a `TranscriptTurn`,
- * or null when it carries no visible content (pure local-command plumbing). A genuinely
- * empty turn (no blocks to begin with) is preserved as `{ content: [] }`.
- *
- * `isMeta` records (e.g. the `Base directory for this skill: …` injection a skill launch
- * adds as a `user` turn) are hidden by the terminal; we drop them too so they don't show
- * as user bubbles.
- */
+/** Null when the record holds nothing to show. A turn that never had any blocks stays, with empty content. */
 function recordToTurn(record: TranscriptRecord): FoldableTurn | null {
   const turn = recordToTurnBody(record);
   if (turn && typeof record.timestamp === "string" && record.timestamp) turn.at = record.timestamp;
@@ -178,12 +138,11 @@ function recordToTurn(record: TranscriptRecord): FoldableTurn | null {
 }
 
 /**
- * Notices and peer messages delivered together start ONE Claude turn, and only the batch's
- * last record carries `turnPosition`: copy its `turnIndex` back onto the unlabelled
- * deliveries right before it, so each notice belongs to the turn it started. A batch is
- * written within milliseconds (24ms observed); a notice written seconds or more before the
- * next labelled record started no turn (a subagent's completion notice landing after its
- * hand-back already ran one), and labelling it would date that turn from the notice.
+ * Notices and peer messages delivered together start one Claude turn, and only the batch's last
+ * record carries `turnPosition`: copy its `turnIndex` back onto the deliveries right before it. A
+ * batch is written within milliseconds. A notice written seconds or more earlier started no turn (a
+ * subagent's completion notice landing after its hand-back already ran one), and labelling it would
+ * date that turn from the notice.
  */
 const BATCH_MS = 2000;
 function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
@@ -200,26 +159,24 @@ function labelBatches<T extends TranscriptTurn>(turns: T[]): T[] {
   return turns;
 }
 
-/**
- * A `queued_command` prompt's text, unwrapped. Claude writes the prompt as a string, or as
- * content blocks when the message carries images (text blocks joined, images skipped).
- */
+/** Claude writes the prompt as content blocks when the message carries images; those are skipped here. */
 export function queuedPromptText(prompt: RecordContent | undefined): string {
   if (typeof prompt === "string") return unwrapPastedContent(prompt);
   if (!Array.isArray(prompt)) return "";
   return unwrapPastedContent(prompt.flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("\n"));
 }
 
-/** One record as the turn it renders as, before folding: which kind of turn a record is gets
- *  decided here, for the thread, for search and for `humanInput` (`core/human-input.ts`). */
+/**
+ * Decides which kind of turn a record is, for the thread, for search and for `humanInput`
+ * (`core/human-input.ts`).
+ */
 export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null {
   if (isQueuedPromptAttachment(record)) {
     const prompt = record.attachment?.prompt;
     const text = queuedPromptText(prompt);
     if (!text || LOCAL_COMMAND_META.test(text) || TASK_NOTIFICATION.test(text)) return null;
-    // A teams delivery consumed mid-turn from the input queue is still a teammate
-    // message, not something the user queued — render it as a teammate turn. `queued`
-    // stays set: like any attachment it is absent from Claude's /rewind picker.
+    // A delivery taken from the input queue mid-turn. `queued` stays set: like any attachment, it
+    // is absent from Claude's /rewind picker.
     const attachedTeammate = parseTeammateDelivery(text);
     if (attachedTeammate) return { role: "user", content: [], queued: true, teammate: attachedTeammate };
     const images = Array.isArray(prompt)
@@ -234,10 +191,8 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
   if (!role) return null;
   const content = record.message?.content;
   if (record.isMeta) {
-    // The one meta shape we surface: a queue-consumed teams delivery lands as an
-    // isMeta user record (turn-end deliveries arrive non-meta; a peer session's
-    // message is always meta). Everything else meta stays hidden. `queued` because
-    // Claude's /rewind picker lists no isMeta record.
+    // The one meta record shown: a delivery taken from the queue, or a peer session's message.
+    // `queued`, because Claude's /rewind picker lists no isMeta record.
     if (record.type === "user") {
       const text =
         typeof content === "string"
@@ -262,11 +217,9 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
         : [];
   const blocks = record.type === "user" ? raw.map((b) => (b.type === "text" ? { ...b, text: unwrapPastedContent(b.text) } : b)) : raw;
 
-  // An executed slash command's runner record (`<command-name>…`): map to a command turn
-  // instead of dropping it — the terminal echoes the command as your prompt line; dropping
-  // it made a command sent from the phone look lost. Output/caveat records (`<local-command-*>`)
-  // carry no <command-name> and stay dropped below. A runner record is a user record that
-  // opens with a <command-*> tag; prose quoting the tag elsewhere stays prose.
+  // A slash command's runner record. It must open with a <command-*> tag: prose quoting one
+  // elsewhere stays prose. The command's output and caveat records have no <command-name> and are
+  // dropped below.
   const joined = blocks
     .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
     .map((b) => b.text)
@@ -278,17 +231,15 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
     return { role, content: [], command: args ? `${name} ${args}` : name };
   }
 
-  // `!cmd` bash passthrough records (see BASH_INPUT above). Only `user` records carry them.
   if (record.type === "user") {
-    // A queued slash command dequeued at turn end is written first as its bare text, with
-    // no <command-name> — and a queued /compact stays the last turn for the whole
-    // compaction. Same command turn as its runner record. ("/tmp/x …" isn't a command.)
+    // A queued slash command is first written as its bare text, with no <command-name>, and a
+    // queued /compact stays the last turn for the whole compaction. ("/tmp/x …" isn't a command.)
     if (blocks.length === 1 && /^\/[\w:.-]+(\s|$)/.test(joined.trim())) {
       return { role: "user", content: [], command: joined.trim() };
     }
-    // A background task finishing while the session is idle starts a turn with no prompt:
-    // keep a marker so the phone starts a turn there (docs/portkey.md § The thread as
-    // reports). One finishing mid-turn arrives as a queued attachment, dropped above.
+    // A background task finishing while the session is idle starts a turn with no prompt, so the
+    // thread needs a marker there (docs/portkey.md § The thread as reports). One finishing mid-turn
+    // arrives as a queued attachment, dropped above.
     if (TASK_NOTIFICATION.test(joined)) {
       // Claude Code XML-escapes the summary.
       const summary = joined
@@ -308,14 +259,12 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
       return { role: "user", content: [], bash: { command: input[1]!.trim(), stdout: "", stderr: "" } };
     }
     if (BASH_OUTPUT_OPEN.test(joined)) {
-      // Extract each tag independently — don't assume both are present.
+      // Don't assume both tags are present.
       const stdout = joined.match(/<bash-stdout>([\s\S]*?)<\/bash-stdout>/)?.[1] ?? "";
       const stderr = joined.match(/<bash-stderr>([\s\S]*?)<\/bash-stderr>/)?.[1] ?? "";
       return { role: "user", content: [], bashOutput: { stdout, stderr } };
     }
 
-    // Teams mailbox delivery (see TEAMMATE_PREFIX above) → a teammate turn, one entry
-    // per tagged block. The surrounding boilerplate is plumbing and dropped.
     const teammate = parseTeammateDelivery(joined);
     if (teammate) return { role: "user", content: [], teammate };
   }
@@ -323,30 +272,21 @@ export function recordToTurnBody(record: TranscriptRecord): FoldableTurn | null 
   const visible = blocks.filter((b) => !(b.type === "text" && (LOCAL_COMMAND_META.test(b.text) || TASK_NOTIFICATION.test(b.text))));
   if (visible.length === 0 && blocks.length > 0) return null;
 
-  // "No response requested." is a sentinel the terminal suppresses, in both its forms:
-  // the harness writes it as a synthetic assistant record (model "<synthetic>") to close
-  // a dangling user leaf on resume, and the model itself replies with it when a turn
-  // needs no answer (e.g. after a `!` command's output). Drop it so neither renders as
-  // a real assistant bubble.
+  // The terminal hides this line. Claude Code writes it to close a dangling user record on resume,
+  // and the model replies with it when a turn needs no answer (after a `!` command's output).
   const only = visible[0];
   if (record.type === "assistant" && visible.length === 1 && only?.type === "text" && only.text.trim() === "No response requested.") {
     return null;
   }
 
-  // The post-compaction summary is a `user` record carrying the entire summary as its text.
-  // Flag it so the UI labels it a "continued from compacted summary" divider rather than a
-  // giant user bubble — the branch literally originated from a compact here.
   if (record.isCompactSummary) return { role, content: visible, compactSummary: true };
 
   return { role, content: visible };
 }
 
 /**
- * The prose a record contributes to search (ADR 36): the text blocks of a user prompt
- * (queued ones included) or an assistant reply, by the same visibility rules as the
- * transcript — "" for tool traffic, thinking, commands, `!` bash, teammate deliveries
- * and compaction summaries. Interrupt markers ("[Request interrupted by user…]") are
- * events, not prose: indexed, they made "request" or "interrupted" match most sessions.
+ * The prose a record adds to search (ADR 36). Interrupt markers are left out: indexed, they made
+ * "request" or "interrupted" match most sessions.
  */
 export function recordProse(record: TranscriptRecord | null): string {
   if (!record || typeof record !== "object") return "";
@@ -360,18 +300,15 @@ export function recordProse(record: TranscriptRecord | null): string {
 }
 
 /**
- * Merge each bash output marker into its immediately-preceding bash command turn.
- * An orphan output (no preceding command — e.g. a branch walk clipped the input) is
- * dropped; a command with no following output keeps empty stdout/stderr (killed
- * mid-command). Markers never survive this pass.
+ * An output with no command before it (a branch walk can cut the command off) is dropped. A command
+ * killed before its output keeps empty strings.
  */
 function foldBashTurns(turns: FoldableTurn[]): TranscriptTurn[] {
   const out: TranscriptTurn[] = [];
   for (const turn of turns) {
     if (turn.bashOutput) {
       const prev = out[out.length - 1];
-      // Guard on still-empty output so a stray second output record can't clobber a
-      // previously-folded pair.
+      // Only into an empty one, so a stray second output record can't overwrite the first.
       if (prev?.bash && !prev.bash.stdout && !prev.bash.stderr) {
         prev.bash.stdout = turn.bashOutput.stdout;
         prev.bash.stderr = turn.bashOutput.stderr;
@@ -383,13 +320,13 @@ function foldBashTurns(turns: FoldableTurn[]): TranscriptTurn[] {
   return out;
 }
 
-/** Parse a raw JSONL transcript into ordered turns (oldest first), in file order. */
+/** Every turn in file order, abandoned branches included. */
 export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
   const turns: FoldableTurn[] = [];
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
     const record = parseRecord(line);
-    if (!record) continue; // truncated/half-written line — drop it
+    if (!record) continue;
     const turn = recordToTurn(record);
     if (turn) turns.push(turn);
   }
@@ -397,27 +334,18 @@ export function parseTranscript(raw: string | string[]): TranscriptTurn[] {
 }
 
 /**
- * Parse a raw JSONL transcript into the turns of its ACTIVE conversation branch only.
- *
- * Claude Code's JSONL is a tree, not a linear log: a rewind or edit-and-resend appends a
- * NEW branch (its first record's `parentUuid` points back at an earlier message) while the
- * abandoned branch's records stay in the file. The terminal renders only the active branch
- * — the path from the latest leaf back to the root — so a linear read (`parseTranscript`)
- * shows abandoned-branch and subagent (`isSidechain`) turns the user never committed.
- *
- * Reconstruct that path: index records by `uuid`, take the LAST non-sidechain
- * conversational record as the active leaf (Claude writes the live tip last), then walk
- * `parentUuid` to the root and reverse to oldest-first. Sidechain turns fall out naturally
- * (they branch off the main line and are never ancestors of the main leaf); we also skip
- * any sidechain record defensively. A broken parent link (missing uuid) just stops the
- * walk, yielding the deepest intact suffix rather than crashing. With `liveSince` (the
- * live process's start, epoch ms), prompts an interrupt auto-submitted off-branch are
- * spliced back in (`withInterruptSubmissions`).
+ * The turns of the active conversation branch only.
+ * Claude Code's JSONL is a tree: a rewind or an edit-and-resend appends a new branch, whose first
+ * record's `parentUuid` points back at an earlier message, and the abandoned records stay in the
+ * file. The terminal shows only the path from the newest leaf, written last, back to the root.
+ * A parent that isn't in the file ends the walk, keeping the turns after it. With `liveSince` (the
+ * live process's start, epoch ms), prompts an interrupt submitted off-branch are put back
+ * (`withInterruptSubmissions`).
  */
 export function parseActiveBranch(raw: string | string[], liveSince: number | null = null): TranscriptTurn[] {
   const byId = new Map<string, TranscriptRecord>();
-  // File-scan position per uuid, plus the mainline (leaf-eligible) uuids in file order —
-  // the recovery anchors for a compact_boundary whose logical parent link dangles.
+  // Each uuid's place in the file, and the uuids that can be a leaf in file order: how a
+  // compact_boundary with a missing logical parent finds its way back.
   const scanIndex = new Map<string, number>();
   const mainline: { uuid: string; idx: number }[] = [];
   const children = new Map<string, TranscriptRecord[]>(); // parentUuid → child records, file order
@@ -427,7 +355,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
   for (const line of typeof raw === "string" ? raw.split("\n") : raw) {
     if (!line.trim()) continue;
     const record = parseRecord(line);
-    if (!record) continue; // truncated/half-written line — drop it
+    if (!record) continue;
     idx++;
     if (typeof record.uuid === "string") {
       byId.set(record.uuid, record);
@@ -442,17 +370,15 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     }
     const conversational = record.type === "user" || record.type === "assistant";
     if (conversational) sawConversational = true;
-    // A queued-prompt attachment is leaf-eligible too: between its `remove` op and the
-    // next assistant append it IS the deepest node of the active branch — without this
-    // the just-consumed message would vanish from the transcript for one poll cycle.
+    // A queued prompt can be the leaf too: until the next assistant record it is the newest one on
+    // the branch, and without it the message would vanish from the transcript for one poll.
     if ((conversational || isQueuedPromptAttachment(record)) && !record.isSidechain && typeof record.uuid === "string") {
-      mainline.push({ uuid: record.uuid, idx }); // newest wins — the active tip is written last
+      mainline.push({ uuid: record.uuid, idx });
     }
   }
   const leaf = mainline[mainline.length - 1]?.uuid ?? null;
 
-  // Pre-tree logs (no `uuid` on any conversational record) carry no branch to rebuild —
-  // fall back to the linear read so they still render rather than coming back empty.
+  // Logs whose records have no `uuid` have no tree to walk.
   if (!leaf && sawConversational) return parseTranscript(raw);
 
   const chain: TranscriptRecord[] = [];
@@ -462,26 +388,22 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
     if (!record) break;
     seen.add(id);
     if (!record.isSidechain) chain.push(record);
-    // A compact_boundary is a tree root (`parentUuid` null) that continues the conversation
-    // through `logicalParentUuid` — without it every turn before the compaction is lost.
+    // A compact_boundary has a null `parentUuid`; the conversation before it hangs off
+    // `logicalParentUuid`.
     id =
       typeof record.parentUuid === "string"
         ? record.parentUuid
         : typeof record.logicalParentUuid === "string"
           ? record.logicalParentUuid
           : null;
-    // Claude Code can link a `/compact` to the pre-compaction tip instead of its summary
-    // (seen on a freshly forked session). They share a promptId; a prompt typed after
-    // rewinding to that tip has its own, and stays off the compaction.
+    // Claude Code can link a `/compact` to the pre-compaction tip instead of its summary (seen on a
+    // freshly forked session). The two share a promptId; a prompt typed after rewinding to that tip
+    // has its own, and stays off the compaction.
     const summary = id === null ? undefined : summaryByTip.get(id);
     if (summary?.uuid && summary.promptId && summary.promptId === record.promptId && !seen.has(summary.uuid)) id = summary.uuid;
-    // Claude Code sometimes writes a compact_boundary whose `logicalParentUuid` exists
-    // nowhere on disk (observed on a real manual /compact: the phantom uuid vs. the
-    // `/compact` command record it should have referenced). The conversation logically
-    // continued through the compaction, so splice to the newest mainline record written
-    // BEFORE the boundary in file order — the true pre-compact tip — instead of silently
-    // truncating everything earlier. Only a boundary gets this recovery: an arbitrary
-    // dangling parent still stops the walk (deepest intact suffix).
+    // A compact_boundary's `logicalParentUuid` can name a uuid that is nowhere on disk (seen on a
+    // manual /compact). Go on from the newest mainline record written before the boundary, or every
+    // earlier turn is lost. Only a boundary gets this: any other missing parent ends the walk.
     if (record.subtype === "compact_boundary" && (id === null || !byId.has(id))) {
       const boundaryIdx = scanIndex.get(record.uuid ?? "") ?? Infinity;
       id = null;
@@ -494,7 +416,7 @@ export function parseActiveBranch(raw: string | string[], liveSince: number | nu
       }
     }
   }
-  chain.reverse(); // walked leaf→root; emit oldest-first
+  chain.reverse();
 
   const turns: FoldableTurn[] = [];
   let boundary: CompactInfo | null = null; // the compact_boundary awaiting its summary turn
@@ -525,12 +447,11 @@ function compactInfo(meta: TranscriptRecord["compactMetadata"]): CompactInfo {
 const COMPACT_COMMAND = /^\/compact(\s|$)/;
 
 /**
- * Fold the `/compact` that asked for a compaction into its summary turn, so the thread
- * reads as one event. Claude Code writes the command record AFTER the summary (stamped
- * with its earlier submit time), and a `/compact` queued behind a running turn also as
- * bare text BEFORE the boundary — left alone, the summary renders above the command that
- * caused it and the command shows twice. Replies the compaction kept verbatim sit between
- * the two, stamped before the summary.
+ * Fold the `/compact` that asked for a compaction into its summary turn. Claude Code writes the
+ * command's record after the summary (stamped with its earlier submit time), and a queued
+ * `/compact` also as bare text before the boundary: unfolded, the command shows below the summary
+ * it caused, or twice. Replies the compaction kept sit between the summary and the command, stamped
+ * before the summary.
  */
 function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
   const isCompact = (t: TranscriptTurn | undefined): t is TranscriptTurn & { command: string } =>
@@ -563,14 +484,13 @@ function foldCompactCommands(turns: TranscriptTurn[]): TranscriptTurn[] {
 }
 
 /**
- * Escape on a running tool auto-submits the queued messages, but Claude Code (2.1.327)
- * writes them as a chain hanging off the interrupted tool_use — a sibling of the rejected
- * tool_result — so the parent walk never meets them, though the model answers them and the
- * terminal and /rewind list them. Splice them in after the interrupt marker. Gated on that
- * exact shape (marker right after the tool_result, prompts written within 2s of it): a
- * rewound branch's abandoned prompt is also an off-branch child of a mainline record.
- * Only while the process that wrote them still runs (`liveSince`: its start, epoch ms) —
- * a resume rebuilds from the parent chain and drops them from Claude's own conversation.
+ * Escape on a running tool submits the queued messages, but Claude Code (2.1.327) hangs them off
+ * the interrupted tool_use, beside the rejected tool_result, so the parent walk misses them
+ * although the model answers them. Put them back after the interrupt marker.
+ * Test for that exact shape (marker right after the tool_result, prompts written within 2s of it):
+ * a rewound branch's abandoned prompt is an off-branch child of a mainline record too.
+ * Only while the process that wrote them still runs (`liveSince`): a resume rebuilds from the
+ * parent chain and drops them from Claude's own conversation.
  */
 function withInterruptSubmissions(
   chain: TranscriptRecord[],
@@ -613,7 +533,6 @@ function isInterruptMarker(record: TranscriptRecord): boolean {
   );
 }
 
-/** An assistant record's reply text, its text blocks joined; "" for any other record, a subagent's included. */
 export function assistantText(record: TranscriptRecord): string {
   if (record.type !== "assistant" || record.isSidechain === true) return "";
   const content = record.message?.content;
@@ -625,7 +544,6 @@ export function assistantText(record: TranscriptRecord): string {
     .trim();
 }
 
-/** Map one raw content block (at `index` in record `uuid`) to a typed `TranscriptBlock`, or null if unknown. */
 function toBlock(block: RecordBlock, uuid: string | undefined, index: number): TranscriptBlock | null {
   switch (block.type) {
     case "text":
@@ -637,10 +555,10 @@ function toBlock(block: RecordBlock, uuid: string | undefined, index: number): T
     case "tool_result":
       return { type: "tool_result", tool_use_id: block.tool_use_id ?? "", content: block.content, is_error: block.is_error };
     case "image":
-      // Drop the (large base64) source — keep a marker plus where to read it back from
-      // (`readTranscriptImage`, core/transcript-image.ts).
+      // The base64 source is too large to ship: `readTranscriptImage` (core/transcript-image.ts)
+      // reads it back by this ref.
       return uuid ? { type: "image", ref: `${uuid}/${index}` } : { type: "image" };
     default:
-      return null; // unknown block type — drop
+      return null;
   }
 }

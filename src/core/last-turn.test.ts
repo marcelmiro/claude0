@@ -14,8 +14,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Write a transcript and return its path. Each call gets a fresh name so the
- *  mtime-keyed memo in `readLastTurnAt` can't serve a previous test's result. */
+/** A fresh name per call, so the mtime-keyed memo can't serve a previous test's result. */
 function transcript(lines: object[]): string {
   const path = `${dir}/t${n++}.jsonl`;
   writeFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
@@ -34,8 +33,6 @@ test("returns the last conversational turn's timestamp", async () => {
 });
 
 test("ignores trailing bookkeeping records that bump file mtime", async () => {
-  // The real-world shape: a session that stopped talking days ago, then had `mode`,
-  // `last-prompt` and friends appended — the writes that made mtime lie.
   const path = transcript([
     turn("assistant", "2026-07-18T17:31:02.000Z"),
     { type: "mode", mode: "acceptEdits" },
@@ -48,8 +45,8 @@ test("ignores trailing bookkeeping records that bump file mtime", async () => {
 });
 
 test("ignores a /rename's records", async () => {
-  // Claude Code 2.1.333's /rename shape: two system local_command records and a timestamped
-  // isMeta user reminder. Counting the reminder would make a renamed idle session look active.
+  // Claude Code 2.1.333's /rename shape. Counting its timestamped isMeta reminder would make a
+  // renamed idle session look active.
   const path = transcript([
     turn("assistant", "2026-07-18T17:31:02.000Z"),
     { type: "custom-title", customTitle: "Fix Auth" },
@@ -78,8 +75,6 @@ test("tolerates a truncated final line", async () => {
 test("null for a missing file", async () => {
   expect(await readLastTurnAt(`${dir}/nope.jsonl`)).toBeNull();
 });
-
-// --- readLastPromptAt ---------------------------------------
 
 const prompt = (text: string, timestamp: string): TranscriptRecord => ({
   type: "user",
@@ -129,25 +124,21 @@ test("re-reads once the file changes, serves the memo while it doesn't", async (
   const path = transcript([turn("assistant", "2026-07-18T10:05:00.000Z")]);
   expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-18T10:05:00.000Z"));
 
-  // Rewrite with a newer turn AND a new mtime — the memo must invalidate.
   const initial = await Bun.file(path).stat();
   writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-19T09:00:00.000Z")) + "\n");
   // APFS can preserve the same timestamp across two writes in one test tick.
   utimesSync(path, initial.atimeMs / 1000, (initial.mtimeMs + 1000) / 1000);
   expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
 
-  // Same mtime, different bytes: the memo answers, proving it isn't re-parsing.
+  // Same mtime, different bytes: the memo answers.
   const stat = await Bun.file(path).stat();
   writeFileSync(path, JSON.stringify(turn("assistant", "2026-07-20T09:00:00.000Z")) + "\n");
   utimesSync(path, stat.atimeMs / 1000, stat.mtimeMs / 1000);
   expect(await readLastTurnAt(path)).toBe(Date.parse("2026-07-19T09:00:00.000Z"));
 });
 
-// --- resolveTranscriptPaths: one session id, several project dirs ------------
-
 test("resolveTranscriptPaths orders a split session oldest→newest; resolveTranscriptPath is the live file", async () => {
-  // A cwd move re-homed the JSONL: the same id exists under two project dirs, the
-  // newer one being the live file Claude appends to.
+  // A cwd move leaves the same id under two project dirs; Claude appends only to the newer file.
   const id = "11111111-2222-3333-4444-555555555555";
   mkdirSync(`${dir}/-old-project`);
   mkdirSync(`${dir}/-new-project`);
@@ -192,8 +183,8 @@ test("resolveTranscriptPaths: a metacharacter id never reaches the glob", async 
 });
 
 test("a multi-byte prompt straddling the first read window still counts as the newest prompt", async () => {
-  // The 64KB tail window starts inside the newest prompt; its "é"s are 2 bytes but 1
-  // UTF-16 unit each, so a string length taken as a byte offset cut that record short.
+  // The 64KB tail window starts inside the newest prompt; its "é"s are 2 bytes but 1 UTF-16 unit
+  // each, so a string length taken as a byte offset would cut that record short.
   const prompt = (timestamp: string, content: string): TranscriptRecord => ({
     type: "user",
     timestamp,

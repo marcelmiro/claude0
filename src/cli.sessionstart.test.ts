@@ -1,11 +1,7 @@
 /**
- * Integration coverage for the generated `session-start.sh` pane→session mapper,
- * run as installed (written by `setup()`) against a stubbed `ps` on PATH. Pins that a
- * nested `claude -p` (spawned from a session's Bash tool: inherits the parent's
- * TMUX_PANE, has no controlling tty) never overwrites the parent's `panes/` file —
- * that clobber left the parent session listed but unclickable in the inbox.
- *
- * `home` helper first — `setup()` writes the hook under the temp $HOME root.
+ * The installed `session-start.sh` against a stubbed `ps`. A nested `claude -p` (spawned from a
+ * session's Bash tool) inherits the parent's TMUX_PANE but has no controlling tty: it must not
+ * overwrite the parent's `panes/` file, or the parent is listed in the inbox but can't be opened.
  */
 
 import "../test/helpers/home";
@@ -20,13 +16,12 @@ const paneFile = `${TEST_HOME}/.config/claude0/panes/%1`;
 const contextPath = `${import.meta.dir}/session-context.md`;
 
 beforeAll(async () => {
-  // Same staleness trap as cli.pretooluse.test.ts: setup() only rewrites a script whose
-  // installed HOOK_VERSION is older, and a leftover client role skips the install.
+  // setup() rewrites a script only when the installed HOOK_VERSION is older, and a leftover
+  // client role skips the install.
   rmSync(hookPath, { force: true });
   rmSync(`${TEST_HOME}/.config/claude0/config.json`, { force: true });
   await setup();
 
-  // Stub `ps`: prints STUB_TTY as the tty of whatever pid is asked about.
   rmSync(stubBin, { recursive: true, force: true });
   mkdirSync(stubBin, { recursive: true });
   writeFileSync(`${stubBin}/ps`, `#!/bin/bash\necho "$STUB_TTY"\n`);

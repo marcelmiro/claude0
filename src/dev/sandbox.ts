@@ -8,21 +8,18 @@ import { resolveTranscriptPaths } from "../core/last-turn";
 import { parseJson, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
 
-// A sandbox is a real Claude in its own tmux server whose claude0 hooks, transcripts, trust
-// entry and /model writes all land in one throwaway directory (docs/portkey-design-loop.md
-// § Sandbox). This file is the Claude unit's main process; the bridge runs in its own unit
-// so `c0 dev restart` never kills this Claude.
+// The Claude unit's main process (docs/portkey-design-loop.md § Sandbox). The bridge runs in its
+// own unit so `c0 dev restart` never kills this Claude.
 
 interface SandboxPaths {
-  /** The unit's RuntimeDirectory: everything below is deleted when the unit stops. */
+  /** The unit's RuntimeDirectory, deleted when the unit stops. */
   dir: string;
   /** HOME for the sandbox bridge and CLAUDE0_HOME for everything in the sandbox. */
   home: string;
-  /** CLAUDE_CONFIG_DIR: trust, settings, transcripts (`projects/`). */
+  /** CLAUDE_CONFIG_DIR. */
   config: string;
-  /** The sandbox's claude0 directory: hooks, events, panes, inbox. */
   c0: string;
-  /** The Claude's working directory, a fresh git repo. */
+  /** The Claude's working directory. */
   project: string;
   socket: string;
 }
@@ -39,24 +36,22 @@ export function sandboxPaths(dir: string): SandboxPaths {
   };
 }
 
-/** Where `c0 dev say/tmux/env` find a worktree's sandbox: next to its bridge unit's directory. */
+/** The Claude unit's RuntimeDirectory. */
 export function sandboxDir(runtime: string, unit: string): string {
   return `${runtime}/${unit}-claude`;
 }
 
 /**
- * Lays out the sandbox home. Hooks are this checkout's scripts with every claude0 path pointed
- * into the sandbox (they run under the real HOME, so `~` would reach the real state). The
- * statusLine is the user's; nothing else of ~/.claude/settings.json applies.
+ * The hooks run under the real HOME, where `~` would reach the real state, so every claude0 path
+ * in them is pointed into the sandbox.
  */
 export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHome: string; withSessions: string[] }) {
   for (const d of [join(p.c0, "events"), join(p.c0, "hooks"), join(p.config, "projects"), p.project]) mkdirSync(d, { recursive: true });
   await Bun.$`git -C ${p.project} init -q`.quiet();
   const project = realpathSync(p.project);
 
-  // The hooks' `claude0 …` calls go by absolute path to this checkout: the pane's zsh
-  // startup files put the installed claude0 first on PATH whatever the sandbox sets. HOME
-  // too, like its bridge, so code that reads homedir() instead of CLAUDE0_HOME stays inside.
+  // By absolute path, because the pane's zsh startup files put the installed claude0 first on
+  // PATH. HOME too, so code that reads homedir() instead of CLAUDE0_HOME stays inside.
   const cli = `env HOME="${p.home}" "${process.execPath}" "${join(opts.repo, "bin/claude0.ts")}" `;
   for (const { name, content } of HOOK_SCRIPTS) {
     const script = content.replaceAll("~/.config/claude0", p.c0).replaceAll("$HOME/.config/claude0", p.c0);
@@ -74,7 +69,7 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
     traceCatch(err);
   }
   await Bun.write(join(p.config, "settings.json"), JSON.stringify({ hooks, ...(statusLine ? { statusLine } : {}) }, null, 2));
-  // Onboarding done and the project trusted, so Claude opens straight at its input box.
+  // Skips onboarding and the trust dialog, so Claude opens straight at its input box.
   await Bun.write(
     join(p.config, ".claude.json"),
     JSON.stringify({ hasCompletedOnboarding: true, projects: { [project]: { hasTrustDialogAccepted: true } } }),
@@ -87,9 +82,8 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
   }
   cpSync(join(opts.repo, "src/session-context.md"), join(p.c0, HOOK_FILES.sessionContext));
 
-  // A session's records can span project dirs (ADR 29): copy every file. Copies get recent
-  // mtimes, one second apart in the resolver's order, so they stay inside discovery's 24h
-  // archived window and the live file stays last.
+  // A session's records can span project dirs (ADR 29). The mtimes are recent, to stay inside
+  // discovery's 24h archived window, and one second apart in order, so the live file stays last.
   for (const id of opts.withSessions) {
     const files = await resolveTranscriptPaths(id, join(opts.realHome, ".claude/projects"));
     if (!files.length) throw new Error(`No transcript for session ${id}.`);
@@ -116,7 +110,7 @@ async function main() {
   await buildSandbox(p, { repo: root, realHome: homedir(), withSessions });
 
   // -f /dev/null keeps the user's tmux.conf (and claude0's status-right monitor) out. -g env
-  // reaches every window, including the ones the sandbox bridge opens for restore and new.
+  // also reaches the windows the sandbox bridge opens for restore and new.
   const t = (...a: string[]) => Bun.$`tmux -S ${p.socket} ${a}`.quiet();
   const env = {
     CLAUDE0_HOME: p.home,
@@ -140,13 +134,12 @@ async function main() {
   );
   for (const [k, v] of Object.entries(env)) await t("set-environment", "-g", k, v);
   await t("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
-  // Archive, snooze and block kill the Claude's pane; this idle window keeps the session,
-  // and with it the unit and the bridge bound to it, alive for the restore that follows.
+  // Archive, snooze and block kill the Claude's pane; this window keeps the session, and with it
+  // the unit and the bridge bound to it, alive for the restore that follows.
   await t("new-window", "-d", "-t", "sandbox:9", "-n", "keep", "sleep infinity");
   await t("send-keys", "-t", "sandbox", ["claude", ...claudeArgs].map((a) => Bun.$.escape(a)).join(" "), "Enter");
 
-  // Ready once the SessionStart hook wrote its pane file and the input box is up; systemd
-  // bounds the wait with TimeoutStartSec.
+  // systemd bounds the wait with TimeoutStartSec.
   for (;;) {
     await Bun.sleep(500);
     const panesDir = join(p.c0, HOOK_FILES.panes);
@@ -159,9 +152,7 @@ async function main() {
       break;
     }
   }
-  // The daemon's discovery pass keeps the sandbox inbox current (without it the bridge flags
-  // the inbox stale), and its index pass feeds History search. The unit lives as long as its
-  // tmux server and its checkout.
+  // Without the discovery pass the bridge flags the inbox stale; the index pass feeds History search.
   const daemonEnv = { ...process.env, HOME: p.home, CLAUDE0_HOME: p.home, TMUX: `${p.socket},0,0` };
   let lastIndex = 0;
   for (;;) {

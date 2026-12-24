@@ -1,21 +1,19 @@
-// What portkey says while it waits on the network (docs/portkey.md § Wait states).
-// Plain ESM so the browser loads it unbuilt; covered by wait-state.test.ts.
+// docs/portkey.md § Wait states. Plain ESM: the browser loads it unbuilt.
 import { formatTimeAgo } from "./time-ago.js";
 
-// Nothing is said for the first 1.5s: a normal open confirms well inside that (iPhone
-// median 0.56s, iPad p90 0.44s), so an earlier label flashes on most opens.
+// A normal open confirms well inside this (iPhone median 0.56s, iPad p90 0.44s), so an earlier
+// label would flash on most opens.
 export const QUIET_MS = 1500;
-// A request gives up after 12s (API_TIMEOUT_MS); a stream down that long counts the same.
+// As long as a request may take (API_TIMEOUT_MS, net.js).
 export const OFFLINE_MS = 12_000;
 // A send's "sending" tag starts counting after this long.
 const SEND_COUNT_MS = 10_000;
 
 /**
- * What the screen can claim about the data it shows: null (current, or not unconfirmed
- * long enough to mention), "syncing", or "offline". Offline needs evidence — a request
- * that got no response at all and nothing answered since (`deadSince`), or the stream
- * down OFFLINE_MS — never elapsed time alone: a slow link still answering stays
- * "syncing" (iPhone launches took 10-13s with no outage).
+ * Null: current, or not unconfirmed long enough to mention. "offline" needs evidence, never elapsed
+ * time alone: a request that got no response with nothing answered since (`deadSince`), or the
+ * stream down OFFLINE_MS. A slow link that still answers stays "syncing" (iPhone launches took
+ * 10-13s with no outage).
  * @param {{ now: number, unconfirmedSince?: number, deadSince?: number, streamDownSince?: number }} s
  * @returns {"syncing" | "offline" | null}
  */
@@ -27,8 +25,7 @@ export function connectionState({ now, unconfirmedSince = 0, deadSince = 0, stre
 }
 
 /**
- * "offline · 10m ago" (or "· just now") — how old the shown data is; plain "offline" without it.
- * @param {number | null | undefined} asOf
+ * @param {number | null | undefined} asOf when the shown data was current
  * @param {number} now
  * @returns {string}
  */
@@ -39,7 +36,6 @@ export function offlineLabel(asOf, now) {
 }
 
 /**
- * A send's tag: null for the first QUIET_MS, then "sending", counting m:ss from SEND_COUNT_MS.
  * @param {number} elapsedMs
  * @returns {string | null}
  */

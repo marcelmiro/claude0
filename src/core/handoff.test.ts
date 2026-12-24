@@ -10,7 +10,6 @@ import * as sessionState from "./session-state";
 import * as state from "./state";
 import * as tmux from "./tmux";
 
-/** A live pane mid-turn. */
 const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
 
 const parent = crypto.randomUUID();

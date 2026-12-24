@@ -1,9 +1,8 @@
 /**
- * Whether the user's own input lets a session launch a linked session now
- * (docs/inbox.md § Linked sessions, ADR 13). The session judges what the user meant;
- * this proves only who asked: the main conversation's own Bash call, in a turn whose
- * newest input the user gave. It is a guard against a session misreading or running
- * away, not a sandbox: any session with Bash can open tmux windows itself.
+ * Whether the user's own input lets a session launch a linked session now (docs/inbox.md
+ * § Linked sessions, ADR 13). This proves only who asked: the main conversation's own Bash call,
+ * in a turn whose newest input the user gave. It guards against a session misreading or running
+ * away; it is not a sandbox, since any session with Bash can open tmux windows itself.
  */
 import type { HookEvent } from "../types";
 import { jsonlLines } from "./jsonl-reader";
@@ -25,11 +24,10 @@ const HANDOFF_COMMAND = "<command-name>/handoff</command-name>";
 const KICKOFF = /^(?:Continue from )?\/tmp\/handoff-/;
 
 /**
- * The main thread's still-open Bash call running this launch: its newest tool call in the
- * session's hook log. Subagents share the parent's session id, env, pane and socket; the few
- * subagent tool calls `LOG_EVENT_SNIPPET` logs carry `agent_id` and are skipped, so while one
- * runs the main thread's newest call is the Agent call that started it. A backgrounded call logs its PostToolUse
- * at once and reads as finished. Failed calls never log one, so only the newest call counts.
+ * The main thread's newest tool call, if it is this launch and still open. Only the newest
+ * counts, because a failed call never logs a PostToolUse; a backgrounded one logs it at once and
+ * reads as finished. Subagents share the parent's session id, env and pane: their calls carry
+ * `agent_id`, and while one runs the newest call is the Agent call that started it.
  */
 export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): HookEvent | null {
   const closed = new Set<string>();
@@ -49,11 +47,10 @@ export function openLaunchCall(events: Iterable<HookEvent>, kind: LaunchKind): H
 type Entry = { at: string; promptId: string | null; human: boolean; turnStart: boolean; text: string };
 
 /**
- * The session's turn starts and the messages the user queued mid-turn, oldest first.
- * The user's own input carries `origin.kind: "human"`: typed prompts, Portkey sends,
- * slash commands, queued messages, and anything passed at launch (screened by the
- * caller). Compaction summaries and `!` output carry no origin; turns a task
- * notification or a peer started carry theirs.
+ * Turn starts and the messages the user queued mid-turn, oldest first. The user's own input
+ * carries `origin.kind: "human"`: typed prompts, Portkey sends, slash commands, queued messages,
+ * and anything passed at launch (screened by the caller). Compaction summaries and `!` output
+ * carry no origin; turns a task notification or a peer started carry theirs.
  */
 async function turnEntries(paths: string[], promptId: string | null): Promise<Entry[]> {
   const entries: Entry[] = [];

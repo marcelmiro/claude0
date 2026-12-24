@@ -1,11 +1,6 @@
 /**
- * Input decoder for the sidebar renderer and the preview popup. The pane stub
- * relays raw stdin bytes (the popup reads its own); this turns them into key /
- * click / wheel / focus events. Only what those two bind is decoded —
- * everything else is dropped.
- *
- * Mouse arrives as SGR (1006) sequences; focus in/out as DECSET 1004
- * reports (the renderer enables both by writing the modes to the pane tty).
+ * Decodes raw stdin bytes into the events the sidebar and the preview popup bind; everything else is
+ * dropped. Mouse arrives as SGR (1006) sequences, focus as DECSET 1004 reports.
  */
 
 export type InputEvent =
@@ -22,9 +17,8 @@ const CTRL_KEYS: Record<string, string> = {
   "\x17": "w",
 };
 
-// Ctrl+Shift+J/K: legacy bytes can't tell them from ^J/^K, so they arrive only
-// as extended keys — tmux `extended-keys on` (config/tmux.conf) plus the
-// renderer's modifyOtherKeys request. Keyed by codepoint, shifted or not.
+// Legacy bytes can't tell Ctrl+Shift+J/K from ^J/^K, so they arrive only as extended keys: tmux
+// `extended-keys on` plus the renderer's modifyOtherKeys request. Keyed by codepoint, shifted or not.
 const CTRL_SHIFT_KEYS: Record<number, string> = { 74: "j", 106: "j", 75: "k", 107: "k" };
 const CTRL_SHIFT = 6; // xterm modifier param: 1 + shift(1) + ctrl(4)
 
@@ -43,8 +37,7 @@ export function parseInput(data: string): InputEvent[] {
         i = j + 1;
         if (final === "I") events.push({ type: "focus", in: true });
         else if (final === "O") events.push({ type: "focus", in: false });
-        // Modified arrows arrive as CSI 1;<mod>A — mod 2 is Shift (xterm encoding),
-        // which the renderer maps to section jump.
+        // CSI 1;<mod>A: mod 2 is Shift (xterm encoding).
         else if (final === "A") events.push({ type: "key", name: "up", ...(body === "1;2" ? { shift: true } : {}) });
         else if (final === "B") events.push({ type: "key", name: "down", ...(body === "1;2" ? { shift: true } : {}) });
         else if (final === "~" && body === "5") events.push({ type: "key", name: "pageup" });
@@ -66,7 +59,7 @@ export function parseInput(data: string): InputEvent[] {
         }
         continue;
       }
-      // Option+Backspace: ESC DEL (ESC ^H from some terminals) — the word delete ^W does
+      // Option+Backspace: ESC DEL, or ESC ^H from some terminals.
       if (data[i + 1] === "\x7f" || data[i + 1] === "\b") {
         events.push({ type: "key", name: "w", ctrl: true });
         i += 2;
@@ -82,9 +75,8 @@ export function parseInput(data: string): InputEvent[] {
     if (c === "\r") events.push({ type: "key", name: "enter" });
     else if (c === "\x7f" || c === "\b") events.push({ type: "key", name: "backspace" });
     else if (c === "\x03") events.push({ type: "key", name: "c", ctrl: true });
-    // line editing in the search / new-session modes: ^U clear, ^W delete word,
-    // ^J/^K move (j/k are text there); ^D/^U half-page in the preview. Named explicitly, not a blanket ctrl
-    // decode — handlers match bare names, so ^G must never arrive as `g`.
+    // Named explicitly, not a blanket ctrl decode: handlers match bare names, so ^G must never
+    // arrive as `g`.
     else if (CTRL_KEYS[c] !== undefined) events.push({ type: "key", name: CTRL_KEYS[c], ctrl: true });
     else if (c === "\t") events.push({ type: "key", name: "tab" });
     else if (c >= " " && c !== "\x7f") {

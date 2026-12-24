@@ -1,17 +1,13 @@
 /**
- * Catches that can swallow an error without tracing it. A `catch` block, a `.catch(…)` handler
- * and a `.then(ok, onError)` rejection handler must each call `traceCatch(<its error>)`, pass
- * that error to `reject`, or only rethrow (end in a statement-level `throw`, with no return,
- * continue or break); a nested catch's or handler's own trace doesn't count, and a handler must
- * be an arrow. An error callback (a socket's `error(s, err) {…}`, `error: (s, err) => …` or `error: function (s, err) {…}`, and an
- * `.on("error", …)`/`.once("error", …)` listener) must handle one of its named parameters the same way.
- * On top of that, `catch {`, `catch (_e)`,
- * and a `.catch(…)` argument that isn't an arrow with a named parameter are flagged outright.
+ * Finds catches that can swallow an error without tracing it. A `catch` block, a `.catch(…)`
+ * handler, a `.then(ok, onError)` rejection handler and an error callback (a socket's `error`, an
+ * `.on("error", …)` listener) must each call `traceCatch(<its error>)`, pass that error to
+ * `reject`, or only rethrow. A nested catch's own trace doesn't count, and a `.catch`/`.then`
+ * handler must be an arrow with a named parameter.
  * Not checked: a `close` callback's optional error, and `onerror =` assignments.
- * Also traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return
- * traceCatch(e)`): JavaScriptCore's proper tail calls drop the caller's frame, and with it the
- * call site traceCatch records. Exempt: core/debug.ts and portkey's trace.js, which traceCatch
- * runs through, and the catches inside a function named traceCatch (the service worker's own).
+ * traceCatch in a tail position (`.catch(traceCatch)`, `=> traceCatch(e)`, `return traceCatch(e)`)
+ * is refused too: JavaScriptCore's proper tail calls drop the caller's frame, and with it the call
+ * site traceCatch records. The exempt files are the ones traceCatch runs through.
  */
 
 const QUIET = [
@@ -23,9 +19,9 @@ const QUIET = [
 export const EXEMPT = new Set(["src/core/debug.ts", "src/bridge/public/trace.js"]);
 
 /**
- * The source with comment text and string, template and regex literal contents blanked to spaces,
- * line breaks kept: a `/*` in a glob string or a `catch {` in a message must neither hide code
- * from the patterns nor match them. Template `${…}` interpolations stay code.
+ * The source with comments and string, template and regex contents blanked to spaces, line breaks
+ * kept: a `/*` in a glob string or a `catch {` in a message must neither hide code from the
+ * patterns nor match them. Template `${…}` interpolations stay code.
  */
 export function codeOnly(src: string): string {
   const out = src.split("");
@@ -36,7 +32,7 @@ export function codeOnly(src: string): string {
   let depth = 0;
   let prev = ""; // last non-space code character: a `/` after a value is division, not a regex
   let i = 0;
-  // From `from` (just past a backtick or an interpolation's `}`), blank template text up to the closing backtick or the next `${`.
+  // Blanks template text from `from` (just past a backtick or an interpolation's `}`) and returns the index after it.
   const template = (from: number) => {
     let j = from;
     while (j < src.length && src[j] !== "`" && !(src[j] === "$" && src[j + 1] === "{")) j += src[j] === "\\" ? 2 : 1;
@@ -133,14 +129,13 @@ function ownCode(body: string): string {
   return body;
 }
 
-/** Whether a catch body (or a handler body) traces `name`, passes it to reject, or only rethrows. */
 function handles(body: string, name: string): boolean {
   const own = ownCode(body);
   const id = name.replace(/\$/g, "\\$");
   return new RegExp(`\\b(?:traceCatch|reject)\\(\\s*${id}\\b`).test(own) || rethrowsOnly(own);
 }
 
-/** An arrow handler's parameter and body (a block's inside, or the expression), or null for anything else. */
+/** An arrow function's parameter and body, or null for anything else. */
 function arrow(handler: string): { name: string; body: string } | null {
   const m = /^\s*(?:async\s*)?(?:\(\s*([A-Za-z$][\w$]*)[^)]*\)(?:\s*:[^=]+?)?|([A-Za-z$][\w$]*))\s*=>\s*([\s\S]*)$/.exec(handler);
   const name = m?.[1] ?? m?.[2];
@@ -149,7 +144,7 @@ function arrow(handler: string): { name: string; body: string } | null {
   return { name, body: rest.startsWith("{") ? rest.slice(1, closing(rest, 0)) : rest };
 }
 
-/** The named (not `_`-prefixed) parameters and body of the method shorthand, function expression or arrow whose parameter list starts at `at`, or null. An expression body runs to the end of its line. */
+/** The parameters not starting with `_`, and the body, of the method, function expression or arrow whose parameter list starts at `at`. An expression body runs to the end of its line. */
 function callback(text: string, at: number): { names: string[]; body: string } | null {
   const m =
     /^\s*(?:async\s*)?(?:function\b\s*(?:[A-Za-z$][\w$]*\s*)?)?(?:\(([^)]*)\)|([A-Za-z$][\w$]*)(?=\s*=>))(?:\s*:[^={]+?)?\s*(?:=>)?\s*/.exec(
@@ -165,7 +160,7 @@ function callback(text: string, at: number): { names: string[]; body: string } |
   return { names, body: text.slice(text[from] === "{" ? from + 1 : from, end < 0 ? text.length : end) };
 }
 
-/** 1-based line numbers of the quiet catches in a file's source, matched across lines (a handler may start on the line after `.catch(`). */
+/** 1-based line numbers. Matched across lines: a handler may start on the line after `.catch(`. */
 export function quietCatches(source: string): number[] {
   const text = codeOnly(source);
   const lines = new Set<number>();
@@ -203,5 +198,4 @@ export function quietCatches(source: string): number[] {
   return [...lines].filter((l) => !tracer.some(([from, to]) => l >= from && l <= to)).sort((a, b) => a - b);
 }
 
-/** 1-based line number of an index in the text. */
 const lineOf = (text: string, index: number) => text.slice(0, index).split("\n").length;

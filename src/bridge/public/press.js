@@ -6,13 +6,12 @@ import { copyText } from "./clipboard.js";
 
 /** @template {Event} [E=Event] @typedef {import("./markup.js").ElementEvent<E>} ElementEvent */
 
-// Long-press detection for message actions. A single shared timer (only one press at a
-// time); a move or release before the threshold cancels it, so it never fights swipes.
-// The menu payload carries the message text + its rewind target (upCount = Up-presses from
-// "(current)" in Claude's /rewind picker; 0 = not a checkpoint, so no rewind — see
-// upCountByIndex). canCode gates the code-restore option.
+// One shared timer: only one press happens at a time. A move or release before the threshold
+// cancels it, so it never fights swipes.
 /** @type {number | undefined} */
 let lpTimer;
+// `upCount` is the number of Up presses from "(current)" in Claude's /rewind picker
+// (`upCountByIndex`); 0 = not a checkpoint, so no rewind. `canCode` allows the code restore.
 /** @param {string} text @param {number} upCount @param {boolean} canCode */
 export const lpStart = (text, upCount, canCode) => () => {
   clearTimeout(lpTimer);
@@ -20,15 +19,13 @@ export const lpStart = (text, upCount, canCode) => () => {
 };
 const lpCancel = () => clearTimeout(lpTimer);
 
-// Optimistic/queued user bubbles (not yet in the transcript, so no rewind target): a
-// copy-only sheet. This is the recovery path when a send silently never lands — without
-// it the text exists nowhere the user can reach.
+// For optimistic and queued bubbles, which have no rewind target. This is the only way back to
+// the text when a send silently never lands.
 export const lpStartCopyOnly = (/** @type {string} */ text) => () => {
   clearTimeout(lpTimer);
   lpTimer = setTimeout(() => (menuText.value = { text, copyOnly: true }), 450);
 };
 
-// The shared touch-handler bundle for a long-pressable bubble — spread onto the element.
 // A link keeps the platform's context menu (see lpStartAsst).
 export const lpProps = (/** @type {(e: ElementEvent<TouchEvent>) => void} */ start) => ({
   onTouchStart: start,
@@ -37,11 +34,9 @@ export const lpProps = (/** @type {(e: ElementEvent<TouchEvent>) => void} */ sta
   onContextMenu: (/** @type {ElementEvent<MouseEvent>} */ e) => e.target.closest("a") || e.preventDefault(),
 });
 
-// Assistant bubble: long-press → a Copy-only sheet (rewind is a user-turn concept). The
-// `assistant` flag tells ActionSheet to drop the rewind buttons. `asstLpFired` suppresses the
-// click iOS fires on release so a long-press never also tap-copies a code span underneath it.
-// A hold on a link is left to iOS's native link menu (preview, Copy Link, Share), which opens
-// mid-hold — Web Share can't: a finger going down grants no user activation, only lifting it.
+// `asstLpFired` swallows the click iOS fires on release, so a long press never also copies the
+// code span under it. A hold on a link is left to iOS's native menu (Copy Link, Share). Web
+// Share can't stand in: a finger going down grants no user activation, only lifting it.
 let asstLpFired = false;
 export const lpStartAsst = (/** @type {string} */ text) => (/** @type {ElementEvent<TouchEvent>} */ e) => {
   asstLpFired = false;
@@ -53,12 +48,8 @@ export const lpStartAsst = (/** @type {string} */ text) => (/** @type {ElementEv
   }, 450);
 };
 
-// Tap-to-copy inside a rendered-markdown assistant bubble: a tap on a code block copies the
-// whole block, a tap on an inline `code` span copies just that span, a tap on a blockquote
-// copies the quote's markdown (agents draft messages-to-forward as quotes; the whole-bubble
-// copy is the only other way at that text). Other taps do nothing (the bubble isn't natively
-// selectable). Delegation over the marked-generated HTML — no need to attach handlers to
-// injected nodes. `src` is the bubble's markdown source, needed to recover a quote's text.
+// Tap copies a code block, an inline code span, or a blockquote's markdown, since agents draft
+// messages to forward as quotes. `src` is the bubble's markdown source.
 /** @param {ElementEvent<MouseEvent>} e @param {string} src */
 export function assistantTap(e, src) {
   if (asstLpFired) {
@@ -80,11 +71,9 @@ export function assistantTap(e, src) {
   void copyText(text);
 }
 
-// Markdown source of the `index`-th blockquote in `src`. The rendered HTML carries no
-// link back to its source, so re-lex and pair by position: walkTokens visits parents
-// before children, the same document order querySelectorAll yields the <blockquote>s,
-// so nested quotes pair up too. The tokenizer has already stripped the `> ` prefixes,
-// which is what makes the result paste as a standalone message.
+// The rendered HTML has no link back to its source, so re-lex and pair by position: walkTokens
+// visits parents before children, the order querySelectorAll yields the blockquotes. The
+// tokenizer has already stripped the `> ` prefixes.
 /** @param {string} src @param {number} index */
 function blockquoteSource(src, index) {
   /** @type {string[]} */
@@ -95,9 +84,7 @@ function blockquoteSource(src, index) {
   return quotes[index] ?? null;
 }
 
-// Long-press on a session ROW opens the session action sheet. Shares the
-// single lpTimer (one press at a time). lpFired suppresses the tap-to-open click that
-// iOS fires on release, so a long-press never also navigates into the session.
+// `lpFired` swallows the click iOS fires on release, so a long press never also opens the session.
 let lpFired = false;
 /** @param {import("../../types").SessionRow} s */
 export function rowPress(s) {
@@ -108,7 +95,7 @@ export function rowPress(s) {
       lpTimer = setTimeout(() => {
         lpFired = true;
         sessionMenu.value = s;
-        if (navigator.vibrate) navigator.vibrate(8); // a tap of haptic feedback, like iOS
+        if (navigator.vibrate) navigator.vibrate(8);
       }, 450);
     },
     onPointerUp: lpCancel,

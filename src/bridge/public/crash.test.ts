@@ -16,7 +16,6 @@ import type { ClientError, ClientErrorRequest } from "../../types";
 const T0 = Date.parse("2026-12-21T10:00:00Z");
 const ctx = { at: T0, screen: "session", build: "abc123" } as const;
 
-/** A Map-backed stand-in for localStorage. */
 function memoryStore(initial?: string) {
   const items = new Map<string, string>();
   if (initial !== undefined) items.set("claude0-client-errors", initial);
@@ -44,7 +43,7 @@ test("an uncaught Error records its name, message, stack, source and context", (
     at: "2026-12-21T10:00:00.000Z",
     message: "TypeError: x is undefined",
     stack: thrown.stack,
-    source: "/detail.js:12:7", // origin and query dropped
+    source: "/detail.js:12:7",
     screen: "session",
     build: "abc123",
   });
@@ -77,9 +76,9 @@ test("the gate drops a repeat inside the window, and the window slides with each
   const e = entry("loop");
   expect(gate(e, T0)).toBe(true);
   expect(gate(e, T0 + 1_000)).toBe(false);
-  expect(gate(e, T0 + 1_000 + REPEAT_WINDOW_MS - 1)).toBe(false); // still repeating: still one report
-  expect(gate(e, T0 + 1_000 + 3 * REPEAT_WINDOW_MS)).toBe(true); // quiet for a window, then again
-  expect(gate(entry("other"), T0 + 1_001)).toBe(true); // a different error is its own report
+  expect(gate(e, T0 + 1_000 + REPEAT_WINDOW_MS - 1)).toBe(false); // the window slid with the last repeat
+  expect(gate(e, T0 + 1_000 + 3 * REPEAT_WINDOW_MS)).toBe(true);
+  expect(gate(entry("other"), T0 + 1_001)).toBe(true);
 });
 
 test("the gate stops at the page cap", () => {

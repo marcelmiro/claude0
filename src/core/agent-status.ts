@@ -1,9 +1,3 @@
-/**
- * Whether an agent (a subagent, a fork, a teammate or a workflow's agent) has finished,
- * read from the end of its own transcript. Shared by the session's agent list
- * (`listSubagents`) and a workflow's progress (`workflowProgress`).
- */
-
 import type { RecordBlock, TranscriptRecord } from "../types";
 import { parseRecord } from "./claude-formats";
 import { linesNewestFirst } from "./jsonl-reader";
@@ -11,9 +5,8 @@ import { isInterruptText } from "./transcript";
 import { traceCatch } from "./debug";
 
 /**
- * The conversational records an agent ends on, oldest first: back through the last run of
- * assistant records to the one before it, which is all `endedByTool` reads. [] on a missing or
- * unreadable file.
+ * Oldest first: back through the last run of assistant records to the one before it, which is all
+ * `endedByTool` reads.
  */
 function lastExchange(path: string): TranscriptRecord[] {
   const records: TranscriptRecord[] = [];
@@ -30,21 +23,16 @@ function lastExchange(path: string): TranscriptRecord[] {
   return records.reverse();
 }
 
-// A finished agent's jsonl keeps its (size, mtime) until the agent is resumed — cache that
-// verdict to bound re-reads to still-running agents. `running` is never cached
-// (the file is still growing).
+// A finished agent's jsonl keeps its (size, mtime) until the agent is resumed. `running` is
+// never cached: the file is still growing.
 const subagentDoneCache = new Map<string, { size: number; mtimeMs: number; status: "done" | "stopped" }>();
 
 /**
- * An agent's status from its OWN jsonl — `done` iff the last conversational record is an
- * `assistant` turn whose last content block is `text` or the agent ended through a tool
- * (see `endedByTool`); `stopped` when the user (or a workflow's stall retry) interrupted
- * it or it died on an API error, leaving no report; else `running`. The text rule was
- * validated against ≈680 agents (0 false positives): this rescues the 22% of done agents
- * whose `stop_reason` is `null`, while a running tail is always a `thinking`-only
- * assistant turn or a `tool_result` user record (a tool-calling turn ends in `tool_use`,
- * never `[…text]`). An agent killed with its parent's process writes no terminal record:
- * the phone reads that from the session's status, not from here.
+ * `done` when the last conversational record is an `assistant` turn ending in `text`, or the agent
+ * ended through a tool (`endedByTool`); `stopped` when it was interrupted or died on an API error,
+ * leaving no report. `stop_reason` can't tell: it is `null` for 22% of done agents, while a running
+ * tail is always `thinking`, a `tool_use` or a `tool_result`, never text. An agent killed with its
+ * parent's process writes no terminal record: the phone reads that from the session's status.
  */
 export async function subagentStatus(jsonlPath: string): Promise<"done" | "running" | "stopped"> {
   let stat: { size: number; mtimeMs: number } | null;
@@ -74,16 +62,14 @@ function tailBlocks(r: TranscriptRecord | undefined): RecordBlock[] {
   return Array.isArray(content) ? content : [];
 }
 
-// Tools whose successful result ends an agent: current Claude Code ends a subagent with
-// `SubagentHandback` (the report is its `message`), and a workflow agent asked for a
-// schema with `StructuredOutput`.
+// Tools whose successful result ends an agent: `SubagentHandback` carries a subagent's report,
+// and a workflow agent asked for a schema ends with `StructuredOutput`.
 const TERMINAL_TOOLS = new Set(["SubagentHandback", "StructuredOutput"]);
 
 /**
- * Whether the transcript ends on a terminal tool's successful result. Parallel calls in
- * one turn are written as consecutive assistant records followed by their results, so
- * the whole trailing run is read, not just the last pair. A later prompt (a resumed
- * agent) or a failed call leaves it running.
+ * Parallel calls in one turn are written as consecutive assistant records followed by their results,
+ * so the whole trailing run is read, not just the last pair. A later prompt (a resumed agent) or a
+ * failed call leaves it running.
  */
 function endedByTool(convo: TranscriptRecord[]): boolean {
   let i = convo.length - 1;
@@ -98,7 +84,6 @@ function endedByTool(convo: TranscriptRecord[]): boolean {
   return calls.some((c) => TERMINAL_TOOLS.has(c.name ?? "") && results.some((r) => r.tool_use_id === c.id && !r.is_error));
 }
 
-/** The user stopped the agent: its last record is the harness's "[Request interrupted by user" line. */
 function interrupted(last: TranscriptRecord | undefined): boolean {
   if (last?.type !== "user") return false;
   const content = last.message?.content;

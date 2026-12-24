@@ -1,19 +1,16 @@
 [Unit]
 Description=Claude0 mobile bridge (portkey)
 After=network-online.target tailscaled.service
-# The bridge drives panes in the tmux server, and pulling tmux in here also
-# sidesteps an observed oddity where tmux.service's own enable symlink got
-# removed at shutdown while this unit's reliably survived — Wants= makes the
-# bridge's enablement carry the whole stack.
+# Wants= makes the bridge's enablement carry the whole stack: tmux.service's own enable symlink has
+# been seen removed at shutdown while this unit's survived.
 Wants=tmux.service claude0-monitor.service
-# Default restart limits are 100ms×5-in-10s: five fast crashes (e.g. port already
-# bound) and systemd gives up permanently. Spaced retries never trip that way.
+# systemd gives up for good after StartLimitBurst starts within the interval. With RestartSec=5s, a
+# bridge that keeps crashing at once (a port already bound) reaches that in under a minute.
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
 [Service]
-# claude0's shebang resolves bun via env — the unit must carry the PATH itself (see
-# tmux.service for why environment.d can't be trusted here).
+# claude0's shebang finds bun through env, so the unit must carry the PATH (see tmux.service).
 Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.bun/bin/claude0 bridge
 EnvironmentFile=-%h/.config/claude0/bridge.env

@@ -1,51 +1,29 @@
 /**
- * Background tasks a session launched and may still be waiting on — recovered
- * purely from the session's transcript JSONL by pairing task launches against
- * `<task-notification>` records. This is what lets the phone show "waiting on
- * script" for a session that reads `ready` (the turn genuinely ends while a
- * `run_in_background` command runs; skills like pr-triage wait this way for
- * tens of minutes).
+ * Background tasks a session launched and may still be waiting on, read from its transcript JSONL by
+ * pairing launches with `<task-notification>` records (docs/background-work.md). Detection rules:
  *
- * Detection rules (each validated against the full transcript history on disk):
- * - A candidate is a `tool_use` that runs in the background: Bash with
- *   `run_in_background: true`, any `Workflow` call, or an `Agent` call without
- *   `run_in_background: false` (background is its default and the key is often absent).
- * - The paired `tool_result` must CONFIRM a task was created — "Command running
- *   in background with ID: <id>" for Bash, "Async agent launched successfully…
- *   agentId: <id>" for Agent. Without it no notification will ever come: an
- *   Agent result without the confirmation ran synchronously (the result is its
- *   final report), and a Bash launch without it was denied or failed to start.
- *   A Workflow is confirmed by "Workflow launched in background. Task ID: <id>",
- *   whose "Transcript dir:" line names the run dir holding its agents' transcripts
- *   (`workflowProgress`). Nothing holds a workflow's output file open, so it has
- *   no runner probe: it is pending until its notification or a `TaskStop`.
- *   Gating on the result of a known background tool_use also means a foreground
- *   command that merely PRINTS launch-shaped text can't false-positive.
- * - A foreground command that outlives its timeout is moved to the background by
- *   the harness: a Bash tool_result that OPENS with "Command did not complete
- *   within its Ns timeout and was moved to the background (ID: <id>)", or a user
- *   `!` command's `<bash-stdout>` with that notice at the start of a line — the
- *   stdout keeps whatever the command printed before the timeout. Anchored,
- *   because output quoting the notice (grepping transcripts) contains it mid-line.
- * - The completion arrives as a `<task-notification>` payload in one of three
- *   carriers: a `user` message (session was idle), or a `queue-operation` /
- *   queued_command `attachment` record (session was mid-turn). Paired by
- *   task-id or tool-use-id; unmatched notifications (nested-agent completions
- *   routed to the parent, launches on the far side of a /clear split) are ignored.
- *   One notice can carry several `<task-id>`s: after a restart the harness reports
- *   every task the previous process left unfinished in one notice, and each ends.
- * - A `Monitor` call is a script, confirmed by "Monitor started (task <id>". It
- *   streams one notification per event, so only a notification carrying a
- *   `<status>` (its stream ended, or it was stopped) or an `[Monitor expired`
- *   event ends it; the newest line of each earlier event is kept as its `lastEvent`. It
- *   has no output file to probe while it runs, so its liveness
- *   is its own `timeoutMs` deadline (≤30m) instead of the runner probe.
- * - A successful `TaskStop` result (`{"message":"Successfully stopped task: <id>`)
- *   kills that task: a stopped Monitor gets no notification at all. Only a result
- *   paired with a `TaskStop` tool_use counts, so printed output of that shape can't.
- * - A script launched by one of the session's agents (a fork, a teammate, a subagent)
- *   is recorded in that agent's own transcript, never in the session's: see
- *   `scanAgentScripts`.
+ * - An `Agent` call runs in the background by default, and its `run_in_background` key is often absent.
+ * - A launch counts only once its `tool_result` confirms a task was created. Without that no
+ *   notification will ever come: an Agent ran synchronously (the result is its final report), a Bash
+ *   launch was denied or failed to start. Reading only the results of known background calls also
+ *   keeps a foreground command that prints launch-shaped text from counting.
+ * - A foreground command that outlives its timeout is moved to the background: a Bash result that opens
+ *   with the notice, or a user `!` command's `<bash-stdout>` with it at the start of a line, after
+ *   whatever the command had printed. Anchored, because output quoting the notice (grepping
+ *   transcripts) has it mid-line.
+ * - A completion arrives in one of three carriers: a `user` message (the session was idle), or a
+ *   `queue-operation` or queued_command `attachment` record (mid-turn). Unmatched ones are ignored:
+ *   nested-agent completions routed to the parent, launches on the far side of a /clear. After a
+ *   restart one notice carries a `<task-id>` for every task the previous process left unfinished.
+ * - A `Workflow` has no runner probe, because nothing holds its output file open: it is pending until
+ *   its notification or a `TaskStop`.
+ * - A `Monitor` streams one notification per event, so only one carrying a `<status>` or an
+ *   `[Monitor expired` event ends it. It can't be probed either: its `timeoutMs` deadline (≤30m)
+ *   decides whether it is live.
+ * - A successful `TaskStop` kills its task: a stopped Monitor gets no notification at all. Only a result
+ *   paired with a `TaskStop` call counts, so printed output of that shape can't.
+ * - A script launched by one of the session's agents is only in that agent's transcript
+ *   (`scanAgentScripts`).
  */
 
 import { resolveVerdicts, runnersAlive, type RunnerProbe } from "./runner-verdicts";
@@ -88,7 +66,6 @@ function blockText(content: RecordContent | undefined): string {
   return content.map((b) => (b && typeof b === "object" ? String(b.text ?? "") : "")).join("\n");
 }
 
-/** Parse one transcript's background tasks, launch-order preserved. Never throws. */
 export function parseBackgroundTasks(jsonl: string | string[]): BackgroundTask[] {
   const parser = taskLineParser();
   for (const line of typeof jsonl === "string" ? jsonl.split("\n") : jsonl) parser.feed(line);
@@ -96,11 +73,9 @@ export function parseBackgroundTasks(jsonl: string | string[]): BackgroundTask[]
 }
 
 /**
- * Same parse fed straight from disk via the streaming line reader, so a multi-MB
- * live transcript never materializes as one contiguous string (macOS malloc keeps
- * large freed blocks, so repeated full-file reads ratchet a long-lived process's
- * RSS permanently). Throws on a missing/unreadable file, so callers' catch paths
- * return their empty defaults WITHOUT caching a partial parse as if it were complete.
+ * Streams, so a multi-MB live transcript never becomes one string (macOS malloc keeps large freed
+ * blocks, which ratchets a long-lived process's RSS). Throws on an unreadable file, so callers return
+ * their empty defaults without caching a partial parse as complete.
  */
 export async function parseBackgroundTasksFile(path: string): Promise<BackgroundTask[]> {
   const parser = taskLineParser();
@@ -108,12 +83,11 @@ export async function parseBackgroundTasksFile(path: string): Promise<Background
   return parser.tasks();
 }
 
-/** The line-by-line parsing core shared by the string and streaming entry points. */
 function taskLineParser(retained = false): { feed: (line: string) => void; tasks: () => BackgroundTask[] } {
   const byToolUse = new Map<string, BackgroundTask>();
   const byTaskId = new Map<string, BackgroundTask>();
-  // Background tool_uses awaiting their tool_result, so the launch can be confirmed
-  // and labelled. Also drives the line prefilter (a result line carries its use's id).
+  // Background tool_uses awaiting their tool_result. Also drives the line prefilter: a result line
+  // carries its use's id.
   const candidates = new Map<string, { name: string; label: string; command: string }>();
   // Foreground Bash calls, in case one times out into the background.
   const foregroundBash = new Map<string, { label: string; command: string }>();
@@ -137,7 +111,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       task.taskId = taskId;
       byTaskId.set(taskId, task);
     }
-    // Strip the sentence's trailing period — the path itself ends in ".output".
+    // Strip the sentence's trailing period: the path itself ends in ".output".
     const outputPath = text.match(OUTPUT_PATH_RE)?.[1]?.replace(/\.$/, "");
     if (outputPath) task.outputPath = outputPath;
     if (ts) task.launchedAt = ts;
@@ -146,9 +120,9 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
   };
 
   const feed = (line: string): void => {
-    // Cheap prefilter — a launch's tool_result may not contain any fixed marker
-    // text, so lines carrying a known candidate tool_use id also pass. A retained
-    // parser also needs ordinary results to release completed foreground commands.
+    // Cheap prefilter. A launch's tool_result may hold no fixed marker text, so lines carrying a known
+    // candidate's id also pass. A retained parser also needs ordinary results, to release completed
+    // foreground commands.
     if (
       !(retained && foregroundBash.size && line.includes('"tool_result"')) &&
       !line.includes("run_in_background") &&
@@ -199,8 +173,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
             }
             continue;
           }
-          // Description first: it's the model's own human label ("Background wait for
-          // Codex review"), far more readable on a phone than the shell loop it runs.
+          // Description first: the model's own label is far more readable on a phone than the shell loop it runs.
           candidates.set(String(block.id), {
             name,
             label: (str(input["description"]) ?? str(input["command"]) ?? name).slice(0, LABEL_CAP),
@@ -263,8 +236,6 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
       (typeof rec.content === "string" ? rec.content : "") +
       (typeof attachment?.prompt === "string" ? attachment.prompt : "");
     if (notifText.includes("<task-notification>")) {
-      // One notice can name several tasks: after a restart the harness reports every task
-      // the previous process left unfinished in a single notice, one <task-id> each.
       const byId = [...notifText.matchAll(NOTIF_TASK_ID_RE)].flatMap((m) => byTaskId.get(m[1]!) ?? []);
       const toolUseId = notifText.match(NOTIF_TOOL_USE_RE)?.[1];
       const fallback = toolUseId ? byToolUse.get(toolUseId) : undefined;
@@ -296,18 +267,14 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
 }
 
 /**
- * The scripts and workflows a session is waiting on per the TRANSCRIPT — launched, no
- * notification yet. Agents are excluded: running subagents are already surfaced from
- * the `subagents/` directory. A workflow's own agents live a level deeper, under its run
- * dir, so the workflow itself is what shows. Callers that render should use
- * `liveScripts` — the transcript can lie (an orphaned task's notification never
- * arrives); the runner-liveness probe is what makes it honest.
+ * Agents are excluded: running subagents already surface from the `subagents/` directory. Callers that
+ * render should use `liveScripts`: an orphaned task's notification never arrives, so the transcript
+ * can say pending forever.
  */
 export function pendingScripts(tasks: BackgroundTask[]): BackgroundTask[] {
   return tasks.filter((t) => (t.kind === "script" || t.kind === "workflow") && t.status === "pending");
 }
 
-/** Up to 10 ended workflows, newest first — the sheet keeps them like finished agents. */
 export function endedWorkflows(tasks: BackgroundTask[]): BackgroundTask[] {
   return tasks
     .filter((t) => t.kind === "workflow" && t.status !== "pending")
@@ -315,27 +282,22 @@ export function endedWorkflows(tasks: BackgroundTask[]): BackgroundTask[] {
     .slice(0, 10);
 }
 
-// A script Claude launched to keep running (a dev server, a tunnel) rather than to wait
-// on. The label (the model-written description) names it, or the command binds a port,
-// opens a tunnel or runs a dev server. A label that opens with a wait verb is a wait
-// even when it names a service ("Wait for the preview deploy").
+// A service is a script Claude launched to keep running rather than to wait on. A label that opens
+// with a wait verb is a wait even when it names a service ("Wait for the preview deploy").
 const SERVICE_NOUN =
   /\b(dev server|server(?!-)|serve|tunnels?|port[- ]forward|ssm|vite|next dev|localhost|proxy|embedded postgres)\b|\bon port \d+/i;
 // "Play the call through the real server": the server is the route, the run is a wait.
 const THROUGH_SERVER = /\bthrough (?:the|a|its)\b[^.]*\bserver\b/i;
 const SERVICE_COMMAND =
   /(?<![A-Z0-9_])PORT=\d+|--port[ =]\d+|\bssm start-session\b|-L \d+:|\bvite(?![\w.-]|\s+build)|\b(next dev|serve)\b|\bngrok (http|tcp|tls|start)\b|(?<!-)\brun(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-|dev\b)\S+)?)*\s+dev(?![\w-])|\bconvex[: ]dev\b|(?:^|\s)bridge\s*(?:$|[;&|>])/;
-// A command the script itself backgrounds (`server &`, `(server &)`) runs beside a script that
-// goes on to finish, so it says nothing about the task. `2>&1` and `&>` are redirections, not `&`.
+// A command the script itself backgrounds (`server &`) runs beside a script that goes on to finish,
+// so it says nothing about the task. `2>&1` and `&>` are redirections, not `&`.
 const SELF_BACKGROUNDED = /(?:[^\n;&|()]|[<>]&|&>)+(?<![<>])&(?![&>])/g;
 const WAIT_VERB = /^\s*(background[- ])?(wait|poll|watch|monitor)\b/i;
 // Every "Boot …" label on disk launched a server, most with no port in the command.
 const SERVICE_VERB = /^\s*boot\b/i;
 
-/**
- * Whether a background script is a long-lived service rather than a wait: a wait holds its
- * session in Running and its turn-end alert (`hasOwnWait`), a service hands the turn back.
- */
+/** A wait holds its session in Running and its turn-end alert (`hasOwnWait`); a service hands the turn back. */
 export function isServiceScript(label: string, command: string): boolean {
   if (WAIT_VERB.test(label)) return false;
   return (
@@ -345,20 +307,11 @@ export function isServiceScript(label: string, command: string): boolean {
   );
 }
 
-/** The verdict-store key for a task: the harness task id, or the tool use it came from. */
 export function taskKey(task: BackgroundTask): string {
   return task.taskId ?? task.toolUseId;
 }
 
-/**
- * `pendingScripts` filtered to tasks whose runner is actually alive — what the phone
- * renders (the rule is `taskLive`, which the ⏳ prefix and the inbox share). Note
- * the flip side of trusting the probe: an intentionally-infinite background
- * daemon shows for as long as it truly runs — a true statement.
- *
- * Verdicts come from the shared persisted store, so a task already known to be dead
- * costs no probe here no matter which process asks (see `runner-verdicts.ts`).
- */
+/** Verdicts come from the shared persisted store, so a task already known to be dead costs no probe (`runner-verdicts.ts`). */
 export async function liveScripts(tasks: BackgroundTask[], probe: RunnerProbe = runnersAlive): Promise<BackgroundTask[]> {
   const pending = pendingScripts(tasks);
   const now = Date.now();
@@ -371,23 +324,22 @@ export async function liveScripts(tasks: BackgroundTask[], probe: RunnerProbe = 
 }
 
 /**
- * The one liveness rule for a pending task, shared by `liveScripts` and `liveTasks`
- * (`core/script-wait.ts`) so the phone and the ⏳/inbox placement can't disagree: a
- * Monitor is live until its deadline; any other task by its runner verdict, and one
- * without an outputPath can't be probed and counts as live.
+ * The one liveness rule, shared by `liveScripts` and `liveTasks` (`core/script-wait.ts`) so the phone
+ * and the ⏳/inbox placement can't disagree. A Monitor is live until its deadline; a task without an
+ * outputPath can't be probed and counts as live.
  */
 export function taskLive(task: { deadline?: number; outputPath?: string }, verdict: boolean | undefined, now: number): boolean {
   if (task.deadline !== undefined) return now < task.deadline;
   return !task.outputPath || verdict === true;
 }
 
-/** A pending script one of the session's agents launched; `src` is the agent transcript, relative to the projects dir. */
+/** `src` is the transcript of the agent that launched it, relative to the projects dir. */
 type AgentScript = BackgroundTask & { src: string };
 
 const KINDS: Record<BackgroundTaskKind, true> = { script: true, agent: true, workflow: true };
 const STATUSES: Record<BackgroundTask["status"], true> = { pending: true, completed: true, killed: true };
 
-/** An `AgentScript` as `script-wait.json` holds it, each optional field kept when it has its type; null without the required ones. */
+/** An `AgentScript` as `script-wait.json` holds it. */
 export function parseAgentScript(v: unknown): AgentScript | null {
   if (
     !isRecord(v) ||
@@ -425,33 +377,25 @@ export function parseAgentScript(v: unknown): AgentScript | null {
   return script;
 }
 
-/** A session's agent-launched pending scripts, current up to the `newest` agent-transcript mtime. */
+/** `newest` is the latest agent-transcript mtime scanned. */
 export interface AgentScripts {
   newest: number;
   pending: AgentScript[];
 }
 
 /**
- * The pending scripts a session's agents launched, read from the agents' own transcripts
- * (`<proj>/<sessionId>/subagents/agent-*.jsonl`: forks, teammates and subagents all write
- * there). The session's own transcript never records these launches, so without this a
- * session whose fork stopped to wait on its own script reads as having no background
- * work at all.
+ * The pending scripts a session's agents launched. Forks, teammates and subagents record them only in
+ * their own transcripts (`<proj>/<sessionId>/subagents/agent-*.jsonl`).
  *
- * Every project dir is searched, not just the transcript's: an agent's file lands under
- * the project dir of the session's cwd at launch, and a session that moved into a
- * worktree keeps its transcript in the base repo's dir.
+ * Every project dir is searched: an agent's file lands under the project dir of the session's cwd at
+ * launch, and a session that moved into a worktree keeps its transcript in the base repo's dir.
  *
- * "Pending" here is weaker than in the session's transcript: once the agent has stopped,
- * the harness delivers the script's completion notice to the PARENT, so the agent's file
- * says pending forever. Only the runner probe (`taskLive`) makes these honest — every
- * script carries an output path or a Monitor deadline, so each one resolves. A Monitor
- * whose end notice went to the parent shows until its deadline (≤30m).
+ * "Pending" is weaker here than in the session's transcript: once the agent has stopped, the harness
+ * delivers the completion notice to the parent, so the agent's file says pending forever and only
+ * `taskLive` settles it.
  *
- * Incremental against `prev`: only files modified after `prev.newest` are re-parsed, the
- * rest keep their tasks, so a steady-state call costs one stat per agent file (<2ms for
- * 91 files). Returns `prev` itself when nothing changed, and undefined when the session
- * has no agent transcripts.
+ * Only files modified after `prev.newest` are re-parsed. Returns `prev` itself when nothing changed, and
+ * undefined when the session has no agent transcripts.
  */
 export async function scanAgentScripts(transcriptPath: string, prev?: AgentScripts): Promise<AgentScripts | undefined> {
   const [, dir, sessionId] = transcriptPath.match(/^(.*)\/[^/]+\/([A-Za-z0-9-]+)\.jsonl$/) ?? [];
@@ -471,7 +415,6 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
     );
   } catch (err) {
     traceCatch(err);
-    // unreadable projects dir — no agent transcripts
   }
   const present = new Set(files.map((f) => f.name));
   const changed = files.filter((f) => f.mtimeMs > (prev?.newest ?? -1));
@@ -480,23 +423,21 @@ export async function scanAgentScripts(transcriptPath: string, prev?: AgentScrip
   const pending = (prev?.pending ?? []).filter((t) => present.has(t.src) && !reparsed.has(t.src));
   for (const { name } of changed) {
     try {
-      // Scripts only: a workflow has no runner probe, so one whose notice went to the
-      // parent would never resolve.
+      // Scripts only: a workflow has no runner probe, so one whose notice went to the parent would
+      // never resolve.
       for (const t of pendingScripts(await parseBackgroundTasksFile(`${dir}/${name}`))) {
         if (t.kind === "script") pending.push({ ...t, src: name });
       }
     } catch (err) {
       traceCatch(err);
-      // unreadable agent transcript — no tasks from it
     }
   }
   return { newest: Math.max(prev?.newest ?? -1, ...files.map((f) => f.mtimeMs)), pending };
 }
 
-// `scanAgentScripts` state for a long-lived caller (the bridge), per session transcript.
+// Per session transcript, for a long-lived caller (the bridge).
 const agentCache = new Map<string, AgentScripts>();
 
-/** A transcript's agent-launched pending scripts, incrementally cached in this process. */
 export async function agentScriptsAt(transcriptPath: string): Promise<AgentScript[]> {
   const scan = await scanAgentScripts(transcriptPath, agentCache.get(transcriptPath));
   if (scan) agentCache.set(transcriptPath, scan);
@@ -512,14 +453,10 @@ interface TaskScan {
   tasks: BackgroundTask[];
 }
 
-// Home reads every live session together. Expire closed sessions without evicting
-// still-active parsers on every refresh when the user has many panes open.
+// Home reads every live session together, so closed sessions expire by age: still-active parsers
+// must not be evicted on every refresh when many panes are open.
 const pathCache = new Map<string, { seen: number; scan: Promise<TaskScan> }>();
 
-/**
- * Cached live pending scripts for a transcript file and the agents it launched
- * (runner-probed). [] on unreadable.
- */
 export async function pendingScriptsAt(path: string): Promise<BackgroundTask[]> {
   try {
     return liveScripts([...(await cachedTasks(path)), ...(await agentScriptsAt(path))]);
@@ -546,16 +483,15 @@ async function cachedTasks(path: string): Promise<BackgroundTask[]> {
   }
 }
 
-/** Resume only at a complete record in the same file. A trailing fragment still
- * goes through the normal JSONL reader, but the next change replays it from scratch. */
+/** Resumes only at a complete record in the same file; after a trailing fragment the next change replays from scratch. */
 async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<TaskScan> {
   const prev = await previous;
   const file = Bun.file(path);
   const { ino, size, mtimeMs } = await file.stat();
   if (prev && prev.ino === ino && prev.size === size && prev.mtimeMs === mtimeMs) return prev;
 
-  // Claude appends even for rewinds. This boundary check catches a truncate
-  // and regrow between polls unless it preserves the old final 256 bytes.
+  // Claude appends even for rewinds. The tail check catches a truncate and regrow between polls,
+  // unless it preserves the old final 256 bytes.
   const tail = (end: number) => file.slice(Math.max(0, end - 256), end).bytes();
   const append =
     prev && prev.ino === ino && size > prev.size && prev.tail.at(-1) === 10 && Bun.deepEquals(prev.tail, await tail(prev.size));
@@ -567,14 +503,10 @@ async function scanTasks(path: string, previous?: Promise<TaskScan>): Promise<Ta
 }
 
 /**
- * A workflow's progress from its run dir, where every agent it starts gets an
- * `agent-<id>.meta.json` (with its `workflowPhase`) and a transcript. An agent is done by
- * the same rule as any subagent (`subagentStatus`: a workflow agent ends with its
- * `StructuredOutput` result), so a done transcript's mtime is when it finished. The
- * harness's `journal.jsonl` is not read: on a real run it stopped 20 minutes before the
- * run did, which froze the count and read a healthy run as stalled. No planned total is
- * recorded while a run lives (a script can spawn agents as it goes). `lastAt` is 0 until
- * an agent finishes. Null when the dir or its newest agent's meta is unreadable.
+ * Every agent in the run dir gets an `agent-<id>.meta.json` and a transcript; a done agent's transcript
+ * mtime is when it finished. The harness's `journal.jsonl` is not used: on a real run it stopped 20
+ * minutes before the run did. `lastAt` is 0 until an agent finishes. Null when the dir or its newest
+ * agent's meta is unreadable.
  */
 export async function workflowProgress(runDir: string): Promise<WorkflowProgress | null> {
   try {
@@ -608,7 +540,7 @@ export async function workflowProgress(runDir: string): Promise<WorkflowProgress
   }
 }
 
-/** `tasks` with each workflow's current `progress` attached — copies, so cached tasks stay untouched. */
+/** Attaches `progress` to copies, so cached tasks stay untouched. */
 export async function withWorkflowProgress(tasks: BackgroundTask[]): Promise<BackgroundTask[]> {
   return Promise.all(
     tasks.map(async (t) => {
@@ -622,17 +554,15 @@ export async function withWorkflowProgress(tasks: BackgroundTask[]): Promise<Bac
   );
 }
 
-// Claude Code's footer row for a running workflow: "◯ <name>  <bar>  91/165 · 12m03s · …".
-// The total (every agent() call so far, queued included) lives only in its memory while
-// the run lives: no file, hook or statusline input carries it. Only the widest layout
-// shows N/M, and the row hides under menus and dialogs.
+// Claude Code's footer row for a running workflow: "◯ <name>  <bar>  91/165 · 12m03s · …". The
+// total lives only in its memory while the run lives. Only the widest layout shows N/M, and the
+// row hides under menus and dialogs.
 const FOOTER_TOTAL_RE = /^\s*\S (.+?) {2,}.*?\b\d+\/(\d+) · /;
 
 /**
- * A running workflow's agent total read off a pane capture, best effort: undefined unless
- * every footer row naming `label` (a truncated name matches by prefix) shows the same total,
- * at least `done`. Same-named runs (a fan-out of one script) can't be told apart, so they
- * share a total only when they agree. A failed read just leaves the total out.
+ * Best effort: undefined unless every footer row naming `label` (a truncated name matches by prefix)
+ * shows the same total, at least `done`. Same-named runs can't be told apart, so they share a total only
+ * when they agree.
  */
 export function screenTotal(capture: string, label: string, done: number): number | undefined {
   const totals: number[] = [];
@@ -645,7 +575,6 @@ export function screenTotal(capture: string, label: string, done: number): numbe
   return totals.length > 0 && totals.every((t) => t === totals[0]) && totals[0]! >= done ? totals[0] : undefined;
 }
 
-/** `tasks` with each running workflow's screen-read total attached, where the read succeeds. */
 export function withScreenTotals(tasks: BackgroundTask[], capture: string): BackgroundTask[] {
   if (!capture) return tasks;
   return tasks.map((t) => {
@@ -659,10 +588,9 @@ export function withScreenTotals(tasks: BackgroundTask[], capture: string): Back
 const WORKFLOW_STALL_MS = 15 * 60_000;
 
 /**
- * The lead of a session's live background tasks: a workflow (a stalled one, else the
- * newest, with its progress), else a script Claude waits on, else its running agents (in start order, so
- * labelled by the newest), else a service it left running. A service is its own kind because it hands
- * the turn back: the row must not read as waiting.
+ * A workflow leads (a stalled one first), then a wait, then the running agents, labelled by the newest,
+ * then a service. A service is its own kind because it hands the turn back: the row must not read as
+ * waiting.
  */
 export async function backgroundLead(tasks: BackgroundTask[]): Promise<BackgroundLead | undefined> {
   const workflows = await withWorkflowProgress(tasks.filter((t) => t.kind === "workflow"));

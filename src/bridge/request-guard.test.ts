@@ -21,7 +21,6 @@ const req = (r: Partial<GuardRequest>): GuardRequest => ({
 });
 
 test.each<[string, Partial<GuardRequest>, Partial<GuardContext>, GuardVerdict]>([
-  // Host allowlist
   ["loopback tool (doctor, curl)", { host: "127.0.0.1:8473" }, {}, "ok"],
   ["tailnet, owner, same-origin fetch", { ...TAILNET, secFetchSite: "same-origin" }, {}, "ok"],
   ["tailnet name is case-insensitive", { ...TAILNET, host: "VM.Example.TS.net:8473" }, {}, "ok"],
@@ -35,11 +34,9 @@ test.each<[string, Partial<GuardRequest>, Partial<GuardContext>, GuardVerdict]>(
   ["loopback on another port", { host: "127.0.0.1:8921" }, {}, "bad-host"],
   ["tailnet IP instead of the name", { ...TAILNET, host: "100.77.206.39:8473" }, {}, "bad-host"],
   ["tailnet name unknown yet: fail closed", TAILNET, { tailnetName: null }, "bad-host"],
-  // Owner identity
   ["tailnet without identity (Funnel)", { host: TAILNET.host }, {}, "not-owner"],
   ["another tailnet user", { ...TAILNET, login: "someone@example.com" }, {}, "not-owner"],
   ["owner unknown yet: fail closed", TAILNET, { owner: null }, "not-owner"],
-  // Cross-origin
   ["user-typed URL", { ...TAILNET, secFetchSite: "none" }, {}, "ok"],
   ["another site", { ...TAILNET, secFetchSite: "cross-site" }, {}, "cross-origin"],
   ["another port of this host (same-site)", { ...TAILNET, secFetchSite: "same-site" }, {}, "cross-origin"],

@@ -1,11 +1,7 @@
 /**
- * Snooze wake pass (ADR 0013): a due snooze auto-reopens its session in a
- * detached ⚡-named window — snooze means "it literally comes back", and since
- * the snooze verb killed the pane, the wake is what restores trust in killing.
- *
- * Run by `claude0 daemon` (kept alive by systemd or launchd), NOT the status-right monitor: tmux
- * only evaluates the status line while a client is attached, so a midnight
- * wake with no terminal open would silently not fire from there.
+ * Snooze wake pass (ADR 13): a due snooze reopens its session in a detached ⚡ window. Run by
+ * `claude0 daemon`, not the status-right monitor: tmux evaluates the status line only while a
+ * client is attached, so a midnight wake with no terminal open would not fire from there.
  */
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
@@ -26,15 +22,13 @@ import { errorText } from "../shared/error-text.js";
 interface DueWake {
   sessionId: string;
   snoozedAt: number;
-  /** The portkey device that set the snooze — the wake push targets it. Null = Mac-set. */
+  /** The portkey device that set the snooze, where the wake push goes; null = set on the Mac. */
   deviceId: string | null;
 }
 
 /**
- * Which snoozes should wake right now. Pure — the daemon feeds it store reads
- * and the set of session ids that already have a live pane (a session the
- * user manually resumed mid-snooze must not get a second window). A snooze
- * with a wake prompt wakes through its check (`checkPass`), never here.
+ * `liveSessionIds`: a session the user resumed mid-snooze must not get a second window.
+ * `checked`: a snooze with a wake prompt wakes through its check (`checkPass`), never here.
  */
 export function dueWakes(
   dispositions: Map<string, DispositionRow>,
@@ -52,7 +46,6 @@ export function dueWakes(
   return due;
 }
 
-/** Session ids with a live pane: the hook-owned pane map ∩ panes that still exist. */
 export async function liveSessionIds(): Promise<Set<string>> {
   const [paneMap, panes] = await Promise.all([loadPaneSessions(), listPanes()]);
   const livePanes = new Set(panes.map((p) => p.paneId));
@@ -64,18 +57,11 @@ export async function liveSessionIds(): Promise<Set<string>> {
 }
 
 /**
- * A wake must LOOK like an attention event, not just exist: write a real
- * attention entry into state.json keyed by the new pane. The monitor carries
- * attention flags over each tick (until focus or a new turn), so ⚡ on the
- * window name, the status-right count and `claude0 next` all follow natively —
- * naming the window ⚡ ourselves loses to the monitor's rename within seconds.
- *
- * The stamp waits for detected status `ready`, not merely for claude to own
- * the pane: the monitor clears carried attention both for unknown panes
- * ("pane gone") AND for running ones ("user already interacted") — and
- * claude's boot spinner reads as running, which ate the first live stamp.
- * Returns whether the session came up. The caller alerts on that, not on the stamp: a stamp
- * that couldn't be saved must not silence an alarm the user set.
+ * Writes the attention into state.json, which the monitor carries until focus or a new turn: a
+ * ⚡ in the window name alone loses to the monitor's rename within seconds. Waits for `ready`,
+ * because the monitor clears attention on running panes and Claude's boot spinner reads as
+ * running. Returns whether the session came up, not whether the stamp was saved: a failed save
+ * must not silence an alarm the user set.
  */
 async function stampWakeAttention(paneId: string): Promise<boolean> {
   let ready = false;
@@ -92,7 +78,7 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
     }
     await Bun.sleep(1000);
   }
-  if (!ready) return false; // still booting/running after 30s — a stamp would be eaten anyway
+  if (!ready) return false; // not ready after 30s: a stamp would be cleared anyway
   updateState(({ sessions }) => {
     const prev = sessions[paneId];
     if (prev?.needsAttention) return false;
@@ -108,7 +94,6 @@ async function stampWakeAttention(paneId: string): Promise<boolean> {
   return true;
 }
 
-/** Best-effort repo/name/path for a session from the store's activity snapshot. */
 function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSession, "repo" | "repoPath" | "name">> {
   for (const r of store.loadSnapshot()) {
     if (r.sessionId !== sessionId) continue;
@@ -117,16 +102,10 @@ function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSe
   return {};
 }
 
-/** Reopen a session in its own ⚡ window. The banner says why the window exists; a wake prompt runs as its next turn. */
 function openWakeWindow(sessionId: string, dir: string, repo: string, banner: string, prompt?: string): Promise<ClaudeWindow> {
   return openClaudeWindow({ kind: "resume", sessionId, prompt }, { dir, name: `⚡${repo}`, banner });
 }
 
-/**
- * One wake pass: reopen every due snooze. The auto_resumed claim is the
- * at-most-once guard (atomic in the store), so an overlapping pass — or a
- * stray second daemon — never double-spawns.
- */
 export async function wakePass(store: InboxStore, now = Date.now()): Promise<void> {
   const checked = new Set(store.checks().map((c) => c.sessionId));
   const due = dueWakes(store.dispositions(), store.archivedAt(), await liveSessionIds(), now, checked);
@@ -140,19 +119,12 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
       const stamped = await stampWakeAttention(win.paneId);
-      // Alert tier: a wake is an alarm the user set, so it alerts like any
-      // attention event. Only once the session is genuinely ready — a resume
-      // that never boots must not announce itself. On darwin that's the
-      // native banner. The push tier routes by who set the alarm: a snooze
-      // set FROM A PHONE (disposition carries its deviceId) pushes to that
-      // device on either platform — the darwin banner alone would wake only
-      // the Mac for an alarm the phone asked for. Without a setter
-      // subscription, darwin has already alerted via the banner; a headless
-      // host has no banner tier, so it broadcasts to every device instead
-      // (replacing a tier that cannot exist off-darwin, not adding one).
-      // All media share the `notifications.native` gate on purpose: it is the
-      // "alert me on wake" toggle, and which medium delivers it is the
-      // platform's business, not a second setting.
+      // Alert only once the session is ready: a resume that never boots must not announce itself.
+      // A snooze set from a phone pushes to that device on either platform. With no such device, or
+      // no push subscription on it, darwin has alerted through its banner, and a host, which has
+      // no banner, pushes to every device.
+      // `notifications.native` gates all of it on purpose: it means "alert me on wake", whatever
+      // the medium.
       if (stamped && config.notifications.native) {
         const title = `⏰ Woke — ${row.name ?? row.repo ?? w.sessionId.slice(0, 8)}`;
         const body = `snoozed ${snoozeSpan(w.snoozedAt, now)} ago — due now`;
@@ -167,8 +139,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       }
     } catch (err) {
       traceCatch(err);
-      // best-effort per session; the claim stands (no wake retry storm), the
-      // row still resurfaces in Needs You via the sidebar's woken derivation
+      // The claim stands, so a failed wake isn't retried; the row still shows in Needs You.
     }
   }
 }
@@ -176,19 +147,16 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
 export interface CheckDeps {
   /** A tmux server has run for a minute: without one nothing lands, and a newer one may still be restoring. */
   tmuxUp: () => Promise<boolean>;
-  /** Sessions with claude running right now. */
   live: () => Promise<Set<string>>;
-  /** Send the prompt to the running session through its messaging socket (`sendToSession`). */
   send: (sessionId: string, prompt: string) => Promise<SocketSend>;
-  /** Resume the exited session with the prompt, like a prompted snooze wake. */
   resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<void>;
   log: (line: string) => void;
 }
 
 /**
- * Sessions claude runs right now: every live `<pid>.json`, plus a `--resume <id>` process on a
- * terminal where no claude has one yet (booting). Once one does, that record is the truth: /clear
- * rewrites it, while the command lines (claude's and its `$SHELL -c` wrapper's) keep the old id.
+ * Every live `<pid>.json`, plus a booting `--resume <id>` process on a terminal where no claude
+ * has one yet. Once one does, that record is the truth: /clear rewrites it, while the command
+ * lines (claude's and its `$SHELL -c` wrapper's) keep the old id.
  */
 export function liveSessions(
   addresses: { pid: number; sessionId: string }[],
@@ -201,9 +169,9 @@ export function liveSessions(
 }
 
 /**
- * Records whose pid is a claude: a `<pid>.json` a killed claude left survives a reboot, and its
- * pid may since belong to another process. No claude process at all (a `ps` failure) keeps every
- * record, so a failed scan never reads running sessions as exited.
+ * A `<pid>.json` a killed claude left survives a reboot, and its pid may since belong to another
+ * process. No claude process at all (a `ps` failure) keeps every record, so a failed scan never
+ * reads running sessions as exited.
  */
 export function claudeRecords<T extends { pid: number }>(addresses: T[], procs: { pid: number }[]): T[] {
   if (!procs.length) return addresses;
@@ -211,7 +179,7 @@ export function claudeRecords<T extends { pid: number }>(addresses: T[], procs: 
   return addresses.filter((a) => pids.has(a.pid));
 }
 
-/** Try each of a session's sockets in turn: after a reboot a stale record can sit beside the live one. */
+/** After a reboot a stale record can sit beside the live one. */
 export async function sendToAny(sockets: string[], send: (socket: string) => Promise<SocketSend>): Promise<SocketSend> {
   const reasons: string[] = [];
   for (const socket of sockets) {
@@ -222,10 +190,7 @@ export async function sendToAny(sockets: string[], send: (socket: string) => Pro
   return { sent: false, reason: reasons.join("; ") || "no session record yet" };
 }
 
-/**
- * Where to resume a check's session. A check can come due days after the snapshot dropped the
- * row; the session's peer record (kept 30 days after it was last live) still has its directory.
- */
+/** A check can come due days after the snapshot dropped the row; the peer record (kept 30 days) has its directory. */
 export function checkCwd(sessionId: string, snapshotPath: string | undefined, peers: PeerRecord[], home: string): string {
   const peer = peers.filter((r) => r.sessionId === sessionId).sort((a, b) => b.seenAt - a.seenAt)[0];
   return snapshotPath ?? peer?.cwd ?? home;
@@ -233,14 +198,14 @@ export function checkCwd(sessionId: string, snapshotPath: string | undefined, pe
 
 function defaultCheckDeps(store: InboxStore): CheckDeps {
   return {
-    // Under a minute, resurrect's restore may have typed `claude --resume` into a pane whose
-    // claude hasn't started yet: resuming the session now would start a second one.
+    // Under a minute, resurrect may have typed `claude --resume` into a pane whose claude hasn't
+    // started yet: resuming the session now would start a second one.
     tmuxUp: async () => {
       const r = await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().nothrow();
       return r.exitCode === 0 && Date.now() / 1000 - Number(r.text().trim()) >= 60;
     },
-    // A booting `claude --resume` (tmux-resurrect after a reboot) has no `<pid>.json` yet, only
-    // its process: missing it would resume a second claude on the same transcript.
+    // A booting `claude --resume` has no `<pid>.json` yet, only its process: missing it would
+    // resume a second claude on the same transcript.
     live: async () => {
       const [addresses, procs] = await Promise.all([loadNativeAddresses(), findClaudeProcesses()]);
       return liveSessions(claudeRecords(addresses, procs), procs);
@@ -265,10 +230,9 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
 }
 
 /**
- * What a running session receives. Wrapped like SendMessage's own deliveries: the session shows
- * it as "Message from @claude0", and its queue entry reads as a peer's, not as a message the
- * user queued (`isTeammateDelivery`, core/transcript.ts). The first line says it is the
- * session's own note and wants no reply.
+ * Wrapped like SendMessage's own deliveries: the session shows it as "Message from @claude0",
+ * and its queue entry reads as a peer's, not as a message the user queued
+ * (`isTeammateDelivery`, core/transcript.ts).
  */
 export function checkMessage(prompt: string): string {
   return `<cross-session-message from="claude0">\n[claude0] The check you scheduled for yourself with snooze-self is due. Nobody is waiting for a reply.\n\n${prompt}\n</cross-session-message>`;
@@ -277,15 +241,13 @@ export function checkMessage(prompt: string): string {
 const lastRefusal = new Map<string, string | null>();
 
 /**
- * Deliver due checks: the wake prompts sessions scheduled with `snooze-self`. A session with
- * claude running gets it through its messaging socket; a failed connection is retried next
- * pass, while one the session never confirmed is logged and not resent, since it may have
- * landed. An exited session is resumed with it, claimed first so a Done or an overlapping
- * pass can't resume it again; a failed resume is logged, not retried.
+ * Delivers due `snooze-self` prompts. A refused send is retried next pass; one the session never
+ * confirmed is logged and not resent, since it may have landed. A failed resume of an exited
+ * session is logged, not retried.
  */
 export async function checkPass(store: InboxStore, now = Date.now(), deps: CheckDeps = defaultCheckDeps(store)): Promise<void> {
   const due = store.checks().filter((c) => c.at <= now);
-  if (!due.length || !(await deps.tmuxUp())) return; // tmux down: keep every check for when it's back
+  if (!due.length || !(await deps.tmuxUp())) return; // keep every check for when tmux is back
   const live = await deps.live();
   for (const c of due) {
     try {
@@ -302,16 +264,13 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         else if (lastRefusal.get(c.sessionId) !== refused) deps.log(`check ${c.sessionId}: send refused (${refused}); retrying each pass`);
         lastRefusal.set(c.sessionId, refused);
       } else {
-        // Claimed first, like wakePass's markAutoResumed: a Done, snooze or block since the pass
-        // read the checks (or an overlapping pass) has already removed the row.
-        // The claim stands if the resume fails, as wakePass's does: logged, not retried.
-        // Re-read first: an earlier send in this pass can take seconds, time enough for a peer
-        // wake or a portkey restore to start the session; it then gets the check by socket.
+        // Re-read: an earlier send in this pass can take seconds, time enough for a peer wake or a
+        // portkey restore to start the session, which then gets the check by socket. The claim comes
+        // before the resume, so a Done or an overlapping pass can't lead to a second one.
         if ((await deps.live()).has(c.sessionId)) continue;
         if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
         await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
-        // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
-        // still the latest event, and the check_done above isn't one.
+        // Discovery lifts a pane-closed archive only while it is the latest event, which check_done now is.
         store.unarchive(c.sessionId, now);
       }
     } catch (e) {

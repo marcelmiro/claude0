@@ -1,7 +1,6 @@
 /**
- * Keeps Claude Code's own session name equal to claude0's, so the name agents see in
- * `ListAgents` and address with `SendMessage` is the one in the sidebar and portkey.
- * docs/naming.md § Claude Code title.
+ * Keeps Claude Code's own session name equal to claude0's, so agents list and address a session by
+ * the name in the sidebar and portkey (docs/naming.md § Claude Code title).
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
@@ -15,11 +14,10 @@ type TitleRow = { id: string; name: string };
 
 const LOG = `${PATHS.dir}/claude-title.log`;
 const LOG_MAX = 256 * 1024;
-// Claude rewrites its status file on every status change; a file written this recently
-// is mid-burst, and our read-modify-write could drop the status it is about to land.
+// Claude rewrites its status file on every status change. A file written this recently is
+// mid-burst, and our read-modify-write could drop the status it is about to land.
 const SETTLE_MS = 2_000;
 
-/** Rows whose Claude name differs from claude0's and whose status file has settled. */
 export function titlesToWrite(
   rows: TitleRow[],
   native: Map<string, NativeTitle>,
@@ -44,9 +42,8 @@ export async function syncClaudeTitles(rows: TitleRow[]): Promise<void> {
 }
 
 /**
- * Set `name` in Claude's `<pid>.json` the way its own /rename does (`nameSource`, `nameSince`).
- * Re-read at write time, swapped in by rename; the temp name doesn't end in `.json`, so the
- * daemon's status watch ignores it.
+ * Writes what Claude's own /rename does (`nameSource`, `nameSince`). `writeAtomic`'s temp name doesn't
+ * end in `.json`, so the daemon's status watch ignores it.
  */
 function writeNativeName(file: string, sessionId: string, name: string): string {
   try {
@@ -61,7 +58,7 @@ function writeNativeName(file: string, sessionId: string, name: string): string 
   }
 }
 
-/** Keep the name for `claudeCommand`, which passes it to Claude again on every resume. */
+/** `claudeCommand` passes the kept name to Claude again on every resume. */
 function remember(sessionId: string, name: string): void {
   try {
     if (readFileSync(`${CLAUDE_TITLES_DIR}/${sessionId}`, "utf8") === name) return;
@@ -76,7 +73,7 @@ function remember(sessionId: string, name: string): void {
   }
 }
 
-/** A file, not stderr: the daemon discards discovery's stderr. Rotates to `.1` past LOG_MAX. */
+/** A file, not stderr: the daemon discards discovery's stderr. */
 async function log(line: string): Promise<void> {
   try {
     const { appendFile, rename, stat } = await import("fs/promises");

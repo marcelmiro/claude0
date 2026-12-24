@@ -12,7 +12,6 @@ describe("verbs", () => {
     expect(s.markAutoResumed("a", 1, 1000)).toBe(true);
     expect(s.markAutoResumed("a", 1, 1001)).toBe(false); // claim is at-most-once per stretch
     expect(s.dispositions().get("a")!.autoResumed).toBe(true);
-    // re-snooze re-arms the wake
     expect(s.snooze("a", 2000, 3)).toBe(true);
     const d = s.dispositions().get("a")!;
     expect(d.until).toBe(2000);
@@ -25,7 +24,7 @@ describe("verbs", () => {
     s.snooze("a", 9000, 1500); // re-snoozed after the waker read the old one as due
     expect(s.markAutoResumed("a", 1, 2000)).toBe(false);
     expect(s.dispositions().get("a")!.autoResumed).toBe(false);
-    expect(s.markAutoResumed("a", 1500, 9000)).toBe(true); // the new snooze wakes on its own time
+    expect(s.markAutoResumed("a", 1500, 9000)).toBe(true);
   });
 
   test("a snooze keeps its wake prompt; a re-snooze replaces or drops it", () => {
@@ -144,13 +143,12 @@ describe("snapshot + kv", () => {
 
   test("the replace keeps fact-holding rows a mid-tick verb seeded", () => {
     const s = fresh();
-    // a verb + seed landing between a tick's preserve-input read and its save
     s.snooze("seeded", 99, 1);
     s.seedSnapshotRow("seeded", '{"id":"seeded"}');
     s.seedSnapshotRow("factless", '{"id":"factless"}');
     s.saveSnapshot([{ sessionId: "live", data: '{"id":"live"}' }], 2);
     const ids = s.loadSnapshot().map((r) => r.sessionId);
-    expect(ids.sort()).toEqual(["live", "seeded"]); // factless seed wiped, fact kept
+    expect(ids.sort()).toEqual(["live", "seeded"]);
   });
 
   test("the replace does not pin History-aged archived rows", () => {
@@ -158,7 +156,7 @@ describe("snapshot + kv", () => {
     const day = 86_400_000;
     s.archive("old", 1);
     s.seedSnapshotRow("old", '{"id":"old"}');
-    s.saveSnapshot([], 2 * day); // archived >24h ago — History's business now
+    s.saveSnapshot([], 2 * day); // archived more than 24h ago
     expect(s.loadSnapshot()).toHaveLength(0);
   });
 
@@ -193,7 +191,7 @@ describe("replyObserved", () => {
     s.archive("b", 1);
     expect(s.replyObserved("b", 3, 2)).toBeNull(); // archived, no disposition
     expect(s.archivedAt().has("b")).toBe(false);
-    expect(s.replyObserved("c", 4, 3)).toBeNull(); // nothing to clear — no-op
+    expect(s.replyObserved("c", 4, 3)).toBeNull();
   });
 
   test("keeps a snooze made after discovery last saw the session: the running turn made it (snooze-self)", () => {
@@ -219,7 +217,7 @@ describe("links", () => {
   test("first link wins; parentOf resolves", () => {
     const s = fresh();
     s.link("child", "parent", "handoff", 1);
-    s.link("child", "other", "fork", 2); // ignored — capture-at-creation is authoritative
+    s.link("child", "other", "fork", 2);
     expect(s.parentOf("child")).toEqual({ parentId: "parent", kind: "handoff" });
     expect(s.parentOf("nobody")).toBeNull();
   });
@@ -253,7 +251,7 @@ describe("a snooze's wake prompt is a check", () => {
     s.archive("peer", 2, { reason: "pane-closed" });
     expect(s.reopen("peer", 3, "peer-message")).toBe(true);
     s.replyObserved("reply", 3, 2);
-    expect(s.reopen("reopen", 3)).toBe(false); // Enter in the preview, portkey's restore
+    expect(s.reopen("reopen", 3)).toBe(false);
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);
     expect(

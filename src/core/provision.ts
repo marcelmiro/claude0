@@ -1,21 +1,11 @@
-/**
- * Host provisioning (role=host on linux), run by `claude0 setup`. Split as
- * pure planning over a probed system state
- * (`planProvision`, unit-testable without root) and a thin executor; the only
- * privileged interaction is one upfront `sudo -v`, after which the sudo-scoped
- * steps run first so a credential timeout can't half-apply a step.
- */
-
 import { existsSync, mkdirSync, appendFileSync, readFileSync } from "node:fs";
 import { claudeLoggedIn } from "./claude-formats";
 import { PRODUCT_UNITS, probe, servesPortkey } from "./doctor";
 import { readText } from "./config";
 
-/** apt packages the host workload needs. lsof: background-script liveness probes.
- * bubblewrap+socat: Claude Code's Linux sandbox — WITHOUT them it silently runs
- * unsandboxed while autoAllowBashIfSandboxed defaults true. earlyoom: kills the
- * largest process instead of a whole cgroup. netcat-openbsd: the sidebar stub's
- * `nc -U` relay. */
+/** lsof: background-script liveness probes. bubblewrap and socat: Claude Code's sandbox, which without
+ *  them silently runs unsandboxed. earlyoom: kills the largest process instead of a whole cgroup.
+ *  netcat-openbsd: the sidebar stub's `nc -U` relay. */
 export const HOST_PACKAGES = [
   "tmux",
   "mosh",
@@ -32,8 +22,8 @@ export const HOST_PACKAGES = [
 ] as const;
 
 export const SYSCTL_FILE = "/etc/sysctl.d/99-claude0-inotify.conf";
-// Per-UID and shared by every Claude session; exhaustion is a hard ENOSPC crash
-// with no graceful degradation. max_user_instances (default 128) breaks first.
+// Per user and shared by every Claude session; running out is a hard ENOSPC crash.
+// max_user_instances (default 128) breaks first.
 const SYSCTL_CONTENT = `fs.inotify.max_user_watches = 1048576
 fs.inotify.max_user_instances = 16384
 fs.inotify.max_queued_events = 32768
@@ -47,8 +37,8 @@ const NEEDRESTART_FILE = "/etc/needrestart/conf.d/50-claude0.conf";
 const NEEDRESTART_CONTENT = "$nrconf{restart} = 'l';\n";
 
 const APPARMOR_FILE = "/etc/apparmor.d/bwrap";
-// Ubuntu 24.04 blocks unprivileged user namespaces by default; without this
-// profile the Claude Code sandbox cannot start (and its absence is silent).
+// Ubuntu 24.04 blocks unprivileged user namespaces, so without this profile the Claude Code
+// sandbox can't start, and nothing says so.
 const APPARMOR_CONTENT = `abi <abi/4.0>,
 include <tunables/global>
 
@@ -60,7 +50,7 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 
 export interface ProvisionContext {
   home: string;
-  /** Repo config/units dir the product units are sourced from */
+  /** The repo's config/units. */
   unitsDir: string;
   user: string;
   tz: string;
@@ -70,11 +60,8 @@ export interface ProvisionContext {
 
 export interface Command {
   argv: string[];
-  /** Piped to the process (sudo tee file writes) */
   stdin?: string;
-  /** Suppress stdout (tee echoes its input) */
   quiet?: boolean;
-  /** Non-zero exit prints failNote and continues instead of aborting the run */
   allowFailure?: boolean;
   failNote?: string;
 }
@@ -82,15 +69,14 @@ export interface Command {
 export interface ProvisionStep {
   id: string;
   scope: "sudo" | "user";
-  /** run = commands/action will execute; done = guard already satisfied; blocked = subsystem absent */
+  /** done: already in place. blocked: the subsystem it needs is absent. */
   verdict: "run" | "done" | "blocked";
   message: string;
   commands: Command[];
-  /** TS-native effect (bridge.env port line) */
   action?: (ctx: ProvisionContext) => void;
 }
 
-/** Everything the planner needs, probed read-only (no sudo, no side effects). */
+/** Probed read-only: no sudo, no side effects. */
 export interface SystemState {
   systemd: boolean;
   missingPackages: string[];
@@ -123,9 +109,7 @@ export interface SystemState {
 export async function probeSystemState(ctx: ProvisionContext): Promise<SystemState> {
   const systemd = existsSync("/run/systemd/system");
 
-  // One dpkg call for the whole list: a stanza with an installed Status marks the
-  // package present (dpkg -s exits non-zero when ANY name is unknown, so the exit
-  // code can't answer per-package).
+  // Read each package's Status: `dpkg -s` exits non-zero when any one name is unknown.
   const dpkg = await probe(["dpkg", "-s", ...HOST_PACKAGES]);
   const installedPackages = new Set<string>();
   let stanzaPackage: string | null = null;
@@ -151,8 +135,7 @@ export async function probeSystemState(ctx: ProvisionContext): Promise<SystemSta
   const staleUnits: string[] = [];
   for (const unit of PRODUCT_UNITS) {
     const wanted = await readText(`${ctx.unitsDir}/${unit}`);
-    // an unreadable repo unit must fail loudly, never read as "already current" —
-    // units-enable would then enable a unit that was never installed
+    // Fail loudly: read as "already current", units-enable would enable a unit that was never installed.
     if (wanted === null) throw new Error(`missing unit file: ${ctx.unitsDir}/${unit}`);
     const installed = await readText(`${ctx.home}/.config/systemd/user/${unit}`);
     if (wanted !== installed) staleUnits.push(unit);
@@ -227,15 +210,10 @@ const sudoTee = (path: string, content: string): Command => ({
   quiet: true,
 });
 
-/**
- * The ordered step list with run/skip verdicts and exact commands, batched by
- * privilege (sudo block first) so a sudo credential timeout can't half-apply a
- * step.
- */
+/** Sudo steps come first, so a sudo credential timeout can't half-apply a step. */
 export function planProvision(state: SystemState, ctx: ProvisionContext): ProvisionStep[] {
   const steps: ProvisionStep[] = [];
 
-  // packages
   steps.push(
     state.missingPackages.length === 0
       ? done("packages", "sudo", "packages already present")
@@ -245,7 +223,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
         ]),
   );
 
-  // login shell — zsh lands at /usr/bin/zsh when the packages step above installs it.
+  // zsh lands at /usr/bin/zsh when the packages step above installs it.
   const zshBin = state.zshPath ?? "/usr/bin/zsh";
   steps.push(
     state.loginShell === zshBin
@@ -253,7 +231,6 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
       : run("login-shell", "sudo", `setting login shell to ${zshBin}`, [{ argv: ["sudo", "chsh", "-s", zshBin, ctx.user] }]),
   );
 
-  // inotify sysctl
   if (state.sysctlFilePresent) {
     steps.push(done("sysctl", "sudo", "inotify sysctl already present"));
   } else {
@@ -265,7 +242,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     );
   }
 
-  // swap — a swapless box livelocks under memory pressure instead of degrading.
+  // Without swap the box livelocks under memory pressure instead of degrading.
   if (state.swapActive) {
     steps.push(done("swap", "sudo", "swapfile already active"));
   } else if (!state.systemd) {
@@ -282,7 +259,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(run("swap", "sudo", `creating ${ctx.swapGb}G swapfile`, commands));
   }
 
-  // timezone — morning snooze wakes (`wakeAt`, inbox-model.ts) and shown times use the host's local time.
+  // Morning snooze wakes (`wakeAt`, inbox-model.ts) and shown times use the host's local time.
   if (!state.systemd || state.timezone === null) {
     steps.push(blocked("timezone", "sudo", "no timedatectl/systemd — skipping timezone"));
   } else if (state.timezone === ctx.tz) {
@@ -293,7 +270,6 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     );
   }
 
-  // journald cap
   if (state.journaldCapPresent) {
     steps.push(done("journald", "sudo", "journald cap already present"));
   } else {
@@ -305,15 +281,14 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(run("journald", "sudo", "capping journald at 500M", commands));
   }
 
-  // needrestart list-only — since 24.04 it auto-restarts services after
-  // unattended-upgrades and can reach into user managers.
+  // List-only, because since 24.04 needrestart restarts services after unattended-upgrades and can
+  // reach into user managers.
   steps.push(
     state.needrestartDirPresent && !state.needrestartConfPresent
       ? run("needrestart", "sudo", "setting needrestart to list-only", [sudoTee(NEEDRESTART_FILE, NEEDRESTART_CONTENT)])
       : done("needrestart", "sudo", "needrestart config present or needrestart not installed"),
   );
 
-  // AppArmor profile for bubblewrap
   if (state.apparmorDirPresent && !state.apparmorProfilePresent) {
     const commands: Command[] = [sudoTee(APPARMOR_FILE, APPARMOR_CONTENT)];
     if (state.apparmorParserPresent) commands.push({ argv: ["sudo", "apparmor_parser", "-r", APPARMOR_FILE], allowFailure: true });
@@ -322,8 +297,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(done("apparmor", "sudo", "bwrap AppArmor profile present or apparmor absent"));
   }
 
-  // linger — without it logind kills the whole tmux server when the last SSH
-  // session closes: the single config that silently destroys the setup.
+  // Without linger, logind kills the whole tmux server when the last SSH session closes.
   if (!state.systemd) {
     steps.push(blocked("linger", "sudo", "no systemd — skipping linger"));
   } else if (state.lingerEnabled) {
@@ -332,7 +306,6 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     steps.push(run("linger", "sudo", `enabling linger for ${ctx.user}`, [{ argv: ["sudo", "loginctl", "enable-linger", ctx.user] }]));
   }
 
-  // tailscale — install when missing; join is a guided stop, serve when logged in.
   steps.push(
     state.tailscalePresent
       ? done("tailscale-install", "sudo", "tailscale already installed")
@@ -354,10 +327,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     );
   }
 
-  // --- user scope ---
-
-  // bun + claude via the official installers. Auth is a guided stop, never
-  // attempted non-interactively.
+  // Signing in is left to the checklist, never attempted non-interactively.
   steps.push(
     state.bunPresent
       ? done("bun", "user", "bun already installed")
@@ -371,9 +341,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
         ]),
   );
 
-  // product units — installed from the repo, enabled independently: one
-  // missing/broken unit must not silently leave tmux disabled while the rest
-  // succeed (this happened on the first VM cutover).
+  // Enabled one by one: a broken unit must not leave tmux disabled.
   if (!state.systemd) {
     steps.push(blocked("units", "user", "no systemd — skipping user units"));
     steps.push(blocked("units-enable", "user", "no systemd — skipping unit enablement"));
@@ -401,8 +369,7 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
     );
   }
 
-  // A non-default bridge port reaches claude0-bridge.service through its optional
-  // EnvironmentFile; the default port needs no file at all.
+  // claude0-bridge.service reads the port from an optional EnvironmentFile; the default port needs none.
   if (!state.systemd) {
     steps.push(blocked("bridge-port", "user", "no systemd — skipping bridge port"));
   } else if (ctx.bridgePort === "8473" || state.bridgeEnvHasPort) {
@@ -414,7 +381,6 @@ export function planProvision(state: SystemState, ctx: ProvisionContext): Provis
   return steps;
 }
 
-/** Record a non-default bridge port in bridge.env, which the bridge unit reads if present. */
 export function ensureBridgeEnv(ctx: ProvisionContext): void {
   if (ctx.bridgePort === "8473") return;
   const dir = `${ctx.home}/.config/claude0`;
@@ -425,11 +391,7 @@ export function ensureBridgeEnv(ctx: ProvisionContext): void {
   appendFileSync(path, `CLAUDE0_BRIDGE_PORT=${ctx.bridgePort}\n`);
 }
 
-/**
- * The auth checklist printed after all steps — mirrors what `claude0 doctor`
- * checks, so setup's final output is doctor's TODO list. Guided stops are never
- * failures.
- */
+/** The sign-ins `claude0 doctor` checks, so setup ends with doctor's to-do list. */
 export function guidedStops(state: SystemState, ctx: ProvisionContext): string[] {
   const todos: string[] = [];
   if (!state.claudeAuthed) todos.push("Claude Code login:  claude   (complete the interactive sign-in)");
@@ -456,7 +418,6 @@ const CYAN = "\x1b[36m";
 const YELLOW = "\x1b[33m";
 const RESET = "\x1b[0m";
 
-/** `--dry-run`: the plan in execution order, no side effects, no sudo prompt. */
 export function renderDryRun(steps: ProvisionStep[], state: SystemState, ctx: ProvisionContext): string[] {
   const lines = ["claude0 setup --role host --dry-run (nothing executed):", ""];
   for (const step of steps) {
@@ -468,7 +429,7 @@ export function renderDryRun(steps: ProvisionStep[], state: SystemState, ctx: Pr
   return lines;
 }
 
-/** Default executor: inherit stdio so apt/installer output streams to the user. */
+/** Inherits stdio so apt and installer output streams to the user. */
 async function runCommand(command: Command): Promise<number> {
   const child = Bun.spawn(command.argv, {
     stdin: command.stdin !== undefined ? Buffer.from(command.stdin) : "inherit",
@@ -478,11 +439,6 @@ async function runCommand(command: Command): Promise<number> {
   return await child.exited;
 }
 
-/**
- * Run the planned steps in order with set -e semantics: a failed
- * required command aborts with the command named; allowFailure commands print
- * their failNote and continue.
- */
 export async function executeProvision(
   steps: ProvisionStep[],
   ctx: ProvisionContext,
@@ -510,12 +466,11 @@ export async function executeProvision(
   }
 }
 
-/** Probe → plan → one sudo authorization → execute → guided checklist. */
 export async function runHostProvisioning(ctx: ProvisionContext, print: (line: string) => void = console.log): Promise<void> {
   const state = await probeSystemState(ctx);
   const steps = planProvision(state, ctx);
   if (steps.some((step) => step.verdict === "run" && step.scope === "sudo")) {
-    // One upfront authorization; the batched sudo commands reuse the cached credential.
+    // Once, up front: the sudo commands reuse the cached credential.
     const sudo = Bun.spawn(["sudo", "-v"], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
     if ((await sudo.exited) !== 0) throw new Error("sudo authorization failed — host provisioning needs one sudo pass");
   }

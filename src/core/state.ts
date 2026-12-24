@@ -5,14 +5,11 @@ import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import { traceCatch } from "./debug";
 import { updateFile } from "./shared-file";
 
-// The pane→session map is hook-owned: the SessionStart hook writes one file per pane
-// (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
-// source of truth with no shared-file write race. Every reader (daemon, monitor, bridge)
-// sees the same state, so a session one of them lists is one the others can send to.
+// Owned by the SessionStart hook, which writes one file per pane (`<paneId>`, holding the session
+// id), so processes never race over a shared one.
 const PANES_DIR = PATHS.panes;
 
-/** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. `dir` is for
- *  a sandbox's map (`c0 dev say`), whose claude0 directory isn't this process's. */
+/** `dir` is for a sandbox's map (`c0 dev say`), whose claude0 directory isn't this process's. */
 export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, string>> {
   let files: string[];
   try {
@@ -36,15 +33,13 @@ export async function loadPaneSessions(dir = PANES_DIR): Promise<Record<string, 
   return map;
 }
 
-/** Persist resolved pane→session entries as per-pane files (atomic temp+rename, one file per
- *  pane → no shared-file contention). Additive — never deletes; pruning is liveness-gated
- *  (`reconcilePaneFiles`). Captures fallback-resolved (--resume / window-name / content) panes
- *  the hook never wrote, so `resolveSessionPane` (bridge sends) can find them too.
- *  `onlyNew` writes only panes with no file yet: a
- *  discovery cycle that read the map before a new pane's SessionStart hook fired must not land
- *  its fallback guess over the hook's id — every reader would then agree with the guess.
- *  `writtenBefore` (epoch ms) writes only over a file last written before it: a correction must
- *  not land on what the hook has written since. */
+/**
+ * Never deletes; `reconcilePaneFiles` prunes.
+ * `onlyNew` writes only panes with no file yet: a cycle that read the map before a new pane's hook
+ * fired must not put its guess over the hook's id.
+ * `writtenBefore` (epoch ms) writes only over a file last written before it: a correction must not
+ * land on what the hook has written since.
+ */
 export async function savePaneSessions(
   map: Record<string, string>,
   { onlyNew = false, writtenBefore }: { onlyNew?: boolean; writtenBefore?: number } = {},
@@ -67,14 +62,14 @@ export async function savePaneSessions(
 /** An atomic write lives milliseconds; a temp file this old has no writer left. */
 const TMP_ABANDONED_MS = 60_000;
 
-/** Drop per-pane files for panes that have truly left tmux, bounding dir growth. Liveness-gated
- *  on the full live-pane set (not "has a claude process") so a transient ps/tmux miss can't
- *  delete a still-live mapping.
- *  An empty set never prunes: `listPanes()` returns [] when tmux hangs or errors, and pruning
- *  on that wipes every mapping, and the hook won't write one again until a pane's next SessionStart.
- *  A file written at or after `listedAt` belongs to a pane opened after the list was taken:
- *  its SessionStart hook has already run, so pruning it would lose what the hook recorded.
- *  Also sweeps temp files their writer was killed over (a monitor tick is force-exited). */
+/**
+ * Drop the files of panes that have left tmux, and temp files whose writer was killed (a monitor
+ * tick is force-exited).
+ * `livePaneIds` is every pane, not just Claude's, so a missed process can't delete a live mapping.
+ * An empty set never prunes: `listPanes()` returns [] when tmux hangs or errors, and the hook won't
+ * write a lost mapping again until the pane's next SessionStart.
+ * A file written at or after `listedAt` belongs to a pane opened since the list was taken.
+ */
 export async function reconcilePaneFiles(livePaneIds: Set<string>, listedAt: number): Promise<void> {
   if (livePaneIds.size === 0) return;
   try {
@@ -104,7 +99,7 @@ const SESSION_STATUSES: Record<SessionNotificationState["status"], true> = {
   archived: true,
 };
 
-/** One session's entry, each optional field kept when it has its type; null without the required ones. */
+/** Null without the required fields; an optional one of the wrong type is dropped. */
 function parseNotificationState(v: unknown): SessionNotificationState | null {
   if (!isRecord(v) || !hasOneOf(v, "status", SESSION_STATUSES) || !has(v, "needsAttention", "boolean")) return null;
   const { held } = v;
@@ -125,7 +120,7 @@ function parseNotificationState(v: unknown): SessionNotificationState | null {
   return entry;
 }
 
-/** `state.json`'s whole entries; empty when there is none or it doesn't parse: the monitor rebuilds it. */
+/** Empty when the text is missing or doesn't parse: the monitor rebuilds it. */
 function parseState(text: string | null): State {
   const parsed = text === null ? null : parseJson(text);
   const sessions: State["sessions"] = {};
@@ -149,8 +144,8 @@ export async function loadState(): Promise<State> {
 }
 
 /**
- * Change `state.json`: the only way to write it. `change` edits the state as it is on disk now
- * and returns whether to save it. Returns that state, or null when the update failed.
+ * The only way to write `state.json`. `change` edits the state as it is on disk now and returns
+ * whether to save it. Returns that state, or null when the update failed.
  */
 export function updateState(change: (state: State) => boolean): State | null {
   try {
@@ -164,8 +159,7 @@ export function updateState(change: (state: State) => boolean): State | null {
   }
 }
 
-/** The user has seen the pane: clear its flag, and a held turn-end alert that would raise it
- *  again. False when it had neither. */
+/** Also drops a held turn-end alert, which would raise the flag again. False when it had neither. */
 export function markRead(entry: SessionNotificationState | undefined): boolean {
   if (!entry || (!entry.needsAttention && !entry.held)) return false;
   entry.needsAttention = false;
@@ -174,8 +168,7 @@ export function markRead(entry: SessionNotificationState | undefined): boolean {
   return true;
 }
 
-/** `markRead` a pane in `state.json`. Call it as soon as the pane has been looked at: an alert
- *  raised in between would be cleared unseen. */
+/** Call it as soon as the pane has been looked at: an alert raised in between would be cleared unseen. */
 export function markPaneRead(paneId: string): void {
   updateState(({ sessions }) => markRead(sessions[paneId]));
 }
@@ -184,13 +177,13 @@ const attentionOf = ({ needsAttention, attentionType, held }: Partial<SessionNot
   JSON.stringify([needsAttention ?? false, attentionType, held]);
 
 /**
- * The sessions a monitor tick saves. `tick` was worked out from `before`, the state the tick
- * loaded; `now` is what's on disk at the save. Status and window are the monitor's alone. The
- * attention on a pane is shared: where another process changed it during the tick (read on the
- * phone, `claude0 next`, a snooze wake), that change wins, or the tick would undo it. Except on
- * the panes in `raised`, whose alert came up in this very tick: a read answers the one that was
- * up before, and the tick saves the status that raised this one, so no later tick would raise it
- * again. A push the tick sent stays recorded either way, so it's never sent twice.
+ * The sessions a monitor tick saves. `before` is the state it loaded, `tick` what it made of that,
+ * `now` what is on disk at the save. Status and window are the monitor's alone.
+ * Attention another process changed during the tick (a read on the phone, `claude0 next`, a snooze
+ * wake) wins, or the tick would undo it. Except on the panes in `raised`, whose alert came up in
+ * this very tick: the read answered the one before, and the tick saves the status that raised this
+ * one, so no later tick would raise it again.
+ * A push the tick sent stays recorded either way, so it's never sent twice.
  */
 export function mergeTick(
   before: State["sessions"],
@@ -228,11 +221,6 @@ export function computeAggregate(state: State): AggregateStatus {
   return { needsAttention, running };
 }
 
-/**
- * Build session notification state map from current sessions.
- * While a session still needs attention, carries over from existing state when that began
- * and whether the phone was already pushed.
- */
 export function buildSessionStates(
   sessions: Session[],
   needsAttention: Set<string>,
@@ -249,8 +237,8 @@ export function buildSessionStates(
     if (!session.tmuxPane) continue;
     const key = session.tmuxPane.paneId;
     const prev = previousStates?.[key];
-    // Scoped to the attention episode, exactly like lastTransition below: carried while
-    // attention persists, dropped the moment it clears so the next episode pushes again.
+    // Carried while attention persists and dropped when it clears, so the next episode pushes
+    // again.
     const phonePushed =
       needsAttention.has(key) && (pushedKeys?.has(key) === true || (prev?.needsAttention === true && prev.phonePushed === true));
     const held = holds?.get(key);
@@ -263,7 +251,6 @@ export function buildSessionStates(
       tmuxSession: session.tmuxPane.sessionName,
       tmuxWindow: session.tmuxPane.windowIndex,
       tmuxPane: session.tmuxPane.paneId,
-      // Preserve original transition time; only set when newly added to attention
       lastTransition: needsAttention.has(key)
         ? prev?.needsAttention
           ? prev.lastTransition
@@ -276,10 +263,8 @@ export function buildSessionStates(
 }
 
 /**
- * Sync the in-memory pane→session map with the hook-owned per-pane files and report which
- * panes changed id (/clear mints a new id without restarting the process). Reading
- * is non-destructive, so the monitor, daemon and bridge can each do it. `changedPaneIds` flags
- * only panes whose id CHANGED — a brand-new pane is not a "change".
+ * Bring `paneSessionMap` up to date with the pane files. `changedPaneIds` has only panes whose id
+ * changed (/clear mints a new one in the same process), never new panes.
  */
 export async function processHookEvents(
   paneSessionMap: Record<string, string>,
@@ -297,7 +282,5 @@ export async function processHookEvents(
     }
   }
 
-  // Hand the freshly-loaded map back so callers on the discovery hot path don't
-  // immediately re-read the same per-pane files.
   return { changed, changedPaneIds, paneMap: fresh };
 }

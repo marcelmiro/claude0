@@ -1,11 +1,5 @@
-/**
- * Bridge routes, exercised over a real `startBridge` server on an ephemeral port.
- * Access control is the real request guard (loopback bind Host); core state lands
- * under the temp HOME.
- *
- * `home` helper first — freezes PATHS/EVENTS_DIR under a temp HOME before
- * server.ts (via core/config) freezes them at import time.
- */
+// The `home` helper comes first: it sets a temp HOME before server.ts (through core/config) freezes
+// its paths at import.
 
 import "../../test/helpers/home";
 import { test, expect, beforeAll, afterAll, spyOn, setSystemTime } from "bun:test";
@@ -80,8 +74,8 @@ test("the guard refuses a foreign Host and cross-origin browser requests; the sh
   expect(await status("/sessions", { "sec-fetch-site": "cross-site" })).toBe(403);
   expect(await status("/sessions", { "sec-fetch-site": "same-site" })).toBe(403);
   expect(await status("/shell", { origin: "http://127.0.0.1:8921" }, "POST")).toBe(403);
-  // A guarded route that does no work: `/sessions` would run real session discovery
-  // (tmux, process scans) cold in this fresh server, which can outlast the test timeout.
+  // Not `/sessions`: that runs real session discovery (tmux, process scans), which can outlast the
+  // test timeout.
   expect(await status("/push/vapid-key", { "sec-fetch-site": "same-origin" })).toBe(200);
   expect(await status("/", { host: "evil.example:8473", "sec-fetch-site": "cross-site" })).toBe(200);
 });
@@ -104,7 +98,7 @@ test("private report images survive source removal, never expose paths and expir
     const image = { width: 512, height: 512, type: "image/png" };
     const images = [image, image];
     expect(await (await get(path + "?images")).json()).toEqual({ images });
-    // No matching transcript yet. Only the saved images are available.
+    // No matching transcript, so only the saved images.
     expect(await (await get(path)).json()).toEqual({ images, origin: base });
     const res = await get(path + "/2");
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -208,14 +202,13 @@ test("/push/goodbye unlinks the device's consumer marker (text/plain body)", asy
 });
 
 test("/sw.js is served no-cache (a stale service worker would render old payloads)", async () => {
-  const res = await fetch(`${base}/sw.js`); // static — public by design
+  const res = await fetch(`${base}/sw.js`);
   expect(res.status).toBe(200);
   expect(res.headers.get("cache-control")).toBe("no-cache");
   expect(res.headers.get("content-type")).toContain("javascript");
 });
 
-// The worker installs a shell only when every file carries the build its own script was
-// stamped with (sw.js install), and the page compares its stamped build to the worker's.
+// The worker installs a shell only when every file carries its own build (sw.js install).
 test("every shell file carries one build id, stamped into sw.js and the page", async () => {
   const builds = new Set<string | null>();
   for (const path of ["/", "/app.js", "/update.js", "/sync.js", "/vendor/preact.mjs", "/icon-512.png"]) {
@@ -230,10 +223,7 @@ test("every shell file carries one build id, stamped into sw.js and the page", a
   expect(await (await get("/")).text()).toContain(`<meta name="claude0-build" content="${build}" />`);
 });
 
-// --- versioned state push (stream.ts protocol over a live server) -------------
-
-// Read SSE frames from /stream until `pred` matches one parsed `data:` event (or
-// the deadline passes). Returns the matched event, or null.
+// The first `data:` event matching `pred`, or null at the deadline.
 async function readStreamUntil(
   path: string,
   pred: (ev: Record<string, unknown>) => boolean,
@@ -263,9 +253,8 @@ async function readStreamUntil(
   return null;
 }
 
-// This fresh server has no sessions cache yet, so the snapshot waits on a cold recompute:
-// real discovery over the host's live sessions (pane captures, transcript scans), which
-// took 5.5–7s on a loaded VM — past bun's 5s default.
+// A fresh server's first snapshot waits on real discovery over the host's live sessions: 5.5–7s on
+// a loaded VM, past bun's 5s default.
 const COLD_SESSIONS_MS = 30_000;
 test(
   "/stream pushes a seq-stamped sessions snapshot on connect",
@@ -325,8 +314,6 @@ test("/stream/open validates its body and requires a device", async () => {
   expect(badBody.status).toBe(400);
 });
 
-// --- compressJson: the JSON response compression wrapper on every route ---
-
 const jsonRes = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
 const encodingReq = (encoding?: string) => new Request("http://x/", encoding ? { headers: { "accept-encoding": encoding } } : {});
 
@@ -374,7 +361,7 @@ test("compressJson passes through small bodies, non-JSON, and clients without a 
   expect(required.headers.get("content-encoding")).toBe("br");
 
   const sse = new Response("data: x\n\n", { headers: { "content-type": "text/event-stream" } });
-  expect(await compressJson(encodingReq("gzip, br"), sse)).toBe(sse); // untouched, not rebuilt
+  expect(await compressJson(encodingReq("gzip, br"), sse)).toBe(sse);
 
   const noGzip = jsonRes({ blob: "x".repeat(4096) });
   expect(await compressJson(encodingReq(), noGzip)).toBe(noGzip);
@@ -391,8 +378,6 @@ test(
   COLD_SESSIONS_MS,
 );
 
-// --- applyTail: the `?tail=` slice for tail-first initial paint ---
-
 // Each turn's `at` is its index, so a slice shows which end it kept.
 const tailPayload = (count: number): TranscriptPayload => ({
   turns: Array.from({ length: count }, (_, i) => ({ role: "user", content: [], at: String(i) })),
@@ -406,16 +391,16 @@ const tailPayload = (count: number): TranscriptPayload => ({
 test("applyTail slices to the last n turns, sets partial, drops rev", () => {
   const out = applyTail(tailPayload(100), "40");
   expect(out.turns.length).toBe(40);
-  expect(out.turns[0]!.at).toBe("60"); // suffix, not prefix
+  expect(out.turns[0]!.at).toBe("60");
   expect(out.partial).toBe(true);
   expect("rev" in out).toBe(false);
-  expect(out.usage).toEqual({ tokens: 1 }); // non-turn fields ride along
+  expect(out.usage).toEqual({ tokens: 1 });
 });
 
 test("applyTail passes a payload at or under n through untouched", () => {
   const p = tailPayload(40);
   const out = applyTail(p, "40");
-  expect(out).toBe(p); // same object — full, rev kept, no partial
+  expect(out).toBe(p);
   expect(out.partial).toBeUndefined();
   expect(out.rev).toBe("rev-abc");
 });
@@ -531,8 +516,8 @@ test("routing: a session verb answers only its own method, an unknown one or ano
   try {
     expect((await post("/sessions/rt%2Denc/snooze", { preset: "4h" })).status).toBe(200);
     expect(store.dispositions().get("rt-enc")?.kind).toBe("snoozed");
-    // Refused before any route runs, whichever it names: a malformed escape, and an id no
-    // session has (%252D decodes once to %2D; a second decode would make it "-").
+    // A malformed escape, or an id no session has: %252D decodes once to %2D, and a second decode
+    // would make it "-".
     for (const res of [
       await get("/sessions/%/diff"),
       await post("/sessions/%E0%A4%A/snooze", { preset: "4h" }),
@@ -564,7 +549,7 @@ test("a body that isn't a JSON object is refused, never read as an empty one", a
         expect(await res.json()).toEqual({ ok: false, reason: "bad-request" });
       }
     }
-    expect(store.dispositions().get("bad-body")).toBeUndefined(); // an empty body once blocked it with no note
+    expect(store.dispositions().get("bad-body")).toBeUndefined(); // an empty body must not block it with no note
   } finally {
     store.close();
   }
@@ -622,7 +607,7 @@ test("the bridge binds loopback only — a tailnet bind would take identity head
 test("/decision refuses a card for a different tool than the one waiting now, and /decision, /answer, /clarify one naming no tool", async () => {
   const id = "0b9f2c1e-7d4a-4e1b-9c3d-5a6f7e8d9c0b";
   mkdirSync(PENDING_DIR, { recursive: true });
-  // A live hold (this process's pid) for the tool waiting now.
+  // This process's pid makes the hold a live one.
   writeFileSync(
     `${PENDING_DIR}/${id}.json`,
     JSON.stringify({
@@ -634,7 +619,7 @@ test("/decision refuses a card for a different tool than the one waiting now, an
       pid: process.pid,
     }),
   );
-  // A card that doesn't name its tool is refused outright — it could approve whatever is up.
+  // Naming no tool, it could approve whatever is up.
   for (const verb of ["decision", "answer", "clarify"]) {
     const unpinned = await post(`/sessions/${id}/${verb}`, { decision: "allow", selections: [0] });
     expect(unpinned.status).toBe(400);
@@ -660,7 +645,7 @@ test("/client/caught writes a phone's caught errors to debug.log only while it e
     message: "TypeError: Load failed",
     repeats: 3,
   };
-  // Past debug.ts's cached check of debug.log each step, as core/debug.test.ts does.
+  // Each tick outlasts debug.ts's cached check of debug.log.
   let clock = Date.now() + 3_600_000;
   const tick = () => setSystemTime(new Date((clock += 10_000)));
   const phoneLines = () =>

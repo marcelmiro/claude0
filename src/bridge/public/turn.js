@@ -1,5 +1,3 @@
-// One transcript turn and its parts: bubbles, tool chips, bash and teammate
-// rows, and the running and compacting rows.
 import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { attachedFileNames, compactSummaryBody, stripAttachmentPrefix } from "/message-text.js";
@@ -21,11 +19,8 @@ import { traceCatch } from "./trace.js";
  * @typedef {NonNullable<TranscriptTurn["teammate"]>[number]} TeammateMessage
  */
 
-// A folded `!` bash turn: right-aligned peach mono command bubble, then the output as a
-// full-width rail — stdout mint (clamped at 8 lines behind a tap-to-expand row), stderr
-// red after it. Output is literal text, never markdown. Empty output renders nothing
-// (killed mid-command, or a genuinely silent command).
 export const BASH_CLAMP_LINES = 8;
+// Output is literal text, never markdown.
 /** @param {{ bash: NonNullable<TranscriptTurn["bash"]>, upCount: number, canCode: boolean }} props */
 function BashTurn({ bash, upCount, canCode }) {
   const [expanded, setExpanded] = useState(false);
@@ -48,8 +43,7 @@ function BashTurn({ bash, upCount, canCode }) {
   </div>`;
 }
 
-// The harness assigns each teammate a color name so multi-agent chatter scans by
-// sender; map the names onto the Vesper-adjacent tokens (unknown names → muted).
+// The color names Claude Code gives teammates.
 /** @type {Record<string, string | undefined>} */
 const TM_COLORS = {
   green: "var(--mint)",
@@ -62,36 +56,31 @@ const TM_COLORS = {
   purple: "var(--tm-purple)",
 };
 
-// Head preview for agent-message reports, which carry no summary — first non-empty
-// body line, ellipsized so a long opening sentence doesn't balloon the collapsed row.
+// The preview for an agent-message report, which carries no summary.
 /** @param {string} body */
 function firstLine(body) {
   const line = (body.split("\n").find((l) => l.trim()) || "").trim();
   return line.length > 120 ? line.slice(0, 120) + "…" : line;
 }
 
-// Idle = a bare idle_notification ping without a lifted summary. "No summary" alone
-// isn't enough: agent-message reports carry no summary attribute but are real content.
+// A missing summary alone doesn't make an idle ping: agent-message reports carry none but are real
+// content.
 export const isIdlePing = (/** @type {TeammateMessage} */ m) => !m.summary && /"type"\s*:\s*"idle_notification"/.test(m.body);
 
-// A background agent's report is addressed from its hex agentId — byline it with the
-// agent's description instead. Named teammates ("ux") match no agentId and keep their name.
+// A background agent reports under its hex agentId, so show its description. A named teammate
+// ("ux") matches no agentId and keeps its name.
 export const senderName = (/** @type {TeammateMessage} */ msg) =>
   ((transcript.value && transcript.value.subagents) || []).find((a) => a.agentId === msg.id)?.description || msg.id;
 
-// A substantive teammate message (anything but an idle ping): a bylined left bubble —
-// colored sender name + chevron, the summary (else the body's first line) as the readable
-// line, and the full payload behind the chevron. JSON bodies pretty-print; anything else
-// renders as markdown (reports are agent prose, same trust level as assistant output). The
-// toggle lives on the byline+summary only, so selecting text in an expanded body can't
-// collapse it.
+// The toggle covers the byline and summary only, so selecting text in an open body can't collapse
+// it. Reports are agent prose: markdown, with the same trust as assistant output.
 /** @param {{ msg: TeammateMessage, at?: string }} props */
 function TeammateRow({ msg, at }) {
   const [open, setOpen] = useState(false);
   const tint = (msg.color && TM_COLORS[msg.color]) || "var(--muted)";
   let body = msg.body;
   let isJson = false;
-  // Most teammate messages are prose: parse only one that opens like a JSON object or array.
+  // Most bodies are prose: parse only one that opens like JSON.
   if (/^\s*[[{]/.test(msg.body)) {
     try {
       body = JSON.stringify(JSON.parse(msg.body), null, 2);
@@ -116,15 +105,14 @@ function TeammateRow({ msg, at }) {
   </div>`;
 }
 
-// The subagent an Agent chip drills into: the call's `description` is the same string
-// the harness writes to the agent's meta.json (a duplicate description → first match).
+// An Agent call's `description` is the string Claude Code writes to the agent's meta.json. Two
+// agents with the same one: the first match wins.
 /** @param {string | undefined} description */
 function agentFor(description) {
   const list = (transcript.value && transcript.value.subagents) || [];
   return description ? list.find((a) => a.description === description) || null : null;
 }
 
-// Seconds → "42s" / "3m 07s" / "1h 12m" for the running-tool timer.
 /** @param {number} secs */
 export function fmtElapsed(secs) {
   if (secs < 60) return `${secs}s`;
@@ -133,7 +121,6 @@ export function fmtElapsed(secs) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
-// Re-render once a second while `on` (elapsed timers).
 /** @param {boolean} on */
 export function useTick(on) {
   const [, set] = useState(0);
@@ -144,16 +131,12 @@ export function useTick(on) {
   }, [on]);
 }
 
-// Set by a Worked step around its calls (report.js `Step`).
+// True inside a Worked step (report.js `Step`), where a call draws as a plain row.
 export const StepRows = createContext(false);
 
-// One tool call → a compact chip: `▸ Name label`, one ellipsized line. Success is the
-// norm and says nothing; a failed call gets a light trailing "failed". Tapping toggles the full label plus what
-// came back (first line + line count); an Agent chip taps into its subagent instead.
-// The chip whose call is the session's in-flight tool renders live (pulsing dot, elapsed
-// since its record landed) so it turns into the finished chip in place.
-// Edit/Read chips: the dir shrinks (dimmed, ellipsized) and the basename never does — the
-// filename must survive any width, the same treatment as the changed-files list.
+// The session's in-flight call draws live, then becomes the finished chip in place. Success says
+// nothing. In an Edit or Read chip the dir shrinks and the basename never does: the filename must
+// survive any width.
 /** @param {{ b: ToolUse, at: string | undefined }} props */
 function ToolChip({ b, at }) {
   const [open, setOpen] = useState(false);
@@ -162,31 +145,26 @@ function ToolChip({ b, at }) {
   const name = b.name || "tool";
   const t = transcript.value;
   const rawPath = editedPath(input);
-  // Display repo-relative when the file sits under the session's cwd — an absolute
-  // worktree path is all prefix noise. The absolute path stays on `input` for taps.
   const path = relPath(rawPath, t?.cwd);
   const isEdit = (EDIT_TOOLS.has(name) || name === "Read") && !!path;
   const agent = name === "Agent" ? agentFor(input.description) : null;
   const live = !!(t && t.pendingTool && t.pendingTool.toolUseId === b.id && !b.result);
   useTick(live && !!at);
   const res = b.result;
-  // Inside a step a call is a plain row, a Bash call labelled by its description with the
-  // command moved to the tap detail.
   const rows = useContext(StepRows);
   const byDesc = rows && name === "Bash" && !!input.description;
   const arg = byDesc ? input.description : toolLabel(input, t?.cwd, !isEdit);
   const details = [];
   if (byDesc) details.push(input.command || "");
   else if (input.description && input.description !== arg) details.push(input.description);
-  // Result line: an error always shows; a success only for tools whose output is the
-  // point (an Edit's "file updated" line says nothing).
+  // An Edit's or Read's success line ("file updated") says nothing: show only its error.
   const showRes = res && (!res.ok || !isEdit) && res.head;
   const elapsed = live && at ? fmtElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000))) : "";
   const mark = rows ? "" : "▸ "; // a step's call card already says these are calls
   const cls = `tool${isEdit ? " edit" : ""}${open ? " open" : ""}${live ? " live" : ""}${byDesc ? " desc" : ""}${res && !res.ok ? " bad" : ""}`;
   const onTap = agent ? () => openAgent(agent, (t && t.subagents) || []) : () => setOpen(!open);
-  // Label is a flex row: the name never shrinks, the argument (or an edit's dir) is the
-  // one part that ellipsizes, and the trailing failure notice, timer and chevron never get clipped.
+  // The argument (or an edit's dir) is the one part that ellipsizes, so the failure notice, timer
+  // and chevron are never clipped.
   let label;
   if (isEdit) {
     const slash = path.lastIndexOf("/");
@@ -223,22 +201,12 @@ function ToolChip({ b, at }) {
   </div>`;
 }
 
-// One conversational turn → a sequence of chat elements: text blocks become
-// bubbles (user right / assistant left), tool calls become chips (ToolChip), images
-// become thumbnails (TranscriptImage; a 🖼 chip when unreadable), drawn before a user
-// turn's caption; thinking is omitted and tool results survive only as the summary
-// folded into each chip.
-// `stamp`: a peer message's card shows when it arrived (the newest reply's wake, which has no line of its own).
+// `stamp`: show when a peer message arrived. The newest reply's wake has no line of its own.
 /** @param {{ turn: TranscriptTurn, upCount: number, canCode: boolean, stamp?: boolean }} props */
 export function Turn({ turn, upCount, canCode, stamp = false }) {
-  // Post-compaction summary (with the /compact that asked for it folded in by the parser):
-  // one card, not a giant user bubble. Tap reveals the summary.
   if (turn.compactSummary) return html`<${CompactRow} turn=${turn} />`;
 
-  // An executed slash command, with or without args. One rendering: a normal user bubble
-  // with the command name as inline mono text, so "/loop fix the tests…" and "/compact"
-  // read as the same kind of thing the user said. Not a rewind checkpoint (content is
-  // empty, so isPromptTurn already excludes it) — long-press is copy-only.
+  // Not a rewind checkpoint, so long-press only copies.
   if (turn.command) {
     // Single-line template: .bubble is pre-wrap, so template newlines would render.
     return html`<div class="turn">
@@ -246,18 +214,14 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
     </div>`;
   }
 
-  // A `!` bash command (input + output records folded into one turn by the parser).
-  // Unlike slash commands, a bash turn IS a rewind checkpoint (Claude's picker lists it),
-  // so the command bubble gets the full user long-press: rewind targets the checkpoint
-  // and the prefill restores the literal `!cmd` the user typed.
+  // Unlike a slash command, a bash turn is a rewind checkpoint (Claude's picker lists it), so it
+  // gets the full long-press.
   if (turn.bash) {
     return html`<${BashTurn} bash=${turn.bash} upCount=${upCount} canCode=${canCode} />`;
   }
 
-  // Teams mailbox delivery — a teammate session's message injected as a user record,
-  // never a user bubble: the human didn't type it. Anything but a bare idle ping is a
-  // report worth reading (bylined bubble); idle pings are plumbing, collapsed to
-  // one near-invisible line per turn. No long-press handlers — no text to restore.
+  // Another session's message, not typed by the human: never a user bubble, no long-press. An idle
+  // ping is plumbing, so a turn's pings share one dim line.
   if (turn.teammate) {
     const reports = turn.teammate.filter((m) => !isIdlePing(m));
     const idle = turn.teammate.filter(isIdlePing);
@@ -276,8 +240,7 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
     </div>`;
   }
 
-  // Interrupt / system markers ("[Request interrupted by user…]") render as a dim event
-  // line, never a user bubble — they're not typed messages and aren't rewind checkpoints.
+  // Notices and interrupt markers aren't typed messages: a dim line, never a user bubble.
   if (turn.taskNotice) return html`<div class="turn"><div class="sysline">↳ ${turn.taskNotice}</div></div>`;
   const marker = turnMarkerText(turn);
   if (marker) {
@@ -286,8 +249,8 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
 
   const role = turn.role === "user" ? "user" : "assistant";
   const els = [];
-  // Claude Code records a user turn's caption before its images; draw attachments first, as
-  // the composer stages them and an attachment send shows them while it's sending.
+  // Claude Code records a user turn's caption before its images; an attachment send shows its
+  // images first while it's sending, so landing keeps that order.
   const blocks = turn.content || [];
   const ordered = role === "user" ? [...blocks.filter((b) => b.type === "image"), ...blocks.filter((b) => b.type !== "image")] : blocks;
   for (const b of ordered) {
@@ -297,14 +260,14 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
       );
       continue;
     }
-    // User captions arrive prefixed with "[Image #N]" markers and "[File: <path>]" refs —
-    // strip for display (thumbnails and 📎 chips convey them; keep the raw text for long-press/rewind).
+    // Captions arrive prefixed with "[Image #N]" and "[File: <path>]": strip them for display only,
+    // long-press and rewind need the raw text.
     if (b.type === "text" && role === "user") {
       for (const name of attachedFileNames(b.text)) els.push(html`<div class="imgmark">📎 ${name}</div>`);
     }
     const shown = b.type === "text" ? (role === "user" ? stripAttachmentPrefix(b.text) : b.text) : "";
     if (b.type === "text" && shown && shown.trim()) {
-      // Assistant text is markdown-rendered; user text stays literal (it's what you typed).
+      // User text stays literal: it's what you typed.
       els.push(
         role === "assistant"
           ? html`<div
@@ -319,9 +282,8 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
             >${shown}</div>`,
       );
     } else if (b.type === "tool_use") {
-      // An answered question renders as the exchange it was — the question as a muted
-      // left line, the picked answer as a compact right-side bubble — instead of an
-      // opaque AskUserQuestion chip. Unanswered/declined/unparseable fall back to the chip.
+      // An answered question draws as question and answer. An unanswered, declined or unparseable
+      // one has no `qa` and keeps the chip.
       if (b.qa) {
         for (const p of b.qa) {
           els.push(html`<div class="qa-q">${p.q}</div><div class="qa-a">${p.a}</div>`);
@@ -334,10 +296,8 @@ export function Turn({ turn, upCount, canCode, stamp = false }) {
   return els.length ? html`<div class="turn">${els}</div>` : null;
 }
 
-// In-flight tool with NO decision required (e.g. auto-approved) whose tool_use record
-// hasn't reached the thread yet — a live chip standing in until ToolChip takes over in
-// place. Read-only info, never Allow/Deny. Its timer counts from when this client first
-// saw the call (`pendingTool` carries no start time); bounded so the map can't grow forever.
+// Each in-flight call → when this client first saw it, since `pendingTool` carries no start time.
+// Capped so the map can't grow forever.
 /** @type {Map<string, number>} */
 const liveSeen = new Map();
 /** @param {string} toolUseId */
@@ -350,6 +310,8 @@ function liveSince(toolUseId) {
   }
   return liveSeen.get(toolUseId);
 }
+// Stands in for a running call whose record hasn't reached the thread, until ToolChip takes over in
+// place. Never Allow/Deny: the call needs no decision.
 /** @param {{ tool: import("../../types").PendingToolCall }} props */
 export function RunningTool({ tool }) {
   const detail = toolLabel(tool, transcript.value?.cwd);
@@ -365,10 +327,8 @@ export function RunningTool({ tool }) {
   </div>`;
 }
 
-// A finished compaction as a card: its title, how full the context was before → after (the
-// percent the dock shows, over the session's window; token counts when it's unknown, as for an
-// archived session) and a bar of the same, ticked where autocompaction fires. Tap for the
-// summary; open, the card's top pins like the Worked fold's header (docs/portkey.md).
+// The change reads in percents of the session's window, or in tokens when the window is unknown, as
+// for an archived session (docs/portkey.md).
 /** @param {{ turn: TranscriptTurn }} props */
 function CompactRow({ turn }) {
   const [open, setOpen] = useState(false);
@@ -391,7 +351,7 @@ function CompactRow({ turn }) {
       .map((b) => b.text)
       .join("\n\n"),
   );
-  // Closing puts the card back where it was opened from, like the Worked fold (anchorFold).
+  // Closing puts the card back where it was opened from.
   const toggle = (/** @type {import("./markup.js").ElementEvent<MouseEvent, HTMLElement>} */ e) => {
     const el = e.currentTarget;
     if (!open) openTop.current = el.getBoundingClientRect().top;
@@ -420,15 +380,13 @@ function CompactRow({ turn }) {
   </div>`;
 }
 
-// The session's window (what the dock's percent is over); null when unknown.
+// The context window in tokens, or null when unknown.
 function windowSize() {
   return (transcript.value && transcript.value.contextWindow) || null;
 }
 
 /**
- * A compaction's context fill as percents of the window: `pre` before, `post` after, `at`
- * where autocompaction fires (Claude Code's `autoCompactWindow` setting, when it's inside
- * the window). No window, no gauge.
+ * Percents of the window. `at`: where autocompaction fires (Claude Code's `autoCompactWindow`).
  * @param {number | undefined} pre @param {number | undefined} post @param {number | null} size
  */
 function gauge(pre, post, size) {
@@ -438,7 +396,6 @@ function gauge(pre, post, size) {
   return { pre: of(pre), post: post != null ? of(post) : null, at: at && at < size ? of(at) : null };
 }
 
-// The bar: a faint fill for before, mint for after (never thinner than a sliver), the tick.
 /** @param {{ g: { pre: number, post: number | null, at: number | null } }} props */
 function ContextBar({ g }) {
   return html`<div class="compact-bar">
@@ -448,11 +405,9 @@ function ContextBar({ g }) {
   </div>`;
 }
 
-// A compaction in flight: the same card, its border mint and steady (like a live tool chip),
-// the pulsing dot and m:ss on tabular digits. No bar: one fill beside a ticking clock reads
-// as progress, and nothing here moves until the summary lands. The line holds the bar's
-// height, so landing swaps line for bar without moving the card. `since` (epoch ms) absent →
-// no time yet.
+// No bar: one fill beside a ticking clock reads as progress, and nothing moves until the summary
+// lands. The line holds the bar's height, so landing doesn't move the card. `since`: epoch ms, or
+// absent for no time yet.
 /** @param {{ since: number | null | undefined }} props */
 export function CompactingRow({ since }) {
   useTick(since != null);
@@ -470,11 +425,9 @@ export function CompactingRow({ since }) {
   </div></div></div>`;
 }
 
-// The turn-level working indicator. Only rendered when no live tool chip is up (a chip
-// with a pulsing dot IS the working indicator — two at once said the same thing twice);
-// this covers the thinking/writing stretches between tool calls. Elapsed counts from
-// lastPromptAt — the prompt that started the turn — so a glance answers "quick reply or
-// long haul?". A compaction shows CompactingRow instead: lastPromptAt predates it.
+// Drawn only when no live tool chip is up: its pulsing dot already says it's working. `since` is
+// lastPromptAt, so the time covers the whole turn. A compaction shows CompactingRow instead:
+// lastPromptAt predates it.
 /** @param {{ since: string | undefined }} props */
 export function Working({ since }) {
   const start = since ? Date.parse(since) : NaN;

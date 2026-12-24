@@ -18,8 +18,7 @@ export const RUNNING_PREFIX = "🔄";
 export const SCRIPT_PREFIX = "⏳";
 const NAME_SEPARATOR = "/";
 
-/** Strip every leading ⚡/🔄/⏳ prefix from a window name (loops, so a racily
- *  double-prefixed name can never keep a stale marker). */
+/** Loops, because a race can leave two prefixes on a name. */
 export function stripAllPrefixes(name: string): string {
   let out = name;
   for (let stripped = true; stripped;) {
@@ -34,12 +33,8 @@ export function stripAllPrefixes(name: string): string {
   return out;
 }
 
-/**
- * Determine the desired prefix: ⚡ > 🔄 > ⏳ > "".
- * ⏳ = the turn is over but the session still waits on a live background script
- * (run_in_background). Visibility only — it never feeds notifications, attention,
- * or the status-right counts; held turn ends read the wait on their own (`core/turn-hold.ts`).
- */
+/** ⏳: the turn is over but the session waits on a live background script. It is visibility only and never
+ *  feeds notifications, attention or the status-right counts (ADR 26). */
 export function desiredPrefix(hasAttention: boolean, isRunning: boolean, hasScriptWait = false): string {
   if (hasAttention) return ATTENTION_PREFIX;
   if (isRunning) return RUNNING_PREFIX;
@@ -47,22 +42,18 @@ export function desiredPrefix(hasAttention: boolean, isRunning: boolean, hasScri
   return "";
 }
 
-/** Display abbreviations for long repo names on tmux windows (ui.repoAbbreviations).
- *  Window names/sidebar only — grouping and push labels keep the real
- *  repo name. Reads the config cache: callers rename windows on hot sync paths, so
- *  the entry point's startup loadConfig() populates what this consumes. */
+/** For tmux windows and the sidebar only: grouping and push labels keep the real repo name. Reads the
+ *  config cache, so the process must have run loadConfig() at startup. */
 export function abbreviateRepo(repo: string): string {
   return configCache().ui.repoAbbreviations?.[repo] ?? repo;
 }
 
-/** Build the base window name: {repo}[/{ai-name}] */
 export function buildBaseName(repo: string, aiName?: string): string {
   let name = abbreviateRepo(repo);
   if (aiName) name += `${NAME_SEPARATOR}${aiName}`;
   return name;
 }
 
-/** Extract AI name from a window name like "{repo}/{ai-name}" */
 export function extractAIName(windowName: string): string | null {
   const stripped = stripAllPrefixes(windowName);
   const sepIdx = stripped.indexOf(NAME_SEPARATOR);
@@ -71,10 +62,6 @@ export function extractAIName(windowName: string): string | null {
   return aiName || null;
 }
 
-/**
- * Detect status transitions between refresh cycles.
- * Pure function — compares previous status map with current sessions.
- */
 export function detectTransitions(previousStatuses: Map<string, SessionStatus>, sessions: Session[]): TransitionEvent[] {
   const events: TransitionEvent[] = [];
 
@@ -98,12 +85,6 @@ export function detectTransitions(previousStatuses: Map<string, SessionStatus>, 
   return events;
 }
 
-/**
- * Classify a status transition.
- * running or ready → waiting = blocked (Claude needs an approval or an answer)
- * running → ready = turnComplete (Claude finished its turn)
- * anything else = none
- */
 function classifyTransition(prev: string, current: string): "blocked" | "turnComplete" | "none" {
   if (prev === "running" && current === "waiting") return "blocked";
   if (prev === "ready" && current === "waiting") return "blocked";
@@ -111,7 +92,6 @@ function classifyTransition(prev: string, current: string): "blocked" | "turnCom
   return "none";
 }
 
-/** Extract the waiting prompt text from a pane capture for notification body */
 function extractBlockedBody(lastCapture?: string): string {
   if (!lastCapture) return "Waiting for input";
   const lines = lastCapture.split("\n");
@@ -121,7 +101,6 @@ function extractBlockedBody(lastCapture?: string): string {
   return trimmed.length > 100 ? trimmed.slice(0, 97) + "..." : trimmed;
 }
 
-/** Extract the last meaningful output line from a pane capture for "done" notification body */
 function extractDoneBody(lastCapture?: string): string {
   if (!lastCapture) return "";
   const lines = lastCapture.split("\n");
@@ -131,7 +110,6 @@ function extractDoneBody(lastCapture?: string): string {
   return trimmed.length > 100 ? trimmed.slice(0, 97) + "..." : trimmed;
 }
 
-/** Cached result of `which terminal-notifier` check */
 let _hasTerminalNotifier: boolean | undefined;
 
 function hasTerminalNotifier(): boolean {
@@ -146,36 +124,26 @@ function hasTerminalNotifier(): boolean {
   return _hasTerminalNotifier;
 }
 
-/** Send a macOS native notification (fire-and-forget).
- *  Uses terminal-notifier when available for clickable notifications that raise the
- *  terminal app (`terminalBundleId`) and switch to the correct tmux window/pane.
- *  Falls back to osascript (no click action).
- *  When the user is present (a tmux client keystroke inside the presence window),
- *  plays sound only (no visual notification). */
+/** terminal-notifier when installed, because a click on its banner can switch to the pane; osascript has no click action. */
 export function sendNativeNotification(
   title: string,
   body: string,
   pane?: { sessionName: string; windowIndex: number; paneId: string },
   terminalBundleId?: string,
 ): void {
-  // macOS-only by decision (ADR 14): on other hosts the desk surfaces are tmux-side
-  // (⚡ prefix, status-right) and the phone has web push — a VM-local notifier would
-  // notify the VM, not the human. Without this gate the spawns below no-op silently.
+  // macOS only by decision (ADR 14): a notifier on a VM would notify the VM, not the person.
   if (process.platform !== "darwin") return;
-  // Fire-and-forget stays: the presence probe forces an async hop, and its rejections
-  // never reach a sync caller — the chain carries its own catch.
+  // The caller is sync and never sees a rejection, so the chain carries its own catch.
   (async () => {
-    // Present ⇒ the user is at the terminal: play sound only, skip the visual
-    // notification. absent/unknown ⇒ full notification — a broken probe must not
-    // silence a real alert.
+    // At the terminal, the sound alone is enough. "unknown" gets the full banner: a broken probe must
+    // not silence a real alert.
     if ((await clientActivityPresence(pane?.sessionName)) === "present") {
       Bun.spawn(["afplay", "/System/Library/Sounds/Ping.aiff"], { stdout: "ignore", stderr: "ignore" });
       return;
     }
 
     if (hasTerminalNotifier() && pane) {
-      // Absent key ⇒ the shipped default; an explicit "" means "no -activate" — the
-      // click still runs the tmux switch, but the terminal app isn't raised.
+      // An explicit "" in the config means the click switches panes without raising the terminal app.
       const bundleId = terminalBundleId ?? DEFAULT_CONFIG.notifications.terminalBundleId;
       // terminal-notifier's -execute runs this through a shell: quote the user-named session.
       const switchCmd = `tmux select-window -t ${shellQuote(`${pane.sessionName}:${pane.windowIndex}`)} && tmux select-pane -t ${shellQuote(pane.paneId)}`;
@@ -193,9 +161,9 @@ export function sendNativeNotification(
         },
       );
     } else {
-      // Body and title are pane text and session names: pass them as osascript's run-handler
-      // arguments, never spliced into a shell or AppleScript string. The fixed first argument
-      // ends option parsing, so a body starting with "-" (a bullet line) is never read as a flag.
+      // Body and title are pane text and session names: they go in as run-handler arguments, never spliced
+      // into AppleScript. The fixed first argument ends option parsing, so a body starting with "-" isn't
+      // read as a flag.
       Bun.spawn(
         [
           "osascript",
@@ -213,16 +181,11 @@ export function sendNativeNotification(
       );
     }
   })().catch((err: unknown) => {
-    traceCatch(err); // non-fatal
+    traceCatch(err);
   });
 }
 
-/**
- * Dispatch notifications for transition events.
- * Tier 1 (status monitor) is handled externally via state.
- * Tier 2 (window ⚡ prefix) is dispatched here.
- * Tier 3 (macOS native notification) is dispatched here.
- */
+/** Tiers 2 (window prefix) and 3 (macOS banner). Tier 4, the phone, is `dispatchAttentionPushes`, which retries every tick. */
 export async function dispatchNotifications(events: TransitionEvent[], config: NotificationConfig, nameCache?: NameCache): Promise<void> {
   for (const event of events) {
     if (event.classification === "none") continue;
@@ -230,7 +193,6 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
     const { session } = event;
     if (!session.tmuxPane) continue;
 
-    // Tier 2: Window name ⚡ prefix
     if (config.windowPrefix) {
       const currentName = session.name || session.tmuxPane.windowName;
       if (!currentName.startsWith(ATTENTION_PREFIX)) {
@@ -239,8 +201,6 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
       }
     }
 
-    // Tier 3: macOS native notification. Same label as push: cache-resolved title
-    // form, falling back to the stripped window name for unresolved sessions.
     if (config.nativeNotification) {
       const nativeTitle = nameCache && session.id ? getSessionName(session.id, nameCache) : "";
       const name = nativeTitle ? `${session.repo} · ${nativeTitle}` : stripAllPrefixes(session.name || session.tmuxPane.windowName);
@@ -259,32 +219,19 @@ export async function dispatchNotifications(events: TransitionEvent[], config: N
         sendNativeNotification(title, body, pane, config.terminalBundleId);
       }
     }
-
-    // Tier 4 is NOT dispatched here — see dispatchAttentionPushes, which retries per
-    // tick off the attention set instead of firing once on this edge.
   }
 }
 
 /**
- * Tier 4: Web Push, for every session that currently NEEDS ATTENTION — retried each
- * monitor tick until a push actually goes out. Only to the device that drove the most
- * recent input, and only while that device isn't watching live via SSE (an open portkey
- * already shows the change).
+ * Tier 4: Web Push for every session that needs attention, only to the device that drove its last
+ * input, and only while that device isn't watching over SSE. It works off the attention set every
+ * tick because a transition fires once: a push held back while the device still looked connected
+ * would be lost for good. That is common just after the user walks away, since the goodbye beacon
+ * is sometimes lost and the consumer marker then has to age out.
  *
- * Not sent inline with the transition in `dispatchNotifications` above, which would make
- * delivery ONE-SHOT: a push suppressed because the device still looked connected would be lost
- * for good, since `detectTransitions` never fires that edge again. Backgrounding does not
- * reliably clear a device's consumer marker — the goodbye beacon is intermittently lost
- * (docs/notifications.md), and then the marker only ages out via the staleness window — and that window is exactly when
- * the user walks away, i.e. the case a phone notification exists for.
- *
- * Returns the pane keys whose push the push service accepted this tick (a failed send
- * retries next tick). The monitor persists them as `phonePushed` so one
- * attention episode notifies once; anything that clears attention (the session runs again,
- * the pane is focused at the desk, the phone opens it) resets the flag and re-arms the next
- * episode. Sessions with no id are skipped (can't attribute), as are markers without a
- * device; no subscription ⇒
- * sendWebPush no-ops and the episode stays unpushed.
+ * Returns the pane keys whose push the push service accepted; a failed send retries next tick. The
+ * monitor saves them as `phonePushed`, so one attention episode notifies once, and anything that
+ * clears attention resets the flag.
  */
 export async function dispatchAttentionPushes(
   sessions: Session[],
@@ -313,15 +260,10 @@ export async function dispatchAttentionPushes(
 }
 
 /**
- * Push for approvals the PreToolUse hook is HOLDING for the phone. A held approval
- * never renders the pane picker, so the status stays `running` and the transition
- * dispatch above can never fire for it — the phone was the intended approval surface
- * yet nothing told it. Runs every monitor tick over the live `pending/*.json` markers:
- * push once per hold (sidecar remembers the hold's tool_use_id + ts), only to the device that
- * drove the turn, and only while that device isn't watching via SSE. The
- * watching-then-backgrounded case heals itself: the sidecar is only written when the
- * push service accepted a push, so backgrounding mid-hold, or a failed send, pushes on
- * the next tick.
+ * Approvals the PreToolUse hook is holding for the phone. A held approval never renders the pane
+ * picker, so the status stays `running` and no transition fires. The sidecar is written only when
+ * the push service accepts, so a push that failed or was held back while the device watched goes
+ * out on a later tick.
  */
 export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?: NameCache): Promise<void> {
   for (const hold of listPendingApprovals()) {
@@ -330,16 +272,13 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
     const src = sourceForSession(hold.sessionId);
     if (src.source !== "portkey" || !src.deviceId || deviceConnected(src.deviceId)) continue;
     const sidecar = `${PENDING_DIR}/${hold.sessionId}.pushed`;
-    // Key on tool_use_id + ts: the shell-side tool_use_id extraction can come up
-    // empty, and an id-only key would then match every later hold on the session
-    // and mute it permanently. The ts is stamped once per hold, so the pair is
-    // stable for one hold and distinct across holds.
+    // The id alone isn't enough: the hook's shell extraction can leave it empty, and an empty key would
+    // match every later hold and mute the session for good.
     const holdKey = `${hold.tool_use_id}:${hold.ts}`;
     try {
-      if (readFileSync(sidecar, "utf8") === holdKey) continue; // this hold already pushed
+      if (readFileSync(sidecar, "utf8") === holdKey) continue;
     } catch (err) {
       traceCatch(err);
-      /* no sidecar — not pushed yet */
     }
     const event: TransitionEvent = {
       sessionKey: session.tmuxPane?.paneId ?? hold.sessionId,
@@ -358,7 +297,6 @@ export async function dispatchHeldApprovalPushes(sessions: Session[], nameCache?
   }
 }
 
-/** Title-case a space-delimited string ("fix auth" → "Fix Auth"). */
 function titleCase(s: string): string {
   return s
     .split(" ")
@@ -366,13 +304,8 @@ function titleCase(s: string): string {
     .join(" ");
 }
 
-/**
- * Human-facing, non-sensitive label for a push: `${repo} · ${Name}`. The name is
- * resolved title-form from the name cache — never round-tripped through the tmux
- * slug, whose abbreviations ("Notif Cfg") and 24-char cut are lossy. Falls back to
- * un-slugging the window name (unresolved session or no cache), then repo alone.
- * Repo stays verbatim (raw dir name).
- */
+/** Safe to send through a push service. Titles come from the name cache, because the window slug is
+ *  lossy ("Notif Cfg", cut at 24 chars); it is only the fallback. */
 export function pushLabel(session: Session, cache?: NameCache): string {
   const title = cache && session.id ? getSessionName(session.id, cache) : "";
   if (title) return `${session.repo} · ${title}`;
@@ -381,10 +314,7 @@ export function pushLabel(session: Session, cache?: NameCache): string {
   return `${session.repo} · ${titleCase(aiName.replace(/-/g, " "))}`;
 }
 
-/**
- * Non-sensitive category derived from the pending tool's NAME only (never its
- * input) — safe to send through a push service.
- */
+/** Built from the pending tool's name only, never its input, so it is safe to send through a push service. */
 export function pushAction(sessionId: string): string {
   const name = pendingToolCall(sessionId)?.name;
   if (name === "Bash") return "run a command";
@@ -395,31 +325,21 @@ export function pushAction(sessionId: string): string {
   return "needs permission";
 }
 
-/**
- * True when `deviceId` is watching live: the bridge touches `consumers/<deviceId>`
- * on SSE connect + every 15s heartbeat and unlinks it on the goodbye beacon (sent
- * when portkey is backgrounded). ≤40s tolerates one missed heartbeat — the crash/
- * network fallback when the beacon never arrived.
- */
+/** The bridge touches the marker on SSE connect and every 15s, and unlinks it on the goodbye beacon.
+ *  40s tolerates one missed heartbeat, and is the fallback when the beacon never arrives. */
 export function deviceConnected(deviceId: string): boolean {
   try {
     return Date.now() - statSync(`${CONSUMERS_DIR}/${deviceId}`).mtimeMs < 40_000;
   } catch (err) {
     traceCatch(err);
-    return false; // marker missing — device not connected
+    return false;
   }
 }
 
-/**
- * Tier-4 payload. The service worker renders it verbatim and deep-links via the
- * sessionId. NEVER includes `lastCapture` or any tool input/diff/command/question
- * text — only the non-sensitive label + tool-name category (even though Web Push
- * is end-to-end encrypted).
- */
+/** Never include `lastCapture`, tool input, a diff, a command or a question's text, even though Web Push is
+ *  end-to-end encrypted: only the label and the tool category. The service worker renders it verbatim. */
 export function pushPayloadFor(event: TransitionEvent, session: Session, cache?: NameCache): PushPayload {
-  // Compact on purpose: iOS appends its own "from portkey" attribution line, so the
-  // title (state emoji + session label) is the whole message. Only blocked adds a
-  // body — the pending-tool category is the one detail worth a second line.
+  // Short on purpose: iOS adds its own "from portkey" line under it.
   const label = pushLabel(session, cache);
   if (event.classification === "blocked") {
     const action = pushAction(session.id);
@@ -432,16 +352,16 @@ export function pushPayloadFor(event: TransitionEvent, session: Session, cache?:
   return { title: `✅ ${label}`, body: "", sessionId: session.id };
 }
 
-/** A pane whose ⚡ is being cleared, in its window. */
+/** A pane whose ⚡ is being cleared. */
 export interface SeenPane {
   paneId: string;
   tmuxSession: string;
   tmuxWindow: number;
-  /** Its status when just read off the pane; otherwise the last tick's is used. */
+  /** Set when just read off the pane; otherwise the last tick's is used. */
   status?: SessionStatus;
 }
 
-/** The ⚡ and 🔄 a window keeps once `seen` is read: ⚡ for any other pane still waiting on you, 🔄 while any pane runs, `seen` included. */
+/** What the window keeps once `seen` is read: ⚡ for any other pane that needs attention, 🔄 while any pane runs, `seen` included. */
 export function windowFlags(sessions: Record<string, SessionNotificationState>, seen: SeenPane): { attention: boolean; running: boolean } {
   const others = Object.values(sessions).filter(
     (s) => s.tmuxPane !== seen.paneId && s.tmuxSession === seen.tmuxSession && s.tmuxWindow === seen.tmuxWindow,
@@ -453,10 +373,7 @@ export function windowFlags(sessions: Record<string, SessionNotificationState>, 
   };
 }
 
-/**
- * Repaint a window's prefix after one of its panes was read, without waiting for the monitor's
- * next tick. Only the monitor computes script waits, so a ⏳ already on the window stays.
- */
+/** Repaints without waiting for the monitor's next tick. Only the monitor computes script waits, so a ⏳ already there stays. */
 export async function clearWindowAttention(sessions: Record<string, SessionNotificationState>, seen: SeenPane): Promise<void> {
   const currentName = await getWindowName(seen.tmuxSession, seen.tmuxWindow);
   if (!currentName) return;

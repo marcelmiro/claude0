@@ -15,26 +15,24 @@ import { PATHS } from "./config";
 export interface SearchEntry {
   sessionId: string;
   projectPath: string;
-  fullPath: string; // path to .jsonl file
+  fullPath: string; // the .jsonl
   baseRepoPath: string;
   repo: string;
   branch: string;
   firstPrompt: string; // truncated for display (~200 chars)
-  name: string; // AI name from cache
+  name: string;
   modified: Date;
-  searchText: string; // pre-built lowercase concat of the metadata fields; conversation prose is in the index
-  /** Last assistant message text (truncated) — display sub-line for archived rows. */
+  searchText: string; // the metadata fields, lowercase; conversation prose is in the index
   lastAssistant?: string;
   isActive: boolean;
   /** Set by searchEntries on returned entries: where the query matched. */
   matchField?: MatchField;
-  /** Set alongside matchField for a first-prompt or conversation match: text around the first hit. */
+  /** For a first-prompt or conversation match: the text around the first hit. */
   matchSnippet?: string;
-  /** The query word behind a content match — addContentSnippets cuts its snippet. */
+  /** The query word behind a content match, for `addContentSnippets`. */
   matchWord?: string;
 }
 
-/** What a transcript's header says about its session (`parseJsonlHeader`). */
 interface TranscriptHeader {
   sessionId: string;
   fullPath: string;
@@ -44,21 +42,13 @@ interface TranscriptHeader {
   projectPath: string;
 }
 
-/** A transcript header plus what the transcript tail adds */
 interface TranscriptEntry extends TranscriptHeader {
-  /** Newest conversational-turn timestamp from the transcript tail (epoch ms) */
+  /** Epoch ms of the newest conversational turn. */
   lastTurnAt?: number;
-  /** Last assistant message text from the transcript tail (truncated) */
   lastAssistant?: string;
 }
 
-/**
- * Load every session from its transcript under the projects dir.
- * No time cutoff. Skips subagent transcripts and sidechains.
- * Cross-references with active sessions to mark them.
- */
 export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = PATHS.transcripts): Promise<SearchEntry[]> {
-  // Build active session lookup
   const activeById = new Map<string, Session>();
   for (const s of activeSessions) {
     if (s.id) activeById.set(s.id, s);
@@ -90,10 +80,8 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
     }
   } catch (err) {
     traceCatch(err);
-    // Non-fatal: search lists what the scan found before it failed
   }
 
-  // Resolve base repo paths and check worktree existence in parallel
   const entries = await Promise.all(
     rawEntries.map(async (entry: TranscriptEntry) => {
       let baseRepoPath = entry.projectPath;
@@ -130,7 +118,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         branch: entry.gitBranch || "",
         firstPrompt: (entry.firstPrompt || "").replace(/\s+/g, " ").trim(),
         name: aiName,
-        // Real conversational recency when the transcript yields it; file mtime otherwise.
         modified: entry.lastTurnAt !== undefined ? new Date(entry.lastTurnAt) : new Date(entry.modified),
         searchText,
         lastAssistant: entry.lastAssistant,
@@ -139,16 +126,14 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
     }),
   );
 
-  // Sort by modified desc (most recent first)
   entries.sort((a, b) => b.modified.getTime() - a.modified.getTime());
 
   return entries;
 }
 
-/** Each query word's sessions in the content index (undefined: the index can't answer). */
+/** Undefined for a word: the index can't answer. */
 type ContentHits = Map<string, Set<string> | undefined>;
 
-/** Tier a single word against a single field's text. */
 function wordFieldTier(field: string, word: string): number {
   if (!field) return 0;
   if (field === word) return 100;
@@ -159,14 +144,9 @@ function wordFieldTier(field: string, word: string): number {
 }
 
 /**
- * Multi-word search: every word must appear in searchText or, through the index, in the
- * session's conversation. Score > 0 when all words match, else 0: the sum of per-word best
- * match scores plus a recency bonus. With provenance: which field won (for the "why did this match" line). Named
- * fields (first prompt, name, branch, repo) score higher than the rest of searchText and the
- * conversation, so metadata matches rank above conversation-only matches —
- * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
- * grouping in the sidebar), so "claude0 resurrect" should rank by "resurrect", not by every
- * session that merely lives in claude0.
+ * 0 unless every word is in searchText or in the session's conversation. Repo is capped at 40 because
+ * it is a filter dimension: "claude0 resurrect" should rank by "resurrect", not by every session that
+ * merely lives in claude0.
  */
 export function scoreEntryDetailed(
   entry: SearchEntry,
@@ -186,7 +166,6 @@ export function scoreEntryDetailed(
   ];
 
   let totalScore = 0;
-  /** The field and word of the best-scoring word; null when that word scored in no field. */
   let best: { field: MatchField; word: string } | null = null;
   let bestWordScore = -1;
 
@@ -203,7 +182,7 @@ export function scoreEntryDetailed(
       }
     }
 
-    // Fall back to the rest of searchText (slug, ticket id) or the conversation — lower tier
+    // The rest of searchText (slug, ticket id) or the conversation: ranks below any named field.
     if (wordScore === 0 && (entry.searchText.includes(word) || inContent(word))) {
       wordScore = 20;
       wordField = "content";
@@ -216,8 +195,7 @@ export function scoreEntryDetailed(
     }
   }
 
-  // Recency bonus: up to 10 points for sessions active today, decaying to zero at the
-  // retention horizon (~90 days) so it discriminates across the whole archive.
+  // Decays to zero only at the ~90-day retention horizon, so it tells sessions apart across the whole archive.
   const ageMs = Date.now() - entry.modified.getTime();
   const ageDays = ageMs / (1000 * 60 * 60 * 24);
   const recencyBonus = Math.max(0, 10 - ageDays / 9);
@@ -226,10 +204,6 @@ export function scoreEntryDetailed(
   return { score: totalScore, match: best };
 }
 
-/**
- * Snippet around the first occurrence of `word` in `source` (original case), or
- * undefined when the word isn't there. Ellipses mark truncation on either side.
- */
 function buildSnippet(source: string | undefined, word: string): string | undefined {
   if (!source) return undefined;
   const idx = source.toLowerCase().indexOf(word);
@@ -239,11 +213,7 @@ function buildSnippet(source: string | undefined, word: string): string | undefi
   return (start > 0 ? "…" : "") + source.slice(start, end).trim() + (end < source.length ? "…" : "");
 }
 
-/**
- * What search wants from a transcript's end, in one read: the newest conversational-turn
- * timestamp (the same semantics as readLastTurnAt — file mtime lies after bookkeeping
- * writes and bulk resumes) and the last assistant message for display. Exported for tests.
- */
+/** `lastTurnAt` instead of file mtime, which lies after bookkeeping writes and bulk resumes. */
 export function readSearchArtifacts(filePath: string): { lastTurnAt?: number; lastAssistant?: string } {
   const found: { lastTurnAt?: number; lastAssistant?: string } = {};
   try {
@@ -257,18 +227,15 @@ export function readSearchArtifacts(filePath: string): { lastTurnAt?: number; la
       if (found.lastTurnAt !== undefined && found.lastAssistant) break;
     }
   } catch (err) {
-    traceCatch(err); // unreadable transcript — entry keeps its header metadata
+    traceCatch(err);
   }
   return found;
 }
 
-/** How far back `readSearchArtifacts` looks: it reads every transcript there is. */
+/** Kept short: this reads the tail of every transcript there is. */
 const TAIL_BYTES = 40960;
 
-/**
- * Parse the header of a JSONL session file to extract minimal metadata.
- * Reads to the first record with a cwd, then up to 32KB on for the prompt. Returns its TranscriptEntry, or null.
- */
+/** Reads to the first record with a cwd, then up to 32KB on for the prompt. */
 async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | null> {
   try {
     const stat = await Bun.file(filePath).stat();
@@ -278,7 +245,7 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
     let firstPromptDisplay = "";
     let isSidechain = false;
 
-    /** Read one line; true once the header has what it needs. */
+    /** True once the header has what it needs. */
     const take = (line: string): boolean => {
       const parsed = parseRecord(line);
       if (!parsed) return false;
@@ -324,19 +291,10 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
 }
 
 /**
- * Filter and rank entries by multi-word query, reporting the total match count
- * alongside the truncated page so UIs can say "50 of 137" instead of lying.
- *
- * `repo:<name>` tokens scope the search to repos whose name equals or starts with
- * <name> (multiple tokens OR together); remaining words search as usual. A bare
- * `repo:` scope with no other words browses that repo by recency. Explicit syntax
- * on purpose: a bare word equal to a repo name must NOT silently exclude sessions
- * in other repos that mention it in content.
- *
- * Conversation matches come from the content index (ADR 36); their snippets don't —
- * callers fetch them for the rows they show (addContentSnippets).
- *
- * If the query is empty, returns entries sorted by recency (already the default order).
+ * `total` counts every match, beyond the page. `repo:<name>` tokens keep only repos that start with
+ * <name>; several OR together. A bare word equal to a repo name must not do that: it would silently
+ * exclude sessions in other repos that mention it. `entries` must come sorted by recency. Conversation
+ * matches get no snippet here: callers fetch them for the rows they show (`addContentSnippets`).
  */
 export function searchEntries(
   entries: SearchEntry[],
@@ -375,9 +333,8 @@ export function searchEntries(
   for (const entry of pool) {
     const { score, match } = scoreEntryDetailed(entry, words, content);
     if (score > 0) {
-      // Provenance rides on the entry (in place — recomputed per query; only returned
-      // entries are read, so stale fields on filtered-out entries are inert). Snippets
-      // only for content-ish fields: name/branch/repo are already visible on the row.
+      // Set in place on shared entries, and recomputed per query. Name, branch and repo are already
+      // visible on the row, so those matches get no snippet.
       entry.matchField = match?.field;
       entry.matchWord = match?.field === "content" ? match.word : undefined;
       entry.matchSnippet = match?.field === "firstPrompt" ? buildSnippet(entry.firstPrompt, match.word) : undefined;
@@ -385,7 +342,6 @@ export function searchEntries(
     }
   }
 
-  // Sort by score desc, tie-break by modified desc
   scored.sort((a, b) => {
     const scoreDiff = b.score - a.score;
     if (Math.abs(scoreDiff) > 0.01) return scoreDiff;
@@ -395,14 +351,13 @@ export function searchEntries(
   return { results: scored.slice(0, limit).map((s) => s.entry), total: scored.length };
 }
 
-/** Conversation snippets for the content matches among the rows about to be shown. */
+/** Only for the rows about to be shown: each content match costs a query. */
 export function addContentSnippets(rows: SearchEntry[], index: ContentIndex = searchIndex): void {
   for (const e of rows) {
     if (e.matchField === "content" && e.matchWord) e.matchSnippet = index.snippet(e.sessionId, e.matchWord);
   }
 }
 
-/** searchEntries without the total, for callers that only render the page. */
 export function filterAndRankEntries(entries: SearchEntry[], query: string, limit = 50): SearchEntry[] {
   return searchEntries(entries, query, limit).results;
 }

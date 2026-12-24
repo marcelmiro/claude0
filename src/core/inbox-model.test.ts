@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { addDays, overlayAttention, snoozeSpan, wakeAt, wakeBanner } from "./inbox-model";
 
-// A fixed local moment: 2026-08-11 14:30 local time.
+// 2026-08-11 14:30 local time.
 const NOW = new Date(2026, 7, 11, 14, 30).getTime();
 
 describe("wakeAt", () => {
@@ -12,7 +12,6 @@ describe("wakeAt", () => {
   test("days are exact relative offsets too (1d = 24h from now, not midnight)", () => {
     expect(wakeAt(NOW, 1, "d")).toBe(NOW + 86_400_000);
     expect(wakeAt(NOW, 3, "d")).toBe(NOW + 3 * 86_400_000);
-    // pressed just after local midnight, 1d still means a full 24h away
     const justPastMidnight = new Date(2026, 7, 11, 0, 30).getTime();
     expect(wakeAt(justPastMidnight, 1, "d")).toBe(justPastMidnight + 86_400_000);
   });
@@ -20,10 +19,9 @@ describe("wakeAt", () => {
   test("t is the morning anchor: 8AM local on the +N calendar day", () => {
     expect(wakeAt(NOW, 1, "t")).toBe(new Date(2026, 7, 12, 8).getTime());
     expect(wakeAt(NOW, 3, "t")).toBe(new Date(2026, 7, 14, 8).getTime());
-    // pressed just after local midnight, 1t is still the NEXT day's 8AM
     const justPastMidnight = new Date(2026, 7, 11, 0, 30).getTime();
     expect(wakeAt(justPastMidnight, 1, "t")).toBe(new Date(2026, 7, 12, 8).getTime());
-    // Oct 25 2026 is an EU DST fallback day — wall-clock 8AM, whatever the offset did.
+    // EU clocks go back on Oct 25 2026.
     const oct24 = new Date(2026, 9, 24, 23, 0).getTime();
     expect(wakeAt(oct24, 1, "t")).toBe(new Date(2026, 9, 25, 8).getTime());
   });
@@ -51,7 +49,7 @@ describe("presetWakeAt", () => {
   test("day math crosses month and DST boundaries on the local calendar", () => {
     const aug31 = new Date(2026, 7, 31, 9, 0).getTime();
     expect(presetWakeAt(aug31, "tomorrow")).toBe(new Date(2026, 8, 1, 8).getTime());
-    // Oct 25 2026 is an EU DST fallback day — wall-clock 8AM, whatever the offset did.
+    // EU clocks go back on Oct 25 2026.
     const oct24 = new Date(2026, 9, 24, 23, 0).getTime();
     expect(presetWakeAt(oct24, "tomorrow")).toBe(new Date(2026, 9, 25, 8).getTime());
   });
@@ -96,11 +94,8 @@ describe("wakeBanner", () => {
   });
 });
 
-// ── section derivation ─────────────────────────────────────────────────────
-
 import { deriveSections, effectiveSince, isWoken, sectionOf, showsWokeMark, type InboxSession } from "./inbox-model";
 
-/** A live pane mid-turn. */
 const RUNNING = { paneId: "%9", target: "main:9", status: "running" } as const;
 
 const M = 60_000;

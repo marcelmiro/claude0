@@ -97,14 +97,10 @@ import { errorText } from "./shared/error-text.js";
 
 const home = homedir();
 
-// ---------------------------------------------------------------------------
-// claude0 next
-// ---------------------------------------------------------------------------
-
 /**
- * Rank of a pane that still needs the user, quickest reply first: tool approval 0,
- * AskUserQuestion 1, plan approval 2, finished turn 3. Read from the live capture (ANSI
- * stripped) because the stored attentionType can't tell these apart. Exported for tests.
+ * Rank of a pane that still needs the user, quickest reply first: tool approval 0, AskUserQuestion 1,
+ * plan approval 2, finished turn 3. Read from the live capture (ANSI stripped) because the stored
+ * attentionType can't tell these apart.
  */
 export function nextTier(plain: string, status: SessionStatus): number {
   const bottom = plain.trimEnd().split("\n").slice(-20).join("\n");
@@ -114,9 +110,9 @@ export function nextTier(plain: string, status: SessionStatus): number {
 }
 
 /**
- * Panes `next` considers, oldest attention first. A pane blocked on a prompt (tool
- * approval, question, plan) stays a candidate after its flag is cleared — looking at it
- * (the monitor's focus clear, or `next` leaving it) doesn't answer it. Exported for tests.
+ * Oldest attention first. A pane blocked on a prompt (tool approval, question, plan) stays a
+ * candidate after its flag is cleared: looking at it (the monitor's focus clear, or `next` leaving
+ * it) doesn't answer it.
  */
 export function nextCandidates(
   sessions: Record<string, SessionNotificationState>,
@@ -127,11 +123,7 @@ export function nextCandidates(
     .sort((a, b) => (a[1].lastTransition ?? Infinity) - (b[1].lastTransition ?? Infinity));
 }
 
-/**
- * Switch to the next session needing attention: the lowest `nextTier`, and within a tier
- * the one waiting longest (oldest lastTransition). Validates each candidate is still
- * alive and genuinely needs attention before switching.
- */
+/** Switches to the lowest `nextTier`, and within a tier to the pane waiting longest. */
 export async function next(): Promise<void> {
   const [state, panes] = await Promise.all([loadState(), listPanes()]);
 
@@ -141,9 +133,8 @@ export async function next(): Promise<void> {
     markPaneRead(key);
   };
 
-  // Clear attention for the pane the user is currently viewing.
-  // Without this, claude0-next ping-pongs: switches away from pane A (still flagged)
-  // to pane B, then next call picks A again because its flag was never cleared.
+  // Without this, `next` ping-pongs: it leaves pane A still flagged for B, and the next call picks
+  // A again.
   let activePaneId: string | undefined;
   try {
     const client = await mostActiveClient();
@@ -159,12 +150,10 @@ export async function next(): Promise<void> {
     }
   } catch (err) {
     traceCatch(err);
-    // Not in tmux context
   }
 
   const attentionSessions = nextCandidates(state.sessions, activePaneId);
 
-  // Validate candidates from state: check pane still exists and session still needs attention
   let target: SeenPane | null = null;
   let targetTier = Infinity;
   for (const candidate of attentionSessions) {
@@ -182,11 +171,10 @@ export async function next(): Promise<void> {
     const result = detectStatus(captured);
     const seen: SeenPane = { paneId: s.tmuxPane, tmuxSession: s.tmuxSession, tmuxWindow: s.tmuxWindow, status: result.status };
 
-    // Unflagged, it's a candidate only while still blocked on its prompt.
+    // Unflagged, it counts only while still blocked on its prompt.
     if (!s.needsAttention && result.status !== "waiting") continue;
 
     if (result.status === "running" || result.status === "idle") {
-      // Session no longer needs attention — clear stale flag, sync prefix
       clear(key);
       await clearWindowAttention(state.sessions, seen);
       continue;
@@ -199,8 +187,7 @@ export async function next(): Promise<void> {
     }
   }
 
-  // Fallback: if state had no valid candidates, scan tmux windows for ⚡ prefixes.
-  // This handles desync where the window shows ⚡ but state.json doesn't know about it.
+  // A window can show ⚡ while state.json doesn't know about it.
   if (!target) {
     // Listed again: the clears above just repainted window names.
     const attentionPanes = (await listPanes()).filter((p) => p.windowName.startsWith(ATTENTION_PREFIX) && p.paneId !== activePaneId);
@@ -218,7 +205,6 @@ export async function next(): Promise<void> {
       };
 
       if (result.status === "running" || result.status === "idle") {
-        // Not actually needing attention — sync prefix (may restore 🔄)
         await clearWindowAttention(state.sessions, seen);
         continue;
       }
@@ -232,7 +218,6 @@ export async function next(): Promise<void> {
   }
 
   if (!target) {
-    // Neither state nor window scan found anything
     await displayMessage("No sessions need attention");
     return;
   }
@@ -241,31 +226,18 @@ export async function next(): Promise<void> {
 
   await clearWindowAttention(state.sessions, target);
 
-  // Switch to the pane
   await switchToPane(target.paneId, target.tmuxSession, target.tmuxWindow);
-
-  // Jump itself is the confirmation — no toast needed.
 }
 
-// ---------------------------------------------------------------------------
-// claude0 reset
-// ---------------------------------------------------------------------------
-
-/** Standard shell/tool names that shouldn't be renamed. */
 const KEEP_NAMES = new Set([...SHELL_NAMES, "dev"]);
 
-/**
- * Reset all tmux window names back to repo name.
- * Strips the ⚡/🔄/⏳ prefixes and AI-generated names. Also clears attention state.
- */
 export async function reset(): Promise<void> {
   try {
-    // Populate the config cache so abbreviateRepo sees ui.repoAbbreviations.
+    // Fills the config cache abbreviateRepo reads.
     await loadConfig().catch((err: unknown) => {
       traceCatch(err);
       return null;
     });
-    // Get all panes to map windows to repo paths
     const panes = await listPanes();
     const windowRepos = new Map<string, string>();
     for (const pane of panes) {
@@ -289,23 +261,19 @@ export async function reset(): Promise<void> {
       const repoName = windowRepos.get(wKey) ?? "claude";
 
       if (KEEP_NAMES.has(cleanName)) {
-        // Shell/tool name — only strip prefix if present
         if (name !== cleanName) {
           await renameWindow(sessionName, windowIndex, cleanName);
           count++;
         }
       } else if (cleanName !== repoName) {
-        // AI-generated, tmux-auto "claude", or prefixed name → reset to repo name
         await renameWindow(sessionName, windowIndex, repoName);
         count++;
       } else if (name !== cleanName) {
-        // Already repo name but has prefix → strip it
         await renameWindow(sessionName, windowIndex, cleanName);
         count++;
       }
     }
 
-    // Clear all attention flags in state
     updateState(({ sessions }) => Object.values(sessions).map(markRead).some(Boolean));
 
     console.log(`Reset ${count} window${count !== 1 ? "s" : ""}`);
@@ -316,10 +284,6 @@ export async function reset(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 list
-// ---------------------------------------------------------------------------
-
 const STATUS_ICONS: Record<string, string> = {
   waiting: "⏸",
   running: "⦿",
@@ -327,9 +291,6 @@ const STATUS_ICONS: Record<string, string> = {
   idle: "○",
 };
 
-/**
- * Print a text-only list of active Claude sessions.
- */
 export async function list(): Promise<void> {
   const [panes, processes, paneSessions] = await Promise.all([listPanes(), findClaudeProcesses(), loadPaneSessions()]);
 
@@ -347,9 +308,8 @@ export async function list(): Promise<void> {
       const resolved = await paneStatus(sessionId, await capturePane(pane.paneId));
 
       const name = stripAllPrefixes(pane.windowName);
-      // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every
-      // such session as "~". Claude's own last-recorded cwd is the authority there — same
-      // rule discovery applies (pickRepoPath).
+      // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would show every such
+      // session as "~". Claude's own last-recorded cwd is the authority there.
       const transcript = sessionId && pane.currentPath === home ? await resolveTranscriptPath(sessionId) : null;
       const repoPath = pickRepoPath(pane.currentPath, transcript ? latestTranscriptCwd(transcript) : null);
       const repo = repoPath === home ? "~" : repoPath.split("/").pop() || repoPath;
@@ -365,7 +325,6 @@ export async function list(): Promise<void> {
     }),
   );
 
-  // Sort: attention first, then by status priority
   const statusOrder: Record<string, number> = { waiting: 0, running: 1, ready: 2, idle: 3 };
   sessions.sort((a, b) => {
     if (a.needsAttention !== b.needsAttention) return a.needsAttention ? -1 : 1;
@@ -380,11 +339,6 @@ export async function list(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 switch <name>
-// ---------------------------------------------------------------------------
-
-/** Score a candidate name against a search needle */
 function fuzzyScore(candidate: string, needle: string): number {
   if (candidate === needle) return 100;
   if (candidate.startsWith(needle)) return 80;
@@ -395,10 +349,6 @@ function fuzzyScore(candidate: string, needle: string): number {
   return 0;
 }
 
-/**
- * Fuzzy-match a session by name and switch to it.
- * Matches against both tmux window names and AI-generated names from the cache.
- */
 export async function switchTo(name?: string): Promise<void> {
   if (!name) {
     console.error("Usage: claude0 switch <name>");
@@ -416,19 +366,16 @@ export async function switchTo(name?: string): Promise<void> {
 
   const needle = name.toLowerCase();
 
-  // Score each pane by best match across window name and cached name
   const scored = panes
     .map((pane) => {
       const windowName = stripAllPrefixes(pane.windowName).toLowerCase();
       let score = fuzzyScore(windowName, needle);
 
-      // Also try matching against the AI-generated name from the cache
       const sessionId = sessionIds.get(pane.paneId);
       if (sessionId) {
         const cachedName = getSessionName(sessionId, nameCache);
         if (cachedName) {
-          // Match against both the normalized name ("fix auth") and its tmux slug
-          // ("fix-auth") — the user likely types the slug shown on the tab.
+          // Also its tmux slug ("fix-auth" for "fix auth"): the user likely types the one on the tab.
           score = Math.max(score, fuzzyScore(cachedName.toLowerCase(), needle), fuzzyScore(slugify(cachedName), needle));
         }
       }
@@ -459,26 +406,17 @@ function isSubsequence(sub: string, str: string): boolean {
   return j === sub.length;
 }
 
-// ---------------------------------------------------------------------------
-// claude0 setup
-// ---------------------------------------------------------------------------
-
 export const HOOK_VERSION = 29;
 
-// A bridge-consumer marker older than this is a dead phone connection: the bridge
-// touches it on SSE connect and every 15s heartbeat, so 40s tolerates one missed
-// heartbeat. Shared by both PreToolUse holds (approval + question) — the gates must
-// agree on what "a phone is watching" means.
+// An older bridge-consumer marker is a dead phone connection: the bridge touches it on SSE connect
+// and every 15s heartbeat, so 40s tolerates one missed. Both PreToolUse holds (approval and question)
+// must agree on it.
 const CONSUMER_FRESH_S = 40;
 
-// What every Claude session in a tmux pane is told at start: setup copies src/session-context.md
-// to ~/.config/claude0/ on every run and session-start.sh cats the copy, so a later setup from a
-// checkout that predates the file leaves the text in place; Claude Code adds a SessionStart
-// hook's stdout to the context (docs/portkey.md § The thread as reports).
-
-// SessionStart pane→session mapper. Writes one file per pane (panes/<paneId> → sessionId)
-// atomically (temp+rename), so there's no shared-file write race and every reader sees the
-// same map.
+// Records the pane's session, one file per pane, written temp+rename so there is no write race.
+// Claude Code adds a SessionStart hook's stdout to the context: it cats setup's copy of
+// src/session-context.md, so a later setup from a checkout without that file leaves the text in
+// place (docs/portkey.md § The thread as reports).
 const HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 INPUT=$(cat)
@@ -500,13 +438,10 @@ if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
 fi
 `;
 
-// Shared event logger. Appends the hook payload plus a `logged_at` stamp, one JSON object per
-// line, to events/<session_id>.jsonl. Newlines in the stdin payload are collapsed
-// to spaces so each event is exactly one line — JSON escapes real newlines inside
-// strings (\\n), so this only flattens pretty-print formatting, never string
-// contents. At 200 lines the log rotates to <session_id>.jsonl.old (readEvents reads
-// both), so readers never see a torn file; the common path stays a bare append
-// (~5ms measured).
+// Appends the payload plus a `logged_at` stamp to events/<session_id>.jsonl. Newlines are flattened
+// to spaces so each event is one line: JSON escapes the ones inside strings (\\n), so only
+// pretty-printing is lost. At 200 lines the log rotates to <session_id>.jsonl.old, which readEvents
+// reads too, so readers never see a torn file.
 const LOG_EVENT_SNIPPET = `INPUT=$(cat)
 # Whitespace-tolerant (handles compact AND pretty-printed payloads); cut -f4 yields
 # the value either way. session-start.sh keeps its proven compact-only pattern.
@@ -543,11 +478,8 @@ if [ -n "$SESSION_ID" ] && { [ -z "$LOG_AGENT" ] || [ -z "$LOG_TOOL" ] || [ "$LO
   fi
 fi`;
 
-// Shared presence probe for both PreToolUse gates (LOG_EVENT_SNIPPET precedent):
-// newest client keystroke within the window ⇒ exit 0, each gate's safe direction
-// (desk prompt / native widget). One fragment interpolated into both scripts so the
-// probe can't drift between them; each site's surrounding comment explains why
-// ambiguity fails toward exit 0 there.
+// A client keystroke within the window ⇒ exit 0, each gate's safe direction (desk prompt / native
+// widget). One fragment for both scripts, so the probe can't drift between them.
 const PRESENCE_CHECK_SNIPPET = `ACT=$(tmux list-clients -t "$SESS" -F '#{client_activity}' 2>/dev/null | sort -rn | head -1)
   # Empty OR non-numeric activity is unreadable, not stale — arithmetic on a
   # non-number would read as a huge age and flip the polarity to "away".
@@ -570,13 +502,9 @@ if [ -n "$TMUX_PANE" ] && [ -z "$LOG_AGENT" ] && [ -z "$LOG_TOOL" ]; then
 fi
 `;
 
-// PreToolUse handler. Logs the event (always before the decision), then
-// attach-aware approval (A6, test/fixtures/SCHEMA.md): user present at the desk → exit neutral so the
-// desk TUI prompt appears instantly (no added lag); away AND a phone watching →
-// write pending/<id>.json and block-poll decisions/<id>.json every 500ms up to
-// HOLD_WINDOW_MS, emitting the permission decision (or neutral fallthrough on
-// timeout — the desk prompt is always the floor). Pure shell, no jq/new deps; the
-// full tool_input is recovered by listPendingApprovals from the logged event.
+// Attach-aware approval (A6, test/fixtures/SCHEMA.md). The event is always logged before the decision.
+// The pending marker lacks the full tool_input: listPendingApprovals recovers it from that log. On
+// timeout the desk prompt is always the floor.
 const PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 # Claude0 PreToolUse handler — log, then attach-aware blocking approval
@@ -680,14 +608,11 @@ rm -f "$PDIR/$SESSION_ID".json
 exit 0
 `;
 
-// AskUserQuestion intercept, split from pretooluse.sh so its registration can carry the
-// hours-long question-hold timeout without also letting a hung approval hook block a
-// session for hours. Registered with matcher "AskUserQuestion" (pretooluse.sh logs the
-// event and exits for this tool, so the gates below run exactly once per question).
-// Checks run cheap→expensive; ANY miss or ambiguity exits 0 (native widget) — never hold
-// a session hostage when unsure. No claude-version gate: updatedInput.answers is assumed
-// forward-compatible; if a future claude breaks it the phone-answer just won't take
-// (visibly degraded) rather than silently reverting the feature on every patch bump.
+// Split from pretooluse.sh so its registration can carry the hours-long hold timeout without letting
+// a hung approval hook block a session for hours. ANY miss or ambiguity exits 0 (native widget):
+// never hold a session hostage when unsure. No Claude-version gate: if a future Claude breaks
+// updatedInput.answers, the phone's answer visibly won't take, which beats losing the feature on
+// every patch bump.
 const QUESTION_PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 # Claude0 AskUserQuestion handler — focus-aware intercept (event logging stays in pretooluse.sh).
@@ -720,13 +645,12 @@ printf '%s' "$INPUT" | claude0 question-hook
 exit $?
 `;
 
-// Claude0 SendMessage handler — a message to a session that has exited wakes it (core/peer-wake.ts).
+// A message to a session that has exited wakes it (core/peer-wake.ts).
 const PEER_PRETOOLUSE_HOOK_SCRIPT = `#!/bin/bash
 # HOOK_VERSION=${HOOK_VERSION}
 exec claude0 peer-hook
 `;
 
-/** Hook scripts Claude0 installs under ~/.config/claude0/hooks. */
 export const HOOK_SCRIPTS = [
   { name: "session-start.sh", content: HOOK_SCRIPT },
   { name: "event.sh", content: EVENT_HOOK_SCRIPT },
@@ -735,7 +659,6 @@ export const HOOK_SCRIPTS = [
   { name: "peer-pretooluse.sh", content: PEER_PRETOOLUSE_HOOK_SCRIPT },
 ] as const;
 
-/** Which hook script handles each Claude Code event. PreToolUse blocks for the phone approval hold. */
 export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
   { event: "SessionStart", script: "session-start.sh" },
   { event: "UserPromptSubmit", script: "event.sh" },
@@ -745,11 +668,9 @@ export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: stri
   { event: "SubagentStop", script: "event.sh" },
   { event: "PreCompact", script: "event.sh" },
   { event: "PostCompact", script: "event.sh" },
-  // Claude Code's own timeout — the SIGKILL each hook poll loop races. Deliberately the
-  // poll window PLUS a grace: Claude counts from spawn and a loop can't start its clock
-  // until the process is up, so registering the bare window would make the kill land first
-  // and strand the marker the loop's cleanup would have removed. Two entries on purpose:
-  // the matcher-scoped question hold may run for hours, while every other tool call must
+  // The kill deadline is the poll window PLUS a grace: Claude counts from spawn, before a loop can
+  // start its clock, so the bare window would kill the hook before its cleanup and strand the marker.
+  // Two entries on purpose: the question hold may run for hours, while every other tool call must
   // stay killable at ~10 min.
   {
     event: "PreToolUse",
@@ -766,12 +687,7 @@ export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: stri
   { event: "PreToolUse", script: "peer-pretooluse.sh", matcher: "SendMessage", timeout: (PEER_WAIT_MS + HOOK_KILL_GRACE_MS) / 1000 },
 ];
 
-/**
- * Resurrection is claude0-essential (no dotfiles required), but a user-managed
- * TPM copy keeps winning byte-identically. Returns the plugin dir the tmux
- * fragment should load via run-shell, or null when it must emit no run-shell
- * line (user-managed copy, client role, or a failed clone).
- */
+/** The plugin dir the tmux fragment loads, or null for no run-shell line. A user-managed (TPM) copy always wins. */
 async function ensureResurrect(home: string, role: DeploymentRole): Promise<string | null> {
   const resolved = await resolveResurrect(home, await resurrectOptionSet());
   const dir = resurrectRenderDir(resolved, role, home);
@@ -787,8 +703,8 @@ async function ensureResurrect(home: string, role: DeploymentRole): Promise<stri
     return dir;
   } catch (err) {
     traceCatch(err);
-    // Offline or git absent — a run-shell line pointing at nothing would error on
-    // every tmux start, so degrade to no line; the next setup run retries.
+    // A run-shell line pointing at nothing would error on every tmux start, so emit none; the next
+    // setup run retries.
     rmSync(dir, { recursive: true, force: true });
     console.error("tmux-resurrect clone failed — resurrection disabled until `claude0 setup` reruns.");
     return null;
@@ -798,11 +714,7 @@ async function ensureResurrect(home: string, role: DeploymentRole): Promise<stri
 const TMUX_SOURCE_LINE = "if-shell 'test -f ~/.config/claude0/tmux.conf' 'source-file ~/.config/claude0/tmux.conf' ''";
 const ZSH_SOURCE_LINE = '[[ -r "$HOME/.config/claude0/shell.zsh" ]] && source "$HOME/.config/claude0/shell.zsh"';
 
-/**
- * Install the Claude0-owned terminal profile and add one import to the user's base
- * tmux/zsh files. Personal config stays personal; setup can update its fragment
- * without rewriting or templating somebody else's dotfiles.
- */
+/** Adds one import line to the user's own tmux/zsh files, so setup can update its fragments without rewriting their dotfiles. */
 async function installTerminalIntegration(home: string, resurrectDir: string | null): Promise<string[]> {
   const configDir = `${import.meta.dir}/../config`;
   const files = [
@@ -812,10 +724,6 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
   ];
   const changed: string[] = [];
 
-  // Render tmux.keys into the fragment's {{BIND_*}} tokens and terminal.* into
-  // the launcher's (both shared with doctor's freshness check so the two can't
-  // diverge). A config change lands on the next setup run (the tmux fragment is
-  // re-sourced below when it differs).
   const config = await loadConfig().catch((err: unknown) => {
     traceCatch(err);
     return null;
@@ -838,10 +746,8 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
       traceCatch(err);
     }
     if (file.source.endsWith("tmux.conf") && existing && existing !== wanted) {
-      // A re-source binds the new keys but never unbinds the old — collect the
-      // previously installed binds so the live server can drop any that changed.
-      // (sidebarFocus/sidebarToggle stale binds are handled by the renderer's
-      // sidebar-keys.json marker instead — those binds have no template to diff.)
+      // A re-source binds the new keys but never unbinds the old, so collect the binds that changed.
+      // The renderer handles its own stale sidebar binds, through sidebar-keys.json.
       const old = existing.match(/^bind-key (?:(-n) )?(\S+) run-shell 'claude0 next/m);
       if (old && !wanted.includes(old[0])) staleBinds.push(old[1] ? ["-n", old[2]!] : [old[2]!]);
     }
@@ -854,8 +760,7 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     if (file.executable) await Bun.$`chmod +x ${file.target}`.quiet();
   }
 
-  // `claude0` is the canonical command; `c0` is the typing shorthand. Both are
-  // symlinks (not shell aliases) so tmux run-shell, units, and scripts resolve them.
+  // Symlinks, not shell aliases, so tmux run-shell, units and scripts resolve them.
   const commandSource = `${import.meta.dir}/../bin/claude0.ts`;
   for (const name of ["claude0", "c0"]) {
     const commandTarget = `${home}/.local/bin/${name}`;
@@ -873,10 +778,8 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     }
   }
 
-  // A dotfiles layer may already source the fragment from a file the entry
-  // point includes (e.g. ~/.config/zsh/common.zsh) — appending the import to
-  // the entry point too would source it twice. Acceptance rule shared with
-  // doctor (importAccepted): fragment path, entry file plus aux config dir.
+  // A dotfiles layer may already source the fragment from a file the entry point includes (e.g.
+  // ~/.config/zsh/common.zsh): an import in the entry point too would source it twice.
   const imports = [
     {
       path: `${home}/.tmux.conf`,
@@ -907,8 +810,8 @@ async function installTerminalIntegration(home: string, resurrectDir: string | n
     }
   }
 
-  // Apply updates to an existing server without creating one. CLAUDE0_HOME is the
-  // test seam and must never touch the developer's real tmux server.
+  // Updates a running server, never starts one. Tests (CLAUDE0_HOME) must never touch the
+  // developer's real one.
   if (!process.env.CLAUDE0_HOME && Bun.which("tmux")) {
     await Bun.$`tmux has-session`
       .quiet()
@@ -935,20 +838,16 @@ async function promptLine(question: string): Promise<string> {
   }
 }
 
-/** Interactive prompts are for real runs only: tests (CLAUDE0_HOME) may run under a pty. */
+/** Tests (CLAUDE0_HOME) may run under a pty. */
 function canPrompt(): boolean {
   return !process.env.CLAUDE0_HOME && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
 }
 
 /**
- * Resolve this machine's deployment role: flag > configured value > inference.
- * An inferred host/client is confirmed at a TTY before anything installs — a
- * wrong guess installs (or retires) daemons; inferred "local" is the silent
- * zero-question default. Explicit and non-local resolutions are written to
- * config to pin them; an inferred "local" is deliberately NOT written, so a
- * machine later pointed at a remote host re-infers client and retires its
- * daemon instead of trusting a frozen default. dryRun answers the same question
- * with zero side effects: no confirm prompt, nothing persisted.
+ * Flag, then config, then inference. An inferred host or client is confirmed at a TTY, because a
+ * wrong guess installs (or retires) daemons. An inferred "local" is deliberately not saved: a machine
+ * later pointed at a remote host then re-infers client and retires its daemon. `dryRun` neither
+ * prompts nor saves.
  */
 export async function resolveSetupRole(
   flag: string | undefined,
@@ -988,11 +887,9 @@ interface SetupOptions {
   dryRun?: boolean;
 }
 
-/** The host-provisioning context for this machine (flags win over defaults). */
 async function provisionContext(home: string, opts: SetupOptions) {
   const { userInfo, totalmem } = await import("node:os");
-  // Default swap to the machine's RAM size (the no-hibernation server rule):
-  // enough to degrade instead of livelock under pressure, no tuning needed.
+  // RAM size (the no-hibernation server rule): enough to degrade instead of livelock under pressure.
   const swapGb = opts.swapGb === undefined ? Math.max(1, Math.ceil(totalmem() / 2 ** 30)) : Number(opts.swapGb);
   if (!Number.isInteger(swapGb) || swapGb <= 0) {
     throw new Error(`--swap-gb must be a positive integer (received "${opts.swapGb}")`);
@@ -1010,12 +907,7 @@ async function provisionContext(home: string, opts: SetupOptions) {
   };
 }
 
-/**
- * `claude0 setup`: install what this machine's role needs — config, the terminal fragments
- * and commands, the hook scripts and their registrations in ~/.claude/settings.json, a Mac's
- * daemon agent and image-paste Service, a Linux host's provisioning. Safe to run multiple
- * times: it replaces what is missing or outdated, and user hooks are preserved.
- */
+/** Safe to run again: it replaces what is missing or outdated and keeps the user's own hooks. */
 export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise<void> {
   const { homedir } = await import("os");
   const home = process.env.CLAUDE0_HOME ?? homedir(); // CLAUDE0_HOME: test seam (see config.ts)
@@ -1023,8 +915,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const hookDir = `${home}/.config/claude0/hooks`;
   const scriptPath = (name: string) => `${hookDir}/${name}`;
 
-  // --dry-run previews host provisioning and exits — no side effects at all,
-  // no sudo prompt, nothing persisted (role resolution included).
+  // No side effects at all: no sudo prompt, nothing saved.
   if (opts.dryRun) {
     const role = await resolveSetupRole(roleFlag, process.platform, true);
     if (role !== "host" || process.platform !== "linux") {
@@ -1040,9 +931,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const configCreated = await ensureUserConfig();
   const role = await resolveSetupRole(roleFlag);
 
-  // Missing tools warn but never abort: everything setup writes is inert
-  // config that goes live once the tool exists. Host provisioning installs
-  // these itself, so the pre-flight would only report what it's about to fix.
+  // Warn, never abort: what setup writes is inert until the tool exists. Host provisioning installs
+  // these itself.
   const roleTools = role === "client" ? CLIENT_TOOLS : REQUIRED_TOOLS;
   const missingTools = role === "host" ? [] : roleTools.filter((tool) => !Bun.which(tool));
   const warnMissingTools = () => {
@@ -1052,7 +942,6 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   };
   warnMissingTools();
 
-  // A client is nothing without its host: ask once, or say where to set it.
   if (role === "client") {
     const config = await loadConfig();
     let terminal = config.terminal;
@@ -1065,7 +954,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
         console.log(`Set terminal.remoteHost in ${PATHS.config} to finish client setup.`);
       }
     }
-    // A client's terminal is the host: bare `claude0 terminal` should attach remotely.
+    // A client's terminal is the host, so bare `claude0 terminal` should attach remotely.
     if (terminal.remoteHost && terminal.defaultTarget !== "remote") {
       terminal = { ...terminal, defaultTarget: "remote" };
     }
@@ -1074,24 +963,19 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   const integrationChanged = await installTerminalIntegration(home, await ensureResurrect(home, role));
 
-  // Load existing settings (or start fresh)
   let settings: ClaudeSettings = {};
   try {
     settings = parseClaudeSettings(await Bun.file(settingsPath).text()) ?? {};
   } catch (err) {
     traceCatch(err);
-    // No settings file — start fresh (a malformed one parses to null, and starts fresh too)
+    // No settings file: start fresh. A malformed one parses to null, and starts fresh too.
   }
   if (!settings.hooks) settings.hooks = {};
   let settingsChanged = false;
 
-  // Rewrite any missing/outdated script (version gate is per-script).
   await Bun.$`mkdir -p ${hookDir}`.quiet();
-  // Scripts an existing registration points at must stay real even on a client:
-  // a registered hook whose script vanished would exit 127 on every Claude event,
-  // and a client's never-install-fresh rule would otherwise leave it that way.
-  // Matching reuses the registration loop's home-independent path suffix so the
-  // two sites can't drift apart on the command format.
+  // A registered script must exist even on a client: one that vanished would exit 127 on every Claude
+  // event, and the never-install-fresh rule below would leave it that way.
   const registeredCommands: string[] = [];
   for (const entries of Object.values(settings.hooks)) {
     if (!Array.isArray(entries)) continue;
@@ -1111,9 +995,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   for (const { name, content } of HOOK_SCRIPTS) {
     const path = scriptPath(name);
     const installed = await installedHookVersion(path);
-    // A client never installs hooks fresh — sessions live on the host. But hooks
-    // already present or still registered (a host-era install, or occasional
-    // local sessions) are kept current: a stale hook is worse than an absent one.
+    // A client never installs hooks fresh, since sessions live on the host. But hooks already present
+    // or registered are kept current: a stale hook is worse than an absent one.
     if (role === "client" && installed === 0 && !scriptRegistered(name)) continue;
     if (installed < HOOK_VERSION) {
       await Bun.write(path, content);
@@ -1125,11 +1008,9 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   await Bun.write(`${PATHS.dir}/${HOOK_FILES.sessionContext}`, Bun.file(`${import.meta.dir}/session-context.md`));
 
-  // Ensure each event has exactly one Claude0 registration. Match on the
-  // home-independent suffix of the script path, not the absolute path: a
-  // dotfiles-managed settings.json registers hooks as `$HOME/...`, and the
-  // same file travels between machines whose homes differ — an absolute-path
-  // match misses those and appends a duplicate that fires every hook twice.
+  // Match on the home-independent path suffix: a dotfiles-managed settings.json registers hooks as
+  // `$HOME/...` and travels between machines, so an absolute-path match would append a duplicate that
+  // fires every hook twice.
   for (const { event, script, matcher, timeout } of HOOK_REGISTRATIONS) {
     const path = scriptPath(script);
     const pathSuffix = `/.config/claude0/hooks/${script}`;
@@ -1137,16 +1018,14 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     const existing = settings.hooks[event]
       .flatMap((entry) => (Array.isArray(entry.hooks) ? entry.hooks : []))
       .find((h): h is SettingsHook & { command: string } => typeof h.command === "string" && h.command.includes(pathSuffix));
-    // Explicit `bash` + quoted path: Claude runs hook commands via `/bin/sh -c`, which is
-    // dash on Debian-family hosts — the scripts are bash, and a bare shebang-reliant path
-    // has been seen to fail there. Quoting keeps a path with spaces from silently exiting 127.
+    // Claude runs hook commands via `/bin/sh -c`, dash on Debian-family hosts, and the scripts are
+    // bash. Unquoted, a path with spaces would silently exit 127.
     const desiredCommand = `bash "${path}"`;
-    // Any `bash "…/.config/claude0/hooks/<script>"` command is already correct in
-    // either home spelling ($HOME or absolute) — rewriting it to this machine's
-    // absolute path would break the portable form a shared settings.json uses.
+    // Either home spelling ($HOME or absolute) is correct: rewriting it to the absolute path would
+    // break the portable form a shared settings.json uses.
     const commandOk = (cmd: string) => cmd.startsWith('bash "') && cmd.endsWith(`${pathSuffix}"`);
     if (!existing) {
-      if (role === "client") continue; // never register fresh on a client — reconcile existing only
+      if (role === "client") continue;
       const hook: SettingsHook = { type: "command", command: desiredCommand };
       if (timeout !== undefined) hook.timeout = timeout;
       const entry: SettingsHookEntry = { hooks: [hook] };
@@ -1154,10 +1033,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
       settings.hooks[event].push(entry);
       settingsChanged = true;
     } else {
-      // Reconcile, don't just add: the registration is matched on command path, so an
-      // install from an older version keeps its stale command form / timeout forever
-      // otherwise — and that timeout is the kill deadline the hook's own poll window
-      // has to stay inside.
+      // Reconcile, don't just add: an older install would keep its stale command and timeout forever,
+      // and that timeout is the kill deadline the hook's own poll window has to stay inside.
       if (!commandOk(existing.command)) {
         existing.command = desiredCommand;
         settingsChanged = true;
@@ -1177,10 +1054,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   const daemonResult = await installDaemonAgent(home, role);
   const imagePasteResult = await installImagePasteService(home, role);
 
-  // Sidebar default-on: the renderer stands up only while this marker exists,
-  // and nothing else creates it — a fresh machine would run an invisible inbox
-  // engine that M-S couldn't show: M-S only flips its own hidden marker.
-  // Client machines run no daemon, so the marker would be inert — skip it.
+  // The sidebar renderer stands up only while this marker exists, and nothing else creates it: M-S
+  // only flips its own hidden marker. A client runs no daemon to read it.
   if (role !== "client") {
     try {
       const autostart = PATHS.sidebarAutostart;
@@ -1193,9 +1068,8 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     }
   }
 
-  // Host provisioning runs last on both exit paths so the guided auth
-  // checklist is setup's final output — doctor's TODO list. CLAUDE0_HOME is
-  // the test seam: tests must never spawn sudo/apt/curl.
+  // Last on both exit paths, so the guided auth checklist is setup's final output. Never in tests
+  // (CLAUDE0_HOME): it spawns sudo, apt and curl.
   const provisionHost = async () => {
     if (role !== "host" || process.platform !== "linux" || process.env.CLAUDE0_HOME) return;
     const { runHostProvisioning } = await import("./core/provision");
@@ -1240,7 +1114,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     const config = await loadConfig().catch((err: unknown) => {
       traceCatch(err);
       return null;
-    }); // same file the installer rendered from
+    });
     console.log(
       `Image paste service ${imagePasteResult}: ${describeKey(imagePasteKey(config))} in ${terminalBundleId(config)} pastes the clipboard image into the focused Claude session.`,
     );
@@ -1260,21 +1134,15 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 }
 
 /**
- * Install/refresh the launchd agent that keeps `claude0 daemon` alive. launchd
- * (KeepAlive + RunAtLoad) is what makes a snooze survive reboots: the wake
- * pass must run with no tmux client attached and no terminal open. The plist
- * pins the bun binary and the claude0 entry script that ran this setup, plus a
- * PATH that reaches tmux — launchd's default PATH doesn't include homebrew.
+ * launchd's KeepAlive + RunAtLoad make a snooze survive reboots: the wake pass must run with no tmux
+ * client attached and no terminal open. The plist sets a PATH that reaches tmux, because launchd's
+ * default doesn't include homebrew.
  */
 async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"installed" | "updated" | "unchanged"> {
-  // launchd is darwin-only. On the Linux VM host the daemon runs as the
-  // claude0-daemon.service user unit, installed by host provisioning like the
-  // other units — setup must not scatter launchd artifacts there.
+  // On Linux the daemon is the claude0-daemon.service user unit, installed by host provisioning.
   if (process.platform !== "darwin") return "unchanged";
-  // One host owns the inbox. A darwin machine runs the launchd daemon only
-  // when it holds both roles (local); a client's host runs the daemon, and a
-  // local one would produce a second, divergent inbox (and its own snooze
-  // wakes). Skip the install, and retire any agent a pre-role setup left.
+  // One host owns the inbox: a daemon on a client would produce a second, divergent inbox with its
+  // own snooze wakes. Retire any agent left here.
   if (role !== "local") {
     const plistPath = `${home}/Library/LaunchAgents/com.claude0.daemon.plist`;
     const hadAgent = await Bun.file(plistPath).exists();
@@ -1290,9 +1158,8 @@ async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"
   const agentDir = `${home}/Library/LaunchAgents`;
   const plistPath = `${agentDir}/com.claude0.daemon.plist`;
   const entry = resolve(process.argv[1] ?? "");
-  // The PATH symlink, not process.execPath: execPath resolves to the
-  // versioned Cellar binary, which a brew upgrade deletes — silently killing
-  // the daemon that snoozes depend on.
+  // The PATH symlink, not process.execPath: that is the versioned Cellar binary, which a brew upgrade
+  // deletes, silently killing the daemon.
   const bunBin = Bun.which("bun") ?? process.execPath;
   const logPath = `${home}/.config/claude0/daemon.log`;
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -1331,23 +1198,21 @@ async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"
     await Bun.write(plistPath, plist);
   }
 
-  // CLAUDE0_HOME is the test seam — never touch the real launchd from tests.
+  // Never the real launchd from tests.
   if (!process.env.CLAUDE0_HOME) {
     const uid = process.getuid?.() ?? 501;
     const target = `gui/${uid}/com.claude0.daemon`;
     if (changed) {
       await Bun.$`launchctl bootout ${target}`.quiet().nothrow();
-      // bootstrap right after bootout races the old service's teardown and
-      // fails with I/O error — verify and retry until the daemon is actually
-      // loaded (a silently-unloaded agent means snoozes never wake).
+      // bootstrap right after bootout races the old service's teardown and fails with an I/O error:
+      // retry until it is loaded, or snoozes never wake.
       for (let i = 0; i < 5; i++) {
         await Bun.$`launchctl bootstrap gui/${uid} ${plistPath}`.quiet().nothrow();
         if ((await Bun.$`launchctl print ${target}`.quiet().nothrow()).exitCode === 0) break;
         await Bun.sleep(1000);
       }
     } else {
-      // plist unchanged but the agent may not be loaded (fresh boot of an old
-      // install, manual bootout) — bootstrap is a cheap no-op when it is.
+      // The agent may not be loaded even so (a fresh boot of an old install, a manual bootout).
       const loaded = (await Bun.$`launchctl print ${target}`.quiet().nothrow()).exitCode === 0;
       if (!loaded) await Bun.$`launchctl bootstrap gui/${uid} ${plistPath}`.quiet().nothrow();
     }
@@ -1357,14 +1222,12 @@ async function installDaemonAgent(home: string, role: DeploymentRole): Promise<"
 }
 
 /**
- * Install/refresh the macOS Service whose hotkey runs `claude0 paste-image`
- * (see core/image-paste.ts). Client Macs only: a local Mac's Claude Code pastes
- * natively, and the host has no pasteboard. The hotkey lives in the `pbs`
- * defaults domain and needs a pbs flush to apply.
+ * Client Macs only: a local Mac's Claude Code pastes natively, and the host has no pasteboard. The
+ * hotkey lives in the `pbs` defaults domain and needs a pbs flush to apply.
  */
 async function installImagePasteService(home: string, role: DeploymentRole): Promise<"installed" | "updated" | "unchanged"> {
   if (process.platform !== "darwin") return "unchanged";
-  // Read after the client prompt above may have saved terminal.remoteHost.
+  // Loaded again: setup's client prompt may just have saved terminal.remoteHost.
   const config = await loadConfig().catch((err: unknown) => {
     traceCatch(err);
     return null;
@@ -1396,15 +1259,13 @@ async function installImagePasteService(home: string, role: DeploymentRole): Pro
       traceCatch(err);
     }
     if (existing === file.content) continue;
-    await Bun.write(file.path, file.content); // creates Contents/
+    await Bun.write(file.path, file.content);
     changed = true;
   }
 
-  // CLAUDE0_HOME is the test seam — never touch the real pbs domain from tests.
-  // The hotkey is re-registered on every run: it's idempotent, and a user who
-  // removed it in System Settings gets it back with the next setup. Plain argv,
-  // not Bun.$: the key and the `{…;}` value are two interpolations with shell
-  // metacharacters, which the Bun shell mangles (see renameWindow in tmux.ts).
+  // Never the real pbs domain from tests. Registered on every run, so a user who removed the hotkey in
+  // System Settings gets it back. Plain argv, not Bun.$: the Bun shell mangles two interpolations with
+  // shell metacharacters (see renameWindow in tmux.ts).
   if (!process.env.CLAUDE0_HOME) {
     const write = Bun.spawnSync([
       "defaults",
@@ -1424,25 +1285,17 @@ async function installImagePasteService(home: string, role: DeploymentRole): Pro
   return changed ? (existed ? "updated" : "installed") : "unchanged";
 }
 
-// ---------------------------------------------------------------------------
-// claude0 receive-image (host side of the client's image paste)
-// ---------------------------------------------------------------------------
-
 /**
- * Read a PNG from stdin (shipped by `claude0 paste-image` over ssh), store it as
- * an upload, and bracketed-paste its path into the Claude pane the attached
- * client is looking at — Claude Code renders that as `[Image #N]`, the same
- * path portkey attachments take. Refusals print one line and exit 2; the Mac
- * shows that line as a notification. Path only, no Enter: like a local paste,
- * the user captions and submits.
+ * Stores the PNG that `claude0 paste-image` pipes in over ssh, and bracketed-pastes its path into the
+ * Claude pane the attached client is looking at: Claude Code renders that as `[Image #N]`. No Enter:
+ * the user captions and submits. A refusal prints one line and exits 2, and the Mac shows that line.
  */
 export async function receiveImage(): Promise<void> {
   const refuse = (reason: string) => {
     console.log(reason);
     process.exitCode = 2;
   };
-  // Cap while reading: the Mac pre-checks the size, but anything with ssh access
-  // could pipe an unbounded stream — never buffer past the limit.
+  // The Mac checks the size first, but anything with ssh access could pipe an unbounded stream.
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
@@ -1487,17 +1340,9 @@ export async function receiveImage(): Promise<void> {
   if (!(await sendBracketedPaste(target.pane.id, path))) return refuse("the pane closed before the paste");
 }
 
-// ---------------------------------------------------------------------------
-// claude0 doctor
-// ---------------------------------------------------------------------------
-
-/**
- * Read-only role-aware health check (check logic in core/doctor.ts).
- * Exit 0 iff no failures; warnings never affect the exit code.
- */
+/** Exit 0 iff no failures; warnings never affect the exit code. */
 export async function doctor(): Promise<void> {
-  // An unloadable config is the config check's finding, not a crash — the role
-  // then falls back to pure inference. Loaded once here; checks read it off ctx.
+  // An unloadable config is the config check's finding, not a crash: the role falls back to inference.
   let config: Config | null = null;
   let configError: string | null = null;
   try {
@@ -1519,10 +1364,6 @@ export async function doctor(): Promise<void> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// claude0 save-sessions  (tmux-resurrect post-save hook)
-// ---------------------------------------------------------------------------
-
 const RESURRECT_SESSIONS_PATH = `${PATHS.dir}/resurrect-sessions.json`;
 
 interface ResurrectSessionEntry {
@@ -1534,7 +1375,6 @@ interface ResurrectSessionMap {
   sessions: Record<string, ResurrectSessionEntry>;
 }
 
-/** The saved map, keeping the entries whose fields have the written types. */
 function parseResurrectSessionMap(text: string): ResurrectSessionMap | null {
   const v = parseJson(text);
   if (!isRecord(v) || !isRecord(v.sessions)) return null;
@@ -1546,11 +1386,10 @@ function parseResurrectSessionMap(text: string): ResurrectSessionMap | null {
 }
 
 /**
- * Resurrect save/restore must only ever run against the DEFAULT tmux server.
- * The resurrect hooks live in global tmux.conf, so a save or restore on ANY
- * server fires them — a scratch server (`tmux -L whatever`) would resume every
- * mapped Claude session a second time (two processes appending to one
- * transcript), or overwrite the coordinate map with scratch coordinates.
+ * Save and restore run only against the DEFAULT tmux server. The resurrect hooks live in the global
+ * tmux.conf, so any server fires them: a scratch one (`tmux -L whatever`) would resume every mapped
+ * session a second time (two processes appending to one transcript), or overwrite the map with
+ * scratch coordinates.
  */
 async function onDefaultTmuxServer(): Promise<boolean> {
   try {
@@ -1558,26 +1397,18 @@ async function onDefaultTmuxServer(): Promise<boolean> {
     return path.split("/").pop() === "default";
   } catch (err) {
     traceCatch(err);
-    return false; // no server reachable — nothing to save/restore anyway
+    return false;
   }
 }
 
-/**
- * Snapshot current pane→Claude session mappings using tmux coordinates
- * (session:window.pane_index) that survive a tmux server restart.
- *
- * Designed to be called by tmux-resurrect's @resurrect-hook-post-save-all.
- * Can also be run manually before a planned restart.
- */
+/** Run by tmux-resurrect's @resurrect-hook-post-save-all. Keyed by tmux coordinates (session:window.pane_index), which survive a tmux server restart. */
 export async function saveSessions(): Promise<void> {
-  if (!(await onDefaultTmuxServer())) return; // scratch server — see onDefaultTmuxServer
+  if (!(await onDefaultTmuxServer())) return;
   const paneSessions = await loadPaneSessions();
   if (Object.keys(paneSessions).length === 0) {
-    // Nothing tracked — skip silently (hook context)
     return;
   }
 
-  // Get all panes with their stable coordinates + pane_id
   let paneCoords: PaneCoord[];
   try {
     const output = await Bun.$`tmux list-panes -a -F ${PANE_COORD_FORMAT}`.quiet().text();
@@ -1591,8 +1422,7 @@ export async function saveSessions(): Promise<void> {
     return;
   }
 
-  // Whatever the previous snapshot recorded, so a pane that came back in $HOME can't
-  // overwrite a real repo path with it (see pickSavedCwd).
+  // So a pane that came back in $HOME can't overwrite a real repo path with it (see pickSavedCwd).
   const previousCwdBySession = new Map<string, string>();
   try {
     const prior = parseResurrectSessionMap(await Bun.file(RESURRECT_SESSIONS_PATH).text());
@@ -1601,10 +1431,8 @@ export async function saveSessions(): Promise<void> {
     }
   } catch (err) {
     traceCatch(err);
-    // no prior map (first save) or unreadable — every pane cwd is taken as-is
   }
 
-  // Build coordinate→sessionId map from paneSessions (keyed by pane ID)
   const sessions: Record<string, ResurrectSessionEntry> = {};
   for (const { paneId, coord, cwd } of paneCoords) {
     const sessionId = paneSessions[paneId];
@@ -1624,27 +1452,12 @@ export async function saveSessions(): Promise<void> {
     await writeAtomicAsync(RESURRECT_SESSIONS_PATH, JSON.stringify(map, null, 2));
   } catch (err) {
     traceCatch(err);
-    // Non-fatal — running in hook context
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 restore-sessions  (tmux-resurrect post-restore hook)
-// ---------------------------------------------------------------------------
-
-/**
- * Restore Claude Code sessions after tmux-resurrect restores panes.
- *
- * Reads the coordinate→sessionId mapping saved by `claude0 save-sessions`,
- * matches coordinates to newly created panes, and launches
- * `claude --resume=<id>` in each via tmux send-keys.
- *
- * Designed to be called by tmux-resurrect's @resurrect-hook-post-restore-all.
- * Can also be run manually after a restore.
- */
+/** Run by tmux-resurrect's @resurrect-hook-post-restore-all. */
 export async function restoreSessions(): Promise<void> {
-  if (!(await onDefaultTmuxServer())) return; // scratch server — see onDefaultTmuxServer
-  // Read saved mapping
+  if (!(await onDefaultTmuxServer())) return;
   let map: ResurrectSessionMap | null = null;
   try {
     map = parseResurrectSessionMap(await Bun.file(RESURRECT_SESSIONS_PATH).text());
@@ -1661,7 +1474,6 @@ export async function restoreSessions(): Promise<void> {
     return;
   }
 
-  // Get current panes with their coordinates
   let paneCoords: PaneCoord[];
   try {
     const output = await Bun.$`tmux list-panes -a -F ${PANE_COORD_FORMAT}`.quiet().text();
@@ -1676,18 +1488,16 @@ export async function restoreSessions(): Promise<void> {
     return;
   }
 
-  // Match coordinates and launch claude in matching panes
   let restored = 0;
   let skipped = 0;
-  // A session id can sit at two coordinates (e.g. it was resumed into a second pane before
-  // the last save). Resuming it twice leaves two processes fighting over one transcript.
+  // A session id can sit at two coordinates (it was resumed into a second pane before the last
+  // save): resuming it twice leaves two processes fighting over one transcript.
   const launched = new Set<string>();
-  // Running or booting elsewhere: a due check or snooze wake can resume a session into a new
-  // window before this restore runs (tmux came back while the daemon kept running).
+  // A due check or snooze wake can resume a session into a new window before this restore runs.
   const { liveSessions } = await import("./core/inbox-wake");
   const { loadNativeAddresses } = await import("./core/session-state");
-  // Only records whose pid is a claude: a `<pid>.json` left by a killed claude survives a reboot,
-  // and its pid may since belong to another process.
+  // Only records whose pid is a claude: a killed claude's `<pid>.json` survives a reboot, and its pid
+  // may since belong to another process.
   const procs = await findClaudeProcesses();
   const claudePids = new Set(procs.map((p) => p.pid));
   const running = liveSessions(
@@ -1703,8 +1513,6 @@ export async function restoreSessions(): Promise<void> {
       continue;
     }
 
-    // Verify the pane is a shell (not already running something).
-    // Check if there's a foreground process other than the shell.
     try {
       const cmd = (await Bun.$`tmux display-message -t ${paneId} -p '#{pane_current_command}'`.quiet().text()).trim();
       if (cmd && !SHELL_NAMES.includes(cmd)) {
@@ -1717,13 +1525,9 @@ export async function restoreSessions(): Promise<void> {
       continue;
     }
 
-    // Launch claude --resume in this pane, in the session's own directory. A restored pane
-    // starts wherever the shell drops it (often $HOME), and resuming there roots Claude at
-    // $HOME. `;` rather than `&&` so a `cd` that somehow fails still leaves the session
-    // resumed — degraded, not missing.
-    // Resolving the directory touches the filesystem (and may consolidate a moved transcript).
-    // A throw here must cost this one pane its cwd, not abort the loop and leave every later
-    // pane unrestored — so it degrades to a bare resume.
+    // A restored pane starts wherever the shell drops it (often $HOME), and resuming there roots
+    // Claude at $HOME. `;` rather than `&&` so a failed `cd` still resumes the session. A throw here
+    // must cost this one pane its directory, not every later pane its restore.
     const dir = await resolveRestoreTarget(entry.sessionId, entry.cwd).catch((err: unknown) => {
       traceCatch(err);
       return null;
@@ -1751,17 +1555,10 @@ export async function restoreSessions(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 resurrect save|restore  (tmux.service ExecStartPost / monitor unit save)
-// ---------------------------------------------------------------------------
-
 /**
- * Run tmux-resurrect's own save/restore script from whichever install this
- * machine has — user-managed (TPM) first, claude0-owned clone as fallback — so
- * the systemd units don't hardcode a plugin path. The script fires resurrect's
- * @resurrect-hook-* options itself, which is how `claude0 save-sessions` /
- * `restore-sessions` (the Claude session map — a separate concern) keep firing.
- * Exit code passes through.
+ * Runs whichever tmux-resurrect this machine has, user-managed (TPM) first, so the systemd units don't
+ * hardcode a plugin path. The script fires resurrect's @resurrect-hook-* options itself, which is what
+ * runs `claude0 save-sessions` and `restore-sessions`.
  */
 export async function resurrect(action?: string): Promise<void> {
   if (action !== "save" && action !== "restore") {
@@ -1787,25 +1584,12 @@ export async function resurrect(action?: string): Promise<void> {
   process.exit(await child.exited);
 }
 
-// ---------------------------------------------------------------------------
-// claude0 question-hook (invoked by question-pretooluse.sh for an intercepted AskUserQuestion)
-// ---------------------------------------------------------------------------
-
 /**
- * `claude0 question-hook` — invoked by `question-pretooluse.sh` ONLY for an
- * intercept-eligible AskUserQuestion (tracked pane + live phone + not focused).
- * Reads the hook stdin, registers a `pending/<session_id>.json` (kind:"question")
- * marker so both surfaces know a question is held, then block-polls
- * `decisions/<session_id>.json` for a matching decision (every 500ms, to the end of the
- * question window). Four outcomes: an answer emits `updatedInput.answers` (keyed by
- * question text) so Claude resolves the tool with no native widget; a `clarify` decision
- * ("Chat about this") denies the tool so the agent yields the turn and waits for a typed
- * message; the user returning to the Mac releases the hold (exit 0 neutral → the native
- * picker renders in front of them); expiry exits 0 neutral the same way. The native
- * picker no longer times out on its own (verified on Claude Code 2.1.217 — see ADR 8),
- * so a fallen-through question waits indefinitely and stays answerable from both
- * surfaces. stdin is parsed with JSON.parse, not shell greps — arbitrary question/label
- * text needs real JSON escaping.
+ * Holds an AskUserQuestion for the phone (`question-pretooluse.sh` runs it only when it may be held).
+ * An answer goes back as `updatedInput.answers`, keyed by question text, with no native picker. "Chat
+ * about this" denies the tool, so the agent yields the turn and waits for a typed message. The user
+ * back at the Mac, or the end of the window, exits 0 neutral and the native picker shows: it has no
+ * timeout of its own (Claude Code 2.1.217, ADR 8), so it stays answerable from both surfaces.
  */
 export async function questionHook(): Promise<void> {
   let input: HookEvent | null = null;
@@ -1813,7 +1597,7 @@ export async function questionHook(): Promise<void> {
     input = parseHookEvent(await Bun.stdin.text());
   } catch (err) {
     traceCatch(err);
-    process.exit(0); // unreadable stdin → neutral (native widget)
+    process.exit(0); // neutral: the native picker shows
   }
   const sessionId: string = input?.session_id ?? "";
   const toolUseId: string = input?.tool_use_id ?? "";
@@ -1829,9 +1613,8 @@ export async function questionHook(): Promise<void> {
       JSON.stringify({
         sessionId,
         ts: Date.now(),
-        // Liveness stamp: once this process is gone the hold is abandoned and the
-        // question has fallen through to the native widget, so answers must be sent as
-        // keystrokes rather than written to `decisions/` where nobody is polling.
+        // Once this process is gone the question is in the native picker: answers must go as
+        // keystrokes, not to `decisions/`, which nobody polls.
         pid: process.pid,
         kind: "question",
         tool_use_id: toolUseId,
@@ -1840,21 +1623,17 @@ export async function questionHook(): Promise<void> {
     );
   } catch (err) {
     traceCatch(err);
-    process.exit(0); // can't register the hold → neutral
+    process.exit(0);
   }
 
-  // Poll to a DEADLINE, not an iteration count: per-pass IO makes a counted loop overrun
-  // the window, so it'd still be polling when the hook timeout kills it — and the cleanup
-  // below, which un-registers the hold, would never run.
+  // Poll to a DEADLINE, not an iteration count: per-pass IO makes a counted loop overrun the window,
+  // and the hook timeout would kill it before the cleanup below un-registers the hold.
   const paneId = process.env.TMUX_PANE ?? "";
   let lastFocusCheck = 0;
   const deadline = Date.now() + QUESTION_HOLD_MS;
   while (Date.now() < deadline) {
-    // Focus-release: the moment the user is back at the Mac, stop holding and exit
-    // neutral so the native picker renders in front of them (~1s). Checked AFTER the
-    // decision read below on the previous iteration, so an answer that raced the
-    // user's return has already won. Throttled to ~1s — atDeskFocus shells out to
-    // tmux. Probe ambiguity keeps holding (see atDeskFocus polarity).
+    // The user is back at the Mac: stop holding, so the native picker renders in front of them.
+    // Throttled because atDeskFocus shells out to tmux; an ambiguous probe keeps holding.
     if (paneId && Date.now() - lastFocusCheck >= 1_000) {
       lastFocusCheck = Date.now();
       if (await atDeskFocus(paneId)) {
@@ -1868,8 +1647,6 @@ export async function questionHook(): Promise<void> {
         rmSync(decisionFile, { force: true });
         rmSync(pendingFile, { force: true });
         if (raw.clarify === true) {
-          // "Chat about this": deny the tool so the agent yields the turn and waits for
-          // the user's message, instead of picking an option (mirrors the native widget).
           const asked = (rawQuestions(questions) ?? []).map((q) => `- "${q.question}"`).join("\n");
           const reason =
             "The user wants to discuss these questions before answering, rather than pick one of the " +
@@ -1901,32 +1678,23 @@ export async function questionHook(): Promise<void> {
       }
     } catch (err) {
       traceCatch(err);
-      // no decision yet (or a torn/mismatched file) — keep waiting
+      // no decision yet, or a torn file
     }
     await Bun.sleep(500);
   }
 
   rmSync(pendingFile, { force: true });
-  process.exit(0); // timeout → neutral → native-widget floor
+  process.exit(0);
 }
 
-// ---------------------------------------------------------------------------
-// claude0 daemon
-// ---------------------------------------------------------------------------
-
 /**
- * Long-lived inbox daemon (kept alive by launchd on a Mac, claude0-daemon.service on a
- * Linux host; `claude0 setup` installs either).
- * Owns the snooze wake pass — the status-right monitor can't: tmux only
- * evaluates the status line while a client is attached, so a midnight wake
- * with no terminal open would never fire from there. `--once` runs a single
- * pass and exits (debugging / manual catch-up).
+ * Owns the snooze wake pass because the status-right monitor can't: tmux only evaluates the status
+ * line while a client is attached, so a midnight wake with no terminal open would never fire there.
  */
 export async function daemon(): Promise<void> {
   const { InboxStore } = await import("./core/inbox-store");
 
-  // Internal: one discovery pass in a fresh process (the long-lived loop only
-  // spawns and reaps — in-process discovery leaks; see inbox-discovery.ts).
+  // One discovery pass in a fresh process: in-process discovery leaks (see inbox-discovery.ts).
   if (process.argv.includes("--discover-once")) {
     const { discoveryTick } = await import("./core/inbox-discovery");
     const store = new InboxStore();
@@ -1938,12 +1706,11 @@ export async function daemon(): Promise<void> {
     return;
   }
 
-  // Internal: one search-index pass in a fresh process (ADR 36, docs/search.md).
+  // One search-index pass in a fresh process (ADR 36, docs/search.md).
   if (process.argv.includes("--index-once")) {
     const { indexOnce } = await import("./core/search-index");
     try {
       const r = await indexOnce();
-      // a quiet pass is the common case every 30s; log only real work
       if (r.ms >= 1000 || r.dropped) {
         console.error(`[search-index] files=${r.files} mb=${(r.bytes / 1e6).toFixed(1)} dropped=${r.dropped} ms=${r.ms}`);
       }
@@ -1956,14 +1723,14 @@ export async function daemon(): Promise<void> {
   }
   const { wakePass, checkPass } = await import("./core/inbox-wake");
 
-  // Populate the config cache once for the daemon's lifetime: the sidebar
-  // renderer's rows read ui.repoAbbreviations and its tmux wiring reads tmux.keys.
+  // Fills the config cache once for the daemon's lifetime: the sidebar's rows read
+  // ui.repoAbbreviations and its tmux wiring reads tmux.keys.
   await loadConfig().catch((err: unknown) => {
     traceCatch(err);
     return null;
   });
 
-  // `--once`: a single wake pass (debugging / manual catch-up).
+  // For debugging, or a manual catch-up.
   if (process.argv.includes("--once")) {
     const store = new InboxStore();
     try {
@@ -1976,9 +1743,8 @@ export async function daemon(): Promise<void> {
   }
   surviveUnhandledRejections("daemon");
 
-  // The sidebar renderer runs inside this process (own 1s loop + unix
-  // socket). A second daemon would steal that socket from the live one
-  // (the renderer unlinks and rebinds it), so refuse if a renderer answers.
+  // A second daemon would steal the sidebar's socket from the live one (the renderer unlinks and
+  // rebinds it), so refuse if a renderer answers.
   const { runSidebarRenderer } = await import("./sidebar/renderer");
   const rendererAlive = await Bun.connect({
     unix: PATHS.sidebarSock,
@@ -1999,11 +1765,9 @@ export async function daemon(): Promise<void> {
   }
   runSidebarRenderer();
 
-  // Discovery runs as soon as Claude rewrites a session's status file
-  // (`~/.claude/sessions/<pid>.json`, the primary status source — see
-  // core/session-state.ts), with the 3s sleep as the fallback for every other
-  // input. The debounce lets Claude's multi-event write settle; MIN_PASS_GAP_MS
-  // bounds the pass rate when status files churn.
+  // Discovery runs as soon as Claude rewrites a session's status file, with the 3s wait below as the
+  // fallback for every other input. The debounce lets Claude's multi-event write settle;
+  // MIN_PASS_GAP_MS bounds the pass rate when status files churn.
   const { wakeLatch } = await import("./core/wake-latch");
   const { NATIVE_STATUS_DIR } = await import("./core/session-state");
   const MIN_PASS_GAP_MS = 500;
@@ -2030,7 +1794,7 @@ export async function daemon(): Promise<void> {
   let lastResurrectSave = Date.now();
   let indexing = false;
   while (true) {
-    wakeup.clear(); // a status change from here on needs another pass
+    wakeup.clear(); // before the pass: a status change during it needs another
     const passStart = Date.now();
     try {
       const child = Bun.spawn([process.execPath, process.argv[1]!, "daemon", "--discover-once"], {
@@ -2045,8 +1809,8 @@ export async function daemon(): Promise<void> {
     } catch (err) {
       traceCatch(err);
     }
-    // Not awaited: the first build takes ~25s and must not hold discovery behind it.
-    // A killed pass loses only its open batch — the next one resumes from the offsets.
+    // Not awaited: the first build takes ~25s and must not hold discovery behind it. A killed pass
+    // loses only its open batch.
     if (Date.now() - lastIndex >= 30_000 && !indexing) {
       lastIndex = Date.now();
       try {
@@ -2080,13 +1844,10 @@ export async function daemon(): Promise<void> {
         // tmux down (server not started yet) or db busy — next pass retries
       }
     }
-    // Periodic tmux-resurrect layout save. On linux the monitor unit owns this
-    // loop; a darwin local install has no unit, so it hangs off the daemon tick
-    // instead — making continuum unnecessary on both platforms.
+    // On linux the monitor unit owns this loop; a Mac has no such unit.
     if (Date.now() - lastResurrectSave >= RESURRECT_SAVE_INTERVAL_MS) {
       lastResurrectSave = Date.now();
-      // not awaited: the option probe talks to tmux, and a wedged server must
-      // not stall discovery and wake passes behind it
+      // Not awaited: the option probe talks to tmux, and a wedged server must not stall the loop.
       void periodicResurrectSave();
     }
     await wakeup.wait(3_000);
@@ -2094,10 +1855,9 @@ export async function daemon(): Promise<void> {
   }
 }
 
-/** Best-effort, fire-and-forget save (see daemonSaveCommand). Never throws. */
 async function periodicResurrectSave(): Promise<void> {
   if (process.env.CLAUDE0_HOME) return; // test seam — never probe or spawn from tests
-  if (process.platform !== "darwin") return; // linux: the monitor unit owns the save loop
+  if (process.platform !== "darwin") return;
   try {
     const resolved = await resolveResurrect(homedir(), await resurrectOptionSet());
     const argv = daemonSaveCommand(resolved, process.platform);
@@ -2112,11 +1872,7 @@ async function periodicResurrectSave(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 sidebar-ctl
-// ---------------------------------------------------------------------------
-
-/** One-shot control message to the renderer (M-s focus / M-S toggle bindings). */
+/** The M-s (focus) and M-S (toggle) bindings run this. */
 export async function sidebarCtl(cmd: string | undefined, paneId: string | undefined): Promise<void> {
   if ((cmd !== "focus" && cmd !== "toggle") || !paneId) return;
   const sock = PATHS.sidebarSock;
@@ -2153,22 +1909,16 @@ export async function sidebarCtl(cmd: string | undefined, paneId: string | undef
   }
 }
 
-// ---------------------------------------------------------------------------
-// claude0 notify <message> — broadcast a web push to every subscribed device
-// ---------------------------------------------------------------------------
-
 /**
- * Operational alert channel for headless automation (e.g. a systemd OnFailure /
- * staleness timer pushing "backups are stale" to the phone). Broadcasts to ALL
- * subscribed devices — deliberately unlike session pushes, which target only the
- * device that drove the turn: an ops failure has no driving device.
+ * For headless automation (a systemd OnFailure, a staleness timer). Goes to ALL subscribed devices,
+ * unlike session pushes: an ops failure has no device that drove it.
  */
 export async function notify(message: string): Promise<void> {
   if (!message.trim()) {
     console.error("usage: claude0 notify <message>");
     process.exit(2);
   }
-  // Populate the config cache so resolveVapidContact sees notifications.pushContact.
+  // Fills the config cache resolveVapidContact reads.
   await loadConfig().catch((err: unknown) => {
     traceCatch(err);
     return null;
@@ -2179,9 +1929,8 @@ export async function notify(message: string): Promise<void> {
     console.error("claude0: no push subscriptions — nothing to notify");
     process.exit(1);
   }
-  // Empty sessionId on purpose: it keeps the push out of the tap-attribution ledger
-  // (a tap must NOT navigate to a session — there is none behind an ops alert; the
-  // service worker tags it "claude0" instead, so a repeat still replaces the last one).
+  // Empty sessionId on purpose: a tap must NOT open a session, and the service worker tags it
+  // "claude0" instead, so a repeat replaces the last one.
   await Promise.all(ids.map((id) => sendWebPush(id, { title: "Claude0", body: message, sessionId: "" })));
   console.log(`claude0: pushed to ${ids.length} device(s)`);
 }

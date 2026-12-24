@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveActiveId, pickRepoPath, getLatestUserPrompt, newestPerSession, readNamingExtras } from "./sessions";
 
-// --- pickRepoPath: restored panes that came back in $HOME ---------------------
-
 const HOME = "/Users/dev";
 
 test("pickRepoPath: a $HOME pane follows the transcript's cwd", () => {
@@ -19,10 +17,6 @@ test("pickRepoPath: a $HOME pane with no usable transcript cwd stays home", () =
 test("pickRepoPath: a normal pane keeps its own cwd even when the transcript /cd'd away", () => {
   expect(pickRepoPath(`${HOME}/Documents/repo`, `${HOME}/Documents/other`, HOME)).toBe(`${HOME}/Documents/repo`);
 });
-
-// --- getLatestUserPrompt: backward scan over the transcript tail ---
-// The scan does its offset math on BYTES; multi-byte characters split at a window
-// edge must not lose or corrupt the record.
 
 async function writeTranscript(lines: string[]): Promise<string> {
   const path = join(tmpdir(), `c0-latest-prompt-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`);
@@ -40,12 +34,11 @@ test("finds the newest last-prompt record in the tail", async () => {
 });
 
 test("recovers a last-prompt buried past the first 64KB window, with multi-byte content at every boundary", async () => {
-  // The record sits deeper than the first window, so the scan must cross
-  // windows by byte offset. Multi-byte padding makes UTF-16 math lie.
+  // Multi-byte padding, so an offset counted in UTF-16 units instead of bytes would miss the record.
   const pad = JSON.stringify({ type: "assistant", message: { content: "続き — ⚡日本語 🚀".repeat(200) } });
   const lines = [
     JSON.stringify({ type: "last-prompt", lastPrompt: "épreuve — 日本語のプロンプト 🚀" }),
-    ...Array.from({ length: 40 }, () => pad), // ~40 × ~4KB of multi-byte padding after the record
+    ...Array.from({ length: 40 }, () => pad),
   ];
   const path = await writeTranscript(lines);
   expect(getLatestUserPrompt(path)).toBe("épreuve — 日本語のプロンプト 🚀");
@@ -56,7 +49,6 @@ test("empty result when the transcript has neither a prompt nor a last-prompt re
   expect(getLatestUserPrompt(path)).toBe("");
 });
 
-// --- getLatestUserPrompt: a real prompt near the tail outranks last-prompt records ---
 const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: "user", message: { content }, ...extra });
 
 test("a fork's own prompt wins over the stale parent last-prompt Claude writes after it", async () => {
@@ -130,12 +122,7 @@ test("naming samples what you typed mid-session, a message queued mid-turn inclu
   });
 });
 
-// --- resolveActiveId — a known id with no transcript --------------------------------
-// Claude writes a NEW session's or a fork's JSONL lazily (first turn); /clear writes eagerly.
-// With no transcript, the id the live process owns (Claude's per-pid native file, else
-// --session-id argv) is the answer — whether the pane map agrees, is stale, or hasn't been
-// written yet. Only with no live id does the pane blank for re-matching.
-
+// Claude writes a new session's or a fork's JSONL only at its first turn (ADR 25).
 test("resolveActiveId: a transcript-backed pane keeps the hook id, else the transcript's", () => {
   expect(resolveActiveId("hook", "tx", undefined)).toBe("hook");
   expect(resolveActiveId(undefined, "tx", undefined)).toBe("tx");

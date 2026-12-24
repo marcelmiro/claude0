@@ -1,11 +1,7 @@
 /**
- * Integration coverage for the generated event logger (`event.sh`, the same snippet
- * `pretooluse.sh` logs with), run under real concurrency. Claude fires hooks in
- * parallel (parallel tool calls, a PreToolUse and its PostToolUse racing a sibling's),
+ * The generated event logger (`event.sh`) under real concurrency. Claude fires hooks in parallel,
  * and a line lost in the rotation drops a PostToolUse (a phantom pending tool) or an
  * AskUserQuestion PreToolUse (an unflagged question).
- *
- * `home` helper first — the hook writes under the temp $HOME root.
  */
 
 import "../test/helpers/home";
@@ -50,8 +46,8 @@ test("concurrent hooks crossing the rotation point lose no events", async () => 
 });
 
 test("subagent tool events stay out of the parent's log, except AskUserQuestion", async () => {
-  // Background subagents log under the parent's session_id; hundreds of their tool
-  // events rotated a held main-thread question out of the 200-line window.
+  // Background subagents log under the parent's session_id: hundreds of their tool events
+  // would rotate a held main-thread question out of the log.
   writeFileSync(hookPath, HOOK_SCRIPTS.find((s) => s.name === "event.sh")!.content);
   rmSync(EVENTS_DIR, { recursive: true, force: true });
   mkdirSync(EVENTS_DIR, { recursive: true });

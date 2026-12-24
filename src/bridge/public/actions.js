@@ -1,4 +1,3 @@
-// Session verbs: POSTs to the bridge that flash a failure and refresh on success.
 import { signal } from "@preact/signals";
 import { formatWakeAbs } from "/wake-abs.js";
 import { composerPrefill, flash, launching, menuText, restoring, rewindFloor, selectedId, sessionMenu, transcript } from "./state.js";
@@ -13,14 +12,12 @@ import { streamLive } from "./stream.js";
 /**
  * @typedef {import("../../types").RewindRequest} RewindRequest
  * @typedef {import("../../types").SessionVerbBodies} SessionVerbBodies
- * @typedef {{ reason: string, uncertain: boolean }} ActionFailure why a verb failed, in words, and whether it may have landed anyway
+ * @typedef {{ reason: string, uncertain: boolean }} ActionFailure `uncertain`: it may have landed anyway
  * @typedef {{ id: string, title: string, reason: string, retry: (() => void) | null }} DisposalFailure
  */
 
 /**
- * POST a session verb, then refresh the thread and the list. Gives back the bridge's reply, or
- * false once `onFailure` has shown why not (a flash by default): a success shows nothing here,
- * the caller updates the UI optimistically.
+ * The bridge's reply, or false once `onFailure` has shown why not. A success shows nothing here.
  * @template {keyof SessionVerbBodies} V
  * @param {string} id
  * @param {V} verb
@@ -44,17 +41,13 @@ export async function action(
   return reply;
 }
 
-// Resume an archived session from the phone. The request BLOCKS until Claude's prompt is live
-// (~7-12s), so show a "Restoring…" state meanwhile; on success the session is now live
-// (non-archived) and refreshSessions() flips the dock to the composer. Failures stay archived
-// so the button remains for retry — the reason is surfaced via `flash` in the restore row.
 export async function restoreSession() {
   const id = selectedId.value;
   if (!id || restoring.value) return;
   restoring.value = true;
   flash.value = "";
   try {
-    // Blocks until Claude's prompt is live (~7-12s) — needs the slow tier.
+    // Blocks until Claude's prompt is live (~7-12s).
     const reply = await postVerb(id, "restore", {}, { signal: slowTimeout() });
     if (reply.ok) {
       await refreshSessions();
@@ -71,22 +64,21 @@ export async function restoreSession() {
 export async function rewind(mode) {
   const m = menuText.value;
   menuText.value = null;
-  if (!m || m.upCount === undefined) return; // the sheet offers Rewind only on a message with an upCount
-  // Snapshot BEFORE the await: the target's truncation point + the transcript's current disk
-  // revision. Rewind is offered only at the prompt (idle), so the tail is stable here.
+  if (!m || m.upCount === undefined) return;
+  // Read before the await. Rewind is offered only at the prompt (idle), so the tail is stable here.
   const sid = selectedId.value;
   if (!sid) return;
   const t = transcript.value;
   const keepTurns = t && t.turns ? keepTurnsForUpCount(t.turns, m.upCount) : -1;
   const rev0 = t ? t.rev : undefined;
   const ok = await action(sid, "rewind", { upCount: m.upCount, text: m.text, mode });
-  if (!ok || sid !== selectedId.value) return; // failed (action flashed) or switched away
+  if (!ok || sid !== selectedId.value) return;
   if (keepTurns >= 0) rewindFloor.value = { keepTurns, rev: rev0 };
   composerPrefill.value = { text: m.text, sessionId: sid };
 }
 
-// These disposals close the thread before their request resolves. Keep failures on
-// Home, where a detail-only flash would never be seen. A retry keeps the same target.
+// Archive, snooze and block close the thread before their request resolves, so failures show on
+// Home: a flash in the thread would never be seen.
 export const disposalFailures = signal(/** @type {DisposalFailure[]} */ ([]));
 /** @param {DisposalFailure} failure */
 export function dismissDisposal(failure) {
@@ -121,8 +113,7 @@ async function dispose(verb, body, s = sessionMenu.value) {
       disposalFailures.value = [...disposalFailures.value, failure];
     },
   });
-  // Toast the resolved wake — a one-tap disposal is otherwise invisible (the sheet
-  // closes and the row files under Parked), so a mis-tapped preset would go unnoticed.
+  // A one-tap disposal is otherwise invisible, so a mis-tapped preset would go unnoticed.
   if (data && data.wakeAt) notify(`Snoozed until ${formatWakeAbs(data.wakeAt, Date.now())}`);
 }
 
@@ -144,16 +135,14 @@ export async function unarchiveSession() {
   await action(s.id, "unarchive", {});
 }
 
-// Fork the session: close the sheet, show a "launching …" line on Home
-// (the /fork request BLOCKS until the fork's prompt is live), then open straight into
-// the server-determined fork id. The original session is untouched.
+// The /fork request blocks until the fork's prompt is live; Home shows `launching` meanwhile.
 export async function forkSession() {
   const s = sessionMenu.value;
   sessionMenu.value = null;
   if (!s) return;
   launching.value = listTitle(s);
   try {
-    const data = await action(s.id, "fork", {}); // the reply carries the new fork's id
+    const data = await action(s.id, "fork", {});
     if (data && data.sessionId) {
       await refreshSessions();
       open(data.sessionId);

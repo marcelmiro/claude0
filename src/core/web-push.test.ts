@@ -1,8 +1,7 @@
 /**
- * Web Push crypto + store. The headline test is the RFC 8291 §5 vector: fixed
- * salt + sender keypair must reproduce the RFC's exact ciphertext, byte for byte
- * — that single equality pins ECDH, both HKDF stages, the record delimiter, and
- * the aes128gcm header layout all at once.
+ * The RFC 8291 §5 test vector's fixed salt and sender keys must reproduce the RFC's exact
+ * ciphertext: that one equality pins ECDH, both HKDF stages, the record delimiter and the header
+ * layout.
  */
 
 import "../../test/helpers/home";
@@ -28,7 +27,7 @@ beforeEach(() => {
   rmSync(`${PATHS.dir}/push-subscriptions.json`, { force: true });
 });
 
-// --- RFC 8291 §5 test vector (values verbatim from the RFC) ---
+// RFC 8291 §5, values verbatim.
 
 const VECTOR = {
   plaintext: "When I grow up, I want to be a watermelon",
@@ -41,7 +40,6 @@ const VECTOR = {
     "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
 };
 
-/** Import the vector's fixed application-server keypair as ECDH keys. */
 async function vectorSenderKeys(): Promise<CryptoKeyPair> {
   const pub = fromB64url(VECTOR.asPublic); // 0x04 ‖ x(32) ‖ y(32)
   const jwk: JsonWebKey = {
@@ -77,8 +75,6 @@ test("encryptPayload without seams produces a decryptable-shaped body (header + 
   expect(b64url(a.slice(0, 16))).not.toBe(b64url(b.slice(0, 16))); // fresh salt per push
 });
 
-// --- VAPID ---
-
 test("vapidAuthHeader emits a verifiable ES256 JWT with aud/exp/sub", async () => {
   const header = await vapidAuthHeader("https://web.push.apple.com", "mailto:x@y.z", 1_700_000_000_000);
   const m = header.match(/^vapid t=([^,]+), k=(.+)$/);
@@ -87,7 +83,6 @@ test("vapidAuthHeader emits a verifiable ES256 JWT with aud/exp/sub", async () =
   const claims = JSON.parse(Buffer.from(c!, "base64url").toString());
   expect(JSON.parse(Buffer.from(h!, "base64url").toString())).toEqual({ typ: "JWT", alg: "ES256" });
   expect(claims).toMatchObject({ aud: "https://web.push.apple.com", sub: "mailto:x@y.z", exp: 1_700_000_000 + 12 * 3600 });
-  // Signature verifies against the persisted public key
   const pub = await crypto.subtle.importKey("raw", fromB64url(m![2]!), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, fromB64url(s!), new TextEncoder().encode(`${h}.${c}`));
   expect(ok).toBe(true);
@@ -111,8 +106,6 @@ test("a keypair or subscription file that can't be read is never replaced: that 
   expect(getSubscription("dev-a")?.endpoint).toBe(SUB.endpoint);
 });
 
-// --- deviceId validation (ids land in file paths — must be traversal-proof) ---
-
 test("isValidDeviceId accepts UUIDs, rejects traversal and junk", () => {
   expect(isValidDeviceId("2f1e9a4c-9c1b-4f6e-8a3d-1b2c3d4e5f6a")).toBe(true);
   expect(isValidDeviceId("../../etc/passwd")).toBe(false);
@@ -122,8 +115,6 @@ test("isValidDeviceId accepts UUIDs, rejects traversal and junk", () => {
   expect(isValidDeviceId(null)).toBe(false);
   expect(isValidDeviceId(42)).toBe(false);
 });
-
-// --- Subscription store ---
 
 const SUB = { endpoint: "https://web.push.apple.com/QOX", keys: { p256dh: VECTOR.uaPublic, auth: VECTOR.auth } };
 
@@ -136,8 +127,6 @@ test("subscription store round-trips per device and removes cleanly", () => {
   expect(getSubscription("dev-a")).toBeNull();
   expect(getSubscription("dev-b")).not.toBeNull();
 });
-
-// --- sendWebPush prune behavior (fetch stubbed) ---
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

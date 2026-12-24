@@ -34,8 +34,7 @@ test("a foreground tunnel's Web map survives the status read, so the phone URL i
   }
 });
 
-// Run in separate processes like systemd. Even the live-mode bridge sees
-// only a throwaway inbox and a nonexistent tmux socket.
+// Even the live-mode bridge sees only a throwaway inbox and a nonexistent tmux socket.
 function bridge(home: string, fixtures: boolean, extra: Record<string, string> = {}) {
   return Bun.spawn(
     [process.execPath, "--env-file=/dev/null", "-e", 'import {startBridge} from "./src/bridge/server"; console.log(startBridge().port)'],
@@ -237,9 +236,9 @@ test("say and pane address a session's live pane, never a guessed window", () =>
   // Restored: %0's file is stale (its pane is gone), %2 runs the session now.
   expect(paneFor({ "%0": id, "%2": id }, ["%1", "%2"], id)).toBe("%2");
   expect(() => paneFor({ "%0": id }, ["%1"], id)).toThrow("No live Claude pane runs session");
-  // A fork's pane file names its parent: two live matches refuse instead of guessing.
+  // A fork's pane file names its parent.
   expect(() => paneFor({ "%2": id, "%3": id }, ["%2", "%3"], id)).toThrow("Several Claude panes: %2 " + id);
-  // No id: the only live Claude pane, whatever id a /clear gave it; several refuse.
+  // A /clear gives the pane's session a new id.
   expect(paneFor({ "%0": "cleared-new-id" }, ["%0", "%1"])).toBe("%0");
   expect(() => paneFor({ "%0": id, "%4": "other" }, ["%0", "%4"])).toThrow("Pick one with --session");
 });

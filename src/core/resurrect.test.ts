@@ -31,14 +31,11 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-/** Write a transcript for SID whose last record carries `cwd`. */
 async function seedTranscript(cwd: string): Promise<void> {
   const dir = `${projectsDir}/${enc(cwd)}`;
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/${SID}.jsonl`, `{"type":"user","cwd":${JSON.stringify(cwd)}}\n`);
 }
-
-// --- pickSavedCwd -----------------------------------------------------------
 
 test("pickSavedCwd keeps a recorded repo cwd when the pane reports home", () => {
   expect(pickSavedCwd("/home/dev", "/home/dev/repo", "/home/dev")).toBe("/home/dev/repo");
@@ -52,8 +49,6 @@ test("pickSavedCwd records home when nothing better is on record", () => {
   expect(pickSavedCwd("/home/dev", undefined, "/home/dev")).toBe("/home/dev");
   expect(pickSavedCwd("/home/dev", "/home/dev", "/home/dev")).toBe("/home/dev");
 });
-
-// --- resolveRestoreTarget ---------------------------------------------------
 
 test("returns the saved dir when it still exists", async () => {
   const repo = `${root}/repo`;
@@ -71,7 +66,7 @@ test("a home saved cwd resolves to the transcript's cwd, never to home", async (
 
 test("a home saved cwd with no usable transcript resolves to null (bare resume)", async () => {
   expect(await resolveRestoreTarget(SID, root, root, projectsDir)).toBeNull();
-  await seedTranscript(`${root}/gone`); // recorded cwd no longer on disk
+  await seedTranscript(`${root}/gone`);
   expect(await resolveRestoreTarget(SID, root, root, projectsDir)).toBeNull();
 });
 
@@ -79,7 +74,7 @@ test("a deleted managed worktree resolves to its base repo", async () => {
   const base = `${root}/repo`;
   await mkdir(`${base}/.git`, { recursive: true });
   await writeFile(`${base}/.git/HEAD`, "ref: refs/heads/main\n");
-  const worktree = `${base}/.claude/worktrees/feature`; // never created — stands for a deleted worktree
+  const worktree = `${base}/.claude/worktrees/feature`; // never created: a deleted worktree
   expect(await resolveRestoreTarget(SID, worktree, root, projectsDir)).toBe(base);
 });
 
@@ -87,9 +82,6 @@ test("an unresolvable saved cwd returns null", async () => {
   expect(await resolveRestoreTarget(SID, `${root}/nope`, root, projectsDir)).toBeNull();
 });
 
-// --- resolveResurrect -------------------------------------------------------
-
-/** Fake a plugin install by creating the script the resolver (and exec) require. */
 async function seedPlugin(dir: string): Promise<void> {
   await mkdir(`${dir}/scripts`, { recursive: true });
   await writeFile(`${dir}/scripts/save.sh`, "#!/bin/bash\n");
@@ -111,9 +103,6 @@ test("the legacy .tmux/plugins path is probed second", async () => {
 });
 
 test("a live @resurrect-save-dir suppresses the claude0-owned copy", async () => {
-  // The option can only come from a user's resurrect config — an unconventionally
-  // located copy the path probe misses. Loading claude0's clone beside it would
-  // double-load the plugin.
   await seedPlugin(claude0ResurrectDir(root));
   expect(await resolveResurrect(root, true)).toEqual({ source: "user-elsewhere", path: null });
 });
@@ -133,16 +122,12 @@ test("a plugin dir without scripts/save.sh does not count as an install", async 
   expect(await resolveResurrect(root)).toEqual({ source: "none", path: null });
 });
 
-// --- resurrectCommand -------------------------------------------------------
-
 test("save runs quiet, restore doesn't, both through explicit bash", () => {
   expect(resurrectCommand("/x/tmux-resurrect", "save")).toEqual(["bash", "/x/tmux-resurrect/scripts/save.sh", "quiet"]);
   expect(resurrectCommand("/x/tmux-resurrect", "restore")).toEqual(["bash", "/x/tmux-resurrect/scripts/restore.sh"]);
 });
 
 test("the daemon's periodic save runs only on darwin with an invocable plugin", () => {
-  // Linux hosts already run the monitor unit's save loop — a second saver there
-  // would be redundant; user-elsewhere/none leave nothing to exec.
   const user = { source: "user", path: "/x/tmux-resurrect" } as const;
   expect(daemonSaveCommand(user, "darwin")).toEqual(["bash", "/x/tmux-resurrect/scripts/save.sh", "quiet"]);
   expect(daemonSaveCommand(user, "linux")).toBeNull();

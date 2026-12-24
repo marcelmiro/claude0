@@ -1,21 +1,18 @@
-// Transcript images, loaded once the app's own requests go quiet.
 import { useRef, useEffect, useState } from "preact/hooks";
 import { effect } from "@preact/signals";
 import { html } from "./markup.js";
 import { lightbox, selectedId, transcript, transcriptFresh } from "./state.js";
 import { API_TIMEOUT_MS, apiInFlight, apiSettledAt, onRequestSettled } from "./net.js";
 
-// Transcript images load last: an image block renders as a skeleton until the open thread
-// holds its full (not tail-sliced) transcript and no API request has been in flight for
-// IMG_QUIET_MS (opening a session chains requests), then loads newest-first, two at a time.
-// A failed load falls back to the "🖼 image" chip.
+// Images load last, newest first: once the full transcript is in and no API request has been in flight
+// for IMG_QUIET_MS, since opening a session chains requests.
 const IMG_QUIET_MS = 400;
 let imgTimer = 0;
 /** @type {(() => void)[]} */
-const imgWaiting = []; // start callbacks in mount order — newest last
+const imgWaiting = []; // start callbacks, newest last
 let imgActive = 0;
 /** @type {Set<string>} */
-const imgLoaded = new Set(); // srcs that loaded once: a re-mount shows them at once (HTTP cache)
+const imgLoaded = new Set(); // srcs in the HTTP cache: a re-mount shows them at once
 function pumpImages() {
   const t = transcript.value;
   if (!transcriptFresh.value || !t || t.partial || apiInFlight > 0 || !imgWaiting.length) return;
@@ -30,19 +27,17 @@ function pumpImages() {
     imgWaiting.pop()?.();
   }
 }
-effect(pumpImages); // re-check when the transcript lands or turns fresh
-onRequestSettled(pumpImages); // and when the app's own requests go quiet
+effect(pumpImages);
+onRequestSettled(pumpImages);
 
-// A history image: skeleton → the image (tap for full-screen) via the low-priority loader
-// (pumpImages), or the plain "🖼 image" chip when it can't be read back. Mount it keyed by
-// `src`, not the ref alone: its phase and loader slot belong to one image, Detail stays
-// mounted across session switches with turns keyed by index, and a fork shares its parent's
-// record uuids (the seeded transcript is a copy).
+// Mount TranscriptImage keyed by `src`, not the ref alone: its phase and loader slot belong to one
+// image, Detail stays mounted across session switches with turns keyed by index, and a fork shares its
+// parent's record uuids.
 export const imageSrc = (/** @type {string} */ ref) => `/sessions/${encodeURIComponent(String(selectedId.value))}/image/${ref}`;
 /** @param {{ src: string }} props */
 export function TranscriptImage({ src }) {
   const known = imgLoaded.has(src);
-  const [phase, setPhase] = useState(/** @returns {"wait" | "loading" | "shown" | "failed"} */ () => (known ? "loading" : "wait")); // wait → loading → shown | failed
+  const [phase, setPhase] = useState(/** @returns {"wait" | "loading" | "shown" | "failed"} */ () => (known ? "loading" : "wait"));
   const holding = useRef(false); // owns one of the loader's slots
   const release = () => {
     if (!holding.current) return;
@@ -56,8 +51,8 @@ export function TranscriptImage({ src }) {
     const start = () => {
       holding.current = true;
       setPhase("loading");
-      // An <img> has no abort timeout: a request lost to a tunnel black hole hangs for the
-      // platform default, so give its slot back (it keeps loading) after the API timeout.
+      // An <img> has no abort timeout: a request lost in the tunnel hangs for the platform default, so
+      // give its slot back after the API timeout (it keeps loading).
       hung = setTimeout(release, API_TIMEOUT_MS);
     };
     imgWaiting.push(start);

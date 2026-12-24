@@ -4,8 +4,8 @@ import { surviveUnhandledRejections } from "../core/debug";
 import { portkeyOrigin } from "../core/doctor";
 import { served, serveStatus, type Dev, type Mode } from "./cli";
 
-// The unit's main process runs the worktree bridge. Foreground Serve owns its
-// mapping only while this unit is alive, including on expiry and failed starts.
+// Foreground `tailscale serve` owns its mapping only while this unit is alive, so expiry and failed
+// starts drop it too.
 const dir = process.env.RUNTIME_DIRECTORY;
 if (!dir || !process.env.CLAUDE0_DEV || !process.env.CLAUDE0_BRIDGE_PORT) throw new Error("Use c0 dev up.");
 const root = process.cwd();
@@ -21,7 +21,7 @@ startBridge();
 const tunnel = Bun.spawn(["tailscale", "serve", "--https=" + port, local], { stdout: "inherit", stderr: "inherit" });
 void tunnel.exited.then(() => process.exit(1));
 
-// systemd bounds readiness with TimeoutStartSec. Never print a guessed URL.
+// Never print a guessed URL. systemd bounds the wait with TimeoutStartSec.
 for (;;) {
   const foreground = (await serveStatus()).Foreground ?? {};
   const phone = Object.values(foreground)

@@ -1,11 +1,7 @@
 /**
- * Personal dictation vocabulary — the domain terms you actually use ("DNC", "Maestro",
- * "EmailBison", …), mined from every prompt you've sent Claude Code, so dictation recognises
- * them even when the session you're dictating into never mentioned them.
- *
- * Mining streams every transcript (GBs), so it runs as its own process (`claude0
- * dictation-vocab`), never inside the bridge; the bridge only reads the result.
- * docs/portkey.md § Dictation.
+ * The domain terms you actually use ("DNC", "Maestro", …), mined from every prompt you've sent Claude
+ * Code, so dictation recognises them in any session (docs/portkey.md § Dictation). Mining streams every
+ * transcript (GBs), so it runs as its own process, never inside the bridge.
  */
 import { join } from "node:path";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -29,7 +25,6 @@ interface PersonalVocab {
 }
 export type TermStats = Map<string, { total: number; forms: Map<string, number> }>;
 
-/** The prompt text of a transcript line when it's something you typed or dictated, else null. */
 export function humanPromptText(line: string): string | null {
   const rec = maybeInput(line) ? parseRecord(line) : null;
   const input = rec && humanInput(rec);
@@ -52,10 +47,7 @@ export function countTerms(text: string, stats: TermStats): void {
 const ACRONYM = /^[A-Z]{2,6}s?$/;
 const IDENT = /[a-z][A-Z]|[a-z0-9][._-][a-z0-9]|[a-z]\d/;
 
-/**
- * Split counted words into terms whose shape alone marks them (acronyms used mostly in
- * caps, identifier-shaped words) and frequent plain words that need judging.
- */
+/** `kept`: terms marked by shape alone. `candidates`: frequent plain words that need judging. */
 export function classifyByShape(stats: TermStats): {
   kept: { term: string; n: number }[];
   candidates: { key: string; form: string; n: number }[];
@@ -67,8 +59,8 @@ export function classifyByShape(stats: TermStats): {
     const forms = [...s.forms].sort((a, b) => b[1] - a[1]);
     const caps = forms.filter(([f]) => ACRONYM.test(f));
     const capsN = caps.reduce((n, [, c]) => n + c, 0);
-    // The spelling with the identifier shape is the canonical one — you may type
-    // "customeros" far more often, but "CustomerOS" is how the name is written.
+    // The identifier-shaped spelling is the canonical one, even when typed far less often
+    // ("CustomerOS", not "customeros").
     const ident = /^\d/.test(k) ? undefined : forms.find(([f, c]) => c >= 5 && IDENT.test(f));
     if (capsN >= 10 && capsN / s.total >= 0.4) kept.push({ term: caps[0]![0], n: s.total });
     else if (ident) kept.push({ term: ident[0], n: s.total });
@@ -88,7 +80,7 @@ export function classifyByShape(stats: TermStats): {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** Lines Claude kept, mapped back to candidate keys — anything not in the batch is dropped. */
+/** Maps the lines Claude kept back to candidate keys; one not in the batch is dropped. */
 export function parseKept(output: string, batch: { key: string }[]): Map<string, string> {
   const byNorm = new Map(batch.map((c) => [norm(c.key), c.key]));
   const out = new Map<string, string>();
@@ -123,11 +115,11 @@ async function judge(candidates: { key: string; form: string; n: number }[]): Pr
   return out;
 }
 
-/** Longer lines are tool results and images, never a prompt: decoding them takes mining to ~500MB
- *  RSS over a 4.4GB history, against ~120MB skipping them. */
+/** Longer lines are tool results and images, never a prompt. Decoding them takes mining over a 4.4GB
+ * history from ~120MB RSS to ~500MB. */
 const MAX_PROMPT_LINE = 64 * 1024;
 
-/** Every top-level transcript under ~/.claude/projects (subagent transcripts live in subdirs). */
+/** Top-level transcripts only: subagents' live in subdirs. */
 function transcriptFiles(root: string): string[] {
   const files: string[] = [];
   try {
@@ -138,12 +130,10 @@ function transcriptFiles(root: string): string[] {
         for (const f of readdirSync(d)) if (f.endsWith(".jsonl")) files.push(join(d, f));
       } catch (err) {
         traceCatch(err);
-        /* unreadable dir */
       }
     }
   } catch (err) {
     traceCatch(err);
-    /* no projects dir */
   }
   return files;
 }
@@ -162,7 +152,6 @@ async function mineVocab(): Promise<PersonalVocab> {
       }
     } catch (err) {
       traceCatch(err);
-      /* unreadable transcript */
     }
   }
   const { kept, candidates } = classifyByShape(stats);
@@ -183,7 +172,6 @@ async function mineVocab(): Promise<PersonalVocab> {
   return { generatedAt: Date.now(), terms };
 }
 
-/** `claude0 dictation-vocab` — mine and write the vocabulary file. */
 export async function runDictationVocab(): Promise<void> {
   const vocab = await mineVocab();
   mkdirSync(PATHS.dir, { recursive: true });
@@ -206,17 +194,14 @@ let mining: Promise<void> | null = null;
 let lastMineAt = 0;
 const MINE_RETRY_MS = 60 * 60 * 1000;
 
-/**
- * Re-mine in a child process when the file is missing or a day old. Fire-and-forget and
- * single-flight: a dictation never waits on it — it uses whatever vocabulary exists.
- */
+/** Fire-and-forget and single-flight: a dictation never waits on it, it uses whatever vocabulary exists. */
 export function refreshVocabIfStale(): void {
   if (mining) return;
   const now = Date.now();
   const v = readPersonalVocab();
   if (v && now - v.generatedAt < VOCAB_MAX_AGE_MS) return;
-  // A run that died without writing the file would otherwise restart the multi-minute
-  // mine on every dictation.
+  // A run that died without writing the file would otherwise restart the multi-minute mine on
+  // every dictation.
   if (now - lastMineAt < MINE_RETRY_MS) return;
   lastMineAt = now;
   mining = (async () => {

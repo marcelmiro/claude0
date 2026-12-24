@@ -8,7 +8,7 @@ shell-mode hazard itself is a CLAUDE.md gotcha.
 | Concern                                                                                                            | Where                                                                      |
 | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | The two JSONL records (input, then stdout+stderr), folded into one turn                                            | the `BASH_INPUT` comment in `core/transcript.ts`; `foldBashTurns`          |
-| Bash turns are rewind checkpoints, slash-command turns aren't                                                      | the comment above `isPromptTurn` (`bridge/public/transcript.js`)           |
+| Bash turns are rewind checkpoints, slash-command turns aren't                                                      | the comment above `isPromptTurn` (`shared/message-text.js`)                |
 | The optimistic bubble retires on `"!"` + the trimmed command                                                       | `bangKey` (`transcript.js`)                                                |
 | An accepted bang shows "running · <elapsed>" until its turn lands; one Claude queued shows the queued look instead | `deliveredAt` on the pending send, the `pendingSends` comment (`state.js`) |
 | Composer bash mode: a `!` typed as the draft's first character, or pasted into an empty draft                      | the composer's `onInput` (`composer.js`, `pasteWasEmpty`)                  |

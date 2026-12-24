@@ -1,8 +1,5 @@
 /**
- * Transcript → terminal lines for the preview popup (docs/preview.md). Pure:
- * `getTranscript`'s slimmed turns in, styled lines out, in Claude Code's own
- * grammar (`❯` prompts on a band, `●` replies and tool calls). Tool bursts
- * fold, time gaps label, thinking stays hidden.
+ * Transcript → terminal lines for the preview popup, in Claude Code's own grammar (docs/preview.md).
  */
 import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
 import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
@@ -32,7 +29,7 @@ export interface Line {
 
 export interface Doc {
   lines: Line[];
-  /** First line of every prompt, command and `!` command — the `{`/`}` stops. */
+  /** First line of every prompt, command and `!` command: the `{`/`}` stops. */
   prompts: number[];
 }
 
@@ -65,9 +62,8 @@ function sameStyle(a: Style, b: Style): boolean {
 }
 
 /**
- * Greedy word wrap of styled text at `max` cells. `\n` is a hard break and
- * keeps the next line's indentation; a soft break drops the spaces it lands
- * on. A word wider than the line splits by grapheme.
+ * `max` is in cells. `\n` is a hard break and keeps the next line's indentation; a soft break
+ * drops the spaces it lands on.
  */
 export function wrap(spans: Span[], max: number): Span[][] {
   const out: Span[][] = [];
@@ -121,7 +117,6 @@ export function wrap(spans: Span[], max: number): Span[][] {
   return out;
 }
 
-/** Truncate styled spans to `max` cells, ending in `…` when cut. */
 function clip(spans: Span[], max: number): Span[] {
   const out: Span[] = [];
   let used = 0;
@@ -143,7 +138,7 @@ function clip(spans: Span[], max: number): Span[] {
   return out;
 }
 
-/** First-line prefix, the rest indented to match — `● reply`, `❯ prompt`, list bullets. */
+/** `prefix` goes before the first line only; the rest indent to match. */
 function prefixed(prefix: Span[], body: Span[][], band?: string): Line[] {
   const indent = " ".repeat(width(prefix.map((s) => s.t).join("")));
   return body.map((spans, i) => ({ spans: [...(i === 0 ? prefix : [{ t: indent }]), ...spans], ...(band ? { band } : {}) }));
@@ -152,8 +147,6 @@ function prefixed(prefix: Span[], body: Span[][], band?: string): Line[] {
 function indentLines(lines: Line[], by: Span[], rest = by): Line[] {
   return lines.map((l, i) => ({ ...l, spans: [...(i === 0 ? by : rest), ...l.spans] }));
 }
-
-// ── markdown ────────────────────────────────────────────────────────────
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
 const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m]!);
@@ -201,7 +194,7 @@ function table(t: Token, max: number): Line[] {
   const widths = Array.from({ length: cols }, (_, i) => Math.max(...all.map((r) => width((r[i] ?? []).map((s) => s.t).join("")))));
   const gap = 2;
   if (widths.reduce((a, b) => a + b, 0) + gap * (cols - 1) > max) {
-    // too wide to align: one wrapped line per row, cells joined by a dim dot
+    // Too wide to align: one wrapped line per row.
     return all.flatMap((r) =>
       body(
         wrap(
@@ -290,9 +283,6 @@ export function markdown(text: string, max: number): Line[] {
   }
 }
 
-// ── tools ───────────────────────────────────────────────────────────────
-
-/** The one argument a tool line shows: the first line of its label. */
 function toolArg(b: Tool, cwd?: string): string {
   const arg = toolLabel(b.input ?? {}, cwd);
   const first = arg.split("\n")[0]!;
@@ -331,7 +321,6 @@ function toolLines(b: Tool, o: RenderOpts): Line[] {
   return lines;
 }
 
-/** One line for a run of tool-only turns: a tally of its tools. */
 function burstLine(turns: SlimTurn[], max: number): Line {
   const counts = new Map<string, number>();
   const files = new Set<string>();
@@ -363,7 +352,6 @@ function burstLine(turns: SlimTurn[], max: number): Line {
   };
 }
 
-/** A delivery's one-line head: its summary, else "idle" for a bare ping, else its first line. */
 function teammateHead(m: NonNullable<SlimTurn["teammate"]>[number]): string {
   if (m.summary) return m.summary;
   if (/"type"\s*:\s*"idle_notification"/.test(m.body)) return "idle";
@@ -375,7 +363,7 @@ function teammateHead(m: NonNullable<SlimTurn["teammate"]>[number]): string {
   );
 }
 
-/** A turn that is nothing but tool calls (an answered question is conversation). */
+/** An answered question counts as conversation, not a tool call. */
 function isToolOnly(t: SlimTurn): boolean {
   return (
     t.role === "assistant" &&
@@ -387,8 +375,6 @@ function isToolOnly(t: SlimTurn): boolean {
     t.content.every((b) => b.type === "tool_use" && !b.qa?.length)
   );
 }
-
-// ── turns ───────────────────────────────────────────────────────────────
 
 const MARKER = /^\[.*\]$/s;
 
@@ -414,7 +400,6 @@ function bashLines(bash: NonNullable<SlimTurn["bash"]>, o: RenderOpts): Line[] {
   return lines;
 }
 
-/** One turn → its items (each item is separated from the next by a blank line). */
 function turnItems(t: SlimTurn, o: RenderOpts): { lines: Line[]; prompt?: boolean }[] {
   if (t.compactSummary) {
     const label = " compacted ";
@@ -467,8 +452,7 @@ export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
       let j = i;
       while (j + 1 < turns.length && isToolOnly(turns[j + 1]!)) j++;
       if (j - i >= 2) {
-        // a burst before the newest prompt is history already reported on — it
-        // folds; the work since that prompt stays expanded
+        // A burst before the newest prompt is history already reported on, so it folds.
         const last = turns[j]!.at;
         const lastAt = last ? Date.parse(last) : NaN;
         const stale = o.lastPromptAt !== undefined && !Number.isNaN(lastAt) && lastAt < o.lastPromptAt;
@@ -484,8 +468,6 @@ export function renderTranscript(turns: SlimTurn[], o: RenderOpts): Doc {
   }
   return { lines, prompts };
 }
-
-// ── paint ───────────────────────────────────────────────────────────────
 
 export interface Highlight {
   /** string offsets into `plain(line)` */
@@ -512,13 +494,12 @@ function sgr(st: Style): string {
 const HL_CURRENT: Style = { fg: "#101010", bg: C.peach, bold: true };
 const HL_OTHER: Style = { fg: C.peach, bg: C.sel };
 
-/** A line as SGR text exactly `w` cells wide: band filled, highlights over spans, right label flush. */
+/** Exactly `w` cells wide. */
 export function paintLine(line: Line, w: number, hl: Highlight[] = []): string {
   let out = "";
   let used = 0;
   let off = 0;
   for (const sp of line.spans) {
-    // split the span at highlight edges
     let i = 0;
     while (i < sp.t.length) {
       const at = off + i;

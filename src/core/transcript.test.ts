@@ -1,19 +1,3 @@
-/**
- * Transcript parsing (resolved history only).
- *
- * This file pins transcript.ts's contract:
- *
- *   parseTranscript(raw: string | string[]): TranscriptTurn[]   // ordered conversational turns
- *
- * A TranscriptTurn is { role: "user" | "assistant", content: TranscriptBlock[] }
- * where each block carries its `type` plus the block-specific fields below.
- *
- * SCOPE (test/fixtures/SCHEMA.md, A3): pending interactions are NOT in the transcript — a tool awaiting
- * approval or an unanswered question has no record until resolved. Pending
- * `{pending, tool, input}` / pending-question data is sourced from the PreToolUse
- * hook's event log (`hook-events.ts`), not here. This file covers resolved history only.
- */
-
 import { describe, test, expect } from "bun:test";
 import { parseTranscript, parseActiveBranch, recordProse } from "./transcript";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
@@ -31,7 +15,6 @@ function blocks(turns: TranscriptTurn[]): TranscriptBlock[] {
 
 test("parses ordered turns from user/assistant records, ignoring meta types", () => {
   const turns = parseTranscript(approved);
-  // mode / permission-mode / last-prompt / ai-title / system records are dropped.
   expect(turns.map((t) => t.role)).toEqual([
     "user", // the prompt
     "assistant", // "I'll run that command."
@@ -83,7 +66,7 @@ test("image block parses to a byte-free marker (drops the base64 source)", () =>
     '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Image #1] look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAAconst-big-base64"}}]}}';
   const all = blocks(parseTranscript(raw));
   const img = all.find((b) => b.type === "image");
-  expect(img).toEqual({ type: "image" }); // no `source`/`data`, and no uuid → no ref
+  expect(img).toEqual({ type: "image" }); // no uuid, so no ref
   expect(JSON.stringify(parseTranscript(raw))).not.toContain("base64");
   const withUuid = raw.replace('{"type":"user",', '{"type":"user","uuid":"u-1",');
   expect(blocks(parseTranscript(withUuid)).find((b) => b.type === "image")).toEqual({ type: "image", ref: "u-1/1" });
@@ -92,7 +75,6 @@ test("image block parses to a byte-free marker (drops the base64 source)", () =>
 test("tolerates a truncated last line and unknown keys", () => {
   const truncated = approved + '\n{"type":"assistant","message":{"role":"assista';
   expect(() => parseTranscript(truncated)).not.toThrow();
-  // The valid turns are still recovered intact.
   expect(parseTranscript(truncated).map((t) => t.role)).toEqual(parseTranscript(approved).map((t) => t.role));
 });
 
@@ -104,8 +86,6 @@ test("slash-command runner records become command turns; output/caveat stay drop
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Compacted."}]}}',
   ].join("\n");
   const turns = parseTranscript(raw);
-  // The runner record surfaces as a command turn (empty content, label on `command`) —
-  // the terminal echoes the command line, and dropping it made a phone-sent command look lost.
   expect(turns).toEqual([
     { role: "user", content: [], command: "/compact" },
     { role: "assistant", content: [{ type: "text", text: "Compacted." }] },
@@ -130,8 +110,6 @@ test("prose that quotes a <command-name> tag stays prose", () => {
 });
 
 test("a bare slash-command prompt record is a command turn; a path-led prompt stays text", () => {
-  // A queued /compact dequeued at turn end is written as its bare text first (no
-  // <command-name>), and stays the thread's last turn for the whole compaction.
   const raw = [
     '{"type":"user","message":{"role":"user","content":"/compact"}}',
     '{"type":"user","message":{"role":"user","content":"/loop 10m /pr-triage"}}',
@@ -145,8 +123,8 @@ test("a bare slash-command prompt record is a command turn; a path-led prompt st
 });
 
 test("a pasted prompt renders as its text, without Claude's pasted_content wrapper", () => {
-  // Shape observed in Claude Code 2.1.330: a long paste (portkey's sends go through tmux
-  // paste) is recorded wrapped, with the same id on both tags.
+  // As Claude Code 2.1.330 records a long paste (portkey's sends go through tmux paste): wrapped,
+  // with the same id on both tags.
   const raw = [
     '{"type":"user","message":{"role":"user","content":"\\n\\n<pasted_content id=\\"07a9\\">\\nline one\\n\\nline two\\n</pasted_content id=\\"07a9\\">\\n"}}',
     '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"see this:\\n\\n<pasted_content id=\\"ab12\\">\\npasted\\n</pasted_content id=\\"ab12\\">\\n"}]}}',
@@ -168,20 +146,16 @@ test("drops isMeta user records (e.g. skill base-directory injection)", () => {
   expect(JSON.stringify(turns)).not.toContain("Base directory");
 });
 
-// --- "No response requested." sentinel: suppressed in both its forms ---
-
 test("drops the 'No response requested.' sentinel (synthetic closure and real model reply)", () => {
   const raw = [
-    // Harness-written synthetic closure of a dangling user leaf (seen on resume).
+    // Written by Claude Code itself, on resume.
     '{"type":"assistant","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}',
-    // Genuine model turn replying with the same sentinel (seen after a `!` command).
+    // The model's own reply.
     '{"type":"assistant","message":{"role":"assistant","model":"claude-opus-4-8","content":[{"type":"text","text":"No response requested."}]}}',
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"A real reply."}]}}',
   ].join("\n");
   expect(parseTranscript(raw)).toEqual([{ role: "assistant", content: [{ type: "text", text: "A real reply." }] }]);
 });
-
-// --- `!cmd` bash passthrough: input + output records fold into one bash turn ---
 
 const bashInput = '{"type":"user","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}';
 const bashOutput =
@@ -209,9 +183,7 @@ test("bash output tags extract independently (stderr-only, missing tags tolerate
 });
 
 test("orphan bash output is dropped; input-only keeps empty output", () => {
-  // Orphan output (clipped branch): no preceding command turn to fold into.
   expect(parseTranscript(bashOutput)).toEqual([]);
-  // Input-only (killed mid-command): the command turn survives with empty output.
   expect(parseTranscript(bashInput)).toEqual([{ role: "user", content: [], bash: { command: "git status", stdout: "", stderr: "" } }]);
 });
 
@@ -229,8 +201,6 @@ test("parseActiveBranch folds a bash pair on the active branch", () => {
   expect(turns.map((t) => t.bash?.command ?? null)).toEqual([null, null, "ls", null]);
   expect(turns[2]!.bash).toEqual({ command: "ls", stdout: "file.txt", stderr: "" });
 });
-
-// --- Claude-teams mailbox deliveries → teammate turns ---
 
 const teammateRec = (content: string) => JSON.stringify({ type: "user", message: { role: "user", content } });
 
@@ -250,14 +220,12 @@ test("teams mailbox delivery maps to a teammate turn, one entry per block", () =
       role: "user",
       content: [],
       teammate: [
-        // summary lifted from the JSON payload when the tag carries no attribute…
         {
           id: "std-941-r2",
           color: "green",
           summary: "[to main] 2 findings",
           body: '{"type":"idle_notification","from":"std-941-r2","summary":"[to main] 2 findings"}',
         },
-        // …and taken from the summary attribute when present.
         { id: "p0-941-r2", color: "blue", summary: "no P0 findings", body: "plain text report" },
       ],
     },
@@ -336,8 +304,6 @@ test("a teams delivery consumed as a queued_command attachment is a teammate tur
   expect(turns[0]!.teammate).toEqual([{ id: "std", color: "green", summary: "done", body: "report" }]);
 });
 
-// --- Peer-session messages (`<cross-session-message>`) → teammate turns ---
-
 const peerBlock = (name: string, body: string, extra = "") =>
   `<cross-session-message from="uds:/run/user/1001/cc-socks/749591.sock"${extra} from-name="${name}" from-mode="prompting">\n${body}\n</cross-session-message>`;
 
@@ -415,8 +381,8 @@ test("a notice whose <status> is failed is marked failed; its summary's words do
 });
 
 test("Claude Code's turn number rides on the turn that starts it, and a delivery batch shares its last record's", () => {
-  // Shape from a real transcript: two notices and a peer message dequeued within 24ms start
-  // one turn, and only the last record carries `turnPosition`.
+  // As in a real transcript: all three were dequeued within 24ms, and only the last record carries
+  // `turnPosition`.
   const notice = (s: string) =>
     `{"type":"user","message":{"role":"user","content":"<task-notification>\\n<summary>${s}</summary>\\n</task-notification>"}}`;
   const raw = [
@@ -431,8 +397,8 @@ test("Claude Code's turn number rides on the turn that starts it, and a delivery
 });
 
 test("a notice written long before the next numbered turn started none, and keeps no number", () => {
-  // Shape from a real transcript: a subagent's completion notice 63ms after the turn its
-  // hand-back started ended, then the next turn 14.5 minutes later.
+  // As in a real transcript: a subagent's completion notice landed 63ms after the turn its
+  // hand-back started had ended, 14.5 minutes before the next turn.
   const raw = [
     '{"type":"assistant","timestamp":"2026-12-20T16:13:22.620Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}',
     '{"type":"user","timestamp":"2026-12-20T16:13:22.683Z","message":{"role":"user","content":"<task-notification>\\n<summary>Agent \\"a\\" finished</summary>\\n</task-notification>"}}',
@@ -453,14 +419,10 @@ test("flags the post-compaction summary record (isCompactSummary) keeping its te
   expect(turns[1]!.content).toEqual([
     { type: "text", text: "This session is being continued from a previous conversation...\n\nSummary: did X." },
   ]);
-  // Ordinary turns carry no flag.
   expect(turns[0]!.compactSummary).toBeUndefined();
   expect(turns[2]!.compactSummary).toBeUndefined();
 });
 
-// --- parseActiveBranch: the JSONL is a tree; only the active leaf→root path is shown ---
-
-// Build a conversational JSONL record with explicit tree links.
 function rec(opts: { uuid: string; parentUuid: string | null; role: "user" | "assistant"; text: string; isSidechain?: boolean }): string {
   return JSON.stringify({
     type: opts.role,
@@ -487,8 +449,6 @@ test("parseActiveBranch follows the active leaf→root path (oldest first)", () 
 });
 
 test("parseActiveBranch excludes abandoned (rewound/edited) branches", () => {
-  // User rewinds after "b" and re-sends: "c-old" is abandoned; the new branch is a→b→d.
-  // A linear read would show both "c-old" and "d"; the active branch shows only "d".
   const raw = [
     rec({ uuid: "a", parentUuid: null, role: "user", text: "first" }),
     rec({ uuid: "b", parentUuid: "a", role: "assistant", text: "reply" }),
@@ -500,7 +460,6 @@ test("parseActiveBranch excludes abandoned (rewound/edited) branches", () => {
 });
 
 test("parseActiveBranch drops subagent sidechain turns", () => {
-  // A sidechain branches off "a" but is never an ancestor of the main leaf "c".
   const raw = [
     rec({ uuid: "a", parentUuid: null, role: "user", text: "main prompt" }),
     rec({ uuid: "s1", parentUuid: "a", role: "user", text: "subagent prompt", isSidechain: true }),
@@ -511,10 +470,8 @@ test("parseActiveBranch drops subagent sidechain turns", () => {
   expect(texts(parseActiveBranch(raw))).toEqual(["main prompt", "main reply", "follow up"]);
 });
 
-// --- queued messages auto-submitted by an Escape on a running tool ---
-
-// Mirrors Claude Code 2.1.327's records (captured live): the queued prompts hang off the
-// interrupted tool_use as a sibling of the rejected tool_result, linked through an attachment.
+// As Claude Code 2.1.327 writes it (captured live): the queued prompts hang off the interrupted
+// tool_use, beside the rejected tool_result, linked through an attachment.
 function interruptedToolLog(submitted: { uuid: string; parentUuid: string; text: string; at: string }[]): string {
   const at = (s: string) => `2026-11-18T01:04:${s}Z`;
   return [
@@ -576,7 +533,7 @@ function interruptedToolLog(submitted: { uuid: string; parentUuid: string; text:
   ].join("\n");
 }
 
-// The live Claude process started before the interrupt (it still holds the submissions).
+// The live Claude process started before the interrupt.
 const LIVE_BEFORE = Date.parse("2026-11-18T01:00:00Z");
 
 test("parseActiveBranch shows queued prompts an interrupt auto-submitted off-branch, after the marker", () => {
@@ -600,15 +557,12 @@ test("parseActiveBranch: a lone auto-submitted prompt is shown too", () => {
 });
 
 test("parseActiveBranch: auto-submitted prompts stay hidden once no process holds them", () => {
-  // A resume rebuilds Claude's conversation from the parent chain, dropping them — so with
-  // no live process, or one started after the interrupt, the thread mirrors that.
   const raw = interruptedToolLog([{ uuid: "q1", parentUuid: "tu", text: "QUEUED-M3", at: "57.005" }]);
   expect(texts(parseActiveBranch(raw))).not.toContain("QUEUED-M3");
   expect(texts(parseActiveBranch(raw, Date.parse("2026-11-18T01:10:00Z")))).not.toContain("QUEUED-M3");
 });
 
 test("parseActiveBranch: an old off-branch prompt beside an interrupted tool stays hidden", () => {
-  // Same tree position, but written long before the interrupt — an abandoned branch.
   const raw = interruptedToolLog([{ uuid: "old", parentUuid: "tu", text: "abandoned", at: "47.000" }]);
   expect(texts(parseActiveBranch(raw, LIVE_BEFORE))).not.toContain("abandoned");
 });
@@ -624,8 +578,8 @@ test("parseActiveBranch: a rewound branch's prompt with no interrupt marker stay
 });
 
 test("parseActiveBranch: a reverted prompt beside a re-sent one stays hidden when the re-send is interrupted", () => {
-  // Esc pre-stream leaves p0 as a bare leaf; the re-send p1 forks past it; Esc again lands a
-  // marker after p1 — no tool_result before it, so p0 is not an auto-submitted prompt.
+  // Esc before the reply starts leaves p0 a bare leaf, and the re-send p1 forks past it. The marker
+  // after p1 has no tool_result before it, so p0 is not an auto-submitted prompt.
   const at = (s: string) => `2026-11-18T01:04:${s}Z`;
   const raw = [
     JSON.stringify({ type: "user", uuid: "a", parentUuid: null, timestamp: at("10.000"), message: { role: "user", content: "first" } }),
@@ -661,10 +615,6 @@ test("parseActiveBranch: a reverted prompt beside a re-sent one stays hidden whe
   expect(texts(parseActiveBranch(raw, LIVE_BEFORE))).toEqual(["first", "reply", "fix the thing", "[Request interrupted by user]"]);
 });
 
-// --- queued_command prompt attachments (messages consumed from the queue mid-turn) ---
-
-// Mirrors the real record shape: a message sent mid-turn and consumed inside a tool loop
-// never becomes a `user` record — only this attachment, on the active branch.
 function queuedRec(opts: {
   uuid: string;
   parentUuid: string | null;
@@ -693,7 +643,6 @@ test("a queued_command prompt attachment becomes a user turn flagged queued", ()
 });
 
 test("a queued attachment carrying an image (array prompt) keeps its text and the image", () => {
-  // A phone send with a photo, absorbed mid-turn: Claude writes the prompt as blocks.
   const prompt = [
     { type: "text", text: "[Image #3] working shows gaps" },
     { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
@@ -711,7 +660,7 @@ test("a queued attachment carrying an image (array prompt) keeps its text and th
 });
 
 test("prompt-mode without origin still maps; task-notification mode stays dropped", () => {
-  // 2 of 69 prompt-mode records in real history lack `origin` — commandMode is the gate.
+  // 2 of 69 prompt-mode records in real history lack `origin`: commandMode decides.
   expect(parseTranscript(queuedRec({ uuid: "q", parentUuid: null, prompt: "no origin", origin: false }))).toHaveLength(1);
   expect(
     parseTranscript(
@@ -726,7 +675,6 @@ test("prompt-mode without origin still maps; task-notification mode stays droppe
 });
 
 test("parseActiveBranch walks through a queued attachment, mid-chain and as leaf", () => {
-  // Mid-chain: the next assistant record parents onto the attachment's uuid.
   const midChain = [
     rec({ uuid: "a", parentUuid: null, role: "user", text: "first" }),
     rec({ uuid: "b", parentUuid: "a", role: "assistant", text: "working" }),
@@ -735,8 +683,6 @@ test("parseActiveBranch walks through a queued attachment, mid-chain and as leaf
   ].join("\n");
   expect(texts(parseActiveBranch(midChain))).toEqual(["first", "working", "queued msg", "done"]);
 
-  // As leaf: between the queue's `remove` and the next assistant append, the attachment
-  // is the deepest node — it must be leaf-eligible or the message vanishes for one poll.
   const asLeaf = [
     rec({ uuid: "a", parentUuid: null, role: "user", text: "first" }),
     rec({ uuid: "b", parentUuid: "a", role: "assistant", text: "working" }),
@@ -744,14 +690,12 @@ test("parseActiveBranch walks through a queued attachment, mid-chain and as leaf
   ].join("\n");
   expect(texts(parseActiveBranch(asLeaf))).toEqual(["first", "working", "queued msg"]);
 
-  // A task-notification attachment is NOT leaf-eligible — the branch stays put.
+  // A task-notification attachment can't be the leaf.
   const notifLeaf = `${asLeaf}\n${queuedRec({ uuid: "n", parentUuid: "q", prompt: "<task-notification>x", commandMode: "task-notification" })}`;
   expect(texts(parseActiveBranch(notifLeaf))).toEqual(["first", "working", "queued msg"]);
 });
 
 test("parseActiveBranch stops at a broken parent link, keeping the intact suffix", () => {
-  // "a" references a parent that was never written (e.g. dropped/rotated head): the walk
-  // stops rather than crashing, yielding the deepest recoverable suffix.
   const raw = [
     rec({ uuid: "a", parentUuid: "missing", role: "user", text: "orphaned head" }),
     rec({ uuid: "b", parentUuid: "a", role: "assistant", text: "reply" }),
@@ -769,8 +713,6 @@ test("parseActiveBranch on a well-formed linear log matches parseTranscript", ()
 });
 
 test("parseActiveBranch falls back to linear for pre-tree logs (no uuid records)", () => {
-  // Records without a `uuid` have no tree to walk but should still render: with no
-  // active leaf, fall back to the linear parse.
   const noUuid =
     '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}\n' +
     '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}';
@@ -805,9 +747,6 @@ test("a bare <agent-message> record (no delivery prefix) is a teammate turn, a q
 });
 
 test("parseActiveBranch crosses a compact_boundary via logicalParentUuid, keeping pre-compaction turns", () => {
-  // Real shape: the boundary has parentUuid null and links to the pre-compaction tip only
-  // through logicalParentUuid; the summary's parent is the boundary. Walking parentUuid
-  // alone stops at the boundary and drops the whole conversation before it.
   const raw = [
     '{"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"first prompt"}}',
     '{"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}',
@@ -822,9 +761,8 @@ test("parseActiveBranch crosses a compact_boundary via logicalParentUuid, keepin
   expect(turns[2]!.compact).toEqual({ command: "/compact" });
 });
 
-// A manual compaction as Claude Code writes it: the boundary (carrying compactMetadata),
-// the summary, a caveat meta record, then the /compact runner record — stamped with its
-// earlier submit time but written after the summary.
+// A manual compaction as Claude Code writes it: the boundary, the summary, a caveat, then the
+// /compact runner record.
 function compaction(meta: object, after: string[] = []): string {
   return [
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "first prompt" }),
@@ -858,8 +796,6 @@ test("parseActiveBranch folds /compact into the summary turn and carries its com
 });
 
 test("parseActiveBranch folds a queued /compact's bare-text echo before the boundary too", () => {
-  // Queued behind a running turn, /compact is first written as bare text; the runner
-  // record still follows the summary.
   const queued = rec({ uuid: "q1", parentUuid: "a1", role: "user", text: "/compact keep the API notes" });
   const turns = parseActiveBranch(compaction({ trigger: "manual" }, [queued]));
   expect(texts(turns)).toEqual(["first prompt", "done", "the summary", "next prompt"]);
@@ -987,10 +923,6 @@ test("parseActiveBranch keeps an auto-compaction's metadata and folds no neighbo
 });
 
 test("parseActiveBranch recovers from a compact_boundary whose logicalParentUuid dangles", () => {
-  // Observed on a real manual /compact: the boundary's logicalParentUuid references a
-  // uuid that exists nowhere in the file. The true pre-compact tip is the newest
-  // mainline record written before the boundary — splice there instead of dropping
-  // every earlier turn.
   const raw = [
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "first prompt" }),
     rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "done" }),
@@ -1014,9 +946,8 @@ test("parseActiveBranch recovers from a compact_boundary with no logicalParentUu
 });
 
 test("parseActiveBranch stitches a session split across files (cwd re-home)", () => {
-  // A cwd move re-homes the JSONL: the new file's first record parents onto a uuid in
-  // the previous file. Callers concatenate the files oldest→newest; the walk must cross
-  // the seam. An abandoned branch in the OLD file stays excluded.
+  // A cwd move continues the session in a new file, whose first record parents onto a uuid in the
+  // old one. Callers join the files oldest first.
   const oldFile = [
     rec({ uuid: "u1", parentUuid: null, role: "user", text: "before move" }),
     rec({ uuid: "a1", parentUuid: "u1", role: "assistant", text: "reply" }),

@@ -1,5 +1,4 @@
-// `liveScripts` resolves verdicts through the persisted store, which must land in the
-// throwaway temp home rather than the real ~/.config/claude0.
+// `liveScripts` persists verdicts, which must land in the temp home, not the real ~/.config/claude0.
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
 import { describe, expect, test, beforeEach, spyOn } from "bun:test";
@@ -24,7 +23,6 @@ import * as reader from "./jsonl-reader";
 // Dead verdicts are terminal AND persisted, so they would otherwise leak between tests.
 beforeEach(() => rmSync(join(CONFIG_DIR, "verdicts"), { recursive: true, force: true }));
 
-/** Batched-probe stand-in: alive iff the path satisfies `isAlive`. */
 const probeWhere = (isAlive: (p: string) => boolean) => async (paths: string[]) => new Map(paths.map((p) => [p, isAlive(p)]));
 
 const line = (o: unknown) => JSON.stringify(o);
@@ -49,7 +47,7 @@ function bashLaunch(id: string, taskId: string | null, cmd = "sleep 99", ts = "2
 const notif = (taskId: string, toolUseId: string, status = "completed") =>
   `<task-notification>\n<task-id>${taskId}</task-id>\n<tool-use-id>${toolUseId}</tool-use-id>\n<status>${status}</status>\n<summary>done</summary>\n</task-notification>`;
 
-// Shapes copied from real Claude Code 2.1.319 records (probe Monitors run 2026-11-07).
+// Shapes copied from real Claude Code 2.1.319 records.
 function monitorLaunch(id: string, taskId: string | null, timeoutMs: number | null = 120000, ts = "2026-11-07T20:38:05.731Z") {
   const use = line({
     type: "assistant",
@@ -144,7 +142,6 @@ describe("Monitor tasks", () => {
   });
 
   test("keeps the newest line of the latest event as its progress", () => {
-    // Lines that arrive together are batched into one event, oldest first.
     const jsonl = [
       ...monitorLaunch("toolu_m", "bmon1"),
       monitorEvent("bmon1", "BUILDING"),
@@ -440,7 +437,6 @@ describe("parseBackgroundTasks", () => {
   });
 
   test("a restart's notice listing several unfinished tasks ends every one of them", () => {
-    // Real shape: one notice, one <task-id> per task the previous process left running.
     const orphans = `<task-notification>\n<task-id>bone</task-id>\n<task-id>btwo</task-id>\n<status>failed</status>\n<summary>2 background tasks didn't finish before the previous session ended</summary>\n</task-notification>`;
     const jsonl = [
       ...bashLaunch("toolu_1", "bone"),
@@ -496,7 +492,7 @@ describe("liveScripts", () => {
   });
 
   test("a pending task without an output path can't be probed and stays visible", async () => {
-    // Hand-built task: launch confirmation without the output-path sentence.
+    // The launch confirmation without its output-path sentence.
     const jsonl = [
       line({
         type: "assistant",
@@ -545,7 +541,7 @@ describe("pendingScripts", () => {
   });
 });
 
-// --- isServiceScript: real labels and commands from transcripts on disk ---
+// The labels and commands in the isServiceScript tests are real, from transcripts on disk.
 
 test("isServiceScript: servers and tunnels are services, by label", () => {
   for (const label of [
@@ -562,7 +558,7 @@ test("isServiceScript: servers and tunnels are services, by label", () => {
 });
 
 test("isServiceScript: a booted server is a service even with no port in its command", () => {
-  // Seed-then-idle servers that held their session in Running as waits.
+  // Servers that seed, then idle.
   expect(
     isServiceScript(
       "Boot a local in-memory Pulse seeded for the SAY NOW click-test",
@@ -598,14 +594,13 @@ test("isServiceScript: a port-binding, tunnel or dev-server command is a service
 });
 
 test("isServiceScript: a run routed through a server, an infra preview or a vite build is a wait", () => {
-  // Real launches the classifier once filed as services, landing their session in Needs You.
   expect(isServiceScript("Play call 185845 through the real server at the call's own pace", "node run.mjs")).toBe(false);
   expect(isServiceScript("Replay one recorded call through the real server on its SAY NOW copy", "node run3.mjs")).toBe(false);
   expect(isServiceScript("Preview the prod stack read-only to confirm the new schedule", "pulumi preview --stack prod")).toBe(false);
   expect(isServiceScript("Run typecheck, the full test suite and the build", "npm run typecheck; npm test; npx vite build")).toBe(false);
   expect(isServiceScript("Build, then seed the dev database", "bun run build && bun run dev-seed")).toBe(false);
   expect(isServiceScript("Preview the dev stack", "pulumi up --dry-run --stack dev")).toBe(false);
-  // …while a preview server on a port stays a service.
+  // A preview server on a port stays a service.
   expect(isServiceScript("Start the preview of main e7146a0 on port 8796", "node boot.mjs")).toBe(true);
 });
 
@@ -654,7 +649,6 @@ test("isServiceScript: a client's port flag, an org named like a tool, or a hyph
 });
 
 test("isServiceScript: only a bare PORT= binds a port — a client's *_PORT= setting does not", () => {
-  // A ClickHouse backfill whose client CLICKHOUSE_PORT= setting used to file it as a service.
   expect(
     isServiceScript(
       "c=$(aws secretsmanager get-secret-value --secret-id maestro/canary/clickhouse) && CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PORT=8124",
@@ -764,7 +758,7 @@ describe("scanAgentScripts", () => {
     const first = await scanAgentScripts(SESSION);
     expect(await scanAgentScripts(SESSION, first)).toBe(first);
 
-    // a1 is rewritten WITHOUT its mtime moving past the scan: it must not be re-read.
+    // a1 is rewritten without its mtime moving past the scan, so it must not be re-read.
     agentFile("agent-a1.jsonl", bashLaunch("toolu_1", "bstale"), 1000);
     agentFile("agent-a2.jsonl", bashLaunch("toolu_2", "bnew"), 2000);
     const second = await scanAgentScripts(SESSION, first);
@@ -773,8 +767,7 @@ describe("scanAgentScripts", () => {
   });
 
   test("finds agent transcripts under another project dir than the session's transcript", async () => {
-    // A session that moved into a worktree: the agent's file lands under the worktree's
-    // project dir, the transcript stays in the base repo's.
+    // The session moved into a worktree.
     agentFile("agent-a1.jsonl", bashLaunch("toolu_1", "bworktree"), 1000, "repo--worktrees-x");
     agentFile("agent-a2.jsonl", bashLaunch("toolu_2", "bother"), 1000, "repo");
     writeFileSync(join(PROJECTS, "repo", "other.jsonl"), ""); // another session's dir is not swept in
@@ -791,7 +784,7 @@ describe("scanAgentScripts", () => {
   });
 });
 
-// Shapes copied from a real Claude Code workflow launch and completion (2026-11-16).
+// Shapes copied from a real Claude Code workflow launch and completion.
 function workflowLaunch(id: string, taskId: string | null, runDir = "/p/sess/subagents/workflows/wf_1") {
   const use = line({
     type: "assistant",
@@ -962,7 +955,6 @@ describe("workflowProgress", () => {
     rmSync(RUN, { recursive: true, force: true });
     mkdirSync(RUN, { recursive: true });
   };
-  // One agent of the run: its meta (with the phase) and a transcript, done or still going.
   const agent = (id: string, phase: string | null, done: boolean, startedAt: number) => {
     writeFileSync(
       join(RUN, `agent-${id}.meta.json`),

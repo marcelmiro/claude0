@@ -1,9 +1,7 @@
 /**
- * Claude Code (seen in 2.1.330) records a long paste in a user prompt wrapped as
- * `\n\n<pasted_content id="07a9">\n…\n</pasted_content id="07a9">\n`. Portkey's sends go
- * through tmux paste, so a long phone message lands wrapped. Every reader that shows or
- * matches prompt text unwraps it, or the phone's optimistic bubble never matches the
- * landed turn and stays pending forever.
+ * Claude Code (seen in 2.1.330) wraps a long paste in a user prompt like this, and portkey's sends go
+ * through tmux paste. Every reader that shows or matches prompt text must unwrap it, or the phone's
+ * optimistic bubble never matches the landed turn and stays pending forever.
  */
 const PASTED = /\n*<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">\n*/g;
 

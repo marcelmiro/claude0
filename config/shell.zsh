@@ -1,6 +1,3 @@
-# Claude0-owned shell integration. Prompt, aliases, history, completion, and other
-# interactive behavior belong to dotfiles.
-
-# Make the installed Claude0 command and its Bun runtime available without taking
-# ownership of the rest of the user's PATH.
+# Only the PATH the claude0 command and its Bun runtime need. Everything interactive (prompt,
+# aliases, history, completion) belongs to dotfiles.
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"

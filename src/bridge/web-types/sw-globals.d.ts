@@ -1,5 +1,4 @@
-// lib.webworker types a worker's global scope as a dedicated worker's; sw.js runs as a
-// service worker, so its scope gets the service-worker members and events it uses. Only
+// lib.webworker types a dedicated worker's global scope; sw.js runs as a service worker. Only
 // tsconfig.sw.json includes this file.
 export {};
 declare global {

@@ -1,14 +1,7 @@
 /**
- * Integration coverage for the generated `pretooluse.sh` detached-approval branch,
- * exercising the real installed-shape script (written by `setup()`) against a
- * stubbed `tmux` on PATH. Not pure — spawns bash — but it's the only thing that
- * pins the no-needless-hold rule: an away session must NOT block on calls Claude would
- * auto-approve (bypassPermissions/auto modes, read-only tools), or autonomous/
- * subagent-heavy runs stall up to 600s per call — and must not block at all when
- * no phone is watching (no fresh bridge-consumer marker: nobody could answer).
- * Tools that CAN prompt, with a phone watching, must still block-poll.
- *
- * `home` helper first — `setup()` writes the hook under the temp $HOME root.
+ * The installed `pretooluse.sh` against a stubbed `tmux`. A hold stalls the session for up to 600s
+ * per call, so an away session must not block on calls Claude would auto-approve, or when no phone
+ * is watching (nobody could answer). Tools that can prompt, with a phone watching, must block-poll.
  */
 
 import "../test/helpers/home";
@@ -23,19 +16,15 @@ const decisionsDir = `${TEST_HOME}/.config/claude0/decisions`;
 const pendingDir = `${TEST_HOME}/.config/claude0/pending`;
 
 beforeAll(async () => {
-  // Every test file in a run shares TEST_HOME, and `setup()` only rewrites a script when
-  // the installed HOOK_VERSION is older — so without this the suite can assert against a
-  // script another file left there. The config goes too: a leftover client role
-  // (written by cli.test.ts's client-setup tests) would make setup() skip the fresh hook install entirely.
+  // Test files share TEST_HOME, and `setup()` rewrites a script only when the installed
+  // HOOK_VERSION is older, so another file's script would be tested instead. A leftover client
+  // role in the config would skip the hook install.
   rmSync(hookPath, { force: true });
   rmSync(`${TEST_HOME}/.config/claude0/config.json`, { force: true });
-  await setup(); // writes the real pretooluse.sh under TEST_HOME/.config/claude0/hooks
+  await setup();
 
-  // Stub `tmux`. Default is a detached session: a session name exists
-  // (display-message) but no client is attached (list-clients prints nothing).
-  // STUB_ACTIVITY=<epoch> flips it to attached, reporting that client_activity —
-  // the attached-but-idle presence path (the client_activity branch must precede
-  // the bare list-clients one; both args match the wider pattern).
+  // Answers as a detached session unless STUB_ACTIVITY=<epoch seconds> is set. The client_activity
+  // branch must come before the list-clients one: its arguments match both.
   rmSync(stubBin, { recursive: true, force: true });
   mkdirSync(stubBin, { recursive: true });
   writeFileSync(
@@ -51,12 +40,8 @@ interface HookResult {
   pendingWritten: boolean;
 }
 
-/**
- * Run the generated hook with `payload` on stdin against the stubbed tmux.
- * A fresh bridge-consumer marker (phone watching) is the default — the hold branch
- * is unreachable without one; `phoneWatching: false` removes it. `clientActivity`
- * makes the stubbed session attached with that keystroke epoch.
- */
+/** `phoneWatching` defaults to true, since the hold branch is unreachable without a fresh
+ *  bridge-consumer marker. `clientActivity`: attached, last keystroke at that epoch (seconds). */
 async function runHook(
   payload: { session_id: string },
   opts: { timeoutMs?: number; phoneWatching?: boolean; clientActivity?: number } = {},
@@ -79,8 +64,8 @@ async function runHook(
     },
   });
 
-  // Block-polling tools never exit on their own here — kill after a beat and
-  // treat "pending file written" as proof it entered the block branch.
+  // A blocked hook never exits on its own here: kill it, and take a written pending file as
+  // proof that it blocked.
   const timeoutMs = opts.timeoutMs ?? 0;
   let timer: Timer | undefined;
   if (timeoutMs > 0) timer = setTimeout(() => proc.kill(), timeoutMs);
@@ -105,11 +90,10 @@ const base = (overrides: object) => ({
 });
 
 test("detached + read-only tool (Read) exits neutral — no block, no pending", async () => {
-  // timeoutMs guards regression: if the gate is removed, Read would block here —
-  // the kill makes that a clean failure (non-zero exit + pending written) not a hang.
+  // If the gate goes missing the hook blocks: the timeout makes that a failure, not a hang.
   const r = await runHook(base({ tool_name: "Read", tool_input: { file_path: "/etc/hosts" } }), { timeoutMs: 5000 });
   expect(r.exitCode).toBe(0);
-  expect(r.stdout.trim()).toBe(""); // neutral fall-through, no permissionDecision
+  expect(r.stdout.trim()).toBe("");
   expect(r.pendingWritten).toBe(false);
 });
 
@@ -183,12 +167,11 @@ test("a recent desk keystroke wins over a watching phone — no block", async ()
 });
 
 test("the blocked hook stamps its OWN pid on the marker (readers probe it for liveness)", async () => {
-  // Must be read while the hook is still blocked: once a decision lands, the hook consumes
-  // it and `rm -f`s the marker before exiting, so a post-exit read finds nothing.
+  // Read while the hook is still blocked: it removes the marker before it exits.
   const sid = "itest-pid";
   rmSync(`${decisionsDir}/${sid}.json`, { force: true });
   rmSync(`${pendingDir}/${sid}.json`, { force: true });
-  writeFileSync(`${TEST_HOME}/.config/claude0/bridge-consumer`, ""); // fresh marker — the hold branch needs a watching phone
+  writeFileSync(`${TEST_HOME}/.config/claude0/bridge-consumer`, ""); // a phone is watching
   const payload = base({ tool_name: "Bash", session_id: sid, tool_input: { command: "echo hi" } });
   const proc = Bun.spawn(["bash", hookPath], {
     stdin: Buffer.from(JSON.stringify(payload)),
@@ -203,14 +186,12 @@ test("the blocked hook stamps its OWN pid on the marker (readers probe it for li
   proc.kill();
   await proc.exited;
 
-  // `$$` in the template is the spawned bash's own pid — exact equality, not just a
-  // typeof check, so a broken escaping (`"$"`, an empty field) can't slip through.
+  // The exact pid, not a typeof check, so a broken `$$` escape in the template can't slip through.
   expect(raw).toMatchObject({ pid: proc.pid });
 });
 
 test("detached + Bash (default mode) STILL block-polls and honors an allow decision", async () => {
-  // Pre-place the decision so the first poll iteration resolves immediately —
-  // reaching the allow JSON proves the call took the (correct) block branch.
+  // Placed up front, so the first poll finds it: the allow JSON proves the call took the block branch.
   const sid = "itest-bash";
   mkdirSync(decisionsDir, { recursive: true });
   writeFileSync(`${decisionsDir}/${sid}.json`, JSON.stringify({ decision: "allow" }));

@@ -20,7 +20,6 @@ afterEach(async () => {
   await rm(projectsDir, { recursive: true, force: true });
 });
 
-/** Seed a worktree project folder with one session's jsonl. */
 async function seedWorktree(): Promise<{ srcDir: string; srcFile: string }> {
   const srcDir = `${projectsDir}/${enc(WORKTREE)}`;
   await mkdir(srcDir, { recursive: true });
@@ -53,10 +52,9 @@ test("is idempotent — second call still returns base and leaves file in place"
 
 test("no-op when the worktree directory still exists → resumes in place", async () => {
   await seedWorktree();
-  const liveWorktree = `${projectsDir}/live-worktree`; // a real dir that exists
+  const liveWorktree = `${projectsDir}/live-worktree`;
   await mkdir(liveWorktree, { recursive: true });
 
-  // Point the encoded source folder at the live path so the jsonl is found there.
   const liveSrcDir = `${projectsDir}/${enc(liveWorktree)}`;
   await mkdir(liveSrcDir, { recursive: true });
   await writeFile(`${liveSrcDir}/${SID}.jsonl`, "{}\n");
@@ -71,7 +69,6 @@ test("no-op for a non-worktree session (repoPath === baseRepoPath)", async () =>
   expect(result).toBe(BASE);
 });
 
-/** Seed a base-repo copy of the session (the live conversation after cwd moved to base). */
 async function seedBase(content: string, mtimeSec: number): Promise<string> {
   const destDir = `${projectsDir}/${enc(BASE)}`;
   await mkdir(destDir, { recursive: true });
@@ -82,15 +79,14 @@ async function seedBase(content: string, mtimeSec: number): Promise<string> {
 }
 
 test("consolidates duplicates: keeps the newest (base) copy, deletes the stale worktree copy", async () => {
-  const { srcFile } = await seedWorktree(); // frozen worktree copy (deleted worktree)
-  await utimes(srcFile, 1000, 1000); // older
-  const live = "{}\n".repeat(50); // larger, superset-ish
-  const destFile = await seedBase(live, 2000); // newer + bigger = the live conversation
+  const { srcFile } = await seedWorktree();
+  await utimes(srcFile, 1000, 1000);
+  const live = "{}\n".repeat(50);
+  const destFile = await seedBase(live, 2000); // newer and bigger
 
   const result = await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
   expect(result).toBe(BASE);
 
-  // Live base copy kept intact; stale worktree copy removed.
   expect(await Bun.file(destFile).exists()).toBe(true);
   expect(await Bun.file(destFile).text()).toBe(live);
   expect(await Bun.file(srcFile).exists()).toBe(false);
@@ -104,19 +100,18 @@ test("never clobbers a newer base copy with an older worktree copy", async () =>
 
   await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
 
-  // Base content is the live one, not overwritten by the worktree copy.
   expect(await Bun.file(destFile).text()).toBe(live);
 });
 
 test("safety: does not delete a straggler larger than the kept copy", async () => {
   const { srcFile } = await seedWorktree();
-  // Worktree copy is OLDER but LARGER (a possible divergence) → must be preserved, not discarded.
+  // Older but larger: it may hold turns the kept copy doesn't.
   await writeFile(srcFile, "x".repeat(500));
   await utimes(srcFile, 1000, 1000);
-  const destFile = await seedBase("small\n", 2000); // newer but smaller = kept
+  const destFile = await seedBase("small\n", 2000);
 
   await recoverWorktreeTranscript(SID, WORKTREE, BASE, projectsDir);
 
   expect(await Bun.file(destFile).exists()).toBe(true);
-  expect(await Bun.file(srcFile).exists()).toBe(true); // larger straggler left alone
+  expect(await Bun.file(srcFile).exists()).toBe(true);
 });

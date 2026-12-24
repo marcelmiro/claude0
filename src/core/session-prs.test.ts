@@ -46,7 +46,7 @@ test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, r
   expect(Object.keys(first!.worktrees)).toEqual(["/home/u/dev/api/.claude/worktrees/tf-1"]);
   expect(first!.files[transcript]).toBe(Bun.file(transcript).size);
 
-  // only the appended bytes are read; a re-touched PR moves to the front of the recency order
+  // A re-touched PR moves to the front of the recency order.
   appendFileSync(transcript, prOp("https://github.com/acme/api/pull/1417", "edited"));
   const second = await scanSessionPrs(SID, first!, dir);
   expect(second!.refs["acme/api#1417"]!).toBeGreaterThan(second!.refs["acme/web#1818"]!);
@@ -54,12 +54,12 @@ test("scanSessionPrs: tagged PRs and worktree edits from every repo; mentions, r
 });
 
 test("scanSessionPrs: every transcript file of the session counts, and a line still being written is read whole next pass", async () => {
-  // ADR 29: EnterWorktree moved the session to a second project dir — the PR tagged in the first file stays
+  // EnterWorktree moved the session to a second project dir (ADR 29).
   mkdirSync(`${dir}/-home-u-dev-api-wt`);
   const older = `${dir}/-home-u-dev-api-wt/${SID}.jsonl`;
   writeFileSync(older, prOp("https://github.com/acme/api/pull/90"));
   const { utimesSync } = await import("fs");
-  utimesSync(older, new Date(1_000_000), new Date(1_000_000)); // mtime orders the chain: oldest first
+  utimesSync(older, new Date(1_000_000), new Date(1_000_000)); // mtime orders the files, oldest first
   const line = prOp("https://github.com/acme/api/pull/123");
   appendFileSync(transcript, line.slice(0, 30)); // mid-write: no newline yet
   const first = await scanSessionPrs(SID, undefined, dir);
@@ -105,7 +105,7 @@ test("bashClaims: only a segment that is a push or a PR create claims, in the ch
   // the Bash tool keeps its cwd between calls: a plain push acts in the shell's cwd going in
   expect(bashClaims("git push -u origin HEAD", wt("e"))).toEqual({ worktrees: [wt("e")], creates: false });
   expect(bashClaims(`cd ${wt("f")} && git push`, wt("e"))).toEqual({ worktrees: [wt("f")], creates: false });
-  // the shell expands ~; a path kept as "~/…" never resolves to a directory
+  // The shell expands an unquoted ~; a path kept as "~/…" never resolves to a directory.
   const home = `${homedir()}/dev/api/.claude/worktrees`;
   expect(bashClaims("cd ~/dev/api/.claude/worktrees/g && gh pr create --title x 2>&1 | tail -1")).toEqual({
     worktrees: [`${home}/g`],
@@ -202,7 +202,7 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree
   expect(scan.refs["acme/web#1818"]).toBeUndefined(); // cwd alone: the session never worked in /root
 
-  // worktree cleaned up: the pinned number still finds it; landed PRs aren't looked up again
+  // The worktree is cleaned up, and landed PRs aren't looked up again.
   rmSync(wt, { recursive: true });
   byNumber.length = 0;
   lookup.byNumber = async (slug, n) => (byNumber.push(`${slug}#${n}`), n === 1438 ? found(slug, n, "merged") : { state: "none" });
@@ -222,7 +222,7 @@ test("sessionPullRequests: the measured checkout's PR is pinned once the session
   };
   expect((await sessionPullRequests(scan, root, lookup)).prs.map((p) => p.number)).toEqual([77]);
   expect(scan.refs["acme/web#77"]).toBe(2);
-  // cleaned up: the card measures the base checkout again (default branch, no PR) and #77 shows merged
+  // Cleaned up: the card measures the base checkout again, which has no PR.
   rmSync(root, { recursive: true });
   const after = await sessionPullRequests(scan, `${dir}/web`, lookup);
   expect(after.prs.map((p) => `${p.number}:${p.state}`)).toEqual(["77:merged"]);
@@ -263,7 +263,7 @@ test("sessionPullRequests: an unresolvable ref is left out, and no repo/no scan 
     byNumber: async () => ({ state: "none" }),
   };
   const scan: PrScan = { files: {}, seq: 1, refs: { "acme/x#5": 1 }, worktrees: {}, creates: [] };
-  // the ref is real but gh couldn't resolve it: the set is incomplete, so the card can't say "all merged"
+  // The ref is real but gh couldn't resolve it, so the card can't say "all merged".
   expect(await sessionPullRequests(scan, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: false });
   expect(await sessionPullRequests(null, null, lookup)).toEqual({ repo: "", branch: { state: "none" }, prs: [], complete: true });
 });

@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# EBS snapshot lifecycle for the dev VM, via DLM (the console can't do sub-daily —
-# the 4-hourly cadence needs the CLI). Two schedules on volumes tagged
-# claude0-backup=true: 4-hourly kept 3 days (uncommitted-work granularity) and daily
-# kept 14 days. Idempotent: skips policies whose description already exists.
-#
-#   ./dlm-policies.sh [--region eu-central-1]
-#
-# Also checks for the budget guardrail, and prints how to create it when it's missing:
-# an action-enabled AWS Budget that STOPS the instance past the monthly threshold —
-# nothing else stops billing when credits run out. Run with credentials that may create IAM roles.
+# EBS snapshot lifecycle for the dev VM's volumes tagged claude0-backup=true. By CLI because the
+# console can't do the 4-hourly cadence. Run with credentials that may create IAM roles.
+# Also says how to create the budget that stops the instance when it's missing: nothing else stops
+# billing when credits run out.
 set -euo pipefail
 
 REGION="eu-central-1"
@@ -24,7 +18,6 @@ note() { printf '[dlm] %s\n' "$*"; }
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 ROLE_NAME="AWSDataLifecycleManagerDefaultRole"
 
-# The DLM service role: AWS's managed default, created once per account.
 if ! aws iam get-role --role-name "$ROLE_NAME" >/dev/null 2>&1; then
   note "creating $ROLE_NAME"
   aws dlm create-default-role --resource-type snapshot --region "$REGION" 2>/dev/null || {
@@ -34,9 +27,8 @@ if ! aws iam get-role --role-name "$ROLE_NAME" >/dev/null 2>&1; then
       --policy-arn arn:aws:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole
   }
 fi
-# Read the ARN from the role itself: `dlm create-default-role` makes it at path `/`,
-# the manual fallback at `/service-role/` — a hardcoded path points policies at a
-# role that doesn't exist, which only surfaces when the first snapshot fails.
+# Read the ARN from the role: `dlm create-default-role` makes it at path `/`, the fallback above at
+# `/service-role/`, and a wrong path only surfaces when the first snapshot fails.
 ROLE_ARN=$(aws iam get-role --role-name "$ROLE_NAME" --query Role.Arn --output text)
 
 create_policy() {
@@ -69,17 +61,13 @@ JSON
     --policy-details "$schedule" >/dev/null
 }
 
-# 4-hourly × 18 slots = 3 days of uncommitted-work granularity.
 create_policy "claude0-4hourly-3d" 4 HOURS 18 '"09:00"'
-# Daily × 14 — the deeper undo ladder.
 create_policy "claude0-daily-14d" 24 HOURS 14 '"03:00"'
 
 note "policies: $(aws dlm get-lifecycle-policies --region "$REGION" --query 'Policies[].Description' --output text)"
 note "remember: tag the root volume claude0-backup=true, and measure FullSnapshotSizeInBytes deltas for a day before considering hourly (build caches inflate incrementals)."
 
-# ── Budget guardrail ───────────────────────────────────────────────────────────
-# Never created here: its action needs its own IAM role, so print the console pointer
-# rather than half-configure it.
+# Not created here: its action needs its own IAM role, which the console flow creates.
 if aws budgets describe-budgets --account-id "$ACCOUNT" \
     --query "Budgets[?BudgetName=='vm-stop']" --output text 2>/dev/null | grep -q .; then
   note "budget guardrail exists"

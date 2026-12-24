@@ -1,10 +1,3 @@
-/**
- * Host-provisioning planner: pure verdicts + exact commands from a probed
- * system state (no root/systemd needed), the thin executor's set -e semantics,
- * the bridge-port action, and the guided-stop checklist. probeSystemState is
- * deliberately untested — it is read-only glue over probe()/existsSync.
- */
-
 import "../../test/helpers/home";
 import { TEST_HOME } from "../../test/helpers/home";
 import { test, expect } from "bun:test";
@@ -22,7 +15,6 @@ const ctx: ProvisionContext = {
   bridgePort: "8473",
 };
 
-/** A fully provisioned, fully authed host — every step reads done. */
 function satisfied(overrides: Partial<SystemState> = {}): SystemState {
   return {
     systemd: true,
@@ -59,8 +51,6 @@ function step(steps: ProvisionStep[], id: string): ProvisionStep {
   return found;
 }
 
-// --- execution order & batching ---
-
 test("steps are batched sudo-first in the notes' execution order", () => {
   const steps = planProvision(satisfied(), ctx);
   expect(steps.map((s) => s.id)).toEqual([
@@ -89,10 +79,8 @@ test("steps are batched sudo-first in the notes' execution order", () => {
 test("a satisfied host plans no runnable step (units-enable stays idempotent)", () => {
   const steps = planProvision(satisfied(), ctx);
   const runnable = steps.filter((s) => s.verdict === "run").map((s) => s.id);
-  expect(runnable).toEqual(["units-enable"]); // enable is idempotent and always re-asserted
+  expect(runnable).toEqual(["units-enable"]);
 });
-
-// --- per-step verdicts & commands ---
 
 test("packages: jq is dropped, netcat-openbsd is in, missing installs via one apt pass", () => {
   expect(HOST_PACKAGES).not.toContain("jq");
@@ -156,12 +144,10 @@ test("timezone: defaults to the wanted zone, runs only on mismatch, blocked with
 });
 
 test("needrestart and apparmor keep their compound guards", () => {
-  // needrestart: dir present ∧ conf absent is the only run case
   expect(step(planProvision(satisfied({ needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe("run");
   expect(step(planProvision(satisfied({ needrestartDirPresent: false, needrestartConfPresent: false }), ctx), "needrestart").verdict).toBe(
     "done",
   );
-  // apparmor: parser missing drops the reload but still writes the profile
   const noParser = step(planProvision(satisfied({ apparmorProfilePresent: false, apparmorParserPresent: false }), ctx), "apparmor");
   expect(noParser.commands.map((c) => c.argv)).toEqual([["sudo", "tee", "/etc/apparmor.d/bwrap"]]);
   expect(step(planProvision(satisfied({ apparmorDirPresent: false, apparmorProfilePresent: false }), ctx), "apparmor").verdict).toBe(
@@ -186,7 +172,7 @@ test("bun/claude install via the official installer scripts only when missing", 
   expect(step(planProvision(satisfied(), ctx), "bun").verdict).toBe("done");
   expect(step(planProvision(satisfied(), ctx), "claude").verdict).toBe("done");
   const steps = planProvision(satisfied({ bunPresent: false, claudePresent: false, claudeAuthed: false }), ctx);
-  // pipefail: a failed curl must fail the step, not feed the shell empty stdin
+  // Without pipefail a failed curl feeds the shell empty stdin and the step passes.
   expect(step(steps, "bun").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
   expect(step(steps, "bun").commands[0]!.argv[2]).toContain("https://bun.sh/install");
   expect(step(steps, "claude").commands[0]!.argv[2]).toStartWith("set -o pipefail; ");
@@ -205,10 +191,8 @@ test("units: stale product units are copied from config/units and all four enabl
   expect(enable.commands[0]!.argv).toEqual(["systemctl", "--user", "daemon-reload"]);
   const enables = enable.commands.slice(1);
   expect(enables.map((c) => c.argv[3])).toEqual([...PRODUCT_UNITS]);
-  expect(enables.every((c) => c.allowFailure === true)).toBe(true); // one broken unit must not stop the rest
-  // snapshot-check is never touched
+  expect(enables.every((c) => c.allowFailure === true)).toBe(true);
   expect(steps.flatMap((s) => s.commands).some((c) => c.argv.join(" ").includes("snapshot-check"))).toBe(false);
-  // without systemd both unit steps are blocked
   const blocked = planProvision(satisfied({ systemd: false, staleUnits: ["tmux.service"] }), ctx);
   expect(step(blocked, "units").verdict).toBe("blocked");
   expect(step(blocked, "units-enable").verdict).toBe("blocked");
@@ -221,21 +205,16 @@ test("bridge port: done on the default port, recorded once when non-default", ()
   expect(step(planProvision(satisfied({ systemd: false }), ctx), "bridge-port").verdict).toBe("blocked");
 });
 
-// --- bridge env action ---
-
 test("ensureBridgeEnv writes nothing on the default port and appends a missing non-default port once", () => {
   const path = `${TEST_HOME}/.config/claude0/bridge.env`;
   rmSync(path, { force: true });
   ensureBridgeEnv(ctx);
   expect(existsSync(path)).toBe(false);
-  // a fresh host: the file and its directory don't exist yet
   ensureBridgeEnv({ ...ctx, bridgePort: "9000" });
   ensureBridgeEnv({ ...ctx, bridgePort: "9000" });
   expect(readFileSync(path, "utf8").match(/^CLAUDE0_BRIDGE_PORT=9000$/gm)).toHaveLength(1);
   rmSync(path, { force: true });
 });
-
-// --- executor ---
 
 function fakeExec(codes: Record<string, number> = {}) {
   const ran: string[] = [];
@@ -255,7 +234,7 @@ test("executeProvision runs only runnable steps' commands, prints [setup]/[skip]
   const { ran, exec } = fakeExec();
   await executeProvision(steps, ctx, (line) => lines.push(line), exec);
   expect(ran.some((c) => c.startsWith("sudo fallocate"))).toBe(true);
-  expect(ran.some((c) => c.startsWith("sudo apt-get"))).toBe(false); // packages step was done
+  expect(ran.some((c) => c.startsWith("sudo apt-get"))).toBe(false);
   expect(lines.some((l) => l.includes("[setup]") && l.includes("swapfile"))).toBe(true);
   expect(lines.some((l) => l.includes("[setup]") && l.includes("packages already present"))).toBe(true);
 });
@@ -265,7 +244,7 @@ test("a failed required command aborts naming the step; allowFailure continues w
   const { exec } = fakeExec({ "sudo fallocate -l 16G /swapfile": 1 });
   await expect(executeProvision(steps, ctx, () => {}, exec)).rejects.toThrow("provisioning failed at swap");
 
-  // sysctl --system is allowFailure: the run survives and later steps still execute
+  // sysctl --system is allowFailure
   const reload = planProvision(satisfied({ sysctlFilePresent: false }), ctx);
   const failing = fakeExec({ "sudo sysctl --system": 1 });
   await expect(executeProvision(reload, ctx, () => {}, failing.exec)).resolves.toBeUndefined();
@@ -280,8 +259,6 @@ test("executeProvision fires the bridge-port action", async () => {
   expect(readFileSync(path, "utf8")).toMatch(/^CLAUDE0_BRIDGE_PORT=9000$/m);
   rmSync(path, { force: true });
 });
-
-// --- guided stops & dry run ---
 
 test("guided stops list exactly the unauthenticated tools with exact commands; pairing line always prints", () => {
   const all = guidedStops(satisfied({ claudeAuthed: false, ghAuthed: false, tailscaleUp: false }), ctx);

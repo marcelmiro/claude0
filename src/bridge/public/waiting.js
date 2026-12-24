@@ -1,5 +1,3 @@
-// What a screen shows while it waits on the network (shared/wait-state.js): the
-// connection pill, the thread skeleton, and the sending and running tags.
 import { useEffect, useState } from "preact/hooks";
 import { connectionState, offlineLabel, sendingLabel, QUIET_MS } from "/wait-state.js";
 import { html } from "./markup.js";
@@ -9,10 +7,8 @@ import { listConfirmedAt, listUnconfirmedSince, threadUnconfirmedSince } from ".
 import { streamLostAt } from "./stream.js";
 import { fmtElapsed, useTick } from "./turn.js";
 
-// The one place a screen talks about the connection (docs/portkey.md § Wait states): a peach
-// "syncing" pill once the shown data has been unconfirmed for 1.5s, a red "offline" one on
-// evidence the link is down (`connectionState`). `list`: Home's, which adds how old the
-// list is; the session title row has no room for it.
+// The one place a screen talks about the connection (docs/portkey.md § Wait states). `list`:
+// Home's, which adds how old the list is; the session title row has no room for it.
 /** @param {{ list?: boolean }} props */
 export function ConnPill({ list }) {
   useTick(true);
@@ -28,12 +24,9 @@ export function ConnPill({ list }) {
   return html`<span class="connpill down">${list ? offlineLabel(listConfirmedAt, now) : "offline"}</span>`;
 }
 
-// A thread with nothing to show yet: its shape, still, in the thread's own layout — never
-// words about the connection (ConnPill has those), so it reads the same slow or offline.
-// Held back 300ms so a fast load never flashes it. The shape is what an opened session
-// almost always shows: the tail of one assistant reply taller than the screen, so a single
-// bubble filling the thread, bottom-aligned, overflow clipped at the top.
-// Line widths in %, paragraph by paragraph — ragged, as wrapped text never fills the bubble.
+// Never says anything about the connection (ConnPill does), and waits 300ms so a fast load never
+// flashes it. The shape is what an opened session almost always shows: the tail of one assistant
+// reply taller than the screen. Line widths in %, paragraph by paragraph.
 const REPLY_TAIL = [
   [91, 84, 88, 47],
   [86, 92, 79, 90, 38],
@@ -55,10 +48,6 @@ export function ThreadSkeleton() {
   </div>`;
 }
 
-// Tag on an optimistic send (in its bubble, or under an attachment-only send's images) that
-// appears only after the send has lingered (`sendingLabel`) — on the happy path the bridge
-// confirms within a second and the tag never shows. `since`: when it was sent (mount time
-// when the caller has none).
 /** @param {{ since?: number }} props */
 export function SendingTag({ since }) {
   const [mounted] = useState(() => Date.now());
