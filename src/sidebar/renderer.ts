@@ -820,7 +820,7 @@ export function runSidebarRenderer(): void {
     await resumeOrRevisit(win, id, s?.repoPath ?? fallbackPath, () => {
       // an archive older than RECENT still hides a live session (composeSessions
       // re-applies archivedAt) — cleared here, never via discovery
-      const restored = applyVerb(() => store.reopen(id, Date.now()).archived);
+      const restored = applyVerb(() => store.reopen(id, Date.now()));
       if (d) return d.kind === "snoozed" ? `unparked — was snoozed until ${fmtWakeAbs(d.until, opened)}` : `unblocked — was: ${d.note}`;
       return restored ? "restored" : null;
     });
