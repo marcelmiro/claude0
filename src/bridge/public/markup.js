@@ -32,7 +32,7 @@ function codeBlock(source) {
   if (inColumns(source)) return `<pre class="cols"><code>${escapeCode(source)}\n</code></pre>\n`;
   const lines = source
     .split("\n")
-    .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${wholeWords(escapeCode(l))}\n</span>`);
+    .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${wholeWords(l)}\n</span>`);
   return `<pre><code>${lines.join("")}</code></pre>\n`;
 }
 const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
@@ -40,8 +40,11 @@ const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too litt
 // A browser breaks a line after any hyphen, which splits `--flag` and dates. A word short enough
 // to fit a phone line at the deepest indent, inside a nested list, stays whole; a longer one may
 // break anywhere.
-const wholeWords = (/** @type {string} */ safe) =>
-  safe.replace(/\S+/g, (w) => (w.length <= MAX_WHOLE && w.includes("-") ? `<span class="nb">${w}</span>` : w));
+const wholeWords = (/** @type {string} */ line) =>
+  line
+    .split(/(\s+)/)
+    .map((w) => (w.length <= MAX_WHOLE && w.includes("-") ? `<span class="nb">${escapeCode(w)}</span>` : escapeCode(w)))
+    .join("");
 const MAX_WHOLE = 20;
 
 // Wrapping would garble it: box drawing, or two lines with a word after a 2+ space gap that

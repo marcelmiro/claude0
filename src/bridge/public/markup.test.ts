@@ -19,6 +19,7 @@ test("a code block wraps line by line, each line knowing its own indent", () => 
 });
 
 test("a flag or a date stays whole, a long path may break", () => {
+  expect(fence('"--older-than"')).toContain('<span class="nb">&quot;--older-than&quot;</span>'); // measured before escaping
   const long = "--twenty-one-letters-"; // 21: deep in a nested list it would be cut off
   const html = fence(`run --older-than 2026-12-22 ${long}`);
   expect(html).toContain('run <span class="nb">--older-than</span> <span class="nb">2026-12-22</span> ' + long);
