@@ -674,15 +674,20 @@
       /* Inline code, code blocks and blockquotes are tap-to-copy (see assistantTap). The pill
          bg is the cue for inline code; blocks get an explicit "copy" hint in a header strip —
          the code's top padding reserves it so the hint never sits on the first line of code.
-         The code scrolls sideways inside the block, so the hint stays pinned to its corner.
+         Lines wrap, the wrapped part hanging 2 characters past the line's own indent (--in,
+         codeBlock in markup.js). A block in columns (.cols) pans inside the pre instead, so the
+         hint stays pinned to its corner; it gets no pressed-state filter, which turns the pre
+         into a new layer under a finger that may be starting a pan.
          A quote gets no hint (a strip would shove prose around) — just the pressed-state
          accent on its rule. */
       .bubble.md code { background: var(--code-bg); border-radius: 4px; padding: 1px 4px; font-family: "SF Mono", ui-monospace, monospace; font-size: 13px; cursor: pointer; }
       .bubble.md code:active { background: var(--hover); }
       .bubble.md pre { position: relative; background: var(--code-bg); border-radius: 8px; padding: 0; overflow: hidden; margin: 6px 0; cursor: pointer; }
       .bubble.md pre::after { content: "copy"; position: absolute; top: 6px; right: 9px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--dim-text); pointer-events: none; }
-      .bubble.md pre:active { filter: brightness(1.25); }
-      .bubble.md pre code { display: block; overflow-x: auto; background: none; padding: 22px 10px 10px; color: var(--mint); white-space: pre; }
+      .bubble.md pre:not(.cols):active { filter: brightness(1.25); }
+      .bubble.md pre code { display: block; background: none; padding: 22px 10px 10px; color: var(--mint); white-space: pre-wrap; overflow-wrap: anywhere; }
+      .bubble.md pre.cols code { overflow-x: auto; white-space: pre; }
+      .bubble.md pre .ln { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: calc((var(--in) + 2) * -1ch); }
       .bubble.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--dim); color: var(--muted); cursor: pointer; }
       .bubble.md blockquote:active { border-left-color: var(--peach); }
       .bubble.md strong { font-weight: 700; }

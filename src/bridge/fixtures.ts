@@ -1122,7 +1122,7 @@ const FIXTURE_WAKEUPS: TranscriptPayload = {
     { role: "assistant", at: ago(3.5 * m), content: [call("w7", "Read", { file_path: "/tmp/prune-dry-run.log" }, "37 would delete")] },
     say(
       3,
-      "**Still 37 files, same list.** The re-read changed nothing on this run, as expected with no new panes.\n\nThe real run deletes 37 files under `~/.config/claude0/verdicts/` and can't be undone, though the monitor rebuilds any verdict it needs on its next tick.\n\nNeeds you: run the prune for real? (I recommend yes)",
+      "**Still 37 files, same list.** The re-read changed nothing on this run, as expected with no new panes.\n\nThe real run deletes 37 files under `~/.config/claude0/verdicts/` and can't be undone, though the monitor rebuilds any verdict it needs on its next tick.\n\n```sh\nbun scripts/prune-verdicts.ts --delete --older-than 7d --log /tmp/prune-verdicts.log\n```\n\nHow a verdict file is judged stale:\n\n```\n┌──────────────┐     ┌──────────────┐     ┌──────────────┐\n│ verdict file │ ──▶ │ pane in use? │ ──▶ │ no: deleted  │\n└──────────────┘     └──────────────┘     └──────────────┘\n```\n\nNeeds you: run the prune for real? (I recommend yes)",
     ),
   ],
   usage: { tokens: 64_000 },

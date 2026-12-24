@@ -1,0 +1,36 @@
+import { expect, test } from "bun:test";
+import { md } from "./markup.js";
+
+const fence = (body: string, lang = "") => md("```" + lang + "\n" + body + "\n```");
+const pans = (body: string) => fence(body).includes('<pre class="cols">');
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+test("a code block wraps line by line, each line knowing its own indent", () => {
+  expect(fence("if (a) {\n    go();\n}", "ts")).toBe(
+    '<pre><code class="language-ts"><span class="ln" style="--in:0">if (a) {\n</span><span class="ln" style="--in:4">    go();\n</span><span class="ln" style="--in:0">}\n</span></code></pre>\n',
+  );
+});
+
+test("a copied block is its source: escaped once, blank lines and columns kept", () => {
+  for (const body of [`a && b < "c" 'd' &amp;\n\n  <script>x</script>`, "id    name\n1     one\n2     <two>"]) {
+    const html = fence(body);
+    expect(html).not.toContain("<script>");
+    expect(text(html)).toBe(body + "\n\n");
+  }
+});
+
+test("only a block laid out in columns pans", () => {
+  expect(pans("┌───┐\n│ a │\n└───┘")).toBe(true);
+  expect(pans("name      state\nbridge    up\ndaemon    down")).toBe(true);
+  expect(pans("sessions     8\npanes      112")).toBe(true); // right-aligned
+  expect(pans("Done.  Next one.\nAnother sentence here.  And more.")).toBe(false);
+  expect(pans("-  still dialed\n+  booked")).toBe(false); // diff markers
+  expect(pans("a:\n    b: 1\n    c: 2")).toBe(false); // indentation
+});

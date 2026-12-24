@@ -18,13 +18,49 @@ export const html = htm.bind(h);
 // Render assistant markdown the way the native terminal does: real paragraphs, list
 // spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
 // marked has no sanitizer, so neutralize raw HTML by escaping any html token (code
-// blocks are escaped correctly by marked itself), then defang javascript: links.
+// spans are escaped by marked itself, code blocks in codeBlock), then defang javascript: links.
 // Safe enough for this trusted, tailnet-only single-user bridge. A chart hint comment
 // renders as nothing: its table draws as the chart (charts.js).
 const escapeHtml = (/** @type {string} */ t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeCode = (/** @type {string} */ t) => escapeHtml(t).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+// A code block wraps to the bubble (docs/portkey.md § Code blocks): one `.ln` per source line,
+// carrying its own indent so a wrapped part hangs past it. The newlines stay in the text, so a
+// copy gets the source back. A block laid out in columns (`.cols`) keeps its lines and pans.
+/** @param {string} source @param {string} lang */
+function codeBlock(source, lang) {
+  const attr = lang ? ` class="language-${escapeCode(lang)}"` : "";
+  if (inColumns(source)) return `<pre class="cols"><code${attr}>${escapeCode(source)}\n</code></pre>\n`;
+  const lines = source
+    .split("\n")
+    .map((l) => `<span class="ln" style="--in:${Math.min(l.search(/\S|$/), MAX_INDENT)}">${escapeCode(l)}\n</span>`);
+  return `<pre><code${attr}>${lines.join("")}</code></pre>\n`;
+}
+const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
+
+// Wrapping would garble it: box drawing, or two lines with a word after a 2+ space gap that
+// starts or ends (right-aligned numbers) at the same character. One character before the gap
+// is a diff or list marker, not a column.
+/** @param {string} source */
+function inColumns(source) {
+  if (/[\u2500-\u259f]/.test(source)) return true;
+  const starts = new Set();
+  const ends = new Set();
+  for (const line of source.split("\n")) {
+    const words = [...line.matchAll(/(?<=\S\S {2,})\S+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+    if (words.some((w) => starts.has(w.start) || ends.has(w.end))) return true;
+    for (const w of words) {
+      starts.add(w.start);
+      ends.add(w.end);
+    }
+  }
+  return false;
+}
 export const marked = new Marked({ gfm: true, breaks: true });
 marked.use({
   renderer: {
+    code: (/** @type {string} */ code, /** @type {string | undefined} */ info) =>
+      codeBlock(code.replace(/\n$/, ""), (info || "").split(/\s/)[0] ?? ""),
     html: (/** @type {string | { text: string }} */ token) => {
       const t = typeof token === "string" ? token : token.text;
       return HINT.test(t) ? "" : escapeHtml(t);
