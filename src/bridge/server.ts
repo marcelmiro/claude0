@@ -2449,8 +2449,11 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
 
 const sessionRoutes = new Map<string, SessionHandler>(Object.entries(SESSION_ROUTES));
 
-/** Routes that match a path by pattern; the handler gets its first two groups decoded (`pathParts`). */
-const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (parts: PathParts, ctx: RouteCtx) => Response | Promise<Response> }[] = [
+/**
+ * Routes that match a path by pattern; the handler gets its first two groups decoded (`pathParts`).
+ * GET only: no type ties a pattern to its caller, so a POST is a `ROUTES` entry with its id in the body.
+ */
+const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, ctx: RouteCtx) => Response | Promise<Response> }[] = [
   // readReport validates the id
   {
     method: "GET",
