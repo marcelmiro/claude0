@@ -85,7 +85,7 @@ import { readPersonalVocab, refreshVocabIfStale } from "../core/dictation-vocab"
 import { repoRootForSession, safeRepoPath, fileDiff, rangeDiff, branchChanges } from "../core/repo-files";
 import { scanSessionPrs, sessionPullRequests, type PrLookups, type PrScan } from "../core/session-prs";
 import { branchPullRequest, pullRequestInRepo, repoSlug } from "../core/pull-request";
-import { resolveRestoreTarget } from "../core/resurrect";
+import { recoverWorktreeTranscript } from "../core/recover";
 import { DEFAULT_CONFIG, loadConfig, PATHS } from "../core/config";
 import { saveUploadedBytes, saveUploadedFile } from "../core/uploads";
 import { pruneReports, readReport, reportImage } from "../core/report-images";
@@ -2132,7 +2132,7 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
     const paths = await sessionPaths(id, s);
     if (!paths) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
     // A session whose worktree was deleted resumes in its base repo.
-    const effectivePath = (await resolveRestoreTarget(id, paths.repoPath)) ?? paths.basePath;
+    const effectivePath = await recoverWorktreeTranscript(id, paths.repoPath, paths.basePath);
     const result = await restoreSession(id, effectivePath);
     // Restoring clears the parked or archived fact (ADR 35), but only once the window exists, so a
     // failed restore keeps the snooze or block.
