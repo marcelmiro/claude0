@@ -237,8 +237,11 @@ function draw(): void {
 const say = (...rows: string[]) => lines.push(...rows);
 
 /** Resolves true when an Escape came first. */
-const stopped = (ms: number) =>
-  Promise.race([Bun.sleep(ms).then(() => false), new Promise<boolean>((r) => turn?.abort.signal.addEventListener("abort", () => r(true)))]);
+async function stopped(ms: number): Promise<boolean> {
+  const signal = turn?.abort.signal;
+  if (signal?.aborted) return true; // an Escape during a hook: a listener added now never fires
+  return Promise.race([Bun.sleep(ms).then(() => false), new Promise<boolean>((r) => signal?.addEventListener("abort", () => r(true)))]);
+}
 
 /** False when the hooks or the user refused it. */
 async function runBash(command: string): Promise<void> {
