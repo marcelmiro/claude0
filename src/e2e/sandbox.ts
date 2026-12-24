@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCatch } from "../core/debug";
 import { isRecord } from "../core/parse";
+import { shellQuote } from "../core/launch-command";
 import { loadNativeStatuses } from "../core/session-state";
 import { buildSandbox, sandboxPaths } from "../dev/sandbox";
 import { whenGone } from "./when-gone";
@@ -42,7 +43,7 @@ export async function startSandbox() {
     // `exec -a`: claude0 finds a Claude by its command line in `ps`.
     await Bun.write(
       join(bin, "claude"),
-      `#!/bin/bash\nexec -a claude "${process.execPath}" "${join(import.meta.dir, "fake-claude.ts")}" "$@"\n`,
+      `#!/bin/bash\nexec -a claude ${shellQuote(process.execPath)} ${shellQuote(join(import.meta.dir, "fake-claude.ts"))} "$@"\n`,
     );
     chmodSync(join(bin, "claude"), 0o755);
   }
@@ -76,7 +77,7 @@ export async function startSandbox() {
     stdout: "ignore",
     stderr: Bun.file(join(dir, "bridge.log")),
   });
-  whenGone(`tmux -S ${paths.socket} kill-server; kill ${bridge.pid}; rm -rf ${dir}`);
+  whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(bridge.pid)]);
   const log = () => readFileSync(join(dir, "bridge.log"), "utf8");
   const url = await until("the bridge", () => existsSync(join(dir, "bridge.log")) && log().match(/listening on (\S+)/)?.[1], log);
 

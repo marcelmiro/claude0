@@ -315,7 +315,7 @@ export async function launchChrome(): Promise<{ phone: (d: Device) => Promise<CD
     ],
     { stdout: "ignore", stderr: "ignore" },
   );
-  whenGone(`kill ${chrome.pid}; rm -rf ${profile}`);
+  whenGone(profile, ["kill", String(chrome.pid)]);
   const close = async () => {
     chrome.kill();
     await chrome.exited;
