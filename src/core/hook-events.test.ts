@@ -541,6 +541,11 @@ test("typedPromptAfter: a payload logged with spaces after its colons still coun
   expect(typedPromptAfter("tp", 200_000)).toBe(300_000);
 });
 
+test("typedPromptAfter: a tool call that only mentions the event isn't a typed prompt", () => {
+  writeLog("tp", [stamped(300, { hook_event_name: "PreToolUse", tool_name: "Grep", tool_input: { pattern: "UserPromptSubmit" } })]);
+  expect(typedPromptAfter("tp", 200_000)).toBeNull();
+});
+
 test("typedPromptAfter: the newest typed prompt after the anchor, skipping task notifications and subagent hand-backs", () => {
   writeLog("tp", [
     stamped(100, { hook_event_name: "UserPromptSubmit", prompt: "old ask" }),

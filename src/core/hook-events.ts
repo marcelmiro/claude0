@@ -83,7 +83,7 @@ export function typedPromptAfter(sessionId: string, after: number): number | nul
     for (const line of linesNewestFirst(path)) {
       const at = Number(/^\{"logged_at":(\d+)/.exec(line)?.[1]);
       if (at && (at + 1) * 1000 <= after) return null;
-      if (!line.includes('"UserPromptSubmit"')) continue;
+      if (!/"hook_event_name"\s*:\s*"UserPromptSubmit"/.test(line)) continue;
       const e = parseHookEvent(line);
       if (e?.logged_at && !isInjectedText(e.prompt ?? "")) return e.logged_at * 1000;
     }
