@@ -55,7 +55,7 @@ describe("checkPass", () => {
       tmuxUp: async () => true,
       live: async () => new Set(live),
       send: async (id, prompt) => (calls.push(`send ${id}: ${prompt}`), sent),
-      resume: async (id, prompt) => (calls.push(`resume ${id}: ${prompt}`), true),
+      resume: async (id, prompt) => void calls.push(`resume ${id}: ${prompt}`),
       log: (line) => void calls.push(`log ${line}`),
     };
     return { store, calls, deps };
@@ -118,14 +118,6 @@ describe("checkPass", () => {
     expect(calls).toContain("log check exited: tmux down");
     expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
     expect(store.isArchived("exited")).toBe(true);
-  });
-
-  test("a resume whose window doesn't report back is logged, not retried", async () => {
-    const { store, calls, deps } = setup([]);
-    deps.resume = async () => false;
-    await checkPass(store, NOW, deps);
-    expect(store.checks().map((c) => c.sessionId)).toEqual(["later"]);
-    expect(calls).toContain("log check exited: resume window didn't report back");
   });
 
   test("a resumed session whose pane was closed comes back unarchived", async () => {

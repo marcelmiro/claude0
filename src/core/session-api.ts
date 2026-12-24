@@ -252,9 +252,7 @@ export async function createSession(repoPath: string, name: string, sessionId: s
   if (!(await isDirectory(repoPath))) return { ok: false, reason: "no-repo" };
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
-  const window = await openClaudeWindow({ kind: "new", sessionId }, { dir: repoPath, after: target, name });
-  if (!window) throw new Error("tmux reported no window for the new session");
-  const { paneId } = window;
+  const { paneId } = await openClaudeWindow({ kind: "new", sessionId }, { dir: repoPath, after: target, name });
   // We minted the id, so the pane→session map is known now — write it ourselves so a phone
   // send resolves the pane immediately, without waiting on the SessionStart hook's write.
   await savePaneSessions({ [paneId]: sessionId });
@@ -304,7 +302,6 @@ export async function openFork(
   const forkId = crypto.randomUUID();
   await seedForkName(sessionId, sourceId, forkId); // before launch: never listed unnamed
   const window = await openClaudeWindow({ kind: "fork", sessionId: forkId, parentId: sourceId }, { dir, after, name });
-  if (!window) throw new Error("tmux reported no window for the fork");
   // Not left to the SessionStart hook, which records the PARENT's id for a --fork-session pane.
   await savePaneSessions({ [window.paneId]: forkId });
   let linked = false;
@@ -413,9 +410,7 @@ export async function restoreSession(sessionId: string, repoPath: string): Promi
   const target = await getMainSession();
   if (!target) return { ok: false, reason: "no-session" };
   const name = repoPath.split("/").filter(Boolean).pop() ?? "claude";
-  const window = await openClaudeWindow({ kind: "resume", sessionId }, { dir: repoPath, after: target, name });
-  if (!window) return { ok: false, reason: "resume-failed" };
-  const { paneId } = window;
+  const { paneId } = await openClaudeWindow({ kind: "resume", sessionId }, { dir: repoPath, after: target, name });
 
   let registered = false;
   let trusted = false;

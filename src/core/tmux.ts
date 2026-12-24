@@ -270,8 +270,8 @@ export interface ClaudeWindowOptions {
 }
 
 /**
- * Start Claude in a new tmux window: the only way claude0 opens one. Null when tmux reported no
- * window back; throws when it refused.
+ * Start Claude in a new tmux window: the only way claude0 opens one. Throws when tmux refused
+ * or reported no window back.
  *
  * `-d`: a non-detached `new-window` never returns to a process with no terminal, and it would
  * steal the focus of whoever is at the desk. The caller selects the window if it should show.
@@ -279,15 +279,14 @@ export interface ClaudeWindowOptions {
  * bridge's and the daemon's windows the PATH and environment claude needs. The trailing login
  * shell keeps the window open after claude exits, so a failed launch can be read.
  */
-export async function openClaudeWindow(
-  launch: ClaudeLaunch,
-  { dir, after, name, banner }: ClaudeWindowOptions,
-): Promise<ClaudeWindow | null> {
+export async function openClaudeWindow(launch: ClaudeLaunch, { dir, after, name, banner }: ClaudeWindowOptions): Promise<ClaudeWindow> {
   const command = `${banner ? `echo ${shellQuote(banner)}; ` : ""}${claudeCommand(launch)}; exec ${USER_SHELL} -l`;
   const place = after ? ["-a", "-t", after] : [];
   const named = name ? ["-n", name] : [];
   const args = ["-d", ...place, ...named, "-c", dir, "-P", "-F", NEW_WINDOW_FORMAT, command];
-  return parseNewWindow(await Bun.$`tmux new-window ${args}`.quiet().text());
+  const window = parseNewWindow(await Bun.$`tmux new-window ${args}`.quiet().text());
+  if (!window) throw new Error("tmux reported no window for the new Claude session");
+  return window;
 }
 
 /**

@@ -787,8 +787,8 @@ export function runSidebarRenderer(): void {
       // Beside the invoking sidebar's window: resuming is a detour from that window, so
       // kill-window/prefix-l land back where the user was.
       const spawned = await openClaudeWindow({ kind: "resume", sessionId: id }, { dir, after: win.windowId });
-      if (spawned) await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
-      return spawned?.windowId ?? null;
+      await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
+      return spawned.windowId;
     } catch (err) {
       traceCatch(err);
       showFlash(win, "resume failed");
@@ -902,7 +902,7 @@ export function runSidebarRenderer(): void {
     }
     try {
       const spawned = await openClaudeWindow({ kind: "new", sessionId: crypto.randomUUID() }, { dir, after: win.windowId });
-      if (spawned) await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
+      await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
       // focus is in the new claude pane; drop this sidebar's chrome now
       win.focused = false;
       win.clickArmed = false;
