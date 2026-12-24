@@ -81,7 +81,7 @@ export function TranscriptImage({ src }) {
         setPhase("failed");
         release();
       }}
-      onClick=${() => (lightbox.value = src)}
+      onClick=${() => (lightbox.value = { src })}
     />`
     }
   </div>`;

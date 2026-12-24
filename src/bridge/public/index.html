@@ -646,8 +646,8 @@
       .report-page .report-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
       .report-figures figure { margin: 0; min-width: 0; }
       /* Italic sets a caption apart from the prose and from the screenshot it describes. */
-      .report-figures figcaption { margin-top: 8px; color: var(--muted); font: italic 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
-      .report-figures figcaption b { font-style: normal; font-weight: 600; color: var(--doc-fg); }
+      .report-figures figcaption, .lightbox figcaption { margin-top: 8px; color: var(--muted); font: italic 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
+      .report-figures figcaption b, .lightbox figcaption b { font-style: normal; font-weight: 600; color: var(--doc-fg); }
       /* About the area of a square 42vh on a side (--sar = sqrt(width / height)), and never taller
          than 60vh (--ar = width / height) or wider than half its pixel width (--w: a 2x
          screenshot's own size). */
@@ -1176,8 +1176,8 @@
       @keyframes himg-pulse { 50% { opacity: 0.5; } }
       .lightbox {
         overflow: hidden; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-        position: fixed; inset: 0; z-index: 60;
-        display: flex; align-items: center; justify-content: center;
+        position: fixed; inset: 0; z-index: 60; margin: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
         padding: calc(env(safe-area-inset-top) + 60px) calc(env(safe-area-inset-right) + 16px)
           calc(var(--safe-bottom) + 32px) calc(env(safe-area-inset-left) + 16px);
         background: rgba(0, 0, 0, 0.75);
@@ -1191,6 +1191,8 @@
         box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
         animation: lb-zoom 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
       }
+      /* Room for two caption lines, and no shadow: it would paint over them. */
+      .lightbox.captioned img { max-height: calc(100% - 46px); box-shadow: none; }
       .lightbox.closing { animation: lb-fade-out 150ms ease-in forwards; }
       .lightbox.closing img { animation: lb-zoom-out 150ms ease-in forwards; }
       .lightbox-x {
