@@ -9,12 +9,11 @@
 import { listPanes, capturePane, renameWindow } from "./core/tmux";
 import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
 import { findClaudeProcesses } from "./core/process";
-import type { SessionStatus } from "./core/status";
 import { claudePanes, paneSessionId, paneStatus, type ClaudePane } from "./core/pane-session";
 import { recordTick } from "./core/monitor-gate";
 import { hasParkedJob, liveProcessStartedAt } from "./core/session-state";
 import { reapDeadSessionFiles } from "./core/approval";
-import { loadConfig, configCache } from "./core/config";
+import { loadConfig, configCache, PATHS } from "./core/config";
 import { debugLog, traceCatch } from "./core/debug";
 import {
   loadState,
@@ -58,15 +57,12 @@ import {
   takeNamingLock,
   loadNamingSkips,
   setNamingSkip,
-  needsNaming,
   inNamingCooldown,
-  shouldRebaseline,
   type NameCache,
 } from "./core/names";
 import { disambiguateByRepo } from "./core/session-label";
 import { findActiveSessionInfo, readNamingExtras } from "./core/sessions";
-import { homedir } from "os";
-import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent } from "./types";
+import type { Session, AggregateStatus, PaneInfo, HeldAlert, TmuxPane, TransitionEvent, SessionStatus } from "./types";
 
 /** A session found in a live tmux pane: quick discovery only builds these. */
 type PaneSession = Session & { tmuxPane: TmuxPane };
@@ -526,10 +522,6 @@ async function main(): Promise<void> {
 }
 
 /**
- * Phase 2 — runs after stdout output so tmux doesn't wait.
- * Hook events are already processed in Phase 1. This handles pane cleanup and AI naming.
- */
-/**
  * Per-repo name disambiguation over every live named session — keyed on sessionId
  * and fed the same per-repo session set the bridge uses, so tmux and the phone
  * assign identical " 2"/" 3" suffixes.
@@ -547,14 +539,17 @@ function buildRepoDnMap(sessions: Session[], paneSessionMap: Record<string, stri
   return disambiguateByRepo(items, nameOrder(cache));
 }
 
+/**
+ * Phase 2 — runs after stdout output so tmux doesn't wait.
+ * Hook events are already processed in Phase 1. This handles pane cleanup and AI naming.
+ */
 async function phase2(
   sessions: PaneSession[],
   paneSessionMap: Record<string, string>,
   nameCache: NameCache,
   hookChanged: boolean,
 ): Promise<void> {
-  const home = homedir();
-  const projectsDir = `${home}/.claude/projects`;
+  const projectsDir = PATHS.transcripts;
 
   let mapChanged = hookChanged;
 
@@ -577,16 +572,14 @@ async function phase2(
   // the map's values are exactly the live sessions — reuse that liveness, no scan.
   reapDeadSessionFiles(new Set(Object.values(paneSessionMap)));
 
-  // AI naming: find one session that needs a (re)name, skipping cooldowns.
-  // The cooldown doubles as a post-rename guard so summary churn doesn't
-  // thrash regenerations — it is not auto-cleared when a name exists.
+  // AI naming: find one session with no name yet, skipping cooldowns. Renaming one whose
+  // subject drifted is the bridge's job: a tick doesn't read what each session last said.
   const namingSkips = await loadNamingSkips();
 
   const unnamed = sessions.find((s) => {
     if (!s.tmuxPane) return false;
     const sessionId = paneSessionMap[s.tmuxPane.paneId];
-    if (!sessionId || inNamingCooldown(namingSkips, sessionId, nameCache)) return false;
-    return needsNaming(nameCache, sessionId, s.lastPrompt || s.summary || "");
+    return !!sessionId && !nameCache.names[sessionId] && !inNamingCooldown(namingSkips, sessionId, nameCache);
   });
 
   if (unnamed?.tmuxPane) {
@@ -608,12 +601,6 @@ async function phase2(
             traceCatch(err);
           }
           const { transcriptBytes, ...extras } = await readNamingExtras(unnamed.repoPath, sessionId);
-          // Anchor on the existing name so a delivery-phase tail can't rename a
-          // good session — unless the transcript has outgrown it, in which case
-          // re-derive from scratch (see `shouldRebaseline`).
-          const anchor = shouldRebaseline(nameCache, sessionId, transcriptBytes) ? undefined : nameCache.names[sessionId];
-          // The transcript's own branch beats the checkout's HEAD — a base checkout
-          // shared with other agents may sit on someone else's branch right now.
           // Names already taken in this repo, so the new one is distinguishable
           // from them rather than a second copy of the project's own label.
           const siblingNames = sessions
@@ -629,8 +616,9 @@ async function phase2(
             summary,
             lastPrompt,
             ...extras,
+            // The transcript's own branch beats the checkout's HEAD — a base checkout
+            // shared with other agents may sit on someone else's branch right now.
             branch: extras.dominantBranch || branch,
-            currentName: anchor,
             siblingNames,
           });
           if (name) {
@@ -638,7 +626,7 @@ async function phase2(
               [{ sessionId, name, source: lastPrompt || summary || firstPrompt, bytes: transcriptBytes }],
               projectsDir,
             );
-            // Cooldown — prevents re-running claude -p on every minor summary edit
+            // Cooldown — the bridge must not rename it moments later
             await setNamingSkip(sessionId);
             await debugLog(`phase2: named session ${sessionId} → "${name}"`);
 

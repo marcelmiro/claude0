@@ -88,6 +88,8 @@ const SHELL_PATHS = [
   "/list.js",
   "/detail.js",
   "/time-ago.js",
+  "/tool-label.js",
+  "/models.js",
   "/diff-lines.js",
   "/tap-target.js",
   "/wake-format.js",

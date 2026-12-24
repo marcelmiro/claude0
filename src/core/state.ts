@@ -8,9 +8,9 @@ import { updateFile } from "./shared-file";
 // The pane→session map is hook-owned: the SessionStart hook writes one file per pane
 // (`panes/<paneId>` → sessionId) atomically (temp+rename), so there's a single durable
 // source of truth with no shared-file write race and no consume-once log. Every reader
-// (TUI, monitor, bridge) sees the same state — fixing the old bug where a session was
+// (daemon, monitor, bridge) sees the same state — fixing the old bug where a session was
 // listed but unsendable because only the monitor persisted the truncate-once event log.
-const PANES_DIR = `${PATHS.dir}/panes`;
+const PANES_DIR = PATHS.panes;
 
 /** Read the hook-owned per-pane map. Empty when the `panes/` dir doesn't exist yet. `dir` is for
  *  a sandbox's map (`c0 dev say`), whose claude0 directory isn't this process's. */
@@ -284,7 +284,7 @@ export function buildSessionStates(
 /**
  * Sync the in-memory pane→session map with the hook-owned per-pane files and report which
  * panes changed id (/clear, /compact mint a new id without restarting the process). Replaces
- * the old consume-once hook-events log: reading is now non-destructive, so the monitor, TUI
+ * the old consume-once hook-events log: reading is now non-destructive, so the monitor, daemon
  * and bridge no longer race to persist a truncate-once file. `changedPaneIds` flags only panes
  * whose id CHANGED — a brand-new pane is not a "change" — preserving the original contract.
  */

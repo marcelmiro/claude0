@@ -1,6 +1,5 @@
 import { statSync, readFileSync } from "node:fs";
-import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent } from "../types";
-import type { SessionStatus } from "./status";
+import type { NotificationConfig, Session, SessionNotificationState, TransitionEvent, SessionStatus } from "../types";
 import { getAbovePrompt } from "./status";
 import { renameWindow, getWindowName } from "./tmux";
 import { clientActivityPresence } from "./presence";
@@ -49,7 +48,7 @@ export function desiredPrefix(hasAttention: boolean, isRunning: boolean, hasScri
 }
 
 /** Display abbreviations for long repo names on tmux windows (ui.repoAbbreviations).
- *  Window names/sidebar only — the TUI list, grouping, and push labels keep the real
+ *  Window names/sidebar only — grouping and push labels keep the real
  *  repo name. Reads the config cache: callers rename windows on hot sync paths, so
  *  the entry point's startup loadConfig() populates what this consumes. */
 export function abbreviateRepo(repo: string): string {

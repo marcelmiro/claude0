@@ -11,9 +11,6 @@ import { html } from "./markup.js";
 // Edit chips gate additionally on an edited path — `file_path` for most, `notebook_path`
 // for NotebookEdit.
 export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-/** The path a tool call edited, whichever field carries it; the approval card passes raw input. @param {{ file_path?: unknown, notebook_path?: unknown }} input */
-export const editedPath = ({ file_path, notebook_path }) =>
-  (typeof file_path === "string" && file_path) || (typeof notebook_path === "string" && notebook_path) || "";
 
 // Ordered turn indices that are actual /rewind CHECKPOINTS. A typed prompt only becomes a
 // checkpoint once it starts producing output — i.e. an assistant turn follows it before the

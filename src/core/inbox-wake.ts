@@ -118,7 +118,7 @@ function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSe
 }
 
 /** Reopen a session in its own ⚡ window. The banner says why the window exists; a wake prompt runs as its next turn. */
-function openWakeWindow(sessionId: string, dir: string, repo: string, banner: string, prompt?: string): Promise<ClaudeWindow | null> {
+function openWakeWindow(sessionId: string, dir: string, repo: string, banner: string, prompt?: string): Promise<ClaudeWindow> {
   return openClaudeWindow({ kind: "resume", sessionId, prompt }, { dir, name: `⚡${repo}`, banner });
 }
 
@@ -139,7 +139,6 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
       const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
-      if (!win) continue;
       const stamped = await stampWakeAttention(win.paneId);
       // Alert tier: a wake is an alarm the user set, so it alerts like any
       // attention event. Only once the session is genuinely ready — a resume
@@ -181,8 +180,8 @@ export interface CheckDeps {
   live: () => Promise<Set<string>>;
   /** Send the prompt to the running session through its messaging socket (`sendToSession`). */
   send: (sessionId: string, prompt: string) => Promise<SocketSend>;
-  /** Resume the exited session with the prompt, like a prompted snooze wake; false = no window reported back. */
-  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<boolean>;
+  /** Resume the exited session with the prompt, like a prompted snooze wake. */
+  resume: (sessionId: string, prompt: string, createdAt: number, now: number) => Promise<void>;
   log: (line: string) => void;
 }
 
@@ -259,7 +258,7 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       const home = process.env.HOME ?? "/";
       const cwd = checkCwd(sessionId, row.repoPath, readPeerRecords(), home);
       const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
-      return !!(await openWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
+      await openWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt);
     },
     log: peerWakeLog,
   };
@@ -310,8 +309,7 @@ export async function checkPass(store: InboxStore, now = Date.now(), deps: Check
         // wake or a portkey restore to start the session; it then gets the check by socket.
         if ((await deps.live()).has(c.sessionId)) continue;
         if (!store.clearCheck(c.sessionId, c.createdAt, now, "resumed")) continue;
-        if (!(await deps.resume(c.sessionId, c.prompt, c.createdAt, now)))
-          deps.log(`check ${c.sessionId}: resume window didn't report back`);
+        await deps.resume(c.sessionId, c.prompt, c.createdAt, now);
         // Resume paths unarchive themselves: discovery only lifts a pane-closed archive that is
         // still the latest event, and the check_done above isn't one.
         store.unarchive(c.sessionId, now);

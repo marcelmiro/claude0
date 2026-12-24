@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { HOOK_REGISTRATIONS, HOOK_SCRIPTS } from "../cli";
 import { parseClaudeSettings } from "../core/claude-formats";
+import { HOOK_FILES } from "../core/config";
 import { resolveTranscriptPaths } from "../core/last-turn";
 import { parseJson, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
@@ -84,7 +85,7 @@ export async function buildSandbox(p: SandboxPaths, opts: { repo: string; realHo
     const src = join(opts.realHome, ".config/claude0", f);
     if (existsSync(src)) cpSync(src, join(p.c0, f));
   }
-  cpSync(join(opts.repo, "src/session-context.md"), join(p.c0, "session-context.md"));
+  cpSync(join(opts.repo, "src/session-context.md"), join(p.c0, HOOK_FILES.sessionContext));
 
   // A session's records can span project dirs (ADR 29): copy every file. Copies get recent
   // mtimes, one second apart in the resolver's order, so they stay inside discovery's 24h
@@ -148,10 +149,11 @@ async function main() {
   // bounds the wait with TimeoutStartSec.
   for (;;) {
     await Bun.sleep(500);
-    const panes = existsSync(join(p.c0, "panes")) ? readdirSync(join(p.c0, "panes")).filter((f) => !f.endsWith(".tmp")) : [];
+    const panesDir = join(p.c0, HOOK_FILES.panes);
+    const panes = existsSync(panesDir) ? readdirSync(panesDir).filter((f) => !f.endsWith(".tmp")) : [];
     const screen = (await t("capture-pane", "-p", "-t", "sandbox").nothrow()).stdout.toString();
     if (panes.length && screen.includes("❯")) {
-      const sessionId = (await Bun.file(join(p.c0, "panes", panes[0]!)).text()).trim();
+      const sessionId = (await Bun.file(join(panesDir, panes[0]!)).text()).trim();
       await Bun.write(join(dir, "sandbox.json"), JSON.stringify({ sessionId }));
       await Bun.$`systemd-notify --ready`.quiet();
       break;

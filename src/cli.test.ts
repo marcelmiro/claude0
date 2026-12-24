@@ -429,8 +429,10 @@ test("client setup upgrades hooks already present instead of leaving them stale"
   expect(readFileSync(hookPath, "utf8")).toBe(current);
 });
 
-test("client setup retires a previously installed daemon plist", async () => {
-  if (process.platform !== "darwin") return; // retire lives behind the launchd (darwin) gate
+/** launchd and Services exist only on macOS: reported as skipped elsewhere, never as passed. */
+const macTest = test.skipIf(process.platform !== "darwin");
+
+macTest("client setup retires a previously installed daemon plist", async () => {
   const plistPath = `${TEST_HOME}/Library/LaunchAgents/com.claude0.daemon.plist`;
   mkdirSync(`${TEST_HOME}/Library/LaunchAgents`, { recursive: true });
   writeFileSync(plistPath, "<plist/>");
@@ -468,8 +470,7 @@ async function configureRemoteHost(host: string | null): Promise<void> {
   writeFileSync(PATHS.config, JSON.stringify(config));
 }
 
-test("client setup renders the image paste Service from the templates, idempotently, and retires it when the role changes", async () => {
-  if (process.platform !== "darwin") return; // Services (and the pbs hotkey) exist only on macOS
+macTest("client setup renders the image paste Service from the templates, idempotently, and retires it when the role changes", async () => {
   rmSync(serviceDir, { recursive: true, force: true });
   await configureRemoteHost("vm.ts.net");
   await setup("client");
@@ -488,16 +489,14 @@ test("client setup renders the image paste Service from the templates, idempoten
   expect(existsSync(serviceDir)).toBe(false);
 });
 
-test("client setup without a remote host installs no Service", async () => {
-  if (process.platform !== "darwin") return;
+macTest("client setup without a remote host installs no Service", async () => {
   rmSync(serviceDir, { recursive: true, force: true });
   await configureRemoteHost(null);
   await setup("client");
   expect(existsSync(serviceDir)).toBe(false);
 });
 
-test("setup never writes a macOS Service bundle off darwin", async () => {
-  if (process.platform === "darwin") return;
+test.skipIf(process.platform === "darwin")("setup never writes a macOS Service bundle off darwin", async () => {
   await configureRemoteHost("vm.ts.net");
   await setup("client");
   expect(existsSync(`${TEST_HOME}/Library/Services`)).toBe(false);

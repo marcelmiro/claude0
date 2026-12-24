@@ -7,8 +7,7 @@
 import { humanInput } from "./human-input";
 import { linesNewestFirst } from "./jsonl-reader";
 import { assistantText } from "./transcript";
-import type { HeldAlert } from "../types";
-import type { SessionStatus } from "./status";
+import type { HeldAlert, SessionStatus } from "../types";
 import type { ScriptWaitEntry } from "./script-wait";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";

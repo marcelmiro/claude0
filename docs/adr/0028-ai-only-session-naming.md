@@ -1,7 +1,7 @@
 # 28. Session names are AI-only, resolved from one cache on every surface
 
 Date: 2026-08-31
-Status: accepted; amended 2026-09-10 (name anchor, re-baseline, consensus draws), 2026-10-09 (forks inherit the name)
+Status: accepted; amended 2026-09-10 (name anchor, re-baseline, consensus draws), 2026-10-09 (forks inherit the name), 2026-12-24 (only the bridge renames)
 
 How names are generated, refreshed and resolved — the prompt inputs, filters, cooldowns,
 failure log, and how to evaluate a naming change — is in [docs/naming.md](../naming.md).
@@ -21,7 +21,7 @@ Two classes of problems had accumulated:
 
 **Generation names the subject.** The namer sees assistant replies, mid-session messages and the session's own branch, not just the first and last prompt — long sessions often open and close with meta text while the subject appears only in the middle. Refusal-shaped output is salvaged before rejection.
 
-**Monitor and bridge are symmetric namers.** Both apply the same drift rule, share the cooldown markers, and write `sources` on success. The monitor stays the sole _window-writing_ authority (ADR 14).
+**Monitor and bridge both name; only the bridge renames.** Either gives a session its first name, and they share the cooldown markers and write `sources` on success. Renaming a session whose subject drifted needs what it last said, which the bridge's discovery reads and a monitor tick doesn't, so a machine without a bridge keeps first names. The monitor stays the sole _window-writing_ authority (ADR 14).
 
 **Drift renames keep the current name unless the session outgrew it.** The current name is passed as an anchor, so a well-named session isn't renamed after its PR-review tail; a session whose transcript has doubled since naming is renamed without it, because an anchor strong enough to stop churn also stops a wrong name from ever self-correcting.
 
@@ -31,7 +31,7 @@ Two classes of problems had accumulated:
 
 ## Consequences
 
-- A wrong name has no manual override; the recourse is the TUI `r` regenerate or waiting out drift refresh. Accepted deliberately: bet on generation quality, not escape hatches.
+- A wrong name has no manual override; the recourse is waiting out drift refresh. Accepted deliberately: bet on generation quality, not escape hatches.
 - The v6 bump discarded all v5 names (including old pins), per the no-migration policy.
 - Naming costs two extra transcript scans per `claude -p` call (head stream + tail byte-window), both bounded; discovery hot paths are untouched.
 - Snippet-based naming has no stable answer for a session that genuinely contains several subjects; the anchor is what keeps such a name from churning.

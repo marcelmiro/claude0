@@ -44,11 +44,21 @@ import {
 } from "./core/image-paste";
 import { clearWindowAttention, stripAllPrefixes, abbreviateRepo, ATTENTION_PREFIX, type SeenPane } from "./core/notifications";
 import { findClaudeProcesses } from "./core/process";
-import { detectStatus, questionPickerVisible, type SessionStatus } from "./core/status";
+import { detectStatus, questionPickerVisible } from "./core/status";
 import { logQuestionClosed } from "./core/hook-events";
 import { claudePanes, paneSessionId, paneStatus, psTty } from "./core/pane-session";
 import { loadNameCache, getSessionName, slugify } from "./core/names";
-import { PATHS, writeAtomicAsync, DEFAULT_CONFIG, loadConfig, saveConfig, ensureUserConfig, tmuxKeys, resolveRole } from "./core/config";
+import {
+  HOOK_FILES,
+  PATHS,
+  writeAtomicAsync,
+  DEFAULT_CONFIG,
+  loadConfig,
+  saveConfig,
+  ensureUserConfig,
+  tmuxKeys,
+  resolveRole,
+} from "./core/config";
 import {
   renderTmuxFragment,
   renderTerminalLauncher,
@@ -68,6 +78,7 @@ import type {
   SessionNotificationState,
   SettingsHook,
   SettingsHookEntry,
+  SessionStatus,
 } from "./types";
 import { rawQuestions } from "./core/jsonl-reader";
 import { PRESENCE_WINDOW_S } from "./core/presence";
@@ -348,7 +359,7 @@ export async function list(): Promise<void> {
       const name = stripAllPrefixes(pane.windowName);
       // A pane restored by tmux-resurrect comes back in $HOME, so its cwd would render every
       // such session as "~". Claude's own last-recorded cwd is the authority there — same
-      // rule the TUI applies (pickRepoPath).
+      // rule discovery applies (pickRepoPath).
       const transcript = sessionId && pane.currentPath === home ? await resolveTranscriptPath(sessionId) : null;
       const repoPath = pickRepoPath(pane.currentPath, transcript ? latestTranscriptCwd(transcript) : null);
       const repo = repoPath === home ? "~" : repoPath.split("/").pop() || repoPath;
@@ -493,10 +504,10 @@ if [ -n "$CLAUDE_PID" ]; then
   case "$(ps -o tty= -p "$CLAUDE_PID" 2>/dev/null | tr -d ' ')" in '?'|'??') exit 0 ;; esac
 fi
 if [ -n "$SESSION_ID" ] && [ -n "$PANE_ID" ]; then
-  D=~/.config/claude0/panes
+  D=~/.config/claude0/${HOOK_FILES.panes}
   mkdir -p "$D"
   printf '%s' "$SESSION_ID" > "$D/$PANE_ID.$$.tmp" && mv "$D/$PANE_ID.$$.tmp" "$D/$PANE_ID"
-  cat ~/.config/claude0/session-context.md
+  cat ~/.config/claude0/${HOOK_FILES.sessionContext}
 fi
 `;
 
@@ -518,7 +529,7 @@ SESSION_ID=$(printf '%s' "$INPUT" | grep -oE '"session_id"[[:space:]]*:[[:space:
 LOG_AGENT=$(printf '%s' "$INPUT" | grep -oE '"agent_id"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1)
 LOG_TOOL=$(printf '%s' "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)
 if [ -n "$SESSION_ID" ] && { [ -z "$LOG_AGENT" ] || [ -z "$LOG_TOOL" ] || [ "$LOG_TOOL" = "AskUserQuestion" ]; }; then
-  DIR=~/.config/claude0/events
+  DIR=~/.config/claude0/${HOOK_FILES.events}
   mkdir -p "$DIR"
   F="$DIR/$SESSION_ID.jsonl"
   LINE=$(printf '%s' "$INPUT" | tr '\\n' ' ')
@@ -624,7 +635,7 @@ fi
 # portkey is open: hold for it. Stale/absent → nobody can answer a hold; fall
 # through so the desk prompt renders and flips status to waiting, which is what
 # fires the Web Push to the phone (a held call reads as running and never pushes).
-M="$HOME/.config/claude0/bridge-consumer"
+M="$HOME/.config/claude0/${HOOK_FILES.bridgeConsumer}"
 MT=$(stat -c %Y "$M" 2>/dev/null || stat -f %m "$M" 2>/dev/null || echo 0)
 case "$MT" in ''|*[!0-9]*) MT=0 ;; esac
 if [ "$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
@@ -642,8 +653,8 @@ case "$TOOL" in
 esac
 
 TS=$(( $(date +%s) * 1000 ))
-PDIR=~/.config/claude0/pending
-DFILE=~/.config/claude0/decisions/"$SESSION_ID".json
+PDIR=~/.config/claude0/${HOOK_FILES.pending}
+DFILE=~/.config/claude0/${HOOK_FILES.decisions}/"$SESSION_ID".json
 mkdir -p "$PDIR"
 # $$ stamps the poller's pid: readers treat a marker whose process is gone as abandoned
 # (killed hook) and drive the on-screen prompt instead of writing a decision nobody reads.
@@ -697,10 +708,10 @@ SESS=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null)
 [ -z "$SESS" ] && exit 0
 
 # 1. Claude0-tracked pane (rules out an ad-hoc bare-terminal claude).
-[ -f "$HOME/.config/claude0/panes/$TMUX_PANE" ] || exit 0
+[ -f "$HOME/.config/claude0/${HOOK_FILES.panes}/$TMUX_PANE" ] || exit 0
 # 2. Live bridge consumer: marker mtime <=${CONSUMER_FRESH_S}s (tolerates one missed 15s heartbeat).
 #    Stale/absent → nobody can answer → native widget, no long stall.
-M="$HOME/.config/claude0/bridge-consumer"
+M="$HOME/.config/claude0/${HOOK_FILES.bridgeConsumer}"
 MT=$(stat -c %Y "$M" 2>/dev/null || stat -f %m "$M" 2>/dev/null || echo 0)
 if [ "$MT" = 0 ] || [ $(( $(date +%s) - MT )) -ge ${CONSUMER_FRESH_S} ]; then exit 0; fi
 # 3. Focus (three-part): active window + attached client (cheap tmux), and only then
@@ -734,8 +745,6 @@ export const HOOK_SCRIPTS = [
   { name: "question-pretooluse.sh", content: QUESTION_PRETOOLUSE_HOOK_SCRIPT },
   { name: "peer-pretooluse.sh", content: PEER_PRETOOLUSE_HOOK_SCRIPT },
 ] as const;
-
-const FILE_HOOK_SCRIPTS: readonly string[] = [];
 
 /** Which hook script handles each Claude Code event. PreToolUse blocks for the phone approval hold. */
 export const HOOK_REGISTRATIONS: { event: string; script: string; matcher?: string; timeout?: number }[] = [
@@ -1090,12 +1099,6 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   // Rewrite any missing/outdated script (version gate is per-script).
   await Bun.$`mkdir -p ${hookDir}`.quiet();
-  const fileHookScripts = await Promise.all(
-    FILE_HOOK_SCRIPTS.map(async (name) => ({
-      name,
-      content: (await Bun.file(`${import.meta.dir}/../config/hooks/${name}`).text()).replace("__HOOK_VERSION__", String(HOOK_VERSION)),
-    })),
-  );
   // Scripts an existing registration points at must stay real even on a client:
   // a registered hook whose script vanished would exit 127 on every Claude event,
   // and a client's never-install-fresh rule would otherwise leave it that way.
@@ -1117,7 +1120,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
 
   let scriptsWritten = 0;
   let scriptsUpdated = false;
-  for (const { name, content } of [...HOOK_SCRIPTS, ...fileHookScripts]) {
+  for (const { name, content } of HOOK_SCRIPTS) {
     const path = scriptPath(name);
     const installed = await installedHookVersion(path);
     // A client never installs hooks fresh — sessions live on the host. But hooks
@@ -1132,7 +1135,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
     }
   }
 
-  await Bun.write(`${home}/.config/claude0/session-context.md`, Bun.file(`${import.meta.dir}/session-context.md`));
+  await Bun.write(`${PATHS.dir}/${HOOK_FILES.sessionContext}`, Bun.file(`${import.meta.dir}/session-context.md`));
 
   // Ensure each event has exactly one Claude0 registration. Match on the
   // home-independent suffix of the script path, not the absolute path: a
@@ -1193,7 +1196,7 @@ export async function setup(roleFlag?: string, opts: SetupOptions = {}): Promise
   // Client machines run no daemon, so the marker would be inert — skip it.
   if (role !== "client") {
     try {
-      const autostart = `${PATHS.dir}/inbox-sidebar-autostart-default`;
+      const autostart = PATHS.sidebarAutostart;
       if (!(await Bun.file(autostart).exists())) {
         await Bun.$`mkdir -p ${PATHS.dir}`.quiet();
         await Bun.write(autostart, "");
@@ -1991,9 +1994,9 @@ export async function daemon(): Promise<void> {
   // The sidebar renderer runs inside this process (own 1s loop + unix
   // socket). A second daemon would steal that socket from the live one
   // (the renderer unlinks and rebinds it), so refuse if a renderer answers.
-  const { runSidebarRenderer, SIDEBAR_SOCK } = await import("./sidebar/renderer");
+  const { runSidebarRenderer } = await import("./sidebar/renderer");
   const rendererAlive = await Bun.connect({
-    unix: SIDEBAR_SOCK,
+    unix: PATHS.sidebarSock,
     socket: { data() {} },
   }).then(
     (sock) => {
@@ -2131,7 +2134,7 @@ async function periodicResurrectSave(): Promise<void> {
 /** One-shot control message to the renderer (M-s focus / M-S toggle bindings). */
 export async function sidebarCtl(cmd: string | undefined, paneId: string | undefined): Promise<void> {
   if ((cmd !== "focus" && cmd !== "toggle") || !paneId) return;
-  const sock = `${PATHS.dir}/sidebar.sock`;
+  const sock = PATHS.sidebarSock;
   try {
     await new Promise<void>((resolve) => {
       Bun.connect({

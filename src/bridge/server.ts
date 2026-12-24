@@ -1,9 +1,8 @@
 /**
- * Claude0 Bridge — a thin HTTP/SSE transport over the headless `core/` API
- * so an iPhone (over Tailscale) can see sessions, read transcripts, approve tools,
- * answer questions, and send messages. Adds NO Claude-wrapping logic: every route
- * delegates to an existing `core/` function. Headless like `monitor.ts` — imports
- * `core/*` only.
+ * Claude0 Bridge — a thin HTTP/SSE transport over `core/`, so a phone (over Tailscale) can see
+ * sessions, read transcripts, approve tools, answer questions, and send messages. Adds NO
+ * Claude-wrapping logic: a route checks its request and calls `core/`. It also serves the page
+ * (`public/`, and the `shared/` modules both sides run).
  *
  * Security posture: bind fail-closed (loopback / tailnet only), and no token —
  * `request-guard.ts` admits the bind address and the node owner's tailnet identity,
@@ -106,7 +105,7 @@ import { watchEvents } from "../core/watch";
 import { EVENTS_DIR, compactionInFlight, pendingToolCall, sessionPendingToolCall } from "../core/hook-events";
 import { capturePane, killPane, listPanes } from "../core/tmux";
 import { closeOut, type CloseVerb } from "../core/inbox-verbs";
-import { isPermissionPrompt, sessionActivityAt, type SessionStatus } from "../core/status";
+import { isPermissionPrompt, sessionActivityAt } from "../core/status";
 import {
   loadNameCache,
   nameOrder,
@@ -147,6 +146,7 @@ import type {
   ClarifyReply,
   ComposerConfig,
   DictationAvailability,
+  DictationCleanRequest,
   DictationCleanup,
   DictationOutcome,
   DictateRefusal,
@@ -193,6 +193,7 @@ import type {
   CaughtError,
   CaughtErrorRequest,
   ClientErrorRequest,
+  SessionStatus,
 } from "../types";
 import { debugEnabled, debugLog, traceCatch } from "../core/debug";
 
@@ -264,8 +265,11 @@ const STATIC: Record<string, string> = {
   "/list.js": "list.js",
   "/detail.js": "detail.js",
   "/sw.js": "sw.js",
-  // Shared with the TUI (core/status.ts imports the same file) — served unbuilt.
+  // Times and tool-call labels, shared with the sidebar and the preview — served unbuilt.
   "/time-ago.js": "../../shared/time-ago.js",
+  "/tool-label.js": "../../shared/tool-label.js",
+  // The model menu, shared with the statusline reader (core/session-api.ts) — served unbuilt.
+  "/models.js": "../../shared/models.js",
   // Unified-patch parser, shared with its test suite — served unbuilt.
   "/diff-lines.js": "../../shared/diff-lines.js",
   // Notification-tap attribution, shared with its test suite — served unbuilt.
@@ -703,7 +707,7 @@ async function markSessionRead(sessionId: string): Promise<void> {
 }
 
 // Repos available for a new session: active-session repos (worktrees deduped to base)
-// plus the configured repository roots, exactly as the TUI wizard sources them. Sources the
+// plus the configured repository roots, as the sidebar's new-session list. Takes the
 // session set from the discovery snapshot computeSessionsPayload already produced
 // (repo membership changes on human timescales — no need for a dedicated sweep), and
 // falls back to a real discovery only before the first projection exists.
@@ -1177,15 +1181,15 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
       else if (resolveDialog(await nativeStatus(s.id), null, pt, capture)) dialogIds.add(s.id);
     }),
   );
-  // Apply the cached AI name, mirroring the TUI/tmux.
+  // Apply the cached AI name, as tmux windows and the sidebar do.
   for (const s of tracked) s.name = getSessionName(s.id, nameCache) || s.name;
-  // Disambiguate same-repo name collisions with a " 2"/" 3" suffix, matching the TUI/tmux.
+  // Disambiguate same-repo name collisions with a " 2"/" 3" suffix, as tmux windows and the sidebar do.
   const dnMap = disambiguateByRepo(
     tracked.map((s) => ({ id: s.id, name: s.name, repo: s.repo })),
     nameOrder(nameCache),
   );
   // Apply the suffixed name onto the projection so the phone's name-first row title
-  // (listTitle = s.name || s.label) shows ` 2`/` 3`, matching the TUI/tmux.
+  // (listTitle = s.name || s.label) shows ` 2`/` 3`.
   for (const s of tracked) s.name = dnMap.get(s.id) ?? s.name;
   // Restore state for archived sessions only (disk checks) — computed in an async pass
   // before the sync `.map()`, mirroring the approvalIds loop above.
@@ -1311,16 +1315,14 @@ async function computeSessionsPayload(): Promise<SessionsPayload> {
 }
 
 // --- Background AI naming -------------------------------------------------
-// Generate tmux-style names for unnamed AND drifted sessions, reusing the monitor's
-// generateAIName + the shared name cache and skip file. Drift refresh matters here:
-// the monitor only ticks while a tmux client is attached, so on a phone-only day the
-// bridge is the sole naming authority. Lock-coordinated so the bridge and monitor
-// never double-name; every attempt (success or failure) starts a cooldown — long
+// Generate names for unnamed AND drifted sessions, with the monitor's generateAIName, name
+// cache and cooldowns. The monitor names only sessions that have none, and only while a tmux
+// client is attached: renaming one whose subject drifted happens here alone. Lock-coordinated
+// so the two never double-name; every attempt (success or failure) starts a cooldown — long
 // for renames (drift-thrash guard), short for still-unnamed sessions.
 
 let namingActive = false;
 const NAMING_BATCH = 3; // keep concurrent `claude -p` low so cold starts don't starve past the timeout
-const PROJECTS_DIR = `${homedir()}/.claude/projects`;
 
 function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
   if (namingActive) return;
@@ -1370,7 +1372,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
         }),
       );
       if (named.length > 0) {
-        await saveNames(named, PROJECTS_DIR);
+        await saveNames(named, PATHS.transcripts);
         kickSessionsPush(); // re-project + push with the new names
       }
     } catch (err) {
@@ -1394,7 +1396,6 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
 // on-disk signal that a phone is actually connected (the `clients` set is in-memory).
 // The hook holds an AskUserQuestion for 600s ONLY when this marker is fresh (≤40s old),
 // so nobody's-phone-connected never causes a 600s stall. Never crash the bridge.
-const BRIDGE_CONSUMER = `${PATHS.dir}/bridge-consumer`;
 // A live dev bridge is not the phone: it never writes these markers.
 function touchMarker(path: string): void {
   if (!OWNS_HOME) return;
@@ -1416,7 +1417,7 @@ function clearMarker(path: string): void {
 }
 
 // Per-device liveness markers (consumers/<deviceId>) — the push-suppression signal.
-// Additive to the aggregate BRIDGE_CONSUMER above, which both PreToolUse holds
+// Additive to the aggregate PATHS.bridgeConsumer above, which both PreToolUse holds
 // (approval and question) read and which must keep its exact semantics.
 function touchDeviceConsumer(deviceId: string): void {
   if (!OWNS_HOME) return;
@@ -1650,7 +1651,7 @@ function streamResponse(deviceId?: string): Response {
     start(controller) {
       self = controller;
       stream.addClient(controller, deviceId);
-      touchMarker(BRIDGE_CONSUMER); // a phone is now connected — mark it fresh
+      touchMarker(PATHS.bridgeConsumer); // a phone is now connected — mark it fresh
       if (deviceId) touchDeviceConsumer(deviceId); // this device is watching live
       controller.enqueue(new TextEncoder().encode(": connected\n\n"));
       // Snapshot-on-connect, to THIS controller only: the current sessions payload
@@ -1674,7 +1675,7 @@ function streamResponse(deviceId?: string): Response {
           });
     },
     cancel() {
-      if (stream.removeClient(self) === 0) clearMarker(BRIDGE_CONSUMER); // last phone gone — go stale now
+      if (stream.removeClient(self) === 0) clearMarker(PATHS.bridgeConsumer); // last phone gone — go stale now
     },
   });
   return new Response(body, {
@@ -1919,7 +1920,7 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
       shellBusy = false;
     }
   },
-  // New session: launch `claude` in a new tmux window for the chosen repo (TUI `n`).
+  // New session: launch `claude` in a new tmux window for the chosen repo.
   "POST /sessions/new": async ({ req }) => {
     const body = await jsonBody<NewSessionRequest>(req);
     if (typeof body.path !== "string" || typeof body.name !== "string") {
@@ -1956,6 +1957,29 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   // --- Dictation (ADR 37, docs/portkey.md § Dictation): transcribe returns the raw text
   // fast; the client then asks for the cleanup, which reuses the context gathered here. ---
   "GET /dictation": () => json({ available: !!openaiKey() } satisfies DictationAvailability),
+  "POST /dictation/clean": async ({ req }) => {
+    const { id } = await jsonBody<DictationCleanRequest>(req);
+    if (typeof id !== "string") return json({ ok: false, reason: "bad-args" } satisfies Refusal, 400);
+    const p = takeDictation(id);
+    if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
+    const t0 = performance.now();
+    const r = await cleanDictation(p.raw, p.ctx);
+    const ms = Math.round(performance.now() - t0);
+    logDictationTake({
+      id,
+      sessionId: p.sessionId,
+      mic: p.mic,
+      raw: p.raw,
+      ms,
+      ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
+    });
+    if ("error" in r) {
+      console.error(`dictation: cleanup failed: ${r.error}`);
+      return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
+    }
+    if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
+    return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
+  },
   // The composer button's pinned skills (config ui.composerSkills).
   "GET /composer": async () => {
     const cfg = await loadConfig(); // a broken config is a logged 500, never the default pins
@@ -2425,8 +2449,11 @@ const SESSION_ROUTES: Record<`GET ${SessionRead}` | `POST ${SessionVerb}`, Sessi
 
 const sessionRoutes = new Map<string, SessionHandler>(Object.entries(SESSION_ROUTES));
 
-/** Routes that match a path by pattern; the handler gets its first two groups decoded (`pathParts`). */
-const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (parts: PathParts, ctx: RouteCtx) => Response | Promise<Response> }[] = [
+/**
+ * Routes that match a path by pattern; the handler gets its first two groups decoded (`pathParts`).
+ * GET only: no type ties a pattern to its caller, so a POST is a `ROUTES` entry with its id in the body.
+ */
+const PATTERN_ROUTES: { method: "GET"; path: RegExp; handle: (parts: PathParts, ctx: RouteCtx) => Response | Promise<Response> }[] = [
   // readReport validates the id
   {
     method: "GET",
@@ -2478,31 +2505,6 @@ const PATTERN_ROUTES: { method: Method; path: RegExp; handle: (parts: PathParts,
       const tx = await getSubagentTranscript(await shownSessionId(checkedSessionId(id)), agentId);
       if (!tx) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
       return json(tx);
-    },
-  },
-  {
-    method: "POST",
-    path: /^\/dictation\/([^/]+)\/clean$/,
-    handle: async ([takeId]) => {
-      const p = takeDictation(takeId);
-      if (!p) return json({ ok: false, reason: "not-found" } satisfies Refusal, 404);
-      const t0 = performance.now();
-      const r = await cleanDictation(p.raw, p.ctx);
-      const ms = Math.round(performance.now() - t0);
-      logDictationTake({
-        id: takeId,
-        sessionId: p.sessionId,
-        mic: p.mic,
-        raw: p.raw,
-        ms,
-        ...("error" in r ? { error: r.error } : { cleaned: r.cleaned, guarded: r.guarded }),
-      });
-      if ("error" in r) {
-        console.error(`dictation: cleanup failed: ${r.error}`);
-        return json({ ok: false, reason: "clean-failed" } satisfies Refusal, 502);
-      }
-      if (r.guarded) console.error("dictation: cleanup dropped words; kept the raw transcript");
-      return json({ ok: true, text: r.final, guarded: r.guarded } satisfies DictationCleanup);
     },
   },
 ];
@@ -2692,7 +2694,7 @@ export function startBridge(): ReturnType<typeof Bun.serve> {
   if (!OWNS_HOME && !FIXTURES) inboxStore = new InboxStore(undefined, { existingOnly: true });
   if (!FIXTURES) watchLiveState();
   setInterval(() => {
-    if (stream.clientCount() > 0) touchMarker(BRIDGE_CONSUMER); // keep the marker fresh while a phone is live
+    if (stream.clientCount() > 0) touchMarker(PATHS.bridgeConsumer); // keep the marker fresh while a phone is live
     for (const deviceId of stream.connectedDeviceIds()) touchDeviceConsumer(deviceId);
     // Named `ping` (not a comment): EventSource surfaces it to a listener, so the
     // client can measure stream silence and rebuild a zombie socket that still

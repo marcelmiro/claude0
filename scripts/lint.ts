@@ -7,10 +7,12 @@
  * (tsconfig.json). Extra arguments go to every pass, so the pre-commit hook's `--staged` lints only
  * staged files. Every pass runs; any failing fails it. Then the quiet-catch check (quiet-catches.ts)
  * over the Bun program's TypeScript (scripts/ included) and portkey's page modules and service
- * worker, or only the staged ones under `--staged`.
+ * worker, or only the staged ones under `--staged`, and the detached-comment check
+ * (detached-comments.ts) over the same files.
  * src/shared/ is left out: the bridge imports it too, so it has no one traceCatch to call.
  */
 import "./require-bun";
+import { detachedComments } from "./detached-comments";
 import { EXEMPT, quietCatches } from "./quiet-catches";
 
 const SW = "src/bridge/public/sw.js";
@@ -43,6 +45,10 @@ for (const f of files.filter(isChecked)) {
   const source = staged ? Bun.spawnSync(["git", "show", `:${f}`]).stdout.toString() : await Bun.file(f).text();
   for (const line of quietCatches(source)) {
     console.error(`${f}:${line}: a catch that drops its error, or traces it from a tail position (scripts/quiet-catches.ts)`);
+    failed = true;
+  }
+  for (const line of detachedComments(source)) {
+    console.error(`${f}:${line}: a doc comment with another right below it: move it to what it describes (scripts/detached-comments.ts)`);
     failed = true;
   }
 }

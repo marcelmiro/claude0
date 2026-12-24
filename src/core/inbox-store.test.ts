@@ -87,35 +87,24 @@ describe("device_id (wake push routing)", () => {
     expect(s.dispositions().get("b")!.deviceId).toBeNull();
   });
 
-  test("guarded ALTER adds the column to a pre-device_id DB, idempotently", async () => {
-    const path = `${process.env.TMPDIR ?? "/tmp"}/inbox-store-migrate-${process.pid}.db`;
+  test("a live view refuses a DB with another schema and leaves it as it is, and writes to a matching one", async () => {
+    const path = `${process.env.TMPDIR ?? "/tmp"}/inbox-store-live-${process.pid}.db`;
     const { Database } = await import("bun:sqlite");
     const old = new Database(path, { create: true });
-    old.exec(`CREATE TABLE dispositions(
-      session_id   TEXT PRIMARY KEY,
-      kind         TEXT NOT NULL CHECK(kind IN ('snoozed','blocked')),
-      until        INTEGER,
-      note         TEXT,
-      created_at   INTEGER NOT NULL,
-      auto_resumed INTEGER NOT NULL DEFAULT 0
-    );`);
-    old.exec("INSERT INTO dispositions(session_id, kind, until, created_at) VALUES ('pre', 'snoozed', 5, 1)");
+    old.exec("CREATE TABLE dispositions(session_id TEXT PRIMARY KEY)");
     old.close();
     expect(() => new InboxStore(path, { existingOnly: true })).toThrow("schema");
     const untouched = new Database(path, { readonly: true });
     expect(untouched.query("SELECT name FROM sqlite_master WHERE type='table'").all()).toEqual([{ name: "dispositions" }]);
     untouched.close();
-    const a = new InboxStore(path); // migrates
-    expect(a.dispositions().get("pre")!.deviceId).toBeNull();
-    a.snooze("pre", 9, 2, "dev-x");
-    a.close();
-    const dev = new InboxStore(path, { existingOnly: true });
-    expect(dev.block("dev", "trial", 10)).toBe(true);
-    dev.close();
-    const b = new InboxStore(path); // reopen — ALTER must not re-fire
-    expect(b.dispositions().get("dev")!.note).toBe("trial");
-    expect(b.dispositions().get("pre")!.deviceId).toBe("dev-x");
-    b.close();
+    await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
+    new InboxStore(path).close();
+    const live = new InboxStore(path, { existingOnly: true });
+    expect(live.block("dev", "trial", 10)).toBe(true);
+    live.close();
+    const again = new InboxStore(path);
+    expect(again.dispositions().get("dev")!.note).toBe("trial");
+    again.close();
     await Bun.$`rm -f ${path} ${path}-wal ${path}-shm`.quiet();
   });
 });

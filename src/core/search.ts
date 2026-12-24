@@ -1,4 +1,3 @@
-import { homedir } from "os";
 import type { MatchField, Session } from "../types";
 import { getBaseRepoPath, extractTicketId } from "./git";
 import { repoNameFromPath } from "./sessions";
@@ -11,9 +10,7 @@ import { clip, openingTitle } from "./human-input";
 import { completeLines, linesNewestFirst } from "./jsonl-reader";
 import { assistantText } from "./transcript";
 import { traceCatch } from "./debug";
-
-const home = homedir();
-const projectsDir = `${home}/.claude/projects`;
+import { PATHS } from "./config";
 
 export interface SearchEntry {
   sessionId: string;
@@ -35,7 +32,6 @@ export interface SearchEntry {
   activeSessionName?: string;
   activeWindowIndex?: number;
   activeStatus?: Session["status"];
-  isDeletedWorktree: boolean;
   /** Set by filterAndRankEntries on returned entries: where the query matched. */
   matchField?: MatchField;
   /** Set alongside matchField for content-ish fields: text around the first hit. */
@@ -69,7 +65,7 @@ interface TranscriptEntry extends TranscriptHeader {
  * No time cutoff. Skips subagent transcripts, sidechains and AI-naming sessions.
  * Cross-references with active sessions to mark them.
  */
-export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = projectsDir): Promise<SearchEntry[]> {
+export async function loadAllSessions(nameCache: NameCache, activeSessions: Session[], root = PATHS.transcripts): Promise<SearchEntry[]> {
   // Build active session lookup
   const activeById = new Map<string, Session>();
   for (const s of activeSessions) {
@@ -111,23 +107,11 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
   const entries = await Promise.all(
     rawEntries.map(async (entry: TranscriptEntry) => {
       let baseRepoPath = entry.projectPath;
-      let isDeletedWorktree = false;
 
       try {
         baseRepoPath = await getBaseRepoPath(entry.projectPath);
       } catch (err) {
         traceCatch(err);
-      }
-
-      // Check if projectPath still exists (for worktree detection)
-      if (entry.projectPath !== baseRepoPath) {
-        try {
-          const exists = await Bun.file(`${entry.projectPath}/.git`).exists();
-          if (!exists) isDeletedWorktree = true;
-        } catch (err) {
-          traceCatch(err);
-          isDeletedWorktree = true;
-        }
       }
 
       const repo = repoNameFromPath(baseRepoPath);
@@ -168,7 +152,6 @@ export async function loadAllSessions(nameCache: NameCache, activeSessions: Sess
         activeSessionName: activeSession?.tmuxPane?.sessionName,
         activeWindowIndex: activeSession?.tmuxPane?.windowIndex,
         activeStatus: activeSession?.status,
-        isDeletedWorktree,
       } satisfies SearchEntry;
     }),
   );
@@ -199,7 +182,7 @@ function wordFieldTier(field: string, word: string): number {
  * fields (summary, name, etc.) score higher than raw searchText (which includes
  * conversation content) so metadata matches rank above conversation-only matches —
  * EXCEPT repo, capped at 40: repo is a filter dimension (chips on the phone, visible
- * grouping in the TUI), so "claude0 resurrect" should rank by "resurrect", not by every
+ * grouping in the sidebar), so "claude0 resurrect" should rank by "resurrect", not by every
  * session that merely lives in claude0.
  */
 export function scoreEntryDetailed(
@@ -338,7 +321,6 @@ async function parseJsonlHeader(filePath: string): Promise<TranscriptEntry | nul
 
     if (!projectPath) return null;
     if (isSidechain) return null;
-    if (firstPromptDisplay?.startsWith("Name this coding session in 2-4 words")) return null;
 
     const sessionId = filePath
       .split("/")

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { formatTimeAgo } from "./time-ago.js";
+import { fmtDay, formatTimeAgo } from "./time-ago.js";
 
 const NOW = Date.UTC(2026, 6, 20, 12, 0, 0);
 const ago = (sec: number, opts?: { verbose?: boolean }) => formatTimeAgo(new Date(NOW - sec * 1000), { now: NOW, ...opts });
@@ -23,7 +23,7 @@ test("rounding up carries into the next tier", () => {
   expect(ago(6.9 * 86400)).toBe("1w"); // not "7d"
 });
 
-test("compact form stays within the TUI's 5-column budget", () => {
+test("compact form stays within the sidebar's 5-column budget", () => {
   for (const sec of [0, 59, 3599, 86399, 6 * 86400, 20 * 86400, 200 * 86400]) {
     expect(ago(sec).length).toBeLessThanOrEqual(5);
   }
@@ -53,4 +53,11 @@ test("missing or unparseable input renders nothing", () => {
 
 test("a future timestamp (clock skew) clamps to now, never negative", () => {
   expect(formatTimeAgo(NOW + 60_000, { now: NOW })).toBe("now");
+});
+
+test("a History day is today, yesterday, or a hard-coded English date", () => {
+  const now = new Date(2026, 6, 20, 0, 30).getTime();
+  expect(fmtDay(new Date(2026, 6, 20, 0, 1).getTime(), now)).toBe("today");
+  expect(fmtDay(new Date(2026, 6, 19, 23, 59).getTime(), now)).toBe("yesterday");
+  expect(fmtDay(new Date(2026, 6, 18, 12).getTime(), now)).toBe("sat 18 jul");
 });

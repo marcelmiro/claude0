@@ -1,6 +1,6 @@
 /**
- * Relative-time formatting shared by the TUI (imported by `core/status.ts`) and the
- * mobile bridge UI (served to the browser as `/time-ago.js`). Plain ESM typed by
+ * Relative and clock times, shared by the sidebar, the preview and portkey (served to the browser
+ * as `/time-ago.js`). Plain ESM typed by
  * JSDoc so both runtimes consume the SAME code — the two surfaces previously had
  * separate copies that drifted (only one grew the `6d 3h` remainder branch).
  *
@@ -9,7 +9,7 @@
  * Values round to the nearest displayed unit and carry into the next tier ("59.6m"
  * → "1h", not "60m").
  *
- * Compact form (default) is ≤4 chars so it fits the TUI's fixed 5-col time column.
+ * Compact form (default) is ≤4 chars so it fits the sidebar's fixed 5-col time column.
  * `verbose: true` adds the remainder unit ("1h 59m", "6d 3h") where there's room.
  */
 
@@ -88,4 +88,37 @@ export function formatTimeAgo(when, opts = {}) {
     return n * tier.unit >= tier.limit ? tier.next : `${n}${tier.label}`;
   }
   return `${Math.round(sec / MONTH)}mo`;
+}
+
+// Hard-coded 24h + dd/MM like wake-abs.js — locale-sensitive Intl formatting is deliberately not
+// relied on in this repo (CLAUDE.md, Conventions).
+/**
+ * The clock alone today, "Yesterday 13:06", else "24/08 13:06".
+ * @param {number} ms @param {number} [now]
+ */
+export function fmtGap(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
+}
+
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/**
+ * The day a History row falls under: "today", "yesterday", else "fri 18 jul".
+ * @param {number} ms @param {number} [now]
+ */
+export function fmtDay(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const midnight = (/** @type {Date} */ x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }

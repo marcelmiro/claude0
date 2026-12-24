@@ -1,5 +1,6 @@
 // Bottom sheets: message actions, session actions, and the model/effort picker.
 import { useEffect, useState } from "preact/hooks";
+import { MODEL_OPTS } from "/models.js";
 import { html } from "./markup.js";
 import { configSheet, menuText, selectedId, sessionMenu, sessions, transcript } from "./state.js";
 import { notify } from "./feedback.js";
@@ -269,18 +270,6 @@ export function SessionSheet() {
 // Opus on the statusline, so Opus is marked when Default is active. One tap applies ONE
 // change and closes — the config route takes a single field per request, and Claude's own
 // confirmation line is what the user reads next.
-// Every option is an alias, never a versioned model id. Claude saves the arg verbatim as the
-// new-session default, so a row like `claude-opus-5[1m]` pinned EVERY future session to the
-// previous Opus from one tap; the aliases keep tracking the current version. Reaching an
-// older version stays Claude's own picker, at the desk.
-/** @type {{ key: import("../../types").ModelArg, label: string, sub: string }[]} */
-const MODEL_OPTS = [
-  { key: "default", label: "Default", sub: "recommended · Opus 5.6 1M" },
-  { key: "opus[1m]", label: "Opus", sub: "Opus 5.6 · 1M context" },
-  { key: "fable", label: "Fable", sub: "Fable 5.2" },
-  { key: "sonnet", label: "Sonnet", sub: "Sonnet 5.6" },
-  { key: "haiku", label: "Haiku", sub: "Haiku 5.5" },
-];
 /** @type {{ key: import("../../types").EffortArg, label: string }[]} */
 const EFFORT_OPTS = [
   { key: "low", label: "Low" },

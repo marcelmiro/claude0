@@ -1,9 +1,10 @@
 // Questions, approvals and terminal dialogs end the report.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatWakeAbs } from "/wake-abs.js";
+import { editedPath } from "/tool-label.js";
 import { html } from "./markup.js";
 import { clarifying, composerPrefill, deciding, decidingDialog, decidingQuestion, selectedId } from "./state.js";
-import { dialogSig, editedPath } from "./transcript.js";
+import { dialogSig } from "./transcript.js";
 import { flashError, notify } from "./feedback.js";
 import { clearStatusOverlay, refreshSessionsSoon, refreshTranscript, refreshTranscriptSoon, setUnblockOverlay } from "./data.js";
 import { postVerb } from "./request.js";

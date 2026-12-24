@@ -5,18 +5,21 @@ export interface TmuxPane {
   windowName: string;
 }
 
+/** Where a session is in its life; `archived`: no terminal runs it. */
+export type SessionStatus = "running" | "waiting" | "ready" | "idle" | "archived";
+
 export interface Session {
   id: string;
   repo: string;
   repoPath: string;
   baseRepoPath: string;
   branch: string;
-  status: "running" | "waiting" | "ready" | "idle" | "archived";
+  status: SessionStatus;
   messageCount: number;
   summary: string;
   modified: Date;
   /**
-   * Timestamp of the last user/assistant turn in the transcript — what both the TUI and
+   * Timestamp of the last user/assistant turn in the transcript — what the sidebar and
    * the phone display as the session's age. Absent when no transcript record carries a
    * timestamp; callers fall back to `modified` (the file mtime), which bookkeeping
    * writes and bulk resumes advance without any conversation happening.
@@ -513,10 +516,6 @@ export interface ToolResultSummary {
   lines: number; // total non-empty lines in the result text
 }
 
-/**
- * One conversational turn. Field is `content` (NOT `blocks`) — the contract test
- * requires `t.content`. A string-valued `message.content` becomes one text block.
- */
 /** A compaction as the summary turn carries it. Every field is optional: older transcripts
  *  have no `compactMetadata`, and an auto-compaction has no command. */
 export interface CompactInfo {
@@ -526,6 +525,10 @@ export interface CompactInfo {
   command?: string; // "/compact" or "/compact <instructions>"
 }
 
+/**
+ * One conversational turn. Field is `content` (NOT `blocks`) — the contract test
+ * requires `t.content`. A string-valued `message.content` becomes one text block.
+ */
 export interface TranscriptTurn<Input = ToolInput> {
   role: "user" | "assistant";
   content: TranscriptBlock<Input>[];
@@ -1201,7 +1204,7 @@ export interface DictationAvailability {
   available: boolean;
 }
 
-/** `POST /dictation/:id/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
+/** `POST /dictation/clean`: the cleaned text, or the raw one when `guarded` (the cleanup dropped words). */
 export interface DictationCleanup {
   ok: true;
   text: string;
@@ -1447,6 +1450,11 @@ export interface DictationOutcomeRequest {
   sent: string;
 }
 
+/** `POST /dictation/clean`: the take to clean up, by the id `dictate` returned. */
+export interface DictationCleanRequest {
+  id: string;
+}
+
 /** `POST /dictation/forget`: learned mis-hearings to drop again (the Undo on the "Learned" notice). */
 export interface DictationForgetRequest {
   pairs: DictationOutcome["learned"];
@@ -1574,8 +1582,7 @@ export interface BridgePosts {
   "/shell": { body: ShellRequest; reply: ShellRunReply | ShellRefusal };
   "/dictation/outcome": { body: DictationOutcomeRequest; reply: DictationOutcome | Refusal };
   "/dictation/forget": { body: DictationForgetRequest; reply: ActionReply };
-  // Matched by pattern on the bridge (`PATTERN_ROUTES`), so nothing but this comment ties its route to it.
-  [clean: `/dictation/${string}/clean`]: { body: NoArgs; reply: DictationCleanup | Refusal };
+  "/dictation/clean": { body: DictationCleanRequest; reply: DictationCleanup | Refusal };
 }
 
 /** What `GET /sessions/:id/<noun>` reads. */

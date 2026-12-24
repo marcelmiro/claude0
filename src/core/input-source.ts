@@ -4,7 +4,7 @@
  * The bridge's mutating routes call `markPortkeySource` on a successful action,
  * writing `source/<sessionId>.json`. At notification-dispatch time the monitor
  * calls `sourceForSession` to decide whether the most recent input on a session
- * came from portkey (→ push) or the Mac TUI (→ stay silent).
+ * came from portkey (→ push) or the terminal (→ stay silent).
  *
  * Attribution anchors on values INTRINSIC to the hook events — a
  * `UserPromptSubmit`'s `prompt_id` (current-turn identity) and the sent message
@@ -76,7 +76,7 @@ export function markPortkeySource(sessionId: string, opts: { deviceId?: string; 
 /**
  * Another device opened this session's thread: it becomes the push target. Rewrites
  * only the deviceId of an existing marker, keeping its anchors — opening a thread never
- * makes a TUI-driven session (no marker, or a shadowed one) push. A device without a
+ * makes a terminal-driven session (no marker, or a shadowed one) push. A device without a
  * push subscription never takes it: the push would be lost. Non-fatal on error.
  */
 export function handOverSource(sessionId: string, deviceId: string): void {

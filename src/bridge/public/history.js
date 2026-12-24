@@ -1,6 +1,7 @@
 // History: the windowless archive, browsed by day or searched.
 import { signal } from "@preact/signals";
 import { useLayoutEffect } from "preact/hooks";
+import { fmtDay } from "/time-ago.js";
 import { html } from "./markup.js";
 import { historySession, showHistory, tick } from "./state.js";
 import { slowTimeout } from "./net.js";
@@ -88,17 +89,6 @@ function openHistoryRow(row, query, root) {
   open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
 }
 
-// Day bucket label for History browse mode: today / yesterday / "fri 18 jul".
-/** @param {string} iso @param {number} now */
-function dayLabel(iso, now) {
-  const d = new Date(iso);
-  const startOf = (/** @type {Date} */ x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((startOf(new Date(now)) - startOf(d)) / 86400000);
-  if (diff <= 0) return "today";
-  if (diff === 1) return "yesterday";
-  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).toLowerCase().replace(/,/g, "");
-}
-
 // Snippet text with the first query word that appears in it wrapped for highlight —
 // the "why did this row match" cue. Built as elements, never raw HTML.
 /** @param {string} snippet @param {string} query @param {import("../../types").MatchField | undefined} field */
@@ -173,7 +163,7 @@ export function History() {
   const groups = [];
   if (!q) {
     for (const row of rows) {
-      const label = dayLabel(row.modified, tick.value);
+      const label = fmtDay(Date.parse(row.modified), tick.value);
       let g = groups[groups.length - 1];
       if (!g || g.label !== label) groups.push((g = { label, rows: [] }));
       g.rows.push(row);

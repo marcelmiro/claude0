@@ -92,7 +92,6 @@ function mkEntry(over: Partial<SearchEntry>): SearchEntry {
     messageCount: 1,
     searchText: "",
     isActive: false,
-    isDeletedWorktree: false,
     ...over,
   };
   base.searchText = [base.summary, base.firstPrompt, base.name, base.branch, base.repo].filter(Boolean).join(" ").toLowerCase();

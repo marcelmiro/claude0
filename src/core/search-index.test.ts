@@ -2,6 +2,7 @@ import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
+import { dirname } from "path";
 import { SEARCH_DB, cutSnippet, ftsQuery, indexOnce, indexProgress, searchIndex } from "./search-index";
 
 let projects: string;
@@ -11,6 +12,7 @@ const FORK = "22222222-2222-2222-2222-222222222222";
 beforeEach(() => {
   projects = mkdtempSync(`${tmpdir()}/c0-index-`);
   mkdirSync(`${projects}/-home-x-dev-repo`);
+  mkdirSync(dirname(SEARCH_DB), { recursive: true });
   for (const s of ["", "-wal", "-shm"]) rmSync(`${SEARCH_DB}${s}`, { force: true });
 });
 afterEach(() => {

@@ -19,8 +19,8 @@ import type { PendingApproval, PendingHold, PendingQuestion, ToolInput, Written 
 import { has, isRecord, num, parseJson, recordOf, str } from "./parse";
 import { traceCatch } from "./debug";
 
-export const PENDING_DIR = `${PATHS.dir}/pending`;
-export const DECISIONS_DIR = `${PATHS.dir}/decisions`;
+export const PENDING_DIR = PATHS.pending;
+export const DECISIONS_DIR = PATHS.decisions;
 
 /** What a held question resolves to: answers for the tool, or "Chat about this" (deny it). */
 type QuestionOutcome = { answers: Record<string, string>; clarify?: undefined } | { clarify: true; answers?: undefined };

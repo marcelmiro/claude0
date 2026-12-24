@@ -164,12 +164,10 @@ async function launchReceiver(
   const file = `/tmp/handoff-${child}.md`;
   // Bun.write ignores mode on creation. The copy must be private from the first byte.
   await writeFile(file, doc.bytes, { mode: 0o600, flag: "wx" });
-  const window = await openClaudeWindow(
+  const { paneId: pane } = await openClaudeWindow(
     { kind: "new", sessionId: child, prompt: kickoff(file, doc) },
     { dir: repo, after: target, name: basename(repo) },
   );
-  if (!window) throw new Error("No handoff window");
-  const pane = window.paneId;
   for (let i = 0; i < 24; i++) {
     await Bun.sleep(400);
     if ((await loadPaneSessions())[pane] === child) {

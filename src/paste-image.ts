@@ -27,8 +27,9 @@ function log(line: string): void {
 }
 
 async function notify(message: string): Promise<void> {
-  const text = message.replace(/[\\"]/g, "\\$&");
-  await Bun.$`osascript -e ${`display notification "${text}" with title "claude0"`}`.quiet().nothrow();
+  // An argument, never spliced into the script; the fixed first one ends option parsing (core/notifications.ts).
+  const script = ["on run argv", 'display notification (item 2 of argv) with title "claude0"', "end run"];
+  await Bun.$`osascript ${script.flatMap((line) => ["-e", line])} claude0 ${message}`.quiet().nothrow();
 }
 
 /**

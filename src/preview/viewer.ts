@@ -35,7 +35,6 @@ function parsePreviewFile(v: unknown): PreviewFile | null {
 
 export const previewPath = (windowId: string) => `${PATHS.dir}/preview/${windowId}.json`;
 const LOG = `${PATHS.dir}/preview.log`;
-const SOCK = `${PATHS.dir}/sidebar.sock`;
 /** Wrap width cap: past ~120 columns prose stops reading as lines. */
 const MAX_TEXT = 120;
 /** Popup width that fits MAX_TEXT: border 2 + left margin 2 + gap 1 + scrollbar 1. */
@@ -92,7 +91,7 @@ function log(msg: string): void {
 function send(line: string): Promise<void> {
   return new Promise<void>((resolve) => {
     Bun.connect({
-      unix: SOCK,
+      unix: PATHS.sidebarSock,
       socket: {
         open(s) {
           s.write(`${line}\n`);

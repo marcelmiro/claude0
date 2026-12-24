@@ -3,10 +3,10 @@
  * discovery (sidebar, phone), the monitor (window names) and the CLI, so they can't disagree.
  */
 
-import type { ClaudeProcess, PaneInfo } from "../types";
+import type { ClaudeProcess, PaneInfo, SessionStatus } from "../types";
 import { eventSourcedStatus } from "./hook-events";
 import { hasParkedJob, nativeStatus, resolveStatus } from "./session-state";
-import { detectStatus, type SessionStatus } from "./status";
+import { detectStatus } from "./status";
 
 /** A tmux pane with a Claude process on its terminal. */
 export interface ClaudePane {
