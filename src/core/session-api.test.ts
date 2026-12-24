@@ -1732,6 +1732,10 @@ test("stashPresent: the marker is under the box, or above it on older releases",
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below.txt"), false))).toBe(true);
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-below-narrow.txt"), false))).toBe(true);
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker.txt"), false))).toBe(true);
+  // Whatever Claude may draw after it on that row, a stash is never missed.
+  const more = flattenStyled(fixture("viewport/stash-marker-below.txt"), false).replace("draft stashed", "draft stashed · 1 shell");
+  expect(more).toContain("1 shell");
+  expect(stashPresent(more)).toBe(true);
   // Claude 2.1.326 reworded the marker to `draft stashed`.
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-draft.txt"), false))).toBe(true);
   expect(stashPresent(flattenStyled(fixture("viewport/input-cursor-top.txt"), false))).toBe(false);
