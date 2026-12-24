@@ -1471,9 +1471,9 @@ async function stashInput(paneId: string): Promise<boolean> {
 export function stashPresent(capture: string): boolean {
   const lines = capture.split("\n");
   const box = inputBoxRow(lines);
-  if (box < 2) return false;
+  if (box < 0) return false;
   const under = lines.slice(lines.findIndex((l, i) => i > box && BOTTOM_RULE.test(l)) + 1);
-  return /(?:›|draft) stashed/.test(lines[box - 2]!) || under.some((l) => l.includes("draft stashed"));
+  return /(?:›|draft) stashed/.test(lines[box - 2] ?? "") || under.some((l) => l.includes("draft stashed"));
 }
 
 const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+/;

@@ -1736,6 +1736,9 @@ test("stashPresent: the marker is under the box, or above it on older releases",
   const more = flattenStyled(fixture("viewport/stash-marker-below.txt"), false).replace("draft stashed", "draft stashed · 1 shell");
   expect(more).toContain("1 shell");
   expect(stashPresent(more)).toBe(true);
+  // A draft that fills the window leaves no row above the box's top rule.
+  const full = more.split("\n");
+  expect(stashPresent(full.slice(full.findIndex((l) => l.startsWith("❯\u00a0")) - 1).join("\n"))).toBe(true);
   // Claude 2.1.326 reworded the marker to `draft stashed`.
   expect(stashPresent(flattenStyled(fixture("viewport/stash-marker-draft.txt"), false))).toBe(true);
   expect(stashPresent(flattenStyled(fixture("viewport/input-cursor-top.txt"), false))).toBe(false);
