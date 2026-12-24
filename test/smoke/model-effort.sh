@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== SMOKE: portkey model/effort switcher mechanics (option A) ==="; echo
+echo "=== SMOKE: portkey model/effort switcher mechanics ==="; echo
 launch A
 # The statusline drops "(1M context)", so Opus always restores via opus[1m], NOT bare opus.
 case "$(model_of A)" in
