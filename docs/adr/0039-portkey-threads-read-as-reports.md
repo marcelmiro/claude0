@@ -1,7 +1,7 @@
 # 39. Portkey threads read as reports; charts come from hinted tables
 
 Date: 2026-12-17
-Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row)
+Status: accepted; amended 2026-12-20 (one exchange per human prompt, its footer under the newest reply; the footer opens as an outline of steps); amended 2026-12-21 (only the newest reply stays in view; the turns before it fold into one row); amended 2026-12-24 (the session text keeps only rules with a measured effect)
 
 ## Context
 
@@ -58,9 +58,10 @@ terminal's own screen beside each one (branch `prototype/report-view`):
 
 ## Consequences
 
-- Every session in a tmux pane carries about 250 extra tokens of instruction, including
-  "lead with the finding" and "make the final reply self-contained", since notes now fold
-  away. Nested `claude -p` runs and claude0's own `claude -p` calls don't get it.
+- Every session in a tmux pane carries the text in `src/session-context.md` (about 550
+  words), including "make the final reply self-contained", since notes now fold away; a
+  rule with no measured effect is dropped (`scripts/reply-shape.ts`). Nested `claude -p`
+  runs and claude0's own `claude -p` calls don't get it.
 - The terminal shows a `<!-- chart: … -->` line above a hinted table.
 - Opened, the footer reads as steps: each note leads the calls made after it, so the
   work reads by what Claude said it was doing, not as a column of identical chips (most
