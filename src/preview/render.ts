@@ -4,7 +4,7 @@
 import { lexer, type Token } from "../bridge/public/vendor/marked.mjs";
 import type { SlimToolInput, SlimTurn, TranscriptBlock } from "../types";
 import { C } from "../sidebar/ansi";
-import { stripAttachmentPrefix } from "../shared/message-text.js";
+import { isSystemMarkerText } from "../shared/message-text.js";
 import { fmtGap } from "../shared/time-ago.js";
 import { toolLabel } from "../shared/tool-label.js";
 import { traceCatch } from "../core/debug";
@@ -376,8 +376,6 @@ function isToolOnly(t: SlimTurn): boolean {
   );
 }
 
-const MARKER = /^\[.*\]$/s;
-
 function promptLines(text: string, o: RenderOpts, lead: Span = { t: "❯ ", fg: C.muted }): Line[] {
   return prefixed([lead], wrap([{ t: text }], o.width - 2), C.surface);
 }
@@ -415,9 +413,7 @@ function turnItems(t: SlimTurn, o: RenderOpts): { lines: Line[]; prompt?: boolea
     const texts = t.content.flatMap((b) => (b.type === "text" ? [b.text] : b.type === "image" ? ["[image]"] : []));
     const text = texts.join("\n\n").trim();
     if (!text) return [];
-    // A files-only send ("[File: …]") is bracketed too, but it's the user's message.
-    if (MARKER.test(text) && stripAttachmentPrefix(text) === text)
-      return [{ lines: [{ spans: clip([{ t: `⊘ ${text.slice(1, -1)}`, fg: C.dim }], o.width) }] }];
+    if (isSystemMarkerText(text)) return [{ lines: [{ spans: clip([{ t: `⊘ ${text.slice(1, -1)}`, fg: C.dim }], o.width) }] }];
     return [{ lines: promptLines(text, o), prompt: true }];
   }
   const items: { lines: Line[] }[] = [];

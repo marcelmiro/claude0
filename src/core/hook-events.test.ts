@@ -536,6 +536,11 @@ const stamped = (at: number, e: Omit<HookEvent, "session_id"> & { tool_response?
   ...e,
 });
 
+test("typedPromptAfter: a payload logged with spaces after its colons still counts", () => {
+  writeFileSync(eventLogPath("tp"), '{"logged_at":300, "hook_event_name": "UserPromptSubmit", "session_id": "tp", "prompt": "ask"}\n');
+  expect(typedPromptAfter("tp", 200_000)).toBe(300_000);
+});
+
 test("typedPromptAfter: the newest typed prompt after the anchor, skipping task notifications and subagent hand-backs", () => {
   writeLog("tp", [
     stamped(100, { hook_event_name: "UserPromptSubmit", prompt: "old ask" }),

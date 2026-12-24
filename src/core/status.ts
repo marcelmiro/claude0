@@ -22,7 +22,7 @@ const WAITING_PATTERNS = [
   /Would you like to proceed/i, // plan approval
 ];
 
-// Look-alikes to stay clear of: the rewind picker's footer says "Enter to continue", and a running
+// Look-alikes to stay clear of: the rewind picker's footer says "enter to continue", and a running
 // session's todo list has ☐ rows, so never match ☐ alone.
 const QUESTION_PICKER_PATTERNS = [
   /Enter to select/i, // option-list footer; lowercase since 2.1.346

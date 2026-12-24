@@ -59,8 +59,8 @@ export function withSkill(text, skill) {
 
 // Claude Code appends a whole-line bracketed user turn on interrupt ("[Request interrupted by user
 // for tool use]"): a notice, not a prompt. A files-only send ("[File: …]") is bracketed too, but
-// it's the user's message. preview/render.ts has its own copy of this test (MARKER).
-const isSystemMarkerText = (/** @type {string | undefined} */ t) => {
+// it's the user's message.
+export const isSystemMarkerText = (/** @type {string | undefined} */ t) => {
   const s = (t || "").trim();
   return /^\[.*\]$/.test(s) && stripAttachmentPrefix(s) === s;
 };

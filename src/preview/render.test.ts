@@ -82,6 +82,10 @@ describe("renderTranscript grammar", () => {
     expect(out.filter((l) => l.startsWith("● Read"))).toHaveLength(3);
   });
 
+  test("a bracketed message of several lines is the user's, not an interrupt notice", () => {
+    expect(lines([text("user", "[a\nb]")])[0]).toBe("❯ [a");
+  });
+
   test("commands, bash, markers, compaction, answered questions", () => {
     const out = lines([
       { role: "user", content: [], command: "/pr-triage 12" },

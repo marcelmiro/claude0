@@ -408,10 +408,10 @@ async function type(cdp: CDP, selector: string, text: string) {
 }
 
 // The app stamps the open session into localStorage on pagehide and reopens it at boot
-// (restoreLastOpen in data.js), so leave the page before wiping it.
+// (restoreLastOpen in data.js). Chrome can run pagehide after the next page has loaded, so a wipe from
+// there can come too early: the page we leave loses its writes first.
 async function home(cdp: CDP, base: string) {
-  await navigate(cdp, "about:blank");
-  await cdp.send("Storage.clearDataForOrigin", { origin: base, storageTypes: "local_storage" });
+  await evaluate(cdp, 'if (location.protocol === "http:") { Storage.prototype.setItem = () => {}; localStorage.clear(); }');
   await navigate(cdp, `${base}/`);
 }
 
