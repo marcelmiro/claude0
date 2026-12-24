@@ -11,7 +11,7 @@ import "../../test/helpers/home";
 import { test, expect, beforeAll, afterAll, spyOn, setSystemTime } from "bun:test";
 import { brotliDecompressSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { pruneReports, saveReport } from "../core/report-images";
+import { pruneReports, publishImages, saveReport } from "../core/report-images";
 import { PATHS } from "../core/config";
 import { DICTATION_LOG_PATH, OPENAI_KEY_PATH } from "../core/dictation";
 import { EVENTS_DIR } from "../core/hook-events";
@@ -136,6 +136,7 @@ test("an image batch requires a session and decodable raster files", async () =>
   await expect(saveReport("", base, [icon])).rejects.toThrow("Claude Code");
   await expect(saveReport(sid, base, [])).rejects.toThrow("Usage");
   await expect(saveReport(sid, base, new Array<string>(13).fill(icon))).rejects.toThrow("Usage");
+  await expect(publishImages(["--help"])).rejects.toThrow("Usage");
   const truncated = `${PATHS.dir}/${sid}.png`;
   await Bun.write(truncated, Bun.file(icon).slice(0, 64));
   try {
