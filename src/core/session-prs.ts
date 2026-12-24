@@ -1,20 +1,12 @@
 /**
- * Every pull request a session owns, across repos — portkey's PR card under the changes card
- * and the PR lines on the changed-files list (docs/changed-files.md). One session often
- * opens several: a stack, a fix in a second repo, a follow-up after the first merged.
- *
- * Ownership comes from what the session did, never from a mention (a citation, a skill body,
- * `gh pr view` output), in any repo:
+ * Which pull requests a session owns, in any repo (docs/changed-files.md). Ownership comes from what
+ * the session did, never from a mention (a citation, a skill body, `gh pr view` output):
  * - the PRs Claude Code tags as created or edited by a Bash call (`gitOperation.pr`);
- * - the PR URLs a main-thread `gh pr create` printed — compound commands go untagged;
- * - the PR of each worktree (`<repo>/.claude/worktrees/<name>`) the session edited in, or ran
- *   `git push` / `gh pr create` in (`git -C <path>`, or after `cd <path>`; absolute or `~/`). Pushing counts because the edits are often a subagent's
- *   (their transcripts are not scanned: one session's ran to 288MB). Such a PR is pinned into
- *   the scan once seen: after cleanup removes the worktree, the number is all that is left.
- *
- * Reads every transcript file of the session (ADR 29: EnterWorktree or a cross-repo `cd` starts
- * a new one), oldest first. Incremental per file: one streamed pass, then tail reads; a last
- * line still being written is left for the next pass. Only lines carrying a signal are parsed.
+ * - the PR URLs a main-thread `gh pr create` printed, because compound commands go untagged;
+ * - the PR of each worktree the session edited in, or ran `git push` or `gh pr create` in. Pushing
+ *   counts because the edits are often a subagent's, and those transcripts are not scanned (one
+ *   session's ran to 288MB). Such a PR is pinned into the scan once seen: after cleanup removes the
+ *   worktree, the number is all that is left.
  */
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -29,7 +21,7 @@ import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 
 export interface PrScan {
-  /** Bytes read so far of each of the session's transcript files. */
+  /** Bytes read so far of each transcript file. */
   files: Record<string, number>;
   /** `owner/repo#N` → recency (higher = touched later). */
   refs: Record<string, number>;
@@ -50,7 +42,6 @@ const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, "$2");
 // The shell expands only an unquoted ~.
 const shellPath = (s: string) => (/^['"]/.test(s) ? unquote(s) : s.replace(/^~(?=\/|$)/, homedir()));
 
-/** The worktree checkout a path sits in (`…/.claude/worktrees/<name>`), null outside one. */
 export function worktreeOf(filePath: string): string | null {
   const i = filePath.indexOf(WT_MARK);
   if (i <= 0) return null;
@@ -59,10 +50,9 @@ export function worktreeOf(filePath: string): string | null {
 }
 
 /**
- * What a Bash command did that claims a PR, read segment by segment: only a segment that *is*
- * `git [-C dir] push` or `gh pr create` counts — a mention (`grep "gh pr create"`, `git stash
- * push`, a path in a `cat`) doesn't. The checkout it acted in is `-C`, the last `cd`, or the
- * shell's cwd going in (the Bash tool keeps it between calls; each transcript line records it).
+ * Only a segment that is `git [-C dir] push` or `gh pr create` counts; a mention (`grep "gh pr create"`,
+ * `git stash push`) doesn't. `startCwd` is the shell's cwd going in: the Bash tool keeps it between
+ * calls, and each transcript line records it.
  */
 export function bashClaims(cmd: string, startCwd = ""): { worktrees: string[]; creates: boolean } {
   const worktrees: string[] = [];
@@ -89,7 +79,7 @@ function scanLine(line: string, scan: PrScan): void {
   const created = scan.creates.length > 0 && line.includes('"tool_result"') && scan.creates.some((id) => line.includes(id));
   if (!prOp && !created && !line.includes(WT_MARK) && !line.includes("gh pr create")) return;
   const rec = parseRecord(line);
-  if (!rec) return; // a corrupt line; a line still being written never gets here (see scanSessionPrs)
+  if (!rec) return;
   const pr = toolUseResultObject(rec)?.gitOperation?.pr;
   const m = prOp && typeof pr?.url === "string" && PR_ACTIONS.has(String(pr.action)) ? PR_URL.exec(pr.url) : null;
   if (m) scan.refs[`${m[1]}#${m[2]}`] = ++scan.seq;
@@ -163,10 +153,9 @@ const isDir = async (p: string) => {
 };
 
 /**
- * Resolve the scan into the session's PRs. `root` is the checkout the changes card measures
- * (null when the session has no live repo). Pins into `scan.refs` the PR of every live worktree
- * the session worked in, the measured one included.
- * A ref gh can't resolve (offline, auth) is left out: a line may be missing, never wrong.
+ * `root` is the checkout the changes card measures, null when the session has no live repo. This changes
+ * `scan`: the PR of every live worktree the session worked in is pinned into `scan.refs`. A ref gh can't
+ * resolve is left out: a line may be missing, never wrong.
  */
 export async function sessionPullRequests(scan: PrScan | null, root: string | null, lookup: PrLookups = LOOKUPS): Promise<SessionPrs> {
   const [repo, measured] = root ? await Promise.all([lookup.slugOf(root), lookup.byBranch(root)]) : ["", { state: "none" } as const];
@@ -177,8 +166,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   let hereKey = isPr(branch) ? `${slugOfUrl(branch.url) || repo}#${branch.number}` : "";
   if (isPr(branch)) {
     found.set(hereKey, branch);
-    // Pinned like a worktree's — once the checkout is cleaned up, the number is all that's left —
-    // but only when the session edited or pushed there: cwd alone doesn't make a PR its own.
+    // Pinned like a worktree's, but only when the session edited or pushed there: cwd alone doesn't make a PR its own.
     if (scan && root && scan.worktrees[root] !== undefined) order[hereKey] = scan.refs[hereKey] ??= ++scan.seq;
   }
 
@@ -210,8 +198,8 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
     );
   }
 
-  // The bridge caches the branch lookup apart from the by-number ones: just after `gh pr create`
-  // it can still say no PR while the new PR is already found. Same repo and branch: that's the one.
+  // The bridge caches the branch lookup apart from the by-number ones, so just after `gh pr create` it can
+  // still say no PR while the new PR is already found. Same repo and branch: that's the one.
   if (branch.state === "no-pr" || branch.state === "local-only") {
     const name = branch.branch;
     const hit = [...found].find(([, p]) => p.branch === name && slugOfUrl(p.url) === repo);
@@ -221,7 +209,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const rank = (key: string, p: Found) => (key === hereKey ? 0 : p.state === "open" || p.state === "draft" ? 1 : 2);
   const prs = [...found.entries()]
     .sort(([a, pa], [b, pb]) => rank(a, pa) - rank(b, pb) || (order[b] ?? 0) - (order[a] ?? 0))
-    .map(([key, p]): SessionPr => ({
+    .map(([, p]): SessionPr => ({
       repo: slugOfUrl(p.url) || repo,
       number: p.number,
       title: p.title,
@@ -229,7 +217,6 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       state: p.state,
       failing: p.failing,
       changesRequested: p.reviewDecision === "CHANGES_REQUESTED",
-      here: key === hereKey,
     }));
   return { repo, branch, prs, complete };
 }

@@ -1,16 +1,3 @@
-/**
- * Coverage for the subagent drill-in surface (`session-api.ts` subagent functions).
- *
- * Hermetic, repo style: pure fns asserted directly; the I/O fns are handed explicit
- * paths under the redirected CLAUDE0_HOME (so no homedir glob).
- *
- * The status rule is the validated core (content-shape, NOT `stop_reason`): `done` iff the
- * last conversational record is an `assistant` turn ending in a `text` block, or a terminal tool's
- * (`SubagentHandback`, `StructuredOutput`) successful tool_result. The
- * >64KB-final-record and torn-trailing-line cases exercise `linesNewestFirst` through
- * `subagentStatus`.
- */
-
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +7,6 @@ import { subagentStatus } from "./agent-status";
 import { PATHS } from "./config";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
 
-/** The text of a turn's first block; throws when it isn't a text block. */
 function textOf(turn: TranscriptTurn | undefined): string {
   const b = turn?.content[0];
   if (b?.type !== "text") throw new Error("the turn doesn't open with a text block");
@@ -34,7 +20,6 @@ beforeEach(() => {
   mkdirSync(WORK, { recursive: true });
 });
 
-// --- record/block builders (only the fields subagentStatus/parseTranscript read) ---
 const asst = (blocks: unknown[], extra: object = {}) =>
   JSON.stringify({ type: "assistant", message: { role: "assistant", content: blocks, ...extra } });
 const usr = (blocks: unknown[]) => JSON.stringify({ type: "user", message: { role: "user", content: blocks } });
@@ -43,8 +28,6 @@ const think = (t: string) => ({ type: "thinking", thinking: t });
 const tuse = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });
 const tres = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "out" });
 
-// Write an agent's jsonl + meta under WORK/<stem>/subagents; the matching transcript path
-// is WORK/<stem>.jsonl (subagentsDir strips the `.jsonl` and appends `/subagents`).
 function writeAgent(stem: string, agentId: string, jsonl: string, meta: object | null) {
   const dir = join(WORK, stem, "subagents");
   mkdirSync(dir, { recursive: true });
@@ -52,14 +35,10 @@ function writeAgent(stem: string, agentId: string, jsonl: string, meta: object |
   if (meta) writeFileSync(join(dir, `agent-${agentId}.meta.json`), JSON.stringify(meta));
 }
 
-// --- subagentsDir (pure) -------------------------------------------------------
-
 test("subagentsDir: derives <sessionId>/subagents from a transcript path", () => {
   expect(subagentsDir("/x/proj/abc.jsonl")).toBe("/x/proj/abc/subagents");
-  expect(subagentsDir("/x/proj/abc")).toBe("/x/proj/abc/subagents"); // tolerates a missing suffix
+  expect(subagentsDir("/x/proj/abc")).toBe("/x/proj/abc/subagents");
 });
-
-// --- isValidAgentId (traversal guard) ------------------------------------------
 
 test("isValidAgentId: accepts hex stems, rejects traversal / `.` / `_`", () => {
   expect(isValidAgentId("a1b2c3")).toBe(true);
@@ -70,8 +49,6 @@ test("isValidAgentId: accepts hex stems, rejects traversal / `.` / `_`", () => {
   expect(isValidAgentId("aside_question-1")).toBe(false);
   expect(isValidAgentId("")).toBe(false);
 });
-
-// --- subagentStatus (content-shape rule, NOT stop_reason) ----------------------
 
 test("subagentStatus: assistant ending in a text block → done (even after thinking)", async () => {
   const p = join(WORK, "done.jsonl");
@@ -84,7 +61,7 @@ test("subagentStatus: done regardless of stop_reason (null AND end_turn)", async
   writeFileSync(withNull, asst([txt("done")], { stop_reason: null }) + "\n");
   const withEnd = join(WORK, "e.jsonl");
   writeFileSync(withEnd, asst([txt("done")], { stop_reason: "end_turn" }) + "\n");
-  expect(await subagentStatus(withNull)).toBe("done"); // the 22% null-stop_reason rescue
+  expect(await subagentStatus(withNull)).toBe("done");
   expect(await subagentStatus(withEnd)).toBe("done");
 });
 
@@ -172,20 +149,16 @@ test("subagentStatus: empty file / missing file → running", async () => {
 
 test("subagentStatus: recovers a final record exceeding 64KB (two reader windows) → done", async () => {
   const p = join(WORK, "big.jsonl");
-  // Final record ~80KB > the reader's 64KB window — one window holds only a newline-less
-  // fragment; the backward reader must join it with the next window's.
+  // 80KB is past the reader's 64KB window, so it has to join two of them.
   writeFileSync(p, asst([txt("start")]) + "\n" + asst([txt("x".repeat(80_000))]) + "\n");
   expect(await subagentStatus(p)).toBe("done");
 });
 
 test("subagentStatus: skips a torn trailing line, uses the prior complete record", async () => {
   const p = join(WORK, "torn.jsonl");
-  // Complete final record, then a half-written line (file mid-write) with no newline.
   writeFileSync(p, asst([txt("complete final")]) + "\n" + '{"type":"assistant","message":{"role":"assi');
   expect(await subagentStatus(p)).toBe("done");
 });
-
-// --- listSubagents -------------------------------------------------------------
 
 test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, description)", async () => {
   const tx = join(WORK, "sess.jsonl");
@@ -199,9 +172,8 @@ test("listSubagents: reads fields + per-agent status, sorted by (spawnDepth, des
     description: "alpha task",
   }); // no spawnDepth → defaults to depth 1 for the sort
   const list = await listSubagents([tx]);
-  // (depth ?? 1) ties → description alpha < zeta. A done agent's jsonl is immutable, so
-  // its mtime is its completion instant — surfaced as finishedAt. A running agent carries
-  // startedAt instead: its meta file is written once, at spawn.
+  // A done agent's jsonl never changes, so its mtime is when it finished. A running one's meta file
+  // is written once, at spawn, so it gives the start.
   const [running, done] = list;
   expect(typeof running?.startedAt).toBe("string");
   expect(typeof done?.finishedAt).toBe("string");
@@ -231,8 +203,6 @@ test("listSubagents: corrupt meta is skipped, valid siblings still returned", as
   expect((await listSubagents([tx])).map((a) => a.agentId)).toEqual(["ok1"]);
 });
 
-// --- getSubagentTranscript (guard + unresolvable session) ----------------------
-
 test("getSubagentTranscript: rejects a traversal agentId (guard) → null", async () => {
   expect(await getSubagentTranscript("any-session", "../../etc/passwd")).toBeNull();
   expect(await getSubagentTranscript("any-session", "a/b")).toBeNull();
@@ -241,8 +211,6 @@ test("getSubagentTranscript: rejects a traversal agentId (guard) → null", asyn
 test("getSubagentTranscript: unresolvable session → null", async () => {
   expect(await getSubagentTranscript("never-existed-uuid-zzz", "abc")).toBeNull();
 });
-
-// --- capOpeningTurn (~2KB cap on the task brief) -------------------------------
 
 const block = (t: string): TranscriptBlock => ({ type: "text", text: t });
 
@@ -255,7 +223,7 @@ test("capOpeningTurn: truncates a >2KB opening user block, leaves the body untou
   const first = textOf(turns[0]);
   expect(first.length).toBeLessThanOrEqual(2048 + "… (truncated)".length);
   expect(first.endsWith("… (truncated)")).toBe(true);
-  expect(textOf(turns[1]).length).toBe(5000); // assistant body untouched
+  expect(textOf(turns[1]).length).toBe(5000);
 });
 
 test("capOpeningTurn: a fork's inherited Agent call is dropped so its brief opens (and is capped)", () => {

@@ -1,12 +1,3 @@
-/**
- * Input-source attribution (portkey push gating). Pins the rotation-safe
- * anchor logic: text-match on the current turn's UserPromptSubmit, prompt_id-match
- * for approvals/answers, and the fail-to-"tui" direction when the anchor turn has
- * rotated out of the event log. Markers carry the originating deviceId —
- * the per-device push target — and clearSource() drops the marker entirely
- * (Mac-takeover: focusing the pane in the terminal silences later pushes).
- */
-
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -49,8 +40,6 @@ test('"portkey" when marker turnPromptId equals the last UserPromptSubmit.prompt
 });
 
 test('"tui" when a newer UserPromptSubmit follows the anchor turn', () => {
-  // Portkey message (marked at send time, when its own UPS is the newest), then a
-  // desk-typed prompt starts a new turn — both anchors are shadowed.
   writeLog("s4", [{ hook_event_name: "UserPromptSubmit", prompt: "from phone", prompt_id: "p1" }]);
   markPortkeySource("s4", { deviceId: "iphone-1", text: "from phone" });
   writeLog("s4", [
@@ -61,10 +50,8 @@ test('"tui" when a newer UserPromptSubmit follows the anchor turn', () => {
 });
 
 test('a background task finishing mid-turn does NOT shadow the marker (still "portkey")', () => {
-  // Claude logs a completed background task as its own UserPromptSubmit. Comparing the
-  // marker text against THAT dropped the attribution, and the turn-complete push with
-  // it — the prompt_id anchor can't save this path because markPortkeySource runs on the
-  // send route, so turnPromptId names the previous turn (here: "p0", not "from phone").
+  // Claude logs a finished background task as its own UserPromptSubmit. The prompt_id anchor
+  // can't save this path: the marker is written on send, so it names the previous turn ("p0").
   writeLog("s10", [{ hook_event_name: "UserPromptSubmit", prompt: "earlier", prompt_id: "p0" }]);
   markPortkeySource("s10", { deviceId: "ipad-1", text: "from phone" });
   writeLog("s10", [
@@ -100,8 +87,8 @@ test('a peer session\'s message does NOT shadow the marker (still "portkey")', (
 });
 
 test("a message queued into a task-notification's turn attributes via prompt_id", () => {
-  // The injected turn IS the active turn here, so the prompt_id anchor must still read
-  // the latest prompt of ANY kind — skipping injected turns outright would lose this.
+  // The injected turn is the active turn here, so the prompt_id anchor must read the latest
+  // prompt of any kind.
   writeLog("s12", [
     { hook_event_name: "UserPromptSubmit", prompt: "typed at desk", prompt_id: "turn-1" },
     { hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\n<task-id>abc</task-id>", prompt_id: "turn-2" },
@@ -123,9 +110,7 @@ test("a real typed prompt AFTER the portkey turn still shadows, even with an inj
 });
 
 test('"portkey" for a message queued mid-turn (no UPS of its own — prompt_id anchor)', () => {
-  // The turn was desk-typed; the phone sends while it runs. The queued message is
-  // consumed inside the tool loop and never fires UserPromptSubmit, so the text alone
-  // would never match — the still-current turn's prompt_id is what attributes it.
+  // A message consumed inside the tool loop never fires its own UserPromptSubmit.
   writeLog("s7", [
     { hook_event_name: "UserPromptSubmit", prompt: "typed at desk", prompt_id: "turn-4" },
     { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t1" },
@@ -136,7 +121,6 @@ test('"portkey" for a message queued mid-turn (no UPS of its own — prompt_id a
 
 test('rotation: anchor UserPromptSubmit rotated out of the log ⇒ "tui", never a stuck "portkey"', () => {
   markPortkeySource("s5", { deviceId: "iphone-1", text: "the original message" });
-  // The log's rotation dropped the anchor turn; only later events remain.
   writeLog("s5", [{ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1" }, { hook_event_name: "Stop" }]);
   expect(sourceForSession("s5")).toEqual({ source: "tui" });
 });
@@ -163,7 +147,7 @@ test('clearSource drops the marker ⇒ "tui" (Mac takeover mid-turn)', () => {
   expect(sourceForSession("s9")).toEqual({ source: "portkey", deviceId: "iphone-1" });
   clearSource("s9");
   expect(sourceForSession("s9")).toEqual({ source: "tui" });
-  clearSource("s9"); // idempotent — already gone
+  clearSource("s9");
 });
 
 const subscribe = (deviceId: string) =>

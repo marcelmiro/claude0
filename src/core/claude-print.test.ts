@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 const bin = mkdtempSync(`${tmpdir()}/c0-claude-print-`);
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
-/** `claudePrint` in a process whose `claude` is this script: the path is resolved at import. */
+/** In its own process, because claude-print resolves `claude`'s path at import. */
 async function withClaude(script: string, opts: object): Promise<unknown> {
   writeFileSync(`${bin}/claude`, `#!/bin/sh\n${script}\n`);
   chmodSync(`${bin}/claude`, 0o755);

@@ -1,30 +1,30 @@
 /**
- * What a person entered, as opposed to everything else Claude Code logs under the user role:
- * tool results, task notifications, other sessions' messages, compaction summaries, interrupt
- * markers. The one filter behind "since your last prompt", session names, search titles,
- * dictation's vocabulary and which device a turn came from.
+ * What a person entered. Claude Code also logs tool results, task notifications, other
+ * sessions' messages, compaction summaries and interrupt markers under the user role.
  */
 
 import type { TranscriptRecord } from "../types";
 import { isInterruptText, opensDelivery, recordToTurnBody } from "./transcript";
 
-export interface HumanInput {
+interface HumanInput {
   /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */
   kind: "prompt" | "command" | "bash";
   /** Pasted text unwrapped; "" for a prompt that is only an image. */
   text: string;
 }
 
-/** Whether a transcript line can hold input: spares `humanInput` the parse of every other line. A quoted
- *  marker inside typed text is escaped, so it never matches. */
+/**
+ * Spares `humanInput` the parse of lines that can't hold input. A quoted marker inside typed
+ * text is escaped, so it never matches.
+ */
 export function maybeInput(line: string): boolean {
   return (line.includes('"type":"user"') || line.includes('"queued_command"')) && !line.includes('"type":"tool_result"');
 }
 
 /**
- * The input a transcript record holds, or null. Built on the turn the thread draws for the
- * record, so a command, a delivery or a notice is one in both. A message queued mid-turn counts: it
- * never becomes a `user` record, only a `queued_command` attachment.
+ * Built on the turn the thread draws for the record, so a command, a delivery or a notice is
+ * one in both. A message queued mid-turn counts: it never becomes a `user` record, only a
+ * `queued_command` attachment.
  */
 export function humanInput(record: TranscriptRecord): HumanInput | null {
   if (record.isSidechain === true) return null;
@@ -41,25 +41,26 @@ export function humanInput(record: TranscriptRecord): HumanInput | null {
   return isInterruptText(text) || opensDelivery(text) || text.startsWith("<system-reminder>") ? null : { kind: "prompt", text };
 }
 
-/** Whether another T3 Code thread's agent wrote the input. It still counts as input everywhere (it
- *  starts work and answers a session like yours does); only a reader of your own words skips it. */
+/**
+ * Written by another T3 Code thread's agent. It still counts as input everywhere (it starts
+ * work and answers a session like yours does); only a reader of your own words skips it.
+ */
 export function isAgentInput(input: HumanInput): boolean {
   return input.kind === "prompt" && input.text.startsWith("[T3 Code: the agent in ");
 }
 
-/** Whether prompt text from a hook event or Claude's input queue was put there by Claude Code,
- *  not a person. Blank text is a person's: an image sent alone. */
+/** For prompt text from a hook event or Claude's input queue. Blank text is a person's: an image sent alone. */
 export function isInjectedText(text: string): boolean {
   return text.trim() !== "" && humanInput({ type: "user", message: { content: text } }) === null;
 }
 
-/** Slash commands that say nothing about the work: they reset or inspect the session. */
+/** They reset or inspect the session, so they say nothing about the work. */
 const META_COMMANDS = new Set(["clear", "compact", "rewind", "resume", "init", "cost", "help", "model", "config"]);
 
 /**
- * What an input says the session is about: a prompt's text, a `!` command as "! ls" (the form
- * Claude's `last-prompt` records use), or a slash command with its arguments, for a
- * skill-launched session the only place the goal is stated; "" for a meta command.
+ * What an input says the session is about, "" for a meta command. A slash command keeps its
+ * arguments: in a skill-launched session they are the only place the goal is stated. "! ls" is
+ * the form Claude's `last-prompt` records use.
  */
 export function inputIntent(input: HumanInput): string {
   if (input.kind === "prompt") return input.text;
@@ -69,10 +70,9 @@ export function inputIntent(input: HumanInput): string {
 }
 
 /**
- * What a record would title its session, on one line of 200 characters: the first record that
- * returns one names it in the inbox and in search. A session nobody typed into takes the message
- * another session opened it with, or the summary it continues from: without a title the inbox
- * treats it as empty. "" for a `!` command and everything else.
+ * The first record that returns a title names its session. One nobody typed into takes the
+ * message another session opened it with, or the summary it continues from: without a title
+ * the inbox treats it as empty.
  */
 export function openingTitle(record: TranscriptRecord): string {
   const input = humanInput(record);
@@ -87,7 +87,6 @@ export function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** `text` on one line, cut to `max` characters. */
 export function clip(text: string, max = 200): string {
   const clean = oneLine(text);
   return clean.length > max ? clean.slice(0, max) + "..." : clean;

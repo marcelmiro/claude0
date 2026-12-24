@@ -1,19 +1,7 @@
 /**
- * Claude native session-status reader (headless).
- *
- * Claude Code maintains its OWN authoritative status at
- * `~/.claude/sessions/<pid>.json` (`status` = `busy|shell|idle|waiting`). It flips to
- * `idle` ~1.5s after a turn ends — including the revert/interrupt cases that emit
- * NO hook, where the event model's `UserPromptSubmit → running` edge latches and
- * strands a session at "running" forever. Reading this file de-latches that and,
- * more broadly, aligns Claude0's displayed status to Claude's own. It's the PRIMARY
- * source for live sessions, with the event model then the scraper as fallbacks.
- *
- * Status mapping (verified empirically): busy→running, idle→ready, waiting→waiting,
- * shell→ready (the turn is over but a background shell still runs; claude0 shows that
- * as ⏳ beside a ready status, never as a running turn — ADR 26).
- *
- * All IO in try/catch returning empty defaults.
+ * Reads the status Claude Code itself keeps in `~/.claude/sessions/<pid>.json`, the first source for a
+ * live session. It turns `idle` ~1.5s after a turn ends, interrupts and reverts included. Those fire no
+ * hook, so the event log alone would leave the session "running" forever.
  */
 
 import { stat } from "node:fs/promises";
@@ -24,10 +12,9 @@ import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { PATHS } from "./config";
 
-/** Where Claude writes `<pid>.json` status records — the daemon also watches it to wake discovery. */
 export const NATIVE_STATUS_DIR = `${PATHS.claude}/sessions`;
 
-// Claude's `status` → Claude0's SessionStatus. Anything else → skip (null).
+// `shell`: the turn is over but a background shell still runs. That shows as ⏳ beside ready, never as running (ADR 26).
 function mapStatus(status: unknown): SessionStatus | null {
   switch (status) {
     case "busy":
@@ -42,9 +29,8 @@ function mapStatus(status: unknown): SessionStatus | null {
   }
 }
 
-// process.kill(pid, 0) probes liveness without signalling. It throws ESRCH
-// when no such process exists and EPERM when the pid now belongs to another user, so
-// a throw means "not this user's Claude any more".
+// Signal 0 only probes. It throws when no such process exists, and also when the pid now belongs to
+// another user, so a throw means "not this user's Claude any more".
 function pidAlive(pid: unknown): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -56,7 +42,6 @@ function pidAlive(pid: unknown): boolean {
   }
 }
 
-/** Every readable `<pid>.json` in `dir`, parsed. Malformed files are skipped. */
 async function scanRecords(dir: string): Promise<NativeSessionFile[]> {
   const records: NativeSessionFile[] = [];
   try {
@@ -66,21 +51,15 @@ async function scanRecords(dir: string): Promise<NativeSessionFile[]> {
         if (record) records.push(record);
       } catch (err) {
         traceCatch(err);
-        // Malformed/unreadable file — skip without poisoning other entries.
       }
     }
   } catch (err) {
     traceCatch(err);
-    // Missing dir or scan failure — return whatever we have (empty).
   }
   return records;
 }
 
-/**
- * Scan `dir` for `<pid>.json` files and build sessionId → status. Keeps only
- * `kind === "interactive"` entries with a live pid and a known `status`. On
- * duplicate sessionId, newest `updatedAt` wins. Pure on `dir` for tests.
- */
+/** By sessionId, for live interactive sessions. On a duplicate the newest `updatedAt` wins. */
 export async function loadNativeStatuses(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, SessionStatus>> {
   const result = new Map<string, SessionStatus>();
   const updatedAtBySession = new Map<string, number>();
@@ -102,19 +81,13 @@ export async function loadNativeStatuses(dir: string = NATIVE_STATUS_DIR): Promi
 }
 
 /**
- * Parent sessionId → the sessionId of the parked job running in its pane.
+ * Parent sessionId → the sessionId of the parked job running in its pane. A parked job is a separate
+ * Claude session (`kind: "bg"`, own pid and transcript) that renders into the parent's pane while the
+ * parent sits idle. So for what's on screen (status, scripts, transcript), ask the job's session.
  *
- * A parked job is a SEPARATE Claude session (`kind:"bg"`, own pid, own
- * transcript, own `tasks/` dir) that renders into the parent pane's viewport.
- * The parent session goes idle for its whole duration, so anything Claude0 asks
- * about the pane's session — status, pending scripts, the transcript — answers
- * for the wrong half of what's on screen. The two files join exactly: the
- * parent carries `parkedJobId`, the job carries the matching `jobId` alongside
- * its full `sessionId` (`parkedJobId` is only the id's 8-char stem, so the
- * join must go through the job's own file rather than prefix-matching).
- *
- * Only live-pid jobs are returned: once the job process exits, its transcript's
- * pending entries are orphans that no notification will ever retire.
+ * The join goes through the job's own file, because `parkedJobId` is only the first 8 characters of its
+ * session id. Only live jobs count: once the process exits, its transcript's pending entries are
+ * orphans that no notification will ever retire.
  */
 export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, string>> {
   const records = await scanRecords(dir);
@@ -135,23 +108,13 @@ export async function parkedJobSessions(dir: string = NATIVE_STATUS_DIR): Promis
   return result;
 }
 
-/** The session whose conversation is on screen in `sessionId`'s pane: its live parked job's (`parkedJobSessions`), else its own. */
+/** The session whose conversation is on screen in `sessionId`'s pane: its live parked job's, else its own. */
 export async function shownSessionId(sessionId: string, dir?: string): Promise<string> {
   return (await parkedJobSessions(dir)).get(sessionId) ?? sessionId;
 }
 
-/**
- * The session id Claude currently owns for a given live PID, from its
- * `<pid>.json` native file — or null when absent/malformed/non-interactive.
- *
- * It corrects the hook's id for a `--fork-session` pane. A fork's SessionStart
- * hook fires with the PARENT (resume-source) id and no second SessionStart follows,
- * so Claude0's hook-owned pane map aliases the fork onto its parent's status/name
- * until discovery rewrites that entry.
- * The native file, keyed by the fork's own pid, carries the real id. No
- * pid-liveness check: the caller passes the pid of a process it just saw in `ps`.
- * Pure on `dir` for tests (points at Claude's home, not Claude0's).
- */
+/** Right for a fork too, whose SessionStart hook fires with the parent's id and never again. No liveness
+ *  check: the caller passes the pid of a process it just saw in `ps`. */
 export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<string | null> {
   try {
     const parsed = parseNativeSessionFile(await Bun.file(`${dir}/${pid}.json`).text());
@@ -165,10 +128,9 @@ export async function nativeSessionIdByPid(pid: number, dir: string = NATIVE_STA
 }
 
 /**
- * When the live interactive Claude process holding `sessionId` started (its native file's
- * `startedAt`, epoch ms), or null when none runs. A resume rebuilds the conversation from
- * the JSONL's parent chain, so records off that chain exist in a process's memory only if
- * it was already running when they were written. On duplicates, newest `updatedAt` wins.
+ * When the live interactive process holding `sessionId` started (epoch ms), or null. A resume rebuilds
+ * the conversation from the JSONL's parent chain, so records off that chain are in a process's memory
+ * only if it was already running when they were written.
  */
 export async function liveProcessStartedAt(sessionId: string, dir: string = NATIVE_STATUS_DIR): Promise<number | null> {
   let startedAt: number | null = null;
@@ -185,10 +147,9 @@ export async function liveProcessStartedAt(sessionId: string, dir: string = NATI
 }
 
 /**
- * True while a live Claude process hasn't written its per-pid native file yet: the first
- * ~0.6s after launch (measured on 2.1.322), when neither this file nor the SessionStart hook
- * knows its id. False when the native dir doesn't exist at all (a Claude without native
- * files), so callers use their fallbacks there.
+ * True in a live process's first ~0.6s (2.1.322), when neither its native file nor the SessionStart hook
+ * has its id yet. False when the native dir doesn't exist (a Claude without native files), so callers
+ * use their fallbacks there.
  */
 export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS_DIR): Promise<boolean> {
   if (await Bun.file(`${dir}/${pid}.json`).exists()) return false;
@@ -201,23 +162,11 @@ export async function nativeFilePending(pid: number, dir: string = NATIVE_STATUS
 }
 
 /**
- * Fold the three status sources into a verdict + its provenance. Order is
- * native › event-sourced › scraper, with ONE exception, only while `parkedJob`
- * (the session has a live parked job, `hasParkedJob`).
- *
- * Native status answers for a SESSION; Claude0 displays a PANE. Those diverge when
- * the pane parks a job (`parkedJobSessions`): the job runs as its own `kind:"bg"`
- * session, renders into the parent's viewport, and leaves the parent session
- * honestly `idle` — so its `<pid>.json` sits unchanged, sometimes for hours,
- * while the pane visibly churns. Every reader then sees a fresh-looking,
- * permanently-wrong "ready": no 🔄 prefix, and — because attention fires on
- * transitions — no turn-complete notification when the work does land.
- * `ready` is the *absence* of activity, so it's the one verdict that survives
- * this; a spinner anchored above the pane's prompt is positive evidence of the
- * opposite, and wins that contradiction. Deliberately narrow: a native
- * `waiting`/`running` still beats the scraper, and a scraper `ready` never
- * overrides native. Without a parked job the scraper never beats native: idle
- * panes have scraped as running for minutes with no turn behind them.
+ * Native, then event log, then scraper, with one exception while a live parked job renders into the
+ * session's pane (`parkedJobSessions`). The parent's own status then stays "ready", sometimes for hours,
+ * which would hide the work and its turn end. "ready" is only the absence of activity, while a spinner
+ * above the pane's prompt is proof of it, so the spinner wins. Keep it that narrow: idle panes without a
+ * parked job have scraped as running for minutes with no turn behind them.
  */
 export function resolveStatus(
   native: SessionStatus | null,
@@ -231,19 +180,14 @@ export function resolveStatus(
   return { status: scraper, source: "scraper" };
 }
 
-// Short module-level TTL cache keyed off the default dir so one refresh cycle's
-// per-pane lookups collapse into a single scan.
+// So one refresh cycle's per-pane lookups share a single scan.
 const TTL_MS = 1000;
 let cache: Map<string, SessionStatus> | null = null;
 let cacheAt = 0;
 
 /**
- * Native status for a single session, or null when absent (older Claude,
- * non-interactive, dead pid, unknown status, or the brief pre-write window).
- * Callers fall back to event ?? scraper on null.
- *
- * Exception: while claude0's question-hook holds an AskUserQuestion for the phone,
- * Claude reports `busy` (a PreToolUse hook is still running) — but the session is
+ * On null, callers fall back to the event log, then the scraper. While claude0's question hook holds an
+ * AskUserQuestion for the phone, Claude reports `busy` (the hook is still running), but the session is
  * blocked on the user, so a live hold reads as `waiting`.
  *
  * `fresh` skips the cache, for a caller timing a change it just caused.
@@ -261,7 +205,6 @@ export async function nativeStatus(sessionId: string, { fresh = false } = {}): P
 let parkedCache: Map<string, string> | null = null;
 let parkedCacheAt = 0;
 
-/** Whether a live parked job renders into this session's pane (`parkedJobSessions`). */
 export async function hasParkedJob(sessionId: string): Promise<boolean> {
   const now = Date.now();
   if (!parkedCache || now - parkedCacheAt > TTL_MS) {
@@ -278,10 +221,10 @@ export async function hasInteractiveSession(sessionId: string, dir: string = NAT
   );
 }
 
-/** A live interactive session's messaging address, from its `<pid>.json`. `headless`: a `claude -p` run (`entrypoint: "sdk-cli"`). */
+/** `headless`: a `claude -p` run. */
 export type NativeAddress = { pid: number; sessionId: string; cwd: string; name: string | null; socket: string; headless: boolean };
 
-/** Every live interactive session that has a messaging socket (`messagingSocketPath`). */
+/** Only live interactive sessions that have a messaging socket. */
 export async function loadNativeAddresses(dir: string = NATIVE_STATUS_DIR): Promise<NativeAddress[]> {
   return (await scanRecords(dir)).flatMap((r) => {
     const { pid, sessionId, cwd, name, messagingSocketPath: socket } = r;
@@ -293,15 +236,12 @@ export async function loadNativeAddresses(dir: string = NATIVE_STATUS_DIR): Prom
 
 export type NativeTitle = { name: string; updatedAt: number; file: string };
 
-/**
- * sessionId → Claude Code's own session name (what `ListAgents` shows and `SendMessage`
- * addresses) and the `<pid>.json` holding it, for live interactive sessions. Newest
- * `updatedAt` wins.
- */
-export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, NativeTitle>> {
+/** Claude Code's own name for each live interactive session, by sessionId: what `ListAgents` shows and
+ *  `SendMessage` addresses. `file` is the `<pid>.json` holding it. Newest `updatedAt` wins. */
+export async function loadNativeTitles(): Promise<Map<string, NativeTitle>> {
   const result = new Map<string, NativeTitle>();
   try {
-    for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
+    for await (const file of new Glob("*.json").scan({ cwd: NATIVE_STATUS_DIR, absolute: true })) {
       try {
         const parsed = parseNativeSessionFile(await Bun.file(file).text());
         if (!parsed) continue;

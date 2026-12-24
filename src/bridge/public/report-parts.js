@@ -1,5 +1,5 @@
-// Only bare links on their own line in a top-level paragraph count. Quoted or
-// fenced examples stay prose in both the bridge and the app.
+// Splits a reply at its report link and figure captions. Only a bare link on its own line in a
+// top-level paragraph counts, so a quoted or fenced example stays prose.
 import { lexer } from "./vendor/marked.mjs";
 
 export const REPORT_ID = /^[\w-]{22}$/;
@@ -47,8 +47,8 @@ export function reportParts(text, origin) {
 }
 
 /**
- * The prompt and reply that carry a report link. A prompt holds one reply per Claude turn
- * (exchanges.js `segs`), so every reply is searched, not only the newest.
+ * The prompt and reply that carry a report link. A prompt holds one reply per Claude turn, and
+ * the link may be in an earlier one.
  * @param {import("./exchanges.js").Exchange[]} exs
  * @param {string} url @param {string} origin
  */

@@ -1,53 +1,32 @@
 import { traceCatch } from "./debug";
 import { tmuxRows } from "./tmux-rows";
 /**
- * "Is the user at the terminal?" — the answer on every platform, shared by every
- * process that asks, the hook scripts included (inlined there as bash).
+ * "At the terminal" means an attached tmux client had keyboard input inside PRESENCE_WINDOW_MS.
+ * Being attached isn't enough: an SSH attach stays up while the user is out with their phone. A
+ * frontmost-app probe would need an app name per terminal. Pane output doesn't move
+ * `client_activity` (tmux 3.4).
  *
- * Frontmost-app probes would need a per-terminal app name, and on a remote host
- * "a tmux client is attached" stops implying presence — a persistent SSH attach is
- * the steady state even when the user is out with their phone. What tmux does know,
- * terminal- and OS-agnostically, is `client_activity`: the epoch of each client's
- * last keyboard input, untouched by pane output (lab-verified on tmux 3.4).
- * Presence = any attached client with input inside PRESENCE_WINDOW_MS.
- *
- * Tri-state on purpose: the call sites have hand-tuned, opposite failure polarities
- * (the monitor treats a failed probe as present; the question-hold release treats it
- * as absent). Callers map "unknown" per their own polarity — this module never
- * collapses it for them.
+ * "unknown" is never collapsed here, because callers need opposite defaults for a failed probe: the
+ * monitor takes it as present, the question-hold release as absent.
  */
 
-export type Presence = "present" | "absent" | "unknown";
+type Presence = "present" | "absent" | "unknown";
 
-/**
- * How recent a client's last keystroke must be to count as "at the terminal".
- * Mirrored into the generated hook scripts as whole seconds — one constant feeds
- * both TS and bash, so a tuning change can't leave the two disagreeing.
- */
+/** The generated hook scripts interpolate this window in seconds, so TS and bash can't disagree. */
 export const PRESENCE_WINDOW_MS = 60_000;
 export const PRESENCE_WINDOW_S = PRESENCE_WINDOW_MS / 1000;
 
-/**
- * Classify client-activity epochs (seconds, from `#{client_activity}`) against the
- * window. No clients ⇒ absent (nobody can be looking). Unparseable/zero epochs ⇒
- * unknown (the probe answered garbage, not "away"). Newest client wins: one active
- * client among idle ones means the user is there.
- */
+/** Epochs are in seconds. With no clients nobody can be looking; an unparseable or zero epoch is a failed probe, not "away". */
 export function classifyActivity(epochsSec: number[], nowMs: number): Presence {
   if (epochsSec.length === 0) return "absent";
-  // Garbage rows are dropped rather than fed to Math.max, which propagates NaN —
-  // one unparseable client must not mask a real fresh one.
+  // One unparseable client must not hide a real one: Math.max propagates NaN.
   const finite = epochsSec.filter((e) => Number.isFinite(e) && e > 0);
   if (finite.length === 0) return "unknown";
   const newest = Math.max(...finite);
   return nowMs - newest * 1000 <= PRESENCE_WINDOW_MS ? "present" : "absent";
 }
 
-/**
- * Presence via tmux client activity, optionally scoped to one tmux session's
- * clients. Probe failure ⇒ unknown (never absent — a broken tmux must not read as
- * "the user left").
- */
+/** Only `tmuxSession`'s clients when given. A failed probe is "unknown": a broken tmux must not read as "the user left". */
 export async function clientActivityPresence(tmuxSession?: string): Promise<Presence> {
   try {
     const clients = await tmuxRows(["list-clients", ...(tmuxSession ? ["-t", tmuxSession] : [])], ["client_activity"]);

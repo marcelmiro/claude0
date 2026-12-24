@@ -1,8 +1,3 @@
-/**
- * classifyActivity is the load-bearing pure core of presence: every polarity
- * decision downstream (the monitor's viewed pane, question-hold release)
- * keys off its three-way answer, so the boundaries are pinned exactly.
- */
 import { test, expect } from "bun:test";
 import { classifyActivity, PRESENCE_WINDOW_MS } from "./presence";
 
@@ -30,7 +25,7 @@ test("newest client wins among idle ones", () => {
 test("unparseable or zero epochs ⇒ unknown, not absent", () => {
   expect(classifyActivity([NaN], NOW)).toBe("unknown");
   expect(classifyActivity([0], NOW)).toBe("unknown");
-  // One garbage row cannot mask a real fresh client — NaN would poison Math.max.
+  // One garbage row must not hide a real client: NaN would poison Math.max.
   expect(classifyActivity([sec(NOW), 0], NOW)).toBe("present");
   expect(classifyActivity([NaN, sec(NOW)], NOW)).toBe("present");
 });

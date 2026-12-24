@@ -1,7 +1,4 @@
-/**
- * Table forms for assistant bubbles (docs/portkey.md § Tables), with a fixed-pitch fake
- * measure in place of the browser's canvas metrics.
- */
+/** Uses a fixed-pitch fake measure in place of the browser's canvas metrics. */
 import { test, expect } from "bun:test";
 import { Marked, type Token, type Tokens } from "marked";
 import { layoutTable, runsOf, sizedTables } from "./table-layout.js";

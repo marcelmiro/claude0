@@ -1,22 +1,17 @@
-// Pure inbox lifecycle math (ADR 0013), shared by every surface that sets or
-// interprets inbox state — the daemon, the sidebar, the bridge. No IO.
-// Authored facts live in InboxStore; activity rows come from the discovery
-// snapshot; everything time-driven (a wake coming due, a done row expiring)
-// is DERIVED here at read time from timestamps, so concurrent renderers
-// never race to write transitions.
+// Pure inbox lifecycle rules (ADR 13), no IO. Everything time-driven (a wake coming due, a done
+// row expiring) is derived here at read time, so concurrent renderers never race to write
+// transitions.
 
 import type { PullRequestInfo, Section, SessionGroup, WakePreset, Written } from "../types";
 import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
-export type Disposition =
-  | { kind: "snoozed"; until: number; at: number } // until: ms timestamp, resolved by `wakeAt`
+type Disposition =
+  | { kind: "snoozed"; until: number; at: number } // until: epoch ms
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
-// Link insertion order keeps re-sorts from changing colors. Prefer the same
-// slot across restarts and skip those already in use by another visible family.
-// Hues stay clear of the status colors (peach waiting, mint running, red pending):
-// a group mark must never read as a status.
+// Colors go by link order, so re-sorting the rows doesn't change them. Hues stay clear of the
+// status colors (peach waiting, mint running, red pending): a group mark must never read as a status.
 const groupColors = ["#91BFFF", "#ED9FE2", "#BBABFF", "#9DB2D1"];
 
 export function sessionGroups(
@@ -52,7 +47,7 @@ export function sessionGroups(
     g.label ||= g.id.slice(0, 8);
     if (used.has(g.color)) {
       const free = groupColors.find((color) => !used.has(color));
-      // Spread overflow hues around the wheel instead of repeating a visible stripe.
+      // More groups than colors: spread hues around the wheel instead of repeating a visible stripe.
       g.color = free ?? Bun.color(`hsl(${(used.size * 137.5) % 360}, 52%, 69%)`, "hex") ?? g.color;
     }
     used.add(g.color);
@@ -66,34 +61,33 @@ export interface InboxSession {
   repo: string;
   name: string;
   reason: "question" | "approval" | "turn-done";
-  /** When it entered its current activity state. */
+  /** Epoch ms it entered its current activity state. */
   since: number;
   disposition?: Disposition;
   archivedAt?: number;
   /** The current turn is a wake prompt's run (`isWakePromptRun`) — set until the next run starts. */
   fromSnooze?: boolean;
-  /** Present on rows backed by a live pane — Enter switches to it. */
+  /** Only on rows backed by a live pane. */
   real?: { paneId: string; target: string; status: "running" | "waiting" | "ready" };
-  /** Where the session lives on disk — resume-on-demand runs `claude -r` here. */
+  /** Where `claude -r` resumes it. */
   repoPath?: string;
   branch?: string;
-  /** Turn is over but a live run_in_background script is still going (the ⏳ mark). */
+  /** The turn is over but a run_in_background script is still live (the ⏳ mark). */
   script?: boolean;
-  /** The monitor's attention flag (state.json) — the same ⚡ the tmux window name and portkey show. */
+  /** The monitor's attention flag (⚡). */
   unread?: boolean;
-  /** When the script-wait state began — set while a wait is live; a Running ⏳ row ages from it. */
+  /** When the script wait began, only while it's live; a Running ⏳ row ages from it. */
   scriptSince?: number;
   /** When the current run began — carried through a waiting stretch, so an approval resumes the run's age. */
   runFrom?: number;
   /**
-   * PR of the checkout the session last edited in (a worktree the pane never cd'd
-   * into counts), refreshed lazily by discovery. `branch` is set only while that
-   * checkout is a live worktree other than the pane's; number absent = no PR.
+   * PR of the checkout the session last edited in; no `number` = no PR. `branch` is set only
+   * while that checkout is a live worktree other than the pane's.
    */
   pr?: { number?: number; state: PullRequestInfo["state"]; branch?: string; fetchedAt: number };
-  /** Incremental transcript-scan cursor behind `pr` — where the session's edits land. */
+  /** Where the transcript scan behind `pr` left off. */
   workScan?: EditScan;
-  /** No user prompt yet (Claude writes no transcript before one), so once archived there is nothing to reread or resume. */
+  /** No user prompt yet: Claude writes no transcript before one, so there is nothing to reread or resume. */
   empty?: boolean;
 }
 
@@ -109,7 +103,6 @@ const PR_STATES: Record<PullRequestInfo["state"], true> = {
   closed: true,
 };
 
-/** A snapshot row as discovery wrote it (`JSON.stringify(stripOverlay(row))`), each optional field kept when it has its type; null without the required ones. */
 export function parseInboxSession(text: string): SnapshotRow | null {
   const v = parseJson(text);
   if (
@@ -152,15 +145,14 @@ export function parseInboxSession(text: string): SnapshotRow | null {
   return row;
 }
 
-// LOCAL dates, not UTC — with ISO slicing a one-day `t` snooze pressed at 00:30 CEST
-// (still yesterday in UTC) wakes at 8AM the same morning. Day granularity means
-// the user's day, so all day math uses local calendar components.
+// Local, not UTC: with ISO dates a one-day `t` snooze pressed at 00:30 CEST (still yesterday in
+// UTC) wakes at 8AM the same morning.
 function localYMD(t: number): string {
   const dt = new Date(t);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-/** The local date `days` calendar days on: a clock-change day is 23 or 25 hours long, so never add 24h multiples. */
+/** By calendar day, never 24h multiples: a clock-change day is 23 or 25 hours long. */
 export function addDays(now: number, days: number): string {
   const dt = new Date(now);
   dt.setDate(dt.getDate() + days);
@@ -168,12 +160,9 @@ export function addDays(now: number, days: number): string {
 }
 
 /**
- * Wake timestamp for a snooze-form commit: `h`/`d` are exact relative offsets
- * (1d = 24h from now — the re-confirmed Mac semantics), `t` is the
- * morning-anchored day (8AM LOCAL on the +N calendar day — a snooze "for
- * days" should greet the user in the morning, not at midnight). Built from
- * local calendar components (not midnight + 8h) so a DST shift between
- * midnight and 8AM still yields the wall-clock 8AM.
+ * `h` and `d` are exact offsets (1d = 24h from now); `t` is 8AM local, n calendar days on, so a
+ * snooze for days ends in the morning. Built from calendar parts, not midnight + 8h, so a
+ * clock change in between still gives 8AM.
  */
 export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
   if (unit === "h") return now + n * 3_600_000;
@@ -182,25 +171,20 @@ export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
   return new Date(y!, m! - 1, d, 8).getTime();
 }
 
-export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
-// Compile-time completeness assertion, not dead code: a WakePreset left out above fails here.
+const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
+// Not dead code: a WakePreset left out above fails to compile here.
 const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
 export function isWakePreset(x: string): x is WakePreset {
   return WAKE_PRESETS.some((p) => p === x);
 }
 
-/**
- * Phone snooze presets: hours are exact; day presets are morning-anchored
- * (the `t` unit: tomorrow = next day, 3d/7d = +3/+7, all at 8AM local).
- */
 export function presetWakeAt(now: number, preset: WakePreset): number {
   if (preset === "1h") return wakeAt(now, 1, "h");
   if (preset === "4h") return wakeAt(now, 4, "h");
   return wakeAt(now, preset === "tomorrow" ? 1 : preset === "3d" ? 3 : 7, "t");
 }
 
-/** Compact "how long ago" for the wake banner: 3d / 16h / 5m (never 0m). */
 export function snoozeSpan(snoozedAt: number, now: number): string {
   const span = now - snoozedAt;
   return span >= 86_400_000
@@ -210,40 +194,32 @@ export function snoozeSpan(snoozedAt: number, now: number): string {
       : `${Math.max(1, Math.round(span / 60_000))}m`;
 }
 
-/**
- * The line echoed above claude's UI in an auto-reopened wake window, so
- * walking into it later explains why the window exists.
- */
+/** Printed above Claude's UI in an auto-reopened window, so finding it later explains itself. */
 export function wakeBanner(snoozedAt: number, now: number): string {
   return `-- snooze wake: snoozed ${snoozeSpan(snoozedAt, now)} ago, due now - reopened automatically --`;
 }
 
-// ── section derivation ────────────────────────────────────────────────────
-
-/** Which section a session renders in right now. null = History, off the sidebar. */
+/** Null = History, off the sidebar. */
 export function sectionOf(s: InboxSession, now: number): Section | null {
   if (s.archivedAt) {
     if (s.empty) return null;
-    return now - s.archivedAt < 86_400_000 ? "done" : null; // >24h → History
+    return now - s.archivedAt < 86_400_000 ? "done" : null;
   }
   if (s.disposition) {
     if (s.disposition.kind === "snoozed" && s.disposition.until <= now) {
-      return "needs-you"; // woken — full attention event
+      return "needs-you";
     }
     return "parked";
   }
   if (s.real?.status === "running") return "running";
-  // Every live session sitting at a prompt is unfinished business: it files
-  // under Needs You until dispatched — reply, snooze, block, or archive. (A
-  // neutral OPEN bucket for prompt-sitters existed briefly; lived-with verdict
-  // was that it just hid rows that still wanted a decision.)
+  // A live session at a prompt is Needs You until it's dispatched: reply, snooze, block or archive.
   return "needs-you";
 }
 
-/** Effective "in this state since" for age display (accounts for derived flips). */
+/** A woken snooze ages from its wake time. */
 export function effectiveSince(s: InboxSession, now: number): number {
   if (s.disposition?.kind === "snoozed" && s.disposition.until <= now) {
-    return s.disposition.until; // age from the wake moment
+    return s.disposition.until;
   }
   return s.since;
 }
@@ -253,20 +229,17 @@ export function isWoken(s: InboxSession, now: number): boolean {
 }
 
 /**
- * The ⏰ woke mark, shared by the sidebar and portkey: a Needs You row whose
- * snooze came due, until the user's first reply after the wake (for a
- * prompted wake, the first reply after the prompt's turn).
+ * The ⏰ mark: a snooze came due, and the user hasn't replied since the wake (for a prompted
+ * wake, since the prompt's turn).
  */
 export function showsWokeMark(s: InboxSession, now: number): boolean {
   return sectionOf(s, now) === "needs-you" && (isWoken(s, now) || !!s.fromSnooze);
 }
 
-/** A Parked row: sectionOf puts a session there only when it has a disposition. */
-export type ParkedSession = InboxSession & { disposition: Disposition };
-/** A Recent row: sectionOf puts a session there only when it is archived. */
-export type DoneSession = InboxSession & { archivedAt: number };
+type ParkedSession = InboxSession & { disposition: Disposition };
+type DoneSession = InboxSession & { archivedAt: number };
 
-export interface InboxSections {
+interface InboxSections {
   needsYou: InboxSession[];
   running: InboxSession[];
   parked: ParkedSession[];
@@ -275,17 +248,11 @@ export interface InboxSections {
 
 export function deriveSections(sessions: InboxSession[], now: number): InboxSections {
   const by = (sec: Section) => sessions.filter((s) => sectionOf(s, now) === sec);
-  // running sorts longest-first on the same anchor its age displays
-  // (script-waiters age from the handover, turns from the prompt)
+  // The anchor the row's age shows.
   const runningSince = (s: InboxSession) => s.scriptSince ?? s.since;
   return {
-    // oldest-ignored first, whatever the reason: the question/approval glyph
-    // on the row says what kind of reply is due, the order says how long
-    // you've owed it
     needsYou: by("needs-you").sort((a, b) => effectiveSince(a, now) - effectiveSince(b, now)),
     running: by("running").sort((a, b) => runningSince(a) - runningSince(b)),
-    // snoozed before blocked; snoozed by wake (soonest first), blocked by
-    // time spent blocked (least first)
     parked: sessions
       .filter((s): s is ParkedSession => !!s.disposition && sectionOf(s, now) === "parked")
       .sort((a, b) => {
@@ -301,14 +268,11 @@ export function deriveSections(sessions: InboxSession[], now: number): InboxSect
   };
 }
 
-// ── store composition ─────────────────────────────────────────────────────
-
 import type { InboxStore } from "./inbox-store";
 
 /**
- * A row as the snapshot stores it: without the authored facts (disposition,
- * archived), which composeSessions overlays from their own tables and which the activity
- * snapshot must never shadow.
+ * Without the authored facts: composeSessions overlays those from their own tables, and the
+ * snapshot must never shadow them.
  */
 type SnapshotRow = Omit<InboxSession, "disposition" | "archivedAt" | "group">;
 
@@ -318,11 +282,8 @@ export function stripOverlay(s: InboxSession): SnapshotRow {
 }
 
 /**
- * Refresh `unread` from the monitor's live attention flags. The snapshot's
- * copy is one discovery tick behind (monitor → state.json → discovery →
- * snapshot), so the window name would drop ⚡ seconds before the row did;
- * reading state.json per sidebar tick closes that gap. Pane-less rows keep the
- * snapshot value — they have no pane to key on.
+ * The snapshot's copy of the flag is one discovery tick behind, so the window name would drop
+ * ⚡ seconds before the row did. Pane-less rows keep it: they have no pane to key on.
  */
 export function overlayAttention(sessions: InboxSession[], flags: Record<string, { needsAttention: boolean }>): void {
   for (const s of sessions) {
@@ -330,7 +291,6 @@ export function overlayAttention(sessions: InboxSession[], flags: Record<string,
   }
 }
 
-/** Compose render state: snapshot rows + authored overlay from the tables. */
 export function composeSessions(store: InboxStore): InboxSession[] {
   const sessions: InboxSession[] = [];
   for (const r of store.loadSnapshot()) {

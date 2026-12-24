@@ -1,12 +1,7 @@
 /**
- * Image paste from a Mac client into a Claude pane on the remote host: a macOS
- * Service (Automator bundle under ~/Library/Services, hotkey registered with
- * `pbs`) runs `claude0 paste-image`, which ships the pasteboard PNG over ssh to
- * `claude0 receive-image`; the host stores it as an upload and bracketed-pastes
- * the path into the focused Claude pane — the portkey attachment convention.
- * Setup renders the bundle from config/service/ and doctor re-renders to compare,
- * so the two can't diverge. Pure decision functions live here so both commands
- * are testable without a pasteboard or a tmux server.
+ * Image paste from a Mac client into a Claude pane on the remote host (ADR 27): a macOS Service
+ * runs `claude0 paste-image`, which ships the pasteboard PNG over ssh to `claude0 receive-image`;
+ * the host stores it as an upload and bracketed-pastes its path into the focused Claude pane.
  */
 
 import { readFileSync } from "node:fs";
@@ -15,18 +10,16 @@ import type { Config } from "../types";
 import { traceCatch } from "./debug";
 
 export const SERVICE_NAME = "claude0 paste-image";
-/** Pasteboard images above this are refused on the Mac before any ssh is made. */
+/** Checked on the Mac, before any ssh. */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 /**
- * paste-image's single-run lock: a dir (mkdir is atomic) holding the owner's
- * pid, so a lock whose owner is gone is reclaimed and a slow transfer is never
- * mistaken for a stale one.
+ * A dir, because mkdir is atomic. It holds the owner's pid, so a lock whose owner is gone is
+ * reclaimed and a slow transfer is never mistaken for a stale one.
  */
 export function pasteImageLockDir(home: string): string {
   return `${home}/.config/claude0/paste-image.lock`;
 }
 
-/** The pid recorded in a lock dir, when its process is still alive. */
 export function lockOwnerAlive(lockDir: string): boolean {
   try {
     const pid = Number(readFileSync(`${lockDir}/pid`, "utf8"));
@@ -38,14 +31,12 @@ export function lockOwnerAlive(lockDir: string): boolean {
     return false;
   }
 }
-/** The ssh remote commands: a non-interactive shell may lack the bun/claude0 dirs. */
+/** A non-interactive ssh shell may lack the bun/claude0 dirs. */
 const REMOTE_PATH = 'PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"';
-/** A claude0 invocation runnable through non-interactive ssh on the host. */
 export function remoteClaude0(args: string): string {
   return `${REMOTE_PATH} claude0 ${args}`;
 }
 export const RECEIVE_COMMAND = remoteClaude0("receive-image");
-/** Doctor's reachability probe: exit 0 ⇒ ssh works and claude0 is on the host's PATH. */
 export const RECEIVE_PROBE_COMMAND = remoteClaude0("--help");
 export const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"];
 
@@ -53,12 +44,10 @@ export function imagePasteKey(config: Config | null): string {
   return config?.terminal.imagePasteKey ?? DEFAULT_CONFIG.terminal.imagePasteKey;
 }
 
-/** The app the Service is scoped to — the same terminal notification clicks raise. */
 export function terminalBundleId(config: Config | null): string {
   return config?.notifications.terminalBundleId ?? DEFAULT_CONFIG.notifications.terminalBundleId;
 }
 
-/** Human form of the chord for messages: "cmd+shift+v" ⇒ "Cmd+Shift+V". */
 export function describeKey(spec: string): string {
   return spec
     .split("+")
@@ -66,15 +55,12 @@ export function describeKey(spec: string): string {
     .join("+");
 }
 
-/** The `pbs` NSServicesStatus key naming an Automator Service's hotkey entry, as `defaults read` prints it. */
+/** An Automator Service's key in NSServicesStatus, as `defaults read pbs` prints it. */
 function pbsServiceKey(name: string): string {
   return `(null) - ${name} - runWorkflowAsService`;
 }
 
-/**
- * Does `defaults read pbs NSServicesStatus` show our Service bound to `keyEquivalent`?
- * The read prints keys containing `_` quoted (`"key_equivalent" = "@$v";`).
- */
+/** `defaults read` prints keys containing `_` quoted. */
 export function pbsHotkeyRegistered(servicesStatus: string, keyEquivalent: string): boolean {
   const at = servicesStatus.indexOf(pbsServiceKey(SERVICE_NAME));
   if (at === -1) return false;
@@ -82,12 +68,12 @@ export function pbsHotkeyRegistered(servicesStatus: string, keyEquivalent: strin
   return entry.includes(`"key_equivalent" = "${keyEquivalent}";`);
 }
 
-/** The same key as a `defaults write` argument: parsed as a plist literal, so the quotes are part of the argv. */
+/** As a `defaults write` argument, parsed as a plist literal: the quotes are part of the argv. */
 export function pbsServiceKeyLiteral(name: string): string {
   return `"${pbsServiceKey(name)}"`;
 }
 
-/** The old-style plist value `pbs` stores per Service: enabled everywhere, with the chord. */
+/** The old-style plist value `pbs` stores per Service. */
 export function pbsServiceValue(keyEquivalent: string): string {
   return `{enabled_context_menu=1; enabled_services_menu=1; key_equivalent="${keyEquivalent}";}`;
 }
@@ -96,11 +82,7 @@ function serviceBundleDir(home: string): string {
   return `${home}/Library/Services/${SERVICE_NAME}.workflow`;
 }
 
-/**
- * Shell line the Service runs. Services get a non-login /bin/zsh, so the PATH
- * that reaches bun (the claude0 shebang) is set inline; the entry is the symlink
- * setup already installs.
- */
+/** Services get a non-login /bin/zsh, so the PATH that reaches bun (the claude0 shebang) is set inline. */
 export function pasteImageCommand(): string {
   return 'PATH="/opt/homebrew/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" exec "$HOME/.local/bin/claude0" paste-image';
 }
@@ -109,12 +91,11 @@ function xmlEscape(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-export interface ServiceTemplates {
+interface ServiceTemplates {
   infoPlist: string;
   wflow: string;
 }
 
-/** Render both bundle files from the checked-in Automator templates. */
 export function renderServiceBundle(templates: ServiceTemplates, bundleId: string): ServiceTemplates {
   return {
     infoPlist: templates.infoPlist.replace("{{SERVICE_NAME}}", xmlEscape(SERVICE_NAME)).replace("{{APP_BUNDLE_ID}}", xmlEscape(bundleId)),
@@ -129,7 +110,6 @@ export async function readServiceTemplates(templateDir: string): Promise<Service
   };
 }
 
-/** Everything setup writes / doctor compares for one machine's config. */
 export function imagePasteManifest(home: string, config: Config | null, templates: ServiceTemplates) {
   const bundleId = terminalBundleId(config);
   const key = imagePasteKey(config);
@@ -146,15 +126,13 @@ export function imagePasteManifest(home: string, config: Config | null, template
   };
 }
 
-// --- claude0 paste-image (client) ---
-
-export interface PasteFacts {
+interface PasteFacts {
   remoteHost: string | null;
-  /** null ⇒ nothing image-like on the pasteboard */
+  /** Null when the pasteboard holds no image. */
   imageBytes: number | null;
 }
 
-export type PasteDecision = { action: "notify"; message: string } | { action: "push"; host: string };
+type PasteDecision = { action: "notify"; message: string } | { action: "push"; host: string };
 
 export function decidePaste(facts: PasteFacts): PasteDecision {
   if (!facts.remoteHost) return { action: "notify", message: "Set terminal.remoteHost, then run claude0 setup" };
@@ -168,23 +146,19 @@ export function decidePaste(facts: PasteFacts): PasteDecision {
   return { action: "push", host: facts.remoteHost };
 }
 
-// --- claude0 receive-image (host) ---
-
-/** The pane the attached client is looking at, as `receive-image` probes it. */
 export interface FocusedPane {
   id: string;
-  /** A live claude process sits on the pane's tty (`pane_current_command` is unreliable: it reads the launching shell for some panes) */
+  /** Judged by the process on the pane's tty: `pane_current_command` reads the launching shell for some panes. */
   claude: boolean;
   shellMode: boolean;
 }
 
-export interface ReceiveFacts {
+interface ReceiveFacts {
   png: boolean;
-  /** null when no client is attached */
+  /** Null when no client is attached. */
   pane: FocusedPane | null;
 }
 
-/** The pane the paste goes to, or why it is refused (exit 2 on the host, notification on the Mac). */
 export function receiveTarget(facts: ReceiveFacts): { ok: true; pane: FocusedPane } | { ok: false; reason: string } {
   if (!facts.png) return { ok: false, reason: "not a PNG" };
   if (!facts.pane) return { ok: false, reason: "no terminal attached" };

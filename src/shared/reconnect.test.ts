@@ -11,7 +11,7 @@ test("retries while the stream hasn't opened and the window is live", () => {
 test("stops once the stream opened at or after the burst began", () => {
   expect(burstAction({ ...base, lastOpenAt: 1_000 })).toBe("stop");
   expect(burstAction({ ...base, lastOpenAt: 5_000 })).toBe("stop");
-  // A pre-burst open is exactly the zombie case — keep retrying.
+  // A pre-burst open is exactly the zombie case.
   expect(burstAction({ ...base, lastOpenAt: 999 })).toBe("retry");
 });
 

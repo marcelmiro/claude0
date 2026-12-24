@@ -1,13 +1,6 @@
 /**
- * Change-notify primitive over the hook events dir.
- *
- * `watchEvents(cb)` debounces `fs.watch(EVENTS_DIR)` PER sessionId and calls
- * `cb(sessionId)` so the SSE bridge refreshes the session list and pushes only
- * that session's transcript. Returns an unsubscribe fn.
- *
- * If `EVENTS_DIR` does not exist yet, this is a NO-OP — it returns a noop
- * unsubscribe and does NOT create the dir or throw. The dir appears once
- * `claude0 setup`'s hooks run; the bridge re-wires on its next start.
+ * Calls `cb` when a session's hook event log changes, debounced per session. Without the events dir
+ * (`claude0 setup`'s hooks create it) it watches nothing; the bridge tries again on its next start.
  */
 
 import { existsSync, watch, type FSWatcher } from "node:fs";
@@ -23,7 +16,7 @@ export function watchEvents(cb: (sessionId: string) => void): () => void {
   let watcher: FSWatcher;
   try {
     watcher = watch(EVENTS_DIR, (_event, filename) => {
-      if (!filename || !filename.endsWith(".jsonl")) return; // ignore non-.jsonl and .tmp
+      if (!filename || !filename.endsWith(".jsonl")) return;
       const sessionId = filename.slice(0, -".jsonl".length);
       if (!sessionId) return;
 
@@ -49,7 +42,6 @@ export function watchEvents(cb: (sessionId: string) => void): () => void {
       watcher.close();
     } catch (err) {
       traceCatch(err);
-      // already closed
     }
   };
 }

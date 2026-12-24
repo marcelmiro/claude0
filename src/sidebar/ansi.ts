@@ -1,8 +1,6 @@
 /**
- * Raw-ANSI text helpers for the sidebar renderer. The renderer paints pane
- * ttys directly (no blessed), so styling is plain SGR — truecolor fg/bg with
- * explicit resets, never a bare full-reset mid-line (a row-wide bg must
- * survive its inner fg changes).
+ * Raw-ANSI text helpers. Each style closes with its own reset, never a bare full reset: a row-wide
+ * background must survive its inner color changes.
  */
 
 import { TICKET_ID_SOURCE } from "../core/git";
@@ -14,15 +12,13 @@ export const C = {
   muted: "#A0A0A0",
   dim: "#505050",
   surface: "#1C1C1C",
-  // selection bg: surface (#1C1C1C) on bg (#101010) was near-invisible, and
-  // #333333 still washed out on lesser displays — the selector needs to read
-  // at a glance from the main pane
+  // #333333 and darker washed out on lesser displays, and the selector must read at a glance
+  // from the main pane.
   sel: "#404040",
   peach: "#FFC799",
   mint: "#99FFE4",
   red: "#FF8080",
-  // merged-PR chip: GitHub's merged purple (Catppuccin mauve), so a landed
-  // branch reads as "landed", not as running (mint) or attention (peach)
+  // GitHub's merged purple, so a landed branch doesn't read as running (mint) or attention (peach).
   purple: "#CBA6F8",
 } as const;
 
@@ -39,7 +35,7 @@ export function bold(s: string): string {
   return `\x1b[1m${s}\x1b[22m`;
 }
 
-/** Row-wide background (the selector). 49 = default bg, not a full reset. */
+/** 49 = default background, not a full reset. */
 export function bg(color: string, s: string): string {
   const [r, g, b] = rgb(color);
   return `\x1b[48;2;${r};${g};${b}m${s}\x1b[49m`;
@@ -48,7 +44,7 @@ export function bg(color: string, s: string): string {
 const SGR = /\x1b\[[0-9;]*m/g;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** Printable terminal-cell width of a line, ignoring the SGR sequences we emit. */
+/** Width in terminal cells, ignoring the SGR sequences we emit. */
 export function plainLen(s: string): number {
   return Bun.stringWidth(s.replace(SGR, ""));
 }
@@ -72,24 +68,19 @@ export function truncate(s: string, w: number): string {
   return out + ellipsis;
 }
 
-// Row ages use portkey's labels (rounded, week/month tiers), so one session reads one age on both surfaces.
+// Portkey's labels, so one session reads one age on both surfaces.
 export function fmtAge(at: number, now: number): string {
   return formatTimeAgo(at, { now });
 }
 
-// Wake display on rows: RELATIVE ("in how long"), matching the age style —
-// "8-14" style dates read as noise at a glance. Exact moment lives in the
-// selection detail line via fmtWakeAbs. The math lives in shared/wake-format.js
-// because portkey renders the same countdown (served as /wake-format.js).
+// Relative, because "8-14" style dates read as noise at a glance; the detail line has the exact moment.
 export { formatWakeIn as fmtWake } from "../shared/wake-format";
 
-// Exact wake for the detail line, snooze-form preview and commit flash:
-// shared with portkey's snooze toast (served as /wake-abs.js) so one wake
-// never renders two ways. Fixed English format; splits on the LOCAL calendar day.
+// Fixed English format, split on the local calendar day.
 export { formatWakeAbs as fmtWakeAbs } from "../shared/wake-abs";
 
-// Branch names bury the ticket ID mid-string; the prefix before it is the
-// useless half ("marcelmiro-ENG-2687-pass-…" → "ENG-2687-pass-…").
+// Drops what comes before the ticket ID, the useless half of a branch name
+// ("marcelmiro-ENG-2687-pass-…" → "ENG-2687-pass-…").
 const TICKET_ID_RE = new RegExp(TICKET_ID_SOURCE, "i");
 export function displayName(name: string): string {
   const m = name.match(TICKET_ID_RE);

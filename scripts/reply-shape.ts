@@ -6,12 +6,10 @@
  *
  *   bun scripts/reply-shape.ts [--days 14]
  *
- * Reads the main thread of every interactive terminal transcript (entrypoint "cli") and counts
- * the turns whose prompt (a `user` record `humanInput` accepts; a message queued mid-turn stays
- * inside the turn, as portkey keeps it inside the exchange) falls in the window. Each turn is counted under the
- * session-start.sh output its session had been given before that prompt: none, or one column per
- * distinct text, named by the commit of src/session-context.md that holds it (else its hash), so
- * a session resumed after a re-setup splits across columns.
+ * Counts the main thread's turns in every interactive terminal transcript (entrypoint "cli") whose
+ * prompt falls in the window. A message queued mid-turn stays in its turn, as portkey keeps it in the
+ * exchange. Each turn counts under the session-start.sh output in force at its prompt, one column per
+ * text, so a session resumed after a re-setup splits across columns.
  */
 import { $, Glob } from "bun";
 import { jsonlLines } from "../src/core/jsonl-reader";
@@ -90,7 +88,6 @@ for await (const rel of new Glob("*/*.jsonl").scan(root)) {
   let entry: string | undefined,
     instruction = "none",
     sid = rel;
-  // A turn counts under the instruction in force at its prompt, and only if that prompt is in the window.
   let turn: Block[] = [],
     label = instruction,
     at = 0;

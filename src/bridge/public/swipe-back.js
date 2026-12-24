@@ -1,9 +1,8 @@
 // The left-edge swipe that goes back from a pushed screen.
 import { useRef, useEffect } from "preact/hooks";
 
-// Walk up from a touch target to the nearest ancestor that actually scrolls horizontally
-// (content wider than its box + an overflow-x that scrolls). Used to let the back-swipe
-// defer to code blocks / wide tables instead of stealing their horizontal pan.
+// The nearest ancestor that actually scrolls sideways: the back-swipe defers to a code block or
+// wide table instead of stealing its pan.
 /**
  * @param {Element | null} node
  * @returns {Element | null}
@@ -18,25 +17,11 @@ function hScrollerAt(node) {
   return null;
 }
 
-// Interactive swipe-right-to-go-back (iOS-style). Set the returned `rootRef` on a
-// `.screen` root: the screen tracks the finger, then on release either commits `onBack`
-// (past threshold, sliding the rest of the way off first so it reads as one motion) or
-// springs home. Only a clearly horizontal-right drag engages, so it never steals vertical
-// scroll; it defers to an inner horizontal scroller (e.g. a code block) until that's at
-// its left edge. The touchmove listener is non-passive so it can preventDefault and own
-// the gesture. `deps` re-binds the listeners when the root node is (re)created.
-//
-// Listeners live on `document`, not the root: the #app shell is a centered max-width
-// column, so on a wide viewport (iPad) the side gutters are OUTSIDE it — a touch that
-// starts on <body> delivers its entire event stream to <body>, which element handlers
-// can never see. Screens layer (detail → files → diff), each mounting above the last,
-// so a mount-ordered stack decides which instance owns the gesture: the topmost only.
+// Screens layer (detail → files → diff): only the one mounted last owns the gesture.
 /** @type {object[]} */
 const swipeScreens = [];
-// The gesture only arms when the touch STARTS in an edge zone: a strip just inside
-// either edge of the app column, plus the whole gutters outside it when the viewport
-// is wider than the column (iPad landscape). A touch starting mid-content never
-// engages — so dragging text-selection handles can't move the screen.
+// The gesture only arms when the touch starts in an edge zone, so dragging text-selection handles
+// can't move the screen. Past the column (iPad landscape) the whole gutters count.
 const SWIPE_EDGE_PX = 28;
 const CONTENT_MAX_PX = 680; // #app column max-width (index.html)
 /** @param {number} x */
@@ -45,8 +30,11 @@ function inSwipeEdgeZone(x) {
   return x < colLeft + SWIPE_EDGE_PX || x > innerWidth - colLeft - SWIPE_EDGE_PX;
 }
 /**
+ * Set the returned `rootRef` on a `.screen` root. The listeners live on `document`, not the root:
+ * the #app shell is a centered column, and a touch that starts in the gutter beside it (iPad)
+ * sends its whole event stream to <body>.
  * @param {() => void} onBack
- * @param {ReadonlyArray<unknown>} [deps]
+ * @param {ReadonlyArray<unknown>} [deps] must change when a screen that stays mounted opens
  */
 export function useSwipeBack(onBack, deps = []) {
   const rootRef = useRef(/** @type {HTMLElement | null} */ (null));
@@ -55,22 +43,20 @@ export function useSwipeBack(onBack, deps = []) {
   const drag = useRef(dragStart);
 
   useEffect(() => {
-    // Only a rendered screen joins the stack. DiffView, FilesView and SubagentView stay
-    // mounted while closed (rendering nothing); if they registered, a closed one would sit
-    // above Detail — whenever Detail mounted first (a relaunch or tap boot) or one closed
-    // after it opened — and swallow its swipe. `deps` must change when a screen opens.
+    // DiffView, FilesView and SubagentView stay mounted while closed, rendering nothing. If one
+    // registered then, it would sit above Detail and swallow its swipe.
     if (!rootRef.current) return;
     const token = {};
     swipeScreens.push(token);
 
     /** @param {TouchEvent} e */
     function onStart(e) {
-      if (swipeScreens[swipeScreens.length - 1] !== token) return; // not the visible screen
+      if (swipeScreens[swipeScreens.length - 1] !== token) return;
       const p = e.changedTouches[0];
       if (!p) return;
       // The composer button sits at the left edge, and its menu drag runs up and to the right.
-      // A live selection in a reply document owns the touch: its handles can sit inside the
-      // edge zone. Only there: a selection left in the composer must not block the swipe.
+      // A live selection in a reply document owns the touch, since its handles can sit inside the
+      // edge zone. A selection left in the composer must not block the swipe.
       const sel = document.getSelection();
       const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
       const el = node && (node instanceof Element ? node : node.parentElement);
@@ -94,7 +80,7 @@ export function useSwipeBack(onBack, deps = []) {
       if (!drag.current.decided) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         drag.current.decided = true;
-        const horizRight = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3; // horizontal-right only
+        const horizRight = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3;
         const sc = drag.current.hScroller;
         drag.current.active = horizRight && (!sc || sc.scrollLeft <= 0);
       }
@@ -123,7 +109,7 @@ export function useSwipeBack(onBack, deps = []) {
         setTimeout(finish, 240); // fallback if transitionend is dropped
         return;
       }
-      el.style.transition = "transform 0.2s ease-out, opacity 0.2s ease-out"; // spring home
+      el.style.transition = "transform 0.2s ease-out, opacity 0.2s ease-out";
       el.style.transform = "";
       el.style.opacity = "";
     }

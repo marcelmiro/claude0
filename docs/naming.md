@@ -6,7 +6,7 @@ bridge's naming loop.
 
 ## Cache
 
-`~/.config/claude0/names.json` v6: `names`, `sources` (the `lastPrompt || summary ||
+`~/.config/claude0/names.json` v6: `names`, `sources` (the `lastPrompt ||
 firstPrompt` each name was generated from), optional `sizes` (transcript bytes at naming
 time). Written only through `updateNameCache` ([shared-files](shared-files.md)), pruned of dead-transcript entries past ~500 entries. Two forms:
 the stored **title form** ("Fix Auth", `normalizeName`, ≤30 chars) and the derived **slug
@@ -20,7 +20,7 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
   tools, haiku answered prompts that mention a file by asking permission to read it).
 - **Inputs**, in prompt order (`buildNamingPrompt`, `core/names.ts`): plan title, branch,
   session intent (the latest compaction summary's "Primary Request and Intent"), first user
-  message, first substantive assistant reply, summary, up to three mid-session messages,
+  message, first substantive assistant reply, up to three mid-session messages,
   last user message, last assistant reply, then the current name as an anchor (when the
   bridge renames) and up to 8 sibling names from the same repo. Extras are read lazily at
   naming time (`readNamingExtras`), never on discovery sweeps.
@@ -44,7 +44,7 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 ## Refresh
 
 - **Drift**: only the bridge renames (`maybeGenerateNames`); the monitor names sessions that
-  have no name yet. It regenerates when the session's latest prompt or summary diverges from the
+  have no name yet. It regenerates when the session's latest prompt diverges from the
   stored source (`getLatestUserPrompt` reads it; its docblock covers the fork case).
 - **Re-baseline**: a session whose transcript has doubled since naming
   (`shouldRebaseline`, from `sizes`) renames with the anchor withheld. An absent baseline
@@ -69,7 +69,7 @@ Every consumer resolves via `getSessionName()`. Push labels use the title form
 (`{repo} · {Title}`, `pushLabel`), falling back to un-slugging the window name only for
 unresolved sessions; the macOS banner shows the name or, failing that, the raw window
 slug. Portkey titles through one `listTitle` chain
-(`name || label || summary || branch || id[:8]`). Unnamed sessions title on a first-prompt
+(`name || label || branch || id[:8]`). Unnamed sessions title on a first-prompt
 snippet (bridge label + sidebar row); tmux stays repo-only until the name lands.
 
 ## Claude Code title

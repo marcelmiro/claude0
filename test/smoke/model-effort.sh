@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Integration smoke test for the portkey model/effort switcher.
+# Smoke test for the portkey model/effort switcher: drives a real `claude` session and checks the
+# Claude Code TUI mechanics it depends on (docs/model-effort-switcher.md).
 #
-# Drives a REAL isolated `claude` session and asserts the Claude-Code TUI mechanics the
-# feature depends on (option A — arg-form slash commands, global scope, ultracode session-only):
-#   1. `/model <name>`   → applies + prints "Set model to …" confirmation, statusline flips.
-#   2. `/effort <level>` → applies + prints "Set effort level to …" confirmation.
-#   3. `/effort ultracode` → applies SESSION-ONLY (confirmation says "this session only").
-#   4. The statusline renders the effort level (the read-path scraped by readPaneStatusline).
+# NOT part of `bun test`: it takes ~40s, uses quota and changes the GLOBAL default model/effort
+# (restored on exit, but Claude saves effort per model, so Sonnet can keep the `medium` set here).
+# Run it after a Claude Code upgrade: `bash test/smoke/model-effort.sh`. Exit 0 = all held.
 #
-# NOT part of `bun test` — it launches real sessions (~40s, consumes quota) and mutates the
-# GLOBAL default model/effort (restored on exit, but Claude saves effort per model, so Sonnet
-# can keep the `medium` set here). Run manually after a Claude Code upgrade to confirm
-# the mechanics still hold: `bash test/smoke/model-effort.sh`. Exit 0 = all held.
-#
-# Requires: tmux, a working `claude` on PATH, and the effort-in-statusline change to
-# ~/.claude/statusline.sh (see docs/model-effort-switcher.md — the effort assertion needs it).
+# Requires tmux, a working `claude` on PATH, and a ~/.claude/statusline.sh that shows the effort.
 set -u
 
 BASE="$(cd "$(dirname "$0")" && pwd)/.work"
@@ -35,7 +27,6 @@ launch() { # name
   SESSIONS+=("$1"); sleep 9
 }
 restore() {
-  # put the global default back to what a fresh session showed at start
   [ -n "$ORIG_MODEL" ] && { tmux send-keys -t "${SESSIONS[0]}" "/model ${ORIG_MODEL}" Enter; sleep 1.5; }
   [ -n "$ORIG_EFFORT" ] && { tmux send-keys -t "${SESSIONS[0]}" "/effort ${ORIG_EFFORT}" Enter; sleep 1.5; }
 }
@@ -47,10 +38,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== SMOKE: portkey model/effort switcher mechanics (option A) ==="; echo
+echo "=== SMOKE: portkey model/effort switcher mechanics ==="; echo
 launch A
-# snapshot original global default so we can restore it (map display → arg key). The statusline
-# drops "(1M context)", so Opus always restores via opus[1m], NOT bare opus.
+# The statusline drops "(1M context)", so Opus always restores via opus[1m], NOT bare opus.
 case "$(model_of A)" in
   *Opus*)    ORIG_MODEL="opus[1m]";;
   *Sonnet*)  ORIG_MODEL="sonnet";;

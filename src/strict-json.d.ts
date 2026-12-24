@@ -1,7 +1,5 @@
-// Parsed JSON is `unknown`, not `any`, and so is an element of an array `Array.isArray` found
-// in it: every reader narrows what it read or goes through a parser (`core/parse.ts` for
-// claude0's own files, `core/claude-formats.ts` for Claude Code's). The overloads declared
-// here come first, so they win over the lib and bun-types `any` ones.
+// Parsed JSON is `unknown`, not `any`, and so is an element of an array `Array.isArray` found in it.
+// The overloads declared here come first, so they win over the lib and bun-types `any` ones.
 export {};
 
 declare global {

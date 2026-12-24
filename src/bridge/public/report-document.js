@@ -1,4 +1,4 @@
-// Shared by the thread and the read-only report link. Keep inbox, push and stream
+// Reply documents, in the thread and on the read-only report page. Keep inbox, push and stream
 // imports out of this graph: even their page-hide listeners change session state.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";

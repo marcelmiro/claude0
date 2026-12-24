@@ -1,11 +1,6 @@
 /**
- * Deterministic fixture data for the bridge UI — enabled by CLAUDE0_BRIDGE_FIXTURES.
- *
- * When set, server.ts serves these canned payloads instead of querying `core/`, so the
- * web app renders stable, representative content (every status, a markdown turn, a tool
- * chip, an open question) without any live tmux sessions. Used by `scripts/shoot.ts` to
- * screenshot the UI and by anyone testing layout/CSS headlessly. Auth + static serving
- * stay real; ONLY the data is faked.
+ * Canned data for the bridge UI, served instead of `core/` when CLAUDE0_BRIDGE_FIXTURES is set. The
+ * access guard and static serving stay real.
  */
 
 import type {
@@ -33,14 +28,10 @@ import type {
   SlimTurn,
 } from "../types";
 
-// Relative timestamps so the list shows natural ages (2m, 40s, 3h…) whenever it runs.
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const agoMs = (ms: number) => Date.now() - ms;
 
-// Projected session shape — mirrors projectSession() in server.ts, plus the `inbox`
-// meta computeSessionsPayload attaches (rows arrive pre-ordered by section: needs-you →
-// running → parked → done, untagged rows last). Covers every status tier and every
-// inbox section, incl. a woken snooze and a blocked-with-note row.
+// Rows must come in section order: needs-you → running → parked → done, untagged last.
 const FIXTURE_SESSIONS: SessionRow[] = [
   {
     id: "fix-auth",
@@ -51,9 +42,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "ENG-2687 · Cookie Auth",
     pending: "question",
     unread: true,
-    messageCount: 14,
-    summary: "Switch the bridge token to an HttpOnly cookie",
-    statusSource: "event",
+    firstPrompt: "Switch the bridge token to an HttpOnly cookie",
     modified: ago(2 * 60_000),
     lastTurn: ago(2 * 60_000),
     inbox: { section: "needs-you", since: agoMs(2 * 60_000) },
@@ -67,9 +56,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Blockquote Copy",
     pending: "dialog",
     unread: false,
-    messageCount: 32,
-    summary: "Tap a blockquote to copy it as markdown",
-    statusSource: "event",
+    firstPrompt: "Tap a blockquote to copy it as markdown",
     modified: ago(4 * 60_000),
     lastTurn: ago(4 * 60_000),
     inbox: { section: "needs-you", since: agoMs(4 * 60_000) },
@@ -83,9 +70,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Backfill Script",
     pending: "approval",
     unread: false,
-    messageCount: 21,
-    summary: "Generate the backfill SQL in batches",
-    statusSource: "event",
+    firstPrompt: "Generate the backfill SQL in batches",
     modified: ago(5 * 60_000),
     lastTurn: ago(5 * 60_000),
     inbox: { section: "needs-you", since: agoMs(5 * 60_000) },
@@ -99,9 +84,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Backfill Dry Run",
     pending: null,
     unread: true,
-    messageCount: 18,
-    summary: "Dry-run the verdicts backfill and review it",
-    statusSource: "event",
+    firstPrompt: "Dry-run the verdicts backfill and review it",
     modified: ago(3 * 60_000),
     lastTurn: ago(3 * 60_000),
     inbox: { section: "needs-you", since: agoMs(3 * 60_000) },
@@ -115,9 +98,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Agent Fan-out",
     pending: null,
     unread: true,
-    messageCount: 18,
-    summary: "Dry-run the verdicts backfill and review it",
-    statusSource: "event",
+    firstPrompt: "Dry-run the verdicts backfill and review it",
     modified: ago(3 * 60_000),
     lastTurn: ago(3 * 60_000),
     inbox: { section: "needs-you", since: agoMs(3 * 60_000) },
@@ -131,13 +112,11 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Push Retry",
     pending: null,
     unread: true,
-    messageCount: 6,
-    summary: "Retry Web Push sends with backoff",
-    statusSource: "event",
+    firstPrompt: "Retry Web Push sends with backoff",
     modified: ago(9 * 60_000),
     lastTurn: ago(9 * 60_000),
-    // A snooze that came due: files under needs-you with the ⏰ woke mark. A dev server it
-    // left running is a service: named on the sub-line, never the ⏳ wait mark.
+    // A snooze that came due. The dev server it left running is a service: named on the sub-line,
+    // never the ⏳ wait mark.
     pendingScripts: 1,
     background: { kind: "service", label: "Run the ink dev server on port 3000" },
     inbox: { section: "needs-you", since: agoMs(9 * 60_000), woken: true },
@@ -151,12 +130,9 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Session API",
     pending: null,
     unread: false,
-    messageCount: 9,
-    summary: "Extract session-api helpers from sessions.ts",
-    statusSource: "event",
+    firstPrompt: "Extract session-api helpers from sessions.ts",
     modified: ago(40_000),
     lastTurn: ago(40_000),
-    // Mid-turn with background agents out: the sub-line counts them and names the newest.
     background: { kind: "agents", label: "Trace the cookie exchange path", count: 3 },
     inbox: { section: "running", since: agoMs(40_000) },
   },
@@ -169,16 +145,12 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Docs Pass",
     pending: null,
     unread: false,
-    messageCount: 4,
-    summary: "Tighten the README wording",
-    statusSource: "event",
+    firstPrompt: "Tighten the README wording",
     modified: ago(11 * 60_000),
     lastTurn: ago(11 * 60_000),
-    // Reads ready but waits on a background script → inline ⏳ before the name;
-    // the inbox files script-waits under running.
+    // Ready, but waiting on a background script, so the inbox files it under running.
     pendingScripts: 2,
-    // Its lead task names itself on the sub-line: its stalled workflow, which outranks the
-    // newer healthy one, so Home matches the sheet.
+    // Its stalled workflow outranks the newer healthy one, so Home matches the sheet.
     background: {
       kind: "workflow",
       label: "migrate-fixtures",
@@ -196,9 +168,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Stripe Billing",
     pending: null,
     unread: false,
-    messageCount: 22,
-    summary: "Stripe billing integration",
-    statusSource: "event",
+    firstPrompt: "Stripe billing integration",
     modified: ago(4 * 3_600_000),
     lastTurn: ago(4 * 3_600_000),
     restorable: "yes",
@@ -213,9 +183,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Deploy Pipeline",
     pending: null,
     unread: false,
-    messageCount: 17,
-    summary: "Deploy pipeline hardening",
-    statusSource: "event",
+    firstPrompt: "Deploy pipeline hardening",
     modified: ago(26 * 3_600_000),
     lastTurn: ago(26 * 3_600_000),
     restorable: "yes",
@@ -230,9 +198,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Usage Readout",
     pending: null,
     unread: false,
-    messageCount: 11,
-    summary: "Token-usage readout thresholds",
-    statusSource: "event",
+    firstPrompt: "Token-usage readout thresholds",
     modified: ago(2 * 3_600_000),
     lastTurn: ago(2 * 3_600_000),
     restorable: "yes",
@@ -247,9 +213,7 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Ingest",
     pending: null,
     unread: false,
-    messageCount: 2,
-    summary: "Batch ingest pipeline",
-    statusSource: "event",
+    firstPrompt: "Batch ingest pipeline",
     modified: ago(3 * 3_600_000),
     lastTurn: ago(3 * 3_600_000),
   },
@@ -262,27 +226,18 @@ const FIXTURE_SESSIONS: SessionRow[] = [
     label: "Spike",
     pending: null,
     unread: false,
-    messageCount: 1,
-    summary: "Old spike, parked",
-    statusSource: "event",
+    firstPrompt: "Old spike, parked",
     modified: ago(5 * 86_400_000),
     lastTurn: ago(5 * 86_400_000),
   },
 ];
 
-// Transcript shape — mirrors getTranscript() plus the approval/statusline spread the
-// /transcript route adds. One of every thread block: compaction card, user + markdown
-// assistant bubbles, an autocompaction mid-turn, every chip variant (edit / command / Agent / WebFetch, one of them
-// failed), a run of tool-only records under one note (its step's calls), slash command,
-// `!` bash turn, ⊘ interrupt line, teammate report + idle ping, image marker, a queued
-// turn, and an open AskUserQuestion (question card + tags). Timestamps step back from
-// now so the 5-minute time-gap labels render.
+// One of every thread block. Timestamps step back from now, so the time-gap labels render.
 const m = 60_000;
 const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   turns: [
-    // Filler history padding the thread past the `?tail=` cutoff (40), so the design
-    // loop exercises the partial first paint (loader row, then the full fill-in). The
-    // crafted showcase turns below stay inside the tail slice.
+    // Pads the thread past the `?tail=` cutoff (40), so the design loop sees the partial first
+    // paint. The turns below stay inside the tail.
     ...Array.from({ length: 30 }, (_, i): SlimTurn[] => [
       { role: "user", content: [{ type: "text", text: `earlier question #${i + 1} about the auth flow` }] },
       {
@@ -303,8 +258,8 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       content: [
         {
           type: "text",
-          // Claude Code's wrapper around the summary, which portkey strips (compactSummaryBody),
-          // and a body long enough that the open panel scrolls under its pinned divider.
+          // Claude Code's wrapper, which portkey strips (compactSummaryBody), around a body long
+          // enough for the open panel to scroll.
           text: [
             "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.",
             "",
@@ -346,7 +301,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
             "2. Set an `HttpOnly` cookie so JS never touches it",
             "3. Gate every other route on the cookie",
             "",
-            // Two markdown tables: one fits as a sized grid, one too wide becomes records.
+            // The first table fits as a grid; the second is too wide and becomes records.
             "| Route | Today | After |",
             "|---|---|---|",
             "| `GET /sessions` | bearer header | cookie |",
@@ -377,8 +332,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       ],
     },
-    // A run of tool-only records after the note above: they join its step in the Worked
-    // row, one call failed.
+    // Tool-only records after the note above join its step in the Worked row.
     {
       role: "assistant",
       at: ago(92 * m),
@@ -392,8 +346,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       ],
     },
-    // An autocompaction mid-turn, between two of Claude's calls: its turn number keeps it
-    // inside the exchange.
+    // Its turn number keeps this mid-turn autocompaction inside the exchange.
     {
       role: "user",
       at: ago(91.5 * m),
@@ -468,7 +421,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
           type: "tool_use",
           id: "t6",
           name: "Agent",
-          // Same description as subagent afix1 below → the chip taps into that agent.
+          // The same description as subagent afix1 below, so the chip opens that agent.
           input: { description: "Trace the cookie exchange path", subagent_type: "Explore" },
         },
         {
@@ -480,10 +433,8 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       ],
     },
-    // A long silence → a time-gap label before this prompt.
+    // A long silence, so a time-gap label draws before this prompt.
     { role: "user", at: ago(60 * m), content: [{ type: "text", text: "looks good — ship it" }] },
-    // Executed slash commands, with and without args: both a normal user bubble with
-    // the /name as inline mono text.
     { role: "user", at: ago(59 * m), content: [], command: "/pr-triage" },
     {
       role: "user",
@@ -496,10 +447,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       at: ago(58 * m),
       content: [{ type: "text", text: "Shipping — wiring the cookie into the auth route now." }],
     },
-    // A `!` bash passthrough (input + output records folded into one turn by the parser) →
-    // peach command bubble + rail output; long stdout exercises the "+N lines" expander,
-    // stderr renders as a red rail block after it. A rewind checkpoint (the assistant
-    // reply below follows it), unlike the slash-command turn above.
+    // Long stdout, for the "+N lines" expander.
     {
       role: "user",
       at: ago(45 * m),
@@ -526,8 +474,6 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       at: ago(44 * m),
       content: [{ type: "text", text: "Clean tree and green tests — the deploy can go out." }],
     },
-    // An answered AskUserQuestion → the qa pairs render as a question line + answer
-    // bubble exchange (never an opaque chip, never folded into the Worked row).
     {
       role: "assistant",
       at: ago(42 * m),
@@ -545,13 +491,11 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       ],
     },
-    // Interrupt marker → dim ⊘ system line, not a bubble.
     {
       role: "user",
       at: ago(40 * m),
       content: [{ type: "text", text: "[Request interrupted by user for tool use]" }],
     },
-    // Teams mailbox delivery: a report (bylined, expandable) + a bare idle ping.
     {
       role: "user",
       at: ago(35 * m),
@@ -566,7 +510,6 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         { id: "docs", color: "blue", summary: "", body: '{"type":"idle_notification","from":"docs"}' },
       ],
     },
-    // Image attachment + caption → 🖼 marker and the caption bubble.
     {
       role: "user",
       at: ago(31 * m),
@@ -577,8 +520,8 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       at: ago(30 * m),
       content: [{ type: "text", text: "Looks right — the token field is gone and the cookie is set on connect." }],
     },
-    // A message consumed from the input queue MID-turn (queued_command attachment, never a
-    // `user` record) — renders as a normal user bubble, excluded from rewind checkpoints.
+    // Consumed from the input queue mid-turn (a queued_command attachment, never a `user` record),
+    // so not a rewind checkpoint.
     {
       role: "user",
       at: ago(20 * m),
@@ -586,17 +529,15 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       content: [{ type: "text", text: "also double-check the cookie's SameSite setting" }],
     },
   ],
-  // Still sitting in the input queue (sent mid-turn, unconsumed) → dim "queued" bubble.
   queuedPending: ["and update the README auth section once that lands"],
   usage: { tokens: 438_000 },
   contextWindow: 1_000_000,
-  // Mode + statusline exactly as the pane renders them (marker, percent, every
-  // segment) — the client does the shortening, so the fixture must carry the raw shape.
+  // Exactly as the pane renders them: the client does the shortening.
   mode: "⏵⏵ auto mode on",
   autoCompactWindow: 500_000,
   statusline: "438k/1M (44%) • marcelmiro/eng-2687-cookie-auth-session-rotation • Opus 5.5 (medium)",
-  // Background work: waits, workflows and agents, with finished ones on both sides of
-  // lastPromptAt, so the pill and the sheet's running/finished/earlier groups all render.
+  // Finished tasks sit on both sides of lastPromptAt, so the sheet's running, finished and earlier
+  // groups all render.
   pendingScripts: [
     {
       toolUseId: "toolu_fixture1",
@@ -617,7 +558,6 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       deadline: Date.now() + 24 * 60_000,
       lastEvent: "DEPLOYING (build 2/3)",
     },
-    // A workflow mid-run: one row with its progress, never its agents.
     {
       toolUseId: "toolu_fixture_wf",
       kind: "workflow",
@@ -635,7 +575,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
         },
       },
     },
-    // A stalled workflow: no agent finished past the stall threshold.
+    // Stalled: no agent finished within the stall threshold.
     {
       toolUseId: "toolu_fixture_wf_stall",
       kind: "workflow",
@@ -647,7 +587,6 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       progress: { phase: "Migrate", done: 12, lastAt: Date.now() - 20 * 60_000 },
     },
   ],
-  // Ended workflows: one finished since the last prompt with failed agents, one stopped earlier.
   endedWorkflows: [
     {
       toolUseId: "toolu_fixture_wf_done",
@@ -657,7 +596,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       taskId: "wfixture2",
       launchedAt: new Date(Date.now() - 100 * 60_000).toISOString(),
       endedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
-      outcome: { done: 162, failed: 3, durationMs: 89 * 60_000 },
+      outcome: { done: 162, failed: 3 },
     },
     {
       toolUseId: "toolu_fixture_wf_stop",
@@ -669,9 +608,9 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
       endedAt: new Date(Date.now() - 4.5 * 60 * 60_000).toISOString(),
     },
   ],
-  // Worktree cwd: chips strip this prefix so paths render repo-relative.
+  // The chips strip this prefix from the paths above.
   cwd: "/Users/throxy/dev/claude0/.claude/worktrees/eng-2687",
-  lastPromptAt: ago(31 * m), // the image prompt above — everything after it is "since your prompt"
+  lastPromptAt: ago(31 * m), // the image prompt above
   subagents: [
     {
       agentId: "afix1",
@@ -722,7 +661,7 @@ const FIXTURE_TRANSCRIPT: TranscriptPayload = {
   macDraft: null,
 };
 
-// The model-switch confirm Claude Code shows on a warm conversation (lab capture, 2.1.284).
+// The model-switch confirm Claude Code shows on a warm conversation (captured from 2.1.284).
 const FIXTURE_DIALOG: PaneDialog = {
   text: [
     "Switch model?",
@@ -733,7 +672,7 @@ const FIXTURE_DIALOG: PaneDialog = {
   cursor: 0,
 };
 
-// A Bash approval whose command (a heredoc script) is taller than a phone screen.
+// Taller than a phone screen.
 const FIXTURE_APPROVAL_COMMAND = [
   "mkdir -p /tmp/backfill/sql; cat > /tmp/backfill/gen.ts <<'EOF'",
   'import { readFileSync, writeFileSync } from "node:fs";',
@@ -802,15 +741,7 @@ const FIXTURE_REPOS: RepoEntry[] = [
   { name: "wiki", path: "/Users/throxy/dev/wiki", branch: "main", isWorktree: false },
 ];
 
-// A session's PRs (core/session-prs.ts): the measured branch's own PR, one in another repo
-// with failing checks, and a merged one — which the thread card hides while any is open.
-const fxPr = (
-  repo: string,
-  number: number,
-  state: "open" | "merged",
-  title: string,
-  extra: { failing?: boolean; here?: boolean } = {},
-): SessionPr => ({
+const fxPr = (repo: string, number: number, state: "open" | "merged", title: string, extra: { failing?: boolean } = {}): SessionPr => ({
   repo,
   number,
   title,
@@ -818,8 +749,8 @@ const fxPr = (
   url: `https://github.com/${repo}/pull/${number}`,
   failing: extra.failing ?? false,
   changesRequested: false,
-  here: extra.here ?? false,
 });
+// Includes a merged PR, which the thread card hides while any is open.
 const FIXTURE_PRS: SessionPrs = {
   repo: "throxy/claude0",
   branch: {
@@ -833,16 +764,15 @@ const FIXTURE_PRS: SessionPrs = {
     failing: false,
   },
   prs: [
-    fxPr("throxy/claude0", 412, "open", "feat(bridge): the cookie replaces the token on connect", { here: true }),
+    fxPr("throxy/claude0", 412, "open", "feat(bridge): the cookie replaces the token on connect"),
     fxPr("throxy/dotfiles", 88, "open", "fix(zsh): source the claude0 fragments before plugins", { failing: true }),
     fxPr("throxy/claude0", 405, "merged", "refactor(session-api): helpers move out of sessions.ts"),
   ],
   complete: true,
 };
 
-// Branch-vs-base changed files for the changed-files card/list demo (latest-modified first).
+// Latest-modified first.
 const FIXTURE_CHANGES: BranchChanges = {
-  root: "/Users/throxy/dev/claude0",
   branch: "eng-2687-cookie-auth",
   base: "main",
   files: [
@@ -856,9 +786,7 @@ const FIXTURE_CHANGES: BranchChanges = {
   ],
 };
 
-// Single-file diff for the diff-view demo — mirrors FileDiff (status letter + a small
-// unified patch the client colors). Served for any /diff path so tapping any changed-files
-// row renders a representative diff (with the A/M/D status badge in the header).
+// Served for any /diff path.
 const FIXTURE_DIFF: FileDiff = {
   branch: "eng-2687-cookie-auth",
   base: "main",
@@ -884,8 +812,7 @@ const FIXTURE_DIFF: FileDiff = {
   ].join("\n"),
 };
 
-// History browse page: several days, several repos, one still-live row, and all three
-// restore states (yes / relocated / no) so the row + drill-in treatments are exercised.
+// Several days and repos, one live row, and all three restore states.
 const FIXTURE_HISTORY: HistoryPayload = {
   rows: [
     {
@@ -955,15 +882,14 @@ const FIXTURE_HISTORY: HistoryPayload = {
     },
   ],
   before: null,
-  // cortex lives outside configured repository roots in this fixture → no chip (rows still list).
+  // cortex lives outside the configured repository roots here, so it gets no chip.
   repos: [
     { repo: "claude0", count: 4 },
     { repo: "throxy", count: 1 },
   ],
 };
 
-// Search page for the same surface: flat, relevance-ranked, with match provenance —
-// the snippet carries the query word so the .hl highlight renders.
+// Each snippet carries the query word, so its highlight renders.
 const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   rows: [
     {
@@ -981,7 +907,6 @@ const FIXTURE_HISTORY_SEARCH: HistoryPayload = {
   repos: [{ repo: "claude0", count: 2 }],
 };
 
-// The failing run: also what a fixture `POST /shell` answers.
 const FIXTURE_FAILED_RUN: ShellRun = {
   command: "git -C ~/dev/claude0 stauts",
   exit: 1,
@@ -991,7 +916,6 @@ const FIXTURE_FAILED_RUN: ShellRun = {
   truncated: false,
   at: Date.now() - 30_000,
 };
-// Shell-sheet scrollback: a successful account switch and a failing command.
 const FIXTURE_SHELL_RUNS: ShellRun[] = [
   {
     command:
@@ -1006,13 +930,10 @@ const FIXTURE_SHELL_RUNS: ShellRun[] = [
   FIXTURE_FAILED_RUN,
 ];
 
-/** The canned `GET /sessions` body, also the stream's sessions snapshot in fixtures mode. */
 export function fixtureSessions(): SessionsPayload {
   return { sessions: FIXTURE_SESSIONS, inboxStale: false };
 }
 
-// One exchange woken three times after its first reply (a background dry-run, a peer
-// session's review, the dry-run again): the turns before the newest reply fold into one row.
 const call = (id: string, name: string, input: Record<string, unknown>, head: string) => ({
   type: "tool_use" as const,
   id,
@@ -1025,6 +946,8 @@ const say = (at: number, text: string): TranscriptPayload["turns"][number] => ({
   at: ago(at * m),
   content: [{ type: "text", text }],
 });
+// One exchange woken three times after its first reply: the turns before the newest reply fold into
+// one row.
 const FIXTURE_WAKEUPS: TranscriptPayload = {
   turns: [
     { role: "user", at: ago(70 * m), turnIndex: 1, content: [{ type: "text", text: "how many verdict files are stale?" }] },
@@ -1125,8 +1048,7 @@ const FIXTURE_WAKEUPS: TranscriptPayload = {
   macDraft: null,
 };
 
-// Eight replies in one exchange: agents reporting in one by one, one older reply still
-// asking a question nobody answered (it folds too; the newest reply restates it).
+// Eight replies in one exchange. An older one asks a question nobody answered: it folds too.
 const fanTurns: TranscriptPayload["turns"] = [
   {
     role: "user",
@@ -1178,12 +1100,8 @@ fanTurns.push(
 );
 const FIXTURE_FANOUT: TranscriptPayload = { ...FIXTURE_WAKEUPS, turns: fanTurns };
 
-/** The canned transcript for a session id, also its stream snapshot in fixtures mode. */
 export function fixtureTranscript(id: string): TranscriptPayload {
-  // The open question blocks only the session whose list row says "question" — on the
-  // others the composer (and, on a running session, the working indicator) stays visible.
-  // Only a working session has a queue: Claude Code submits a prompt sent to an idle one
-  // at once, so the canned queued prompt stays on the running fixture alone.
+  // Only a working session has a queue: Claude Code submits a prompt sent to an idle one at once.
   const tx =
     FIXTURE_SESSIONS.find((s) => s.id === id)?.status === "running"
       ? FIXTURE_TRANSCRIPT
@@ -1192,8 +1110,6 @@ export function fixtureTranscript(id: string): TranscriptPayload {
   if (id === "fix-wakeups-long") return FIXTURE_FANOUT;
   if (id === "fix-dialog") return { ...tx, openQuestion: undefined, dialog: FIXTURE_DIALOG };
   if (id === "fix-approval") return { ...tx, openQuestion: undefined, approval: FIXTURE_APPROVAL };
-  // A typed draft, a stash-only box (a notice row), a shell-mode command and a draft holding
-  // a paste ("Mac only") at the Mac — the composer's MacDraftRow.
   if (id === "push-retry") {
     return {
       ...tx,
@@ -1255,11 +1171,9 @@ export function fixtureData(method: string, path: string, params?: URLSearchPara
   if (method === "GET" && /^\/sessions\/[^/]+\/changes$/.test(path)) return FIXTURE_CHANGES;
   if (method === "GET" && /^\/sessions\/[^/]+\/pr$/.test(path)) return FIXTURE_PRS;
   if (method === "GET" && /^\/sessions\/[^/]+\/diff$/.test(path)) return FIXTURE_DIFF;
-  // Stub the mutating actions so the UI's optimistic flows resolve cleanly in a demo.
   if (method === "GET" && path === "/shell") return { runs: FIXTURE_SHELL_RUNS } satisfies ShellScrollback;
   if (method === "POST" && path === "/shell") return { ok: true, run: FIXTURE_FAILED_RUN } satisfies ShellRunReply;
   if (method === "POST" && path === "/sessions/new") return { ok: true, sessionId: FIXTURE_SESSIONS[0]!.id } satisfies ActionReply;
-  // Dictation: a raw transcript with a mis-heard term, then the cleanup that fixes it.
   if (method === "GET" && path === "/dictation") return { available: true } satisfies DictationAvailability;
   if (method === "POST" && /^\/sessions\/[^/]+\/dictate$/.test(path))
     return {

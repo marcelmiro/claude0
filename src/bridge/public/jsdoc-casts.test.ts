@@ -1,9 +1,8 @@
 /**
- * Portkey's JS has no JSDoc casts (`/** @type {T} *\/ (expr)`) but two kinds: a literal start
- * value, which only supplies a generic argument JS has no syntax for (`useRef(… (null))`), and
- * the one trusted read of a bridge body (`bridgeBody`, bridge-json.js). Anything else reads a
- * value as a type nothing checked: narrow it (`instanceof`, `typeof`, `in`) or parse it field
- * by field instead (docs/portkey.md § Typed bridge responses).
+ * Portkey's JS has only two kinds of JSDoc cast: a literal start value, which supplies a generic
+ * argument JS has no syntax for (`useRef(… (null))`), and the one trusted read of a bridge body
+ * (`bridgeBody`, bridge-json.js). Anything else reads a value as a type nothing checked: narrow
+ * or parse it instead (docs/portkey.md § Typed bridge responses).
  */
 import { expect, test } from "bun:test";
 import { Glob } from "bun";
@@ -17,7 +16,7 @@ const literalFits = (type: string, expr: string) =>
   /(^|[^\w"'{])string([^\w"'}]|$)/.test(type) || type.includes(`"${expr.slice(1, -1)}"`) || type.includes(`'${expr.slice(1, -1)}'`);
 const TRUSTED = new Set(["bridge/public/bridge-json.js: {T} (JSON.parse(text))"]);
 
-/** Every `/** @type {T} *\/ (expr)` in `src`, as its type and its expression on one line. */
+/** Every `/** @type {T} *\/ (expr)` in `src`; `expr` is collapsed onto one line. */
 function casts(src: string): { type: string; expr: string; line: number }[] {
   const found = [];
   const open = /\/\*\*(?:(?!\*\/)[\s\S])*?@type\s*\{/g; // the tag anywhere in the comment, on any of its lines

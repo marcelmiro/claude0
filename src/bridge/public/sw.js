@@ -1,16 +1,13 @@
-// Service worker: Web Push receiver, notification click routing, and the app shell,
-// served cache-first (ADR 38): a launch never waits on the tunnel. Data endpoints stay
-// uncached. Each shell build is its own cache, installed whole; the page offers the
-// reload once a newer build is active (update.js).
+// Service worker: Web Push receiver, notification taps, and the app shell, served cache-first
+// (ADR 38) so a launch never waits on the tunnel.
 
 /**
  * @typedef {import("../../types").PushPayload} PushPayload
  * @typedef {import("../../types").CaughtErrorRequest} CaughtErrorRequest
  */
 
-// A catch here that carries on calls traceCatch(err) (docs/portkey.md § Caught errors). A classic
-// worker can't import trace.js, so this posts each one to the bridge itself, which writes it to
-// debug.log only while that file exists: one per site and error name a minute.
+// A classic worker can't import trace.js, so this posts each caught error to the bridge itself
+// (docs/portkey.md § Caught errors).
 /** @type {Map<string, number>} */
 const caughtAt = new Map();
 /** @param {unknown} err */
@@ -34,15 +31,13 @@ function traceCatch(err) {
 }
 
 const NAV_CACHE = "claude0-nav";
-// Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change is
-// also a byte change to this script — that is what makes the browser install a new worker.
+// Stamped by the bridge on every serve (`shellBuild`, server.ts), so a shell change also changes
+// this script's bytes: that is what makes the browser install a new worker.
 const BUILD = "__BUILD__";
 const SHELL_CACHE = `claude0-shell-${BUILD}`;
 
-// Everything the shell needs to paint offline: the module graph under app.js
-// plus manifest/icons. Mirrors the server's STATIC allow-map (sw.js is a
-// classic import-free worker, so the list can't be shared — sw.test.ts guards
-// the two against drifting). "/" is handled via request.mode === "navigate".
+// Must match the server's STATIC map, which a classic worker can't import (sw.test.ts checks).
+// "/" is cached apart, for navigations.
 const SHELL_PATHS = [
   "/app.js",
   "/markup.js",
@@ -114,10 +109,9 @@ const SHELL_PATHS = [
   "/vendor/marked.mjs",
 ];
 
-// Install = download the whole shell of THIS build, or fail and keep the old worker: any
-// non-200 or a file from another build (a deploy landing mid-download) rejects it, and
-// the next update check retries. Activating at once is safe because a loaded page never
-// fetches shell files again (no lazy imports), and the old page keeps running from memory.
+// Any non-200, or a file from another build (a deploy landing mid-download), rejects the install:
+// the old worker stays and the next update check retries. Activating at once is safe because a
+// loaded page never fetches shell files again (no lazy imports).
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -133,7 +127,6 @@ self.addEventListener("install", (event) =>
   ),
 );
 
-// The page asks which build is active to tell whether it is running an older one.
 self.addEventListener("message", (event) => {
   /** @type {unknown} */
   const data = event.data; // lib.webworker types it any
@@ -145,23 +138,20 @@ self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
       await self.clients.claim();
-      // Prune superseded shell caches only — NAV_CACHE is the tap-stash and
-      // must survive worker updates.
+      // Only other builds' shells: NAV_CACHE is the tap stash and must survive worker updates.
       try {
         for (const key of await caches.keys()) {
           if (key.startsWith("claude0-shell-") && key !== SHELL_CACHE) await caches.delete(key);
         }
       } catch (err) {
         traceCatch(err);
-        /* pruning is best-effort — a stale cache wastes bytes, nothing else */
       }
     })(),
   ),
 );
 
-// Cache-first from this worker's own build: every file a page loads comes from one
-// installed shell, so a page is never a mix of versions. The network only answers for a
-// file the cache lacks (a failed cache read), and never writes the cache.
+// Every file a page loads comes from this worker's own build, so a page is never a mix of
+// versions. The network answers only for a file the cache lacks, and never writes the cache.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -177,7 +167,6 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
       } catch (err) {
         traceCatch(err);
-        /* cache unavailable — the network answers */
       }
       return fetch(req);
     })(),
@@ -185,8 +174,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 /**
- * A push's payload as `sendWebPush` (core/web-push.ts) sends it; a field that is missing or
- * not a string reads as "".
+ * A field that is missing or not a string reads as "".
  * @param {unknown} v
  * @returns {PushPayload}
  */
@@ -200,26 +188,21 @@ function pushPayload(v) {
 }
 
 self.addEventListener("push", (event) => {
-  // iOS drops the subscription if a push shows nothing — always show, even on a
-  // malformed payload.
+  // iOS drops the subscription if a push shows nothing, so show even on a malformed payload.
   /** @type {unknown} */
   let raw = null;
   try {
     raw = event.data ? event.data.json() : null;
   } catch (err) {
     traceCatch(err);
-    /* fall through to the generic notification */
   }
   const p = pushPayload(raw);
   const sessionId = p.sessionId;
   event.waitUntil(
     (async () => {
-      // Show FIRST, and with a UNIQUE tag. Reusing the session's tag makes iOS
-      // REPLACE the shade entry silently — WebKit ignores `renotify`, so only a
-      // session's first push ever bannered — and presentation must never wait on
-      // another SW API first (an in-worker getNotifications that stalls would
-      // swallow the push entirely). The tag keeps the session id as a prefix for
-      // tap attribution; the page splits on "|".
+      // Show first: a getNotifications that stalls in the worker would swallow the push. The tag
+      // is unique because iOS replaces a same-tag notification silently (WebKit ignores
+      // `renotify`). It starts with the session id, which the page reads to attribute a tap.
       const ts = Date.now();
       const tag = `${sessionId || "claude0"}|${ts}`;
       await self.registration.showNotification(p.title || "portkey", {
@@ -227,30 +210,25 @@ self.addEventListener("push", (event) => {
         tag,
         data: { sessionId },
       });
-      // Cleanup AFTER: close the session's older notifications so the shade still
-      // converges to one per session, then badge = sessions currently notified.
+      // Then close the session's older ones. The badge counts sessions, not pushes.
       try {
         const prefix = tag.slice(0, tag.indexOf("|") + 1);
         for (const n of await self.registration.getNotifications()) {
-          // Strictly-older only: two same-session pushes whose cleanups interleave
-          // would otherwise close each other and empty the shade — which the tap
-          // attributor reads as a tap.
+          // Strictly older only: two same-session cleanups that interleave would close each
+          // other's and empty the shade, which the page reads as a tap.
           if ((n.tag || "").startsWith(prefix) && Number((n.tag || "").slice(prefix.length)) < ts) n.close();
         }
         const left = await self.registration.getNotifications();
         await navigator.setAppBadge(new Set(left.map((n) => (n.tag || "").split("|")[0])).size);
       } catch (err) {
         traceCatch(err);
-        /* cleanup/badge best-effort — the notification is already up */
       }
     })(),
   );
 });
 
-// Hand the tapped session off through the Cache API — shared between this worker
-// and the page. iOS cold-launches an installed PWA at its start_url and routinely
-// drops the `?s=` on openWindow(), so the URL alone loses the deep link on the most
-// common (evicted) path; the app reads this on boot and on foreground instead.
+// iOS cold-launches an installed PWA at its start_url and routinely drops openWindow()'s `?s=`,
+// so the page reads the tapped session from here.
 /** @param {string} sessionId */
 async function stashTarget(sessionId) {
   if (!sessionId) return;
@@ -259,18 +237,14 @@ async function stashTarget(sessionId) {
     await cache.put("pending", new Response(JSON.stringify({ sessionId, at: Date.now() })));
   } catch (err) {
     traceCatch(err);
-    /* cache unavailable — the ?s= URL and postMessage paths still try */
   }
 }
 
-// Only reached on a COLD launch — iOS never dispatches this to an already-running PWA.
-// Stash first: on that cold path `matchAll()` already returns the launching window ~800ms
-// before its JS boots, so the postMessage below lands in a page with no listener yet and
-// `openWindow` is never reached. The stash is what actually carries the deep link; the
-// other two are belt-and-braces for platforms that behave.
+// iOS dispatches this only on a cold launch, never to a running PWA. There the stash carries the
+// deep link: matchAll() already returns the launching window ~800ms before its JS boots, so the
+// postMessage finds no listener and openWindow is never reached. Those two serve other platforms.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  // The data the push handler attached: `{ sessionId }`.
   const sessionId = pushPayload(event.notification.data).sessionId;
   event.waitUntil(
     (async () => {
@@ -278,8 +252,7 @@ self.addEventListener("notificationclick", (event) => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const inbox = wins.find((client) => !new URL(client.url).searchParams.has("r"));
       if (inbox) {
-        // focus() alone doesn't navigate — the app listens for this message and
-        // re-runs its deep-link logic, switching to the notified session.
+        // focus() alone doesn't navigate: the app does, on this message.
         try {
           await inbox.focus();
         } catch (err) {

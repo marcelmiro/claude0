@@ -15,7 +15,7 @@ test("disambiguateNames: two collisions → base + ' 2' ordered by id", () => {
     { id: "b", name: "Fix Auth" },
     { id: "a", name: "Fix Auth" },
   ]);
-  expect(m.get("a")).toBe("Fix Auth"); // lowest id keeps the base
+  expect(m.get("a")).toBe("Fix Auth");
   expect(m.get("b")).toBe("Fix Auth 2");
 });
 
@@ -44,21 +44,19 @@ test("disambiguateNames: suffix assignment is independent of input order", () =>
 });
 
 test("disambiguateNames: suffix skips a name that already exists literally", () => {
-  // Two "x" collide; a third session is literally named "x 2" already.
   const m = disambiguateNames([
     { id: "a", name: "x" },
     { id: "b", name: "x" },
     { id: "c", name: "x 2" },
   ]);
   expect(m.get("a")).toBe("x");
-  expect(m.get("c")).toBe("x 2"); // pre-existing literal keeps its name
-  expect(m.get("b")).toBe("x 3"); // suffix bumps past the taken "x 2"
-  // all labels unique
+  expect(m.get("c")).toBe("x 2");
+  expect(m.get("b")).toBe("x 3");
   expect(new Set([m.get("a"), m.get("b"), m.get("c")]).size).toBe(3);
 });
 
 test("disambiguateNames: same id repeated is not a collision (no suffix)", () => {
-  // The same session can surface on two panes; identical id+name must not suffix.
+  // The same session can show on two panes.
   const m = disambiguateNames([
     { id: "a", name: "transcript-summary" },
     { id: "a", name: "transcript-summary" },
@@ -87,7 +85,7 @@ test("disambiguateByRepo: collisions suffix within a repo, never across repos", 
 });
 
 test("disambiguateNames: the earliest-named session keeps the base name, whatever its id", () => {
-  // the newcomer (a fork, say) has the LOWER id — it must still take the suffix
+  // The newcomer (a fork, say) has the lower id and must still take the suffix.
   const order = new Map([
     ["parent-zz", 0],
     ["fork-aa", 1],

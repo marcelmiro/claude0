@@ -8,7 +8,6 @@
     <title>portkey</title>
     <!-- The shell build this page belongs to, stamped by the bridge (update.js, ADR 38). -->
     <meta name="claude0-build" content="__BUILD__" />
-    <!-- PWA / iOS home-screen install -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="portkey" />
@@ -30,10 +29,9 @@
         (e) => e.target.classList?.toggle("scrolled", e.target.scrollTop > 0),
         true,
       );
-      // Installed iOS app: back from the app switcher, iOS can report the bottom safe-area
-      // inset as 0 (34 on an iPhone) while the home indicator is still there, dropping the
-      // composer onto the screen's bottom edge. --safe-bottom holds the
-      // largest inset seen in the current orientation; a lower reading never shrinks it.
+      // Back from the app switcher, installed iOS can report the bottom safe-area inset as 0
+      // while the home indicator is still there, so hold the largest inset seen per orientation
+      // (docs/portkey.md § iOS bottom safe area).
       const insetProbe = document.createElement("div");
       insetProbe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)";
       const keepSafeBottom = () => {
@@ -50,8 +48,8 @@
       addEventListener("resize", keepSafeBottom);
       document.addEventListener("visibilitychange", keepSafeBottom);
       // html.kb = the on-screen keyboard is up: a text field has focus and the visible height
-      // fell well below its height with nothing focused (iPhone 793 → 397 in viewport traces).
-      // A hardware keyboard's shortcut bar shrinks it far less, so it doesn't count.
+      // fell well below its height with nothing focused (793 → 397 on an iPhone). A hardware
+      // keyboard's shortcut bar shrinks it far less, so it doesn't count.
       let unfocusedHeight = 0;
       const typingNow = () => !!document.activeElement && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=file])");
       const updateKeyboard = () => {
@@ -64,15 +62,14 @@
       (window.visualViewport || window).addEventListener("resize", updateKeyboard);
       document.addEventListener("focusin", updateKeyboard);
       document.addEventListener("focusout", () => setTimeout(updateKeyboard, 0));
-      // The app is full-height, so the page itself only scrolls while the keyboard pans it.
-      // Any other page scroll is iOS's leftover: back to portrait from landscape it left the
-      // page scrolled by the status bar's 59px, the app shifted up and a gap under the dock.
+      // The app is full-height, so the page itself only scrolls while the keyboard pans it. Any
+      // other page scroll is iOS's leftover from rotating back to portrait: it shifts the app up
+      // and opens a gap under the dock.
       addEventListener("scroll", () => scrollY !== 0 && !typingNow() && scrollTo(0, 0));
     </script>
-    <!-- Resolve the bare specifiers the vendored dist files import (preact, etc.).
-         MUST precede the modulepreload links: a preload can start module resolution
-         before an import map placed later is processed, and Chrome then disregards the
-         map entirely — every bare `preact` import fails (a race; it broke intermittently). -->
+    <!-- MUST precede the modulepreload links: a preload can start module resolution before a
+         later import map is processed, and Chrome then disregards the map, so every bare
+         `preact` import fails (a race). -->
     <script type="importmap">
       {
         "imports": {
@@ -85,9 +82,8 @@
         }
       }
     </script>
-    <!-- Preload the modules the app imports: without these, the browser only discovers
-         them after downloading and parsing app.js — a full extra round-trip before any
-         vendor code is in flight on a cold/evicted open. -->
+    <!-- Without these, the browser finds each module only after parsing its importer: one round
+         trip per import depth on a cold open. -->
     <link rel="modulepreload" href="/markup.js" />
     <link rel="modulepreload" href="/table-layout.js" />
     <link rel="modulepreload" href="/charts.js" />
@@ -159,40 +155,39 @@
         --mint: #99ffe4;
         --red: #ff8080;
         --yellow: #ffd866;
-        /* Component-specific surfaces & lines. */
         --code-bg: #000; /* code blocks: deliberately darker than --bg */
-        --border: #222; /* nav/dock hairline dividers */
+        --border: #222;
         --doc-fg: #e6e6e6; /* reply-document body text: a step under --fg for long reads */
-        --doc-hair: #262626; /* report table row hairlines */
-        --doc-rule: #3a3a3a; /* report table header rule, document <hr> */
-        --doc-link-line: #707070; /* reply-document link underline */
-        --chart-grid: #2a2a2a; /* chart gridlines */
-        --sheet-bg: #1f1f1f; /* iOS action-sheet group surface (lighter than --surface) */
-        /* action-sheet row dividers — translucent at 1px, not 0.5px solid: iOS rounds
-           half-pixel borders away when the edge lands off the pixel grid, which made
-           some sheet hairlines (e.g. above the snooze row) vanish on device */
+        --doc-hair: #262626;
+        --doc-rule: #3a3a3a;
+        --doc-link-line: #707070;
+        --chart-grid: #2a2a2a;
+        --sheet-bg: #1f1f1f;
+        /* translucent at 1px, not 0.5px solid: iOS rounds half-pixel borders away when the edge
+           lands off the pixel grid */
         --sheet-line: rgba(255, 255, 255, 0.09);
         --dim-text: #767676; /* dimmest READABLE text (4.5:1 on --bg) — --dim is for rails/borders */
-        --user-bubble: #2f2a24; /* warm-tinted user message bubble */
+        --user-bubble: #2f2a24;
         --user-bubble-border: #3a3026;
-        --scrim: rgba(0, 0, 0, 0.45); /* action-sheet backdrop */
-        --red-tint: rgba(255, 128, 128, 0.12); /* answer-pending badge bg = --red at low alpha */
-        --red-banner: rgba(255, 128, 128, 0.16); /* connection-lost banner bg */
-        --peach-tint: rgba(255, 199, 153, 0.1); /* selected option / approve pill bg */
+        --scrim: rgba(0, 0, 0, 0.45);
+        --red-tint: rgba(255, 128, 128, 0.12);
+        --red-banner: rgba(255, 128, 128, 0.16);
+        --peach-tint: rgba(255, 199, 153, 0.1);
         --decision-bg: #181818;
         --decision-muted: #adadb0;
         --command-bg: #0e0e0f;
         --command-control: #141415;
         --command-program: #99e5d2;
         --command-arg: #bfbdde;
-        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; /* code-style tags/labels */
+        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
         --bubble-pad-x: 13px; /* .bubble horizontal padding — negated by full-bleed tables */
-        --addbg: rgba(153, 255, 228, 0.09); /* diff added-line row (mint tint) */
-        --delbg: rgba(255, 128, 128, 0.1); /* diff removed-line row (red tint) */
-        --addgut: #99ffe4; /* diff added-line gutter mark */
-        --delgut: #ff8080; /* diff removed-line gutter mark */
-        --tm-blue: #89ddff; /* teammate byline tints for harness color names the */
-        --tm-purple: #c792ea; /* Vesper palette lacks (blue/cyan, purple) */
+        --addbg: rgba(153, 255, 228, 0.09);
+        --delbg: rgba(255, 128, 128, 0.1);
+        --addgut: #99ffe4;
+        --delgut: #ff8080;
+        /* for the teammate colors Claude Code names that the Vesper palette lacks (blue/cyan, purple) */
+        --tm-blue: #89ddff;
+        --tm-purple: #c792ea;
       }
       * { box-sizing: border-box; }
       html, body {
@@ -200,27 +195,22 @@
         height: 100%;
         width: 100%;
         overflow: hidden; /* the app is a fixed shell; only inner regions scroll */
-        overscroll-behavior: none; /* no document-level rubber-band revealing bg */
-        touch-action: manipulation; /* drop the double-tap-to-zoom gesture (+ its 300ms tap delay) */
+        overscroll-behavior: none;
+        touch-action: manipulation; /* no double-tap zoom, nor its 300ms tap delay */
         background: var(--bg);
         color: var(--fg);
         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Mono", ui-monospace, monospace;
         -webkit-font-smoothing: antialiased;
-        /* Disable iOS Safari's automatic text inflation. Without this, Safari scales
-           up font sizes inside block elements proportional to their width — so wider
-           bubbles/tool rows get inflated more than narrow ones, and the inflation
-           recomputes on portrait↔landscape rotation (the "some blocks much bigger
-           text" + "font jumps when I rotate" bug). 100% pins every block to its
-           authored size. */
+        /* Otherwise iOS Safari inflates text by its block's width: wider bubbles get bigger text,
+           and it changes on rotation. */
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
       }
-      /* iOS 27 blurs the top of an installed app unless it can sample a background
-         colour from a fixed, full-width element touching the top edge. WebKit ignores
-         elements 4px tall or shorter, so this is 11px. background-clip: text with no
-         text paints nothing, so content stays visible up to the edge. Only works with the
-         default status-bar style: under black-translucent no element removes the blur.
-         Real element outside the app root, so it survives mounting. */
+      /* iOS 27 blurs the top of an installed app unless it can sample a background colour from a
+         fixed, full-width element touching the top edge. WebKit ignores elements 4px tall or
+         shorter. background-clip: text with no text paints nothing, so content stays visible up
+         to the edge. Only works with the default status-bar style (docs/portkey.md § iOS status
+         bar). Outside #app, so it survives mounting. */
       .status-bar-background {
         position: fixed;
         top: 0;
@@ -233,8 +223,7 @@
         pointer-events: none;
         z-index: 50;
       }
-      /* Full-height shell. dvh tracks Safari's shrinking viewport (address bar / keyboard)
-         so the page never overflows up or down. */
+      /* dvh tracks Safari's shrinking viewport (address bar, keyboard). */
       #app {
         height: 100dvh;
         max-width: 680px;
@@ -243,26 +232,24 @@
         display: flex;
         flex-direction: column;
         /* clip, not hidden: a hidden box still scrolls programmatically, and the composer
-           button's scaled switch overhangs the dock by ~8px, so a focus change (the bash-mode
-           flip) scrolled the whole screen up by that much */
+           button's switch overhangs the dock, so a focus change scrolled the whole screen up */
         overflow: clip;
         background: var(--bg); /* guard against a white pre-paint flash on the root */
       }
-      /* On iPhone, the scroll region reaches the viewport edge. Its initial
-         clearance scrolls away with the content instead of leaving a blank shelf. */
+      /* On iPhone the scroll region reaches the viewport edge, so its status-bar clearance scrolls
+         away with the content. */
       .iphone-pwa #app { padding-top: 0; }
       .iphone-pwa #app > .screen > .scroll:first-child { padding-top: calc(6px + var(--app-top-clearance)); }
       .iphone-pwa #app > .screen > .listhead:first-child { padding-top: calc(6px + var(--app-top-clearance)); }
-      /* The web view's top edge slices rows scrolling up toward the status bar; fade
-         them out instead. Only once scrolled, so content at rest is never faded. */
+      /* The web view's top edge slices rows scrolling up toward the status bar: fade them out.
+         Only once scrolled, so content at rest is never faded. */
       .iphone-pwa #app > .screen > .scroll.scrolled:first-child {
         -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px);
         mask-image: linear-gradient(to bottom, transparent, #000 16px);
       }
-      /* The default status-bar style uses the viewport as supplied by iOS. */
       @media (display-mode: standalone) {
-        /* scroll view that reaches the BOTTOM edge clears the home indicator (detail
-           screens get this from the dock's own inset instead) */
+        /* a scroller that reaches the bottom edge clears the home indicator; on detail screens
+           the dock does */
         .screen > .scroll:last-child { padding-bottom: calc(24px + var(--safe-bottom)); }
       }
       .spinner {
@@ -273,8 +260,7 @@
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
       }
-      /* "connecting" stays optically centered under the spinner; the animated dots
-         render as an absolutely-positioned suffix so their width never shifts it. */
+      /* the dots are absolute, so their width never shifts the centered "connecting" */
       .loadtext { position: relative; color: var(--muted); font-size: 14px; }
       .loadtext::after {
         content: "";
@@ -288,9 +274,7 @@
         50% { content: ".."; }
         75% { content: "..."; }
       }
-      /* a view fills the shell; .scroll is the single scroll region inside it */
       .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-      /* navigating INTO a session slides the detail screen in from the right (iOS push) */
       .screen.detail { animation: push-in 0.26s cubic-bezier(0.2, 0.85, 0.25, 1); touch-action: pan-y; }
       @keyframes push-in { from { transform: translateX(100%); } to { transform: none; } }
       .scroll {
@@ -323,8 +307,6 @@
         padding: 10px 12px;
         width: 100%;
       }
-      /* group = uppercase section header + its stack of session cards; headers and cards
-         share the same left edge for a clean vertical gutter. */
       .group { margin-top: 10px; }
       .group:first-child { margin-top: 4px; }
       .repo {
@@ -335,19 +317,17 @@
         text-transform: uppercase;
         margin: 0 4px 6px;
       }
-      /* a real <button> — reset the global button chrome; flex layout for its spans.
-         Being a <button> is what makes iOS fire click on the first tap (no div hack). */
+      /* A <button>, not a div, so iOS fires click on the first tap. */
       .row {
         display: flex;
         align-items: center;
         gap: 10px;
         width: 100%;
         padding: 8px 12px;
-        /* 48px keeps a comfortable ≥44px (HIG) tap target while letting single-line
-           rows shrink; two-line rows grow to ~56px from their own content. */
+        /* at least 44px, Apple's minimum tap target */
         min-height: 48px;
-        /* long-press opens the action sheet — don't let iOS start a text selection
-           (or the callout bubble) under the finger while the press is held */
+        /* a long press opens the action sheet: don't let iOS start a text selection (or its
+           callout) under the finger */
         -webkit-touch-callout: none;
         -webkit-user-select: none;
         user-select: none;
@@ -358,25 +338,19 @@
         text-align: left;
         appearance: none;
         -webkit-appearance: none;
-        /* iOS paints its own translucent overlay a beat after :active lands — two
-           highlights for one press. Ours is the only one we want. */
+        /* iOS paints its own overlay a beat after :active, a second highlight for one press */
         -webkit-tap-highlight-color: transparent;
       }
       .row:active { background: var(--hover); }
-      /* uniform status circle — same size for every status (color/fill differ, not size) */
       .dot { flex: none; width: 9px; height: 9px; margin: 0 4px; border-radius: 50%; }
       .grow { flex: 1; min-width: 0; }
       .name { display: block; font-weight: 500; font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .sub { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .grow .sub { margin-top: 2px; }
-      /* --- new-session picker ------------------------------------------------
-         Plain list, names only: Recent, then All, a hairline under each row; worktrees
-         hang off a rail under their repo. */
       .newsession .listhead h1:focus { outline: none; }
       .newsession h2.repo { margin-top: 4px; }
       .newsession h2.nsallcap { margin-top: 22px; }
       .nsrow { display: flex; align-items: stretch; border-bottom: 0.5px solid var(--border); }
-      /* an open repo's row stays pinned while its worktrees scroll under it */
       .nsrow.open { position: sticky; top: -6px; z-index: 1; background: var(--bg); }
       .nsmain, .nsdisc, .nswt {
         background: none; border: none; border-radius: 0; color: var(--fg); font: inherit; text-align: left; padding: 0;
@@ -390,7 +364,6 @@
       .nswarn { color: var(--peach); }
       .nserr { color: var(--red); }
       .nsdim { color: var(--muted); }
-      /* the count opens worktrees; a separate 64px target so the name stays a one-tap launch */
       .nsdisc { flex: none; width: 64px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-right: 4px; color: var(--muted); font-size: 14px; }
       .nsdisc[aria-expanded="true"] { color: var(--fg); }
       .nsdisc[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -423,7 +396,6 @@
       .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px 12px; height: 100%; }
       @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-      /* chat thread */
       .bubble {
         max-width: 90%;
         width: fit-content;
@@ -431,9 +403,8 @@
         border-radius: 16px;
         margin-bottom: 8px;
         white-space: pre-wrap;
-        /* `anywhere` (not `break-word`) so a long unbreakable token — URL, file path,
-           hash — is considered when sizing the box, letting it shrink and wrap inside
-           max-width instead of forcing the box wider than the screen. */
+        /* `anywhere`, not `break-word`: it also counts when sizing the box, so a long URL or path
+           wraps inside max-width instead of forcing the box past the screen */
         overflow-wrap: anywhere;
         word-break: break-word;
       }
@@ -441,9 +412,8 @@
       .bubble.user { background: var(--user-bubble); border: 1px solid var(--user-bubble-border); border-bottom-right-radius: 5px; margin-left: auto; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform 0.12s ease; }
       .bubble.user:active { transform: scale(0.97); }
       .bubble.pending { opacity: 0.5; }
-      /* Server-confirmed queue entry: sent mid-turn, waiting for Claude to consume it.
-         Full-strength text in a dashed peach outline reads as "held" — distinct from the
-         optimistic .pending fade, which means "not delivered yet". */
+      /* In Claude's queue: a dashed outline reads as held, where .pending's fade means not
+         delivered yet. */
       .bubble.queued { background: transparent; border: 1px dashed rgba(255, 199, 153, 0.45); }
       .queued > .queuedtag { color: var(--peach); opacity: 0.85; }
       .queued > .queuedtag::before { content: "◷"; margin-right: 4px; letter-spacing: 0; }
@@ -458,49 +428,34 @@
         width: fit-content;
         max-width: 100%;
         overflow: hidden;
-        /* The stand-in live chip is a direct child of the thread's column flexbox: with
-           overflow hidden its min-height is 0, and an overflowing column shrinks it to a
-           sliver. Never shrink a chip. */
+        /* overflow: hidden makes its flex min-height 0, so an overflowing thread column would
+           shrink the live chip to a sliver */
         flex: none;
         cursor: pointer;
         -webkit-tap-highlight-color: transparent;
       }
       .tool:active { background: var(--hover); }
-      /* One flex row: the name and the trailing "failed" / timer / chevron never shrink; only
-         the argument (or an edit's dir) ellipsizes, so the outcome survives any width. */
+      /* Only the argument (or an edit's dir) ellipsizes, so the name and the outcome survive any
+         width. */
       .tool .tlabel { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
       .tool .tname { flex: 0 0 auto; }
       .tool .arg { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
       .tool .tsub { color: var(--muted); font-size: 11px; }
       .tool .tchev, .tool .tres, .tool .elapsed { flex: 0 0 auto; }
       .tool .tchev { color: var(--muted); }
-      /* Failure notice: success is the norm and unmarked; a failed call gets a light red
-         word at the end (the tapped-open detail carries the actual error line). */
       .tool .tres { color: var(--red); opacity: 0.75; font-size: 11px; }
-      /* Tapped-open chip: the one-line ellipsis clamp gives way to the full argument,
-         wrapped (pre-wrap keeps a multi-line command's line breaks), plus detail rows. */
       .tool.open .tlabel { flex-wrap: wrap; white-space: normal; }
       .tool.open .arg { order: 1; flex-basis: 100%; overflow: visible; white-space: pre-wrap; word-break: break-all; }
       .tool .tdetail { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .tool .tdetail.bad { color: var(--red); }
       .tool .tlines { color: var(--dim-text); }
-      /* Edit chip: the dir shrinks (dimmed .fl-dir ellipsis), the basename never does —
-         the filename must survive any width. Same span pair the changed-files list uses. */
       .tool .tpath { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; overflow: hidden; }
-      /* In chips the dir matches the gray of a command chip's .arg — the changed-files
-         list keeps the dimmer shared .fl-dir. */
       .tool.edit .fl-dir { color: var(--muted); }
-      /* The in-flight call: pulsing dot + elapsed timer, otherwise the same chip so it
-         becomes the finished one in place. */
       .tool.live { border: 1px solid rgba(153, 255, 228, 0.35); }
       .tool .livedot { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
       .tool .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
       @keyframes livepulse { 50% { opacity: 0.25; } }
-      /* Time gap between turns (5+ min): a centered clock, the chat convention. */
       .timegap { align-self: center; color: var(--dim-text); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
-      /* An answered question in the thread: the question as a muted left line on a
-         hairline rail, the picked answer as a compact right-side user-tinted bubble —
-         a conversation exchange, not a tool chip. */
       .qa-q {
         color: var(--muted); font-size: 13px; max-width: 90%;
         border-left: 2px solid var(--border); padding: 1px 4px 1px 9px; margin: 2px 0;
@@ -512,14 +467,10 @@
         border-radius: 14px; border-bottom-right-radius: 5px; padding: 5px 11px;
         overflow-wrap: anywhere;
       }
-      /* Slash command, with or without args: a normal user bubble, the /name as inline
-         mono text (no box-in-a-box) so it reads as something the user said. */
       .cmdname { font-family: var(--mono); font-size: 13px; color: var(--peach); }
-      /* A compaction: a card shaped like .changes-card. Title row, then the context bar (or,
-         live, one line held to the bar's height so landing doesn't move the card). */
       .compact-wrap { width: 100%; margin: 4px 0 12px; }
       .compact-card { box-sizing: border-box; width: 100%; border: 1px solid var(--border); border-radius: 12px; }
-      .compact-card.live { border-color: rgba(153, 255, 228, 0.35); } /* steady, like .tool.live */
+      .compact-card.live { border-color: rgba(153, 255, 228, 0.35); }
       .compact-top { border-radius: 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .compact-top:active { background: var(--hover); }
       .compact-card.live .compact-top { cursor: default; }
@@ -538,6 +489,7 @@
       .compact-pre { background: #303030; }
       .compact-post { background: var(--mint); }
       .compact-at { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
+      /* the bar's height, so landing doesn't move the card */
       .compact-live-line { height: 6px; display: flex; align-items: center; color: var(--muted); font-size: 13px; white-space: nowrap; }
       .compact-args { color: var(--muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .compact-bar + .compact-args { margin-top: 9px; }
@@ -548,26 +500,20 @@
       .compact-body :last-child { margin-bottom: 0; }
       .compact-body :is(ul, ol) { margin: 4px 0 8px; padding-left: 18px; }
       .compact-wrap.open .compact-top { border-radius: 12px 12px 0 0; box-shadow: 0 1px 0 var(--hair); }
-      /* Open, the card's top pins at the scroller's top edge like the Worked fold's header. Inside
-         an open fold (a compaction mid-turn) that spot is the fold header's, so it stays in flow. */
+      /* Not inside an open fold (a compaction mid-turn): the top edge there is the fold header's. */
       .reports .compact-wrap.open:not(:is(.wfold-body, .earlier-body) *) .compact-top { position: sticky; top: -6px; z-index: 3; background: var(--bg); }
       .typing { color: var(--muted); font-size: 13px; padding: 2px 4px 10px; font-family: var(--mono); }
       .typing .dots::after { content: "…"; }
       .typing .elapsed { color: var(--dim-text); font-variant-numeric: tabular-nums; }
       @media (prefers-reduced-motion: no-preference) {
         .typing .dots::after { content: ""; animation: dots 1.5s steps(1) infinite; }
-        /* "..." not "…" for the last frame — the single-glyph ellipsis is narrower and
-           the label would jitter sideways on that step. */
+        /* "..." not "…" for the last frame: the single glyph is narrower, and the label would
+           jitter. */
         @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
       }
       .earlier-turns { height: 1px; }
-      /* Tail-first paint: earlier turns are still in flight behind the tail slice. */
       .tail-loading { color: var(--dim-text); font-size: 12px; padding: 2px 4px 10px; font-family: var(--mono); text-align: center; }
-      /* Dim system/interrupt notice line — not a user bubble (mirrors the desk preview's ⊘ event line). */
       .sysline { color: var(--dim-text); font-size: 12px; padding: 2px 4px; font-family: var(--mono); text-align: center; }
-      /* Teammate mailbox messages (the human didn't type them). A report = bylined left
-         bubble on a hairline rail (rail takes the sender's tint while expanded); a bare
-         idle ping = near-invisible one-liner. */
       .tm-bubble {
         margin: 2px 0 8px; padding: 6px 12px;
         border-left: 2px solid var(--border);
@@ -591,9 +537,6 @@
         padding: 2px 4px; margin-bottom: 6px;
         font-family: var(--mono); font-size: 11px; color: var(--dim-text);
       }
-      /* `!` bash command turn: the command as a right-aligned peach mono bubble (user-corner
-         radius — the user typed it), the output as a full-width left-rail block — stdout
-         mint, stderr red, long stdout clamped behind a "+N lines" expander. */
       .bang-cmd {
         max-width: 90%; width: fit-content; margin-left: auto; margin-bottom: 6px;
         padding: 8px 12px; border-radius: 16px; border-bottom-right-radius: 5px;
@@ -606,7 +549,7 @@
       .bang-cmd:active { transform: scale(0.97); }
       .bang-cmd .glyph { font-weight: 700; margin-right: 6px; }
       .bang-cmd.pending { opacity: 0.5; }
-      /* Delivered, awaiting exit: the live tool chip's mint frame + pulsing dot. */
+      /* typed by the bridge, awaiting exit */
       .bang-cmd.running { border-color: rgba(153, 255, 228, 0.45); }
       .bang-cmd.running .queuedtag { color: var(--mint); }
       .bang-cmd .livedot { animation: livepulse 1.4s ease-in-out infinite; }
@@ -617,56 +560,36 @@
       .bang-more { color: var(--dim-text); font-family: var(--mono); font-size: 11.5px; padding: 2px 0 8px 12px; cursor: pointer; }
       .bang-gap { height: 8px; }
 
-      /* Bottom-align the conversation so the newest message sits just above the dock
-         (chat convention) instead of stranding it mid-screen with dead space below.
-         The ::before margin-top:auto absorbs free space when the thread is short and
-         collapses to 0 when it overflows — unlike justify-content:flex-end, it never
-         clips the top on overflow. align-items:flex-start keeps non-bubble children
-         (loading/typing) left without stretching them; bubbles keep their auto-margin
-         left/right alignment. */
-      /* halve the resting gap to the dock (base .scroll bottom is 24px; + dock's 8px top) */
-      /* overflow-anchor: Detail's post-render effect does the thread's scroll correction itself
-         (pin to the bottom, or offset by the height the full branch prepends over a tail slice).
-         Browser scroll anchoring (Safari from 27) would correct a second time, anchored on turns
-         keyed by index, which show different messages after the swap. */
+      /* Bottom-aligns a short thread. The ::before's auto margin collapses to 0 when the thread
+         overflows; justify-content: flex-end would clip the top. */
+      /* overflow-anchor: Detail's post-render effect does the scroll correction itself. Browser
+         scroll anchoring (Safari from 27) would correct a second time, anchored on turns keyed by
+         index, which show different messages once the full thread replaces a tail slice. */
       .scroll.thread { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 8px; overflow-anchor: none; }
       .scroll.thread::before { content: ""; margin-top: auto; }
-      .turnlist { display: contents; } /* DOM-only wrapper; its children stay flex items of .thread */
-      /* Each Turn's blocks are wrapped in a .turn div which is the actual flex child.
-         Pin it to full width (and let it shrink) so the bubbles' max-width %, the tool
-         chip's ellipsis, and the left/right auto-margins all resolve against the SCREEN
-         — not against a wrapper that grew wider than the viewport from a wide child
-         (a nowrap tool chip or a long unbreakable token), which pushed content off the
-         right edge with no way to scroll to it. */
+      .turnlist { display: contents; }
+      /* Full width and shrinkable, so bubble max-widths, chip ellipsis and auto margins resolve
+         against the screen, not against a wrapper that a long unbreakable child widened. */
       .turn { width: 100%; min-width: 0; }
 
-      /* markdown inside assistant bubbles — HTML controls spacing, not pre-wrap
-         (the base .bubble uses pre-wrap, which would turn marked's inter-tag
-         newlines into stray blank lines). */
+      /* .bubble's pre-wrap would turn marked's newlines between tags into blank lines */
       .bubble.md { white-space: normal; }
       .bubble.md > *:first-child { margin-top: 0; }
       .bubble.md > *:last-child { margin-bottom: 0; }
       .bubble.md p { margin: 0 0 8px; }
       .bubble.md ul, .bubble.md ol { margin: 4px 0 8px; padding-left: 20px; }
       .bubble.md li { margin: 2px 0; }
-      /* Headings step above the 15px body so a report-shaped answer has a spine; h1/h2
-         share a size — a bubble is not a document, one level of emphasis above h3 is
-         all the width can carry. */
+      /* h1 and h2 share a size: one level above h3 is all a bubble's width can carry. */
       .bubble.md h1, .bubble.md h2 { font-size: 16.5px; font-weight: 600; margin: 14px 0 6px; }
       .bubble.md h3, .bubble.md h4 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
-      /* The bubble turns the iOS long-press callout off for its own copy sheet; links get it
-         back so a hold opens the native link menu (see lpStartAsst). */
+      /* The bubble turns the iOS long-press callout off for its own copy sheet; links get it back
+         (see lpStartAsst). */
       .bubble.md a { color: var(--peach); -webkit-touch-callout: default; }
-      /* Inline code, code blocks and blockquotes are tap-to-copy (see assistantTap). The pill
-         bg is the cue for inline code; blocks get an explicit "copy" hint in a header strip —
-         the code's top padding reserves it so the hint never sits on the first line of code.
-         Lines wrap, the wrapped part hanging 2 characters past the line's own indent (--in,
-         codeBlock in markup.js). A block in columns (.cols) pans inside the pre instead, so the
-         hint stays pinned to its corner; its right edge fades, since a cut can fall
-         between columns and look like the end. Pressed, only its hint brightens: a filter turns
-         the pre into a new layer under a finger that may be starting a pan.
-         A quote gets no hint (a strip would shove prose around) — just the pressed-state
-         accent on its rule. */
+      /* Tap-to-copy (assistantTap). The code's top padding reserves a strip for the "copy" hint.
+         A block in columns (.cols) pans inside the pre, so the hint stays pinned to its corner;
+         its right edge fades, since a cut can fall between columns and look like the end.
+         Pressed, only its hint brightens: a filter turns the pre into a new layer under a finger
+         that may be starting a pan. */
       .bubble.md code { background: var(--code-bg); border-radius: 4px; padding: 1px 4px; font-family: "SF Mono", ui-monospace, monospace; font-size: 13px; cursor: pointer; }
       .bubble.md code:active { background: var(--hover); }
       .bubble.md pre { position: relative; background: var(--code-bg); border-radius: 8px; padding: 0; overflow: hidden; margin: 6px 0; cursor: pointer; }
@@ -680,15 +603,11 @@
       .bubble.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--dim); color: var(--muted); cursor: pointer; }
       .bubble.md blockquote:active { border-left-color: var(--peach); }
       .bubble.md strong { font-weight: 700; }
-      /* Tables (docs/portkey.md § Tables). table-layout.js renders each one as a sized
-         grid (table.sized: column widths in a colgroup, the total within the bubble) or
-         as records (.trec). Before the thread has measured its bubble width, a table is
-         marked's plain <table>: cells wrap at word boundaries, and one still too wide
-         pans inside the bubble (`display: block` makes it its own scroll container; the
-         back-swipe defers via hScrollerAt). The negative right margin bleeds that pan to
-         the bubble edge, and an equal padding-right keeps the bubble's inset after the
-         last column. Cells keep words whole (`word-break: normal` over the bubble's
-         break-anywhere) — table-layout.js counts lines that way. */
+      /* Tables (docs/portkey.md § Tables). This rule is marked's plain <table>, for one that isn't
+         sized. display: block makes it its own scroll container, so a table too wide pans inside
+         the bubble and the back-swipe defers to it (hScrollerAt). The negative margin bleeds the
+         pan to the bubble's edge; the equal padding keeps the inset after the last column.
+         `word-break: normal` keeps words whole: table-layout.js counts lines that way. */
       .bubble.md table {
         display: block;
         width: fit-content;
@@ -703,13 +622,9 @@
       .bubble.md th, .bubble.md td { border: 1px solid var(--dim); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; }
       .bubble.md th { background: var(--code-bg); font-weight: 700; }
       .bubble.md table.sized { display: table; table-layout: fixed; max-width: none; margin: 6px 0; padding-right: 0; overflow: visible; }
-      /* Records: one framed block per table row, in the grid's frame, lines and header
-         fill. The row's first cell is its header strip (column label above, value bold);
-         each other cell is a field whose label sits in a shared column (--kw) beside the
-         value, or above it at full width when the column's values don't fit beside it
-         (.above, decided per column by table-layout.js). A label never grows past --kw
-         (min-width: 0): one unbreakable label breaks inside it instead of pushing the
-         value off the bubble. */
+      /* Records. table-layout.js sets --kw, the shared label column, and .above. min-width: 0 on
+         the label: an unbreakable one breaks inside --kw instead of pushing the value off the
+         bubble. */
       .bubble.md .trec { margin: 6px 0; border: 1px solid var(--dim); font-size: 14px; }
       .trec .rrow + .rrow { border-top: 1px solid var(--dim); }
       .trec .rt { background: var(--code-bg); padding: 5px 8px; }
@@ -730,24 +645,22 @@
       .report-figures { display: grid; gap: 28px; margin: 20px 4px 24px; }
       .report-page .report-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
       .report-figures figure { margin: 0; min-width: 0; }
-      /* Italic sets a caption apart from both the upright prose and the screenshot it describes (often portkey in mono). */
+      /* Italic sets a caption apart from the prose and from the screenshot it describes. */
       .report-figures figcaption { margin-top: 8px; color: var(--muted); font: italic 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
       .report-figures figcaption b { font-style: normal; font-weight: 600; color: var(--doc-fg); }
-      /* Every figure gets about the area of a square 42vh on a side, its shape deciding width vs height (--sar = sqrt(width /
-         height)), and is never taller than 60vh (--ar = width / height), wider than the column, or wider than half its pixel
-         width (--w: a 2x screenshot's own size). A tap opens it full size. */
+      /* About the area of a square 42vh on a side (--sar = sqrt(width / height)), and never taller
+         than 60vh (--ar = width / height) or wider than half its pixel width (--w: a 2x
+         screenshot's own size). */
       .report-figures button { display: block; width: min(100%, calc(60vh * var(--ar, 1)), calc(42vh * var(--sar, 1)), var(--w, 100%)); overflow: hidden; padding: 0; border: 1px solid var(--dim); border-radius: 10px; cursor: zoom-in; }
       .report-figures button:disabled { background: var(--surface); animation: himg-pulse 1.4s ease-in-out infinite; cursor: wait; }
       .report-figures img { display: block; width: 100%; height: auto; }
 
-      /* The thread as reports (report.js, docs/portkey.md § The thread as reports). */
-      /* Type: sans for everything that is UI (meta rows, labels, disclosures); mono only for
-         what is literally code — commands, paths, inline code. Spacing on a 4/8 scale. */
+      /* Sans for everything that is UI; mono only for what is literally code. Spacing on a 4/8
+         scale. */
       .reports { width: 100%; --meta: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --hair: var(--doc-hair); }
       .reports .ex { display: flex; flex-direction: column; }
       .reports .timegap { font: var(--meta); font-size: 12px; color: var(--dim-text); margin: 8px 0 12px; }
 
-      /* Disclosure chevron: one shape everywhere, rotates open. */
       .reports .chev,
       .compact-head .chev { display: inline-block; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
         transform: rotate(-45deg); margin: 0 2px 1px 4px; opacity: 0.7; transition: transform 0.15s ease; flex: none; }
@@ -755,7 +668,6 @@
       .compact-head .chev.open { transform: rotate(45deg); margin-bottom: 3px; }
 
 
-      /* The reply as a document. */
       .bubble.md.doc { --bubble-pad-x: 0px; max-width: 100%; width: auto; padding: 0 4px; margin: 4px 0 32px; background: none; border-radius: 0;
         font-size: 16px; line-height: 1.55; color: var(--doc-fg); -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: auto; }
       .bubble.md.doc > :first-child { margin-top: 0; }
@@ -782,10 +694,6 @@
       .search-label { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; color: var(--peach); font: var(--meta); }
       .reports .ex .search-target .bubble { margin-bottom: 0; }
       .search-mark { background: rgba(255, 167, 100, 0.38); color: var(--fg); border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 167, 100, 0.38); }
-      /* One exchange's replies, one Claude turn each, then its footer row. */
-      /* An exchange woken several times: the turns before the newest reply fold into one row; the newest
-         opens on what woke it, under a dim rule that outweighs the table hairlines in a reply. */
-      /* The fold row is drawn like the Worked row, so the two read as the same kind of control. */
       .reports .earlier-row { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--dim-text); font: var(--meta); cursor: pointer; }
       .reports .earlier-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .reports .woke-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -801,8 +709,8 @@
       .reports .doc:has(+ .wfold-wrap, + .live-wrap) { margin-bottom: 4px; }
       .reports .ex > :is(.wfold-wrap, .live-wrap):last-child { margin-bottom: 28px; }
 
-      /* Tables: open, hairline rows, numbers right-aligned and unbroken. 13px type and 8px cell
-         padding are what table-layout.js measures with; dropping the outer padding only frees room. */
+      /* 13px type and 8px cell padding are what table-layout.js measures with. Dropping the outer
+         padding only frees room. */
       .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .bubble.md.doc table, .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
       .bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
@@ -816,7 +724,6 @@
       .bubble.md.doc .trec .rf:last-child { padding-bottom: 12px; }
       .bubble.md.doc .chart table { background: none; margin: 4px 0 0; }
 
-      /* Charts. */
       .chart { margin: 16px 0 24px; padding: 16px 12px 8px; background: var(--surface); border-radius: 12px; }
       .chart svg { display: block; overflow: visible; }
       .chart text { font: 11px -apple-system, BlinkMacSystemFont, "Inter", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
@@ -842,7 +749,6 @@
         transform: rotate(-45deg); margin: 0 0 1px 8px; opacity: 0.7; }
       .ch-table[open] summary::after { transform: rotate(45deg); margin-bottom: 3px; }
 
-      /* The fold is a full-width 44px row; the live row stacks its call and note under its head. */
       .wfold-wrap { margin: 0 0 8px; }
       .wfold { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0; color: var(--dim-text); font: var(--meta); cursor: pointer; }
       .wfold-body { border-left: 2px solid var(--hair); padding: 4px 0 4px 12px; margin: 4px 0 8px 3px; }
@@ -865,22 +771,18 @@
       .live-tool .lt-base { flex: 0 0 auto; }
       .live-note { font-size: 14px; line-height: 1.45; color: var(--muted); padding: 2px 0 0 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-      /* bottom nav bar (inside the dock — thumb-reachable; carries back, title,
-         status/usage, and the attention-jump button) */
       .navbar { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; margin-bottom: 4px; }
       .search-nav button { flex: none; background: none; color: var(--peach); border: 0; padding: 0 4px; min-height: 44px; font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
       .search-nav button:active { opacity: 0.6; }
       .search-nav { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); margin: -8px 0 8px; }
       .search-nav span, .search-nav .match-jump { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
       .search-nav button:last-child { color: var(--muted); }
-      /* ≥44px hit area (Apple HIG) without shifting layout — negative margin offsets the pad */
+      /* at least 44px of hit area; the negative margin keeps it out of the layout */
       .iconbtn { background: none; border: none; padding: 11px 12px; margin: -11px -6px; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 20px; line-height: 1; }
-      /* title = status dot + AI name */
       .navtitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
       .navtitle .navname { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      /* ConnPill. Loud on purpose: until confirmed, what's shown may be behind the real
-         session — don't act on it blind. Its 1.5s delay lives in shared/wait-state.js; no
-         motion. Red once the link is known down. */
+      /* Loud on purpose: until confirmed, what's shown may be behind the real session. Its delay
+         lives in shared/wait-state.js. */
       .connpill {
         flex: none; color: var(--peach); background: var(--peach-tint); border: 1px solid rgba(255, 199, 153, 0.45);
         border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; font-family: var(--mono);
@@ -889,7 +791,6 @@
       .connpill.down { color: var(--red); background: var(--red-tint); border-color: rgba(255, 128, 128, 0.45); }
       /* at 390px the pill plus the context % squeeze the session name off the row */
       .navtitle:has(.connpill) .navctx { display: none; }
-      /* ThreadSkeleton: one reply tail on the thread's own spacing, no shimmer */
       .thread-skeleton { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; align-self: stretch; margin-top: -6px; /* bleed through .scroll's top padding, as a reply taller than the screen does */ }
       .thread-skeleton .sk { flex: 1; min-height: 0; overflow: hidden; width: 90%; box-sizing: border-box; border-radius: 0 0 16px 16px; margin-bottom: 8px; padding: 15px var(--bubble-pad-x); display: flex; flex-direction: column; justify-content: flex-end; gap: 21px; }
       .thread-skeleton .sk.assistant { background: var(--surface); border-bottom-left-radius: 5px; margin-right: auto; }
@@ -898,31 +799,25 @@
       .attn { background: none; border: 1px solid var(--peach); color: var(--peach); border-radius: 14px; padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
       .attn:active { background: var(--hover); }
 
-      /* bottom dock (navigation bar + composer) — a flex child, not fixed, so it
-         never overlaps the scroll region or sits under the keyboard */
+      /* a flex child, not fixed, so it never overlaps the scroll region or sits under the keyboard */
       .dock {
         flex: none;
-        position: relative; /* anchor for the floating scroll-to-bottom button */
+        position: relative; /* anchors .dockbtns */
         background: var(--bg);
         border-top: 1px solid var(--border);
-        /* bottom = the full home-indicator inset, as native iOS inputs sit: any less and a
-           swipe up on the composer button starts in iOS's app-switcher gesture strip.
-           Resolves to 0 in-browser where there's no home bar. */
+        /* bottom = the full home-indicator inset: any less and a swipe up on the composer button
+           starts in iOS's app-switcher gesture strip */
         padding: 8px 16px var(--safe-bottom);
       }
-      /* keyboard up: it covers the home bar, but iOS still reports the inset (34 on an iPhone),
-         which would leave an empty band between the composer and the keyboard */
+      /* keyboard up: it covers the home bar, but iOS still reports the inset, which would leave
+         an empty band above the keyboard */
       .kb .dock { padding-bottom: 8px; }
       .dock-inner { max-width: 680px; margin: 0 auto; }
-      /* No overflow on the dock: it would clip the slash menu, which floats above the
-         composer inside this box. */
+      /* No overflow on the dock: it would clip the slash menu floating above the composer. */
       .iphone-pwa .dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-      /* width stays on every dock-inner: in this flex column its auto side margins turn
-         off stretch, so without it the composer row shrinks to its content */
+      /* in this flex column the auto side margins turn off stretch, so without a width the
+         composer row shrinks to its content */
       .iphone-pwa .dock-inner { width: 100%; }
-      /* Floating button stack — hugs the top edge of the dock, right side. Sits in the dock's
-         positioning context so it tracks the dock's top regardless of dock height. Holds
-         the prev/next-prompt pill plus the jump-to-latest button. */
       .dockbtns {
         position: absolute;
         right: 14px;
@@ -933,8 +828,6 @@
         align-items: center;
         gap: 8px;
       }
-      /* Shared round-floating-control look + show/hide. Both fade in only when scrolled up
-         off the bottom of the thread (the `.show` class), matching the iMessage convention. */
       .scrollbtn,
       .promptnav {
         border: 1px solid var(--dim);
@@ -958,7 +851,6 @@
         border-radius: 50%;
       }
       .scrollbtn:active { background: var(--hover); }
-      /* vertical prev/next-prompt pill (iMessage-style stacked chevrons) */
       .promptnav { display: flex; flex-direction: column; border-radius: 19px; overflow: hidden; }
       .promptnav button {
         width: 38px;
@@ -1006,28 +898,24 @@
       .failure-actions button { flex: 1; min-height: 44px; font-size: 15px; }
       .failure-actions .discard { color: var(--red); }
       .failure-back { align-self: stretch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-      /* standing archived notice (not an error) — muted, not the red flash tone */
       .flash.archived { color: var(--muted); }
-      /* restore-on-interrupt toast — attention, not failure */
       .flash.notice { color: var(--peach); }
       .flashundo { margin-left: 10px; padding: 0; border: none; background: none; color: var(--fg); font: inherit; font-weight: 600; }
       .restore-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .restore-btn { padding: 6px 14px; border-radius: 8px; font-size: 13px; }
       .restore-btn:disabled { opacity: 0.6; }
       .restore-err { color: var(--red); font-size: 12px; }
-      .composerwrap { position: relative; } /* anchor for the absolute slash-menu */
-      /* "/" slash-command menu — floats directly above the composer */
+      .composerwrap { position: relative; } /* anchors .slash-menu */
       .slash-menu {
         position: absolute;
         left: 0; right: 0; bottom: 100%;
         margin-bottom: 8px;
         z-index: 20;
-        /* dvh (not vh) so the menu tracks the keyboard-shrunk viewport and never overflows
-           above the visible top. */
+        /* dvh, not vh: it tracks the keyboard-shrunk viewport */
         max-height: 40dvh;
         overflow-y: auto;
-        -webkit-overflow-scrolling: touch; /* momentum scroll on iOS */
-        overscroll-behavior: contain; /* don't scroll-chain into the thread behind */
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
         background: var(--surface);
         border: 1px solid var(--dim);
         border-radius: 12px;
@@ -1035,7 +923,7 @@
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       }
       .slash-item {
-        min-height: 44px; /* thumb-sized tap target */
+        min-height: 44px;
         padding: 6px 10px;
         border-radius: 8px;
         display: flex;
@@ -1053,9 +941,8 @@
         text-overflow: ellipsis;
       }
       .composer { display: flex; gap: 8px; align-items: flex-end; }
-      /* The field's pill is drawn by the textarea's wrapper in both modes, so a bash-mode flip
-         restyles one node (border and ring transition) and the textarea itself carries only
-         text, which the flip fades (`flipBashMode`). */
+      /* The textarea's wrapper draws the pill in both modes, so a bash-mode flip restyles one node
+         and fades only the text (`flipBashMode`). */
       .composer .field {
         display: flex; align-items: flex-start; width: 100%; min-width: 0;
         background: var(--surface); border: 1px solid var(--dim);
@@ -1073,14 +960,11 @@
         resize: none;
         max-height: 100px; /* the pill's 120px, less padding and border (grow() caps the same) */
       }
-      /* Bash mode: the "!" glyph sits INSIDE the pill at the first-character position. The
-         ring is a box-shadow in the bash accent, since `outline: auto` ignores the color in
-         Chrome. */
+      /* The ring is a box-shadow: `outline: auto` ignores the color in Chrome. */
       .composer .bashfield { border-color: rgba(255, 199, 153, 0.6); }
       .composer .bashfield:focus-within { outline: none; box-shadow: 0 0 0 3px rgba(255, 199, 153, 0.45); }
-      /* Identical font box to the wrapped textarea (size/weight/line-height) so the glyph's
-         first line and the field's first line share exact baseline metrics — bold or a
-         larger size shifts the rendered baseline visibly. */
+      /* The same font size, weight and line-height as the textarea, or the glyph's baseline shifts
+         visibly from the text's. */
       .bashfield .bangglyph {
         flex: none; color: var(--peach); font-family: var(--mono); font-weight: 400;
         font-size: 13.5px; line-height: 1.35; padding-right: 8px; cursor: pointer;
@@ -1122,11 +1006,10 @@
         font-size: 15px;
         line-height: 1;
       }
-      /* Armed = first tap landed; filled red signals "tap again to stop" (double-tap confirm). */
+      /* the first tap landed; a second one stops */
       .composer .stop.armed { background: var(--red); color: var(--bg); }
-      /* The composer button (composer.js ComposerButton): tap dictates, hold/swipe up opens the
-         menu. warm = acquiring the mic; rec = recording; busy = transcribing; cleaning =
-         cleanup in flight (usable again, the text may still change). */
+      /* warm = acquiring the mic; rec = recording; busy = transcribing; cleaning = cleanup in
+         flight (usable again, but the text may still change). */
       .cbwrap {
         flex: none;
         position: relative;
@@ -1155,7 +1038,7 @@
       }
       .cbtn:disabled { opacity: 0.5; }
       .cbtn svg { width: 18px; height: 18px; }
-      /* a short arc on the rim: the quiet hint that a hold does more than a tap */
+      /* the quiet hint that a hold does more than a tap */
       .cbtn::after {
         content: ""; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
         border: 2px solid transparent; border-top-color: var(--dim); border-right-color: var(--dim);
@@ -1166,7 +1049,7 @@
       /* acquiring the mic: a grey spinner, so it never reads as a second (peach) Send */
       .cbtn.warm .spin { border-color: var(--muted); border-right-color: transparent; }
       .cbtn.rec { background: var(--red); border-color: var(--red); color: var(--bg); }
-      /* the voice-level ring: --lvl (0–1) is the take's live level, so silence shows none */
+      /* --lvl (0–1) is the take's live voice level */
       .cbwrap { isolation: isolate; }
       .cbtn.rec::before {
         content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; pointer-events: none;
@@ -1175,7 +1058,6 @@
       }
       .cbtn.busy { border-color: var(--peach); }
       .cbtn.cleaning { border-color: var(--peach); color: var(--peach); }
-      /* the rim arc spins while cleanup runs; a flash reports how it ended */
       .cbtn.cleaning::after { border-top-color: var(--peach); border-right-color: var(--peach); animation: mic-spin 1s linear infinite; }
       .cbtn .spin {
         display: inline-block;
@@ -1188,25 +1070,25 @@
         animation: mic-spin 0.8s linear infinite;
       }
       @keyframes mic-spin { to { transform: rotate(360deg); } }
-      /* Haptics: iOS ticks only a REAL switch moved by the finger. An invisible switch,
-         rotated so a swipe up slides its thumb, sits over the button and ticks as the
-         menu opens. It must stay hit-testable, so opacity, never display:none. */
+      /* Haptics: iOS ticks only a REAL switch moved by the finger. This invisible one, rotated so
+         a swipe up slides its thumb, sits over the button. Hidden by opacity, since it must stay
+         hit-testable. */
       .cbswitch {
         position: absolute; left: 50%; top: 50%; margin: 0; opacity: 0;
         transform: translate(-50%, -50%) rotate(-90deg) scale(1.4);
-        /* hit-testable only over the button (14px × 1.4 ≈ its 20px radius): unclipped, the
-           scaled switch stood past the button and caught taps aimed at the back button above */
+        /* hit-testable only over the button (14px × 1.4 ≈ its 20px radius): unclipped, it caught
+           taps aimed at the back button above */
         clip-path: circle(14px);
         touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
       }
       .cbtn:disabled + .cbswitch { display: none; }
-      /* keyboard up: a touch on the switch (a form control) held back the gesture's pointer
-         events — the menu opened late on the hold timer, no row lit, the lift was lost */
+      /* keyboard up: a touch on the switch held back the gesture's pointer events, so the menu
+         opened late and the lift was lost */
       html.kb .cbswitch { display: none; }
       .cblayer { position: fixed; inset: 0; z-index: 40; }
       .cbdim, .cbscrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); animation: cb-fade 0.18s; }
-      /* past the layer's edges: while the keyboard pans the page, the fixed layer can sit off
-         the visible area, and the dim (or the scrim catching outside taps) must still cover it */
+      /* past the layer's edges: while the keyboard pans the page, the fixed layer can sit off the
+         visible area */
       .cbdim, .cbscrim { inset: -100vh 0; }
       .cbdim { pointer-events: none; }
       @keyframes cb-fade { from { opacity: 0; } }
@@ -1225,7 +1107,7 @@
       }
       @keyframes cb-grow { from { transform: scale(0.4); opacity: 0; } }
       .cbmenu > * { transition: opacity 0.15s; }
-      /* finger off the menu: lifting now cancels — rows fade, the menu keeps its size */
+      /* finger off the menu: lifting now cancels */
       .cbmenu.muted > * { opacity: 0.55; }
       .cbrow {
         width: 100%; display: flex; align-items: center; gap: 12px; min-height: 46px;
@@ -1256,10 +1138,7 @@
         animation: cb-fade 0.18s;
       }
       .cbarmed svg { width: 19px; height: 19px; }
-      /* staged-attachment thumbnails above the textarea */
       .thumbs { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 4px 8px; }
-      /* The Mac's unsent draft, one row above the composer (MacDraftRow): the whole row toggles
-         the draft open in place; "use" stays bottom-right in both states. */
       .macdraft { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 4px 8px; font-size: 13px; line-height: 1.35; }
       .macdraft.open { align-items: flex-end; }
       .macdraft-tag { flex: none; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
@@ -1289,9 +1168,7 @@
         font-size: 13px; font-weight: 700; line-height: 1;
       }
       .thumb img { cursor: zoom-in; }
-      /* an attachment send not yet in the transcript: the landed turn's layout, faded like .pending */
       .turn.sending { opacity: 0.5; }
-      /* history image (TranscriptImage): a pulsing skeleton until the low-priority loader gets to it */
       .himg { width: 120px; max-width: 60vw; margin: 2px 0 2px auto; border-radius: 10px; overflow: hidden; }
       .himg img { display: block; width: 100%; cursor: zoom-in; }
       .himg.skel { height: 90px; background: var(--surface); border: 1px solid var(--dim); animation: himg-pulse 1.4s ease-in-out infinite; }
@@ -1326,7 +1203,6 @@
       @keyframes lb-zoom { from { opacity: 0; transform: scale(0.92); } }
       @keyframes lb-fade-out { to { opacity: 0; } }
       @keyframes lb-zoom-out { to { transform: scale(0.96); } }
-      /* history marker for an image attachment — right-aligned like a user bubble */
       .imgmark {
         display: block;
         width: fit-content;
@@ -1339,13 +1215,11 @@
         border-radius: 12px;
       }
 
-      /* list header (title + new-session button) — scrolls with the list (non-sticky) */
       .listhead { display: flex; align-items: center; gap: 8px; padding: 2px 4px 12px; }
       .listhead h1 { flex: 1; margin: 0; display: flex; align-items: center; gap: 8px; }
-      /* Home scrolled past its header: a pinned compact bar (title, ConnPill, +). Sticky
-         offsets count from the scroller's content box, so it reaches up through the
-         scroller's top padding (and the status-bar clearance on iPhone) to the edge;
-         the negative bottom margin keeps it out of the list's flow. */
+      /* Sticky offsets count from the scroller's content box, so it reaches up through the
+         scroller's top padding (and the status-bar clearance on iPhone). The negative bottom
+         margin keeps it out of the list's flow. */
       .compactbar {
         --bar-top: 6px;
         position: sticky;
@@ -1392,7 +1266,6 @@
       .launchnotice .lnclose { flex: none; width: 44px; margin-left: 6px; border-left: 1px solid var(--bg); color: var(--muted); text-align: center; padding: 0; }
       .launchnotice button:active { background: var(--hover); }
       @media (prefers-reduced-motion: no-preference) { .newbtn.pending { animation: livepulse 1.4s ease-in-out infinite; } }
-      /* enable-notifications bell — first-run only; same chip family, peach = "act on me" */
       .bellbtn {
         flex: none;
         width: 38px;
@@ -1407,7 +1280,6 @@
         justify-content: center;
       }
       .bellbtn:active { background: var(--hover); }
-      /* history + shell entries — same chip family as .newbtn, muted (not the primary action) */
       .histbtn, .shellbtn {
         flex: none;
         width: 38px;
@@ -1422,18 +1294,15 @@
         justify-content: center;
       }
       .histbtn:active, .shellbtn:active { background: var(--hover); }
-      /* shell sheet: runs stack like bang turns; the foot names a non-zero exit or a kill */
       .shellrun .bang-cmd { cursor: default; }
       .shellrun .bang-cmd:active { transform: none; }
-      /* stdout keeps its columns (sideways scroll, never wrap — `ls -l` wrapped at phone
-         width is unreadable); stderr is prose and wraps like the thread's bang rails */
+      /* stdout never wraps: `ls -l` wrapped at phone width is unreadable */
       .shellrun .bang-out:not(.err) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
       .shellrun .bang-out:not(.err) pre { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; }
       .shellhint { width: 100%; padding: 8px 4px; color: var(--muted); font-size: 13px; line-height: 1.4; }
       .shellfoot { font-size: 12px; color: var(--dim); font-family: var(--mono); margin: 0 0 2px; }
       .shellfoot.bad { color: var(--red); }
 
-      /* --- inbox view (ADR 0013) -------------------------------------------- */
       .staleband {
         color: var(--peach);
         background: var(--peach-tint);
@@ -1443,40 +1312,28 @@
         font-size: 12px;
       }
       .repo.donesec { color: var(--muted); }
-      /* needs-you header is red only while something actually blocks (pending/waiting);
-         plain prompt-sitters get peach — loud vs soft attention */
+      /* red only while something actually blocks (pending/waiting) */
       .repo.needsyou.soft { color: var(--peach); }
-      /* running keeps its identity color — the one section whose rows are all "alive" */
       .repo.runsec { color: var(--mint); }
-      /* inline marks replace the dot COLUMN: a reserved gutter read as empty space on
-         rows with nothing to say, so marks prefix the name instead (like ⏳/☾ do) */
       .row .markdot {
         display: inline-block;
         width: 9px;
         height: 9px;
         border-radius: 50%;
-        /* 6px left inset: the halo is a box-shadow ring reaching ~4px past the disc,
-           and .name is overflow:hidden — less inset clips the halo's left side flat
-           whenever no ⚡ precedes the dot */
+        /* 6px left: the halo reaches ~4px past the disc, and .name's overflow: hidden would clip
+           it when no ⚡ precedes the dot */
         margin: 0 8px 0 6px;
         vertical-align: 1px;
       }
-      /* parked states (☾ snoozed / ✗ blocked) are QUIET — muted, never an attention
-         hue: peach/red belong to needs-you, and parked is its exact opposite */
+      /* parked is quiet: peach and red belong to needs-you */
       .row .markglyph { color: var(--muted); margin-right: 7px; font-size: 12px; }
-      /* ⚡ = unread, the same mark the Mac puts on the tmux window name */
       .row .zapmark { font-size: 11px; margin-right: 4px; vertical-align: 1px; }
-      /* inbox sections breathe more than History's day groups — they're different queues, not
-         one list's subheadings. The header hugs its own rows (tight below) while the
-         top margin does the separating. Both visible gaps are pinned to the same 22px:
-         between sections 16px margin + the last card's 6px bottom margin, and under
-         the app header 10px margin + the listhead's 12px bottom padding. */
+      /* Both gaps are 22px: 16px margin + the last card's 6px bottom margin between sections, 10px
+         margin + the listhead's 12px bottom padding under the app header. */
       .group.inboxsec { margin-top: 16px; }
       .listhead + .group.inboxsec { margin-top: 10px; }
       .group.inboxsec .repo { margin-bottom: 2px; }
       .group.inboxsec:first-child { margin-top: 4px; }
-      /* recently-done header doubles as its collapse toggle — reset the button chrome
-         so it renders exactly like the other section headers, plus a chevron */
       .donetoggle {
         display: block;
         width: 100%;
@@ -1488,15 +1345,12 @@
       }
       .donetoggle:active { background: none; color: var(--muted); }
       .donetoggle .chev { display: inline-block; width: 1em; }
-      /* a fork/handoff family's color: on the original's own title, and on the family's name leading every other member's sub-line */
       .familyname { color: var(--group-color); }
-      /* a short bar on the left edge, held off the rounded corners so it reads as a mark, not a border */
       .inboxrow.grouped { position: relative; }
       .inboxrow.grouped::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 2px 2px 0; background: var(--group-color); }
       .row.done { opacity: 0.8; }
       .row .wokemark { font-size: 11px; margin-right: 4px; vertical-align: 1px; }
 
-      /* --- history screen --------------------------------------------------- */
       .histsearch { padding: 0 4px 10px; }
       .histsearch input {
         width: 100%;
@@ -1512,7 +1366,6 @@
         -webkit-appearance: none;
       }
       .histsearch input:focus { border-color: var(--muted); }
-      /* repo filter chips — one horizontal-scroll row, never wrapping */
       .chips {
         display: flex;
         gap: 6px;
@@ -1535,7 +1388,6 @@
       .chip.on { border-color: var(--peach); color: var(--peach); }
       .chipcount { margin-left: 5px; color: var(--dim); font-variant-numeric: tabular-nums; }
       .chip.on .chipcount { color: inherit; opacity: 0.7; }
-      /* per-row repo tag (history groups by day, so repo rides on the row) */
       .repotag {
         margin-left: 7px;
         color: var(--dim);
@@ -1544,22 +1396,13 @@
         letter-spacing: 0.04em;
       }
       .daycount { margin-left: 6px; color: var(--dim); letter-spacing: normal; }
-      /* the matched fragment inside a search snippet */
       .hl { color: var(--peach); font-weight: 600; }
-      /* relocated-restore note under the button ("worktree gone — resumes in base repo") */
       .restore-note { color: var(--muted); font-size: 12px; }
 
-      /* by the session title: context percent (quiet until a threshold colors it), and the
-         permission mode, scraped from the pane, only when it isn't auto */
       .navctx { flex: none; margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
       .modebadge { flex: none; color: var(--mint); border: 1px solid currentColor; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-      /* sessions-list ⏳: a ready session mid-background-wait — inline left of the name,
-         inside .name so only the title line carries it (the sub line keeps the column's
-         left edge); vertical-align centers the smaller emoji against the name's x-height
-         instead of letting it sit on the baseline */
       .row .scriptmark { font-size: 11px; margin-right: 3px; vertical-align: 2px; }
 
-      /* iOS-style long-press action sheet */
       .scrim {
         position: fixed;
         inset: 0;
@@ -1573,8 +1416,8 @@
         padding: 8px;
         padding-top: max(8px, var(--app-top-clearance));
         padding-bottom: calc(8px + var(--safe-bottom));
-        /* the sheet appears under a finger that's still down from the long-press —
-           keep that finger from selecting the sheet's labels */
+        /* the sheet opens under a finger still down from the long press: don't let it select the
+           labels */
         -webkit-touch-callout: none;
         -webkit-user-select: none;
         user-select: none;
@@ -1606,25 +1449,18 @@
       .sheetgroup > button:first-child { border-top: none; }
       .sheet button:active { background: var(--hover); }
       .sheet .danger { color: var(--red); }
-      /* final destructive confirm: filled red so it reads as an escalation from the
-         plain red-text first tap, not a duplicate of it */
       .sheet .danger-fill { color: var(--bg); background: var(--red); font-weight: 700; }
       .sheet .danger-fill:active { background: var(--red); filter: brightness(0.88); }
-      /* final fork confirm: filled mint — an escalation from the plain first tap, but
-         non-destructive so mint not red */
       .sheet .accent-fill { color: var(--bg); background: var(--mint); font-weight: 700; }
       .sheet .accent-fill:active { background: var(--mint); filter: brightness(0.88); }
       .sheetcancel { font-weight: 600; color: var(--muted); }
-      /* verb rows: left-aligned menu rows with a glyph column — scan the glyphs, not the
-         words. Neutral text; red stays reserved for the destructive row. */
       .sheet .vrow { display: flex; align-items: center; gap: 12px; text-align: left; color: var(--fg); font-size: 16px; padding: 14px 18px; }
       .sheet .vrow.danger { color: var(--red); }
       .sheet .vg { flex: none; width: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
       .sheet .vrow.danger .vg { color: var(--red); }
-      /* one-tap snooze presets: a chip per wake, inline where the Snooze row would be */
       .snoozerow { display: flex; align-items: center; gap: 8px; padding: 11px 18px; border-top: 1px solid var(--sheet-line); }
-      /* .sheet .snoozerow (not bare .snoozerow): must outrank `.sheet button + button`,
-         which otherwise repaints pills 2+'s top border in the row-divider grey */
+      /* .sheet .snoozerow, not bare .snoozerow: it must outrank `.sheet button + button`, which
+         repaints the top border of every pill but the first */
       .sheet .snoozerow button {
         display: inline-block;
         width: auto;
@@ -1639,13 +1475,10 @@
       }
       .snoozerow button:active { background: var(--peach-tint); }
       .sheet .snoozerow button.current { color: var(--mint); border-color: var(--mint); }
-      /* effort chips: six across on a 390px phone — no leading icon, tighter gap */
+      /* six across must fit a 390px phone */
       .sheet .effortrow { gap: 6px; }
       .sheet .effortrow button { padding: 9px 0; font-size: 13px; }
-      /* session-sheet "Model · effort" row: the current values, right-aligned like a settings value */
       .sheet .cfgval { color: var(--muted); font-size: 14px; flex: none; }
-      /* /model & /effort selection options: left-aligned label + optional sub, ✓ on the
-         current. Same row metrics as .vrow so all sheets share one rhythm. */
       .sheet .cfgopt {
         display: flex;
         align-items: center;
@@ -1673,7 +1506,6 @@
         word-break: break-word;
       }
       .sheethint { color: var(--muted); font-size: 13px; line-height: 1.4; padding: 14px 18px 16px; text-align: center; }
-      /* block-note field in the session sheet — reads like a sheet row, types like an input */
       .blockinput {
         width: 100%;
         padding: 12px 18px;
@@ -1685,19 +1517,16 @@
         font-size: 15px;
       }
       .blockinput:focus { outline: none; background: var(--peach-tint); }
-      /* session action-sheet header: identifies the row being acted on (dot + name +
-         repo·sub + age), reusing the list-row .name/.sub/.age/.dot type rules */
       .sheethead { display: flex; align-items: center; gap: 10px; padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--sheet-line); }
       .sheethead .name { font-size: 15px; }
 
-      /* Handoff card label. */
       .who { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
 
       .handoff { width: 100%; flex: none; overflow-wrap: anywhere; }
       .handoff strong { display: block; margin: 4px 0; }
       .approve-desc { color: var(--muted); font-size: 13px; margin-bottom: 2px; }
 
-      /* Questions, approvals and terminal dialogs run edge to edge at the end of the same scroll as the report. */
+      /* Questions, approvals and dialogs run edge to edge at the end of the thread. */
       .scroll.thread:has(> .decision) { padding-bottom: 0; }
       .decision {
         flex: none; align-self: stretch; min-width: 0; margin: 16px -12px 0; padding: 18px 18px 16px;
@@ -1763,33 +1592,27 @@
       .approve-snooze { color: var(--peach); font-size: 14px; margin-bottom: 6px; }
       .approve-msg { margin-top: 12px; white-space: pre-wrap; }
 
-      /* pending (blocked-on-you) pill on a list row — distinct from a done session */
       .pendingbadge { flex: none; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
       .pendingbadge.q { color: var(--red); border: 1px solid var(--red); background: var(--red-tint); }
       .pendingbadge.a { color: var(--peach); border: 1px solid var(--peach); background: var(--peach-tint); }
       .repo.needsyou { color: var(--red); }
 
-      /* primary filled button + centered unavailable screen */
       .primary { background: var(--peach); color: var(--bg); border: none; font-weight: 700; }
       .login { justify-content: center; flex: 1; }
       .brand { font-size: 28px; margin: 0 0 2px; color: var(--fg); letter-spacing: -0.02em; }
 
-      /* Connectivity banner (reconnecting / no response) — an in-flow flex child at
-         the BOTTOM of #app so it reserves its own height and pushes the screen up, never
-         overlaying content and staying clear of the iPhone notch/Dynamic Island at the top.
-         Flush to the bottom edge with symmetric text-tight padding (no safe-area inset — the
-         inset made it either top-heavy as padding or floating as margin). */
+      /* In flow at the bottom of #app, so it pushes the screen up instead of covering content, and
+         stays clear of the notch. No safe-area inset: it made the banner top-heavy or floating. */
       .offline { flex: none; background: var(--red-banner); color: var(--red); font-size: 12px; font-weight: 600; text-align: center; padding: 6px 8px; }
-      /* A newer shell build is ready (update.js): a tappable pill where the copied/notice toasts sit. */
       .update-banner {
         position: fixed;
         left: 50%;
         bottom: calc(72px + var(--safe-bottom));
         transform: translateX(-50%);
         z-index: 40;
-        min-height: 44px; /* thumb-sized tap target */
+        min-height: 44px;
         padding: 0 18px;
-        border: 1px solid var(--peach); /* the list's answer/respond/approve chip style */
+        border: 1px solid var(--peach);
         border-radius: 999px;
         /* opaque: it floats over content, so the tint is layered on a solid surface */
         background: linear-gradient(var(--peach-tint), var(--peach-tint)), var(--sheet-bg);
@@ -1801,7 +1624,6 @@
         white-space: nowrap;
       }
 
-      /* "✓ copied" pill — centered, above everything, fades in then auto-hides (JS-driven) */
       .copied-toast {
         position: fixed;
         left: 50%;
@@ -1818,7 +1640,6 @@
         animation: copied-in 0.14s ease both;
       }
       @keyframes copied-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
-      /* success notice (`notify` in feedback.js) — like the copied pill but wraps longer text */
       .notice-toast {
         position: fixed;
         left: 50%;
@@ -1840,8 +1661,7 @@
       @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
       @keyframes sheet-up { from { transform: translateY(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 
-      /* background-work pill in the detail navbar — opens the background-work sheet; mint while live
-         (churning-without-needing-you, like the running section) */
+      /* mint like the running section: busy, without needing you */
       .agentspill {
         flex: none;
         background: none;
@@ -1858,7 +1678,7 @@
       /* 44px-tall hit area without growing the pill or reaching the ⋯ button beside it */
       .agentspill::after { content: ""; position: absolute; inset: -9px 0; }
       .agentspill .run { color: var(--mint); font-weight: 700; margin-left: 1px; }
-      /* narrow phones: the title keeps its room; the pill shows its first slot and "+" */
+      /* narrow phones: the pill shows its first slot and "+", so the title keeps its room */
       .agentspill .more { display: none; }
       @media (max-width: 359px) {
         .agentspill .slot + .slot { display: none; }
@@ -1868,14 +1688,12 @@
       /* the attention button also wants the navbar: the pill gives way, not the title */
       .navbar:has(.attn) .agentspill .slot + .slot { display: none; }
       .navbar:has(.attn) .agentspill .slot + .slot ~ .more { display: inline; }
-      /* read by screen readers, not shown: a word the dot colour already says visually */
+      /* read by screen readers, not shown */
       .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-      /* nothing running: the pill is an archive entry point, not a status — dim it */
+      /* nothing running: the pill is an archive entry point, not a status */
       .agentspill.archive { color: var(--muted); border-color: var(--muted); }
 
-      /* background-work sheet (`AgentList` in agents.js), over the detail — rows reuse the sheet surface but
-         lay out left-aligned like list rows (.sheet .agent-row outspecifies the centered
-         .sheet button chrome). The list scrolls inside a capped region for many agents. */
+      /* rows are `.sheet .agent-row` to outspecify the centered `.sheet button` chrome */
       .agents-sheet { max-height: 50dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
       .sheet .agent-row {
         display: flex;
@@ -1890,13 +1708,11 @@
       /* inert rows are divs, which .sheetgroup button's divider rule doesn't reach */
       .agents-sheet > .agent-row + .agent-row { border-top: 1px solid var(--sheet-line); }
       .agent-row .chev { flex: none; color: var(--muted); font-size: 18px; }
-      /* collapsed "N earlier" row — a toggle, not a drill-in target; the empty dot keeps its
-         label in the name column */
+      /* the empty dot keeps the "N earlier" label in the name column */
       .sheet .agent-row.older-toggle { min-height: 44px; color: var(--muted); font-size: 13px; }
       .agent-row.older-toggle .dot { background: none; }
       .agent-row .warn, .row .sub .warn, .bgsec .warn { color: var(--peach); }
       .agent-row .bad { color: var(--red); }
-      /* Home's row anatomy: a time on the right (elapsed under Running, since under Finished) */
       .agent-row .when { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
       /* inert rows keep a chevron-wide gap so their times line up with tappable rows' */
       .agent-row .chev.ghost { visibility: hidden; }
@@ -1904,7 +1720,6 @@
       .agents-sheet .agent-row .name {
         white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
       }
-      /* section headings styled like Home's (RUNNING mint, FINISHED muted) */
       .bgsec {
         color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
         padding: 14px 16px 6px;
@@ -1912,7 +1727,6 @@
       .bgsec.run { color: var(--mint); }
       .agents-sheet > .bgsec + .agent-row { border-top: none; }
 
-      /* subagent drill-in — a full-screen push over the detail (iOS-style slide-in) */
       .subagent-view {
         position: fixed;
         inset: 0;
@@ -1923,7 +1737,7 @@
         display: flex;
         flex-direction: column;
         padding-top: var(--app-top-clearance);
-        touch-action: pan-y; /* our handler owns horizontal (back-swipe); vertical scrolls */
+        touch-action: pan-y; /* the back-swipe handler owns horizontal */
         animation: push-in 0.26s cubic-bezier(0.2, 0.85, 0.25, 1);
       }
       .subagent-head {
@@ -1936,7 +1750,6 @@
       }
       .subagent-head .name { font-size: 15px; }
       .subagent-head h2.name { margin: 0; font-weight: 500; outline: none; }
-      /* an inert row's visible parts sit in one aria-hidden wrapper that lays out like the row */
       .agent-row .inert-body { display: contents; }
       .subagent-view .scroll { padding: 12px; padding-bottom: calc(12px + var(--safe-bottom)); }
       .brief { margin-bottom: 10px; }
@@ -1969,7 +1782,6 @@
       }
       .sibnav:active { background: var(--hover); }
 
-      /* The changed-files list and the single-file diff, pushed over the detail. */
       .files-view {
         position: fixed;
         inset: 0;
@@ -1984,59 +1796,47 @@
         animation: push-in 0.26s cubic-bezier(0.2, 0.85, 0.25, 1);
       }
       .files-view .scroll { padding-bottom: calc(12px + var(--safe-bottom)); }
-      /* The single-file diff pushes OVER the changed-files list (tap a row → diff), so it
-         must stack above it — both share .files-view (z-index 16); this lifts the diff. */
+      /* the diff opens over the changed-files list, which has .files-view's z-index of 16 */
       .diff-view { z-index: 17; }
       .guard { padding: 14px 16px; color: var(--muted); font-size: 13px; }
-      /* Wrap lives in the header, not its own bar: a full-width row of chrome above every diff
-         is permanent vertical cost for a control touched once a session. */
+      /* In the header, not its own bar: permanent height for a control touched once a session. */
       .hdrtoggle { flex: none; background: none; border: 1px solid var(--dim); color: var(--muted); border-radius: 8px; padding: 3px 9px; font-size: 11px; }
       .hdrtoggle.on { border-color: var(--peach); color: var(--peach); }
       .dv-name .fl-badge { margin-right: 6px; }
       .dv-rename { color: var(--dim); font-size: 11px; }
       .diffbody { overflow-x: auto; }
       .diffbody.wrap { overflow-x: visible; }
-      /* min-height, because a blank context line has two EMPTY flex children and so generates
-         no line box at all — line-height never applies and the line collapses to 0px, jamming
-         unrelated blocks of code together. Add/del rows escape this only because the gutter
-         holds a +/−. Does not cap taller rows in .diffbody.wrap. */
-      /* width/min-width, because a row is a block-level flex container: its box would stay at
-         the viewport width while `.c` overflows, so an add/del row's tint stopped dead at the
-         old right edge as soon as you scrolled right. max-content makes the tint span the line. */
+      /* min-height: a blank context line has two empty flex children and no line box, so it would
+         collapse to 0px. max-content: otherwise the row's box stays at the viewport width, and its
+         tint stops there once you scroll right. */
       .dl { display: flex; width: max-content; min-width: 100%; min-height: 1.5em; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre; }
       .diffbody.wrap .dl { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
       .dl .g { flex: none; width: 14px; text-align: center; color: var(--dim); user-select: none; }
       .dl .c { flex: 1; padding-right: 10px; }
-      /* Changed lines get full contrast and context recedes. Status is carried by the tint and
-         the gutter mark; recoloring the glyphs too spent a third channel on the same one bit
-         and left the code you came to read dimmer than plain text. */
+      /* Changed lines keep full contrast and context recedes. The tint and the gutter mark already
+         say add or delete, so the text isn't recolored too. */
       .dl .c { color: var(--muted); }
       .dl.add .c, .dl.del .c, .dl.plain .c { color: var(--fg); }
       .dl.add { background: var(--addbg); } .dl.add .g { color: var(--addgut); }
       .dl.del { background: var(--delbg); } .dl.del .g { color: var(--delgut); }
       .dl.hunk { background: #161616; padding-left: 14px; }
-      /* A wholly-new or wholly-deleted file: no tint, no gutter — the header badge says A/D. */
+      /* a wholly new or deleted file: the header badge says A/D */
       .diffbody.plain .dl { padding-left: 10px; }
       .loadfull { display: block; width: 100%; background: #161616; border: none; border-top: 1px solid var(--border); color: var(--peach); padding: 12px; font-size: 12px; }
 
-      /* Changed-files card at the end of the thread. Bordered on all four sides and full
-         width, but UNFILLED — a filled rounded box on --surface is exactly an assistant
-         bubble, so the summary read as another turn in the conversation. The outline plus the
-         full width is what separates it from a bubble (which is filled and fit-content). */
+      /* Unfilled on purpose: a filled rounded box on --surface is exactly an assistant bubble, and
+         the summary read as another turn. */
       .changes-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
       .changes-card:active { background: var(--hover); }
-      /* no changes: the branch line and a quiet note, in the card's own mono scale */
       .changes-card.empty { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 11px; }
       .changes-card.empty:not([role="button"]) { cursor: default; }
       .changes-card.empty:not([role="button"]):active { background: none; }
       .changes-card.empty .cc-base { flex: 0 1 auto; font-size: 11px; color: var(--muted); }
       .changes-card.empty .cc-count { flex: none; margin-left: auto; color: var(--dim-text); }
-      /* the branch, as the card's title: the dock shows none, so this is its one home */
       .cc-branch { margin-bottom: 3px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .cc-main { display: flex; align-items: center; gap: 9px; font-family: var(--mono); font-size: 11.5px; }
       .cc-count { color: var(--fg); }
       .cc-chev { margin-left: auto; color: var(--peach); font-size: 15px; }
-      /* Second line: what hasn't left this machine (sync chip, untracked count). */
       .cc-meta { display: flex; align-items: center; gap: 7px; margin-top: 6px; min-width: 0; }
       .cc-untracked { font-family: var(--mono); font-size: 10.5px; color: var(--dim-text); white-space: nowrap; }
       .cc-base { font-family: var(--mono); font-size: 10.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2045,7 +1845,6 @@
       .db-a { background: var(--addgut); }
       .db-d { background: var(--delgut); }
       .db-o { background: var(--dim); }
-      /* The measured branch's no-PR state at the top of the changed-files list. */
       .pr-row { display: flex; align-items: center; gap: 9px; padding: 11px 12px; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--fg); text-decoration: none; }
       .pr-inert { opacity: 0.6; }
       .pr-text { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2053,9 +1852,8 @@
       .pr-chip { flex: none; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 999px; padding: 2px 7px; }
       .pr-closed { color: var(--delgut); background: rgba(255, 128, 128, 0.12); }
       .pr-draft { color: var(--muted); background: rgba(160, 160, 160, 0.12); }
-      /* The thread's PR card: its own unfilled outline right under the changes card (4px apart,
-         one unit), only its lines tappable. Colour is spent on what needs attention: the number
-         carries the state, repo and title recede, a status word is red only when it's on you. */
+      /* Colour is spent on what needs attention: the number carries the state, and a status word is
+         red only when it's on you. */
       .pr-card { flex: none; box-sizing: border-box; width: 100%; align-self: stretch; margin: 12px 0 4px; padding: 3px 0; border: 1px solid var(--border); border-radius: 12px; }
       .changes-card + .pr-card { margin-top: 0; }
       .prl { display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
@@ -2070,11 +1868,9 @@
       .prl-merged { color: #c8a2ff; }
       .prl-dim { color: var(--dim-text); }
       .prl-bad { color: var(--red); }
-      /* the same lines on the changed-files list, as a block above the files */
       .pr-list { padding: 4px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
       .pr-list .prl { padding: 8px 12px; }
 
-      /* File row: status badge + dimmed dir (truncates) + always-visible filename, LOC right. */
       .fl-badge { flex: none; width: 14px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 600; }
       .fl-badge.st-a { color: var(--addgut); }
       .fl-badge.st-m { color: var(--peach); }
@@ -2092,31 +1888,25 @@
       .cdel { color: var(--delgut); }
       .cbin { color: var(--muted); }
 
-      /* Sync chain groups (pushed / committed-not-pushed / uncommitted). The "hasn't left this
-         machine" marker is one hue with one meaning — peach on the card chip and on the un-landed
-         group headers and rails. */
+      /* Peach here has one meaning: it hasn't left this machine. */
       .sync-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--peach); }
       .sync-dot.dot-off { background: transparent; }
       .sync-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 11px; color: var(--peach); }
       .tier { margin-top: 14px; }
-      /* Sticky within its OWN group, so each header hands over when the next group starts —
-         the label governing the rows on screen is always the one on screen. */
+      /* sticky within its own group, so the header on screen always governs the rows on screen */
       .tier-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; background: var(--surface); padding: 7px 12px; font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
       .tier-head.t-live { color: var(--peach); }
       .tier-head.t-landed { color: var(--muted); }
       .tier-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      /* Counts and LOC are data, not label: they opt out of the header's caps and tracking. */
       .tier-n { margin-left: auto; flex: none; color: var(--muted); font-size: 10.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
       .tier-loc { flex: none; font-family: var(--mono); font-size: 10.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
-      /* A rail down the rows carries the group's tone past the header, so a row scrolled far
-         from its heading still says which group it belongs to. */
       .tier-body .changerow { border-left: 3px solid transparent; padding-left: 9px; }
       .tier.t-live .tier-body .changerow { border-left-color: rgba(255, 199, 153, 0.5); }
       .tier.t-landed .tier-body .changerow { border-left-color: var(--dim); }
-      /* The Worked/Working fold as an outline of steps, on a 4px grid. A row keeps 12px above and below its first line; an open step
-         puts 8px between its note and its calls; nothing else adds space inside the fold. */
-      /* The fold header pins at the scroller's top edge: sticky insets count from inside the
-         thread's padding (6px, plus the status-bar clearance in the installed app). */
+      /* The fold's steps sit on a 4px grid: a row keeps 12px above and below its first line, an open
+         step puts 8px between its note and its calls, and nothing else adds space inside the fold. */
+      /* Sticky insets count from inside the thread's padding (6px, plus the status-bar clearance in
+         the installed app). */
       .reports .ex .wfold-wrap.open > .wfold,
       .reports .ex .earlier.open > .earlier-row,
       .reports .ex .live-wrap.open > .live-tap {
@@ -2125,7 +1915,7 @@
       }
       .reports .ex .wfold-wrap.open > .wfold { margin-top: -6px; margin-bottom: 0; }
       .reports .ex .wfold-body { padding: 0 0 0 12px; margin: 0 0 0 3px; }
-      /* The thread's last footer sits right above the changes card: no gap meant for a next prompt. */
+      /* the changes card follows: no gap meant for a next prompt */
       .reports .ex:last-child > .wfold-wrap:last-child { margin-bottom: -4px; }
       .reports .ex:last-child > .live-wrap:last-child { margin-bottom: 0; }
 
@@ -2142,7 +1932,6 @@
       .step-badge { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 54px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--surface); color: var(--muted);
         font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; font-variant-numeric: tabular-nums; }
       .step-badge .bad { color: var(--red); white-space: pre; }
-      /* A note-less step is already on the call surface: its failure count is red text alone. */
       .step-fail { color: var(--red); font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
       .step-right > .chev { width: 6px; flex: none; margin: 0 3px 2px 10px; color: var(--dim-text); }
       .step-right > .chev.open { margin-bottom: 4px; }
@@ -2152,17 +1941,15 @@
       .reports .ex .step-doc .bubble.md.doc { font-size: 14px; line-height: 20px; margin: 0; padding: 0; color: var(--doc-fg); }
       .reports .ex .step-doc .bubble.md.doc p { margin: 0 0 8px; }
       .reports .ex .step-doc .bubble.md.doc > :last-child { margin-bottom: 0; }
-      /* An open step's one-line bar: pinned under the fold header once its note has scrolled away. */
       .step-pin { position: sticky; top: 38px; z-index: 2; height: 44px; margin-bottom: -44px; box-sizing: border-box; display: flex; gap: 10px; align-items: center;
         background: var(--bg); box-shadow: 0 1px 0 var(--hair); visibility: hidden; cursor: pointer; }
       .step-pin.on { visibility: visible; }
       .step-pin .step-note { -webkit-line-clamp: 1; }
       .reports .ex .live-wrap .step-pin { top: calc(var(--live-h, 63px) - 6px); }
-      /* A notice on its own (a background task finishing): one event line, not a toggle. */
       .step.event { padding: 12px 0; }
       .step.event .turn, .step.event .sysline, .step.event .tm-idle { margin: 0; }
-      /* Text and calls never share a look: a note is prose on the page; calls are mono on the
-         surface colour, led by the tool name: one card per step, the same surface as its badge. */
+      /* A note and a call never share a look: a note is prose on the page, calls are mono on the
+         surface colour. */
       .reports .ex .step-body .turn { margin: 0; }
       .reports .ex .step-calls { background: var(--surface); border-radius: 10px; padding: 4px 12px; }
       .reports .ex .step-body .tool { background: none; border-radius: 0; width: 100%; margin: 0; padding: 6px 0; min-height: 30px; box-sizing: border-box;
@@ -2179,12 +1966,11 @@
       .reports .ex .step-body .tool .livedot { display: none; }
       .reports .ex .step-body .tool.live .tname { color: var(--mint); animation: livepulse 1.4s ease-in-out infinite; }
       .reports .ex .step-body .tool .tdetail { font-size: 11.5px; color: var(--dim-text); margin-top: 2px; padding-top: 4px; }
-      /* Tapped open, a call keeps its name and label on one line; the label wraps beside the name. */
       .reports .ex .step-body .tool.open .tlabel { display: block; white-space: normal; }
       .reports .ex .step-body .tool.open .tname { margin-right: 8px; }
       .reports .ex .step-body .tool.open .arg { white-space: pre-wrap; word-break: break-word; overflow: visible; }
       .reports .ex .step-body .tool .tdetail.bad { color: var(--red); }
-      /* A step with no note is its call card: the tally row on top, the calls below when open. */
+      /* .bare: a step with no note, so its head is the call card */
       .step.bare .step-note, .step-pin .step-note:has(.call-name) { font: 12px/20px var(--mono); color: var(--muted); }
       .reports .ex .step.bare > .step-head { background: var(--surface); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
       .reports .ex .step.bare.open > .step-head { border-radius: 10px 10px 0 0; margin-bottom: 0; }
@@ -2192,7 +1978,6 @@
       .reports .ex .step.bare .step-calls { border-radius: 0 0 10px 10px; border-top: 1px solid var(--hair); }
       .call-name { color: var(--peach); }
       .terr { font: 12px/16px var(--mono); color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      /* Live call line: a description is prose, and ellipsizes. */
       .reports .ex .live-tool, .reports .ex .live-tool.desc { font: 12px/18px var(--mono); }
       .reports .ex .live-tool .lt-name { font: 12px/18px var(--mono); color: var(--peach); }
       .live-tool .lt-text { opacity: 1; }
@@ -2203,18 +1988,17 @@
   </head>
   <body>
     <div class="status-bar-background" aria-hidden="true"></div>
-    <!-- Static boot spinner: shows on the dark bg the instant the HTML paints, before
-         app.js + vendor modules finish loading (slow over Tailscale). Preact's render()
-         replaces #app's contents on boot, so this is wiped the moment the app mounts. -->
+    <!-- Shows before app.js and its modules load (slow over Tailscale). Preact's render() replaces
+         #app's contents on boot. -->
     <div id="app">
       <div class="center" data-boot>
         <div class="spinner"></div>
         <div class="loadtext">connecting</div>
       </div>
     </div>
-    <!-- A build whose modules fail to load never runs update.js, and the worker keeps serving
-         it (ADR 38). While the boot spinner still owns #app, ask for a newer worker and
-         reload into it once it takes over, so deploying the fix is enough to recover. -->
+    <!-- A build whose modules fail to load never runs update.js, and the worker keeps serving it
+         (ADR 38). While the boot spinner still owns #app, ask for a newer worker and reload into
+         it, so deploying the fix is enough to recover. -->
     <script>
       if ("serviceWorker" in navigator) {
         const unmounted = () => !!document.querySelector("#app > [data-boot]");
@@ -2228,9 +2012,8 @@
         navigator.serviceWorker.addEventListener("controllerchange", () => unmounted() && location.reload());
       }
     </script>
-    <!-- iOS Safari (in-browser) ignores user-scalable=no, so kill pinch-zoom directly:
-         its gesture* events fire only for multi-touch zoom. Standalone PWA already
-         blocks zoom from the viewport meta; this covers the browser tab case. -->
+    <!-- iOS Safari ignores user-scalable=no in a browser tab. Its gesture* events fire only for
+         multi-touch zoom. -->
     <script>
       for (const evt of ["gesturestart", "gesturechange", "gestureend"]) {
         document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
@@ -2241,12 +2024,11 @@
       if (id === null) await import("/app.js");
       else (await import("/report-document.js")).openReport(id);
     </script>
-    <!-- Temporary viewport diagnostics for an unreproduced bug: after a layout shift
-         (keyboard), mostly on iPad, the app stays offset with an edge clipped. Silent: every new
-         trail line goes to the bridge log (`viewport-trace:` in journalctl), marked BAD when
-         #app doesn't line up with the visual viewport. iPadOS resizes the window to portrait
-         (app=0..1334) and the swipe-home gesture shrinks it (app=-54..938) just before `hide`;
-         both are background transients, not the bug. Delete this block once a trail explains it. -->
+    <!-- Temporary: delete once a trail explains the bug where, mostly on iPad, the keyboard's layout
+         shift leaves the app offset with an edge clipped. New trail lines go to the bridge log
+         (`viewport-trace:` in journalctl), marked BAD when #app doesn't line up with the visual
+         viewport. Two transients just before `hide` are not the bug: iPadOS resizing the window to
+         portrait (app=0..1334), and the swipe-home gesture shrinking it (app=-54..938). -->
     <script>
       (() => {
         if (new URLSearchParams(location.search).has("r") || !(navigator.maxTouchPoints > 0) || !window.visualViewport) return;

@@ -102,7 +102,7 @@ test("eviction during the original POST or retry keeps the text and blocks an in
   try {
     const upload = { ...message("upload"), items: [file("retries.csv")] };
     expect(beginSend(upload, "a")).toBe(true);
-    // What a relaunch reads back: the message without its file's bytes, and not marked retrying.
+    // What a relaunch reads back.
     const restoredItem: { name: string; kind: "file"; blob?: Blob } = { name: "retries.csv", kind: "file" };
     const restored = { ...upload, reason: "Delivery unconfirmed", uncertain: true, items: [restoredItem] };
     expect(JSON.parse(saved)).toEqual([restored]);

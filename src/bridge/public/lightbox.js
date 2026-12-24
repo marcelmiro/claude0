@@ -3,7 +3,7 @@ import { html } from "./markup.js";
 import { lightbox } from "./state.js";
 
 /**
- * @typedef {{ scale: number, x: number, y: number }} View the image's zoom and pan
+ * @typedef {{ scale: number, x: number, y: number }} View
  * @typedef {{ x: number, y: number, distance: number }} Fingers the touches' midpoint, from the fitted image's centre, and their spread
  * @typedef {import("./markup.js").ElementEvent<TouchEvent>} Touches
  */
@@ -11,8 +11,8 @@ import { lightbox } from "./state.js";
 /** @type {View} */
 const fit = { scale: 1, x: 0, y: 0 };
 
-// Touch centres are relative to the fitted image centre. Keep the same pixel under
-// the fingers as their midpoint moves, without panning past the fitted frame.
+// Keeps the same pixel under the fingers as their midpoint moves, without panning past the
+// fitted frame.
 /**
  * @param {View} view
  * @param {Fingers} from

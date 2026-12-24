@@ -1,8 +1,3 @@
-/**
- * What the dictation research scripts (dictation-backtest.ts, dictation-stt-replay.ts) share:
- * their flags, the dictation log's takes and sends, a take's transcript as it stood at the take,
- * resumable results files, and scoring text against the message actually sent.
- */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { DICTATION_LOG_PATH, parseDictationLogLine, type DictationLogLine } from "../src/core/dictation";
 import { getTranscript } from "../src/core/session-api";
@@ -12,13 +7,11 @@ export type Take = Extract<DictationLogLine, { kind: "take" }>;
 type Sent = Extract<DictationLogLine, { kind: "sent" }>;
 type Edit = { del: string; ins: string };
 
-/** Remove `--name value` from `args` and return the value. */
 export function takeFlag(args: string[], name: string): string | undefined {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args.splice(i, 2)[1] : undefined;
 }
 
-/** The log's takes with raw text, at or after `since`, whose id starts with one of `only` (all when unset), passing `keep`. */
 export function readLog(opts: { since: string; only?: string[]; keep?: (t: Take) => boolean }): { takes: Take[]; sents: Sent[] } {
   const log = readFileSync(DICTATION_LOG_PATH, "utf8")
     .trim()
@@ -37,7 +30,6 @@ export function readLog(opts: { since: string; only?: string[]; keep?: (t: Take)
 
 const txCache = new Map<string, Awaited<ReturnType<typeof getTranscript>> | null>();
 
-/** The take's session transcript, only the turns before the take. */
 export async function turnsBefore(t: Take) {
   if (!txCache.has(t.sessionId))
     txCache.set(
@@ -50,7 +42,6 @@ export async function turnsBefore(t: Take) {
   return (txCache.get(t.sessionId)?.turns ?? []).filter((x) => !x.at || x.at < t.at);
 }
 
-/** Lines of a results file this script appended, parsed (an unparseable one dropped). */
 export function readResults<R>(file: string, parse: (line: string) => R | null): R[] {
   return existsSync(file)
     ? readFileSync(file, "utf8")
@@ -60,14 +51,14 @@ export function readResults<R>(file: string, parse: (line: string) => R | null):
     : [];
 }
 
-/** Ends a results file with a newline: a run killed mid-append leaves a line without one, and the next append would join it and both would be dropped. */
+/** A run killed mid-append leaves a line without a newline: the next append would join it, and both would be dropped. */
 export function repairResults(file: string): void {
   if (existsSync(file) && !readFileSync(file, "utf8").endsWith("\n")) appendFileSync(file, "\n");
 }
 
 export const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) ?? [];
 
-/** Word-level edits turning `a` into `b`: each run of deleted and inserted words between matches. */
+/** Word-level edits turning `a` into `b`, one per run of words between matches. */
 function edits(a: string[], b: string[]): Edit[] {
   const L = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--)
@@ -102,8 +93,8 @@ export const distance = (a: string, b: string) =>
   ) / Math.max(1, words(b).length);
 
 /**
- * Ground truth per dictation id: a send carrying one dictation that is mostly that dictation (not
- * mostly typed), whether its cleanup was applied in the box, and the short word swaps typed over it.
+ * Per dictation id, from the sends that carry one dictation and are mostly that dictation, not
+ * typed. `applied`: its cleanup was in the box. `handEdits`: the short word swaps typed over it.
  */
 export function groundTruth(sents: Sent[]): Map<string, { sent: string; applied: boolean; handEdits: Edit[] }> {
   const truth = new Map<string, { sent: string; applied: boolean; handEdits: Edit[] }>();

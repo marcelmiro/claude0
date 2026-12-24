@@ -61,7 +61,6 @@ describe("tmux.keys", () => {
   test("rejects unknown key names and malformed specs", () => {
     const cfg = base();
     expect(() => validateConfig({ ...cfg, tmux: { keys: { bogus: "M-x" } } })).toThrow("tmux.keys");
-    // the retired TUI popup key
     expect(() => validateConfig({ ...cfg, tmux: { keys: { popup: "prefix a" } } })).toThrow("unknown key: popup");
     cfg.tmux = { keys: { next: "prefix" } };
     expect(() => validateConfig(cfg)).toThrow("tmux.keys.next");
@@ -76,14 +75,11 @@ describe("tmux.keys", () => {
   });
 
   test("rejects key tokens that would re-tokenize the rendered bind-key line", () => {
-    // Quotes, `;` and `\` land verbatim in the sourced tmux fragment — a bare `;`
-    // key even runs the bound command immediately at source time.
     expect(tmuxKeyProblem("prefix ;")).not.toBeNull();
     expect(tmuxKeyProblem("prefix a'")).not.toBeNull();
     expect(tmuxKeyProblem("M-s'")).not.toBeNull();
     expect(tmuxKeyProblem('M-s"x')).not.toBeNull();
     expect(tmuxKeyProblem("M-\\")).not.toBeNull();
-    // Modified keys stay valid in both tables.
     expect(tmuxKeyProblem("prefix C-a")).toBeNull();
     expect(tmuxKeyProblem("prefix Up")).toBeNull();
   });
@@ -92,7 +88,6 @@ describe("tmux.keys", () => {
     const cfg = base();
     cfg.tmux = { keys: { next: "M-x", sidebarFocus: "M-x" } };
     expect(() => validateConfig(cfg)).toThrow('next and sidebarFocus both bind "M-x"');
-    // A user key colliding with another binding's DEFAULT is also a collision.
     cfg.tmux = { keys: { next: "M-s" } };
     expect(() => validateConfig(cfg)).toThrow("sidebarFocus");
     // Same key in different tables is fine.

@@ -1,9 +1,4 @@
-/**
- * The doc policy in CLAUDE.md, enforced: ADRs carry a numbered title plus Date/Status lines
- * and no changelog addenda (a reversal edits the Status line; mechanism lives in
- * docs/<area>.md), every relative link resolves, and CLAUDE.md links every ADR and doc so
- * an agent reading the map can reach all of them.
- */
+/** Enforces the doc policy in CLAUDE.md (Decisions, Mechanism). */
 import { test, expect } from "bun:test";
 import { dirname, join, resolve } from "node:path";
 import { existsSync } from "node:fs";

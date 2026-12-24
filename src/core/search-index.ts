@@ -1,10 +1,6 @@
 /**
- * Full-depth conversation search (ADR 36, docs/search.md): an SQLite FTS5 index over
- * the prose of every transcript — user prompts and assistant text, nothing else.
- *
- * One writer, `claude0 daemon --index-once` (a fresh child every 30s), appends each
- * file's new complete lines by byte offset. Readers (the sidebar's search worker, the
- * bridge) open it read-only and lazily, and re-open when the file is replaced.
+ * Conversation search: ADR 36, docs/search.md. One writer, a fresh `claude0 daemon --index-once`
+ * child every 30s; readers open the file read-only.
  */
 import { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "fs";
@@ -17,7 +13,7 @@ import { traceCatch } from "./debug";
 export const SEARCH_DB = `${PATHS.dir}/search.db`;
 /** Bump on any schema or extraction change: the writer deletes the file and rebuilds. */
 const SCHEMA_VERSION = "3";
-/** Characters per FTS row: bounded rows keep snippet() cheap and hit→session lookups short. */
+/** Characters per FTS row. A snippet is cut from the whole row's text, so rows stay bounded. */
 const ROW_CHARS = 64 * 1024;
 const FILES_PER_TXN = 100;
 
@@ -43,8 +39,6 @@ CREATE TABLE IF NOT EXISTS prose_rows(
 CREATE INDEX IF NOT EXISTS prose_rows_path ON prose_rows(path);
 CREATE INDEX IF NOT EXISTS prose_rows_session ON prose_rows(session_id);
 `;
-
-// --- writer -------------------------------------------------------------------------
 
 function schemaVersion(db: Database): string | null {
   try {
@@ -72,7 +66,6 @@ function create(dbPath: string): Database {
   }
 }
 
-/** Opens the index for writing; another schema version, or a file that isn't a database, is rebuilt. */
 function openWriter(dbPath: string): Database {
   let db: Database;
   try {
@@ -85,17 +78,16 @@ function openWriter(dbPath: string): Database {
     db.close();
   } catch (err) {
     traceCatch(err);
-    // corrupt — fall through to a rebuild
+    // not a database: rebuild
   }
   deleteIndex(dbPath);
   return create(dbPath);
 }
 
 /**
- * A complete line's prose, or "". The substring test skips JSON.parse for the records
- * that can't carry prose (tool results dominate transcript bytes). Records stamped
- * with another session's id are a fork's byte-copied parent (ADR 25): the parent's
- * own file already holds that prose.
+ * The substring test skips JSON.parse for records that can't hold prose: tool results are most of a
+ * transcript's bytes. A record with another session's id is a fork's copy of its parent (ADR 25),
+ * and the parent's own file already holds that prose.
  */
 function lineProse(line: string, sessionId: string): string {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"queued_command"')) {
@@ -108,7 +100,7 @@ function lineProse(line: string, sessionId: string): string {
   return recordProse(record).replace(/\s+/g, " ").trim();
 }
 
-/** Prose from `[from, to)` of a transcript, and where the next pass starts. */
+/** `end` is where the next pass starts. */
 async function readProse(path: string, from: number, to: number, sessionId: string): Promise<{ prose: string[]; end: number }> {
   const prose: string[] = [];
   let next = from;
@@ -120,7 +112,7 @@ async function readProse(path: string, from: number, to: number, sessionId: stri
   return { prose, end: next };
 }
 
-/** Split text into ≤ROW_CHARS pieces at spaces, so no word straddles two rows. */
+/** Cuts at spaces, so no word straddles two rows. */
 function pieces(text: string): string[] {
   const out: string[] = [];
   let rest = text;
@@ -143,18 +135,14 @@ interface Pending {
   reset: boolean;
 }
 
-export interface IndexStats {
+interface IndexStats {
   files: number;
   bytes: number;
   dropped: number;
   ms: number;
 }
 
-/**
- * One incremental pass: index every transcript's new complete lines. A file whose
- * inode changed or that shrank is re-indexed from 0; a vanished file's rows go.
- * Commits every FILES_PER_TXN files, so a killed pass resumes where it stopped.
- */
+/** Commits every FILES_PER_TXN files, so a killed pass resumes where it stopped. */
 export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } = {}): Promise<IndexStats> {
   const t0 = performance.now();
   const projectsDir = opts.projectsDir ?? PATHS.transcripts;
@@ -175,7 +163,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
 
     const present = new Set<string>();
     const todo: Pending[] = [];
-    // no projects dir yet (a fresh host) is an empty corpus, not a failed pass
+    // A fresh host has no projects dir yet: an empty corpus, not a failed pass.
     const paths = existsSync(projectsDir)
       ? await Array.fromAsync(new Bun.Glob("*/*.jsonl").scan({ cwd: projectsDir, absolute: true }))
       : [];
@@ -235,7 +223,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
       upsertFile.run(p.path, p.ino, end, p.size);
     };
 
-    // The first build reports progress by bytes for search's "indexing N%" header.
+    // Only the first build reports progress, for search's "indexing N%" header.
     const building = db.query("SELECT 1 FROM meta WHERE key = 'built'").get() === null;
     const totalBytes = todo.reduce((n, p) => n + p.size - p.from, 0);
     let bytes = 0;
@@ -248,7 +236,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
           bytes += p.size - p.from;
         } catch (err) {
           traceCatch(err);
-          // vanished or unreadable mid-pass — the next pass sees it again
+          // Vanished or unreadable mid-pass: the next pass sees it again.
         }
       }
       db.transaction(() => {
@@ -269,9 +257,7 @@ export async function indexOnce(opts: { dbPath?: string; projectsDir?: string } 
   }
 }
 
-// --- readers ------------------------------------------------------------------------
-
-/** A word's letter/digit runs, and whether its last run is too short to prefix-match. */
+/** `exact`: the last run is too short to prefix-match. */
 function wordTokens(word: string): { tokens: string[]; exact: boolean } | null {
   const tokens = word.match(/[\p{L}\p{N}]+/gu);
   if (!tokens) return null;
@@ -282,10 +268,9 @@ function wordTokens(word: string): { tokens: string[]; exact: boolean } | null {
 }
 
 /**
- * The FTS query for one search word, or null when the index can't answer it: unicode61
- * splits on punctuation, so the word becomes a phrase of its letter/digit runs with a
- * prefix on the last ("eng-2687" → `"eng 2687"*`). A 1-character last run would
- * prefix-match too much, so that phrase is exact ("gpt-4" → `"gpt 4"`).
+ * Null when the index can't answer. unicode61 splits on punctuation, so a word becomes a phrase of
+ * its letter and digit runs with a prefix on the last ("eng-2687" → `"eng 2687"*`). A 1-character
+ * last run would prefix-match too much, so that phrase is exact ("gpt-4" → `"gpt 4"`).
  */
 export function ftsQuery(word: string): string | null {
   const w = wordTokens(word);
@@ -293,20 +278,16 @@ export function ftsQuery(word: string): string | null {
   return `"${w.tokens.join(" ")}"${w.exact ? "" : "*"}`;
 }
 
-/** What search needs from the index; a fake stands in for it in tests. */
 export interface ContentIndex {
-  /** Sessions whose prose holds the word; undefined when the index can't answer. */
+  /** Undefined when the index can't answer. */
   hits(word: string): Set<string> | undefined;
-  /** Text around the word's first hit in that session's prose. */
   snippet(sessionId: string, word: string): string | undefined;
 }
 
 let reader: { db: Database; ino: number } | null = null;
 
-/**
- * The read-only handle, opened lazily and re-opened when the writer replaced the file
- * (the open handle pins the old inode, so a recreated file always gets a new one).
- */
+/** Re-opened when the writer replaced the file. Comparing inodes is safe: the open handle pins the old
+ *  one, so a recreated file always gets a new one. */
 function readerDb(): Database | null {
   let ino: number;
   try {
@@ -315,7 +296,7 @@ function readerDb(): Database | null {
     traceCatch(err);
     reader?.db.close();
     reader = null;
-    return null; // no index yet — every query retries
+    return null;
   }
   if (reader?.ino === ino) return reader.db;
   reader?.db.close();
@@ -351,8 +332,7 @@ export const searchIndex: ContentIndex = {
     const db = q ? readerDb() : null;
     if (!q || !db) return undefined;
     try {
-      // FTS5's snippet() re-scans the whole row (~1.7ms per 64KB row for a 2-letter
-      // prefix); cutting it here is ~20x cheaper for a page of rows.
+      // Cut here, not by FTS5's snippet(): that re-scans the row, ~1.7ms per 64KB row for a 2-letter prefix.
       const row = db
         .query<{ text: string }, [string, string]>(
           "SELECT text FROM prose WHERE prose MATCH ? AND rowid IN (SELECT fts_rowid FROM prose_rows WHERE session_id = ?) LIMIT 1",
@@ -366,10 +346,7 @@ export const searchIndex: ContentIndex = {
   },
 };
 
-/**
- * ±40 characters around the word's first token-prefix occurrence. undefined when the
- * pattern misses a row FTS matched — unicode61 folds diacritics, this doesn't.
- */
+/** Undefined when the pattern misses a row FTS matched: unicode61 folds diacritics, this doesn't. */
 export function cutSnippet(text: string, word: string): string | undefined {
   const w = wordTokens(word);
   if (!w) return undefined;
@@ -381,7 +358,7 @@ export function cutSnippet(text: string, word: string): string | undefined {
   return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
 }
 
-/** Percent done while the first build runs (0 before the indexer's first pass); null once built or unreadable. */
+/** Percent done of the first build: 0 before the indexer's first pass, null once built or unreadable. */
 export function indexProgress(): number | null {
   const db = readerDb();
   if (!db) return 0;

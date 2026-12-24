@@ -1,4 +1,3 @@
-// The composer: input, drafts, attachments, sends, and the composer button.
 import { useRef, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { newestTurnAt, sendKey } from "/sync.js";
 import { safeUploadName, withSkill } from "/message-text.js";
@@ -67,16 +66,13 @@ import { traceCatch } from "./trace.js";
  * @typedef {import("preact").RefObject<((message: FailedMessage) => void) | null>} RetryRef the open composer's retry, for a failed send's Retry here
  */
 
-// Session id → its last text send. A Stop right after a send makes Claude Code put the prompt
-// back in its own input box, out of the phone's reach, so when the bridge says that happened to
-// this message it returns to the composer (`onStop`). Read only inside event handlers.
+// Session id → its last text send. A Stop right after a send makes Claude Code put the prompt back in
+// its own input box, out of the phone's reach, so `onStop` returns it to the composer.
 /** @type {Map<string, import("./state.js").PendingSend>} */
 const lastSends = new Map();
 
 const MAX_IMAGE_EDGE = 1568; // px; Claude's max useful resolution
-// Downscale a picked image in-browser to that long edge and JPEG-compress it — a 10MB phone photo becomes a few hundred KB. Falls
-// back to the original File if the browser can't decode it. `imageOrientation:"from-image"`
-// honours EXIF rotation so portrait photos don't arrive sideways.
+// `imageOrientation:"from-image"` honours EXIF rotation: without it portrait photos arrive sideways.
 /** @param {File} file */
 async function downscale(file) {
   try {
@@ -88,7 +84,7 @@ async function downscale(file) {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return file; // no 2D canvas: the original goes up, as when decoding fails
+    if (!ctx) return file;
     ctx.drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
     /** @type {Blob | null} */
@@ -100,8 +96,8 @@ async function downscale(file) {
   }
 }
 
-// An undecodable image (e.g. an SVG) goes up as a file. The bridge accepts only
-// the image types it knows.
+// An image the browser can't decode (e.g. an SVG) goes up as a file: the bridge accepts only the image
+// types it knows.
 /**
  * @param {File} file
  * @returns {Promise<import("./failed-sends.js").HeldAttachment | null>}
@@ -148,7 +144,6 @@ export function SendNotice() {
     reviewFrom.value = review;
     open(other.sid);
     if (!lookup) return;
-    // Keep the original History row intact for Back, even if both sessions are archived.
     try {
       const r = await fetch(`/history?id=${encodeURIComponent(other.sid)}`, { signal: slowTimeout() });
       if (!r.ok) throw new Error(String(r.status));
@@ -156,6 +151,7 @@ export function SendNotice() {
       const page = await bridgeJson(r);
       const row = page.rows.find((s) => s.id === other.sid);
       if (reviewFrom.value !== review) return;
+      // The row itself, so Back works even when both sessions are archived.
       reviewFrom.value = { ...review, notice: "", session: row && archivedSession(row) };
       if (row?.isActive) void refreshSessions();
     } catch (err) {
@@ -223,12 +219,8 @@ export function FailedSend({ message, retry, disabled, landed }) {
   </div>`;
 }
 
-// --- Composer drafts ---------------------------------------------------------
-// Per-session draft persisted to localStorage, so leaving the detail view (the
-// composer unmounts), an app reload, or an iOS PWA eviction never loses typed-but-
-// unsent text. Written from syncHasText — the one choke point every el.value
-// mutation already calls — so sending (value → "") clears the entry for free.
-// Best-effort: storage failures are swallowed. Bounded to the newest 20 sessions.
+// Drafts survive leaving the thread, a reload and iOS evicting the app. Saved from syncHasText, which
+// every change to the box calls, so a send (value → "") clears the entry too.
 const DRAFTS_KEY = "claude0-drafts";
 /** @returns {Record<string, { text: string, at: number }>} */
 function readDrafts() {
@@ -240,13 +232,11 @@ function readDrafts() {
         drafts[sid] = { text: d.text, at: d.at };
   } catch (err) {
     traceCatch(err);
-    /* unreadable — no drafts */
   }
   return drafts;
 }
 /**
- * The entries of the object stored under `key`, each value unchecked; none when the key
- * is unset or holds something else.
+ * Each value is unchecked.
  * @param {string} key
  * @returns {[string, unknown][]}
  */
@@ -254,12 +244,12 @@ function storedEntries(key) {
   const v = JSON.parse(localStorage.getItem(key) || "null");
   return v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
 }
-// The Mac draft text "use" copied into each session's composer. The Mac-draft row stays
-// hidden for that text until the user empties the composer or the Mac draft changes, and a
-// send carries it as `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
+// Session id → the Mac draft text "use" copied into its composer. The Mac-draft row stays hidden for
+// that text until the user empties the composer or the Mac draft changes, and a send carries it as
+// `usedDraft` so the bridge cuts the Mac copy instead of stashing it.
 const MAC_USED_KEY = "claude0-mac-used";
-// A sent copy stops belonging to the draft immediately. Hide the row until the
-// stream updates the box, including across a composer remount during the request.
+// Session id → a sent copy, which hides the row until the stream shows the Mac's box without it. Out
+// here so it survives a composer remount during the request.
 /** @type {Map<string | null, string>} */
 const sentMacUsed = new Map();
 /** @returns {Record<string, string>} */
@@ -270,13 +260,11 @@ function readMacUsed() {
     for (const [sid, text] of storedEntries(MAC_USED_KEY)) if (typeof text === "string") used[sid] = text;
   } catch (err) {
     traceCatch(err);
-    /* unreadable — nothing marked used */
   }
   return used;
 }
-// The bridge's line breaks in a draft are inferred from the pane's width (draftText), so a
-// resized pane re-reads the same draft differently: compare it whitespace-free, as the
-// bridge does (sameText in core/session-api.ts).
+// Whitespace-free, because the bridge infers a draft's line breaks from the pane's width
+// (`draftText`): a resized pane re-reads the same draft differently.
 /** @param {string} a @param {string} b */
 function sameDraftText(a, b) {
   return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
@@ -310,71 +298,62 @@ function saveDraft(sid, text) {
   }
 }
 
-// A text handed to the composer goes above anything typed, as its own paragraph.
 /** @param {string} text @param {string} [typed] */
 const above = (text, typed = "") => (typed.trim() ? text + "\n\n" + typed : text);
 
-// Free-text composer — usable while Claude runs too (it queues the input) as well as at its
-// prompt; a pending question, approval or dialog mounts PendingComposer instead. Sent text
-// shows immediately as an optimistic bubble until the transcript catches up. Enter inserts
-// a newline and a second Enter sends; Shift+Enter only ever inserts one.
+// Stays usable while Claude runs, since Claude queues the input. A pending question, approval or
+// dialog mounts PendingComposer instead.
 /** @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: RetryRef }} props */
 export function Composer({ disabled, status, retry }) {
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
-  // The Return-twice submit runs a `send` bound when the textarea was last replaced, so
-  // `send` reads the status through this ref, never its own stale closure.
+  // The Return-twice submit runs a `send` bound when the textarea was last replaced, so `send` reads
+  // the status through this ref.
   const statusNow = useRef(status);
   statusNow.current = status;
-  const enterArmed = useRef(false); // true after a plain Enter — a second one submits
+  const enterArmed = useRef(false); // a second plain Enter submits
   const enterShift = useRef(false); // e.shiftKey of the latest Enter keydown
-  const shiftRun = useRef(false); // inside a Shift+Enter run — suppress submit until a keystroke
-  const enterBoundTo = useRef(/** @type {HTMLTextAreaElement | null} */ (null)); // the textarea the native Enter listeners are on
-  const pasteWasEmpty = useRef(false); // pre-paste field emptiness (input's e.data is null for pastes)
-  const [hasText, setHasText] = useState(false); // drives the Stop⇄Send toggle; uncontrolled textarea
-  const [, bumpMacUsed] = useState(0); // re-render after MAC_USED_KEY changes
+  const shiftRun = useRef(false); // inside a Shift+Enter run: Enter never submits until another key is typed
+  const enterBoundTo = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  const pasteWasEmpty = useRef(false); // stamped before the paste lands
+  const [hasText, setHasText] = useState(false);
+  const [, bumpMacUsed] = useState(0);
   const macUsed = (selectedId.value && readMacUsed()[selectedId.value]) || sentMacUsed.get(selectedId.value) || "";
-  const stopArmed = useRef(false); // first Stop tap arms; a second within 3s fires (double-tap confirm)
+  const stopArmed = useRef(false);
   const disarmTimer = useRef(/** @type {number | undefined} */ (undefined));
-  // Bash mode: a typed leading "!" flips the composer into command mode — the "!" lifts
-  // out of the text into an in-field glyph. `bashRef` mirrors the state for the native
-  // listeners.
+  // Bash mode: a leading "!" leaves the text for a glyph in the field. `bashRef` mirrors the state for
+  // the native listeners.
   const [bashMode, setBashMode] = useState(false);
   const bashRef = useRef(false);
-  const fadeText = useRef(false); // a flip is pending: fade the restyled text in once it paints
-  // "/" slash-command menu. Kept in a ref (not state) so the once-attached native
-  // beforeinput/keydown listeners below never read stale values; `rerender` repaints.
-  // front: opened from the composer button's "All skills" — a pick goes to the draft's front.
+  const fadeText = useRef(false);
+  // In a ref, not state: the native listeners below, bound once per textarea, would read stale values.
+  // `front`: opened from "All skills", so a pick goes to the draft's front.
   /** @type {{ open: boolean, filtered: SlashCommand[], active: number, front: boolean }} */
   const slashStart = { open: false, filtered: [], active: 0, front: false };
   const slash = useRef(slashStart);
-  const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // sid → fetched command list (one fetch per session)
+  const slashCache = useRef(/** @type {Map<string, SlashCommand[]>} */ (new Map())); // by session id
   const [, forceRender] = useState(0);
   const rerender = () => forceRender((n) => (n + 1) & 0xffff);
-  const sid = selectedId.value; // read in render so the component re-subscribes on session switch
-  // Dictation. The button face: "idle" | "warm" (acquiring the mic) | "rec" | "busy".
-  // `dict` holds the take's state machine in a ref so async steps never read stale state:
-  // phase "idle" → "arming" (acquiring the mic) → "recording" → "busy" (transcribing).
+  const sid = selectedId.value;
+  // "idle" | "warm" (acquiring the mic) | "rec" | "busy" (transcribing). The take itself lives in the
+  // `dict` ref, so async steps never read stale state: phase "idle" → "arming" (acquiring the mic) →
+  // "recording" → "busy".
   const [dictFace, setDictFace] = useState("idle");
-  const [cleaning, setCleaning] = useState(0); // cleanups in flight — the mic shows a peach ring
+  const [cleaning, setCleaning] = useState(0); // cleanups in flight
   /** @type {{ phase: string, sid: string | null, recorder: ReturnType<typeof startRecorder> | null, liveAt: number, timer: number | undefined, stopMeter: ReturnType<typeof startMeter> | null, releaseWake?: () => void }} */
   const dictStart = { phase: "idle", sid: null, recorder: null, liveAt: 0, timer: undefined, stopMeter: null };
   const dict = useRef(dictStart);
-  const dictations = useRef(/** @type {Dictated[]} */ ([])); // { raw, final } inserted into this draft — logged on send
+  const dictations = useRef(/** @type {Dictated[]} */ ([])); // { raw, final } inserted into this draft; logged on send
   function grow() {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 100) + "px"; // the CSS max-height
   }
-  // The textarea is uncontrolled, so hasText must be resynced at EVERY site that mutates
-  // el.value — onInput fires for keystrokes, but selectSlash() and the draft restore
-  // assign el.value directly (no native input event). Call this at all of them. The same
-  // every-mutation invariant makes it the one place the persisted draft stays current.
+  // Call this after EVERY change to el.value: assigning it fires no input event, and this also saves
+  // the draft.
   function syncHasText() {
     const el = ref.current;
     setHasText(!!(el && el.value.trim()));
-    // In bash mode the "!" lives in the glyph, not the value — persist the full send
-    // string so the draft survives a reload as the literal `!cmd` text.
     if (el) saveDraft(selectedId.value, boxText());
   }
   /** @param {string} text */
@@ -383,11 +362,9 @@ export function Composer({ disabled, status, retry }) {
     setMacUsed(selectedId.value, text);
     bumpMacUsed((n) => n + 1);
   }
-  // Flip the composer's bash mode on the same textarea node: the flip only restyles it
-  // and swaps its attributes. Moving focus to a fresh autocorrect-off field made iPadOS
-  // drop and re-raise the keyboard twice (viewport trace, 2026-12-18), so the field keeps
-  // focus — and iOS reads autocorrect only at focus, so it stays as it was until the
-  // keyboard next opens (ADR 12).
+  // Restyles the same textarea and never swaps it: moving focus to a fresh autocorrect-off field made
+  // iPadOS drop and re-raise the keyboard twice. iOS reads autocorrect only at focus, so that stays as
+  // it was until the keyboard next opens (ADR 12).
   /** @param {boolean} bang @param {string} text @param {boolean} focus */
   function flipBashMode(bang, text, focus) {
     bashRef.current = bang;
@@ -395,7 +372,7 @@ export function Composer({ disabled, status, retry }) {
     setBashMode(bang);
     const el = ref.current;
     if (!el) return;
-    // A pasted `! cmd` would otherwise show its separator space after the glyph.
+    // A pasted `! cmd` would show its space after the glyph.
     el.value = bang ? text.trimStart() : text;
     grow();
     syncHasText();
@@ -412,15 +389,11 @@ export function Composer({ disabled, status, retry }) {
   function exitBash({ text = "", focus = true } = {}) {
     flipBashMode(false, text, focus);
   }
-  // What the box holds, a bash command with its "!".
   function boxText() {
     const text = ref.current?.value ?? "";
     return bashRef.current && text ? "!" + text : text;
   }
-  // Assign the textarea wholesale and resync everything derived from it (height,
-  // Stop⇄Send toggle, persisted draft, bash mode). A text starting with "!" re-enters
-  // bash mode — a bash draft is saved/restored as the full `!cmd` send string, and the
-  // send string is identical either way, so the mode is purely presentational to restore.
+  // A text starting with "!" enters bash mode: that is how a bash draft is saved.
   /** @param {string} text @param {{ focus?: boolean }} [opts] */
   function setComposerText(text, opts = {}) {
     const bang = text.startsWith("!");
@@ -438,13 +411,9 @@ export function Composer({ disabled, status, retry }) {
       rerender();
     }
   }
-  // Double-tap Stop: first tap arms (relabels), a second within 3s interrupts. Unless
-  // Claude's queue will auto-submit (below), firing sets an optimistic "ready" STATUS
-  // OVERLAY so the button becomes Send this frame — the
-  // overlay is applied over every incoming payload, so a snapshot computed pre-interrupt
-  // can't flicker Stop back; it retires when the server shows non-running, or expires.
-  // `postVerb` (not action(), which would immediately refetch) sends the interrupt; the
-  // server's reconciler pushes the real "ready" ~1.5-3s later.
+  // The overlay covers every incoming payload, so a snapshot computed before the interrupt can't bring
+  // Stop back. `postVerb`, not action(), which would refetch at once: the real "ready" arrives ~1.5-3s
+  // later.
   async function onStop() {
     if (!stopArmed.current) {
       stopArmed.current = true;
@@ -457,38 +426,33 @@ export function Composer({ disabled, status, retry }) {
     stopArmed.current = false;
     const id = selectedId.value;
     if (!id) return;
-    // Show "ready" at once, unless a queued message is about to run instead. Our copy of the
-    // queue lags, so the bridge's answer below has the last word.
+    // A queued message is about to run instead. Our copy of the queue lags, so the bridge's answer
+    // below has the last word.
     const queued = (transcript.value?.queuedPending?.length ?? 0) > 0;
     if (!queued) setStatusOverlay(id, "ready");
-    // Focus NOW, inside the tap gesture — iOS only raises the keyboard for a focus that
-    // is gesture-driven, and the bridge's answer comes too late to qualify. A message handed
-    // back then lands in an already-focused box. If none is, the raised keyboard is still
-    // where an interrupting user is headed next.
+    // iOS raises the keyboard only for a focus inside the tap gesture, and the bridge's answer comes
+    // too late for that.
     const last = lastSends.get(id);
     if (last && ref.current) ref.current.focus();
     const reply = await postVerb(id, "interrupt", {});
     if (!reply.ok) {
       flashError(`✗ ${reply.reason}`);
-      clearStatusOverlay(id); // failed → the true "running" resurfaces (Stop returns)
+      clearStatusOverlay(id);
       return;
     }
     const { stopped } = reply;
-    if (stopped.outcome === "queued") return clearStatusOverlay(id); // the next message is running
+    if (stopped.outcome === "queued") return clearStatusOverlay(id);
     if (queued) setStatusOverlay(id, "ready");
     // A prompt someone typed at the Mac goes back into the Mac's box and stays there.
     if (stopped.outcome !== "reverted" || !last || sendKey(stopped.text) !== sendKey(last.text)) return;
     hiddenInterrupts.value = [...hiddenInterrupts.value, { sessionId: id, at: stopped.at }];
     pendingSends.value = pendingSends.value.filter((p) => p.text !== last.text);
-    // iOS won't raise the keyboard from a programmatic focus this long after the Stop
-    // tap, so the notice says where the text went.
     if (selectedId.value === id) {
       composerPrefill.value = { text: last.text, sessionId: id, keepDraft: true };
       flashNotice("interrupted — message returned to the input box");
-    } else saveDraft(id, above(last.text, readDrafts()[id]?.text)); // you left the thread meanwhile
-    // The text now lives on this phone, so clear the copy in the Mac pane's input box: left
-    // there, it makes Claude keep every later turn stopped this early, and the next send
-    // takes it for a draft. Recoverable at the Mac with C-y.
+    } else saveDraft(id, above(last.text, readDrafts()[id]?.text));
+    // Clear the copy in the Mac pane's input box: left there, it makes Claude keep every later turn
+    // stopped this early, and the next send takes it for a draft. Recoverable at the Mac with C-y.
     void postVerb(id, "clear-input", {});
   }
   function closeSlash() {
@@ -510,27 +474,20 @@ export function Composer({ disabled, status, retry }) {
       return list;
     } catch (err) {
       traceCatch(err);
-      return []; // fetch failed → menu simply never opens; composer keeps working
+      return [];
     }
   }
-  // Fires on every keystroke (post-mutation value). This is an autocomplete aid, not a
-  // command gate: it opens whenever a "/" + token is being typed at the end of the field
-  // and the "/" sits at the start or right after whitespace (so paths like src/foo never
-  // trigger). Closes otherwise. Selecting a row only replaces that "/"-token (see selectSlash).
   /** @param {InputEvent} [e] */
   async function onInput(e) {
     grow();
     syncHasText();
     if (macUsed && ref.current && !ref.current.value.trim()) markMacUsed("");
-    disarmStop(); // typing cancels an armed Stop
+    disarmStop();
     const el = ref.current;
     if (!el) return;
-    // A "!" opening the draft enters bash mode — typed as its first character (into an
-    // empty field, or in front of a pasted command), or pasted as the whole draft (`!cmd`
-    // into an empty field; pasteWasEmpty is stamped by beforeinput, since this event's
-    // e.data is null for pastes). A "!" typed anywhere else, or pasted into existing text,
-    // keeps its literal meaning. The "!" lifts out of the text into the in-field glyph;
-    // the send string is identical either way.
+    // A "!" typed as the draft's first character, or pasted as the whole draft, enters bash mode;
+    // anywhere else it is literal. `pasteWasEmpty` comes from beforeinput because this event's e.data
+    // is null for a paste.
     if (!bashRef.current && e && e.inputType === "insertText" && e.data === "!" && el.selectionStart === 1 && el.value.startsWith("!")) {
       enterBash(el.value.slice(1));
       return closeSlash();
@@ -539,11 +496,11 @@ export function Composer({ disabled, status, retry }) {
       enterBash(el.value.slice(1));
       return closeSlash();
     }
-    if (bashRef.current) return; // no slash menu inside a shell command ("ls /tmp")
+    if (bashRef.current) return; // a "/" here is a path
     const m = el.value.match(/(?:^|\s)\/(\S*)$/);
     if (!m || !sid) return closeSlash();
     const items = await loadSlashItems(sid);
-    const m2 = el.value.match(/(?:^|\s)\/(\S*)$/); // re-validate: value may have changed during the await
+    const m2 = el.value.match(/(?:^|\s)\/(\S*)$/); // the value may have changed during the await
     if (!m2) return closeSlash();
     const token = (m2[1] ?? "").toLowerCase();
     const filtered = items.filter((c) => c.name.toLowerCase().includes(token));
@@ -554,12 +511,9 @@ export function Composer({ disabled, status, retry }) {
   function selectSlash(cmd) {
     const el = ref.current;
     if (!el || !cmd) return;
-    // Autocomplete replaces only the "/"-token being typed (the trailing /\S* the menu
-    // matched on), leaving any text before it intact — e.g. "use /som" → "use /some-skill ".
-    // /model and /effort are intercepted into a native selection sheet instead of being sent
-    // as text — the sheet drives the arg-form change and reports Claude's confirmation.
+    // These two open the native sheet instead of being sent as text.
     if (cmd.name === "model" || cmd.name === "effort") {
-      if (!slash.current.front) el.value = el.value.replace(/\/\S*$/, ""); // All skills: no typed token to drop
+      if (!slash.current.front) el.value = el.value.replace(/\/\S*$/, ""); // All skills: no typed token
       grow();
       syncHasText();
       slash.current.open = false;
@@ -568,22 +522,20 @@ export function Composer({ disabled, status, retry }) {
       return;
     }
     if (slash.current.front) return insertSkill("/" + cmd.name);
-    el.value = el.value.replace(/\/\S*$/, "/" + cmd.name + " "); // trailing space closes Claude's own native / menu in-pane
+    el.value = el.value.replace(/\/\S*$/, "/" + cmd.name + " "); // the trailing space closes Claude's own "/" menu in the pane
     grow();
     syncHasText();
     el.focus();
     slash.current.open = false;
     rerender();
   }
-  // Picked from the composer button's Attach. Choosing a file leaves bash mode (a shell
-  // command takes no attachments); the typed command stays as message text.
+  // A shell command takes no attachments.
   /** @param {File[]} files */
   function onFiles(files) {
     if (bashRef.current) leaveBashKeepingText();
     void addFiles(files);
   }
-  // A copied image arrives as a clipboard file. Text paste keeps the browser default, and so
-  // does a mixed clipboard (e.g. an image copied off a web page also carries text).
+  // A mixed clipboard (an image copied off a web page also carries text) keeps the default text paste.
   /** @param {ClipboardEvent} e */
   function onPaste(e) {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
@@ -591,8 +543,6 @@ export function Composer({ disabled, status, retry }) {
     if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
     void addFiles(files);
   }
-  // Images are downscaled and sent as images (Claude sees them); anything else — or an image
-  // the browser can't decode — goes up as a file whose path rides in the message.
   /** @param {File[]} files */
   async function addFiles(files) {
     const owner = selectedId.value;
@@ -605,12 +555,10 @@ export function Composer({ disabled, status, retry }) {
     if (owner !== selectedId.value) stageFiles(owner, added);
     else if (added.length) attachments.value = [...attachments.value, ...withUrls(added)];
   }
-  // Leave bash mode with the typed command kept as plain message text.
   function leaveBashKeepingText() {
     const el = ref.current;
     exitBash({ text: el ? el.value : "", focus: !!el && document.activeElement === el });
   }
-  // A skill from the composer button: to the draft's front, never sent (withSkill).
   /** @param {string} name */
   function insertSkill(name) {
     const el = ref.current;
@@ -624,8 +572,7 @@ export function Composer({ disabled, status, retry }) {
     slash.current = { open: items.length > 0, filtered: items, active: 0, front: true };
     rerender();
   }
-  // A touch outside the menu and the textarea closes it: an All skills menu has no typed
-  // token whose deletion would, and touch devices have no Escape.
+  // An All skills menu has no typed token to delete, and touch devices have no Escape.
   useEffect(() => {
     if (!slash.current.open) return;
     const onDown = (/** @type {PointerEvent} */ e) =>
@@ -633,7 +580,6 @@ export function Composer({ disabled, status, retry }) {
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [slash.current.open]);
-  // Empties text, attachments and bash mode; the notice's Undo puts all three back.
   function clearDraft() {
     const el = ref.current;
     if (!el) return;
@@ -654,8 +600,7 @@ export function Composer({ disabled, status, retry }) {
     });
     setTimeout(() => !undone && saved.items.forEach((a) => URL.revokeObjectURL(a.url)), 5500);
   }
-  // A tap on the composer button. Dictating from bash mode leaves it: spoken prose would
-  // otherwise run as a shell command.
+  // Spoken prose in bash mode would run as a shell command.
   function dictateTap() {
     if (bashRef.current && dict.current.phase === "idle") leaveBashKeepingText();
     void micTap();
@@ -665,43 +610,41 @@ export function Composer({ disabled, status, retry }) {
     attachments.value = attachments.value.filter((a) => a.url !== url);
     URL.revokeObjectURL(url);
   }
-  // Mic tap: starts recording, the next tap stops it, transcribes and appends to the draft.
-  // A click (not pointer events) so a hardware keyboard's Space/Enter and VoiceOver work too.
   async function micTap() {
     const d = dict.current;
     if (d.phase === "idle") markTakeStart();
     if (d.phase === "recording") return finishDictation();
-    if (d.phase !== "idle") return; // still acquiring the mic, or transcribing
-    const owner = selectedId.value; // the take belongs to the session it was started in
+    if (d.phase !== "idle") return;
+    const owner = selectedId.value;
     if (!owner) return;
     unlockMeter();
     d.phase = "arming";
     d.sid = owner;
-    const warm = setTimeout(() => setDictFace("warm"), 150); // only if acquiring the mic takes a moment
+    const warm = setTimeout(() => setDictFace("warm"), 150);
     try {
       await ensureMic();
     } catch (err) {
       traceCatch(err);
-      // Any thrown object's, not only an Error's: iOS's OverconstrainedError may not be one.
+      // iOS's OverconstrainedError may not be an Error.
       const name = err instanceof Object && "name" in err ? err.name : undefined;
       const message = err instanceof Object && "message" in err ? err.message : undefined;
       d.phase = "idle";
       setDictFace("idle");
       void micState().then((state) => dtrace("mic-error", { name, error: String(message), ...state }));
-      // A refusal has lasted until the app was relaunched (8 taps over 31 minutes on 11-29).
+      // A refusal can last until the app is relaunched.
       if (name === "NotAllowedError") return flashError("✗ iOS refused the mic — if it keeps happening, close Portkey and reopen it");
       return flashError(`✗ mic unavailable: ${message || err}`);
     } finally {
       clearTimeout(warm);
     }
-    const stream = mic.stream; // ensureMic resolves only with one kept
+    const stream = mic.stream;
     if (d.phase !== "arming" || !stream) return; // the thread was left while the mic was starting
-    // Only once the mic is ours: requested ahead of it in the same tap, every one of the first
-    // wake locks was followed by iOS refusing the mic, which then stayed refused until a relaunch.
+    // Only once the mic is ours: iOS refused the mic, until a relaunch, after wake locks requested
+    // first (docs/portkey.md § Dictation).
     d.releaseWake = holdScreenAwake();
     const track = stream.getAudioTracks()[0];
-    // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was
-    // captured rather than show red over a mic that hears nothing.
+    // A call, Siri or the OS taking the mic ends or mutes the track: transcribe what was captured
+    // rather than show red over a mic that hears nothing.
     if (track)
       track.onended = track.onmute = () => {
         if (dict.current.phase === "recording") void finishDictation();
@@ -711,13 +654,12 @@ export function Composer({ disabled, status, retry }) {
     d.phase = "recording";
     d.liveAt = performance.now();
     setDictFace("rec");
-    d.timer = setInterval(rerender, 250); // the face shows elapsed seconds
+    d.timer = setInterval(rerender, 250);
   }
   function stopDictationTimer() {
     const d = dict.current;
     clearInterval(d.timer);
     d.timer = undefined;
-    // A take the meter heard nothing of: a dead analyser, or a muted or wrong mic.
     if (d.stopMeter && d.stopMeter() === 0) dtrace("meter-silent", { ctx: meter.state });
     d.stopMeter = null;
     d.releaseWake?.();
@@ -726,7 +668,7 @@ export function Composer({ disabled, status, retry }) {
     const d = dict.current;
     const recorder = d.recorder;
     const forSid = d.sid;
-    if (!recorder || !forSid) return; // set together when the take started recording
+    if (!recorder || !forSid) return;
     d.phase = "busy";
     stopDictationTimer();
     setDictFace("busy");
@@ -742,9 +684,8 @@ export function Composer({ disabled, status, retry }) {
       return flashNotice("Too short — nothing recorded");
     }
     if (blob.size < 1024) {
-      // iOS can leave the kept stream "live" and unmuted yet delivering nothing, so ensureMic
-      // keeps it and every take records 0 chunks (3 in a row on 12-20). Dropping it makes the
-      // next tap acquire a fresh one. Read the track's state first: stopping it ends it.
+      // iOS can leave the kept stream "live" and unmuted while it delivers nothing. Dropping it makes
+      // the next tap acquire a fresh one. Read the track's state first: stopping it ends it.
       const was = await micState();
       if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
       mic.stream = null;
@@ -756,9 +697,7 @@ export function Composer({ disabled, status, retry }) {
     fd.append("audio", blob, "dictation");
     fd.append("mic", (mic.stream && mic.stream.getAudioTracks()[0]?.label) || "");
     let res;
-    // A dropped connection or a failed upstream call is retried with the same recording, so
-    // a network blip never means saying it all again. A 4xx (no audio, bad id) is final; no
-    // response at all keeps retrying for DICTATION_OFFLINE_MS.
+    // A 4xx (no audio, bad id) is final; no response at all keeps retrying for DICTATION_OFFLINE_MS.
     const t0 = Date.now();
     for (let attempt = 1; ; attempt++) {
       res = await postVerb(forSid, "dictate", fd, { signal: AbortSignal.timeout(60_000) });
@@ -770,7 +709,7 @@ export function Composer({ disabled, status, retry }) {
       dtrace("retry", { attempt, status, reason });
       await new Promise((r) => setTimeout(r, Math.min(attempt * 1500, 15_000)));
     }
-    done(); // the mic is free again while cleanup runs
+    done();
     if (!res.ok) return flashError(`✗ ${res.timedOut ? reasonText({ reason: "transcribe-failed" }, 0) : res.reason}`);
     if (!res.text) return flashNotice("Heard nothing — check the mic and try again");
     if (selectedId.value === forSid && liveComposer.land && liveComposer.land(forSid, res)) return;
@@ -778,15 +717,15 @@ export function Composer({ disabled, status, retry }) {
     saveDraft(forSid, prev ? `${prev.replace(/\s+$/, "")} ${res.text}` : res.text);
     flashNotice("Dictation saved to the draft of the session you dictated in");
   }
-  // Lands a transcript in this composer, which shows `forSid` — possibly not the composer
-  // that recorded it (see liveComposer). False when there's no box to land in.
+  // Possibly not the composer that recorded it (see liveComposer). False when there's no box to land
+  // in.
   /**
    * @param {string} forSid
    * @param {import("../../types").DictateResponse} res
    */
   function landDictation(forSid, res) {
     if (!ref.current) return false;
-    // Typing "!" mid-take turned the box into a bash command; prose there would run as one.
+    // "!" was typed mid-take: prose in a bash command would run as one.
     if (bashRef.current) return (flashError("✗ dictation not inserted: the composer is in bash mode"), true);
     const entry = { id: res.id, raw: res.text, final: res.text };
     insertDictation(res.text);
@@ -794,37 +733,32 @@ export function Composer({ disabled, status, retry }) {
     if (res.id) void cleanDictation(forSid, res.id, entry);
     return true;
   }
-  // Append to the end of the box, spaced from what's there — never at the caret, which a
-  // tap mid-message leaves behind and which put dictations mid-message.
+  // At the end, never at the caret: a tap mid-message leaves the caret there.
   /** @param {string} text */
   function insertDictation(text) {
     const el = ref.current;
-    if (!el) return; // landDictation checked the box is there
+    if (!el) return;
     const before = el.value;
     el.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
     el.setSelectionRange(el.value.length, el.value.length);
     grow();
     syncHasText();
   }
-  // Swap the raw transcript for the cleaned text — only while it's still in the box exactly
-  // as inserted, so an edit made during the cleanup always wins. Every outcome flashes, so
-  // "finished, nothing to fix" never looks like "still running".
+  // Applied only while the raw text is still in the box exactly as inserted, so an edit made during
+  // the cleanup wins. Every outcome flashes, so "nothing to fix" never looks like "still running".
   /** @param {string} forSid @param {string} id @param {Dictated} entry */
   async function cleanDictation(forSid, id, entry) {
     setCleaning((n) => n + 1);
-    // A failure keeps the raw transcript: cleanup is an improvement, not a requirement.
     const res = await post("/dictation/clean", { id }, { signal: AbortSignal.timeout(45_000) });
     setCleaning((n) => n - 1);
     const el = ref.current;
-    // Sent already, or dictated into another session's draft: nothing here to report on.
+    // Already sent, or another session is open.
     if (!dictations.current.includes(entry) || selectedId.value !== forSid || !el) return;
     if (!res.ok || !res.text) return flashNotice("Cleanup failed — kept as dictated");
     if (res.guarded) return flashNotice("Cleanup dropped words — kept as dictated");
     if (res.text === entry.raw) return flashNotice("✓ Cleanup: nothing to fix");
     const at = el.value.indexOf(entry.raw);
     if (at < 0 || el.value.indexOf(entry.raw, at + 1) >= 0) return flashNotice("Cleanup not applied — the text was edited");
-    // Keep the caret where the user is: past the dictation it shifts by the length change,
-    // inside it lands at the cleaned text's end, before it stays put.
     const rawEnd = at + entry.raw.length;
     const shift = (/** @type {number} */ p) => (p >= rawEnd ? p + res.text.length - entry.raw.length : p > at ? at + res.text.length : p);
     const [selStart, selEnd] = [el.selectionStart, el.selectionEnd];
@@ -840,12 +774,10 @@ export function Composer({ disabled, status, retry }) {
         : "✓ Cleanup: punctuation and layout",
     );
   }
-  // What dictation inserted vs what was finally sent (tuning signal). Hand fixes it learned
-  // as mis-hearings come back a few seconds later; a wrong one is undone from the notice.
   /** @param {string} forSid @param {string} sent @param {Dictated[]} list */
   async function logDictations(forSid, sent, list) {
     if (!list.length) return;
-    // Slow: the bridge answers after its term checks (≤20s).
+    // the bridge answers after its term checks (≤20s)
     const reply = await post("/dictation/outcome", { sessionId: forSid, dictations: list, sent }, { signal: slowTimeout() });
     if (!reply.ok || !reply.learned.length) return;
     const { learned } = reply;
@@ -859,16 +791,13 @@ export function Composer({ disabled, status, retry }) {
   function send() {
     const el = ref.current;
     if (!el) return;
-    // Bash mode sends the full `!cmd` string (the glyph's "!" re-attached, command
-    // trimmed so the optimistic bubble matches the folded turn's trimmed command) — the
-    // pane enters shell mode from the literal text, exactly as if typed there. A bare
-    // "!" with no command is nothing to send.
+    // Trimmed so the optimistic bubble matches the transcript's trimmed command.
     const text = bashRef.current ? "!" + el.value.trim() : el.value;
     const items = attachments.value;
     if ((bashRef.current ? !el.value.trim() : !text.trim()) && items.length === 0) return;
     const sid = selectedId.value;
     if (!sid) return;
-    // Read at send time: the Return-twice submit runs a `send` bound when the textarea was last replaced.
+    // From storage, not `macUsed`: the Return-twice submit runs a `send` from an older render.
     const usedDraft = readMacUsed()[sid];
     const dictated = dictations.current;
     const after = newestTurnAt(transcript.value?.turns);
@@ -884,29 +813,24 @@ export function Composer({ disabled, status, retry }) {
     el.value = "";
     grow();
     syncHasText();
-    closeSlash(); // a programmatic clear fires no input event, so onInput can't close it
-    el.blur(); // drop focus so the soft keyboard dismisses on submit
-    // Exit bash mode after dispatch; no refocus — the blur above dismissed the keyboard.
+    closeSlash(); // a programmatic clear fires no input event
+    el.blur(); // closes the soft keyboard
     if (bashRef.current) exitBash({ focus: false });
     void deliver(message, after);
   }
-  // Retry uses the same delivery and interrupt path, without reading or clearing
-  // the live draft. A decision or a session switch may have unmounted this box.
   useLayoutEffect(() => {
     retry.current = (message) => {
       if (!disabled && sid === selectedId.value && beginSend(message, sid)) void deliver(message);
     };
     return () => (retry.current = null);
   }, [sid, disabled]);
-  // Each optimistic bubble tracks its own attempt. The saved message must still
-  // recognize the original send, even if a later retry was definitely refused.
+  // On a retry `after` is now, so the bubble waits for its own attempt; `message.after` still
+  // recognizes the original send, which may have arrived.
   /** @param {SendableMessage} message */
   async function deliver(message, after = newestTurnAt(transcript.value?.turns)) {
     const { sid, text, items, usedDraft, dictated } = message;
-    // Optimistic status: a delivered message means the turn is (about to be) running —
-    // don't wait for the server's recompute to say so. Retires on confirmation/expiry.
-    // A prompt to an idle session opens a new exchange; until it lands the thread's live
-    // row must not take over the previous one (`liveOwned`). Read before the overlay below.
+    // A prompt to an idle session opens a new exchange; until it lands, the thread's live row must not
+    // take over the previous one (`liveOwned`). Read before the overlay below changes the status.
     const fresh = statusNow.current !== "running" && statusNow.current !== "waiting";
     const revertStatus = setStatusOverlay(sid, "running");
     /** @param {import("./actions.js").ActionFailure} failure */
@@ -933,8 +857,8 @@ export function Composer({ disabled, status, retry }) {
         return;
       }
       onSuccess();
-      entry.ackMs = Date.now() - entry.sentAt; // the bridge typed it — read by sendWait on retire
-      pendingSends.value = [...pendingSends.value]; // same entries, repainted solid
+      entry.ackMs = Date.now() - entry.sentAt;
+      pendingSends.value = [...pendingSends.value]; // repaints with ackMs set
       const command = text.trim().startsWith("!") || isSlashCommand(text);
       if ((ok.queued || command) && pendingSends.value.includes(entry)) {
         const delivered = { queued: !!ok.queued, ...(command && { deliveredAt: Date.now() }) };
@@ -942,8 +866,6 @@ export function Composer({ disabled, status, retry }) {
       }
       return;
     }
-    // Attachment send: multipart upload + an optimistic copy of the turn (thumbnails, file
-    // chips, caption) that the transcript refresh retires once the real turn lands.
     const fd = new FormData();
     fd.append("text", text);
     if (usedDraft) fd.append("usedDraft", usedDraft);
@@ -959,8 +881,8 @@ export function Composer({ disabled, status, retry }) {
       fresh,
     };
     pendingImageSends.value = [...pendingImageSends.value, entry];
-    // Files go up at full size: a slow upload must not time out after the bridge has typed
-    // the message, or the failed send's Retry invites a second, duplicate send.
+    // A slow upload must not time out after the bridge has typed the message: the failed send's Retry
+    // would send it twice.
     const ok = await action(sid, "message", fd, {
       pushed: true,
       signal: files.length ? AbortSignal.timeout(FILE_SEND_TIMEOUT_MS) : undefined,
@@ -972,9 +894,9 @@ export function Composer({ disabled, status, retry }) {
       pendingImageSends.value = pendingImageSends.value.filter((e) => e !== entry);
     }
   }
-  // Bash mode's no-autocorrect attributes, set as attributes on whichever textarea is current.
   // Not Preact props: Preact writes these as DOM properties, where clearing one turns
-  // spellcheck/autocorrect off instead of back to the default.
+  // spellcheck/autocorrect off instead of back to the default. Every render, because the textarea can
+  // be replaced.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -989,32 +911,22 @@ export function Composer({ disabled, status, retry }) {
       else el.removeAttribute(name);
     }
   });
-  // After a flip: re-measure (the flip's own grow() saw the outgoing font), and fade the text
-  // and placeholder in so the font, size and glyph-offset change doesn't jump.
+  // Re-measure: the flip's own grow() saw the outgoing font. The fade hides the font and size jump.
   useLayoutEffect(() => {
     grow();
     if (!fadeText.current) return;
     fadeText.current = false;
     ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
   }, [bashMode]);
-  // Enter handling via NATIVE listeners (not Preact props) so the binding is unambiguous on
-  // iOS. We act on `beforeinput` (inputType insertLineBreak/Paragraph) — the reliable Return
-  // signal across iOS soft keyboards and hardware keyboards.
+  // Native `beforeinput` (insertLineBreak/insertParagraph) is the reliable Return signal across iOS
+  // soft and hardware keyboards.
   //
-  // Shift is read from the Enter keydown's e.shiftKey (requires autocapitalize="none", else
-  // iOS autocapitalize spuriously sets it true on the Enter right after a newline). BUT iOS
-  // only honors a HELD Shift for the FIRST Enter — it drops the modifier afterward, so a
-  // held Shift+Enter ×N reports shiftKey:true once then false. We can't detect those later
-  // Enters as shifted. So instead: a Shift+Enter starts a "shift run" (shiftRun) that treats
-  // every following Enter as a newline (never submit) until a real keystroke ends the run.
-  // Consequence: to submit right after a Shift+Enter without typing, use the Send button.
+  // Shift comes from the Enter keydown's e.shiftKey. That needs autocapitalize="none", or iOS sets it
+  // on the Enter right after a newline. iOS also drops a held Shift after the first Enter, so a
+  // Shift+Enter starts a "shift run" in which every Enter is a newline until another key is typed.
   //
-  // Plain Enter (no shift run) inserts a newline and arms; a second consecutive plain Enter
-  // submits (stripping that newline). Never submits an empty message.
-  //
-  // Bound to whichever textarea is current, not once: an in-place session switch can rebuild
-  // the whole `.composer` row (seen with the session-keyed MacDraftRow beside it). A new node,
-  // or a new session, starts with no Enter armed.
+  // Bound to whichever textarea is current, not once: an in-place session switch can rebuild the whole
+  // `.composer` row.
   useEffect(() => {
     const el = ref.current;
     if (!el || el === enterBoundTo.current) return;
@@ -1039,18 +951,14 @@ export function Composer({ disabled, status, retry }) {
           return closeSlash();
         }
       }
-      if (e.key === "Enter") enterShift.current = e.shiftKey; // fires before beforeinput
-      // Backspace on an empty bash field deletes the glyph — i.e. leaves bash mode.
+      if (e.key === "Enter") enterShift.current = e.shiftKey;
       if (bashRef.current && e.key === "Backspace" && el.value === "") {
         e.preventDefault();
         exitBash();
       }
     };
     const onBeforeInput = (/** @type {InputEvent} */ e) => {
-      // Pre-mutation snapshot for onInput's paste-into-empty bash-mode check.
       if (e.inputType === "insertFromPaste") pasteWasEmpty.current = el.value === "";
-      // Slash menu open: Enter picks the highlighted row instead of newline/submit. Reset the
-      // Enter state machine so no stale arm/run leaks across the menu.
       const s = slash.current;
       if (s.open && s.filtered.length && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) {
         e.preventDefault();
@@ -1060,22 +968,20 @@ export function Composer({ disabled, status, retry }) {
         return;
       }
       if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph") {
-        shiftRun.current = false; // a real keystroke (typing/delete) ends the shift run...
-        enterArmed.current = false; // ...and breaks the double-Enter run
+        shiftRun.current = false;
+        enterArmed.current = false;
         return;
       }
       if (enterShift.current || shiftRun.current) {
-        // A genuine Shift+Enter, or a held-Shift continuation iOS stripped the modifier from:
-        // newline, never submit.
         shiftRun.current = true;
         enterArmed.current = false;
         return;
       }
       if (enterArmed.current && el.value.trim() !== "") {
         enterArmed.current = false;
-        e.preventDefault(); // cancel the second newline
+        e.preventDefault();
         if (sendInFlight(selectedId.value)) return flashNotice("Still sending the previous message");
-        el.value = el.value.replace(/\n$/, ""); // drop the newline the first Enter added
+        el.value = el.value.replace(/\n$/, ""); // the newline the first Enter added
         send();
       } else {
         enterArmed.current = true;
@@ -1083,32 +989,25 @@ export function Composer({ disabled, status, retry }) {
     };
     el.addEventListener("keydown", onKeyDown);
     el.addEventListener("beforeinput", onBeforeInput);
-  }); // every render: a discarded node takes its listeners with it
+  }); // no cleanup: a discarded node takes its listeners with it
   useEffect(() => {
     closeSlash();
     disarmStop();
     enterArmed.current = false; // else one Enter in the next session would send its draft
     shiftRun.current = false;
-  }, [sid]); // reset the menu, any armed Stop and the Enter state on session switch
+  }, [sid]);
   useEffect(() => {
-    // A turn leaving "running" (the interrupt overlay, or the turn just ending):
-    // disarm so Stop never carries a stale arm into the next turn.
+    // A stale arm would make the next turn's first Stop tap fire.
     if (status !== "running") disarmStop();
   }, [status]);
-  useEffect(() => () => clearTimeout(disarmTimer.current), []); // clear the disarm timer on unmount
-  // Load the persisted draft when the composer (re)appears for a session — mount after
-  // navigating back from the list, an app reload, or a PWA eviction. On an in-place
-  // switch (notification tap, fork open) the outgoing session's text is already saved
-  // under its own key by syncHasText, so the box is handed to the new session wholesale:
-  // leftover text is replaced rather than carried over, where the next keystroke would
-  // persist it under the wrong session's draft. The prefill effect below runs after and
-  // keeps precedence (a rewind's text overwrites; a keepDraft fill goes above the draft).
+  useEffect(() => () => clearTimeout(disarmTimer.current), []);
+  // On an in-place switch the outgoing text is already saved under its own session, so replace the box
+  // wholesale: leftover text would be saved as the new session's draft. The prefill effect below must
+  // run after this one, since its text goes over or above the draft.
   useLayoutEffect(() => {
-    // A bash-mode draft round-trips: saved as the full `!cmd` send string, and
-    // setComposerText re-enters bash mode for any `!`-leading text.
     const d = sid ? readDrafts()[sid] : undefined;
     setComposerText(d ? d.text : "");
-    dictations.current = []; // they belonged to the outgoing session's draft
+    dictations.current = [];
   }, [sid]);
   const landRef = useRef(landDictation);
   landRef.current = landDictation;
@@ -1120,9 +1019,7 @@ export function Composer({ disabled, status, retry }) {
       if (liveComposer.land === land) liveComposer.land = null;
     };
   }, []);
-  // Leaving the thread or backgrounding the app mid-recording finishes the take; its text
-  // lands in the session's composer if it's open again by then, else in its saved draft.
-  // A mic still starting is abandoned (micTap checks the phase after acquiring).
+  // A mic still starting is abandoned: micTap checks the phase after acquiring.
   useEffect(() => {
     const onHide = () => void (document.hidden && dict.current.phase === "recording" && finishDictation());
     document.addEventListener("visibilitychange", onHide);
@@ -1133,18 +1030,15 @@ export function Composer({ disabled, status, retry }) {
       else if (d.phase === "arming") d.phase = "idle";
     };
   }, []);
-  // One-shot autofill (`composerPrefill`): drop a rewound or stopped message back into the box, as Claude does.
-  // Guarded on sessionId so a stale prefill never lands in the wrong session's composer; the
-  // steady-state/mount re-fire (value null) is a no-op.
-  // Restore the draft and focus in the same render as the Chat tap, before iOS loses the gesture.
+  // A layout effect, so the focus happens in the same render as the tap: iOS raises the keyboard only
+  // inside the gesture. The sessionId check keeps a stale prefill out of another session's composer.
   useLayoutEffect(() => {
     const p = composerPrefill.value;
     if (!p || p.sessionId !== sid) return;
     const el = ref.current;
     if (el) {
-      // An empty prefill ("Chat about this") exists only to focus the box and raise the
-      // keyboard — writing the "" would wipe whatever is typed and delete the saved draft.
-      // keepDraft: the user may have started a new message before a stopped one came back.
+      // An empty prefill ("Chat about this") only focuses the box: writing it would wipe the draft.
+      // keepDraft: a new message may have been started before a stopped one came back.
       if (p.text) setComposerText(p.keepDraft ? above(p.text, boxText()) : p.text, { focus: true });
       el.focus();
       if (!p.text) el.setSelectionRange(el.value.length, el.value.length);
@@ -1152,9 +1046,9 @@ export function Composer({ disabled, status, retry }) {
     composerPrefill.value = null;
   }, [composerPrefill.value]);
   const macDraft = transcript.value && transcript.value.macDraft;
-  // The used marker lasts until the Mac box shows a different draft. No draft at all ends it
-  // only once a send carried it: before that, a dialog over the box or a
-  // failed capture reads as none for a refresh.
+  // The used marker lasts until the Mac box shows a different draft. No draft at all ends it only once
+  // a send carried it: before that, a dialog over the box or a failed capture reads as none for a
+  // refresh.
   const macText = macDraft && macDraft.text;
   useEffect(() => {
     if (!macUsed) return;
@@ -1162,9 +1056,8 @@ export function Composer({ disabled, status, retry }) {
     if (macText ? sameDraftText(macText, macUsed) : sentMacUsed.get(sid) !== macUsed) return;
     markMacUsed("");
   }, [macText, macUsed]);
-  // "use": the Mac draft goes above anything typed, as its own paragraph.
   function useMacDraft() {
-    if (!macDraft) return; // the row offering "use" shows only with a draft
+    if (!macDraft) return;
     setComposerText(above((macDraft.shell ? "!" : "") + macDraft.text, boxText()), { focus: true });
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
@@ -1254,10 +1147,7 @@ export function Composer({ disabled, status, retry }) {
   `;
 }
 
-// The composer's one button (docs/portkey.md § Composer button). A tap dictates; a hold or
-// a swipe up opens a menu you slide through and lift on: Clear, Attach, All skills, pinned
-// skills. Lifting anywhere off a row cancels. With no dictation on the host a tap opens the
-// menu instead, its rows tappable.
+// The composer's one button: docs/portkey.md § Composer button.
 const CB_HOLD_MS = 260;
 const CB_ICONS = {
   mic: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1270,8 +1160,8 @@ const CB_ICONS = {
   slash: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 4L9 20" /></svg>`,
 };
 
-// Leave the live editor unmounted while Claude waits. No keyboard, paste, send or
-// dictation handlers can bypass the question, approval or dialog.
+// The live editor stays unmounted while Claude waits, so no keyboard, paste, send or dictation handler
+// can bypass the question, approval or dialog.
 const PENDING = {
   question: ["Question pending", "Answer the question or choose Chat about this."],
   approval: ["Approval pending", "Choose Allow or Deny to continue."],
@@ -1332,13 +1222,12 @@ function ComposerButton({
   onAllSkills,
   onFiles,
 }) {
-  const [menu, setMenu] = useState(/** @type {null | "drag" | "tap"} */ (null)); // "drag" (hold/swipe, lift picks) | "tap" (rows tappable)
-  const [active, setActive] = useState(/** @type {string | null | undefined} */ (null)); // the row under the finger
-  const [muted, setMuted] = useState(false); // finger off the menu: lifting cancels
-  const [armed, setArmed] = useState(/** @type {{ x: number, y: number } | null} */ (null)); // lifted on Attach, waiting for the picker's tap
+  const [menu, setMenu] = useState(/** @type {null | "drag" | "tap"} */ (null)); // "drag": lifting picks a row; "tap": rows are tapped
+  const [active, setActive] = useState(/** @type {string | null | undefined} */ (null));
+  const [muted, setMuted] = useState(false);
+  const [armed, setArmed] = useState(/** @type {{ x: number, y: number } | null} */ (null)); // lifted on Attach, waiting for the tap that opens the picker
   const wrapRef = useRef(/** @type {HTMLDivElement | null} */ (null));
-  // The voice-level ring reads --lvl, set straight on the element: a re-render per frame
-  // would redraw the whole composer.
+  // Set straight on the element: a re-render per frame would redraw the whole composer.
   useEffect(() => micLevel.subscribe((v) => wrapRef.current && wrapRef.current.style.setProperty("--lvl", v.toFixed(3))), []);
   const menuRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const fileRef = useRef(/** @type {HTMLInputElement | null} */ (null));
@@ -1347,8 +1236,8 @@ function ComposerButton({
     /** @type {{ x0: number, y0: number, t0: number, type: string, on: string, moved: boolean, opened: boolean, focused: Element | null, timer?: number } | null} */ (
       null
     ),
-  ); // the gesture in progress
-  const live = face !== "idle"; // dictation in progress: a tap stops it, no menu
+  );
+  const live = face !== "idle";
   const inert = disabled && !live;
   const center = () => {
     const el = wrapRef.current;
@@ -1356,11 +1245,9 @@ function ComposerButton({
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, r };
   };
-  // Inside the VISIBLE viewport: with the keyboard up iOS pans the page, and a menu anchored
-  // above the button would run off the top. Rows tighten before the menu gives up its top.
-  // While it pans, iOS reports visualViewport.offsetTop equal to the page scroll, so the
-  // visible top in getBoundingClientRect's frame is pageTop - scrollY (as in index.html's
-  // viewport diagnostics), and the fixed layer's own frame needn't be that one either.
+  // With the keyboard up iOS pans the page, and a menu above the button would run off the visible top.
+  // While it pans, iOS reports visualViewport.offsetTop equal to the page scroll, so the visible top
+  // in getBoundingClientRect's frame is pageTop - scrollY. The fixed layer can have its own frame.
   useLayoutEffect(() => {
     const m = menuRef.current;
     if (!m) return;
@@ -1379,8 +1266,8 @@ function ComposerButton({
     setActive(null);
     setMuted(false);
   };
-  // The hidden switch ticks the haptic as a swipe up slides its thumb (a scripted click
-  // never ticks on iOS — only a real switch moved by the finger). Re-arm it for the next swipe.
+  // The hidden switch gives the haptic tick when a swipe up slides its thumb: iOS ticks only for a
+  // real switch moved by the finger, never a scripted click. This re-arms it.
   const resetSwitch = () => setTimeout(() => switchRef.current && (switchRef.current.checked = false), 80);
   function open() {
     const s = g.current;
@@ -1389,10 +1276,9 @@ function ComposerButton({
     clearTimeout(s.timer);
     setMenu("drag");
   }
-  // `before`: what had focus at pointerdown. A dictate tap closes the keyboard: left up, iOS
-  // laid the page out as if it were down and the keyboard covered half the thread. A dictate
-  // tap also raised the keyboard on iOS now and then (cause unconfirmed; nothing here focuses
-  // the box), so a text field focused in the tap's wake is blurred and traced.
+  // `before`: what had focus at pointerdown. A dictate tap closes the keyboard: left up, iOS laid the
+  // page out as if it were down, so it covered half the thread. iOS also raises it on a dictate tap
+  // now and then (cause unconfirmed), hence keepKeyboardDown.
   /** @param {Element | null} [before] */
   function tap(before) {
     if (!(live || canDictate)) return setMenu("tap");
@@ -1400,20 +1286,19 @@ function ComposerButton({
     keepKeyboardDown();
     onDictate();
   }
-  // x, y: where the finger lifted, in the fixed layer's frame (where the armed button goes).
+  // x, y: where the finger lifted, in the fixed layer's frame.
   function fire(/** @type {string} */ act, x = 0, y = 0) {
     if (act === "clear") onClear();
-    // iOS opens a file picker only from a tap's user activation, and a drag never grants one.
+    // iOS opens a file picker only from a tap, never from a drag.
     else if (act === "attach") setArmed({ x, y });
     else if (act === "all") onAllSkills();
     else onSkill(act);
   }
-  // The menu's box and rows where they come to rest, ignoring the open animation's transform:
-  // hit-testing the drawn rows (elementFromPoint) moved them under the finger, so a flick
-  // lifted on /compact's spot within ~20ms of opening fired the row above it.
+  // Where the menu comes to rest, ignoring the open animation's transform: hit-testing the drawn rows
+  // (elementFromPoint) let them move under the finger, and a quick flick fired the wrong row.
   function menuBox() {
     const m = menuRef.current;
-    if (!m || !m.parentElement) return null; // the menu sits in its .cblayer while open
+    if (!m || !m.parentElement) return null;
     const layer = m.parentElement.getBoundingClientRect();
     const left = layer.left + m.offsetLeft;
     const top = layer.top + m.offsetTop;
@@ -1434,7 +1319,7 @@ function ComposerButton({
   }
   /** @param {import("./markup.js").ElementEvent<PointerEvent>} e */
   function onPointerDown(e) {
-    e.preventDefault(); // keeps the textarea focused, so the keyboard stays up for the menu (a dictate tap blurs it)
+    e.preventDefault(); // keeps the textarea focused, so the keyboard stays up for the menu
     if (inert || menu === "tap") return;
     if (e.pointerType !== "touch") wrapRef.current?.setPointerCapture(e.pointerId); // touch is captured implicitly
     g.current = {
@@ -1456,8 +1341,8 @@ function ComposerButton({
     const dx = e.clientX - s.x0;
     const dy = e.clientY - s.y0;
     if (!s.moved && Math.hypot(dx, dy) > 10) s.moved = true;
-    // Any drag with an upward component opens it without the wait: the rows sit up and to
-    // the right, so a flick at a pin leans right, and a near-vertical rule left it to the hold.
+    // Any upward lean, not near-vertical: the rows sit up and to the right, so a flick at a pin leans
+    // right.
     if (!s.opened && s.moved && dy < 0) open();
     if (!s.opened || !menuRef.current) return;
     const row = rowAt(e.clientX, e.clientY);
@@ -1479,7 +1364,7 @@ function ComposerButton({
     close();
     if (!row) return;
     const layer = row.closest(".cblayer")?.getBoundingClientRect();
-    if (!layer) return; // a row sits in its .cblayer
+    if (!layer) return;
     fire(row.dataset.act ?? "", e.clientX - layer.left, e.clientY - layer.top);
   }
   function onPointerCancel() {
@@ -1488,11 +1373,10 @@ function ComposerButton({
     g.current = null;
     close();
   }
-  // A drag menu closes only on its own gesture's pointerup/cancel, which reach .cbwrap through
-  // the touch's implicit capture. On iOS that pointerup seems to sometimes never arrive: the
-  // hold timer then opens the menu with no finger down, and the full-screen layer would swallow
-  // every later touch. A fresh tap on the layer can only mean that, so it closes — on click, not
-  // pointerdown: gone by then, the layer can let the tap's click land on Send (Chrome does).
+  // On iOS a gesture's pointerup sometimes seems never to arrive: the hold timer then opens the menu
+  // with no finger down, and its full-screen layer swallows every later touch. A fresh tap on the
+  // layer closes it, on click and not pointerdown: with the layer gone by then, the tap's click can
+  // land on Send.
   function rescue() {
     const s = g.current;
     dtrace(
@@ -1512,8 +1396,7 @@ function ComposerButton({
   /** @param {string} act */
   function tapRow(act) {
     close();
-    if (act === "attach")
-      fileRef.current && fileRef.current.click(); // a tap: the picker may open
+    if (act === "attach") fileRef.current && fileRef.current.click();
     else if (act) fire(act);
   }
   const rows = [
@@ -1561,7 +1444,7 @@ function ComposerButton({
         style="display:none"
         onChange=${(/** @type {import("./markup.js").ElementEvent<Event, HTMLInputElement>} */ e) => {
           const files = [...(e.currentTarget.files || [])];
-          e.currentTarget.value = ""; // allow re-picking the same file
+          e.currentTarget.value = ""; // allows picking the same file again
           if (files.length) onFiles(files);
         }}
       />
@@ -1606,14 +1489,9 @@ function ComposerButton({
   `;
 }
 
-// The Mac's unsent draft, one row above the composer: tag, the draft on one line, "use" at
-// the thumb. Tapping the row opens the whole draft in place. A send leaves it stashed at the
-// Mac (prepareInput), so the row offers nothing but "use" — or "Mac only" where the bridge
-// says a copy can't stand in for the draft (`macOnly`: a paste/image placeholder, a wrapped
-// shell command, a draft too tall to cut). A used copy hides the row until the composer is
-// emptied or the Mac draft changes (`claude0-mac-used`). A shell draft can't share the composer with typed prose, nor prose with a typed bash
-// command (the merge would leave bash mode): there "use" waits for an empty composer.
-// A stash alone (its text isn't on screen) gets a notice row: the next send cuts it (`cutHeldStash`).
+// "use" shows unless the bridge says a copy can't stand in for the draft (`macOnly`), or the merge
+// would mix prose with a shell command: then it waits for an empty composer. A stash alone gets a
+// notice, since the next send cuts it and its text isn't on screen.
 /** @param {{ draft: import("../../types").MacDraft | null, typed: boolean, bash: boolean, onUse: () => void }} props */
 function MacDraftRow({ draft, typed, bash, onUse }) {
   const [open, setOpen] = useState(false);

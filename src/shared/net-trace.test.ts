@@ -39,7 +39,7 @@ test("a fetch the app aborted on purpose is not a failure", () => {
   const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
   expect(fetchFailure({ ...base, error: abort })).toBeNull();
   expect(fetchFailure({ ...base, error: abort, signal: { reason: { name: "AbortError" } } })).toBeNull();
-  // Read by shape, not class: a rejection that is not an Error instance still names its kind.
+  // Read by shape: a rejection that is not an Error instance still names its kind.
   expect(fetchFailure({ ...base, error: { name: "AbortError" } })).toBeNull();
   expect(fetchFailure({ ...base, error: "offline" })).toMatchObject({ error: "Error" });
 });
@@ -51,9 +51,8 @@ test("an iOS timeout, which WebKit rejects as AbortError, is recorded as a timeo
 });
 
 test("a stream gap counts only the time the app was on screen", () => {
-  // Down while backgrounded, back 1s after foregrounding: the normal resume, not an outage.
+  // Back 1s after foregrounding: the normal resume, not an outage.
   expect(streamGap({ downAt: T0, now: T0 + 60_000, foregroundAt: T0 + 59_000 })).toBeNull();
-  // Down for 2m40s, 2m30s of it in front of the user.
   expect(streamGap({ downAt: T0, now: T0 + 160_000, foregroundAt: T0 + 10_000 })).toEqual({
     kind: "stream",
     at: "2026-11-19T23:14:00.000Z",
@@ -103,5 +102,5 @@ test("withoutSent drops what a flush sent by content, keeping what a capped appe
   const sent = Array.from({ length: NET_TRACE_CAP }, (_, i) => ({ n: `sent${i}` }));
   const now = appendCapped(appendCapped(sent, { n: "late1" }), { n: "late2" }); // the two oldest sent fell out
   expect(withoutSent(now, sent)).toEqual([{ n: "late1" }, { n: "late2" }]);
-  expect(now.slice(sent.length)).toEqual([]); // the positional drop this replaces lost both
+  expect(now.slice(sent.length)).toEqual([]); // dropping by position would lose both
 });

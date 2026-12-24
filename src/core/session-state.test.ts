@@ -1,10 +1,3 @@
-/**
- * I/O coverage for the native session-status reader. `loadNativeStatuses(dir)` is
- * pure on its `dir` arg, so fixtures are `<pid>.json` files written to a fresh
- * temp dir. `process.pid` stands in for a guaranteed-live pid; `999999` for a dead
- * one.
- */
-
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,6 +27,7 @@ function writeFile(name: string, obj: Record<string, unknown>): void {
   writeFileSync(join(dir, name), JSON.stringify(obj));
 }
 
+// `process.pid` stands in for a live pid, 999999 for a dead one.
 const base = {
   sessionId: "S",
   cwd: "/x",
@@ -78,7 +72,7 @@ test("duplicate sessionId: larger updatedAt wins", async () => {
   writeFile("old.json", { ...base, sessionId: "dup", status: "busy", updatedAt: 100 });
   writeFile("new.json", { ...base, sessionId: "dup", status: "idle", updatedAt: 200 });
   const map = await loadNativeStatuses(dir);
-  expect(map.get("dup")).toBe("ready"); // idle (updatedAt 200) beats busy (100)
+  expect(map.get("dup")).toBe("ready");
 });
 
 test("liveProcessStartedAt: the live interactive process's start; null when none runs", async () => {
@@ -110,10 +104,6 @@ test("missing dir returns empty map without throwing", async () => {
   expect(map.size).toBe(0);
 });
 
-// --- nativeSessionIdByPid — the fork's REAL id, keyed by pid ---------------------
-// A --fork-session pane's SessionStart hook records the PARENT id; the fork's own
-// id lives only in Claude's per-pid native file. This is how Claude0 recovers it.
-
 test("nativeSessionIdByPid returns the id from the pid's native file", async () => {
   writeFile("12461.json", { ...base, pid: 12461, sessionId: "fork-real-id", status: "idle" });
   expect(await nativeSessionIdByPid(12461, dir)).toBe("fork-real-id");
@@ -143,8 +133,6 @@ test("nativeSessionIdByPid: malformed file → null without throwing", async () 
   expect(await nativeSessionIdByPid(501, dir)).toBeNull();
 });
 
-// --- resolveStatus — native › event › scraper, with the parked-job exception ---
-
 test("native wins over event and scraper", () => {
   expect(resolveStatus("waiting", "running", "ready", false)).toEqual({ status: "waiting", source: "native" });
   expect(resolveStatus("running", "ready", "ready", false)).toEqual({ status: "running", source: "native" });
@@ -159,28 +147,22 @@ test("with neither, the scraper is the verdict", () => {
 });
 
 test("a live spinner beats native 'ready' — the parked-job case", () => {
-  // While a parked job renders into the pane, the parent session is honestly idle
-  // → "ready", so only the viewport shows that the pane is working.
   expect(resolveStatus("ready", null, "running", true)).toEqual({ status: "running", source: "scraper" });
   expect(resolveStatus("ready", "ready", "running", true)).toEqual({ status: "running", source: "scraper" });
 });
 
 test("without a live parked job, a scraped spinner never beats native 'ready'", () => {
-  // Two idle sessions once scraped as running for 5 minutes with no transcript
-  // activity, resetting their Needs You age.
   expect(resolveStatus("ready", null, "running", false)).toEqual({ status: "ready", source: "native" });
 });
 
 test("the override is narrow: scraper never demotes native, and only 'ready' is overridable", () => {
-  // Scrolled-away viewport scrapes as "ready" — native must still win.
+  // A scrolled-away viewport scrapes as "ready".
   expect(resolveStatus("running", null, "ready", true)).toEqual({ status: "running", source: "native" });
-  // A stale "waiting" is not the absence of activity, so it isn't second-guessed.
+  // "waiting" is not the absence of activity, so it isn't second-guessed.
   expect(resolveStatus("waiting", null, "running", true)).toEqual({ status: "waiting", source: "native" });
-  // Scraper "waiting" is pattern-matched text — not positive enough to beat native.
+  // A scraped "waiting" is pattern-matched text, too weak to beat native.
   expect(resolveStatus("ready", null, "waiting", true)).toEqual({ status: "ready", source: "native" });
 });
-
-// --- parkedJobSessions — parent → the bg session rendering in its pane -----------
 
 test("parkedJobSessions joins parent.parkedJobId to the job's own sessionId", async () => {
   writeFile("100.json", { ...base, pid: process.pid, sessionId: "parent", status: "idle", parkedJobId: "377d01ee" });

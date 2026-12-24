@@ -1,4 +1,3 @@
-// History: the windowless archive, browsed by day or searched.
 import { signal } from "@preact/signals";
 import { useLayoutEffect } from "preact/hooks";
 import { fmtDay } from "/time-ago.js";
@@ -19,17 +18,16 @@ import { traceCatch } from "./trace.js";
  */
 
 /** @type {import("@preact/signals").Signal<(HistoryPayload & { q: string, repo: string }) | null>} */
-const history = signal(null); // /history payload {rows, before, repos} | null = loading
-const historyQuery = signal(""); // search box text (debounced into refreshHistory)
-const historyRepo = signal(""); // active repo chip ("" = all)
-const historyMore = signal(false); // a page-append fetch is in flight
+const history = signal(null); // null = loading
+const historyQuery = signal("");
+const historyRepo = signal(""); // "" = all
+const historyMore = signal(false); // fetching the next page
 const historyError = signal(false);
 /** @type {{ top: number, left: number | undefined } | null | undefined} */
-let position; // History unmounts while Detail is open
+let position; // kept here because History unmounts while Detail is open
 
-// Fetch-on-open by design (no SSE): an archive rarely changes while you look at it, and
-// one that did shows on the next open, search or chip tap.
-let historySeq = 0; // supersede stale responses while typing
+// Fetched on open, with no SSE: an archive rarely changes while you look at it.
+let historySeq = 0;
 /** @param {{ before?: number | null }} [opts] */
 async function refreshHistory(opts = {}) {
   const seq = ++historySeq;
@@ -45,7 +43,7 @@ async function refreshHistory(opts = {}) {
     if (!r.ok) throw new Error(String(r.status));
     /** @type {HistoryPayload} */
     const data = await bridgeJson(r);
-    if (seq !== historySeq) return; // a newer query/page fetch superseded this one
+    if (seq !== historySeq) return;
     if (opts.before && history.value) data.rows = [...history.value.rows, ...data.rows];
     history.value = { ...data, q, repo };
   } catch (err) {
@@ -89,8 +87,6 @@ function openHistoryRow(row, query, root) {
   open(row.id, { jump: query ? { id: row.id, query, field: row.matchField, snippet: row.matchSnippet } : null });
 }
 
-// Snippet text with the first query word that appears in it wrapped for highlight —
-// the "why did this row match" cue. Built as elements, never raw HTML.
 /** @param {string} snippet @param {string} query @param {import("../../types").MatchField | undefined} field */
 function highlightSnippet(snippet, query, field) {
   const hit = snippetHit(snippet, query, field);
@@ -98,9 +94,6 @@ function highlightSnippet(snippet, query, field) {
   return html`${snippet.slice(0, hit.start)}<span class="hl">${hit.word}</span>${snippet.slice(hit.start + hit.word.length)}`;
 }
 
-// History: the windowless archive. Browse = day-grouped by recency with infinite
-// scroll; search = one flat relevance-ranked page with match snippets. Repo chips
-// narrow either mode. Rows open the (read-only) thread; restore lives in its dock.
 export function History() {
   const h = history.value;
   const q = historyQuery.value.trim();
@@ -113,12 +106,11 @@ export function History() {
     const chips = root.querySelector(".chips");
     if (chips) chips.scrollLeft = position.left ?? 0;
   }, []);
-  // Never open a previous query's snippet using the text now in the search box.
+  // Never open a previous query's snippet with the text now in the search box.
   const stale = h && (h.q !== q || h.repo !== historyRepo.value);
   const rows = h && !stale ? h.rows : [];
 
-  // Chips: Recent repos first (the new-session picker's order), then by match count. The
-  // server only facets your own repos (`historyPayload`) — temp/scratch clones get no chip.
+  // The server counts only your own repos (`historyPayload`), so temp and scratch clones get no chip.
   const chips = h
     ? [...h.repos].sort((a, b) => repoRank(a.repo) - repoRank(b.repo) || b.count - a.count || a.repo.localeCompare(b.repo))
     : [];
@@ -137,8 +129,6 @@ export function History() {
   /** @param {HistoryRow} row */
   const renderRow = (row) => {
     const title = listTitle(row);
-    // Search shows WHY it matched; browse shows how the session ended.
-    // Never echo the title as the sub-line.
     const rawSub = q && row.matchSnippet ? row.matchSnippet : row.lastAssistant || "";
     const sub = rawSub && rawSub !== title ? rawSub : "";
     return html`
@@ -157,8 +147,8 @@ export function History() {
       </button>`;
   };
 
-  // Browse mode groups by day (counts are of loaded rows; they fill in as you scroll).
-  // Search results stay flat: relevance order isn't chronological.
+  // Search results stay flat: relevance order isn't chronological. The counts are of loaded rows, so
+  // they grow as you scroll.
   /** @type {{ label: string, rows: HistoryRow[] }[]} */
   const groups = [];
   if (!q) {

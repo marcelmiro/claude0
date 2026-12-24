@@ -1,25 +1,16 @@
 /**
- * Durable inbox state — the authored layer of ADR 0013 (dispositions, done,
- * provenance links, handoff offers, scheduled checks) plus an event log, in
- * SQLite via bun:sqlite (no new deps).
+ * The inbox's authored facts (dispositions, done, links, handoff offers, scheduled checks) and
+ * an event log, in SQLite (ADR 13).
  *
- * Why a database where the rest of Claude0 uses files: the inbox is the one
- * domain with genuinely concurrent read-modify-write over SHARED rows — the
- * daemon, its discovery child, the bridge and hook commands all mutate the
- * same rows. The per-file-per-key pattern (verdicts/,
- * panes/) solves single-fact races but not transactions. WAL + busy_timeout
- * is the textbook answer for local multi-process state.
+ * A database, unlike claude0's other state: the daemon, its discovery child, the bridge and hook
+ * commands read-modify-write the same rows, which needs transactions. One file per key solves
+ * only single-fact races.
  *
- * The event log is load-bearing, not telemetry: discovery keeps a row the user
- * restored by its latest event (`lastEvent`), and a handoff's launch check reads
- * the prompts past snoozes carried (`wakePrompts`). Both need history, which a
- * snapshot overwrites.
+ * The event log is load-bearing: discovery keeps a row the user restored by its latest event
+ * (`latestEvent`), and a spawn's launch check reads the prompts past snoozes carried (`wakePrompts`).
  *
- * What stays OUT: current activity (status, ages, PR cache) is derived state
- * owned by whoever computes it — it lives in the `snapshot` table as opaque
- * JSON per session, replaced each refresh (fact-holding rows survive the
- * replace — see saveSnapshot). This store never interprets it; schema churn
- * there must not mean migrations here.
+ * The `snapshot` table is derived activity, opaque JSON this store never interprets, so a
+ * change to its shape needs no migration here.
  */
 import { Database } from "bun:sqlite";
 import { PATHS } from "./config";
@@ -37,33 +28,32 @@ export interface HandoffOffer {
   createdAt: number;
 }
 
-export type DispositionKind = "snoozed" | "blocked";
+type DispositionKind = "snoozed" | "blocked";
 
-/** A snooze carries its wake time (ms); a block has none. */
+/** `until`: epoch ms. */
 export type DispositionRow = DispositionFields & ({ kind: "snoozed"; until: number } | { kind: "blocked"; until: null });
 
 export interface DispositionFields {
   sessionId: string;
-  /** Blocked: the free-text reason. Snoozed: its wake prompt, which its check delivers, or null
-   * for a plain snooze (docs/inbox.md, Daemon and wakes). */
+  /** Blocked: the reason. Snoozed: its wake prompt, or null for a plain snooze (docs/inbox.md § Daemon and wakes). */
   note: string | null;
   createdAt: number;
-  /** A woken snooze already auto-reopened its pane — never spawn twice. */
+  /** The wake already reopened its pane: never spawn twice. */
   autoResumed: boolean;
-  /** The portkey device that set a snooze (wake push routes to it) — null = Mac-set. */
+  /** The portkey device that set the snooze, where its wake push goes; null = set on the Mac. */
   deviceId: string | null;
 }
 
-/** A wake prompt a session scheduled for itself (`snooze-self`): delivered at `at` (`checkPass`, core/inbox-wake.ts). */
-export interface CheckRow {
+/** A wake prompt a session scheduled for itself (`snooze-self`), delivered by `checkPass` (core/inbox-wake.ts). */
+interface CheckRow {
   sessionId: string;
   at: number;
   prompt: string;
   createdAt: number;
 }
 
-/** Each event type's `meta` column, as `event` writes it and `latestEvent` reads it back; `undefined` = no meta. */
-export interface InboxEventMeta {
+/** Each event type's `meta`; `undefined` = no meta. */
+interface InboxEventMeta {
   snooze: { until: number; wakePrompt?: string };
   block: { note: string };
   unpark: { reason: "manual" | "peer-message" | "reply"; was: DispositionKind };
@@ -74,12 +64,11 @@ export interface InboxEventMeta {
   transition: { from: string | null; to: string; source: string };
 }
 
-/** An event as `latestEvent` returns it: meta null when absent or unparseable. */
+/** `meta` is null when absent or unparseable. */
 export type LatestEvent = {
   [T in keyof InboxEventMeta]: { type: T; meta: Exclude<InboxEventMeta[T], undefined> | null };
 }[keyof InboxEventMeta];
 
-/** A stored offer, or null when the row doesn't hold one (`offerHandoff` writes the whole offer). */
 function parseHandoffOffer(text: string): HandoffOffer | null {
   const v = parseJson(text);
   return isRecord(v) &&
@@ -119,7 +108,6 @@ const UNPARK_REASONS: Record<InboxEventMeta["unpark"]["reason"], true> = { manua
 const ARCHIVE_REASONS: Record<NonNullable<InboxEventMeta["archive"]>["reason"], true> = { "pane-closed": true, replaced: true };
 const CHECK_DONE_HOWS: Record<InboxEventMeta["check_done"]["how"], true> = { sent: true, resumed: true };
 
-/** The event a row holds, its meta kept when it has the shape `event` writes for that type; null for a type `InboxEventMeta` doesn't name. */
 function latestEventOf(type: string, m: unknown): LatestEvent | null {
   if (!isOneOf(type, EVENT_TYPES)) return null;
   const v = isRecord(m) ? m : {};
@@ -153,7 +141,7 @@ function latestEventOf(type: string, m: unknown): LatestEvent | null {
   }
 }
 
-export interface InboxEvent {
+interface InboxEvent {
   id: number;
   sessionId: string;
   at: number;
@@ -212,8 +200,8 @@ export class InboxStore {
   readonly db: Database;
 
   constructor(path: string = `${PATHS.dir}/inbox.db`, { existingOnly = false } = {}) {
-    // Dev bridges can execute verbs, but only the installed services may initialize or
-    // migrate the shared DB. Compare columns rather than historical CREATE text.
+    // A dev bridge may run verbs, but only the installed services may create or migrate the shared
+    // DB. Columns are compared, because the stored CREATE text is the historical one.
     if (existingOnly) {
       using expected = new Database(":memory:");
       expected.exec(SCHEMA);
@@ -230,8 +218,8 @@ export class InboxStore {
       return;
     }
     this.db = new Database(path, { create: true });
-    // WAL: concurrent readers + one writer; busy_timeout instead of SQLITE_BUSY
-    // throws when the refresher's write overlaps a verb.
+    // WAL: readers alongside one writer. busy_timeout waits out an overlapping write instead of
+    // throwing SQLITE_BUSY.
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
   }
@@ -240,10 +228,7 @@ export class InboxStore {
     this.db.close();
   }
 
-  /**
-   * PRAGMA data_version: bumps when ANOTHER connection commits — a free
-   * change-poll for long-lived readers (own writes refresh explicitly).
-   */
+  /** Bumps only when another connection commits: a connection's own writes don't show here. */
   dataVersion(): number {
     return this.db.query<{ data_version: number }, []>("PRAGMA data_version").get()?.data_version ?? 0;
   }
@@ -259,12 +244,9 @@ export class InboxStore {
       .run(sessionId, at, type, meta === undefined ? null : JSON.stringify(meta));
   }
 
-  // ── verbs (each refuses invalid targets, mirrors ADR semantics) ──────────
-
   /**
-   * Park until `until`. Re-snoozing re-arms the wake auto-reopen and replaces the wake prompt. A wake
-   * prompt is also scheduled as a check, which delivers it: unlike the snooze, it outlives a reply,
-   * an unpark or a peer wake.
+   * Re-snoozing re-arms the wake and replaces the wake prompt. The prompt is also scheduled as a
+   * check, which delivers it: unlike the snooze, a check outlives a reply, a reopen or a peer wake.
    */
   snooze(sessionId: string, until: number, now: number, deviceId: string | null = null, wakePrompt: string | null = null): boolean {
     return this.db.transaction(() => {
@@ -306,10 +288,6 @@ export class InboxStore {
     })();
   }
 
-  /**
-   * Drop the disposition, logging why (`reason`). Returns the kind it had, or
-   * null if none.
-   */
   clearDisposition(sessionId: string, now: number, reason: InboxEventMeta["unpark"]["reason"]): DispositionKind | null {
     return this.db.transaction(() => {
       const prev = this.db.query<{ kind: DispositionKind }, [string]>("SELECT kind FROM dispositions WHERE session_id = ?").get(sessionId);
@@ -321,8 +299,8 @@ export class InboxStore {
   }
 
   /**
-   * Explicit unpark (Unsnooze, Unblock): cancels a snooze's pending check with it. A reply, or
-   * reopening the session, clears only the disposition and leaves the check.
+   * Unsnooze or Unblock by hand: cancels a snooze's pending check with it. A reply, or reopening
+   * the session, clears only the disposition and leaves the check.
    */
   unpark(sessionId: string, now: number): DispositionKind | null {
     return this.db.transaction(() => {
@@ -332,11 +310,11 @@ export class InboxStore {
     })();
   }
 
-  /** Done. Clears any disposition; idempotent-refuses a second archive. */
+  /** False when it was already archived. */
   archive(sessionId: string, now: number, meta?: { reason: "pane-closed" | "replaced" }): boolean {
     return this.db.transaction(() => {
-      // An explicit Done drops a pending check, even on a row a closed pane already archived;
-      // a closed pane or a /clear in it doesn't (the check resumes the session).
+      // An explicit Done drops a pending check, even on a row a closed pane already archived. A
+      // closed pane or a /clear doesn't: the check resumes the session.
       if (!meta) this.db.query("DELETE FROM checks WHERE session_id = ?").run(sessionId);
       this.db.query("DELETE FROM handoffs WHERE parent_id = ?").run(sessionId);
       if (this.isArchived(sessionId)) return false;
@@ -347,7 +325,6 @@ export class InboxStore {
     })();
   }
 
-  /** Undo done — back to Needs you (pane resurrection is NOT this store's job). */
   unarchive(sessionId: string, now: number): boolean {
     return this.db.transaction(() => {
       const hit = this.db.query("DELETE FROM archived WHERE session_id = ? RETURNING session_id").get(sessionId);
@@ -358,11 +335,9 @@ export class InboxStore {
   }
 
   /**
-   * Claim the wake auto-reopen for this snooze stretch — at most one caller
-   * wins (the WHERE is the lock), so overlapping wakers can't double-spawn a
-   * pane. Returns false when already claimed. A re-snooze re-arms the claim.
-   * `snoozedAt` names the stretch the caller saw as due: a re-snooze since then
-   * (a new `created_at`, a later wake) is not claimed, so it wakes on its own time.
+   * At most one caller wins (the WHERE is the lock), so overlapping wakers can't open two panes.
+   * `snoozedAt` names the snooze the caller saw as due: one re-snoozed since then isn't claimed
+   * and wakes on its own time.
    */
   markAutoResumed(sessionId: string, snoozedAt: number, now: number): boolean {
     const hit = this.db
@@ -376,10 +351,9 @@ export class InboxStore {
   }
 
   /**
-   * The session was reopened (Enter in its preview, portkey's restore) or messaged by a peer
-   * (core/peer-wake.ts): clear its snooze, block and archive. Callers wait until the launch
-   * succeeded, so a failed one keeps them. A snooze's pending check stays: the work the session scheduled
-   * for itself still happens. Returns whether it was archived.
+   * Clears the snooze, block and archive; returns whether it was archived. Callers wait until the
+   * launch succeeded, so a failed one keeps them. A snooze's pending check stays: the work the
+   * session scheduled for itself still happens.
    */
   reopen(sessionId: string, now: number, reason: "manual" | "peer-message" = "manual"): boolean {
     return this.db.transaction(() => {
@@ -398,11 +372,10 @@ export class InboxStore {
   }
 
   /**
-   * A check delivered (sent to the live session, or resumed with). It is its snooze's wake, so a
-   * snooze still standing is marked auto-resumed: `wakePass` never reopens it a second time, and
-   * the run reads as a wake prompt's (`isWakePromptRun`). `createdAt` names the check: a newer
-   * one the session scheduled meanwhile is not this one. False = already gone: someone else
-   * claimed, dropped or replaced it.
+   * The check is its snooze's wake, so a snooze still standing is marked auto-resumed: `wakePass`
+   * never reopens it a second time, and the run reads as a wake prompt's (`isWakePromptRun`).
+   * `createdAt` names the check: a newer one scheduled meanwhile stays. False = already claimed,
+   * dropped or replaced.
    */
   clearCheck(sessionId: string, createdAt: number, now: number, how: "sent" | "resumed"): boolean {
     return this.db.transaction(() => {
@@ -414,15 +387,10 @@ export class InboxStore {
     })();
   }
 
-  /**
-   * An OBSERVED status edge and the status source that called it (Claude's native
-   * file, the hook log, the pane scraper, or a script-wait hold).
-   */
+  /** `source`: what called the edge (Claude's native file, the hook log, the pane scraper, a script-wait hold). */
   transition(sessionId: string, now: number, from: string | null, to: string, source: string): void {
     this.event(sessionId, now, "transition", { from, to, source });
   }
-
-  // ── reads ────────────────────────────────────────────────────────────────
 
   isArchived(sessionId: string): boolean {
     return !!this.db.query("SELECT 1 FROM archived WHERE session_id = ?").get(sessionId);
@@ -453,24 +421,18 @@ export class InboxStore {
           deviceId: r.device_id,
         };
         if (r.kind === "blocked") return [[r.session_id, { ...fields, kind: "blocked", until: null }]];
-        // snooze() always writes a wake time: a snoozed row without one isn't a snooze.
+        // snooze() always writes a wake time, so a snoozed row without one isn't a snooze.
         return r.until === null ? [] : [[r.session_id, { ...fields, kind: "snoozed", until: r.until }]];
       }),
     );
   }
 
-  /** sessionId → archivedAt. Full history; callers window it (24h = RECENT). */
+  /** All of history: callers cut it to Recent's 24h. */
   archivedAt(): Map<string, number> {
     const rows = this.db.query<{ session_id: string; archived_at: number }, []>("SELECT session_id, archived_at FROM archived").all();
     return new Map(rows.map((r) => [r.session_id, r.archived_at]));
   }
 
-  /**
-   * The newest event for a session, meta parsed. Drives the refresher's
-   * preserve rule: a row restored by explicit user action (unarchive, manual
-   * unpark) has neither disposition nor pane, and would otherwise vanish on
-   * the next snapshot replace.
-   */
   latestEvent(sessionId: string): LatestEvent | null {
     const r = this.db
       .query<{ type: string; meta: string | null }, [string]>(
@@ -490,16 +452,10 @@ export class InboxStore {
     return rows.map((r) => ({ id: r.id, sessionId: r.session_id, at: r.at, type: r.type, meta: r.meta }));
   }
 
-  /**
-   * Reply observed: the parked/archived overlay no longer describes reality.
-   * Drops any disposition and archive in one transaction — the single
-   * implementation of the "reply observed" rule for discovery's gate.
-   * Returns the disposition kind cleared, null if none.
-   */
   replyObserved(sessionId: string, now: number, lastSeen: number): DispositionKind | null {
     return this.db.transaction(() => {
-      // A disposition newer than discovery's last look was made by the run now observed (an
-      // approved snooze-self parks its own session before its pane is killed): not a reply to it.
+      // A disposition newer than discovery's last look was made by the run now observed (an approved
+      // snooze-self parks its own session before its pane is killed), so the run isn't a reply to it.
       const made = this.db
         .query<{ created_at: number }, [string]>("SELECT created_at FROM dispositions WHERE session_id = ?")
         .get(sessionId);
@@ -508,8 +464,6 @@ export class InboxStore {
       return was;
     })();
   }
-
-  // ── provenance (ADR 0013) ──────────────────────
 
   link(childId: string, parentId: string, kind: "fork" | "handoff", now: number): boolean {
     return (
@@ -549,7 +503,7 @@ export class InboxStore {
     );
   }
 
-  // Terminal, phone and manual kickoff can race. Only the winner may act.
+  // Terminal, phone and manual kickoff can race: only the winner may act.
   takeHandoff(parent: string, id: string): HandoffOffer | null {
     const row = this.db
       .query<{ offer: string }, [string, string]>("DELETE FROM handoffs WHERE parent_id = ? AND id = ? RETURNING offer")
@@ -568,7 +522,7 @@ export class InboxStore {
     })();
   }
 
-  /** Claim one of `cap` launches under `key` in one statement, so concurrent launches can't overrun it. */
+  /** One statement, so concurrent launches can't overrun `cap`. */
   claimLaunch(key: string, cap: number): boolean {
     return (
       this.db
@@ -581,7 +535,7 @@ export class InboxStore {
     );
   }
 
-  /** Every wake prompt this session's snoozes carried: claude0 types them in on resume, so they read as the user's. */
+  /** claude0 types these in on resume, so they read as the user's own words. */
   wakePrompts(sessionId: string): string[] {
     const rows = this.db
       .query<{ meta: string }, [string]>("SELECT meta FROM events WHERE session_id = ? AND type = 'snooze' AND meta IS NOT NULL")
@@ -602,18 +556,11 @@ export class InboxStore {
     return link?.kind === "handoff" ? link.parentId : null;
   }
 
-  // ── snapshot (opaque derived-activity cache, replaced per tick) ──────────
-
   saveSnapshot(rows: Array<{ sessionId: string; data: string }>, now: number): void {
     this.db.transaction(() => {
-      // Not a blind DELETE-all: a bridge verb can write a fact + seed a snapshot
-      // row DURING a discovery tick — after the tick loaded its preserve inputs,
-      // before this save — and a wholesale wipe would strand that fact invisibly
-      // (composeSessions has nothing to overlay it onto). Keeping fact-holding
-      // rows here makes the replace atomic with the fact tables, closing the
-      // read-compute-write race in the one place every writer goes through.
-      // Archived is recency-bounded to the 24h RECENT window so History-aged ids
-      // don't pin snapshot rows forever.
+      // Rows that hold a fact stay: a bridge verb can write a fact and seed its row while a
+      // discovery tick is running, and a full wipe would strand that fact (composeSessions has
+      // nothing to overlay it onto). Archived ones only for Recent's 24h, so old ids don't pin rows forever.
       this.db
         .query(
           `DELETE FROM snapshot
@@ -627,15 +574,10 @@ export class InboxStore {
   }
 
   /**
-   * Insert a snapshot row for a session discovery has never seen — a verb
-   * (snooze/block/archive) on such an id writes a fact composeSessions has no
-   * row to overlay onto, so the session would vanish from the inbox instead of
-   * filing under Parked/Done. INSERT OR IGNORE keeps discovery the snapshot's
-   * owner: an existing row is never touched, and saveSnapshot's fact-keeping
-   * delete carries the seeded row (its disposition/archived fact) across
-   * replaces atomically — even one whose tick was already mid-flight.
-   * updated_at is 0, not now: it feeds the inboxStale probe, which measures the
-   * DAEMON's last tick — a bridge-side seed must not mask a dead daemon.
+   * For a session discovery has never seen: without a row, composeSessions has nothing to overlay
+   * its snooze, block or archive onto, and it would vanish from the inbox. OR IGNORE because
+   * discovery owns the snapshot. `updated_at` is 0 because `inboxStale` measures the daemon's last
+   * tick, and a bridge-side seed must not mask a dead daemon.
    */
   seedSnapshotRow(sessionId: string, data: string): void {
     this.db.query("INSERT OR IGNORE INTO snapshot(session_id, data, updated_at) VALUES (?, ?, 0)").run(sessionId, data);
@@ -647,8 +589,6 @@ export class InboxStore {
       .all();
     return rows.map((r) => ({ sessionId: r.session_id, data: r.data, updatedAt: r.updated_at }));
   }
-
-  // ── kv (small facts with no table of their own) ──────────────────────────
 
   getKV(key: string): string | null {
     const r = this.db.query<{ value: string }, [string]>("SELECT value FROM kv WHERE key = ?").get(key);

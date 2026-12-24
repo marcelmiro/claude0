@@ -22,22 +22,18 @@ export function openNewSession() {
 
 /** @param {RepoEntry} repo */
 export async function launchSession(repo) {
-  // The /sessions/new request blocks until claude boots and its prompt is live. The
-  // picker stays up meanwhile with the tapped row pending (and every row locked, so a second tap can't launch twice), then opens
-  // exactly that session — the id is minted here, so even a launch whose response was
-  // lost to the network is found in the list by id. A failure stays on the row, where a
-  // second tap retries.
+  // The request blocks until claude boots and its prompt is live. The id is minted here, so a
+  // launch whose response was lost to the network is still found in the list.
   if (pickerLaunch.value && !pickerLaunch.value.error) return;
   error.value = "";
   launchNotice.value = null;
   pickerLaunch.value = { path: repo.path, label: launchLabel(repo) };
   const sessionId = crypto.randomUUID();
-  // Slow: blocks until the new pane's prompt is live.
   const reply = await post("/sessions/new", { path: repo.path, name: repo.name, sessionId }, { signal: slowTimeout() });
   if (!reply.ok && !reply.uncertain) return launchFailed(repo, `launch failed: ${reply.reason}`);
   await refreshSessions();
   // An uncertain failure lost the response, not necessarily the launch: the bridge may have
-  // opened the pane before the network dropped.
+  // opened the pane.
   if (!reply.ok && !sessions.value.some((s) => s.id === sessionId)) {
     return launchFailed(repo, `${reply.reason} — it may still have launched; check Home before retrying`);
   }
@@ -49,7 +45,7 @@ export async function launchSession(repo) {
     launchNotice.value = { label: launchLabel(repo), repo, sessionId };
   }
 }
-// The picker shows a failure on its row; if the picker was left meanwhile, Home shows it.
+// The picker shows a failure on its row; if the picker was left, Home shows it.
 /** @param {RepoEntry} repo @param {string} reason */
 function launchFailed(repo, reason) {
   pickerLaunch.value = { path: repo.path, label: launchLabel(repo), error: reason };
@@ -60,14 +56,7 @@ function launchLabel(repo) {
   return repo.isWorktree ? `${repo.name} ${repo.branch === "detached" ? repo.path.split("/").pop() : repo.branch}` : repo.name;
 }
 
-// New-session picker: Recent first (the thumb is already at the top after +), then every
-// repo A–Z, names only. A repo's name launches its base checkout in one tap; its trailing
-// count opens the worktrees (newest commit first), each launchable. The one warning is a
-// base checkout off main/master — a session started there lands on someone's branch.
-// Search: every word must match; a query the repo name answers alone keeps worktrees
-// folded ("pulse"), otherwise worktrees match on repo + branch + folder + short sha ("pulse
-// wh", "second-ask") under their repo. Results rank name-prefix, then Recent, then A–Z;
-// Return launches a lone target, or the top repo when its name starts a one-word query.
+// Layout, search and ranking: docs/portkey.md § New session picker.
 export function NewSession() {
   const list = repos.value;
   const close = () => (showNewSession.value = false);
@@ -305,8 +294,8 @@ export function NewSession() {
     </div>
   `;
 }
-// The leading path segment ("marcelmiro/") every named branch in a group shares, shown once
-// above the group instead of on each row; "" when fewer than two rows share one.
+// The leading path segment ("marcelmiro/") that every named branch in the group shares; "" when
+// they differ or there is only one.
 /** @param {RepoEntry[]} wts */
 function sharedPrefix(wts) {
   const named = wts.filter((w) => w.branch !== "detached");

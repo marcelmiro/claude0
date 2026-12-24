@@ -1,5 +1,4 @@
-// Changed files (docs/changed-files.md): the detail's changes card, the files list, one
-// file's diff, and the session's pull requests (the PR card and the list's PR lines).
+// docs/changed-files.md
 import { useEffect, useState } from "preact/hooks";
 import { parseDiffLines, narrowIndent } from "/diff-lines.js";
 import { html } from "./markup.js";
@@ -22,38 +21,31 @@ import { traceCatch } from "./trace.js";
  */
 
 /** @type {Map<string, BranchChanges>} */
-const changesDataCache = new Map(); // sessionId → last /changes payload (ChangesCard/FilesView)
+const changesDataCache = new Map(); // by session id
 /** @type {Map<string, SessionPrs>} */
-const prDataCache = new Map(); // sessionId → last /pr payload (useSessionPrs)
+const prDataCache = new Map(); // by session id
 
-// Git status letter → color class (A added, M modified, D deleted, R renamed; else muted).
+// Any other status is muted.
 /** @type {Record<string, string>} */
 const STATUS_CLASS = { A: "st-a", M: "st-m", D: "st-d", R: "st-r" };
 
-// "branch vs base" — the baseline every changed-files surface is measured against. The list
-// is everything this BRANCH changed vs its base (committed and uncommitted, your own earlier
-// edits and any parallel session's included), not an attribution of what this session did.
-// Saying so is what stops "+248 −301" reading as "the agent wrote all that".
+// The list is everything this BRANCH changed, your own edits and other sessions' included. Naming the
+// baseline keeps "+248 −301" from reading as "the agent wrote all that".
 /** @param {Pick<BranchChanges, "branch" | "base"> | null} d */
 const baseline = (d) => (d && d.branch ? `${d.branch}${d.base && d.base !== d.branch ? ` vs ${d.base}` : ""}` : "");
-// The thread strip's branch line: the leaf only, and the base only when it isn't main. The
-// namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, so
-// they distinguish nothing while eating the width the ticket slug needs (the file list's
-// header keeps the full baseline); past that, CSS ellipsis.
+// The namespace (`marcelmiro/`, `feature/`) and "vs main" are the same on nearly every branch, and
+// take the width the ticket slug needs.
 /** @param {BranchChanges | null} d */
 const stripBaseline = (d) =>
   d && d.branch ? baseline({ ...d, branch: d.branch.slice(d.branch.lastIndexOf("/") + 1), base: d.base === "main" ? "" : d.base }) : "";
 
-// Group chrome for the sync chain (see syncTiers). The un-landed tiers are peach — peach means
-// one thing here, "hasn't left this machine" — and the landed one is muted: it's context, not news.
+// Peach means "hasn't left this machine"; the landed tier is muted.
 const TIER_META = {
   uncommitted: { label: "Uncommitted", tone: "t-live" },
   unpushed: { label: "Committed, not pushed", tone: "t-live" },
   pushed: { label: "On GitHub", tone: "t-landed" },
 };
 
-// A tier's header: what the group is, how many files, and how much code moved in THAT range —
-// the "how much has changed but isn't pushed" number, per group rather than one branch total.
 /** @param {ChangeTier} tier */
 function tierHead(tier) {
   const m = TIER_META[tier.key];
@@ -68,13 +60,10 @@ function tierHead(tier) {
   </div>`;
 }
 
-// The card's one-line answer to "has any of this left the machine?", from the same /changes
-// payload the totals come from. Null when everything is on GitHub.
+// Null when everything is on GitHub.
 /** @param {BranchChanges | null} d */
 const syncChip = (d) => (!d || !d.tiers ? null : !d.pushed ? "never pushed" : d.unpushedCount ? `${d.unpushedCount} not pushed` : null);
 
-// One file's status badge + path (dir dimmed, filename bright) + LOC delta — shared by the
-// changed-files card preview and the full list so both read identically.
 /** @param {ChangedFile} f */
 function fileLine(f) {
   const slash = f.path.lastIndexOf("/");
@@ -88,8 +77,7 @@ function fileLine(f) {
     </span>`;
 }
 
-// A 5-cell diffstat bar (GitHub-style): cells filled green for the additions proportion, red
-// for deletions, dim for the remainder. Guarantees ≥1 colored cell when a side is non-zero.
+// Always at least one colored cell for a side that isn't zero.
 /** @param {number} add @param {number} del */
 function diffBar(add, del) {
   const total = add + del;
@@ -102,19 +90,14 @@ function diffBar(add, del) {
   return html`<span class="diffbar">${cells}</span>`;
 }
 
-// The changed-files strip at the END of the scrollable thread (not the fixed dock, so it costs
-// no composer viewport). Totals only — no file preview: the list is ordered
-// latest-modified, so the first three of a 144-file branch are an arbitrary sample that reads
-// as a summary (three test files imply "tests only"). Tapping ANYWHERE opens the full list.
-// Hidden entirely when the session changed nothing. Refetches on each new transcript revision,
-// and again whenever the bridge comes back after a drop.
+// Totals only, no file preview: the list is ordered latest-modified, so its first three files are an
+// arbitrary sample that reads as a summary. ONE action, opening the list.
 export function ChangesCard() {
   const sid = selectedId.value;
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
-  // Paint the last-known list for this session immediately (stale-while-revalidate);
-  // the fetch below replaces it. Detail keys the card by session, so a switch remounts it
-  // with the new session's list instead of painting the previous one's for a frame.
+  // Detail keys the card by session, so a switch remounts it with the new session's list instead of
+  // painting the previous one's for a frame.
   const [data, setData] = useState(() => (sid && changesDataCache.get(sid)) || null);
   useEffect(() => {
     if (!sid) return;
@@ -129,23 +112,21 @@ export function ChangesCard() {
         if (!stale) setData(d);
       } catch (err) {
         traceCatch(err);
-        // Unreachable bridge (the normal state on a train). Keep the last known list rather
-        // than replacing it with an empty one — an empty list HIDES the card, which reads as
-        // "the agent changed nothing". The title row's connection pill already says why it's stale.
+        // Keep the last known list: an empty one HIDES the card, which reads as "the agent changed
+        // nothing".
       }
     })();
     return () => (stale = true);
   }, [sid, rev, online]);
   const branchLine = stripBaseline(data);
-  // On the default branch there's no branch work to measure, and a shared base checkout's
-  // untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so the card counts
-  // them apart. A feature branch keeps them: there they're new work not yet committed (ADR 2).
+  // On the default branch untracked files are scratch (throxy main: 7,398 of 7,536 under .plans/), so
+  // they are counted apart. On a feature branch they're new work not yet committed (ADR 2).
   const onDefault = !!data && (!data.base || data.base === data.branch);
   const all = (data && data.files) || [];
   const untracked = onDefault ? all.filter((f) => f.untracked).length : 0;
   const files = untracked ? all.filter((f) => !f.untracked) : all;
   const openList = () => (filesView.value = true);
-  // No changes: the card stays as the branch's home (the dock shows no branch).
+  // The card stays with no changes: it is this screen's only branch label.
   if (files.length === 0)
     return branchLine
       ? html`<div class="changes-card empty" role=${untracked ? "button" : undefined} onClick=${untracked ? openList : undefined}>
@@ -154,8 +135,6 @@ export function ChangesCard() {
       : null;
   const totAdd = files.reduce((s, f) => s + f.add, 0);
   const totDel = files.reduce((s, f) => s + f.del, 0);
-  // The strip has ONE action (open the list); the session's PRs are their own card under it
-  // (PrCard), so a near-miss on a PR line never lands here.
   const chip = syncChip(
     untracked && data && data.tiers
       ? {
@@ -170,9 +149,8 @@ export function ChangesCard() {
         }
       : data,
   );
-  // A <div role=button>, NOT a <button>: WebKit (iOS Safari) refuses to render block/flex
-  // children inside a <button>, collapsing it to an empty padded box. A div renders its block
-  // children everywhere and still takes the click.
+  // Not a <button>: WebKit (iOS Safari) refuses to render block/flex children inside one, collapsing
+  // it to an empty padded box.
   return html`
     <div class="changes-card" role="button" tabindex="0" onClick=${openList}>
       ${branchLine && html`<div class="cc-branch">${branchLine}</div>`}
@@ -194,18 +172,11 @@ export function ChangesCard() {
   `;
 }
 
-// Full-screen diff for one file — the branch-vs-base patch (committed + uncommitted), parsed
-// by the shared /diff-lines.js and colored here. The header states the baseline it was
-// measured against. A big diff collapses to the first 380 lines behind a "Load full diff" tap.
 const DIFF_COLLAPSE = 380;
-// Strips `@@ -1,4 +1,6 @@` off a hunk header, keeping only git's trailing context (the
-// enclosing function). Line numbers are noise on a phone; the function name is the one bit of
-// "where am I" worth the row.
+// Keeps only git's trailing context, the enclosing function: line numbers are noise on a phone.
 const HUNK_RANGE = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ ?/;
-// A wholly-new or wholly-deleted file has no context lines and only one kind of change, so the
-// gutter marks, row tints and hunk header are constants — three channels spent restating the
-// `A`/`D` badge already in the header, at the cost of contrast and 14px of width. Such a file
-// renders as a plain listing instead.
+// In a wholly new or deleted file the gutter marks, row tints and hunk header only repeat the `A`/`D`
+// badge, so it renders as a plain listing.
 const isUniform = (/** @type {{ t: string }[]} */ lines) => {
   const kinds = new Set(lines.map((l) => l.t));
   return !kinds.has("ctx") && !(kinds.has("add") && kinds.has("del"));
@@ -218,9 +189,9 @@ export function DiffView() {
   const { rootRef } = useSwipeBack(() => (diffView.value = null), [v ? v.path : null]);
   const sid = selectedId.value;
   const path = v ? v.path : null;
-  const orig = v ? v.orig : null; // old path of a rename → the route diffs both endpoints
-  // A row opened from a tier carries that tier's range, so the patch shown is the one its LOC
-  // was measured over. A row without a range gets the branch-vs-base diff.
+  const orig = v ? v.orig : null; // a rename's old path
+  // A row opened from a tier carries that tier's range, so the patch is the one its LOC was measured
+  // over. Without a range the diff is branch vs base.
   const from = v && v.from ? v.from : null;
   const to = v && v.to ? v.to : "";
   useEffect(() => {
@@ -233,8 +204,8 @@ export function DiffView() {
         const range = from ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : "";
         const q = `path=${encodeURIComponent(path)}${orig ? `&orig=${encodeURIComponent(orig)}` : ""}${range}`;
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/diff?${q}`, { signal: slowTimeout() });
-        // A failed REQUEST is not a git answer: keep the two apart so an unreachable bridge
-        // never renders as "this file has no changes".
+        // Kept apart from a git answer, so a failed request never renders as "this file has no
+        // changes".
         /** @type {FileDiff | { error: true }} */
         const d = r.ok ? await bridgeJson(r) : { error: true };
         if (!stale) setData(d);
@@ -247,26 +218,17 @@ export function DiffView() {
   }, [path, orig, sid, from, to]);
   if (!v) return null;
   const diff = data && !("error" in data) && !("offline" in data) ? data : null;
-  // Re-indent to 2 spaces per level: a 4-space file at depth 5 spends 20 of ~45 phone columns
-  // before the first character. Leading whitespace only, levels preserved — see narrowIndent.
   const parsed = diff && diff.patch ? narrowIndent(parseDiffLines(diff.patch)) : [];
-  // A non-empty patch that strips to zero display lines is a metadata-only change (file
-  // mode, pure rename) — render a notice, not a blank body.
+  // A non-empty patch with no display lines is a metadata-only change (file mode, pure rename).
   const metaOnly = diff && diff.patch && parsed.length === 0;
   const ok = parsed.length > 0;
   const lines = parsed;
   const plain = ok && isUniform(lines);
-  // A plain listing has no hunk headers to show — a new file's single `@@` row would be a
-  // lone piece of diff chrome above otherwise ordinary code.
   const body = plain ? lines.filter((l) => l.t !== "hunk") : lines;
   const shown = full ? body : body.slice(0, DIFF_COLLAPSE);
-  // For a tier diff the ref pair ("origin/feat…HEAD") is noise — the group's own name is what
-  // says the patch is scoped, and it's the name the reader just tapped under.
   const scope = v.tier ? TIER_META[v.tier].label : baseline(diff) || "—";
   const sub = diff ? `${scope} · +${diff.add} −${diff.del}` : path;
-  // The basename alone is ambiguous in any repo with repeated leaf names (`app/[slug]/page.tsx`
-  // vs `app/s/page.tsx`), so the header carries the directory too — dimmed and truncating, the
-  // same treatment the file list uses.
+  // The basename alone is ambiguous (`app/[slug]/page.tsx` vs `app/s/page.tsx`).
   const slash = v.path.lastIndexOf("/");
   const dir = slash >= 0 ? v.path.slice(0, slash + 1) : "";
   const base = slash >= 0 ? v.path.slice(slash + 1) : v.path;
@@ -326,13 +288,8 @@ export function DiffView() {
   `;
 }
 
-// The session's PRs, across repos (core/session-prs.ts, docs/changed-files.md) — the
-// exits from this glance surface to the real review surface (docs/adr/0001, 0005).
 /** @param {string | null} sid */
 function useSessionPrs(sid) {
-  // Same stale-while-revalidate and refetch triggers as ChangesCard: the last-known set paints
-  // instantly, the fetch replaces it (the /pr route rebuilds the set from the transcript each
-  // time; only GitHub state is up to a minute old).
   const rev = transcript.value && transcript.value.rev;
   const online = connected.value;
   const [d, setD] = useState(() => (sid && prDataCache.get(sid)) || null);
@@ -350,7 +307,6 @@ function useSessionPrs(sid) {
         if (!stale) setD(fresh);
       } catch (err) {
         traceCatch(err);
-        // Unreachable bridge — the surrounding surfaces already report it; stay silent here.
       }
     })();
     return () => (stale = true);
@@ -360,10 +316,8 @@ function useSessionPrs(sid) {
 
 /** @param {SessionPr} p */
 const isOpen = (p) => p.state === "open" || p.state === "draft";
-// The number's colour is the PR's state, so a plain open PR needs no word. A word shows only
-// when it changes the next step (failing checks, changes requested) or names a state the
-// colour alone doesn't (draft, closed, merged). Checks running and approved are left out:
-// both mean "nothing to do yet".
+// The number's colour is the PR's state. A word shows only when it changes the next step or names a
+// state the colour doesn't; checks running and approved both mean "nothing to do yet".
 /** @type {Record<SessionPr["state"], string>} */
 const NUM_TONE = { open: "prl-open", draft: "prl-dim", merged: "prl-merged", closed: "prl-dim" };
 /** @param {SessionPr} p */
@@ -379,16 +333,13 @@ const prStatus = (p) =>
           : p.changesRequested
             ? ["changes req.", "prl-bad"]
             : null;
-// Every title opens with its conventional-commit prefix (`feat(scope): `): kept, but dimmed,
-// so the words that tell PRs apart lead.
+// Dims the conventional-commit prefix, so the words that tell PRs apart lead.
 /** @param {string} t */
 const titleParts = (t) => {
   const m = /^(\w+(?:\([^)]*\))?!?:\s*)(.*)$/.exec(t);
   return m ? html`<span class="prl-cc">${m[1]}</span>${m[2]}` : t;
 };
-// One line per PR: [repo] #N, the title's start, the status word. Repos name every line once
-// any line is in another repo than the session's — named on some lines only, the bare ones
-// read as ambiguous.
+// Every line or none: a line without a repo beside ones that name theirs reads as ambiguous.
 /** @param {SessionPr[]} prs @param {string} repo */
 const repoShown = (prs, repo) => prs.some((p) => p.repo !== repo);
 /** @param {{ p: SessionPr, showRepo: boolean }} props */
@@ -401,16 +352,14 @@ function PrLine({ p, showRepo }) {
   </a>`;
 }
 
-// The thread's PR card, right under the changes card. Its own card, not lines inside the
-// strip: the strip keeps its one action, and a tap between PR lines lands on nothing. Open PRs
-// only (the measured branch's first); merged ones show once nothing is open — then they're the
-// news (landed: close the session), on the same card so nothing jumps when the last one merges.
+// Its own card, so a tap that misses a PR line lands on nothing. Merged PRs show once nothing is open:
+// the work has landed.
 export function PrCard() {
   const d = useSessionPrs(selectedId.value);
   if (!d || !d.prs.length) return null;
   const open = d.prs.filter(isOpen);
   const merged = d.prs.filter((p) => p.state === "merged");
-  // A failed lookup can hide an open PR: then the merged ones aren't the whole story.
+  // A failed lookup can hide an open PR, so don't show only the merged ones.
   if (!open.length && d.complete === false) return null;
   const shown = open.length ? open : merged.length === 1 ? merged : [];
   if (!shown.length && !merged.length) return null;
@@ -420,8 +369,6 @@ export function PrCard() {
   </div>`;
 }
 
-// Top of the changed-files list: the measured branch's state when it has no PR — not pushed,
-// or pushed without one (a link to GitHub's form) — then every PR, open before landed.
 /** @param {{ sid: string | null }} props */
 function ListPrs({ sid }) {
   const d = useSessionPrs(sid);
@@ -430,7 +377,7 @@ function ListPrs({ sid }) {
   return html`
     ${
       b.state === "local-only" &&
-      // Absence would read as "no PR exists" when the truth is "this work has never left the machine".
+      // Without this row it would read as "no PR exists" when the work has never left the machine.
       html`<div class="pr-row pr-inert">
       <span class="pr-chip pr-closed">local</span>
       <span class="pr-text">${b.branch} isn't pushed yet</span>
@@ -448,8 +395,6 @@ function ListPrs({ sid }) {
   `;
 }
 
-// Full changed-files list pushed over the detail (what tapping the card opens). Same
-// session-scoped /changes source, latest-modified first; tapping a row opens that file's diff.
 export function FilesView() {
   const open = filesView.value;
   const rev = transcript.value && transcript.value.rev;
@@ -457,9 +402,8 @@ export function FilesView() {
   const online = connected.value;
   const { rootRef } = useSwipeBack(() => (filesView.value = false), [open]);
   const sid = selectedId.value;
-  // Never carry one session's file list into another — reset to the new session's
-  // cached list (shared with ChangesCard). Declared before the fetch effect so it
-  // runs first when `sid` changes.
+  // Declared before the fetch effect so it runs first when `sid` changes: one session's list must
+  // never show in another.
   useEffect(() => setData((sid && changesDataCache.get(sid)) || null), [sid]);
   useEffect(() => {
     if (!open || !sid) return;
@@ -477,8 +421,6 @@ export function FilesView() {
         if (!stale) setData(d);
       } catch (err) {
         traceCatch(err);
-        // Unreachable bridge: hold the last known list (see ChangesCard) and say so only
-        // when there's nothing to hold.
         if (!stale) setData((prev) => (prev && "files" in prev ? prev : { offline: true }));
       }
     })();

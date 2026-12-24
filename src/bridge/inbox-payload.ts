@@ -1,27 +1,20 @@
 /**
- * Inbox section composition for the /sessions payload (ADR 0013). Pure — the
- * store side (composeSessions → deriveSections) is the ONLY section brain; the
- * bridge's own discovery places only a session the daemon hasn't snapshotted
- * yet (`orderInboxRows`). Row detail stays
- * bridge-side: this module just orders session ids and attaches the per-row
- * inbox meta the phone renders, so the sidebar and the phone can't disagree
- * about what section a session is in.
+ * Inbox sections for the /sessions payload (ADR 13). The store (composeSessions → deriveSections)
+ * alone decides them, so the sidebar and the phone can't disagree; the bridge's own discovery
+ * places only a session the daemon hasn't snapshotted yet.
  */
 import { deriveSections, effectiveSince, showsWokeMark, type InboxSession } from "../core/inbox-model";
 
 import type { InboxRowMeta, Section, Session } from "../types";
 
-/** What the bridge's own discovery knows about a session id this pass. */
 export interface DiscoverySeen {
   status: Session["status"];
   live: boolean;
-  /** Pending approval/question/dialog or unread ⚡ — files a newborn under Needs You. */
+  /** A pending approval, question or dialog, or an unread ⚡. */
   needsYou: boolean;
   /**
-   * Stable age anchor for a newborn row (the session's last turn). Must not
-   * change across recomputes: a fresh `now` re-stamp makes the payload differ
-   * every pass, so every recompute is pushed
-   * for as long as a newborn exists (permanently, when the daemon is down).
+   * A newborn row's age anchor. Must not change across recomputes: a fresh `now` each pass makes
+   * every payload differ, so every recompute is pushed for as long as a newborn exists.
    */
   since?: number;
 }
@@ -44,22 +37,17 @@ function metaOf(s: InboxSession, section: Section, now: number): InboxRowMeta {
   return m;
 }
 
-export interface InboxRow {
+interface InboxRow {
   id: string;
   meta: InboxRowMeta;
-  /** The store's snapshot row — absent for discovery-only newborns. */
+  /** Absent for a session only discovery has seen. */
   snapshot?: InboxSession;
 }
 
 /**
- * Order the inbox rows for the payload: sections in Needs You → Running →
- * Parked → Recently done order (deriveSections owns the within-section sort),
- * then discovery-only newborns (born since the daemon's last snapshot tick)
- * appended after the sectioned rows WITHIN their section — mapped directly
- * from their status (running → Running, live prompt-sitters → Needs You),
- * never through a faked InboxSession. A discovery row that is neither running,
- * at a prompt nor flagged pending/unread (an idle pane, a plain 24h-window
- * archived row) stays out of the inbox.
+ * Sections in display order, each followed by its newborns: sessions born since the daemon's last
+ * snapshot, placed by their status. One that is neither running, at a prompt nor flagged
+ * pending/unread stays out of the inbox.
  */
 export function orderInboxRows(composed: InboxSession[], discovery: Map<string, DiscoverySeen>, now: number): InboxRow[] {
   const sections = deriveSections(composed, now);

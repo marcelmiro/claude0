@@ -62,9 +62,9 @@ const disp = (over: Partial<DispositionFields>): DispositionRow => ({
 
 test("isWakePromptRun: only a resumed prompted snooze starting to run is the wake prompt's turn", () => {
   expect(isWakePromptRun(disp({ note: "check the run" }))).toBe(true);
-  // a plain wake's first run is the user's reply — it ends the woke mark
+  // a plain wake's first run is the user's reply
   expect(isWakePromptRun(disp({}))).toBe(false);
-  // not yet resumed by the daemon (a manual resume mid-snooze), a block, or no disposition
+  // resumed by hand mid-snooze, a block, no disposition
   expect(isWakePromptRun(disp({ note: "check the run", autoResumed: false }))).toBe(false);
   expect(isWakePromptRun({ ...disp({ note: "keys" }), kind: "blocked", until: null })).toBe(false);
   expect(isWakePromptRun(undefined)).toBe(false);
@@ -96,7 +96,7 @@ test("promptStartedRun: from ready, Running ages from a prompt typed after the s
 });
 
 test("promptStartedRun: a run no prompt started (skill command, ! command, peer message) keeps the observed edge", () => {
-  // the last typed prompt predates the ready stretch by hours: aging from it read "9h" on a fresh run
+  // the last typed prompt is hours older than the ready stretch
   expect(promptStartedRun("ready", 10 * 3_600_000, 3_600_000)).toBe(false);
 });
 

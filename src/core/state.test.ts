@@ -1,10 +1,4 @@
-/**
- * Hook-owned per-pane session map. Verifies the storage model: per-pane files are
- * the source of truth, reads are non-destructive, and change-detection diffs only id
- * CHANGES.
- *
- * Home helper FIRST so CLAUDE0_HOME is set before config.ts freezes PATHS.dir.
- */
+/** The home helper comes first: it sets CLAUDE0_HOME before config.ts freezes PATHS.dir. */
 
 import "../../test/helpers/home";
 import { CONFIG_DIR } from "../../test/helpers/home";
@@ -55,7 +49,7 @@ test("processHookEvents: a NEW pane updates the map but is NOT a change", async 
   const { changed, changedPaneIds } = await processHookEvents(map);
   expect(changed).toBe(true);
   expect(map["%1"]).toBe("sess-a");
-  expect([...changedPaneIds]).toEqual([]); // brand-new ≠ changed
+  expect([...changedPaneIds]).toEqual([]); // plan approval
 });
 
 test("processHookEvents: a CHANGED id (/clear) is flagged in changedPaneIds", async () => {
@@ -70,7 +64,6 @@ test("processHookEvents: a CHANGED id (/clear) is flagged in changedPaneIds", as
 test("processHookEvents: reading is non-destructive (no truncate race)", async () => {
   await savePaneSessions({ "%1": "sess-a" });
   await processHookEvents({});
-  // Second reader still sees the file.
   expect(await loadPaneSessions()).toEqual({ "%1": "sess-a" });
 });
 
@@ -112,8 +105,6 @@ test("reconcilePaneFiles sweeps a temp file its killed writer left, never one be
   await reconcilePaneFiles(new Set(["%1"]), Date.now() + 1000);
   expect([existsSync(abandoned), existsSync(writing)]).toEqual([false, true]);
 });
-
-// --- state.json: one update function, and a monitor tick that merges ----------------
 
 const flagged: SessionNotificationState = { status: "ready", needsAttention: true, attentionType: "turnComplete", lastTransition: 5 };
 const quiet: SessionNotificationState = { status: "ready", needsAttention: false };
@@ -184,9 +175,8 @@ test("mergeTick: a push the tick sent stays recorded when another process flagge
   expect(mergeTick({ "%1": quiet }, { "%1": flagged }, { "%1": { ...flagged, phonePushed: true } }, none)["%1"]?.phonePushed).toBe(true);
 });
 
-// --- phonePushed: scoped to one attention episode ----------------------------------
-// It gates the per-tick tier-4 retry, so carrying it one episode too far would mute a
-// real notification — the exact failure the retry exists to prevent.
+// phonePushed gates the per-tick push retry: carried one episode too far, it would mute a real
+// notification.
 
 const attentive = (over: Partial<Session> = {}): Session => ({
   id: "sess-1",
@@ -195,8 +185,6 @@ const attentive = (over: Partial<Session> = {}): Session => ({
   baseRepoPath: "/x",
   branch: "",
   status: "waiting",
-  messageCount: 0,
-  summary: "",
   modified: new Date(0),
   firstPrompt: "",
   lastPrompt: "",
@@ -220,10 +208,7 @@ test("phonePushed is set when this tick pushed, and carried while attention pers
 });
 
 test("phonePushed resets when attention clears, re-arming the next episode", () => {
-  // Attention gone this tick ⇒ dropped outright.
   expect(build(false, { needsAttention: true, phonePushed: true, status: "ready" }).phonePushed).toBeUndefined();
-  // Cleared earlier (needsAttention false in prev), now attention again ⇒ a NEW episode,
-  // so the stale flag must not carry over and mute it.
   expect(build(true, { needsAttention: false, phonePushed: true, status: "running" }).phonePushed).toBeUndefined();
 });
 

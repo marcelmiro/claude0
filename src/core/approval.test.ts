@@ -1,11 +1,4 @@
-/**
- * Approval IPC round-trip. Pins the fs contract that the blocking
- * `pretooluse.sh` relies on: decision-file writes, pending enrichment from the
- * logged PreToolUse event, and dead-session reaping.
- *
- * `home` helper first — freezes PENDING_DIR/DECISIONS_DIR/EVENTS_DIR under temp HOME.
- */
-
+// The `home` helper comes first: it puts PENDING_DIR, DECISIONS_DIR and EVENTS_DIR under a temp HOME.
 import "../../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -26,7 +19,6 @@ import { isRecord } from "./parse";
 import { deadPid } from "../../test/helpers/dead-pid";
 import type { HookEvent, PendingQuestion } from "../types";
 
-/** Minimal PendingQuestion for the answers-map tests. */
 function q(question: string, labels: string[], multiSelect = false): PendingQuestion {
   return { question, header: "H", options: labels.map((label) => ({ label })), multiSelect, toolUseId: "tu_q" };
 }
@@ -75,9 +67,8 @@ test("decideQuestion writes a matching question decision and returns true", () =
 });
 
 test("decideQuestion returns false (no channel) when no hook is holding — drives the send-keys fallback", () => {
-  // No pending file at all.
   expect(decideQuestion("q-absent", "tu_q", { Pick: "B" })).toBe(false);
-  // Pending file exists but tool_use_id mismatches → still false (stale hold).
+  // A mismatched tool_use_id is a stale hold.
   const id = "q-mismatch";
   writeFileSync(
     `${PENDING_DIR}/${id}.json`,
@@ -135,8 +126,6 @@ test("questionHeld: only a live question hold counts — not an approval hold, n
 });
 
 test("a live hold near the end of its poll window is still honoured, not reaped", () => {
-  // The hook polls to a deadline, so it's still holding at the last moment of the window —
-  // a reader must not judge it dead just because the marker is old.
   const id = "q-late";
   writeFileSync(
     `${PENDING_DIR}/${id}.json`,
@@ -153,8 +142,7 @@ test("a live hold near the end of its poll window is still honoured, not reaped"
 });
 
 test("a live pid older than the hook's poll window is dead (recycled pid)", () => {
-  // Question holds poll for hours: 700s old is well inside their window and must be
-  // honoured (the approval bound would reap it at 610s).
+  // The approval bound would reap this at 610s, but question holds poll for hours.
   const live = "q-recycled-live";
   writeFileSync(
     `${PENDING_DIR}/${live}.json`,
@@ -168,7 +156,6 @@ test("a live pid older than the hook's poll window is dead (recycled pid)", () =
   );
   expect(decideQuestion(live, "tu_q", { Pick: "B" })).toBe(true);
 
-  // Past the question window itself, the same live pid can only be recycled.
   const dead = "q-recycled-dead";
   writeFileSync(
     `${PENDING_DIR}/${dead}.json`,
@@ -214,12 +201,11 @@ test("listPendingApprovals skips kind:question records (they're not approvals)",
 
 test("listPendingApprovals enriches `input` from the logged PreToolUse event", () => {
   const id = "sess-pending";
-  // The shell writes a MINIMAL record — no `input`.
+  // The shell writes a minimal record, with no `input`.
   writeFileSync(
     `${PENDING_DIR}/${id}.json`,
     JSON.stringify({ sessionId: id, ts: Date.now(), tool: "Bash", tool_use_id: "tu_9", pid: process.pid }),
   );
-  // The full tool_input lives only in the event log.
   const pre: HookEvent = {
     session_id: id,
     hook_event_name: "PreToolUse",
@@ -278,8 +264,6 @@ test("reapDeadSessionFiles reaps nothing against an empty live set (a failed ps 
 
 test("reapDeadSessionFiles leaves in-flight `.tmp` files alone (a write in progress)", () => {
   // `writeAtomic` writes a `.tmp` beside its target, then renames it over.
-  // The reaper must not delete the temp mid-rename — `<id>` is live, and the
-  // temp name is not a session id, so it must be skipped, not reaped.
   const tmp = `${eventLogPath("live")}.tmp`;
   writeFileSync(tmp, "{}\n");
 

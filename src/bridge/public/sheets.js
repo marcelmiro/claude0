@@ -9,13 +9,10 @@ import { open } from "./data.js";
 import { action, archiveSession, blockSession, forkSession, rewind, snoozeSession, unarchiveSession, unparkSession } from "./actions.js";
 import { copyMessage, copyText } from "./clipboard.js";
 
-// Long-press action sheet for a user message: copy, or rewind to before it via Claude's
-// /rewind picker (driven + verified server-side). Rewind is hidden while the session is
-// busy (the picker only opens at the prompt).
+// Rewind is hidden while the session is busy: Claude's /rewind picker only opens at the prompt.
 export function ActionSheet() {
   const m = menuText.value;
-  // Rewind discards the thread's tail (and, for "both", file changes) — like the session
-  // sheet's Archive, it takes a second tap that swaps the sheet to an explicit confirm.
+  // Rewind discards the thread's tail (and, for "both", file changes), so it takes a second tap.
   const [confirm, setConfirm] = useState(/** @type {null | "conversation" | "both"} */ (null));
   useEffect(() => setConfirm(null), [m]);
   if (m == null) return null;
@@ -71,8 +68,7 @@ export function ActionSheet() {
   `;
 }
 
-// Stroke icons for the sheets' glyph columns (session, message) — same feather family
-// as the bell/history buttons, tinted via currentColor (the reason these aren't emoji).
+// Stroke icons, not emoji, so they take the row's color.
 const vicon = (/** @type {string} */ paths) =>
   html`<svg
     width="16"
@@ -98,8 +94,7 @@ const VICONS = {
     '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
 };
 
-// Phone snooze presets — one-tap chips in the session sheet; the server validates the
-// same list and computes the wake (hours exact, day presets at 8AM local).
+// The server validates the same list and computes the wake: hours exact, days at 8AM local.
 /** @type {[import("../../types").WakePreset, string][]} */
 const SNOOZE_PRESETS = [
   ["1h", "1h"],
@@ -109,17 +104,14 @@ const SNOOZE_PRESETS = [
   ["7d", "7d"],
 ];
 
-// Action sheet for one session: a long-press on its row, or ⋯ in its header. A header
-// identifies the session being acted on (status dot + name + repo · subline + age), then the actions. Archive is
-// destructive (kills the live Claude process), so it takes a second tap that swaps the
-// sheet to an explicit confirm — no accidental kills from a fat-fingered long-press.
+// Archive kills the live Claude process, so it takes a second tap.
 export function SessionSheet() {
   const s = sessionMenu.value;
-  const [confirm, setConfirm] = useState(/** @type {null | "archive" | "fork" | "snooze" | "block"} */ (null)); // the open sub-state
-  const [note, setNote] = useState(""); // block-note draft (block sub-state only)
-  const [pendingPreset, setPendingPreset] = useState(/** @type {import("../../types").WakePreset | null} */ (null)); // snooze sub-state: the preset awaiting confirm
-  // The sheet returns null when closed instead of unmounting, so `confirm` would
-  // otherwise persist — reset it each time the target changes (open/close/switch).
+  const [confirm, setConfirm] = useState(/** @type {null | "archive" | "fork" | "snooze" | "block"} */ (null));
+  const [note, setNote] = useState("");
+  const [pendingPreset, setPendingPreset] = useState(/** @type {import("../../types").WakePreset | null} */ (null));
+  // The sheet returns null when closed instead of unmounting, so its state would otherwise
+  // persist into the next session's sheet.
   useEffect(() => {
     setConfirm(null);
     setNote("");
@@ -128,8 +120,6 @@ export function SessionSheet() {
   if (s == null) return null;
   const close = () => (sessionMenu.value = null);
   const sub = subLine(s);
-  // Inbox verbs show on rows the inbox knows (`inbox` tag from the payload). Done
-  // rows trade the disposal verbs for Un-archive; parked rows add Unpark.
   const section = s.inbox && s.inbox.section;
   const canPark = !!s.inbox && section !== "done";
   const parked = section === "parked";
@@ -203,9 +193,7 @@ export function SessionSheet() {
                       html`<div class="snoozerow">
                       <span class="vg" title="snooze until…">${vicon(VICONS.moon)}</span>
                       ${SNOOZE_PRESETS.map(
-                        // A running session gets a confirm interposed — one tap would
-                        // kill an in-flight turn (parity with the sidebar, which hides
-                        // snooze on Running rows entirely).
+                        // A running session confirms first: one tap would kill an in-flight turn.
                         ([preset, label]) =>
                           html`<button
                             key=${preset}
@@ -264,12 +252,6 @@ export function SessionSheet() {
   `;
 }
 
-// Combined model + effort picker (reached from /model, /effort, or the session sheet's
-// current-values row). Options mirror Claude's own pickers. The current values are read from
-// the pane-scraped statusline (transcript.model / .effort, arg keys); note "Default" reads as
-// Opus on the statusline, so Opus is marked when Default is active. One tap applies ONE
-// change and closes — the config route takes a single field per request, and Claude's own
-// confirmation line is what the user reads next.
 /** @type {{ key: import("../../types").EffortArg, label: string }[]} */
 const EFFORT_OPTS = [
   { key: "low", label: "Low" },
@@ -280,9 +262,8 @@ const EFFORT_OPTS = [
   { key: "ultracode", label: "Ultra" },
 ];
 
-// "Opus · High" for the session sheet row. A session left on an older Opus — whose arg key is
-// its full id, not an option — reads as its version. An unparsed value (statusline not
-// rendering it) shows as "—".
+// A session left on an older Opus has its full id as the arg key, which is no option, so it
+// reads as its version. "—": the statusline didn't show a value.
 /** @param {import("../../types").TranscriptPayload | null} t */
 function configLabel(t) {
   const m = t && t.model;
@@ -293,6 +274,8 @@ function configLabel(t) {
   return `${model} · ${eo ? eo.label : "—"}`;
 }
 
+// The current values come from the statusline, where "Default" reads as Opus: Opus is marked
+// while Default is active.
 export function ConfigSheet() {
   if (!configSheet.value) return null;
   const close = () => (configSheet.value = false);

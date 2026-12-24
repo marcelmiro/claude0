@@ -31,8 +31,6 @@ test("parsePr: a check that failed and then passed on a re-run isn't failing; a 
   expect(pr([{ __typename: "StatusContext", context: "ci/x", state: "ERROR", startedAt: "2026-12-08T18:36:58Z" }])?.failing).toBe(true);
 });
 
-// --- githubSlug ---
-
 test("githubSlug parses ssh, https and .git-less remotes", () => {
   expect(githubSlug("git@github.com:marcelmiro/claude0.git")).toBe("marcelmiro/claude0");
   expect(githubSlug("https://github.com/throxy-ai/throxy.git")).toBe("throxy-ai/throxy");
@@ -46,14 +44,10 @@ test("githubSlug rejects non-GitHub remotes rather than guessing", () => {
   expect(githubSlug("")).toBe("");
 });
 
-// --- compareUrl ---
-
 test("compareUrl keeps slashes in a branch name but escapes the segments", () => {
-  // `marcelmiro/eng-80-…` is a real branch shape here — a percent-encoded slash 404s.
+  // A percent-encoded slash 404s.
   expect(compareUrl("https://github.com/o/r", "marcelmiro/eng-80 x")).toBe("https://github.com/o/r/compare/marcelmiro/eng-80%20x?expand=1");
 });
-
-// --- branchPullRequest ---
 
 test("a repo with no remote yields no PR surface (never shells out to gh)", async () => {
   const dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
@@ -82,7 +76,7 @@ test("the default branch yields no PR surface — compare/main would target itse
   }
 });
 
-// A fake `gh` first on PATH: `answer` is what it prints to stderr before exiting 1.
+/** `answer` is what the fake `gh` prints to stderr before it exits 1. */
 async function withFakeGh(answer: string, run: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(`${tmpdir()}/c0-pr-`);
   const bin = `${dir}/bin`;

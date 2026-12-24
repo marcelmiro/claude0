@@ -1,5 +1,4 @@
-// Background work (docs/background-work.md): the agents sheet and one subagent's
-// conversation.
+// docs/background-work.md
 import { useRef, useEffect, useState } from "preact/hooks";
 import { formatTimeAgo } from "/time-ago.js";
 import { html } from "./markup.js";
@@ -9,10 +8,9 @@ import { reviewFrom } from "./failed-sends.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { Turn } from "./turn.js";
 
-// A workflow with no agent finishing this long reads as stalled. Across 51 real runs the
-// longest healthy gap was 9.5m (the wait for the first agent); runs whose agents all
-// failed finished none, and retries alone never count as progress. Mirrors the server's
-// WORKFLOW_STALL_MS (core/background-tasks.ts), which picks Home's lead by it.
+// A workflow with no agent finishing this long reads as stalled: across 51 real runs the longest
+// healthy gap was 9.5m. Keep equal to WORKFLOW_STALL_MS (core/background-tasks.ts), which picks
+// Home's lead by it.
 const WORKFLOW_QUIET_MS = 15 * 60_000;
 
 /**
@@ -20,12 +18,10 @@ const WORKFLOW_QUIET_MS = 15 * 60_000;
  * @typedef {import("../../types").BackgroundTask} BackgroundTask
  * @typedef {import("../../types").WorkflowProgress} WorkflowProgress
  * @typedef {{ at: string | undefined, agent: SubagentSummary, workflow?: undefined }
- *   | { at: string | undefined, workflow: BackgroundTask, agent?: undefined }} Finished a finished agent or an ended workflow
+ *   | { at: string | undefined, workflow: BackgroundTask, agent?: undefined }} Finished
  */
 
-// Modal keyboard rules for a sheet or push: Escape closes, and Tab wraps between the
-// container's first and last buttons (Shift+Tab from the focused title too), so focus
-// can't walk into the session behind it.
+// Without the Tab wrap, focus walks into the session behind the sheet.
 /**
  * @param {boolean} active
  * @param {import("preact").RefObject<HTMLElement | null>} titleRef
@@ -56,7 +52,6 @@ function useDialogKeys(active, titleRef, container, onClose) {
   }, [active]);
 }
 
-// "91/165" when the total was read off Claude Code's screen this time, else "91 done".
 export const workflowCount = (/** @type {WorkflowProgress} */ p) => (p.total ? `${p.done}/${p.total}` : `${p.done} done`);
 
 /** @param {WorkflowProgress | undefined} p @param {number} now */
@@ -64,10 +59,9 @@ export function workflowStalled(p, now) {
   return !!p && now - p.lastAt > WORKFLOW_QUIET_MS;
 }
 
-// Background work runs inside its session's Claude process: with none (an archived or
-// History session) a "running" agent was killed with it and a pending workflow will never
-// report, whatever their own files say. Scripts and monitors are dropped; the rest are
-// shown stopped.
+// Background work runs inside its session's Claude process. With none (an archived or History
+// session), a "running" agent was killed with it and a pending workflow will never report, whatever
+// their own files say.
 /**
  * @param {import("../../types").TranscriptPayload | null} t
  * @returns {{ agents: SubagentSummary[], workflows: BackgroundTask[], scripts: BackgroundTask[], ended: BackgroundTask[] }}
@@ -109,7 +103,6 @@ export function AgentList() {
   const close = () => {
     showAgents.value = false;
     setShowOlder(false);
-    // Hand focus back to the pill that opened the sheet, not to <body>.
     const pill = document.querySelector(".agentspill");
     if (pill instanceof HTMLElement) pill.focus();
   };
@@ -121,12 +114,10 @@ export function AgentList() {
   const now = tick.value;
   const t = transcript.value;
   const { agents: list, workflows, scripts, ended } = bgParts(t);
-  // Boundary unknown (no prompt yet / no finish time) → err toward fresh: hiding a report
-  // is worse than one extra row.
+  // With no known boundary a row counts as fresh: hiding a report is worse than one extra row.
   const lastPrompt = t && t.lastPromptAt ? new Date(t.lastPromptAt).getTime() : null;
   const isFreshAt = (/** @type {string | undefined} */ at) => !lastPrompt || !at || new Date(at).getTime() >= lastPrompt;
   const running = list.filter((a) => a.status === "running");
-  // Finished agents and ended workflows interleave, newest first.
   /** @type {Finished[]} */
   const finished = [
     ...list.filter((a) => a.status !== "running").map((a) => ({ at: a.finishedAt || a.startedAt, agent: a })),
@@ -134,11 +125,10 @@ export function AgentList() {
   ].sort((x, y) => (y.at || "").localeCompare(x.at || ""));
   const fresh = finished.filter((f) => isFreshAt(f.at));
   const notFresh = finished.filter((f) => !isFreshAt(f.at));
-  // With nothing running or new, the newest few stay open instead of one collapsed row.
   const quiet = fresh.length === 0 && running.length + workflows.length + scripts.length === 0;
   const recent = quiet ? notFresh.slice(0, 3) : [];
   const older = notFresh.slice(recent.length);
-  // Drill-in prev/next walks the DISPLAY order, older included, so nothing is unreachable.
+  // Prev/next in the drill-in walks the older rows too, so none is unreachable.
   const ordered = [...running, ...finished.filter((f) => f.agent !== undefined).map((f) => f.agent)];
   const ago = (/** @type {string | number | undefined} */ at) => (at ? formatTimeAgo(at, { now }) : "");
   const elapsed = (/** @type {string | undefined} */ at) => formatTimeAgo(at, { now, verbose: true }) || "now";
@@ -146,13 +136,8 @@ export function AgentList() {
   const warn = (/** @type {string} */ text) => html`<span class="warn">${text}</span>`;
   const bad = (/** @type {string} */ text) => html`<span class="bad">${text}</span>`;
   const join = (/** @type {unknown[]} */ parts) => parts.filter(Boolean).map((part, i) => html`${i > 0 ? " · " : ""}${part}`);
-  // Every row has Home's shape: dot, name, one short sub-line, a time on the right (elapsed
-  // under Running, time since under Finished — the section says which), › when tappable.
-  // Dots: mint running, white new since your last prompt, dim older, red failed; peach only warns.
-  // Inert rows (no drill-in target) are divs with an invisible chevron so times line up,
-  // and carry their sentence as visually-hidden text with the visible parts aria-hidden:
-  // one screen-reader stop. Real text, not an aria-label on a group — iOS VoiceOver can
-  // skip a group whose children are all hidden.
+  // `spoken` is real hidden text, not an aria-label on the group: iOS VoiceOver can skip a group
+  // whose children are all hidden.
   /**
    * @param {string} key @param {(string | false | null | undefined)[]} spoken @param {string} color
    * @param {string} name @param {import("./markup.js").Markup | string} sub @param {string} time
@@ -191,7 +176,6 @@ export function AgentList() {
       </button>
     `;
   };
-  // A monitor's latest event is its progress; a plain script has only its label.
   /** @param {BackgroundTask} sc */
   const scriptRow = (sc) => {
     const monitor = sc.deadline != null;
@@ -210,8 +194,7 @@ export function AgentList() {
       elapsed(sc.launchedAt),
     );
   };
-  // A live workflow's sub-line: a stall first, then agents done, then the phase, so
-  // truncation only ever cuts the phase. No planned total is recorded while a run lives.
+  // The phase goes last, so truncation only ever cuts the phase.
   /** @param {BackgroundTask} wf */
   const workflowRow = (wf) => {
     const p = wf.progress;
@@ -240,8 +223,7 @@ export function AgentList() {
     const stopped = wf.status === "killed";
     // Every agent failing is a failed run, whatever the notice's status word says.
     const failed = !!o && o.done === 0 && o.failed > 0;
-    // Only the outcome: how it ended and whether agents failed. Counts and run time don't
-    // change what you do next.
+    // Counts and run time are left out: they don't change what you do next.
     const outcome = stopped ? "stopped" : failed ? "failed" : "completed";
     return inert(
       wf.toolUseId,
@@ -305,19 +287,13 @@ export function AgentList() {
   `;
 }
 
-// Subagent drill-in — a full-screen push over the detail rendering the agent's conversation
-// through the existing Turn. The opening user turn (the task brief) is collapsed under a
-// ▸ Brief toggle; the footer steps across sibling agents; the back chevron returns to the
-// session. Refreshed by the same SSE wake + 15s poll as the list.
 export function SubagentView() {
   const o = openSubagent.value;
   const [showBrief, setShowBrief] = useState(false);
-  // Swipe-right-to-go-back closes the drill-in. Re-binds when a drill-in opens (dep on
-  // agentId): the root node only exists while `o` is set.
+  // Re-binds on agentId because the root node only exists while `o` is set.
   const { rootRef } = useSwipeBack(closeSubagent, [o ? o.agentId : null]);
   const data = subTranscript.value;
-  // Land on the last turn once per open: a finished agent's report sits there, below every
-  // tool call it took to get it. Later refreshes leave the scroll alone.
+  // Once per open: the last turn holds a finished agent's report. Later refreshes leave the scroll alone.
   const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const landed = useRef(/** @type {string | null} */ (null));
   useEffect(() => {
@@ -327,7 +303,6 @@ export function SubagentView() {
     const last = scrollRef.current && scrollRef.current.lastElementChild;
     if (last) last.scrollIntoView({ block: "start" });
   }, [data, o ? o.agentId : null]);
-  // Focus follows the push: the drill-in's title, once per agent opened.
   const titleRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   useEffect(() => {
     if (o && titleRef.current) titleRef.current.focus();
@@ -336,7 +311,6 @@ export function SubagentView() {
 
   if (!o) return null;
   const turns = (data && data.turns) || [];
-  // Opening user turn = the task brief; the rest is the agent's actual work.
   const opening = turns[0] && turns[0].role === "user" ? turns[0] : null;
   const body = opening ? turns.slice(1) : turns;
   const sibs = o.siblings || [];

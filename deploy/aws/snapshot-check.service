@@ -3,12 +3,10 @@ Description=Alert when EBS snapshots go stale
 
 [Service]
 Type=oneshot
-# Same rule as every other unit here: carry PATH so `claude0` resolves regardless of
-# install order (%h = user home).
+# Explicit PATH so `claude0` resolves regardless of install order (%h = user home).
 Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-# Newest snapshot of any claude0-backup volume must be younger than the staleness
-# window (5h ≈ one missed 4-hourly slot + margin). Region discovered via
-# IMDSv2. A silent snapshot failure is the standard way backups die — this pushes.
+# Pushes when the newest snapshot of any claude0-backup volume is over 5h old (one missed
+# 4-hourly slot plus margin).
 ExecStart=/bin/bash -c '\
   TOK=$(curl -sX PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60"); \
   REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOK" http://169.254.169.254/latest/meta-data/placement/region); \

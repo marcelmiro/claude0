@@ -1,17 +1,16 @@
 /**
- * Who may call the bridge's data and action routes — the bridge has no token; this
- * check is its whole access control (ADR 33). Pure, so every edge case is a table test.
+ * Who may call the bridge's data and action routes. The bridge has no token: this check is its
+ * whole access control (ADR 33).
  *
- * - Host: the bridge's own bind address (loopback tools, the design loop) or the
- *   node's tailnet name. Anything else is a DNS-rebinding page, refused.
- * - A request Tailscale Serve proxied never counts as loopback: Serve forwards the
- *   client's Host verbatim, so `Host: 127.0.0.1:<port>` through it is a forgery.
- * - Tailnet requests must carry the node owner's `Tailscale-User-Login`. Tailscale
- *   Serve sets that header from the caller's identity and replaces a client-supplied
- *   copy; Funnel traffic and other tailnet users don't match.
- * - Browser requests must be same-origin (Sec-Fetch-Site, else Origin vs Host), so a
- *   page on another site — or another port of this host — can't drive the bridge.
- *   A request with neither header is not from a browser and passes.
+ * - Host: the bridge's own bind address or the node's tailnet name. Anything else is a
+ *   DNS-rebinding page.
+ * - A request Tailscale Serve proxied never counts as loopback: Serve forwards the client's Host
+ *   verbatim, so `Host: 127.0.0.1:<port>` through it is a forgery.
+ * - Tailnet requests must carry the node owner's `Tailscale-User-Login`. Serve sets that header
+ *   from the caller's identity and replaces a client's copy; Funnel traffic and other tailnet users
+ *   don't match.
+ * - Browser requests must be same-origin, so a page on another site, or another port of this host,
+ *   can't drive the bridge. A request with neither Sec-Fetch-Site nor Origin is not from a browser.
  */
 
 import type { GuardRefusalCode } from "../types";
@@ -38,7 +37,6 @@ export interface GuardContext {
 
 export type GuardVerdict = "ok" | GuardRefusalCode;
 
-/** The Host header's hostname: `[::1]:8473` → `[::1]`, `vm.ts.net:8473` → `vm.ts.net`. */
 function hostnameOf(host: string): string {
   return host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
 }
@@ -80,7 +78,7 @@ function statusNode(v: unknown): StatusNode {
   return isRecord(v) ? { DNSName: str(v.DNSName), UserID: num(v.UserID), Tags: strings(v.Tags) } : {};
 }
 
-/** `tailscale status --json`, each field kept only when it has the type tailscale writes; null unless an object. */
+/** A field of the wrong type is dropped; null when `text` isn't a JSON object. */
 export function parseTailscaleStatus(text: string): TailscaleStatus | null {
   const v = parseJson(text);
   if (!isRecord(v)) return null;
@@ -95,19 +93,17 @@ export function parseTailscaleStatus(text: string): TailscaleStatus | null {
   };
 }
 
-export interface TailnetIdentity {
+interface TailnetIdentity {
   name: string | null;
   owner: string | null;
   problem: string | null;
 }
 
 /**
- * The node's MagicDNS name and owner login from `tailscale status --json`. `override`
- * (CLAUDE0_BRIDGE_OWNER) wins. A user-owned node's owner is its user. A tagged node has
- * no person behind it — its UserID is a stand-in whose login is the node's own name —
- * so the owner is the one person whose devices are its peers. Any device that can
- * connect is a peer (WireGuard needs its key; shared-in users' devices included), so a
- * second person makes the owner ambiguous and the node fails closed.
+ * `override` (CLAUDE0_BRIDGE_OWNER) wins. A tagged node has no person behind it (its UserID's login
+ * is the node's own name), so its owner is the one person whose devices are its peers. Any device
+ * that can connect is a peer, shared-in users' included, so a second person makes the owner
+ * ambiguous and the node fails closed.
  */
 export function tailnetIdentity(status: TailscaleStatus, override: string | undefined): TailnetIdentity {
   const name = status.Self?.DNSName?.replace(/\.$/, "") || null;
@@ -127,7 +123,6 @@ export function tailnetIdentity(status: TailscaleStatus, override: string | unde
   return { name, owner, problem };
 }
 
-/** `host:port` as a client sends it for a socket bound to `hostname` (IPv6 bracketed). */
 export function bindHostHeader(hostname: string, port: number): string {
   return hostname.includes(":") ? `[${hostname}]:${port}` : `${hostname}:${port}`;
 }

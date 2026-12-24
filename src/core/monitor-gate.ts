@@ -1,12 +1,9 @@
 /**
- * Rate gate for `claude0 status`. tmux runs the status-right `#()` job once per attached
- * client, and again on any status redraw in a new second (a window switch, a rename —
- * the monitor's own renames included), so ungated full ticks arrive ~1/s instead of once per
- * status-interval, at ~150ms CPU each. A run within MIN_TICK_GAP_MS of the last full
- * tick reprints that tick's output instead — unless something a tick must react to at
- * once changed since it started: the focused window, a Claude status file (every
- * running/ready/waiting flip, so the gate never delays a ⚡ or a push), or a ⚡ on the
- * window the present user is looking at (its auto-clear is pending).
+ * Rate gate for `claude0 status`. tmux runs the status-right job once per attached client, and
+ * again on any redraw in a new second (the monitor's own renames included), at ~150ms CPU each.
+ * A run soon after a full tick reprints that tick's output, unless something a tick must react
+ * to at once changed: the focused window, a Claude status file (so the gate never delays a ⚡ or
+ * a push), or a ⚡ on the window the present user is looking at (its auto-clear is pending).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { PATHS, writeAtomic } from "./config";
@@ -26,14 +23,14 @@ interface LastTick {
   text: string;
 }
 
-/** The most recently active tmux client: the one the monitor reads presence and the viewed window from. */
+/** The most recently active tmux client. */
 export interface Focus {
   activity: number; // epoch seconds of the client's last keystroke
   window: string; // session:window_index
   windowName: string;
 }
 
-/** Record a full tick's output, the focused window it saw, and when it STARTED (atomic: gate runs read it concurrently). */
+/** `startedAt`, not the end: a change during the tick must still get a tick of its own. */
 export function recordTick(window: string, text: string, startedAt: number): void {
   try {
     writeAtomic(LAST_TICK, JSON.stringify({ ts: startedAt, window, text } satisfies LastTick));
@@ -42,7 +39,7 @@ export function recordTick(window: string, text: string, startedAt: number): voi
   }
 }
 
-/** The last full tick's output when nothing it must react to changed since, else null (run a full tick). */
+/** Null = run a full tick. */
 export function recentTickOutput(focus: Focus | null, now: number = Date.now(), nativeDir: string = NATIVE_STATUS_DIR): string | null {
   try {
     const t = parseJson(readFileSync(LAST_TICK, "utf8"));
@@ -75,10 +72,9 @@ export function focusedClient(): Focus | null {
 
 const FOCUS_FIELDS = ["client_activity", "window_index", "session_name", "window_name"] as const;
 
-/** One client per line: its last keystroke and its window, the window name the free-text tail. */
+/** The window name goes last: it is free text. */
 export const FOCUS_FORMAT = tmuxFormat(FOCUS_FIELDS);
 
-/** `FOCUS_FORMAT` lines → the most recently active client. */
 export function parseFocus(out: string): Focus | null {
   const top = mostActive(parseTmuxRows(FOCUS_FIELDS, out));
   if (!top) return null;

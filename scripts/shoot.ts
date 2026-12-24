@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * shoot.ts — portkey screenshots as the owner's iPhone or iPad draws them (zero deps). The one
- * way to screenshot portkey: docs/portkey-design-loop.md § Screenshots.
+ * Portkey screenshots as the owner's iPhone or iPad draws them (docs/portkey-design-loop.md
+ * § Screenshots).
  *
  *   bun run shoot [--device D] [--out DIR] [--keep]
  *       the standard screens on a fresh fixtures bridge: list, newsession, detail, agents,
@@ -32,7 +32,7 @@ import { isOneOf, isRecord, parseJson, str } from "../src/core/parse";
 import { traceCatch } from "../src/core/debug";
 import { errorText } from "../src/shared/error-text.js";
 
-const ROOT = join(import.meta.dir, ".."); // repo root, for spawning `bin/claude0.ts`
+const ROOT = join(import.meta.dir, "..");
 const args = process.argv.slice(2);
 const flag = (name: string, def: string) => {
   const i = args.indexOf(name);
@@ -48,9 +48,8 @@ const positional = args.filter((a) => a !== "--keep");
 
 const log = (m: string) => console.error(`[shoot] ${m}`);
 
-// The owner's devices as the bridge's `viewport-trace:` lines report them: the installed
-// home-screen app (display-mode standalone), whose page starts below the status bar, so
-// `height` is the page's, not the screen's.
+// As the bridge's `viewport-trace:` lines report them for the installed home-screen app. Its page
+// starts below the status bar, so `height` is the page's, not the screen's.
 const DEVICES = {
   iphone: {
     width: 393,
@@ -79,8 +78,8 @@ const DEVICES = {
 };
 type Device = (typeof DEVICES)[keyof typeof DEVICES];
 
-// --- Apple's fonts (Linux): a Linux Chrome has no -apple-system or ui-monospace, so portkey's
-// text fell through to plain monospace, 7–13% off the device.
+// A Linux Chrome has no -apple-system or ui-monospace: without Apple's fonts portkey's text falls
+// through to plain monospace.
 const FONTS = join(homedir(), ".local/share/fonts/apple");
 const CONF = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "fontconfig/conf.d/60-portkey-ios.conf");
 const ALIASES = `<?xml version="1.0"?>
@@ -131,13 +130,11 @@ async function setup() {
   log("set up");
 }
 
-// --- Runs inside the page, before the app's own scripts. Sent as source text
-// (Function.prototype.toString), so these may use only browser globals: nothing from this
-// file's scope reaches the page.
+// installedApp and iosTracking run inside the page, before the app's own scripts. They are sent as
+// source text (Function.prototype.toString), so they may use only browser globals.
 
-/** The installed home-screen app: `navigator.standalone`, and `(display-mode: standalone)`,
- *  which Chrome's media emulation doesn't apply, rewritten to `all` in matchMedia and in the
- *  page's @media rules. */
+/** Makes the page see the installed home-screen app. Chrome's media emulation doesn't apply
+ *  `(display-mode: standalone)`, so it is rewritten to `all` in matchMedia and the @media rules. */
 function installedApp() {
   Object.defineProperty(Navigator.prototype, "standalone", { get: () => true });
   const standalone = /\(\s*display-mode\s*:\s*standalone\s*\)/g;
@@ -158,11 +155,9 @@ function installedApp() {
 }
 
 /** iOS's text tracking. iOS draws `-apple-system` in SF Pro Text below 20pt and SF Pro Display
- *  from 20pt, and Core Text adds the font's size-dependent tracking (its `trak` table: looser
- *  below 12pt, tighter above), which Chrome ignores, so the text came out up to 3.8% wide even
- *  with the fonts. This sets each system-font element's letter-spacing to the author's value plus
- *  the tracking, and moves 20px+ text to SF Pro Display. Monospace keeps the author's spacing (SF
- *  Mono has no `trak`). Re-applied once per frame after any DOM change. */
+ *  from 20pt, and Core Text adds the font's size-dependent tracking (its `trak` table), which
+ *  Chrome ignores: text comes out up to 3.8% wide without this. Monospace keeps the author's
+ *  spacing (SF Mono has no `trak`). */
 function iosTracking() {
   // SF-Pro.ttf's `trak` table, normal track: [point size, 1/2048 em].
   const TRAK: Array<[number, number]> = [
@@ -251,21 +246,19 @@ function resolveChrome(): string {
   throw new Error("Chrome not found — install it, put chromium on PATH, or set CHROME=/path/to/chrome");
 }
 
-async function waitFor<T>(fn: () => Promise<T | undefined>, label: string, tries = 80, gap = 100): Promise<T> {
-  for (let i = 0; i < tries; i++) {
+async function waitFor<T>(fn: () => Promise<T | undefined>, label: string): Promise<T> {
+  for (let i = 0; i < 80; i++) {
     try {
       const v = await fn();
       if (v) return v;
     } catch (err) {
       traceCatch(err);
-      /* not up yet */
     }
-    await Bun.sleep(gap);
+    await Bun.sleep(100);
   }
   throw new Error(`timed out waiting for ${label}`);
 }
 
-// A free port for the fixtures bridge, so parallel runs never collide.
 function freePort(): number {
   const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = s.port;
@@ -273,7 +266,7 @@ function freePort(): number {
   return port;
 }
 
-// --- Minimal CDP client over the page target's WebSocket (request/response + events) ---
+// A minimal Chrome DevTools Protocol client.
 class CDP {
   private id = 0;
   private pending = new Map<number, { res: (v: unknown) => void; rej: (e: Error) => void }>();
@@ -293,7 +286,6 @@ class CDP {
       }
     });
   }
-  // CDP results and event params are untyped JSON: the caller narrows what it reads.
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
@@ -330,7 +322,6 @@ async function openCDP(cdpPort: number): Promise<CDP> {
   return new CDP(ws);
 }
 
-// The installed app on the device: viewport, scale, safe area, display mode, UA, touch.
 async function emulate(cdp: CDP, d: Device) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: d.width,
@@ -361,9 +352,9 @@ async function evaluate(cdp: CDP, expression: string): Promise<unknown> {
   return isRecord(result) ? result.value : undefined;
 }
 
-// The app renders after the load event (index.html imports app.js dynamically), so every
-// step waits for an element first. A missing one throws, so a broken navigation fails the
-// run instead of saving the list's pixels under another screen's name.
+// The app renders after the load event (index.html imports app.js dynamically), so every step waits
+// for its element first. A missing one throws, so a broken navigation can't save the list's pixels
+// under another screen's name.
 async function waitForSelector(cdp: CDP, selector: string) {
   const expression = `!!document.querySelector(${JSON.stringify(selector)})`;
   const deadline = Date.now() + 5000;
@@ -374,7 +365,6 @@ async function waitForSelector(cdp: CDP, selector: string) {
   throw new Error(`${selector} never appeared`);
 }
 
-// The element's center in the viewport, scrolled into view first.
 async function touchPoint(cdp: CDP, selector: string): Promise<{ x: number; y: number }> {
   await waitForSelector(cdp, selector);
   const p = await evaluate(
@@ -386,7 +376,7 @@ async function touchPoint(cdp: CDP, selector: string): Promise<{ x: number; y: n
   return { x: p.x, y: p.y };
 }
 
-// A real touch, so pointer and touch handlers run as on the phone, then Chrome's own click.
+// A real touch, so pointer and touch handlers run as on the phone.
 async function tap(cdp: CDP, selector: string) {
   const point = await touchPoint(cdp, selector);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
@@ -394,7 +384,6 @@ async function tap(cdp: CDP, selector: string) {
   await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
 }
 
-// A touch held on the element's center: the long-press that opens a session row's sheet.
 async function hold(cdp: CDP, selector: string) {
   const point = await touchPoint(cdp, selector);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
@@ -404,7 +393,7 @@ async function hold(cdp: CDP, selector: string) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
 }
 
-// Sets the value via the native setter so Preact's onInput fires like a real keystroke.
+// The native setter, so Preact's onInput fires as for a real keystroke.
 async function type(cdp: CDP, selector: string, text: string) {
   await waitForSelector(cdp, selector);
   await evaluate(
@@ -418,8 +407,8 @@ async function type(cdp: CDP, selector: string, text: string) {
   );
 }
 
-// A cold boot on the list. The app stamps the open session into localStorage on pagehide and
-// reopens it at boot (restoreLastOpen in data.js), so leave the page before wiping it.
+// The app stamps the open session into localStorage on pagehide and reopens it at boot
+// (restoreLastOpen in data.js), so leave the page before wiping it.
 async function home(cdp: CDP, base: string) {
   await navigate(cdp, "about:blank");
   await cdp.send("Storage.clearDataForOrigin", { origin: base, storageTypes: "local_storage" });
@@ -434,11 +423,10 @@ async function capture(cdp: CDP, file: string) {
   const shot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const data = isRecord(shot) ? str(shot.data) : undefined;
   if (data === undefined) throw new Error("Page.captureScreenshot returned no data");
-  await Bun.write(join(OUT, file), Buffer.from(data, "base64")); // Bun.write makes parent dirs
+  await Bun.write(join(OUT, file), Buffer.from(data, "base64"));
   log(`wrote ${join(OUT, file)}`);
 }
 
-// `screen` is an element only that screen has; the shot fails without it.
 async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
   try {
     await waitForSelector(cdp, screen);
@@ -450,29 +438,24 @@ async function shoot(cdp: CDP, file: string, screen: string, settleMs = 700) {
 }
 
 async function standardScreens(cdp: CDP, base: string) {
-  // Session list — the bridge admits its own bind address (request-guard.ts).
   await home(cdp, base);
   await shoot(cdp, "list.png", ".inboxrow");
 
-  // Open the new-session repo picker → repos ordered, worktrees nested under base.
   await tap(cdp, '[aria-label="New session"]');
   await shoot(cdp, "newsession.png", ".screen.newsession");
 
-  // Open the first session (waiting on a question) → detail with the question card + styled tags.
+  // The first fixture session is waiting on a question, so this shot shows the question card.
   await home(cdp, base);
   await tap(cdp, ".inboxrow");
   await shoot(cdp, "detail.png", ".screen.detail", 900);
 
-  // Open the background-work sheet (🤖/⏳ pill) → script row + agent grouping.
   await tap(cdp, ".agentspill");
   await shoot(cdp, "agents.png", '[aria-labelledby="bgwork-title"]');
 
-  // History (clock button in the list header) → day groups + repo chips.
   await home(cdp, base);
   await tap(cdp, '[aria-label="Session history"]');
   await shoot(cdp, "history.png", ".daycount", 600);
 
-  // Type a query → flat ranked results with highlighted match snippets.
   await type(cdp, ".histsearch input", "resurrect");
   await shoot(cdp, "history-search.png", ".hl", 800); // 250ms debounce + fetch
 }
@@ -521,7 +504,6 @@ async function main() {
 
   let base = "";
   if (!url) {
-    // Boot a bridge in fixtures mode.
     base = `http://127.0.0.1:${freePort()}`;
     const proc = Bun.spawn(["bun", "run", "bin/claude0.ts", "bridge"], {
       cwd: ROOT,
@@ -535,7 +517,7 @@ async function main() {
       stderr: "pipe",
     });
     bridge = proc;
-    // Its trace lines would bury the run's own output: kept, and printed only on failure.
+    // Its trace lines would bury the run's own output: printed only on failure.
     void (async () => {
       for await (const chunk of proc.stderr) bridgeLog.push(new TextDecoder().decode(chunk));
     })();
@@ -543,7 +525,7 @@ async function main() {
     log(`bridge up on ${base} (fixtures)`);
   }
 
-  // Headless Chrome with a throwaway profile (so it reads the fonts fresh) on a free port.
+  // A throwaway profile, so Chrome reads the fonts fresh.
   const profile = mkdtempSync(join(tmpdir(), "c0-chrome-"));
   chrome = Bun.spawn(
     [
@@ -596,6 +578,6 @@ main()
     } catch (err) {
       traceCatch(err);
     }
-    // A failed run once stayed alive after both kills; nothing past this point needs the loop.
+    // A failed run can stay alive after both kills.
     process.exit();
   });

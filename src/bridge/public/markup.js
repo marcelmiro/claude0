@@ -7,26 +7,21 @@ import { HINT, chartedTables } from "./charts.js";
 
 export const html = htm.bind(h);
 /**
- * An event a handler bound in an `html` template receives: it comes from an element and fires
- * on the one it is bound to (`T`, for a handler on an input that reads its own value).
+ * The event a handler bound in an `html` template receives. `T` is the element it is bound to.
  * @template {Event} [E=Event]
  * @template {Element} [T=Element]
  * @typedef {E & { target: Element, currentTarget: T }} ElementEvent
  */
-/** What an `html` template renders. @typedef {ReturnType<typeof html>} Markup */
+/** @typedef {ReturnType<typeof html>} Markup */
 
-// Render assistant markdown the way the native terminal does: real paragraphs, list
-// spacing, and soft line breaks (`breaks: true` turns single newlines into <br>).
-// marked has no sanitizer, so neutralize raw HTML by escaping any html token (code
-// spans are escaped by marked itself, code blocks in codeBlock), then defang javascript: links.
-// Safe enough for this trusted, tailnet-only single-user bridge. A chart hint comment
-// renders as nothing: its table draws as the chart (charts.js).
+// marked has no sanitizer, so escape any raw html token (marked escapes code spans itself,
+// codeBlock its blocks) and defang javascript: links in `md`. Enough for a tailnet-only,
+// single-user bridge. A chart hint comment renders as nothing: its table draws as the chart.
 const escapeHtml = (/** @type {string} */ t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeCode = (/** @type {string} */ t) => escapeHtml(t).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-// A code block wraps to the bubble (docs/portkey.md § Code blocks): one `.ln` per source line,
-// carrying its own indent so a wrapped part hangs past it. The newlines stay in the text, so a
-// copy gets the source back. A block laid out in columns (`.cols`) keeps its lines and pans.
+// Wraps to the bubble (docs/portkey.md § Code blocks). `--in` is the line's own indent, which
+// its wrapped part hangs past. The newlines stay in the text, so a copy gets the source back.
 /** @param {string} source */
 function codeBlock(source) {
   if (inColumns(source)) return `<pre class="cols"><code>${escapeCode(source)}\n</code></pre>\n`;
@@ -37,9 +32,8 @@ function codeBlock(source) {
 }
 const MAX_INDENT = 12; // characters: a deeper hang would leave a phone too little of the line
 
-// A browser breaks a line after any hyphen, which splits `--flag` and dates. A word short enough
-// to fit a phone line at the deepest indent, inside a nested list, stays whole; a longer one may
-// break anywhere.
+// A browser breaks a line after any hyphen, which splits `--flag` and dates. A word up to
+// MAX_WHOLE fits a phone line at the deepest indent, inside a nested list, so it stays whole.
 const wholeWords = (/** @type {string} */ line) =>
   line
     .split(/(\s+)/)
@@ -76,17 +70,14 @@ marked.use({
     },
   },
 });
-// With a width (an assistant bubble's content box, px), tables render in the form
-// table-layout.js picks for it; without one, as marked's plain <table>. The width is
-// module state only for the duration of one synchronous parse.
+// An assistant bubble's content width in px, set only while one synchronous parse runs; 0
+// renders marked's plain <table>.
 let tableWidth = 0;
 let tableSeen = false; // the parse in progress reached a table, so its HTML depends on the width
 marked.use(sizedTables(() => ((tableSeen = true), tableWidth)));
 marked.use(chartedTables(() => ((tableSeen = true), tableWidth)));
-// Cache rendered HTML by source text. Transcript turns are immutable history, so with the
-// full (unsliced) conversation rendered, this keeps SSE re-renders cheap — only genuinely
-// new turns run through marked. Text with a table is cached per width as well; text
-// without one keeps a single entry, so a rotation or resize re-parses only tables.
+// Rendered HTML by source text, so an SSE re-render parses only new turns. Text with a table is
+// cached per width too; other text has one entry, so a rotation re-parses only tables.
 /** @type {Map<string, string>} */
 const mdCache = new Map();
 /**

@@ -1,7 +1,7 @@
 # 17. User-centric development layout and one Claude0 config
 
 Date: 2026-08-16
-Status: accepted; amended 2026-08-23 (any `$HOME` works), 2026-08-20 (legacy-config migration removed)
+Status: accepted; amended 2026-12-24 (the one-off migration script is removed), 2026-08-23 (any `$HOME` works), 2026-08-20 (legacy-config migration removed)
 
 ## Context
 
@@ -29,13 +29,6 @@ account rename cannot be treated as a plain `mv`.
   Claude0 works under any `$HOME`; moving state between different homes takes the one-time
   rename pass ([ADR 15](0015-vm-home-is-users-throxy.md) note). The name is a user/system
   concern, not a Claude0 constant; provisioning remains `$USER`/`$HOME` driven.
-- Existing machines migrate from a generated preflight manifest. The apply phase
-  refuses collisions and dirty submodules, repairs Git worktree links before and
-  after moves, reinitializes clean submodules, renames Claude project directories,
-  rewrites known durable path state, and keeps hard-linked (or copied) backups.
-  Account renames themselves remain a human cutover because macOS requires logging
-  into another administrator account and Linux requires terminating the old user's
-  processes.
 
 ## Consequences
 
@@ -44,8 +37,7 @@ account rename cannot be treated as a plain `mv`.
   reading.
 - `git worktree list` remains the authority. Moving a base repository or a worktree
   manually requires `git worktree repair`; worktrees containing submodules cannot use
-  `git worktree move`, which is why the migration deinitializes only verified-clean
-  submodules before a filesystem rename and restores them afterward.
+  `git worktree move`.
 - Editor settings can validate the user file through its adjacent schema. Invalid or
   unknown settings fail with the config path instead of silently falling back.
 

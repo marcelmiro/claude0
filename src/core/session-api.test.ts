@@ -1,14 +1,6 @@
 /**
- * Coverage for `session-api.ts`.
- *
- * Hermetic, repo style: pure fns asserted directly + temp-HOME real-fs (no
- * `mock.module`). `../../test/helpers/home` MUST stay the first import — it redirects
- * CLAUDE0_HOME before `config`/`hook-events` freeze `PATHS.dir`/`EVENTS_DIR`.
- *
- * Scope note: the transcript ASSEMBLY is tested via the pure `buildSessionTranscript`.
- * The senders are thin effectful wrappers over tmux; their gate logic is covered by the pure
- * predicate/resolver tests plus the no-pane short-circuit. The status/question
- * happy paths past a live pane are checked by hand against a live pane.
+ * `../../test/helpers/home` MUST stay the first import: it redirects CLAUDE0_HOME before `config`
+ * and `hook-events` freeze their paths. Sends to a live pane are checked by hand.
  */
 
 import "../../test/helpers/home";
@@ -84,7 +76,6 @@ import { PATHS } from "./config";
 import { fixture } from "../../test/helpers/fixture";
 import type { PendingToolCall, SlimTurn, SessionStatus } from "../types";
 
-/** A slimmed turn's tool calls, in order. */
 function toolUses(turn: SlimTurn | undefined) {
   return (turn?.content ?? []).filter((b) => b.type === "tool_use");
 }
@@ -98,7 +89,6 @@ beforeEach(() => {
   rmSync(DECISIONS_DIR, { recursive: true, force: true });
 });
 
-/** Seed the event log so `pendingToolCall(id)` surfaces an open AskUserQuestion. */
 function seedQuestionEvent(id: string, toolUseId: string): void {
   writeFileSync(
     join(EVENTS_DIR, `${id}.jsonl`),
@@ -113,8 +103,6 @@ function seedQuestionEvent(id: string, toolUseId: string): void {
     }) + "\n",
   );
 }
-
-// --- pickPane (the resolver) ---------------------------------------------------
 
 test("pickPane: returns the live pane mapped to the session", () => {
   expect(pickPane("s1", { "%1": "s1", "%2": "s2" }, new Set(["%1", "%2"]))).toBe("%1");
@@ -137,8 +125,6 @@ test("pickPane: two live panes for one session → the later map entry wins", ()
   expect(pickPane("s1", { "%1": "s1", "%2": "s1" }, new Set(["%1", "%2"]))).toBe("%2");
 });
 
-// --- pure predicates -----------------------------------------------------------
-
 test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () => {
   const ask: PendingToolCall = {
     name: "AskUserQuestion",
@@ -150,13 +136,10 @@ test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () =
   expect(hasOpenQuestion(null)).toBe(false);
 });
 
-// --- buildSessionTranscript (the assembly logic) -------------------------------
-
-test("buildSessionTranscript: ordered turns + last assistant, no pending", () => {
+test("buildSessionTranscript: ordered turns, no pending", () => {
   const turns = slimTurns(parseTranscript(fixture("transcripts/approved-tool.jsonl")));
   const t = buildSessionTranscript(turns, null);
   expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "assistant"]); // the tool_result-only user turn is slimmed away
-  expect(t.lastAssistant).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
   expect(t.pendingTool).toBeUndefined();
   expect(t.openQuestion).toBeUndefined();
 });
@@ -183,10 +166,7 @@ test("buildSessionTranscript: non-question pending → pendingTool set, no openQ
 test("getTranscript: unknown session → empty turns, no throw", async () => {
   const t = await getTranscript("never-existed-uuid-xyz");
   expect(t.turns).toEqual([]);
-  expect(t.lastAssistant).toBeUndefined();
 });
-
-// --- pendingToolFields (shared by the full response and the ?rev= fast path) ----
 
 test("pendingToolFields: null → empty object (no keys to overwrite a client merge)", () => {
   expect(pendingToolFields(null)).toEqual({});
@@ -212,8 +192,6 @@ test("pendingToolFields: non-question pending → pendingTool only", () => {
 test("transcriptRevAt: unknown session → null", async () => {
   expect(await transcriptRevAt("never-existed-uuid-xyz")).toBeNull();
 });
-
-// --- slimTurns (payload trimming for the bridge) -------------------------------
 
 test("slimTurns: drops thinking + tool_result, keeps text + tool_use", () => {
   const turns = [
@@ -290,7 +268,7 @@ test("slimTurns: tool_use input trimmed to the capped chip fields", () => {
     },
   ];
   const { input } = toolUses(slimTurns(turns)[0])[0]!;
-  expect(Object.keys(input ?? {})).toEqual(["command", "description"]); // timeout/content dropped
+  expect(Object.keys(input ?? {})).toEqual(["command", "description"]);
   expect(input?.command?.length).toBeLessThanOrEqual(201); // 200 + "…"
   expect(input?.command?.endsWith("…")).toBe(true);
 });
@@ -383,7 +361,7 @@ test("slimTurns: tool_result (next user turn) is folded into its tool_use as a s
   expect(bad!.result!.ok).toBe(false);
   expect(bad!.result!.lines).toBe(2);
   expect(bad!.result!.head.length).toBe(121); // 120 + "…"
-  expect(open!.result).toBeUndefined(); // no result yet — still running or never returned
+  expect(open!.result).toBeUndefined();
 });
 
 test("slimTurns: answered AskUserQuestion → qa pairs + question lifted into description", () => {
@@ -478,8 +456,6 @@ test("slimTurns: per-turn flags (queued, compactSummary, command, bash, teammate
   });
 });
 
-// --- composeMessageSteps (keystroke sequence for a message) ---------------------
-
 test("composeMessageSteps: text-only → literal + enter (no paste)", () => {
   expect(composeMessageSteps("hello", [])).toEqual([{ kind: "literal", text: "hello" }, { kind: "enter" }]);
 });
@@ -504,12 +480,6 @@ test("composeMessageSteps: multiple images paste in order before the single term
 test("composeMessageSteps: whitespace-only caption is dropped", () => {
   expect(composeMessageSteps("   ", ["/u/a.png"])).toEqual([{ kind: "paste", text: "/u/a.png" }, { kind: "enter" }]);
 });
-
-// --- buildSendPlan (full tmux send sequence + draft-preserving guard) -----------
-// These lock down HOW we drive Claude Code's prompt over tmux: the keystroke ORDER
-// and, critically, that a Mac-side draft is stashed (Claude's Ctrl+S, via the `stash`
-// step) BEFORE our message — never combined into one turn, and never touched when there's
-// no draft to preserve. Claude pops the stash after the submit; the sender stashes it again.
 
 test("buildSendPlan: text-only, no draft → just the coalescing-safe text step", () => {
   expect(buildSendPlan("hello", [], "none")).toEqual([{ kind: "text", text: "hello" }]);
@@ -565,9 +535,7 @@ test("buildSendPlan: a submitted-prompt leftover is discarded — cut first, nev
   ]);
 });
 
-// --- draftText / isSubmittedText (leftover vs real draft) ------------------------
-// Live incident: a /rewind put a 1,643-char prompt back into the input; every phone
-// send stashed and restored it, and a later phone rewind typed `/rewind` onto it and
+// /rewind put a prompt like this back into the input; a later phone rewind typed onto it and
 // submitted `<leftover>/rewind` as a message.
 
 const LONG_PROMPT =
@@ -576,8 +544,7 @@ const LONG_PROMPT =
   '- when you say things like "nothing is edited in place" it\'s hard for a reader';
 
 test("draftText: keeps typed newlines, joins wrapped rows, and a mid-word wrap with no space", () => {
-  // Real 69-col capture: typed newlines (one blank, one before an indented line), a word
-  // wrap, and a URL wider than a row.
+  // Real 69-col capture: a blank row, an indented row, a word wrap, and a URL wider than a row.
   const typed = flattenStyled(fixture("viewport/multiline-draft.txt"), true);
   expect(draftText(typed)).toBe(
     "first line short\n" +
@@ -598,13 +565,13 @@ test("draftText: a row filled exactly to a word boundary is a wrap, not a mid-wo
 
 test("isSubmittedText: a rewound prompt (whole, or a prefix left by a partial kill) is a leftover", () => {
   expect(isSubmittedText(LONG_PROMPT.replace(/\n/g, " "), ["other", LONG_PROMPT])).toBe(true);
-  // Row wraps land mid-word in the capture; the comparison ignores all whitespace.
+  // The capture wraps mid-word.
   expect(isSubmittedText("- i'd remove the last pain from the ta ble or refine", [LONG_PROMPT])).toBe(true);
 });
 
 test("isSubmittedText: new or extended text is a real draft", () => {
   expect(isSubmittedText("something I am typing right now at the Mac", [LONG_PROMPT])).toBe(false);
-  // A recalled prompt the user kept typing onto is no longer a prefix — keep it.
+  // A prompt the user kept typing onto is no longer a prefix.
   expect(isSubmittedText(LONG_PROMPT + " and one more thing", [LONG_PROMPT])).toBe(false);
   expect(isSubmittedText("- i'd remove the last pain", [])).toBe(false);
 });
@@ -613,8 +580,6 @@ test("isSubmittedText: a short draft is never a leftover, even when it prefixes 
   expect(isSubmittedText("1. a", ["1. a\n2. b"])).toBe(false);
   expect(isSubmittedText("yes", ["yes, ship it"])).toBe(false);
 });
-
-// --- inputPending (submit-verification for image messages) ---------------------
 
 test("inputPending: true while the prompt still holds the unsent message", () => {
   const cap = ["⏺ earlier reply", "────", "❯ [Image #1] what color", "────", "  0/1000k (0%)"].join("\n");
@@ -626,9 +591,7 @@ test("inputPending: false once the input cleared (an earlier ❯ echo is not the
   expect(inputPending(cap)).toBe(false);
 });
 
-// --- agentListFocused (Down walks into the background-agent list) ----------------
-// Lab captures (VM pane, background agents, 3-row draft): Downs moved focus into the
-// list, and the C-e/C-u walk then left the draft untouched.
+// Lab captures: Downs moved focus into the list, and the C-e/C-u walk then left the draft untouched.
 
 const agentFooter = (selected: "none" | "main" | "agent") =>
   [
@@ -657,10 +620,7 @@ test("agentListFocused: a selected-row shape in the transcript above the input b
   expect(agentListFocused(cap)).toBe(false);
 });
 
-// --- flattenStyled (ghost-text discrimination on styled captures) ---------------
-// Lab capture (VM pane, CC queued-message ghost): the EMPTY input box renders the
-// held message dim — `❯ ESC[2mcommit that batchESC[0m` — which a plain capture
-// flattens into a phantom draft (killInput then "fails" on an already-empty box).
+// An EMPTY input box renders a queued message dim, which a plain capture flattens into a phantom draft.
 
 test("flattenStyled drops a dim queued-message ghost; inputPending reads the box empty", () => {
   const cap = [
@@ -671,7 +631,6 @@ test("flattenStyled drops a dim queued-message ghost; inputPending reads the box
     "\x1b[39m  \x1b[38;5;246m⏸ manual mode on\x1b[39m",
   ].join("\n");
   expect(inputPending(flattenStyled(cap, true))).toBe(false);
-  // The undropped view keeps the text (what a plain capture used to show).
   expect(inputPending(flattenStyled(cap, false))).toBe(true);
 });
 
@@ -689,9 +648,7 @@ test("flattenStyled: dim persists across a wrapped line until reset", () => {
 });
 
 test("flattenStyled: extended-color sub-params never read as dim", () => {
-  // 38;2;r;g;b (truecolor) and 38;5;2 (256-color) both contain a literal "2"
-  // param that is a color component, not SGR dim — text after them must survive
-  // the dropDim view, and a component of 22 must not end a real dim span.
+  // The "2" in both sequences is a color component, not dim; a component of 22 must not end a dim span.
   expect(flattenStyled("\x1b[38;2;255;199;153mheader\x1b[39m\n❯ typed draft", true)).toBe("header\n❯ typed draft");
   expect(flattenStyled("\x1b[48;5;2mstatus\x1b[0m\n❯ typed draft", true)).toBe("status\n❯ typed draft");
   expect(flattenStyled("❯ \x1b[2mghost \x1b[38;5;22mstill ghost\x1b[0m typed", true)).toBe("❯  typed");
@@ -707,9 +664,7 @@ test("flattenStyled(…, false) preserves the dim shell-mode hint for shellModeI
   expect(shellModeInput(flattenStyled(cap, false))).toEqual({ text: "" });
 });
 
-// --- shellModeInput (send-path shell-mode guard) --------------------------------
-// Capture shapes taken from a live pane: in shell mode the input line renders `! …`
-// where `❯` would be, with the "! for shell mode" hint under the input box.
+// Shapes taken from a live pane.
 
 const RULE = "─".repeat(40);
 
@@ -724,8 +679,7 @@ test("shellModeInput: shell prompt holding a Mac-side draft", () => {
 });
 
 test("shellModeInput: null on a normal ❯ prompt, even after echoed bang output", () => {
-  // Output lines starting with "!" (and echoed ❯ lines) sit ABOVE the live prompt —
-  // neither may read as shell mode when the `❯` input is live.
+  // Output lines starting with "!" and echoed ❯ lines sit ABOVE the live prompt.
   const cap = ["❯ !ls -la", "!remember: legacy syntax", "⏺ ok", RULE, "❯ ", RULE, "  0/200k (0%)"].join("\n");
   expect(shellModeInput(cap)).toBe(null);
 });
@@ -740,19 +694,13 @@ test("shellModeInput: null on a spinner capture with no prompt at all", () => {
 });
 
 test("inputPending is blind to a shell-mode draft (why the guard is its own step)", () => {
-  // Shell mode has no live ❯ line, so inputPending reports "no draft" while a command
-  // sits half-typed in the shell prompt — the draft guard alone would type right into
-  // it. shellModeInput sees it, and the send stashes or cuts that draft before typing.
   const cap = [RULE, "! rm -rf build", RULE, "  ! for shell mode"].join("\n");
   expect(inputPending(cap)).toBe(false);
   expect(shellModeInput(cap)).toEqual({ text: "rm -rf build" });
 });
 
-// --- notification rows (❯ ⧉ …) below the statusline -----------------------------
-// Live capture (lead-scoring pane): Claude Code renders background-task notifications
-// as `❯ ⧉  <task> · Enter to open · x to dismiss` BELOW the statusline — a ❯
-// line under the live input. Reading it as a draft made killInput "fail"
-// forever and every phone send abort with draft-stash-failed.
+// Live capture: Claude Code renders these rows BELOW the statusline, and one read as a draft made
+// every phone send abort.
 
 const NOTIF_ROW = "❯ ⧉  dial-priority-score · Enter to open · x to dismiss";
 
@@ -767,16 +715,13 @@ test("inputPending: a real draft above a notification row still reads pending", 
 });
 
 test("shellModeInput: notification row doesn't mask a live shell prompt", () => {
-  // The row starts with ❯, which the bottom-up scan used to read as "normal prompt
-  // live" — returning null and letting a plain send execute as bash.
+  // The row starts with ❯: read as a live normal prompt, it would let a plain send execute as bash.
   const cap = [RULE, "! rm -rf build", RULE, "  ! for shell mode", NOTIF_ROW].join("\n");
   expect(shellModeInput(cap)).toEqual({ text: "rm -rf build" });
 });
 
 test("inputPending: false on the queued-messages placeholder (hint text, not a draft)", () => {
-  // Real pane capture while a message sits in the input queue: the queued message echoes
-  // as its own ❯ line above the separator, and the (empty) input renders placeholder hint
-  // text. Misread as a draft, it would make a send stash an empty box and abort.
+  // Real capture: the queued message echoes above the rule, and the empty input renders the placeholder.
   const cap = [
     "  ❯ MID-TURN-MSG please also say the word guava",
     "────",
@@ -787,22 +732,17 @@ test("inputPending: false on the queued-messages placeholder (hint text, not a d
   expect(inputPending(cap)).toBe(false);
 });
 
-// --- parseQueuedPending (replay of queue-operation records) --------------------
-
 const qop = (operation: string, content: string | null) => JSON.stringify({ type: "queue-operation", operation, content, timestamp: "t" });
 
 test("parseQueuedPending: enqueue/dequeue is FIFO, remove deletes by content", () => {
   expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b")].join("\n"))).toEqual(["a", "b"]);
-  // dequeue carries content:null — it shifts the head.
   expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null)].join("\n"))).toEqual(["b"]);
-  // remove (mid-turn consumption) deletes the matching entry, wherever it sits.
   expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("remove", "a")].join("\n"))).toEqual(["b"]);
 });
 
 test("parseQueuedPending: popAll drains everything; task-notifications never surface", () => {
   expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("popAll", "a"), qop("popAll", "b")].join("\n"))).toEqual([]);
-  // A queued task-notification must be REPLAYED (a dequeue shifts whatever is at the
-  // head) but filtered from the survivors — it's harness plumbing, not a user message.
+  // The notification still holds a slot: the dequeue takes it, not the message behind it.
   expect(
     parseQueuedPending(
       [qop("enqueue", "<task-notification>\n<task-id>b1</task-id>"), qop("enqueue", "real msg"), qop("dequeue", null)].join("\n"),
@@ -866,19 +806,17 @@ test("parseQueuedPending: a desync survivor delivered later is not queued", () =
   const userRec = (text: string) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
   const attachRec = (text: string) =>
     JSON.stringify({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: text } });
-  // Real-history shape: Claude's dequeue took the NEWER entry (the op is content-less,
-  // the replay can't tell and shifts the head instead), then `remove` consumed the older
-  // one — so the modelled queue keeps "new msg" forever, though it landed as a user record.
+  // Claude's dequeue took the NEWER entry, which the op doesn't say, so the replay keeps "new msg"
+  // though it landed as a user record.
   expect(
     parseQueuedPending(
       [qop("enqueue", "old msg"), qop("enqueue", "new msg"), qop("dequeue", null), qop("remove", "old msg"), userRec("new msg")].join("\n"),
     ),
   ).toEqual([]);
-  // Mid-turn consumption lands as a queued_command attachment — also delivery evidence.
+  // Mid-turn consumption lands as a queued_command attachment.
   expect(parseQueuedPending([qop("enqueue", "a"), qop("enqueue", "b"), qop("dequeue", null), attachRec("b")].join("\n"))).toEqual([]);
   // A later queue-operation on identical re-sent text is NOT delivery.
   expect(parseQueuedPending([qop("enqueue", "again"), qop("dequeue", null), qop("enqueue", "again")].join("\n"))).toEqual(["again"]);
-  // A genuinely queued message (landed nowhere yet) still surfaces.
   expect(parseQueuedPending([qop("enqueue", "still waiting")].join("\n"))).toEqual(["still waiting"]);
 });
 
@@ -891,8 +829,7 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
         content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`,
       },
     });
-  // Real-history shape: a stale head absorbed the dequeue, and the command landed as tags,
-  // never as its queued text.
+  // A stale head took the dequeue, and the command landed as tags, never as its queued text.
   const desync = (rec: string) =>
     parseQueuedPending([qop("enqueue", "stale"), qop("enqueue", "/x:grill-me if needed"), qop("dequeue", null), rec].join("\n"));
   expect(desync(cmdRec("x:grill-me", "if needed"))).toEqual([]);
@@ -908,8 +845,6 @@ test("parseQueuedPending: a desync survivor slash command delivered as command t
   // The same command with other args is a different message.
   expect(desync(cmdRec("x:grill-me", "something else"))).toEqual(["/x:grill-me if needed"]);
 });
-
-// --- contextUsageFromLines (tokens in context, from the transcript's newest records) ---
 
 const txLine = (usage: object) => JSON.stringify({ type: "assistant", message: { role: "assistant", usage } });
 
@@ -973,8 +908,6 @@ test("contextUsageFromLines: no usage → null", () => {
   expect(contextUsageFromLines([JSON.stringify({ type: "user", message: { role: "user", content: "hi" } })])).toBeNull();
 });
 
-// --- contextWindow (the dock's and the compaction card's denominator) -----------
-
 test("contextWindow: the hook log's size wins over the statusline's; the statusline fills in without it", () => {
   mkdirSync(EVENTS_DIR, { recursive: true });
   writeFileSync(
@@ -985,12 +918,11 @@ test("contextWindow: the hook log's size wins over the statusline's; the statusl
   expect(contextWindow("cw-hook", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(200_000);
   expect(contextWindow("cw-none", "88.4k/1M (8%) • main • Opus 5.5 (high)")).toBe(1_000_000);
   expect(contextWindow("cw-none", "141.3k/200k (70%)")).toBe(200_000);
-  // A statusline without the used/size fragment, or none at all, gives no window.
   expect(contextWindow("cw-none", "main | Opus 5.5 | ctx 12%")).toBeUndefined();
   expect(contextWindow("cw-none", undefined)).toBeUndefined();
 });
 
-// --- rewind picker parsing (calibrated against live claude 2.1.x capture-pane) --
+// Shapes from a live claude 2.1.x capture-pane.
 
 const PICKER_STAGE1 = `
   Rewind
@@ -1041,16 +973,12 @@ test("parseModeMenu: extracts numbered restore options", () => {
 });
 
 test("modeDowns: maps a requested mode to Down-presses for both menu layouts", () => {
-  // no code changed → only conversation is offered (option 1)
   expect(modeDowns(parseModeMenu(MENU_NO_CODE), "conversation")).toBe(0);
-  expect(modeDowns(parseModeMenu(MENU_NO_CODE), "both")).toBe(0); // falls back to conversation
-  // code changed → both=option1, conversation=option2
+  expect(modeDowns(parseModeMenu(MENU_NO_CODE), "both")).toBe(0);
   expect(modeDowns(parseModeMenu(MENU_WITH_CODE), "both")).toBe(0);
   expect(modeDowns(parseModeMenu(MENU_WITH_CODE), "conversation")).toBe(1);
-  expect(modeDowns([], "conversation")).toBe(-1); // menu not found → caller aborts
+  expect(modeDowns([], "conversation")).toBe(-1);
 });
-
-// --- send/answer no-pane short-circuit (no key is ever sent) -------------------
 
 test("sendMessage: no pane mapping → no-pane, sends nothing", async () => {
   const r = await sendMessage("ghost-session", "hi");
@@ -1065,8 +993,6 @@ test("answerSessionQuestion: no open question → no-question (gates before the 
 test("answerSessionQuestion: open question, no hook holding, no pane → no-pane (send-keys fallback)", async () => {
   const id = "q-nopane";
   seedQuestionEvent(id, "tuq_1");
-  // No pending question file → decideQuestion returns false → falls through to the pane
-  // path, which has no mapping for this ghost session.
   const r = await answerSessionQuestion(id, [0], "tuq_1");
   expect(r).toEqual({ ok: false, reason: "no-pane" });
 });
@@ -1074,7 +1000,6 @@ test("answerSessionQuestion: open question, no hook holding, no pane → no-pane
 test("answerSessionQuestion: hook holding → decideQuestion resolves via the file channel, no pane needed", async () => {
   const id = "q-intercept";
   seedQuestionEvent(id, "tuq_1");
-  // Simulate the question-hook holding this question.
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(
     join(PENDING_DIR, `${id}.json`),
@@ -1082,7 +1007,6 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
   );
   const r = await answerSessionQuestion(id, [1], "tuq_1");
   expect(r).toEqual({ ok: true });
-  // A question decision was written carrying the selected label (keyed by question text).
   const dec = JSON.parse(readFileSync(join(DECISIONS_DIR, `${id}.json`), "utf8"));
   expect(dec).toMatchObject({ kind: "question", tool_use_id: "tuq_1", answers: { Pick: "B" } });
 });
@@ -1090,9 +1014,6 @@ test("answerSessionQuestion: hook holding → decideQuestion resolves via the fi
 test("answerSessionQuestion: toolUseId mismatch → stale-question, current question untouched", async () => {
   const id = "q-stale";
   seedQuestionEvent(id, "tuq_current");
-  // Hook holding the CURRENT question — a stale phone card (rendered for an earlier,
-  // already-resolved question) must not consume it with selections the user made
-  // against different options.
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(
     join(PENDING_DIR, `${id}.json`),
@@ -1118,9 +1039,7 @@ test("answerSessionQuestion: matching toolUseId → answers via the file channel
 test("answerSessionQuestion: abandoned hold (hook process gone) → send-keys fallback, no decision written", async () => {
   const id = "q-abandoned";
   seedQuestionEvent(id, "tuq_1");
-  // The hook registered a hold, then died without cleaning up (killed mid-block), so the
-  // question fell through to the on-screen widget. Writing a decision here would be read
-  // by nobody: the answer must take the pane path (no mapping here → no-pane).
+  // A dead hook reads no decision file, so the answer must take the pane path.
   mkdirSync(PENDING_DIR, { recursive: true });
   writeFileSync(
     join(PENDING_DIR, `${id}.json`),
@@ -1138,8 +1057,6 @@ test("clarifySessionQuestion: abandoned hold → pane path (no decision written 
     join(PENDING_DIR, `${id}.json`),
     JSON.stringify({ sessionId: id, kind: "question", tool_use_id: "tuq_1", ts: Date.now(), pid: await deadPid() }),
   );
-  // The hook died, so the question fell through to the on-screen picker: clarify must
-  // drive the pane (no mapping here → no-pane), never write a decision nobody reads.
   expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
   expect(existsSync(join(DECISIONS_DIR, `${id}.json`))).toBe(false);
 });
@@ -1151,8 +1068,6 @@ test("clarifySessionQuestion: no open question → no-question", async () => {
 test("clarifySessionQuestion: open question but no hook holding → pane path (native widget)", async () => {
   const id = "q-clarify-native";
   seedQuestionEvent(id, "tuq_1");
-  // No pending file → declineQuestion returns false → drive the native picker's own
-  // chat row instead (no mapping in this fixture → no-pane).
   expect(await clarifySessionQuestion(id, "tuq_1")).toEqual({ ok: false, reason: "no-pane" });
 });
 
@@ -1203,7 +1118,7 @@ test("userEnqueueAfter: an enqueue appended past the mark, even if already drain
   await Bun.sleep(120);
   writeFileSync(path, before + op("enqueue") + "\n");
   expect(await pending).toBe(true);
-  // a message queued during a compaction: Claude writes its enqueue with no text
+  // Claude writes a message queued during a compaction with no text
   writeFileSync(path, before + JSON.stringify({ type: "queue-operation", operation: "enqueue" }) + "\n");
   expect(await userEnqueueAfter(mark, 100)).toBe(true);
   // a harness entry still doesn't count
@@ -1305,8 +1220,7 @@ test("escapeOutcome: a marker is kept, an unanswered prompt is a revert only onc
 
 test("queuedAtEscape: an Escape that cancels a compaction with a message queued counts as queued", async () => {
   const path = join(PATHS.dir, "q-compact.jsonl");
-  // Shapes from a Claude Code 2.1.329 lab run: the message queued during the compaction is
-  // enqueued with no text, before the mark.
+  // Shapes from a Claude Code 2.1.329 lab run: the message is enqueued with no text, before the mark.
   const before = JSON.stringify({ type: "queue-operation", operation: "enqueue" }) + "\n";
   const dequeue = JSON.stringify({ type: "queue-operation", operation: "dequeue" }) + "\n";
   const canceled =
@@ -1329,8 +1243,6 @@ test("clearPaneInput: no pane mapping → no-pane, sends nothing", async () => {
   expect(r).toEqual({ ok: false, reason: "no-pane" });
 });
 
-// --- model/effort switcher: pure parsers (statusline + confirmation + allowlists) ---
-
 test("parseStatusline: full line → 1M-Opus arg key + effort level", () => {
   expect(parseStatusline("0/1000k (0%) • master • Opus 5.6 (1M context) • high")).toEqual({
     model: "opus[1m]",
@@ -1339,14 +1251,12 @@ test("parseStatusline: full line → 1M-Opus arg key + effort level", () => {
 });
 
 test("parseStatusline: unsuffixed current Opus → the menu's opus[1m]", () => {
-  // bare `/model opus` renders "Opus 5.6" with no "(1M context)" yet runs 1M; it must still
-  // mark the Opus row.
+  // Bare `/model opus` renders without "(1M context)" yet runs 1M.
   expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 • medium").model).toBe("opus[1m]");
 });
 
 test("parseStatusline: previous Opus is its own arg key, not the current one", () => {
-  // "Opus 5" must not mark the Opus row — the `opus` alias now resolves to Opus 5.6. Older
-  // versions derive their full id the same way, so nothing stale ever marks the current row.
+  // The `opus` alias now resolves to Opus 5.6, so "Opus 5" must not mark the Opus row.
   expect(parseStatusline("0/1000k (0%) • main • Opus 5 (1M context) • high").model).toBe("claude-opus-5[1m]");
   expect(parseStatusline("• b • Opus 5").model).toBe("claude-opus-5");
   expect(parseStatusline("• b • Opus 5.5 (high)").model).toBe("claude-opus-5-5");
@@ -1364,7 +1274,6 @@ test("parseStatusline: every family maps to its arg key", () => {
 });
 
 test("parseStatusline: 'Default' renders as 1M Opus → resolves to opus[1m]", () => {
-  // Claude's statusline shows the resolved model; Default and Opus both render "Opus 5.6 (1M context)".
   expect(parseStatusline("0/1000k (0%) • main • Opus 5.6 (1M context) • medium").model).toBe("opus[1m]");
 });
 
@@ -1374,7 +1283,6 @@ test("parseStatusline: garbled/foreign line → {} (no throw)", () => {
 });
 
 test("parseStatusline: effort takes the trailing segment (last match wins)", () => {
-  // even if an earlier segment coincidentally equals a level word, the last one is the effort
   expect(parseStatusline("0/1k (0%) • high • Opus 5.6 • max").effort).toBe("max");
 });
 
@@ -1455,7 +1363,6 @@ test("restoreSession: missing repo dir short-circuits to no-repo (no tmux)", asy
 });
 
 test("restoreSession: real repo dir but unknown session → no-transcript (no tmux)", async () => {
-  // PATHS.dir exists (temp HOME); a random session id has no transcript under ~/.claude/projects.
   const r = await restoreSession("11111111-1111-4111-8111-111111111111", PATHS.dir);
   expect(r).toEqual({ ok: false, reason: "no-transcript" });
 });
@@ -1470,9 +1377,7 @@ test("isModelArg/isEffortArg: allowlist members pass, others reject", () => {
   expect(isEffortArg("")).toBe(false);
 });
 
-// --- trustCursor (the "trust this folder?" gate on launch/resume) -----------------
-// Live capture, Claude Code 2.1.281: the gate opens on "No, exit", so the old blind
-// Enter quit claude and a phone-created session in an untrusted folder died at boot.
+// Live capture, Claude Code 2.1.281: the gate opens on "No, exit", where a blind Enter quits claude.
 
 const trustGate = (selected: "no" | "yes") =>
   [
@@ -1503,12 +1408,8 @@ test("trustCursor: null without the gate — a transcript ❯ line is never read
   expect(trustCursor(["❯ yes, trust it", "⏺ ok", RULE, "❯ ", RULE].join("\n"))).toBeNull();
 });
 
-// --- dialogs covering the input box --------------------------------------------------
-// Lab captures (Claude Code 2.1.284): switching model on a warm conversation opens a
-// "Switch model?" confirm in place of the input box. The last `❯` row is then an echoed
-// prompt, which read as a draft: the kill walk ran into the dialog and every send aborted
-// with draft-stash-failed. With no ❯ row on screen at all, a send typed straight into it
-// (a "1" in the message confirmed the switch).
+// Lab captures (Claude Code 2.1.284). With the input box gone the last `❯` row is an echoed prompt,
+// and a message typed into the dialog answers it (a "1" confirmed the switch).
 
 test("inputBoxRow: the framed prompt row, incl. a labelled history rule and shell mode", () => {
   expect(inputBoxRow(["⏺ ok", RULE, "❯ ", RULE, "  ⏸ manual mode on"])).toBe(2);
@@ -1534,8 +1435,7 @@ test("inputBoxRow: AskUserQuestion's 'Chat about this' row sits under a rule but
 });
 
 test("flattenStyled: the cursor cell on a queued placeholder's first char is ghost, not a draft", () => {
-  // Real row: Claude's reverse-video cursor sits on the dim placeholder's first letter,
-  // and used to survive the ghost drop as the draft "P".
+  // Real row: Claude's reverse-video cursor sits on the dim placeholder's first letter.
   const row = "\x1b[38;5;246m❯ \x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m";
   expect(inputPending(flattenStyled([RULE, row, RULE].join("\n"), true))).toBe(false);
 });
@@ -1558,12 +1458,12 @@ test("parseDialog: model-switch confirm", () => {
   });
 });
 
-test("parseDialog: /model picker — cursor on the current model, key hint kept", () => {
+test("parseDialog: /model picker — cursor on the current model", () => {
   const d = parseDialog(fixture("viewport/model-picker.plain.txt"))!;
   expect(d.options).toHaveLength(5);
   expect(d.options[4]).toBe("Haiku ✔ Haiku 4.5 · Fastest for quick answers");
   expect(d.cursor).toBe(4);
-  expect(d.hint).toBe("Enter to set as default · s to use this session only · Esc to cancel");
+  expect(d.text.join(" ")).not.toContain("Esc to cancel"); // the key hint row is not prose
 });
 
 test("parseDialog: tool permission prompt", () => {
@@ -1665,7 +1565,7 @@ test("parseDialog: unnumbered list (trust gate) — the rows aligned with the cu
   const d = parseDialog(fixture("viewport/trust-gate.plain.txt"))!;
   expect(d.options).toEqual(["No, exit", "Yes, I trust this folder"]);
   expect(d.cursor).toBe(0);
-  expect(d.hint).toBe("Enter to confirm · Esc to cancel");
+  expect(d.text.join(" ")).not.toContain("Esc to cancel");
 });
 
 test("parseDialog: null while the input box is on screen", () => {
@@ -1708,14 +1608,13 @@ test("parseDialog: a tall prompt anchors on its own rule, however far above the 
 });
 
 test("parseDialog: a border with nothing under it yet → null (dialog caught mid-paint)", () => {
-  // Live crash, 2026-09-30: a /model switch captured the confirm's border as the last row and
-  // the bridge 500'd on POST /sessions/:id/config. The next poll sees the painted dialog.
+  // Live crash: a /model switch captured the confirm's border as the last row.
   expect(parseDialog(["⏺ ok", "▔▔▔▔▔▔▔▔▔▔", "", "  "].join("\n"))).toBe(null);
 });
 
 test("parseDialog: an echoed prompt is never a text-only notice's cursor", () => {
   const cap = ["❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"].join("\n");
-  expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1, hint: "Enter to continue" });
+  expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1 });
 });
 
 test("inputBoxRow: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {
@@ -1916,5 +1815,5 @@ test("landedOnChoice refuses Enter on a dialog swapped in during the cursor walk
   expect(landedOnChoice({ ...swapped, text: card, cursor: 1 }, choice, card)).toBe(false); // walk didn't land
   expect(landedOnChoice({ ...swapped, text: card, options: ["No", "Yes"] }, choice, card)).toBe(false); // label moved
   expect(landedOnChoice(null, choice, card)).toBe(false); // dialog gone
-  expect(landedOnChoice(swapped, choice)).toBe(true); // no card text: pinned to the label alone, as before
+  expect(landedOnChoice(swapped, choice)).toBe(true); // no card text: pinned to the label alone
 });

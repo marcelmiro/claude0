@@ -12,8 +12,8 @@ import { BASH_CLAMP_LINES } from "./turn.js";
 import { traceCatch } from "./trace.js";
 import { SHELL_RUN_LIMIT_MS } from "/shell-limit.js";
 
-// The host's run limit plus the reply's trip back: the default 12s request timeout would
-// give up on a command still running.
+// The extra is the reply's trip back. The default 12s request timeout would give up on a command
+// still running.
 const SHELL_REPLY_TIMEOUT_MS = SHELL_RUN_LIMIT_MS + 15_000;
 
 /**
@@ -22,8 +22,8 @@ const SHELL_REPLY_TIMEOUT_MS = SHELL_RUN_LIMIT_MS + 15_000;
  */
 
 /** @type {import("@preact/signals").Signal<ShellRun[] | null>} */
-const shellRuns = signal(null); // scrollback from GET /shell: null = loading, [] = empty
-const shellPending = signal(""); // command in flight (one at a time — the bridge refuses a second)
+const shellRuns = signal(null); // null = loading, [] = empty
+const shellPending = signal(""); // the command in flight: the bridge refuses a second
 
 export async function openShell() {
   showShell.value = true;
@@ -39,11 +39,7 @@ export async function openShell() {
   }
 }
 
-// One shell run in the scrollback, in the bang-turn dress: command bubble, stdout rail,
-// stderr rail, then a foot naming a non-zero exit or a kill plus when it ran. Wide output
-// scrolls sideways rather than wrapping (see .shellrun in index.html) — `ls -l` wrapped
-// at phone width is unreadable. Only the latest run shows in full: older ones clamp to
-// a few lines behind a tap, since the last output is what the sheet was opened for.
+// Only the latest run shows in full: the last output is what the screen was opened for.
 /** @param {{ run: ShellRun, latest: boolean }} props */
 function ShellRunRow({ run, latest }) {
   const [expanded, setExpanded] = useState(false);
@@ -69,11 +65,8 @@ function ShellRunRow({ run, latest }) {
   </div>`;
 }
 
-// The shell sheet: a one-shot command runner on the host — paste a line (the account
-// switch command from whichclaudio is the reason it exists), read what it printed, go
-// back to the sessions. Not a terminal: no tty, no interaction, Enter inserts a newline
-// so a pasted multi-line command is never fired early. The scrollback is the bridge's
-// (memory only), so leaving and returning still shows the last runs.
+// Not a terminal (ADR 30): no tty, and Enter inserts a newline, so a pasted multi-line command
+// never fires early. The scrollback is the bridge's, in memory only.
 export function Shell() {
   const { rootRef } = useSwipeBack(() => (showShell.value = false));
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));

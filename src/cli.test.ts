@@ -1,12 +1,3 @@
-/**
- * `setup()` idempotency. Two runs under a temp home must leave exactly
- * one Claude0 registration per hook script, preserve pre-existing user hooks + other settings
- * keys, and write the hook scripts stamped with the current HOOK_VERSION.
- *
- * `home` helper first — config.ts freezes its paths from CLAUDE0_HOME at import; setup
- * itself reads CLAUDE0_HOME at call time, so it targets the same temp home.
- */
-
 import "../test/helpers/home";
 import { TEST_HOME } from "../test/helpers/home";
 import { test, expect, beforeEach } from "bun:test";
@@ -101,7 +92,6 @@ test("setup bakes terminal.* into the launcher and re-renders when config change
   expect(readFileSync(`${configDir}/terminal-launcher`, "utf8")).toContain("'vm2.tailnet.ts.net'");
 });
 
-/** A written settings.json, as far as these tests read it. */
 type SettingsFile = { hooks: NonNullable<ClaudeSettings["hooks"]> };
 type Registration = SettingsHookEntry & { hooks: NonNullable<SettingsHookEntry["hooks"]> };
 
@@ -109,7 +99,6 @@ function readSettings(): SettingsFile {
   return { hooks: parseClaudeSettings(readFileSync(settingsPath, "utf8"))?.hooks ?? {} };
 }
 
-/** Count Claude0 registrations (command points into the Claude0 hooks dir) for an event. */
 function hookEntries(settings: SettingsFile, event: string): Registration[] {
   const entries = settings.hooks?.[event] ?? [];
   return entries.filter(
@@ -117,7 +106,6 @@ function hookEntries(settings: SettingsFile, event: string): Registration[] {
   );
 }
 
-/** The Claude0 registration for an event whose command runs the given script. */
 function hookEntry(settings: SettingsFile, event: string, script: string): Registration {
   const entry = hookEntries(settings, event).find((e) => e.hooks.some((h) => typeof h.command === "string" && h.command.includes(script)));
   if (!entry) throw new Error(`no Claude0 ${event} registration runs ${script}`);
@@ -125,9 +113,8 @@ function hookEntry(settings: SettingsFile, event: string, script: string): Regis
 }
 
 test("a $HOME-portable registration is recognized, kept verbatim, and not duplicated", async () => {
-  // A dotfiles-managed settings.json registers hooks as $HOME/... so the same
-  // file works on machines with different homes. Setup must treat that as the
-  // registration — not append this machine's absolute form beside it.
+  // A dotfiles-managed settings.json registers hooks as $HOME/..., so one file works on machines
+  // with different homes.
   writeFileSync(
     settingsPath,
     JSON.stringify({
@@ -155,7 +142,7 @@ test("zsh import is skipped when a dotfiles layer already sources the fragment",
   await setup();
 
   const zshrc = readFileSync(`${TEST_HOME}/.zshrc`, "utf8");
-  expect(zshrc).not.toContain("shell.zsh"); // sourced via common.zsh already
+  expect(zshrc).not.toContain("shell.zsh");
   // the tmux side has no aux import, so it still gets the entry-point line
   expect(readFileSync(`${TEST_HOME}/.tmux.conf`, "utf8")).toContain(".config/claude0/tmux.conf");
 });
@@ -173,7 +160,7 @@ test("zsh import dedup sees a stow-symlinked aux file", async () => {
   await setup();
 
   const zshrc = readFileSync(`${TEST_HOME}/.zshrc`, "utf8");
-  expect(zshrc).not.toContain("shell.zsh"); // sourced via the symlinked common.zsh
+  expect(zshrc).not.toContain("shell.zsh");
 });
 
 test("running setup() twice leaves exactly one Claude0 entry per event and preserves user content", async () => {
@@ -182,23 +169,19 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
 
   const settings = readSettings();
 
-  // Other top-level keys preserved.
   expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toMatchObject({ model: "opus" });
 
-  // Idempotent per script after two runs. PreToolUse deliberately carries three
-  // registrations (approval + question + peer wake).
+  // PreToolUse deliberately carries three registrations (approval, question, peer wake).
   for (const event of EVENTS) {
     const wanted = event === "PreToolUse" ? 3 : 1;
     expect(hookEntries(settings, event)).toHaveLength(wanted);
   }
 
-  // The pre-existing user hook on SessionStart survives alongside the Claude0 one.
   const userHook = settings.hooks.SessionStart!.some((e) => e.hooks?.some((h) => h.command === "/usr/local/bin/my-own-hook"));
   expect(userHook).toBe(true);
   expect(settings.hooks.SessionStart!.length).toBe(2); // user + Claude0
 
-  // The approval hook keeps the short kill deadline (600s window + grace) — a hung
-  // ordinary tool call must stay killable; only the question entry may hold for hours.
+  // A hung ordinary tool call must stay killable: only the question entry may hold for hours.
   const pre = hookEntry(settings, "PreToolUse", "/pretooluse.sh");
   expect(pre.hooks[0]!.timeout).toBe(615);
   expect(pre.matcher).toBeUndefined(); // all tools
@@ -211,9 +194,8 @@ test("running setup() twice leaves exactly one Claude0 entry per event and prese
 });
 
 test("the registered kill timeout outlasts the window the hook poll loops run to", async () => {
-  // Claude counts its timeout from hook spawn; the loops can only start once the process
-  // is up. If the kill isn't strictly later, it lands first and the hook dies before the
-  // cleanup that un-registers its marker — the orphan the pid gate then has to catch.
+  // Claude counts its timeout from the hook's spawn, the poll loop from its own start. Without a
+  // later kill, the hook dies before the cleanup that removes its marker.
   await setup();
   const settings = readSettings();
   const registered = hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout! * 1000;
@@ -223,8 +205,8 @@ test("the registered kill timeout outlasts the window the hook poll loops run to
 });
 
 test("setup() repairs a stale timeout on an already-registered hook", async () => {
-  // The registration is matched on command path, so without an explicit reconcile an
-  // install from an older version would keep its old kill deadline forever.
+  // A registration is matched on command path, so without a reconcile an older install would keep
+  // its kill deadline forever.
   await setup();
   const settings = readSettings();
   hookEntries(settings, "PreToolUse")[0]!.hooks[0]!.timeout = 600; // as an older version left it
@@ -233,7 +215,7 @@ test("setup() repairs a stale timeout on an already-registered hook", async () =
   await setup();
   const after = readSettings();
   expect(hookEntry(after, "PreToolUse", "/pretooluse.sh").hooks[0]!.timeout).toBe(615);
-  expect(hookEntries(after, "PreToolUse")).toHaveLength(3); // repaired, not duplicated
+  expect(hookEntries(after, "PreToolUse")).toHaveLength(3);
 });
 
 test("setup() writes every hook script stamped with the current HOOK_VERSION", async () => {
@@ -246,9 +228,8 @@ test("setup() writes every hook script stamped with the current HOOK_VERSION", a
 });
 
 test("hook gates read client_activity on every platform — no uname branch, no frontmost probe", async () => {
-  // Presence is keystroke recency everywhere: an attached client alone is not
-  // presence (a remote host's persistent SSH attach is the steady state), and
-  // frontmost-app probes would hardcode a terminal app name.
+  // An attached client alone is not presence (a remote host's persistent SSH attach is the steady
+  // state), and a frontmost-app probe would hardcode a terminal app.
   await setup();
   const pre = readFileSync(`${hooksDir}/pretooluse.sh`, "utf8");
   expect(pre).toContain("#{client_activity}");
@@ -257,14 +238,14 @@ test("hook gates read client_activity on every platform — no uname branch, no 
   expect(q).toContain("#{client_activity}");
   expect(q).not.toContain("uname");
   expect(q).not.toContain("lsappinfo");
-  // The window constant is interpolated from core/presence.ts, not hand-copied.
+  // PRESENCE_WINDOW_S (core/presence.ts).
   expect(q).toMatch(/-le 60\b/);
   expect(pre).toMatch(/-le 60\b/);
 });
 
 test("setup() registers hook commands as explicit quoted bash invocations", async () => {
-  // Claude runs hook commands via /bin/sh -c — dash on Debian-family hosts — so the
-  // registration must name bash itself, and quote the path against spaces.
+  // Claude runs hook commands via /bin/sh -c, dash on Debian-family hosts, so the registration
+  // must name bash, and quote the path against spaces.
   await setup();
   const settings = readSettings();
   for (const event of EVENTS) {
@@ -287,12 +268,12 @@ test("setup() upgrades a bare-path command from an older install to the bash for
   const after = readSettings();
   const upgraded = hookEntry(after, "SessionStart", "/session-start.sh");
   expect(upgraded.hooks[0]!.command).toBe(`bash "${hooksDir}/session-start.sh"`);
-  expect(hookEntries(after, "SessionStart")).toHaveLength(1); // upgraded, not duplicated
+  expect(hookEntries(after, "SessionStart")).toHaveLength(1);
 });
 
 test("question hook reads marker mtime via the GNU→BSD stat fallback chain", async () => {
-  // `stat -f %m` is BSD-only; on GNU hosts it fails to `echo 0`, which reads as a
-  // dead bridge consumer and silently disables the question intercept entirely.
+  // `stat -f %m` alone fails on GNU hosts, and the resulting 0 reads as no phone watching, which
+  // disables the question intercept.
   await setup();
   const q = readFileSync(`${hooksDir}/question-pretooluse.sh`, "utf8");
   expect(q).toContain('stat -c %Y "$M" 2>/dev/null || stat -f %m "$M" 2>/dev/null || echo 0');
@@ -301,17 +282,16 @@ test("question hook reads marker mtime via the GNU→BSD stat fallback chain", a
 test("AskUserQuestion is delegated: pretooluse.sh exits for it, question-pretooluse.sh intercepts", async () => {
   await setup();
   const pre = readFileSync(`${hooksDir}/pretooluse.sh`, "utf8");
-  // The approval script logs the event, then bails — its short kill timeout must never
-  // apply to a question hold, and the matched entry would otherwise double-intercept.
+  // The approval script's short kill timeout must never apply to a question hold, and both
+  // entries match the tool, so without this it would be intercepted twice.
   expect(pre).toContain('[ "$TOOL" = "AskUserQuestion" ] && exit 0');
   expect(pre).not.toContain("claude0 question-hook");
   const q = readFileSync(`${hooksDir}/question-pretooluse.sh`, "utf8");
-  // The intercept gates: tracked pane + live marker + focus, then claude0 question-hook.
   expect(q).toContain("claude0 question-hook");
   expect(q).toContain("bridge-consumer");
   expect(q).toContain("panes/$TMUX_PANE");
   expect(q).toContain("#{client_activity}");
-  // No claude-version gate (dropped 2026-07-18) — updatedInput is assumed forward-compatible.
+  // No Claude-version gate: updatedInput is assumed forward-compatible.
   expect(q).not.toContain("claude --version");
 });
 
@@ -331,7 +311,7 @@ test("setup() manages the daemon with launchd only on macOS", async () => {
   expect(plist).toContain(`<string>${Bun.which("bun") ?? process.execPath}</string>`);
   expect(plist).toContain("<key>KeepAlive</key><true/>");
 
-  // Second run leaves it byte-identical (the change check gates launchctl reloads).
+  // Byte-identical: the change check gates launchctl reloads.
   await setup();
   expect(readFileSync(plistPath, "utf8")).toBe(plist);
 });
@@ -349,7 +329,7 @@ test("setup without a user-managed resurrect renders the claude0-owned run-shell
   const fragment = readFileSync(`${configDir}/tmux.conf`, "utf8");
   expect(fragment).toContain(`run-shell '${TEST_HOME}/.config/claude0/plugins/tmux-resurrect/resurrect.tmux'`);
   expect(fragment).not.toContain("{{RESURRECT_LOAD}}");
-  // The clone itself never runs under the test seam — rendering only, no network.
+  // The clone never runs under CLAUDE0_HOME: no network in tests.
   expect(existsSync(`${configDir}/plugins`)).toBe(false);
 });
 
@@ -377,8 +357,8 @@ test("setup rejects an unknown --role value", async () => {
 test("setup pins explicit and non-local roles, never an inferred local", async () => {
   await setup();
   const config = parseJson(readFileSync(`${TEST_HOME}/.config/claude0/config.json`, "utf8"));
-  // linux infers host and pins it; darwin infers local, which stays unpinned so a
-  // later remote-target config re-infers client instead of trusting a frozen default.
+  // darwin infers local, which stays unpinned so a later remote-target config re-infers client
+  // instead of trusting a frozen default.
   expect(isRecord(config) ? config.deployment : null).toEqual(process.platform === "darwin" ? undefined : { role: "host" });
 });
 
@@ -390,7 +370,6 @@ test("role host refuses on darwin regardless of the machine running the tests", 
 
 test("setup --dry-run refuses off a linux host and persists nothing", async () => {
   await expect(setup("client", { dryRun: true })).rejects.toThrow("previews host provisioning");
-  // dry-run pins no role and creates no config
   expect(existsSync(`${TEST_HOME}/.config/claude0/config.json`)).toBe(false);
 });
 
@@ -398,11 +377,9 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
   await setup("client");
   const { PATHS } = await import("./core/config");
 
-  // Terminal layer present.
   expect(existsSync(`${TEST_HOME}/.local/bin/claude0`)).toBe(true);
   expect(existsSync(`${TEST_HOME}/.config/claude0/terminal-launcher`)).toBe(true);
 
-  // No fresh hooks: scripts absent, settings carry only the user's own hook.
   expect(existsSync(`${TEST_HOME}/.config/claude0/hooks/session-start.sh`)).toBe(false);
   const settings = readSettings();
   const commands = Object.values(settings.hooks ?? {})
@@ -411,7 +388,6 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
     .map((h) => h.command);
   expect(commands).toEqual(["/usr/local/bin/my-own-hook"]);
 
-  // No daemon plist, no sidebar autostart marker.
   expect(existsSync(`${TEST_HOME}/Library/LaunchAgents/com.claude0.daemon.plist`)).toBe(false);
   expect(existsSync(`${PATHS.dir}/inbox-sidebar-autostart-default`)).toBe(false);
 
@@ -420,7 +396,7 @@ test("client setup installs no hooks, no daemon, no sidebar marker — but keeps
 });
 
 test("client setup upgrades hooks already present instead of leaving them stale", async () => {
-  await setup(); // full install (local/host) puts the hooks in place
+  await setup();
   const hookPath = `${TEST_HOME}/.config/claude0/hooks/session-start.sh`;
   const current = readFileSync(hookPath, "utf8");
   writeFileSync(hookPath, current.replace(/^# HOOK_VERSION=\d+/m, "# HOOK_VERSION=1"));
@@ -429,7 +405,7 @@ test("client setup upgrades hooks already present instead of leaving them stale"
   expect(readFileSync(hookPath, "utf8")).toBe(current);
 });
 
-/** launchd and Services exist only on macOS: reported as skipped elsewhere, never as passed. */
+/** launchd and Services exist only on macOS. */
 const macTest = test.skipIf(process.platform !== "darwin");
 
 macTest("client setup retires a previously installed daemon plist", async () => {
@@ -441,8 +417,8 @@ macTest("client setup retires a previously installed daemon plist", async () => 
 });
 
 test("client setup restores a registered hook script that vanished", async () => {
-  // A registration exists (portable $HOME form) but the script file is gone —
-  // the client's never-install-fresh rule must not leave it exiting 127 forever.
+  // The client's never-install-fresh rule must not leave a registered hook without its script: it
+  // would exit 127 on every event.
   writeFileSync(
     settingsPath,
     JSON.stringify({
@@ -455,8 +431,6 @@ test("client setup restores a registered hook script that vanished", async () =>
   const script = readFileSync(`${TEST_HOME}/.config/claude0/hooks/session-start.sh`, "utf8");
   expect(script).toContain(`# HOOK_VERSION=`);
 });
-
-// --- image paste Service (client Mac) ---
 
 const serviceDir = `${TEST_HOME}/Library/Services/claude0 paste-image.workflow`;
 

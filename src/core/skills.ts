@@ -5,11 +5,7 @@ import { parseClaudeSettings, parseInstalledPlugins, parsePluginManifest } from 
 import { traceCatch } from "./debug";
 import { PATHS, readText } from "./config";
 
-/**
- * Built-in Claude Code commands. These are NOT file-backed (they live in the binary),
- * so the common set is curated here. Descriptions are short — the disk skills carry the
- * long trigger-phrase descriptions.
- */
+/** These live in Claude Code's binary, with no file to read, so the common ones are listed by hand. */
 const BUILTIN_COMMANDS: Omit<SlashCommand, "source">[] = [
   { name: "compact", description: "Summarize the conversation to free up context" },
   { name: "clear", description: "Clear the conversation history" },
@@ -28,32 +24,19 @@ const BUILTIN_COMMANDS: Omit<SlashCommand, "source">[] = [
   { name: "init", description: "Initialize a CLAUDE.md for the codebase" },
 ];
 
-/**
- * Parse the leading `---` YAML frontmatter block for `name`/`description`. Line-based
- * (first matching line wins) — multi-line/folded values keep only their first line,
- * which is fine for the one-line descriptions skills use. Returns {} when there's no
- * frontmatter.
- */
-function parseFrontmatter(text: string): { name?: string; description?: string } {
-  if (!text.startsWith("---")) return {};
+/** A multi-line value keeps only its first line, enough for the one-line descriptions skills use. */
+function frontmatterDescription(text: string): string {
+  if (!text.startsWith("---")) return "";
   const end = text.indexOf("\n---", 3);
-  if (end === -1) return {};
-  const block = text.slice(3, end);
-  const out: { name?: string; description?: string } = {};
-  for (const line of block.split("\n")) {
-    const m = line.match(/^(name|description):\s*(.*)$/);
-    const key = m?.[1];
-    if ((key === "name" || key === "description") && out[key] === undefined) out[key] = (m?.[2] ?? "").trim();
-  }
-  return out;
+  if (end === -1) return "";
+  return (
+    text
+      .slice(3, end)
+      .match(/^description:[^\S\n]*(.*)$/m)?.[1]
+      ?.trim() ?? ""
+  );
 }
 
-/**
- * Enumerate skills + commands under a `.claude` dir or a plugin root (skips silently if
- * absent). Skills are `skills/<name>/SKILL.md` (case-insensitive filename) named by
- * their folder; commands are `commands/**\/*.md` named by their path (namespaced dirs
- * joined with `:`). Per-file failures are skipped; the whole thing never throws.
- */
 async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "project"): Promise<SlashCommand[]> {
   const out: SlashCommand[] = [];
 
@@ -61,14 +44,13 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
   if (existsSync(skillsDir)) {
     try {
       const glob = new Bun.Glob("*/*.md");
-      // dot:true — user skill folders are commonly dot-prefixed (.cap, .fix-bug), which the
-      // default glob would skip entirely.
+      // dot: user skill folders are often dot-prefixed (.cap), which the glob skips by default.
       for await (const rel of glob.scan({ cwd: skillsDir, followSymlinks: true, dot: true })) {
         const [folder, file] = rel.split("/");
         if (!folder || file?.toLowerCase() !== "skill.md") continue; // ignore bundled refs
         try {
-          const fm = parseFrontmatter(await Bun.file(`${skillsDir}/${rel}`).text());
-          out.push({ name: folder, description: fm.description ?? "", source });
+          const description = frontmatterDescription(await Bun.file(`${skillsDir}/${rel}`).text());
+          out.push({ name: folder, description, source });
         } catch (err) {
           traceCatch(err);
         }
@@ -85,8 +67,8 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
       for await (const rel of glob.scan({ cwd: cmdDir, followSymlinks: true, dot: true })) {
         const name = rel.replace(/\.md$/, "").split("/").join(":");
         try {
-          const fm = parseFrontmatter(await Bun.file(`${cmdDir}/${rel}`).text());
-          out.push({ name, description: fm.description ?? "", source });
+          const description = frontmatterDescription(await Bun.file(`${cmdDir}/${rel}`).text());
+          out.push({ name, description, source });
         } catch (err) {
           traceCatch(err);
         }
@@ -100,12 +82,9 @@ async function readClaudeDir(claudeDir: string, source: "plugin" | "user" | "pro
 }
 
 /**
- * Skills + commands of the plugins enabled in settings, named `<plugin>:<name>` as
- * Claude Code registers them. Enablement merges user → project → project-local
- * settings, so a later `false` disables; install paths come from
- * `plugins/installed_plugins.json`. Skill dirs listed in the manifest's `skills` add to
- * the default `skills/` scan — mattpocock-skills nests every skill a level deeper, so
- * the manifest is the only place its skills are found.
+ * Named `<plugin>:<name>`, as Claude Code registers them. Settings merge user, project, then
+ * project-local, so a later `false` disables. The manifest's `skills` add to the default `skills/`
+ * scan: mattpocock-skills nests its skills a level deeper, where only the manifest finds them.
  */
 async function readPlugins(claudeHome: string, projectDir?: string): Promise<SlashCommand[]> {
   const settingsFiles = [join(claudeHome, "settings.json")];
@@ -127,8 +106,8 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
     for (const rel of [manifest?.skills ?? []].flat()) {
       const dir = join(root, rel);
       try {
-        const fm = parseFrontmatter(await Bun.file(join(dir, "SKILL.md")).text());
-        found.push({ name: basename(dir), description: fm.description ?? "", source: "plugin" });
+        const description = frontmatterDescription(await Bun.file(join(dir, "SKILL.md")).text());
+        found.push({ name: basename(dir), description, source: "plugin" });
       } catch (err) {
         traceCatch(err);
       }
@@ -139,13 +118,6 @@ async function readPlugins(claudeHome: string, projectDir?: string): Promise<Sla
   return out;
 }
 
-/**
- * The slash-commands available to a session: built-in defaults + enabled plugins'
- * skills/commands + the user's global skills/commands (`~/.claude`) + (when
- * `projectDir` is given) that repo's project skills/commands. Merged with precedence
- * project > user > plugin > builtin — a later source shadows an earlier one of the same
- * name, keeping one row.
- */
 export async function listSlashCommands(projectDir?: string, claudeHome = PATHS.claude): Promise<SlashCommand[]> {
   const builtin: SlashCommand[] = BUILTIN_COMMANDS.map((c) => ({ ...c, source: "builtin" }));
   const plugin = await readPlugins(claudeHome, projectDir);

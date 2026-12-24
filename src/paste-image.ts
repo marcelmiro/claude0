@@ -1,10 +1,7 @@
 /**
- * `claude0 paste-image` — run by the macOS Service hotkey on a client Mac. Writes
- * the pasteboard PNG to a temp file (the AppleScript recipe Claude Code itself
- * uses for a local paste: osascript's stdout would be the textual «data PNGf…»
- * form, not bytes), ships it to `claude0 receive-image` on the host over the
- * Mac's existing ssh, and reports every refusal as a macOS notification — the
- * user pressed a key and sees nothing otherwise. One log line per run.
+ * `claude0 paste-image`, run by the macOS Service hotkey on a client Mac: sends the pasteboard PNG
+ * to `claude0 receive-image` on the host over ssh. Every refusal becomes a macOS notification,
+ * because the user pressed a key and sees nothing otherwise.
  */
 
 import { appendFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -33,11 +30,9 @@ async function notify(message: string): Promise<void> {
 }
 
 /**
- * The Service fires once per key-repeat (a held chord ran ~10 times in the probe):
- * a lock dir keeps one run per press. The dir is built under a private name and
- * renamed into place, so it never exists without its pid file — a sibling that
- * looks between mkdir and write would otherwise read "no owner" and reclaim a
- * live lock. A lock whose owner pid is gone was left by a killed run — reclaim it.
+ * The Service fires once per key-repeat, so a held chord starts ~10 runs: the lock keeps one. The
+ * dir is built under a private name and renamed into place, so it never exists without its pid
+ * file: a sibling would otherwise read "no owner" and reclaim a live lock.
  */
 function acquireLock(): "acquired" | "held" {
   const staging = `${LOCK_DIR}.${process.pid}`;
@@ -58,7 +53,10 @@ function acquireLock(): "acquired" | "held" {
   return "held";
 }
 
-/** Pasteboard → PNG file; null when the pasteboard holds nothing coercible to PNG. */
+/**
+ * The PNG's size, or null when the pasteboard holds nothing coercible to PNG. AppleScript writes
+ * the file because osascript's stdout would be the textual «data PNGf…» form, not bytes.
+ */
 async function writePasteboardPng(): Promise<number | null> {
   writeFileSync(PNG_PATH, "", { mode: 0o600 }); // pre-created private; AppleScript fills it in place
   const script = [
@@ -81,7 +79,7 @@ export async function pasteImage(): Promise<void> {
   }
   try {
     mkdirSync(PATHS.dir, { recursive: true });
-    if (acquireLock() === "held") return; // a sibling run from the same key press is already pasting
+    if (acquireLock() === "held") return;
   } catch (error) {
     traceCatch(error);
     log(`lock failed: ${errorText(error)}`);

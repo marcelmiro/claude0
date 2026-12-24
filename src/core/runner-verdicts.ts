@@ -1,26 +1,9 @@
 /**
- * "Is this background task's runner still alive?" — the one place that question is
- * answered, for every process that asks (daemon, monitor, bridge).
- *
- * Three properties drive the design:
- *
- * 1. It is a fact about OTHER processes, so it is inherently cross-process and its
- *    natural home is disk. An in-memory verdict cache only helps a process that
- *    outlives the probe — and the monitor does not: it is a fresh process per tmux
- *    status tick, so it would re-prove the same permanently-dead verdicts every tick.
- * 2. Death is terminal — a runner never revives. So a dead verdict is written once
- *    and never probed again by anyone. An alive verdict re-probes after a short TTL
- *    to notice the runner exiting.
- * 3. The writers run concurrently and each sees a different slice of tasks. So
- *    verdicts are stored one file per task (atomic temp+rename), exactly as
- *    `savePaneSessions` stores one file per pane: independent keys never contend,
- *    which removes the read-modify-write race by construction instead of narrowing
- *    it. A single shared JSON file cannot do this — two callers both re-read before
- *    either writes, and the loser's slice is silently dropped.
- *
- * Verdicts key on the harness task id, which is unique per task, so the store is
- * flat rather than per-session — that is what lets `liveScripts` (which only has
- * tasks, no session id) share it with the session-level parse cache.
+ * Whether a background task's runner is still alive, for every process that asks (daemon, monitor,
+ * bridge). Verdicts are on disk because the monitor is a fresh process per tick and would prove the
+ * same ones again each time. One file per task (harness task ids are unique across sessions), because
+ * the writers run at once with different tasks: in a shared file the loser's would be dropped.
+ * A dead verdict is final, since a runner never revives.
  */
 import { mkdir, readdir, readlink, unlink } from "node:fs/promises";
 import { realpath } from "node:fs/promises";
@@ -30,26 +13,21 @@ import { withDeadline } from "./deadline";
 import { has, isRecord, parseJson } from "./parse";
 import { traceCatch } from "./debug";
 
-/**
- * lsof lives at /usr/sbin/lsof on macOS and /usr/bin/lsof on Linux, and the monitor
- * runs under tmux's status-command environment whose PATH can lack both dirs — so
- * resolve via PATH first, then the known absolute homes. Resolved once at import: a
- * bare "lsof" that ENOENTs inside the probe would misreport every runner as dead.
- */
+/** PATH under tmux's status command can lack both lsof directories, and a bare "lsof" that isn't found
+ *  would report every runner as dead. */
 export const LSOF = Bun.which("lsof") ?? ["/usr/sbin/lsof", "/usr/bin/lsof"].find(existsSync) ?? "lsof";
 
 const VERDICTS_DIR = `${PATHS.dir}/verdicts`;
 const ALIVE_TTL_MS = 15_000;
-/** Drop verdicts untouched for this long, so a terminal-by-design store stays bounded. */
+/** Verdicts untouched for this long are dropped, so the store stays bounded. */
 const PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** A task we can probe: its identity, and the output file its runner holds open. */
+/** `outputPath` is the file the task's runner holds open. */
 export interface ProbeTarget {
   key: string;
   outputPath: string;
 }
 
-/** Batched liveness probe. Injected in tests; `runnersAlive` is the real one. */
 export type RunnerProbe = (outputPaths: string[]) => Promise<Map<string, boolean>>;
 
 interface Verdict {
@@ -57,32 +35,23 @@ interface Verdict {
   alive: boolean;
 }
 
-/** Task ids are alphanumeric in practice; encode anyway so no key can escape the dir. */
+/** Encoded so no key can escape the directory. */
 const fileFor = (key: string) => `${VERDICTS_DIR}/${encodeURIComponent(key)}`;
 
 /**
- * Whether anything still runs each task: the runner holds an open fd on its output
- * file for its whole life, so "does any process hold this path open" is a definitive
- * orphan test. A session resumed under a new Claude process orphans its tasks — the
- * transcript then says "pending" forever (seen in real data: a 3-day-old wait on a live
- * pane), and this probe is what catches it.
+ * A runner holds its output file open for its whole life, so a path no process holds, or that is
+ * gone, means the runner is dead. The transcript can't tell: a session resumed under a new Claude
+ * process orphans its tasks, and they read "pending" there forever.
  *
- * One fd walk for the whole set, not one per path (`/proc` on Linux, `lsof` elsewhere).
- * Either walks every process's fd table, so its cost doesn't depend on how many paths
- * it is asked about — probing serially made the cost scale with the number of orphaned
- * tasks (7 accumulated orphans measured at 807ms; batched, 118ms).
- *
- * Paths no process holds read dead, which folds in the missing-file case (tmp pruned,
- * reboot) for free.
+ * One fd walk for the whole set, never one per path: a walk reads every process's fd table, so it
+ * costs the same however many paths it looks for.
  */
 export const runnersAlive: RunnerProbe = async (outputPaths) => {
   const verdicts = new Map<string, boolean>(outputPaths.map((p) => [p, false]));
   if (outputPaths.length === 0) return verdicts;
 
-  // `lsof` reports resolved paths, so a target recorded under a symlinked root
-  // (on macOS `/tmp` is a symlink to `/private/tmp`) would never match its own
-  // output and a live runner would silently read dead. Match on the resolved form.
-  // A path that cannot be resolved no longer exists — its runner is gone.
+  // The fd walk reports resolved paths, so a target under a symlink (`/tmp` is `/private/tmp` on macOS)
+  // would read dead. A path that can't be resolved no longer exists, and its runner is gone.
   const byResolved = new Map<string, string[]>();
   await Promise.all(
     outputPaths.map(async (p) => {
@@ -104,11 +73,8 @@ export const runnersAlive: RunnerProbe = async (outputPaths) => {
   return verdicts;
 };
 
-/**
- * Linux: walk `/proc/<pid>/fd` links directly. Same answer as `lsof` (both see only the
- * processes this user may inspect), but `lsof` also stats every fd and mount on the box:
- * ~1.2s CPU per run on the VM (~930 processes) against ~30-60ms for this walk.
- */
+/** Linux reads the `/proc/<pid>/fd` links itself: `lsof` also stats every fd and mount, ~1.2s of CPU per
+ *  run on the VM against ~30-60ms for this. */
 async function heldViaProc(wanted: Set<string>): Promise<Set<string>> {
   const held = new Set<string>();
   try {
@@ -141,19 +107,15 @@ async function heldViaProc(wanted: Set<string>): Promise<Set<string>> {
 async function heldViaLsof(wanted: Set<string>): Promise<Set<string>> {
   const held = new Set<string>();
   try {
-    // `--` guards a path that starts with a dash.
     const proc = Bun.spawn([LSOF, "-F", "n", "--", ...wanted], {
       stdout: "pipe",
       stderr: "ignore",
     });
-    // Read before awaiting exit so a large fd list can't fill the pipe and deadlock.
-    // The exit code is deliberately unused: one missing path makes `lsof` exit
-    // non-zero while still correctly reporting every other path, so the verdicts have
-    // to come from the output itself.
+    // Read before awaiting exit, or a large fd list fills the pipe and deadlocks. The exit code is
+    // unused on purpose: one missing path makes `lsof` fail while it still reports the others.
     const out = await new Response(proc.stdout).text();
-    // EOF above means lsof closed stdout and is done — `exited` is only reaping. Bun can
-    // lose a child's exit under concurrent spawn churn, leaving this await pending forever,
-    // so bound it and keep the (already complete) output either way.
+    // At EOF lsof is done and this only reaps it. Bun can lose a child's exit when many spawn at once,
+    // which would leave this await pending forever.
     await withDeadline(proc.exited, 2000, "lsof exit").catch((err: unknown) => {
       traceCatch(err);
     });
@@ -162,7 +124,7 @@ async function heldViaLsof(wanted: Set<string>): Promise<Set<string>> {
     }
   } catch (err) {
     traceCatch(err);
-    // lsof unavailable/failed — treat as dead rather than badge forever.
+    // Reads dead, rather than showing ⏳ forever.
   }
   return held;
 }
@@ -173,7 +135,7 @@ async function readVerdict(key: string): Promise<Verdict | null> {
     return isRecord(v) && has(v, "ts", "number") && has(v, "alive", "boolean") ? { ts: v.ts, alive: v.alive } : null;
   } catch (err) {
     traceCatch(err);
-    return null; // absent, in-flight, or corrupt — probe again
+    return null;
   }
 }
 
@@ -185,7 +147,7 @@ async function writeVerdict(key: string, verdict: Verdict): Promise<void> {
   }
 }
 
-/** Bound directory growth. Only runs when something was probed, so it is off the hot path. */
+/** Runs only when something was probed, so it is off the hot path. */
 async function prune(now: number): Promise<void> {
   try {
     const files = await readdir(VERDICTS_DIR);
@@ -204,13 +166,6 @@ async function prune(now: number): Promise<void> {
   }
 }
 
-/**
- * Liveness for each target, probing only what the store can't already answer.
- *
- * Each resolved verdict is written to its own file, so concurrent callers holding
- * different task sets never overwrite each other — see the note at the top of this
- * file for why a single shared JSON file cannot give that guarantee.
- */
 export async function resolveVerdicts(
   targets: ProbeTarget[],
   now: number = Date.now(),
@@ -223,7 +178,6 @@ export async function resolveVerdicts(
   await Promise.all(
     targets.map(async (t) => {
       const v = await readVerdict(t.key);
-      // A dead verdict is trusted forever; an alive one only within the TTL.
       if (v && (!v.alive || now - v.ts < ALIVE_TTL_MS)) out.set(t.key, v.alive);
       else stale.push(t);
     }),

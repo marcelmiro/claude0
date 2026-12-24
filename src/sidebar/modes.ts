@@ -1,11 +1,7 @@
 /**
- * The sidebar's two text-input modes (docs/inbox.md, "Search and new session"):
- * `/` searches every retained session, `n` picks a repo to start one in. Both
- * take over the whole pane — query line on top, a cursor list, hints at the
- * bottom — and Esc returns to the inbox. Pure: the renderer owns state and IO.
- *
- * Search is not the inbox: rows carry match snippets and come in relevance
- * order, which ADR 13's labels-only / no-scoring rules don't govern (ADR 34).
+ * The sidebar's two text-input modes (docs/inbox.md, "Search and new session"). Pure: the renderer
+ * owns state and IO. Search rows carry match snippets and come in relevance order, which ADR 13's
+ * labels-only / no-scoring rules don't govern (ADR 34).
  */
 import { abbreviateRepo } from "../core/notifications";
 import { sectionOf, type InboxSession } from "../core/inbox-model";
@@ -24,10 +20,8 @@ export interface RepoRow {
 }
 
 /**
- * Repos matching every query word (name, branch or directory name). A worktree
- * keeps its base row above it as context, so a match deep in a worktree list
- * still reads as "this repo, that branch". Repos whose own row matches come
- * first; repos matched only through a worktree follow.
+ * A matching worktree keeps its base row above it, so it still reads as "this repo, that branch".
+ * Repos whose own row matches come before repos matched only through a worktree.
  */
 export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -53,10 +47,7 @@ export function filterRepos(repos: RepoRow[], query: string): RepoRow[] {
   return [...out, ...viaWorktree];
 }
 
-/**
- * Ctrl+Shift+J/K skipping worktrees (the inbox's J/K section jump): down to the next
- * repo's base row; up to this repo's base, or the previous repo's from a base.
- */
+/** Skips worktrees: down to the next repo's base row; up to this repo's base, or the previous repo's from a base. */
 export function jumpRepo(rows: RepoRow[], cursor: number, dir: 1 | -1): number {
   if (dir === 1) {
     const next = rows.findIndex((r, i) => i > cursor && !r.worktree);
@@ -66,7 +57,7 @@ export function jumpRepo(rows: RepoRow[], cursor: number, dir: 1 | -1): number {
   return bases.at(-1) ?? cursor;
 }
 
-/** Show the END of an over-long query — that's where the typing happens. */
+/** Keeps the end of an over-long query, where the typing happens. */
 function tail(s: string, width: number): string {
   let out = s;
   while (out && plainLen(out) > width) out = out.slice(1);
@@ -91,7 +82,7 @@ function hitLines(h: SearchHit, sessions: InboxSession[], selected: boolean, wid
   const nameColor = section === "needs-you" || section === "running" ? C.fg : C.muted;
   const pad = " ".repeat(Math.max(1, width - 2 - plainLen(name) - rightWidth));
   const line1 = `${glyph} ${selected ? bold(fg(nameColor, name)) : fg(nameColor, name)}${pad}${fg(C.dim, right)}`;
-  // why it matched, when the match was in the conversation; else where it lives
+  // Why it matched, when the match was in the conversation; else where it lives.
   const sub = h.matchSnippet
     ? fg(C.muted, truncate(h.matchSnippet, width - 2))
     : fg(C.dim, truncate(abbreviateRepo(h.repo) + (h.branch ? `/${h.branch}` : ""), width - 2));
@@ -120,8 +111,6 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
   const count = search ? vs.hits.length : repos.length;
   const cursor = Math.max(0, Math.min(vs.modeCursor, count - 1));
 
-  // query line: mode glyph, the typed text, the caret; result count on the right —
-  // or, while the first index build runs, how far it got (conversation hits fill in)
   const right = vs.modeLoading
     ? "…"
     : search && vs.indexing !== undefined
@@ -150,7 +139,6 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
       lines.push(repoLine(r, i === cursor, width));
     });
   }
-  // the list is capped (SEARCH_LIMIT); say how much more a sharper query would reach
   if (search && vs.hitsTotal > vs.hits.length) {
     lines.push(` ${fg(C.dim, truncate(`+${vs.hitsTotal - vs.hits.length} more — keep typing`, width - 1))}`);
     if (cursor === count - 1) selEnd = lines.length - 1; // scrolled to the end: show the note too
@@ -160,7 +148,7 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
     lines.push(` ${fg(C.dim, empty)}`);
   }
 
-  // content sits between the query line + spacer and one chrome line
+  // Minus the query line, a spacer and one chrome line.
   const contentHeight = Math.max(1, dims.height - 3);
   let scrollTop = Math.max(0, Math.min(vs.modeScrollTop, lines.length - contentHeight));
   if (selStart >= 0) {
@@ -175,7 +163,7 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
       ? ` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}`
       : ` ${fg(C.dim, search ? "↵ preview  ^j/^k  ⎋ back" : "↵ start  ^j/^k  ⎋ back")}`;
 
-  // rowAtLine is screen-relative here (the inbox's is content-relative), offset by the two header lines
+  // rowAtLine is screen-relative here (the inbox's is content-relative), offset by the two header lines.
   const shifted: (string | undefined)[] = [undefined, undefined];
   for (let i = 0; i < contentHeight; i++) shifted.push(rowAtLine[scrollTop + i]);
   return {

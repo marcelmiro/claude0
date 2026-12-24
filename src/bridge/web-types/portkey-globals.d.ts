@@ -1,6 +1,5 @@
-// JSON.parse and a fetch Response's json() return `unknown`, not `any`: what portkey reads
-// from storage, the event stream or the bridge is parsed or typed where it arrives, so an
-// unchecked value can't flow into typed code.
+// JSON.parse and a fetch Response's json() return `unknown`, not `any`, so an unchecked value
+// can't flow into typed code.
 export {};
 declare global {
   interface JSON {

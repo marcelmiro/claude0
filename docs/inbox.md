@@ -286,7 +286,7 @@ bytes can't tell it from `^j`/`^k`, so it needs tmux `extended-keys on` (claude0
 key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
 
 - **Search** (`/`) covers every session Claude retains, live ones included; an empty query
-  lists them newest first. Words match the name, summary, first prompt, branch and repo,
+  lists them newest first. Words match the name, first prompt, branch and repo,
   and the whole conversation through the search index ([search](search.md)); while the
   index's first build runs, the query line shows `indexing N%` instead of the count. The list stops at 50 rows with a "+N more — keep typing" line
   (past ~20 rows typing narrows faster than scrolling). Rows show a state glyph (● needs you / running, ☾ snoozed with

@@ -1,8 +1,5 @@
-/**
- * The lsof binary must resolve to a real executable at import time: off Linux the probe
- * runs it and treats a spawn failure as "runner dead", so a wrong path silently reports
- * every background task as finished (no ⏳ prefix, no portkey pill) rather than erroring.
- */
+// Off Linux the probe reads a failed spawn as "runner dead", so a wrong lsof path would report every
+// background task as finished instead of failing.
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { LSOF } from "./runner-verdicts";

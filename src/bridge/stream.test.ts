@@ -4,7 +4,7 @@ import { applyTranscriptEvent, withAppend } from "../shared/sync.js";
 import type { TranscriptAppend, TranscriptEvent, TranscriptPayload, SlimTurn } from "../types";
 import { isRecord, parseJson } from "../core/parse";
 
-/** The transcript frames in a connection's output. Below the `kind` it checks, the shape is trusted: these are pushTranscript's own frames, built from typed payloads. */
+/** Trusts the shape below the `kind` it checks: these are pushTranscript's own frames. */
 function transcriptFrames(out: string[]): TranscriptEvent[] {
   return out
     .map((f) => parseJson(f.replace(/^data: /, "").trim()))
@@ -60,7 +60,7 @@ test("turnKey is stable for equal turns and differs for different ones", () => {
   expect(turnKey(t)).not.toBe(turnKey({ ...t, role: "user" }));
 });
 
-// A fake SSE connection for one device: decodes every transcript frame pushed to it.
+// A fake SSE connection for one device.
 function connect(deviceId: string): { frames: () => TranscriptEvent[]; close: () => void } {
   const out: string[] = [];
   const decoder = new TextDecoder();
@@ -126,8 +126,8 @@ test("subscribing with a stale but remembered rev appends only what changed sinc
 test("a pushed rev is remembered for the next subscribe", () => {
   const dev = connect("dev-again");
   subscribe("dev-again", "s-again", null);
-  pushTranscript("s-again", tx("rev-1", turnsOf("a"))); // snapshot: nothing known
-  subscribe("dev-again", "s-again", "rev-1"); // e.g. the stream reconnected
+  pushTranscript("s-again", tx("rev-1", turnsOf("a")));
+  subscribe("dev-again", "s-again", "rev-1");
   pushTranscript("s-again", tx("rev-2", turnsOf("a", "b")));
   expect(dev.frames().map((f) => f.kind)).toEqual(["snapshot", "append"]);
   expect(dev.frames()[1]).toMatchObject({ fromIndex: 1, newTurns: turnsOf("b") });
@@ -145,9 +145,7 @@ test("pushTranscript reports each device's frame kind and size", () => {
 });
 
 test("a push the device never received makes the next append refetch, not keep a stale turn", () => {
-  // r2 (t1 gets its result) goes out while the stream is down, then r3
-  // (t2 gets its result) appends from index 2 — on the device's r1 copy that would keep t1
-  // without its result, tagged r3. The append names its base, so the device refetches.
+  // On the device's r1 copy, r3's append from index 2 would keep t1 without its result.
   const out: string[] = [];
   const dec = new TextDecoder();
   const mk = () => ({ enqueue: (b: Uint8Array) => void out.push(dec.decode(b)) });
@@ -158,7 +156,7 @@ test("a push the device never received makes the next append refetch, not keep a
   pushTranscript("s-flap", tx("r1", turnsOf("p", "t1", "t2", "t3")));
   const held = applyTranscriptEvent(null, frames()[0]!);
   if ("needsFetch" in held) throw new Error("expected the snapshot to apply");
-  removeClient(c1); // stream drops; the subscription survives the grace period
+  removeClient(c1); // the stream drops; the subscription survives the grace period
   pushTranscript("s-flap", tx("r2", turnsOf("p", "t1 done", "t2", "t3")));
   const c2 = mk();
   addClient(c2, "dev-flap");

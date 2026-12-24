@@ -7,12 +7,8 @@ import { PATHS } from "./config";
 const RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const RECENT_LIMIT = 6;
 
-/**
- * The base repos you've worked in lately, most-used first: counts transcripts touched
- * in the last 14 days under each repo's project folder and its managed worktrees'
- * (`<base>/.claude/worktrees/*`, deleted ones included), ties broken by the latest
- * touch. Stat-only — no transcript reads. Returns at most 6 paths from `basePaths`.
- */
+/** Most used first, by transcripts touched in the last 14 days under the repo and its managed worktrees, deleted
+ *  ones included. Only stats the files, never reads them. */
 export async function recentRepos(basePaths: string[], { projectsDir = PATHS.transcripts, now = Date.now() } = {}): Promise<string[]> {
   let dirs: string[];
   try {
@@ -48,7 +44,6 @@ export async function recentRepos(basePaths: string[], { projectsDir = PATHS.tra
         usage.set(key.base, u);
       } catch (err) {
         traceCatch(err);
-        // transcript removed mid-scan
       }
     }
   }
