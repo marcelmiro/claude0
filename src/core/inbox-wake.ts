@@ -9,7 +9,6 @@
  */
 import type { DispositionRow, InboxStore } from "./inbox-store";
 import { loadConfig } from "./config";
-import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
 import { parseInboxSession, snoozeSpan, wakeBanner, type InboxSession } from "./inbox-model";
 import { sendNativeNotification } from "./notifications";
 import { resolveRestoreTarget } from "./resurrect";
@@ -20,9 +19,7 @@ import { sendToSession, type SocketSend } from "./session-socket";
 import { log as peerWakeLog, readPeerRecords, type PeerRecord } from "./peer-wake";
 import { updateState, loadPaneSessions } from "./state";
 import { detectStatus } from "./status";
-import { capturePane, listPanes } from "./tmux";
-import { parseTmuxRows, tmuxFormat } from "./tmux-rows";
-import type { PaneInfo } from "../types";
+import { capturePane, listPanes, openClaudeWindow, type ClaudeWindow } from "./tmux";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
@@ -64,20 +61,6 @@ export async function liveSessionIds(): Promise<Set<string>> {
       .filter(([paneId]) => livePanes.has(paneId))
       .map(([, sessionId]) => sessionId),
   );
-}
-
-export type WakeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex">;
-
-const WAKE_WINDOW_FIELDS = ["pane_id", "window_index", "session_name"] as const;
-
-/** `new-window -P` output in this format: session_name is the free-text tail. */
-export const WAKE_WINDOW_FORMAT = tmuxFormat(WAKE_WINDOW_FIELDS);
-
-/** `new-window -P` output (one `WAKE_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
-export function parseWakeWindow(out: string): WakeWindow | null {
-  const [row] = parseTmuxRows(WAKE_WINDOW_FIELDS, out);
-  if (!row?.pane_id || !row.window_index || !row.session_name) return null;
-  return { paneId: row.pane_id, sessionName: row.session_name, windowIndex: Number(row.window_index) };
 }
 
 /**
@@ -134,23 +117,9 @@ function snapshotRow(store: InboxStore, sessionId: string): Partial<Pick<InboxSe
   return {};
 }
 
-async function spawnWakeWindow(
-  sessionId: string,
-  dir: string,
-  repo: string,
-  banner: string,
-  wakePrompt: string | null,
-): Promise<WakeWindow | null> {
-  // banner scrolls above claude's UI: walking into this window days later
-  // should say WHY it exists (safe chars only — it runs through a shell).
-  // Separator is printable on purpose: tmux sanitizes control chars (\t) to
-  // `_` for clients running outside tmux — i.e. this daemon, always.
-  // Trailing login shell (not `exec claude`) so the window survives claude exiting.
-  // A wake prompt rides as claude's positional prompt: the resumed session runs it as its next turn.
-  const resume = `claude -r ${sessionId}${nameArg(sessionId)}${wakePrompt ? ` ${shellQuote(wakePrompt)}` : ""}`;
-  return parseWakeWindow(
-    await Bun.$`tmux new-window -d -P -F ${WAKE_WINDOW_FORMAT} -c ${dir} -n ${`⚡${repo}`} ${`echo '${banner}'; ${resume}; exec ${USER_SHELL} -l`}`.text(),
-  );
+/** Reopen a session in its own ⚡ window. The banner says why the window exists; a wake prompt runs as its next turn. */
+function openWakeWindow(sessionId: string, dir: string, repo: string, banner: string, prompt?: string): Promise<ClaudeWindow | null> {
+  return openClaudeWindow({ kind: "resume", sessionId, prompt }, { dir, name: `⚡${repo}`, banner });
 }
 
 /**
@@ -169,7 +138,7 @@ export async function wakePass(store: InboxStore, now = Date.now()): Promise<voi
       const row = snapshotRow(store, w.sessionId);
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(w.sessionId, row.repoPath ?? home)) ?? row.repoPath ?? home;
-      const win = await spawnWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now), null);
+      const win = await openWakeWindow(w.sessionId, dir, row.repo ?? "wake", wakeBanner(w.snoozedAt, now));
       if (!win) continue;
       const stamped = await stampWakeAttention(win.paneId);
       // Alert tier: a wake is an alarm the user set, so it alerts like any
@@ -290,7 +259,7 @@ function defaultCheckDeps(store: InboxStore): CheckDeps {
       const home = process.env.HOME ?? "/";
       const cwd = checkCwd(sessionId, row.repoPath, readPeerRecords(), home);
       const dir = (await resolveRestoreTarget(sessionId, cwd)) ?? cwd;
-      return !!(await spawnWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
+      return !!(await openWakeWindow(sessionId, dir, row.repo ?? "wake", wakeBanner(createdAt, now), prompt));
     },
     log: peerWakeLog,
   };

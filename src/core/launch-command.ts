@@ -33,3 +33,20 @@ export function nameArg(sessionId: string): string {
     return "";
   }
 }
+
+/** How a session starts. `sessionId` is the session that will run: a new one's id is minted by the launcher. */
+export type ClaudeLaunch =
+  | { kind: "new"; sessionId: string; prompt?: string }
+  | { kind: "resume"; sessionId: string; prompt?: string }
+  | { kind: "fork"; sessionId: string; parentId: string };
+
+/**
+ * The shell command that starts Claude: every launch runs this one. `--` keeps a prompt that
+ * starts with a dash from being read as an option.
+ */
+export function claudeCommand(launch: ClaudeLaunch): string {
+  const { sessionId } = launch;
+  if (launch.kind === "fork") return `claude --session-id ${sessionId} --resume=${launch.parentId} --fork-session`;
+  const start = launch.kind === "new" ? `--session-id ${sessionId}` : `--resume=${sessionId}${nameArg(sessionId)}`;
+  return `claude ${start}${launch.prompt ? ` -- ${shellQuote(launch.prompt)}` : ""}`;
+}

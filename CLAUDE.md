@@ -110,7 +110,9 @@ Each area: its decisions (ADRs), the doc that holds its mechanism, and its entry
 - **AskUserQuestion hold, "Chat about this"**: ADR [8](docs/adr/0008-question-hold-not-send-keys.md); doc [questions-and-dialogs](docs/questions-and-dialogs.md); code `core/tmux.ts`.
 - **Dialogs covering the input box (model-switch confirm, pickers): detection, card, answering**: ADR [31](docs/adr/0031-dialogs-covering-the-input-box.md); doc [questions-and-dialogs](docs/questions-and-dialogs.md); code `core/session-api.ts`, `bridge/server.ts`.
 - **Background scripts/agents surface (⏳, 🤖 pill), runner liveness**: ADR [26](docs/adr/0026-background-work-is-visibility-only.md); doc [background-work](docs/background-work.md); code `core/script-wait.ts`, `core/background-tasks.ts`, `core/runner-verdicts.ts`.
-- **Fork sessions, transcript seeding**: ADR [25](docs/adr/0025-fork-transcript-seeding.md); code `core/session-api.ts`.
+- **Fork sessions, transcript seeding**: ADR [25](docs/adr/0025-fork-transcript-seeding.md); code `core/session-api.ts` (`openFork`).
+- **Launching Claude: one command, one way to open a window**: code `core/launch-command.ts` (`claudeCommand`), `core/tmux.ts` (`openClaudeWindow`).
+- **Done, snooze and block, from the phone and the sidebar**: doc [inbox](docs/inbox.md); code `core/inbox-verbs.ts`.
 - **Image paste from a client Mac (Service hotkey → ssh → path paste)**: ADR [27](docs/adr/0027-image-paste-is-a-service-hotkey-plus-path-paste.md); code `core/image-paste.ts`, `src/paste-image.ts`, `config/service/`.
 - **Model/effort switcher**: ADR [4](docs/adr/0004-model-effort-switcher-scope.md); doc [model-effort-switcher](docs/model-effort-switcher.md); code `core/session-api.ts`.
 - **systemd units, tmux-resurrect pairing, restore-path resolution**: ADR [16](docs/adr/0016-systemd-units-replace-launchd.md), [23](docs/adr/0023-dotfiles-independence.md); doc [deploy/README.md](deploy/README.md); code `deploy/`, `core/resurrect.ts`.

@@ -25,6 +25,7 @@ import {
   sendTextAndEnter,
 } from "./tmux";
 import { questionPickerVisible } from "./status";
+import { NEW_WINDOW_FORMAT, parseNewWindow } from "./tmux";
 import { expandFormat } from "../../test/helpers/tmux-format";
 
 test("single-select presses the option's 1-based digit, then Enter to submit", () => {
@@ -317,4 +318,13 @@ test("typing into a pane that closed reports false, so an action can't claim it 
   expect(await sendBracketedPaste(gone, "/tmp/x.png")).toBe(false);
   expect(await sendTextAndEnter(gone, "hi")).toBe(false);
   expect(await answerQuestion(gone, [0])).toBe(false);
+});
+
+test("parseNewWindow: a session name holding spaces and the separator stays whole", () => {
+  const row = (session_name: string) =>
+    expandFormat(NEW_WINDOW_FORMAT, { pane_id: "%9", window_id: "@4", window_index: "5", session_name });
+  const window = { paneId: "%9", windowId: "@4", windowIndex: 5 };
+  expect(parseNewWindow(row("my <|> sess"))).toEqual({ ...window, sessionName: "my <|> sess" });
+  expect(parseNewWindow(`${row("my work ")}\n`)).toEqual({ ...window, sessionName: "my work " });
+  expect(parseNewWindow("%9")).toBeNull();
 });

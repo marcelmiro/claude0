@@ -24,11 +24,11 @@ import { InboxStore } from "../core/inbox-store";
 import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
-import { seedForkName } from "../core/session-api";
+import { openFork } from "../core/session-api";
+import { closeOut, type CloseVerb } from "../core/inbox-verbs";
 import { PATHS, writeAtomic, configCache, parseTmuxKey, tmuxKeys } from "../core/config";
-import { SHELL_NAMES } from "../core/tmux";
+import { openClaudeWindow, SHELL_NAMES } from "../core/tmux";
 import { mostActive, parseTmuxRows, tmuxFormat, tmuxRows, type TmuxRow } from "../core/tmux-rows";
-import { USER_SHELL, nameArg } from "../core/launch-command";
 import { discoverRepos, getBaseRepoPath } from "../core/git";
 import { parseInput, type InputEvent } from "./input";
 import { renderView, seedFallback, SNOOZE_UNITS, type ViewState, type VisibleRow } from "./rows";
@@ -589,6 +589,35 @@ export function runSidebarRenderer(): void {
     }
   }
 
+  // Done, snooze and block on a row: file it, close its pane, and move on to the next row.
+  async function closeRow(win: WinState, id: string, verb: CloseVerb, done: string): Promise<void> {
+    // advance the cursor NOW — the next rapid keypress must aim at the
+    // next row, not re-target this one while the verb is in flight
+    const prev = win.selectedId;
+    if (win.selectedId === id) win.selectedId = nextSelectionAfterVerb(win, id);
+    const target = findSession(id);
+    const walk = await livesHere(win, target);
+    let closed = false;
+    try {
+      closed = await closeOut(store, id, verb, Date.now(), () => {
+        reloadSessions();
+        return killPaneOf(win, target, win.selectedId);
+      });
+    } catch (err) {
+      traceCatch(err);
+    }
+    if (!closed) {
+      reloadSessions();
+      win.selectedId = prev;
+      showFlash(win, "gone — nothing changed");
+      paint(win);
+      return;
+    }
+    showFlash(win, `${done}${target?.real ? " — pane closed" : ""}`);
+    paintAll();
+    if (walk) await followSelection(win, win.selectedId);
+  }
+
   // Any client looking at a different tmux session gets switched — selecting
   // a window in an UNATTACHED session is invisible (the resurrect incident
   // left live claudes in a stray session "0"; Enter on them did "nothing").
@@ -755,25 +784,11 @@ export function runSidebarRenderer(): void {
     try {
       const home = process.env.HOME ?? "/";
       const dir = (await resolveRestoreTarget(id, repoPath ?? home)) ?? repoPath ?? home;
-      // -d is load-bearing: a NON-detached new-window from the tty-less
-      // daemon never returns (verified live — the Bun.$ promise just hangs),
-      // so spawn detached and select the window explicitly. -a beside the
-      // invoking sidebar's window (fork parity): resuming is a detour from
-      // that window, so kill-window/prefix-l land back where the user was.
-      // The window-id target also pins the session — an untargeted
-      // new-window from outside tmux lands in the most recently USED
-      // session, not the one on screen.
-      // ONE string, not word-split argv: tmux direct-execs a multi-arg
-      // command with no shell, and the daemon's PATH has no claude — the
-      // single string goes through `$SHELL -c`, where zshenv restores PATH
-      // No `exec`: the trailing login shell keeps the window alive after claude
-      // exits, so /exit lands on a prompt instead of closing the pane.
-      const cmd = `claude -r ${id}${nameArg(id)}; exec ${USER_SHELL} -l`;
-      const spawned = (
-        await Bun.$`tmux new-window -d -a -P -F ${"#{window_id}"} -t ${win.windowId} -c ${dir} ${cmd}`.quiet().text()
-      ).trim();
-      if (spawned) await Bun.$`tmux select-window -t ${spawned}`.quiet();
-      return spawned || null;
+      // Beside the invoking sidebar's window: resuming is a detour from that window, so
+      // kill-window/prefix-l land back where the user was.
+      const spawned = await openClaudeWindow({ kind: "resume", sessionId: id }, { dir, after: win.windowId });
+      if (spawned) await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
+      return spawned?.windowId ?? null;
     } catch (err) {
       traceCatch(err);
       showFlash(win, "resume failed");
@@ -803,20 +818,11 @@ export function runSidebarRenderer(): void {
     const opened = Date.now();
     const d = s && sectionOf(s, opened) === "parked" ? s.disposition : undefined;
     await resumeOrRevisit(win, id, s?.repoPath ?? fallbackPath, () => {
-      if (d) {
-        applyVerb(() => store.clearDisposition(id, Date.now(), "manual") !== null);
-        return d.kind === "snoozed" ? `unparked — was snoozed until ${fmtWakeAbs(d.until, opened)}` : `unblocked — was: ${d.note}`;
-      }
       // an archive older than RECENT still hides a live session (composeSessions
-      // re-applies archivedAt) — clear it explicitly, never via discovery
-      let archived = false;
-      try {
-        archived = store.isArchived(id);
-      } catch (err) {
-        traceCatch(err);
-      }
-      if (archived && applyVerb(() => store.unarchive(id, Date.now()))) return "restored";
-      return null;
+      // re-applies archivedAt) — cleared here, never via discovery
+      const restored = applyVerb(() => store.reopen(id, Date.now()).archived);
+      if (d) return d.kind === "snoozed" ? `unparked — was snoozed until ${fmtWakeAbs(d.until, opened)}` : `unblocked — was: ${d.note}`;
+      return restored ? "restored" : null;
     });
     paint(win);
   }
@@ -881,7 +887,7 @@ export function runSidebarRenderer(): void {
     else await switchTo(win, s, focusPane);
   }
 
-  // `n` / `N`: plain `claude` in a new window right of this one, focus in it.
+  // `n` / `N`: a new session in a new window right of this one, focus in it.
   async function startClaude(win: WinState, dir: string | undefined): Promise<void> {
     let isDir = false;
     try {
@@ -895,12 +901,8 @@ export function runSidebarRenderer(): void {
       return;
     }
     try {
-      // -d, one string, beside this window: resumeSession's rules and reasons
-      const cmd = `claude; exec ${USER_SHELL} -l`;
-      const spawned = (
-        await Bun.$`tmux new-window -d -a -P -F ${"#{window_id}"} -t ${win.windowId} -c ${dir} ${cmd}`.quiet().text()
-      ).trim();
-      if (spawned) await Bun.$`tmux select-window -t ${spawned}`.quiet();
+      const spawned = await openClaudeWindow({ kind: "new", sessionId: crypto.randomUUID() }, { dir, after: win.windowId });
+      if (spawned) await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
       // focus is in the new claude pane; drop this sidebar's chrome now
       win.focused = false;
       win.clickArmed = false;
@@ -1039,22 +1041,7 @@ export function runSidebarRenderer(): void {
       if (ev.name === "enter") {
         win.blockNoteFor = null;
         const note = win.blockNote.trim() || "waiting on external";
-        const prev = win.selectedId;
-        win.selectedId = nextSelectionAfterVerb(win, id);
-        const target = findSession(id);
-        const walk = await livesHere(win, target);
-        const ok = applyVerb(() => store.block(id, note, Date.now()));
-        if (ok) {
-          await killPaneOf(win, target, win.selectedId);
-          showFlash(win, `blocked${target?.real ? " — pane closed" : ""}`);
-          paintAll();
-          if (walk) await followSelection(win, win.selectedId);
-        } else {
-          win.selectedId = prev;
-          showFlash(win, "gone — nothing blocked");
-          paint(win);
-        }
-        return;
+        return closeRow(win, id, { kind: "block", note }, "blocked");
       }
       if (ev.name === "backspace") {
         win.blockNote = win.blockNote.slice(0, -1);
@@ -1129,24 +1116,9 @@ export function runSidebarRenderer(): void {
         const unit = win.snoozeUnit;
         win.snoozeMenuFor = null;
         win.snoozeDigits = "";
-        const prev = win.selectedId;
-        if (win.selectedId === id) win.selectedId = nextSelectionAfterVerb(win, id);
-        const target = findSession(id);
-        const walk = await livesHere(win, target);
         const now = Date.now();
-        const wake = wakeAt(now, n, unit);
-        const ok = applyVerb(() => store.snooze(id, wake, now));
-        if (ok) {
-          await killPaneOf(win, target, win.selectedId);
-          showFlash(win, `☾ ${fmtWakeAbs(wake, now)}${target?.real ? " — pane closed" : ""}`);
-          paintAll();
-          if (walk) await followSelection(win, win.selectedId);
-          return;
-        }
-        win.selectedId = prev;
-        showFlash(win, "gone — nothing snoozed");
-        paint(win);
-        return;
+        const until = wakeAt(now, n, unit);
+        return closeRow(win, id, { kind: "snooze", until }, `☾ ${fmtWakeAbs(until, now)}`);
       }
       return;
     }
@@ -1189,27 +1161,13 @@ export function runSidebarRenderer(): void {
         const s = findSession(row?.id);
         if (s && (s.repoPath || s.real)) {
           try {
-            const home = process.env.HOME ?? "/";
-            const dir = (await resolveRestoreTarget(s.id, s.repoPath ?? home)) ?? s.repoPath ?? home;
             const parentWin = s.real ? await windowOf(s.real.paneId) : "";
-            // -d and the single-string command for the same reasons as
-            // resumeSession: non-detached new-window hangs the tty-less
-            // daemon, and a word-split command skips the shell (no PATH)
-            const forkId = crypto.randomUUID();
-            await seedForkName(s.id, s.id, forkId); // before launch: never listed unnamed
-            const cmd = `claude --session-id ${forkId} -r ${s.id} --fork-session; exec ${USER_SHELL} -l`;
-            const spawned = (
-              parentWin
-                ? await Bun.$`tmux new-window -d -a -P -F ${"#{window_id}"} -t ${parentWin} -c ${dir} ${cmd}`.quiet().text()
-                : await Bun.$`tmux new-window -d -P -F ${"#{window_id}"} -c ${dir} ${cmd}`.quiet().text()
-            ).trim();
-            if (!spawned) throw new Error("No fork window");
-            const linked = applyVerb(() => {
-              store.link(forkId, s.id, "fork", Date.now());
-              return true;
-            });
-            await Bun.$`tmux select-window -t ${spawned}`.quiet();
-            showFlash(win, linked ? "forked → new window" : "forked · link failed");
+            const fork = await openFork(store, s.id, s.repoPath ?? process.env.HOME ?? "/", { after: parentWin || undefined });
+            if (fork.ok) {
+              reloadSessions();
+              await Bun.$`tmux select-window -t ${fork.window.windowId}`.quiet();
+            }
+            showFlash(win, !fork.ok ? "nothing to fork yet" : fork.linked ? "forked → new window" : "forked · link failed");
           } catch (err) {
             traceCatch(err);
             showFlash(win, "fork failed");
@@ -1282,24 +1240,7 @@ export function runSidebarRenderer(): void {
           break;
         }
         win.confirmKillId = null;
-        // advance the cursor NOW — the next rapid keypress must aim at the
-        // next row, not re-target this one while the mutate is in flight
-        const prev = win.selectedId;
-        win.selectedId = nextSelectionAfterVerb(win, row.id);
-        const walk = await livesHere(win, s);
-        const ok = applyVerb(() => store.archive(row.id, Date.now()));
-        if (ok) {
-          if (willKill && s?.real) {
-            await killPaneOf(win, s, win.selectedId);
-            showFlash(win, "done — pane closed");
-          } else showFlash(win, "archived");
-          paintAll();
-          if (walk) await followSelection(win, win.selectedId);
-          break;
-        }
-        win.selectedId = prev;
-        showFlash(win, "gone — nothing archived");
-        paint(win);
+        await closeRow(win, row.id, { kind: "archive" }, "done");
         break;
       }
       case "/":

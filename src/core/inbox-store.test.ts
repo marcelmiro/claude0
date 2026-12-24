@@ -262,9 +262,9 @@ describe("a snooze's wake prompt is a check", () => {
     const s = fresh();
     for (const id of ["peer", "reply", "reopen"]) s.snooze(id, 5000, 1, null, `check ${id}`);
     s.archive("peer", 2, { reason: "pane-closed" });
-    s.unparkForPeer("peer", 3);
+    expect(s.reopen("peer", 3, "peer-message")).toEqual({ disposition: null, archived: true });
     s.replyObserved("reply", 3, 2);
-    s.clearDisposition("reopen", 3, "manual"); // Enter in the preview, portkey's restore
+    expect(s.reopen("reopen", 3)).toEqual({ disposition: "snoozed", archived: false }); // Enter in the preview, portkey's restore
     expect(s.dispositions().size).toBe(0);
     expect(s.isArchived("peer")).toBe(false);
     expect(

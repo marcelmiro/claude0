@@ -1,7 +1,7 @@
 # 25. Forks are seeded with a copy of the parent transcript
 
 Date: 2026-08-24 (documents a decision shipped 2026-07-24 with the phone fork feature)
-Status: accepted; amended 2026-08-26, 2026-10-09 (an unprompted session keeps its process-owned id) and 2026-11-12 (the process-owned id also replaces a stale or not-yet-written mapping) and 2026-12-23 (Claude's native file is the first source for every pane)
+Status: accepted; amended 2026-08-26, 2026-10-09 (an unprompted session keeps its process-owned id) and 2026-11-12 (the process-owned id also replaces a stale or not-yet-written mapping) and 2026-12-23 (Claude's native file is the first source for every pane) and 2026-12-24 (the sidebar's fork is seeded too, and a seed never replaces a file)
 
 ## Context
 
@@ -34,8 +34,11 @@ already in use", 2.1.246). Only `--fork-session` skips that check.
   it as the session history, and **appends** the first turn (verified live: no duplication).
   That is exactly fork semantics: shared history up to the fork point, clean divergence from
   the first message. The fork is readable and discoverable the moment `forkSession` returns.
-- **The launcher owns the fork's id.** Every fork path (portkey's `forkSession`, the
-  sidebar's `f`) mints the fork id and pass it via `--session-id`, and `forkSession` writes the
+  _Amended 2026-12-24:_ the sidebar's `f` seeds as well. There the user sits in the new pane and
+  can send the first prompt before the copy runs, so the seed fails when the file exists instead
+  of replacing it: Claude's own file already holds the shared history.
+- **The launcher owns the fork's id.** Portkey's fork and the sidebar's `f` are one function
+  (`openFork`): it mints the fork id, passes it via `--session-id`, and writes the
   pane→session map entry itself. The SessionStart hook
   records the _parent's_ id for a `--fork-session` pane (CLAUDE.md gotcha), so waiting on the
   hook would mis-map the pane.

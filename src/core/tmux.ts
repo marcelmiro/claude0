@@ -1,10 +1,10 @@
 import type { PaneCoord, PaneInfo } from "../types.ts";
 import { isPermissionPrompt, questionPickerVisible } from "./status";
 import { retryOnDeadline } from "./deadline";
-import { USER_SHELL, nameArg, shellQuote } from "./launch-command";
+import { USER_SHELL, claudeCommand, shellQuote, type ClaudeLaunch } from "./launch-command";
 import { clientActivityPresence } from "./presence";
 import { traceCatch } from "./debug";
-import { FIELD_SEP, mostActive, mostActiveClient, tmuxRows } from "./tmux-rows";
+import { FIELD_SEP, mostActive, mostActiveClient, parseTmuxRows, tmuxFormat, tmuxRows } from "./tmux-rows";
 
 /** Plain shells, as `pane_current_command`/window names — the shared answer to
  *  "is this pane just sitting at a shell?" (reset keep-list, restore-sessions
@@ -244,77 +244,50 @@ export async function sendBracketedPaste(paneId: string, text: string): Promise<
   return typeInto(paneId, ["-l", `\x1b[200~${text}\x1b[201~`]);
 }
 
+/** A window `openClaudeWindow` opened, with claude as its only pane. */
+export type ClaudeWindow = Pick<PaneInfo, "paneId" | "sessionName" | "windowIndex"> & { windowId: string };
+
+const NEW_WINDOW_FIELDS = ["pane_id", "window_id", "window_index", "session_name"] as const;
+
+/** `new-window -P` output in this format: session_name is the free-text tail. */
+export const NEW_WINDOW_FORMAT = tmuxFormat(NEW_WINDOW_FIELDS);
+
+/** `new-window -P` output (one `NEW_WINDOW_FORMAT` line and its newline), or null when it isn't one. */
+export function parseNewWindow(out: string): ClaudeWindow | null {
+  const [row] = parseTmuxRows(NEW_WINDOW_FIELDS, out);
+  if (!row?.pane_id || !row.window_id || !row.window_index || !row.session_name) return null;
+  return { paneId: row.pane_id, windowId: row.window_id, sessionName: row.session_name, windowIndex: Number(row.window_index) };
+}
+
+export interface ClaudeWindowOptions {
+  dir: string;
+  /** The window to open beside: a window id or `getMainSession()`. Absent: last in the session tmux used most recently. */
+  after?: string;
+  /** Absent: the monitor names it on its next tick. */
+  name?: string;
+  /** A line printed above Claude's screen. */
+  banner?: string;
+}
+
 /**
- * Launch `claude` in a NEW tmux window in `repoPath`, inserted after the active
- * window (`-a`), mirroring the TUI's simple-case new-session launch (index.ts).
- * `targetSession` is `session:windowId` from getMainSession(). The session id is
- * dictated with `--session-id` (minted by the caller) rather than learned from the
- * SessionStart hook after boot, so the caller holds it up front.
+ * Start Claude in a new tmux window: the only way claude0 opens one. Null when tmux reported no
+ * window back; throws when it refused.
  *
- * Wrapped in a login shell (`zsh -c '…; exec zsh -l'`, same convention as
- * launchResumeWindow) rather than exec'd bare: when the bridge daemon (not a tmux
- * client) creates the window, tmux execs the command with the session's minimal
- * environment, and `claude --session-id` then exits 1 during its session-file init —
- * verified live. A login shell sets up the full environment `--session-id` needs, and
- * `exec zsh -l` leaves an inspectable shell if claude ever does exit. Returns the new
- * window's pane id (`-P -F '#{pane_id}'`).
+ * `-d`: a non-detached `new-window` never returns to a process with no terminal, and it would
+ * steal the focus of whoever is at the desk. The caller selects the window if it should show.
+ * One string, not a word list: tmux runs that through `$SHELL -c`, and only a shell gives the
+ * bridge's and the daemon's windows the PATH and environment claude needs. The trailing login
+ * shell keeps the window open after claude exits, so a failed launch can be read.
  */
-export async function launchClaudeWindow(
-  targetSession: string,
-  repoPath: string,
-  name: string,
-  sessionId: string,
-  kickoff?: string,
-): Promise<string> {
-  const prompt = kickoff ? ` -- ${shellQuote(kickoff)}` : "";
-  const cmd = `claude --session-id ${sessionId}${prompt}; exec ${USER_SHELL} -l`;
-  // `-d`: don't make the new window active. This launch is driven from the phone (Portkey),
-  // so the Mac's tmux client must stay on whatever window the user was in — no focus steal.
-  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-    .quiet()
-    .text();
-  return out.trim();
-}
-
-/**
- * Resume an existing session in a NEW tmux window: `claude --resume=<sessionId>` in
- * `repoPath`, inserted after the active window but not focused (`-a -d`). Uses the established resume
- * convention `zsh -c '…; exec zsh -l'` (index.ts) so a failed resume leaves an inspectable
- * shell rather than a raced bare-exec close. Returns the new window's pane id so the caller
- * can wait for that pane's SessionStart hook to re-register the session id.
- */
-export async function launchResumeWindow(targetSession: string, repoPath: string, name: string, sessionId: string): Promise<string> {
-  const cmd = `claude --resume=${sessionId}${nameArg(sessionId)}; exec ${USER_SHELL} -l`;
-  // `-d`: don't make the new window active. Phone-driven (Portkey) resume, so the Mac's tmux
-  // client stays on the user's current window — no focus steal.
-  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-    .quiet()
-    .text();
-  return out.trim();
-}
-
-/**
- * Fork an existing session into a NEW tmux window: `claude --session-id <forkId>
- * --resume=<parentSessionId> --fork-session` in `repoPath`, inserted after the active
- * window but not focused (`-a -d`). The fork mints its own id (`forkId`, minted by the
- * caller like `launchClaudeWindow`) and copies the parent's history up to the fork point,
- * diverging from there; the parent is untouched. Same `zsh -c '…; exec zsh -l'` convention
- * so a failed fork leaves an inspectable shell. Returns the new window's pane id.
- */
-export async function launchForkWindow(
-  targetSession: string,
-  repoPath: string,
-  name: string,
-  forkId: string,
-  parentSessionId: string,
-): Promise<string> {
-  const cmd = `claude --session-id ${forkId} --resume=${parentSessionId} --fork-session; exec ${USER_SHELL} -l`;
-  // `-d`: don't make the new window active. Phone-driven (Portkey) fork, so the Mac's tmux
-  // client stays on the user's current window — no focus steal.
-  const out = await Bun.$`tmux new-window -a -d -t ${targetSession} -n ${name} -c ${repoPath} -P -F ${"#{pane_id}"} ${USER_SHELL} -c ${cmd}`
-    .quiet()
-    .text();
-  return out.trim();
+export async function openClaudeWindow(
+  launch: ClaudeLaunch,
+  { dir, after, name, banner }: ClaudeWindowOptions,
+): Promise<ClaudeWindow | null> {
+  const command = `${banner ? `echo ${shellQuote(banner)}; ` : ""}${claudeCommand(launch)}; exec ${USER_SHELL} -l`;
+  const place = after ? ["-a", "-t", after] : [];
+  const named = name ? ["-n", name] : [];
+  const args = ["-d", ...place, ...named, "-c", dir, "-P", "-F", NEW_WINDOW_FORMAT, command];
+  return parseNewWindow(await Bun.$`tmux new-window ${args}`.quiet().text());
 }
 
 /**

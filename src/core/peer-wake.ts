@@ -220,7 +220,7 @@ async function wake(sessionId: string, cwd: string, deadline: number): Promise<s
         try {
           const store = new InboxStore();
           try {
-            store.unparkForPeer(sessionId, Date.now());
+            store.reopen(sessionId, Date.now(), "peer-message");
           } finally {
             store.close();
           }

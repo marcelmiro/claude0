@@ -85,7 +85,7 @@ import {
 } from "./core/resurrect";
 import { pickRepoPath } from "./core/sessions";
 import { resolveTranscriptPath, latestTranscriptCwd } from "./core/last-turn";
-import { nameArg, shellQuote } from "./core/launch-command";
+import { claudeCommand, shellQuote } from "./core/launch-command";
 import { PENDING_DIR, DECISIONS_DIR, HOLD_WINDOW_MS, QUESTION_HOLD_MS, HOOK_KILL_GRACE_MS, parseHoldDecision } from "./core/approval";
 import { PEER_WAIT_MS } from "./core/peer-wake";
 import { mkdirSync, writeFileSync, readFileSync, readlinkSync, rmSync, symlinkSync, existsSync, watch } from "node:fs";
@@ -1741,9 +1741,8 @@ export async function restoreSessions(): Promise<void> {
       traceCatch(err);
       return null;
     });
-    const cmd = dir
-      ? `cd ${shellQuote(dir)}; claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`
-      : `claude --resume=${entry.sessionId}${nameArg(entry.sessionId)}`;
+    const resume = claudeCommand({ kind: "resume", sessionId: entry.sessionId });
+    const cmd = dir ? `cd ${shellQuote(dir)}; ${resume}` : resume;
     try {
       await Bun.$`tmux send-keys -t ${paneId} ${cmd} Enter`.quiet();
       launched.add(entry.sessionId);
