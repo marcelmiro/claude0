@@ -16,7 +16,6 @@ import { join } from "node:path";
 export const TEST_HOME = mkdtempSync(join(tmpdir(), "c0-test-home-"));
 
 process.env.CLAUDE0_HOME = TEST_HOME;
-// In a preload, afterAll runs once, after the run's last test file.
 afterAll(() => rmSync(TEST_HOME, { recursive: true, force: true }));
 
 export const CONFIG_DIR = join(TEST_HOME, ".config", "claude0");
