@@ -21,8 +21,8 @@ cut), used only on tmux windows, where `reverseNameMap` resolves panes back to s
 - **Inputs**, in prompt order (`buildNamingPrompt`, `core/names.ts`): plan title, branch,
   session intent (the latest compaction summary's "Primary Request and Intent"), first user
   message, first substantive assistant reply, summary, up to three mid-session messages,
-  last user message, last assistant reply, then — on monitor/bridge renames — the current
-  name as an anchor and up to 8 sibling names from the same repo. Extras are read lazily at
+  last user message, last assistant reply, then the current name as an anchor (when the
+  bridge renames) and up to 8 sibling names from the same repo. Extras are read lazily at
   naming time (`readNamingExtras`), never on discovery sweeps.
 - **Branch comes from the transcript** (the mode of the session's own `gitBranch` entries,
   `scanTranscriptForNaming`, ignoring main/master): `git branch` in a base checkout shared
