@@ -27,7 +27,7 @@ export const EXEMPT = new Set(["src/core/debug.ts", "src/bridge/public/trace.js"
  * line breaks kept: a `/*` in a glob string or a `catch {` in a message must neither hide code
  * from the patterns nor match them. Template `${…}` interpolations stay code.
  */
-function codeOnly(src: string): string {
+export function codeOnly(src: string): string {
   const out = src.split("");
   const blank = (from: number, to: number) => {
     for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";

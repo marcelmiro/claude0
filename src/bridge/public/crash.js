@@ -51,13 +51,11 @@ export const isBrowserNotice = ({ thrown, message }) =>
 
 /**
  * Whether a report goes out: not when the same error (kind, message, source) was seen within
- * `windowMs` — the window slides with each repeat, so a loop stays one report — and not past
- * `cap` reports in this page life.
- * @param {number} [cap]
- * @param {number} [windowMs]
+ * `REPEAT_WINDOW_MS` — the window slides with each repeat, so a loop stays one report — and not past
+ * `PAGE_CAP` reports in this page life.
  * @returns {(entry: ClientError, now: number) => boolean}
  */
-export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
+export function reportGate() {
   /** @type {Map<string, number>} */
   const lastSeen = new Map();
   let reported = 0;
@@ -65,7 +63,7 @@ export function reportGate(cap = PAGE_CAP, windowMs = REPEAT_WINDOW_MS) {
     const key = `${entry.kind}|${entry.message}|${entry.source ?? ""}`;
     const last = lastSeen.get(key);
     lastSeen.set(key, now);
-    if ((last !== undefined && now - last < windowMs) || reported >= cap) return false;
+    if ((last !== undefined && now - last < REPEAT_WINDOW_MS) || reported >= PAGE_CAP) return false;
     reported++;
     return true;
   };

@@ -195,8 +195,6 @@ const attentive = (over: Partial<Session> = {}): Session => ({
   baseRepoPath: "/x",
   branch: "",
   status: "waiting",
-  messageCount: 0,
-  summary: "",
   modified: new Date(0),
   firstPrompt: "",
   lastPrompt: "",

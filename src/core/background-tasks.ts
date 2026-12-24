@@ -81,7 +81,6 @@ const WORKFLOW_SUMMARY_RE = /^Summary: (.+)$/m;
 const USAGE_FIELD = (name: string) => new RegExp(`<${name}>(\\d+)</${name}>`);
 const USAGE_DONE_RE = USAGE_FIELD("agents_done");
 const USAGE_ERRORS_RE = USAGE_FIELD("agents_error");
-const USAGE_DURATION_RE = USAGE_FIELD("duration_ms");
 
 function blockText(content: RecordContent | undefined): string {
   if (typeof content === "string") return content;
@@ -287,10 +286,7 @@ function taskLineParser(retained = false): { feed: (line: string) => void; tasks
         if (task.kind === "workflow" && !task.endedAt) {
           if (ts) task.endedAt = ts;
           const done = notifText.match(USAGE_DONE_RE)?.[1];
-          const duration = notifText.match(USAGE_DURATION_RE)?.[1];
-          if (done && duration) {
-            task.outcome = { done: +done, failed: +(notifText.match(USAGE_ERRORS_RE)?.[1] ?? 0), durationMs: +duration };
-          }
+          if (done) task.outcome = { done: +done, failed: +(notifText.match(USAGE_ERRORS_RE)?.[1] ?? 0) };
         }
       }
     }
@@ -311,12 +307,12 @@ export function pendingScripts(tasks: BackgroundTask[]): BackgroundTask[] {
   return tasks.filter((t) => (t.kind === "script" || t.kind === "workflow") && t.status === "pending");
 }
 
-/** Up to `limit` ended workflows, newest first — the sheet keeps them like finished agents. */
-export function endedWorkflows(tasks: BackgroundTask[], limit = 10): BackgroundTask[] {
+/** Up to 10 ended workflows, newest first — the sheet keeps them like finished agents. */
+export function endedWorkflows(tasks: BackgroundTask[]): BackgroundTask[] {
   return tasks
     .filter((t) => t.kind === "workflow" && t.status !== "pending")
     .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""))
-    .slice(0, limit);
+    .slice(0, 10);
 }
 
 // A script Claude launched to keep running (a dev server, a tunnel) rather than to wait
@@ -386,7 +382,7 @@ export function taskLive(task: { deadline?: number; outputPath?: string }, verdi
 }
 
 /** A pending script one of the session's agents launched; `src` is the agent transcript, relative to the projects dir. */
-export type AgentScript = BackgroundTask & { src: string };
+type AgentScript = BackgroundTask & { src: string };
 
 const KINDS: Record<BackgroundTaskKind, true> = { script: true, agent: true, workflow: true };
 const STATUSES: Record<BackgroundTask["status"], true> = { pending: true, completed: true, killed: true };
@@ -421,8 +417,8 @@ export function parseAgentScript(v: unknown): AgentScript | null {
         : undefined,
     endedAt: str(v.endedAt),
     outcome:
-      isRecord(outcome) && has(outcome, "done", "number") && has(outcome, "failed", "number") && has(outcome, "durationMs", "number")
-        ? { done: outcome.done, failed: outcome.failed, durationMs: outcome.durationMs }
+      isRecord(outcome) && has(outcome, "done", "number") && has(outcome, "failed", "number")
+        ? { done: outcome.done, failed: outcome.failed }
         : undefined,
     src: v.src,
   };
@@ -660,7 +656,7 @@ export function withScreenTotals(tasks: BackgroundTask[], capture: string): Back
 }
 
 /** No agent finishing for this long reads as stalled. The phone's `WORKFLOW_QUIET_MS` (`bridge/public/agents.js`) mirrors it. */
-export const WORKFLOW_STALL_MS = 15 * 60_000;
+const WORKFLOW_STALL_MS = 15 * 60_000;
 
 /**
  * The lead of a session's live background tasks: a workflow (a stalled one, else the

@@ -164,15 +164,11 @@ test("sessionPullRequests: a found PR on the measured branch is its PR while the
   };
   const r = await sessionPullRequests(scan, "/root", lookup);
   expect(r.branch.state).toBe("open");
-  expect(r.prs.map((p) => [p.number, p.here])).toEqual([
-    [12, true],
-    [13, false],
-  ]);
+  expect(r.prs.map((p) => p.number)).toEqual([12, 13]); // its PR leads, though 13 was seen later
 
   // the same branch name in another repo isn't the measured branch's PR
   const other = await sessionPullRequests({ ...scan, refs: { "acme/other#12": 1 } }, "/root", lookup);
   expect(other.branch.state).toBe("no-pr");
-  expect(other.prs.map((p) => p.here)).toEqual([false]);
 });
 
 test("sessionPullRequests: the measured PR first, then open, then landed, newest first; live worktree PRs are pinned for after cleanup", async () => {
@@ -201,7 +197,6 @@ test("sessionPullRequests: the measured PR first, then open, then landed, newest
     "acme/api#1417:merged",
     "acme/api#1416:merged",
   ]);
-  expect(r.prs[0]!.here).toBe(true);
   expect(r.prs[1]!.failing).toBe(true);
   expect(r.prs[2]!.changesRequested).toBe(true);
   expect(scan.refs["acme/api#1438"]).toBe(3); // pinned from its worktree

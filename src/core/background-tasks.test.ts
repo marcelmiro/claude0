@@ -921,7 +921,7 @@ describe("Workflow tasks", () => {
     expect(task).toMatchObject({
       status: "completed",
       endedAt: "2026-11-16T22:10:59.811Z",
-      outcome: { done: 487, failed: 8, durationMs: 5362144 },
+      outcome: { done: 487, failed: 8 },
     });
   });
 

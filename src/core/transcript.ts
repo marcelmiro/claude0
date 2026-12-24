@@ -625,20 +625,6 @@ export function assistantText(record: TranscriptRecord): string {
     .trim();
 }
 
-/** The text of the last assistant turn that has any text content, else undefined. */
-export function lastAssistantMessage(turns: TranscriptTurn[]): string | undefined {
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const turn = turns[i]!;
-    if (turn.role !== "assistant") continue;
-    const text = turn.content
-      .filter((b): b is Extract<TranscriptBlock, { type: "text" }> => b.type === "text")
-      .map((b) => b.text)
-      .join("\n\n");
-    if (text) return text;
-  }
-  return undefined;
-}
-
 /** Map one raw content block (at `index` in record `uuid`) to a typed `TranscriptBlock`, or null if unknown. */
 function toBlock(block: RecordBlock, uuid: string | undefined, index: number): TranscriptBlock | null {
   switch (block.type) {

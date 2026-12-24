@@ -23,7 +23,7 @@ import { capturePane, listPanes, openClaudeWindow, type ClaudeWindow } from "./t
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-export interface DueWake {
+interface DueWake {
   sessionId: string;
   snoozedAt: number;
   /** The portkey device that set the snooze — the wake push targets it. Null = Mac-set. */

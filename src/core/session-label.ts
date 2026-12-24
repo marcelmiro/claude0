@@ -49,10 +49,12 @@ export function disambiguateNames(items: Array<{ id: string; name: string }>, or
   return out;
 }
 
+const SNIPPET_MAX = 80;
+
 /** One-line cut of free text for use as a temporary session title. */
-export function snippet(text: string, max = 80): string {
+export function snippet(text: string): string {
   const one = (text || "").replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+  return one.length > SNIPPET_MAX ? `${one.slice(0, SNIPPET_MAX - 1)}…` : one;
 }
 
 /**

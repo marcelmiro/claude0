@@ -17,7 +17,7 @@ import { tmuxRows } from "./tmux-rows";
  * collapses it for them.
  */
 
-export type Presence = "present" | "absent" | "unknown";
+type Presence = "present" | "absent" | "unknown";
 
 /**
  * How recent a client's last keystroke must be to count as "at the terminal".

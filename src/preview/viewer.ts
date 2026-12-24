@@ -373,11 +373,11 @@ export async function runPreview(windowId: string | undefined): Promise<void> {
   }
 
   let closing = false;
-  function close(code = 0): void {
+  function close(): void {
     if (closing) return;
     closing = true;
     out.write("\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l");
-    process.exit(code);
+    process.exit(0);
   }
 
   async function onKey(ev: { name: string; ch?: string; shift?: boolean; ctrl?: boolean }): Promise<void> {

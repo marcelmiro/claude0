@@ -8,12 +8,14 @@
  * staged files. Every pass runs; any failing fails it. Then the quiet-catch check (quiet-catches.ts)
  * over the Bun program's TypeScript (scripts/ included) and portkey's page modules and service
  * worker, or only the staged ones under `--staged`, and the detached-comment check
- * (detached-comments.ts) over the same files.
+ * (detached-comments.ts) over the same files. A whole run also fails an export no other file uses
+ * (unused-exports.ts); a staged one skips it, since that needs every file.
  * src/shared/ is left out: the bridge imports it too, so it has no one traceCatch to call.
  */
 import "./require-bun";
 import { detachedComments } from "./detached-comments";
 import { EXEMPT, quietCatches } from "./quiet-catches";
+import { unusedExports } from "./unused-exports";
 
 const SW = "src/bridge/public/sw.js";
 const PORTKEY_JS = ["src/bridge/public/**/*.js", "src/shared/**/*.js"];
@@ -49,6 +51,14 @@ for (const f of files.filter(isChecked)) {
   }
   for (const line of detachedComments(source)) {
     console.error(`${f}:${line}: a doc comment with another right below it: move it to what it describes (scripts/detached-comments.ts)`);
+    failed = true;
+  }
+}
+if (!staged) {
+  const all = [...new Bun.Glob("{src,bin,scripts,test}/**/*.{ts,js,html}").scanSync(".")].filter((f) => !f.includes("/vendor/"));
+  const sources = new Map(await Promise.all(all.map(async (f): Promise<[string, string]> => [f, await Bun.file(f).text()])));
+  for (const { file, line, name } of unusedExports(sources)) {
+    console.error(`${file}:${line}: nothing else uses ${name}: drop the export, or the code (scripts/unused-exports.ts)`);
     failed = true;
   }
 }

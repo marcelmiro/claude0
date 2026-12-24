@@ -23,7 +23,7 @@ const MIN_USES = 15;
 const MAX_CANDIDATES = 3000;
 const BATCH = 300;
 
-export interface PersonalVocab {
+interface PersonalVocab {
   generatedAt: number;
   terms: string[];
 }

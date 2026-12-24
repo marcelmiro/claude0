@@ -30,7 +30,7 @@ type QuestionOutcome = { answers: Record<string, string>; clarify?: undefined } 
  * `decisions/<sessionId>.json`. An approval is read by the generated `pretooluse.sh` (greps
  * its keys), a question by `questionHook`.
  */
-export type HoldDecision =
+type HoldDecision =
   | { sessionId: string; kind: "approval"; decision: "allow" | "deny"; ts: number; tool_use_id?: string; reason?: string }
   | ({ sessionId: string; kind: "question"; tool_use_id: string; ts: number } & QuestionOutcome);
 

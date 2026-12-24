@@ -106,8 +106,11 @@ export function indentUnit(lines) {
   return { unit, tabs };
 }
 
+/** Spaces per level on the phone. */
+const INDENT = 2;
+
 /**
- * Rewrite each line's LEADING whitespace to `width` spaces per indent level, so deeply nested
+ * Rewrite each line's LEADING whitespace to `INDENT` spaces per indent level, so deeply nested
  * code still fits a phone screen: a 4-space file at depth 5 spends 20 columns of a ~45-column
  * viewport before the first character.
  *
@@ -116,15 +119,14 @@ export function indentUnit(lines) {
  * indentation-significant languages still read correctly. This is a DISPLAY transform: the
  * patch is unchanged and the file on disk is unchanged.
  *
- * A no-op when there's nothing to gain (already at or below `width`, or no indentation found).
+ * A no-op when there's nothing to gain (already at or below `INDENT`, or no indentation found).
  *
  * @param {DiffLine[]} lines
- * @param {number} [width] spaces per level
  * @returns {DiffLine[]}
  */
-export function narrowIndent(lines, width = 2) {
+export function narrowIndent(lines) {
   const { unit, tabs } = indentUnit(lines);
-  if (!tabs && (unit === 0 || unit <= width)) return lines;
+  if (!tabs && (unit === 0 || unit <= INDENT)) return lines;
   return lines.map((l) => {
     if (l.t === "hunk") return l;
     const ws = /^[\t ]*/.exec(l.s)?.[0] ?? "";
@@ -135,6 +137,6 @@ export function narrowIndent(lines, width = 2) {
     // alignment padding rather than a level, so it's carried through untouched.
     const levels = tabCount + (unit ? Math.floor(spaces / unit) : 0);
     const rem = unit ? spaces % unit : spaces;
-    return { t: l.t, s: " ".repeat(levels * width + rem) + l.s.slice(ws.length) };
+    return { t: l.t, s: " ".repeat(levels * INDENT + rem) + l.s.slice(ws.length) };
   });
 }

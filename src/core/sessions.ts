@@ -453,7 +453,6 @@ async function enrichSession(session: Session, sessionId: string, mtime: number 
   if (mtime) session.modified = new Date(mtime);
 
   const prompt = await getFirstUserPrompt(`${projectDir}/${sessionId}.jsonl`);
-  session.summary = prompt;
   session.firstPrompt = prompt;
 }
 
@@ -528,8 +527,6 @@ async function buildActiveSession(pane: PaneInfo, projectsDir: string, knownSess
     branch,
     status: resolved.status,
     statusSource: resolved.source,
-    messageCount: 0,
-    summary: activeInfo?.summary ?? "",
     modified: activeInfo?.modified ? new Date(activeInfo.modified) : new Date(),
     firstPrompt: activeInfo?.firstPrompt ?? "",
     lastPrompt: activeInfo?.lastPrompt ?? "",
@@ -554,7 +551,6 @@ export async function findActiveSessionInfo(
   knownSessionId?: string,
 ): Promise<{
   sessionId: string;
-  summary: string;
   modified?: string;
   firstPrompt: string;
   lastPrompt: string;
@@ -788,7 +784,7 @@ async function resolveProjectDir(projectsDir: string, encodedPath: string, sessi
 async function readSessionInfo(
   projectDir: string,
   sessionId: string,
-): Promise<{ sessionId: string; summary: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
+): Promise<{ sessionId: string; modified?: string; firstPrompt: string; lastPrompt: string }> {
   let modified: string | undefined;
 
   const jsonlPath = `${projectDir}/${sessionId}.jsonl`;
@@ -801,12 +797,10 @@ async function readSessionInfo(
     traceCatch(err);
   }
 
-  const summary = await getFirstUserPrompt(jsonlPath);
-  const firstPrompt = summary;
-
+  const firstPrompt = await getFirstUserPrompt(jsonlPath);
   const lastPrompt = getLatestUserPrompt(jsonlPath);
 
-  return { sessionId, summary, modified, firstPrompt, lastPrompt };
+  return { sessionId, modified, firstPrompt, lastPrompt };
 }
 
 /**
@@ -849,7 +843,6 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
           traceCatch(err);
         }
         const repo = repoNameFromPath(baseRepoPath);
-        const summary = metadata.lastAssistantMessage || metadata.firstPrompt || "";
 
         sessions.push({
           id: sessionId,
@@ -858,10 +851,8 @@ async function discoverArchivedSessions(projectsDir: string, activeSessions: Ses
           baseRepoPath,
           branch: metadata.gitBranch,
           status: "archived",
-          messageCount: metadata.messageCount,
-          summary,
           modified: new Date(stat.mtimeMs),
-          firstPrompt: metadata.firstPrompt || "",
+          firstPrompt: metadata.firstPrompt,
           lastPrompt: "",
           name: "",
           tmuxPane: undefined,
@@ -911,9 +902,7 @@ function getGitBranch(projectPath: string): Promise<string> {
 interface JsonlMetadata {
   projectPath: string;
   gitBranch: string;
-  messageCount: number;
   firstPrompt: string;
-  lastAssistantMessage: string;
 }
 
 // The archived-sessions fallback scan re-runs on every uncached discovery, and a full
@@ -945,9 +934,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
   try {
     let projectPath = "";
     let gitBranch = "";
-    let messageCount = 0;
     let firstPrompt = "";
-    let lastAssistantMessage = "";
 
     for await (const line of jsonlLines(filePath)) {
       if (!line.trim()) continue;
@@ -964,12 +951,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
         }
 
         firstPrompt ||= openingTitle(parsed);
-        if (parsed.type === "user") messageCount++;
-
-        if (parsed.type === "assistant") {
-          messageCount++;
-          lastAssistantMessage = clip(assistantText(parsed)) || lastAssistantMessage;
-        }
+        if (projectPath && firstPrompt) break;
       } catch (err) {
         traceCatch(err);
         continue;
@@ -979,7 +961,7 @@ async function parseJsonlMetadataUncached(filePath: string): Promise<JsonlMetada
     // If we couldn't determine a project path, the file is not useful
     if (!projectPath) return null;
 
-    return { projectPath, gitBranch, messageCount, firstPrompt, lastAssistantMessage };
+    return { projectPath, gitBranch, firstPrompt };
   } catch (err) {
     traceCatch(err);
     return null;
@@ -1042,14 +1024,14 @@ function stripAnsi(text: string): string {
 }
 
 /**
- * The last `count` prompts in the file's final 32KB, for matching against a pane's text:
+ * The last three prompts in the file's final 32KB, for matching against a pane's text:
  * whitespace-normalized, first 100 chars each, min 20 chars.
  */
-function extractRecentUserMessages(sessionPath: string, count = 3): string[] {
+function extractRecentUserMessages(sessionPath: string): string[] {
   const snippets: string[] = [];
   try {
     for (const line of linesNewestFirst(sessionPath, 32 * 1024)) {
-      if (snippets.length >= count) break;
+      if (snippets.length >= 3) break;
       const rec = maybeInput(line) ? parseRecord(line) : null;
       const input = rec && humanInput(rec);
       if (input?.kind !== "prompt") continue;

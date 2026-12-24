@@ -472,7 +472,6 @@ export async function branchChanges(sessionId: string): Promise<BranchChanges | 
   const { ref, label } = await baseRef(root);
   const [files, sync] = await Promise.all([changedFiles(root, ref), syncTiers(root, ref)]);
   return {
-    root,
     branch: await currentBranch(root),
     base: label,
     files: sortByMtime(root, files),

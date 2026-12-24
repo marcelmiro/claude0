@@ -606,13 +606,13 @@ function pruneOldUploads(): void {
 /**
  * Primary display label: AI name / ticket / branch (via buildSessionLabel), but
  * when that degrades to a bare branch — i.e. the session has no name yet — prefer
- * a first-prompt/summary snippet as the temporary title: what the user asked for
+ * a first-prompt snippet as the temporary title: what the user asked for
  * identifies the session better than any branch name.
  */
 function sessionLabel(s: Session): string {
   const base = buildSessionLabel(s);
   if (base === s.branch) {
-    const snip = snippet(s.firstPrompt) || snippet(s.summary);
+    const snip = snippet(s.firstPrompt);
     if (snip) return snip;
   }
   return base;
@@ -655,9 +655,7 @@ function projectSession(
     // A turn end whose ⚡ the monitor holds while the session waits on its own script
     // (core/turn-hold.ts): reading the session on the phone drops it, like unread.
     held: held ? true : undefined,
-    messageCount: s.messageCount,
-    summary: s.summary,
-    statusSource: s.statusSource,
+    firstPrompt: s.firstPrompt,
     modified: s.modified.toISOString(),
     // The age the phone renders: last conversational turn, falling back to the mtime in
     // `modified` when the transcript holds no timestamped turn.
@@ -840,9 +838,7 @@ async function projectSnapshotOnly(s: InboxSession, since: number): Promise<Sess
     label: s.name || s.branch || s.id.slice(0, 8),
     pending: null,
     unread: false,
-    messageCount: 0,
-    summary: "",
-    statusSource: "inbox-snapshot",
+    firstPrompt: "",
     modified: at,
     lastTurn: at,
     restorable: await restoreState(s.id, s.repoPath ?? "", ""),
@@ -1332,11 +1328,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
       const skips = await loadNamingSkips();
       const todo = sessions
         .filter(
-          (s) =>
-            s.id &&
-            !inNamingCooldown(skips, s.id, cache) &&
-            (s.firstPrompt || s.summary || s.lastPrompt) &&
-            needsNaming(cache, s.id, s.lastPrompt || s.summary || ""),
+          (s) => s.id && !inNamingCooldown(skips, s.id, cache) && (s.firstPrompt || s.lastPrompt) && needsNaming(cache, s.id, s.lastPrompt),
         )
         .slice(0, NAMING_BATCH);
       if (todo.length === 0) return;
@@ -1349,7 +1341,6 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
           const name = await generateAIName({
             sessionId: s.id,
             firstPrompt: s.firstPrompt,
-            summary: s.summary,
             lastPrompt: s.lastPrompt,
             ...extras,
             // Transcript branch over live HEAD (see the monitor's note).
@@ -1367,7 +1358,7 @@ function maybeGenerateNames(sessions: Session[], cache: NameCache): void {
           });
           // Cooldown on success too — the post-rename guard against drift-thrash.
           await setNamingSkip(s.id);
-          if (name) named.push({ sessionId: s.id, name, source: s.lastPrompt || s.summary || s.firstPrompt, bytes: transcriptBytes });
+          if (name) named.push({ sessionId: s.id, name, source: s.lastPrompt || s.firstPrompt, bytes: transcriptBytes });
         }),
       );
       if (named.length > 0) {

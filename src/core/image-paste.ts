@@ -109,7 +109,7 @@ function xmlEscape(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-export interface ServiceTemplates {
+interface ServiceTemplates {
   infoPlist: string;
   wflow: string;
 }
@@ -148,13 +148,13 @@ export function imagePasteManifest(home: string, config: Config | null, template
 
 // --- claude0 paste-image (client) ---
 
-export interface PasteFacts {
+interface PasteFacts {
   remoteHost: string | null;
   /** null ⇒ nothing image-like on the pasteboard */
   imageBytes: number | null;
 }
 
-export type PasteDecision = { action: "notify"; message: string } | { action: "push"; host: string };
+type PasteDecision = { action: "notify"; message: string } | { action: "push"; host: string };
 
 export function decidePaste(facts: PasteFacts): PasteDecision {
   if (!facts.remoteHost) return { action: "notify", message: "Set terminal.remoteHost, then run claude0 setup" };
@@ -178,7 +178,7 @@ export interface FocusedPane {
   shellMode: boolean;
 }
 
-export interface ReceiveFacts {
+interface ReceiveFacts {
   png: boolean;
   /** null when no client is attached */
   pane: FocusedPane | null;

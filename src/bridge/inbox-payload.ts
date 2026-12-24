@@ -44,7 +44,7 @@ function metaOf(s: InboxSession, section: Section, now: number): InboxRowMeta {
   return m;
 }
 
-export interface InboxRow {
+interface InboxRow {
   id: string;
   meta: InboxRowMeta;
   /** The store's snapshot row — absent for discovery-only newborns. */

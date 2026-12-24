@@ -72,12 +72,11 @@ export function withoutSent(queue, sent) {
  * @template T
  * @param {T[]} queue
  * @param {T} entry
- * @param {number} [cap]
  * @returns {T[]}
  */
-export function appendCapped(queue, entry, cap = NET_TRACE_CAP) {
+export function appendCapped(queue, entry) {
   const next = [...queue, entry];
-  return next.length > cap ? next.slice(next.length - cap) : next;
+  return next.length > NET_TRACE_CAP ? next.slice(next.length - NET_TRACE_CAP) : next;
 }
 
 /**

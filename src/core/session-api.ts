@@ -8,7 +8,7 @@
 import { Glob } from "bun";
 import { link, rm } from "fs/promises";
 import { resolveTranscriptPath, resolveTranscriptPaths, readLastPromptAt } from "./last-turn";
-import { isInterruptText, lastAssistantMessage, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
+import { isInterruptText, parseActiveBranch, parseTranscript, recordToTurnBody } from "./transcript";
 import { contextWindowSize, eventsNewestFirst, pendingToolCall } from "./hook-events";
 import { loadPaneSessions, savePaneSessions } from "./state";
 import { findClaudeProcesses } from "./process";
@@ -864,8 +864,6 @@ export function slimTurns(turns: TranscriptTurn[]): SlimTurn[] {
  */
 export function buildSessionTranscript(turns: SlimTurn[], pendingTool: PendingToolCall | null): SessionTranscript {
   const result: SessionTranscript = { turns };
-  const lastAssistant = lastAssistantMessage(turns);
-  if (lastAssistant !== undefined) result.lastAssistant = lastAssistant;
   Object.assign(result, pendingToolFields(pendingTool));
   return result;
 }
@@ -2276,14 +2274,14 @@ export function parseDialog(capture: string): PaneDialog | null {
     }
   }
   const tail = region[region.length - 1]!.trim();
-  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /Esc to |Enter to /.test(tail) ? tail : undefined;
+  const hint = (!rows.length || rows.at(-1)! < region.length - 1) && /Esc to |Enter to /.test(tail);
   const first = rows.length ? rows[0]! : region.length - (hint ? 1 : 0);
   const text = region
     .slice(0, first)
     .filter((l) => l.trim() && !DIALOG_RULE.test(l))
     .map(unGutter);
   if (!text.length && !labels.length) return null;
-  return { text, options: labels, cursor: rows.indexOf(cursorRow), hint, clipped: clipped ? true : undefined };
+  return { text, options: labels, cursor: rows.indexOf(cursorRow), clipped: clipped ? true : undefined };
 }
 
 const GUTTER_ROW = /^\s*│/;

@@ -260,7 +260,7 @@ export function parseNewWindow(out: string): ClaudeWindow | null {
   return { paneId: row.pane_id, windowId: row.window_id, sessionName: row.session_name, windowIndex: Number(row.window_index) };
 }
 
-export interface ClaudeWindowOptions {
+interface ClaudeWindowOptions {
   dir: string;
   /** The window to open beside: a window id or `getMainSession()`. Absent: last in the session tmux used most recently. */
   after?: string;
@@ -301,10 +301,10 @@ export async function openClaudeWindow(launch: ClaudeLaunch, { dir, after, name,
  * floor that reliably lands a multiSelect digit→digit→Right→Enter sequence (130ms
  * dropped keys; 250ms verified live end-to-end).
  */
-async function sendKeysSequential(paneId: string, keys: string[], gapMs = 250): Promise<boolean> {
+async function sendKeysSequential(paneId: string, keys: string[]): Promise<boolean> {
   for (const key of keys) {
     if (!(await sendKey(paneId, key))) return false;
-    await Bun.sleep(gapMs);
+    await Bun.sleep(250);
   }
   return true;
 }

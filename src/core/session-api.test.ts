@@ -152,11 +152,10 @@ test("hasOpenQuestion: AskUserQuestion+question→true; Bash/null→false", () =
 
 // --- buildSessionTranscript (the assembly logic) -------------------------------
 
-test("buildSessionTranscript: ordered turns + last assistant, no pending", () => {
+test("buildSessionTranscript: ordered turns, no pending", () => {
   const turns = slimTurns(parseTranscript(fixture("transcripts/approved-tool.jsonl")));
   const t = buildSessionTranscript(turns, null);
   expect(t.turns.map((x) => x.role)).toEqual(["user", "assistant", "assistant", "assistant"]); // the tool_result-only user turn is slimmed away
-  expect(t.lastAssistant).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
   expect(t.pendingTool).toBeUndefined();
   expect(t.openQuestion).toBeUndefined();
 });
@@ -183,7 +182,6 @@ test("buildSessionTranscript: non-question pending → pendingTool set, no openQ
 test("getTranscript: unknown session → empty turns, no throw", async () => {
   const t = await getTranscript("never-existed-uuid-xyz");
   expect(t.turns).toEqual([]);
-  expect(t.lastAssistant).toBeUndefined();
 });
 
 // --- pendingToolFields (shared by the full response and the ?rev= fast path) ----
@@ -1558,12 +1556,12 @@ test("parseDialog: model-switch confirm", () => {
   });
 });
 
-test("parseDialog: /model picker — cursor on the current model, key hint kept", () => {
+test("parseDialog: /model picker — cursor on the current model", () => {
   const d = parseDialog(fixture("viewport/model-picker.plain.txt"))!;
   expect(d.options).toHaveLength(5);
   expect(d.options[4]).toBe("Haiku ✔ Haiku 4.5 · Fastest for quick answers");
   expect(d.cursor).toBe(4);
-  expect(d.hint).toBe("Enter to set as default · s to use this session only · Esc to cancel");
+  expect(d.text.join(" ")).not.toContain("Esc to cancel"); // the key hint row is not prose
 });
 
 test("parseDialog: tool permission prompt", () => {
@@ -1665,7 +1663,7 @@ test("parseDialog: unnumbered list (trust gate) — the rows aligned with the cu
   const d = parseDialog(fixture("viewport/trust-gate.plain.txt"))!;
   expect(d.options).toEqual(["No, exit", "Yes, I trust this folder"]);
   expect(d.cursor).toBe(0);
-  expect(d.hint).toBe("Enter to confirm · Esc to cancel");
+  expect(d.text.join(" ")).not.toContain("Esc to cancel");
 });
 
 test("parseDialog: null while the input box is on screen", () => {
@@ -1715,7 +1713,7 @@ test("parseDialog: a border with nothing under it yet → null (dialog caught mi
 
 test("parseDialog: an echoed prompt is never a text-only notice's cursor", () => {
   const cap = ["❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"].join("\n");
-  expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1, hint: "Enter to continue" });
+  expect(parseDialog(cap)).toEqual({ text: ["File sync is offline"], options: [], cursor: -1 });
 });
 
 test("inputBoxRow: a two-dash labelled top rule; a draft's own box-drawing row doesn't end it", () => {

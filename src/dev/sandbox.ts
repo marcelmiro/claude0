@@ -13,7 +13,7 @@ import { traceCatch } from "../core/debug";
 // § Sandbox). This file is the Claude unit's main process; the bridge runs in its own unit
 // so `c0 dev restart` never kills this Claude.
 
-export interface SandboxPaths {
+interface SandboxPaths {
   /** The unit's RuntimeDirectory: everything below is deleted when the unit stops. */
   dir: string;
   /** HOME for the sandbox bridge and CLAUDE0_HOME for everything in the sandbox. */

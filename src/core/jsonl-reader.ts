@@ -127,7 +127,7 @@ export function* linesNewestFirst(path: string, maxBytes = Infinity): Generator<
 // --- AskUserQuestion parsing ---
 
 /** One `AskUserQuestion` question as Claude Code logs it: parsed JSON, so any field may be missing. */
-export interface RawQuestion {
+interface RawQuestion {
   question?: string;
   header?: string;
   options?: Array<{ label?: string; description?: string; preview?: string }>;

@@ -5,7 +5,7 @@
  * before the work starts); `wait(ms)` returns at once if a `wake()` has come in
  * since, else after `ms` or the next `wake()`.
  */
-export interface WakeLatch {
+interface WakeLatch {
   wake(): void;
   clear(): void;
   wait(ms: number): Promise<void>;

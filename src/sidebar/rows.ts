@@ -39,7 +39,7 @@ export function seedFallback(prev: VisibleRow[], next: VisibleRow[], id: string)
   return below?.id ?? above?.id ?? null;
 }
 
-export type SnoozeUnit = "t" | "d" | "h";
+type SnoozeUnit = "t" | "d" | "h";
 /** Form order = Tab-cycle order, most→least used. `t` = 8AM on the +N calendar day. */
 export const SNOOZE_UNITS: [SnoozeUnit, string][] = [
   ["t", "8am"],
@@ -144,7 +144,7 @@ function helpLines(): string[] {
 
 // detail row only where it carries AUTHORED info — for normal rows a
 // repo/name echo just duplicated the list
-export function detailFor(s: InboxSession, now: number): string | null {
+function detailFor(s: InboxSession, now: number): string | null {
   if (s.disposition?.kind === "blocked") return `✗ ${s.disposition.note}`;
   if (s.disposition?.kind === "snoozed" && !isWoken(s, now)) return `☾ until ${fmtWakeAbs(s.disposition.until, now)}`;
   return null;

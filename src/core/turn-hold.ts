@@ -22,7 +22,7 @@ export const HOLD_CAP_MS = 60 * 60_000;
 export const WAIT_GONE_GRACE_MS = 60_000;
 
 /** The end of the session's latest turn, as the hold rule reads it. */
-export interface TurnEnd {
+interface TurnEnd {
   /** The turn's final assistant text. */
   text: string;
   /** Started by a task notification or an agent's hand-back, and nothing typed during it. */
@@ -103,7 +103,7 @@ export function stillHolds(turn: TurnEnd | null): boolean {
 }
 
 /** What one monitor tick does with a pane's held alert. */
-export type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { kind: "release"; since: number };
+type HoldStep = { kind: "keep"; held: HeldAlert } | { kind: "drop" } | { kind: "release"; since: number };
 
 /**
  * Advance a held alert by one tick. Dropped when the pane holds another session, a new

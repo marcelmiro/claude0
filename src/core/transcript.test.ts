@@ -4,7 +4,6 @@
  * This file pins transcript.ts's contract:
  *
  *   parseTranscript(raw: string | string[]): TranscriptTurn[]   // ordered conversational turns
- *   lastAssistantMessage(turns: TranscriptTurn[]): string | undefined
  *
  * A TranscriptTurn is { role: "user" | "assistant", content: TranscriptBlock[] }
  * where each block carries its `type` plus the block-specific fields below.
@@ -16,7 +15,7 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import { parseTranscript, parseActiveBranch, lastAssistantMessage, recordProse } from "./transcript";
+import { parseTranscript, parseActiveBranch, recordProse } from "./transcript";
 import type { TranscriptBlock, TranscriptTurn } from "../types";
 import { fixture } from "../../test/helpers/fixture";
 import { parseRecord } from "./claude-formats";
@@ -111,7 +110,6 @@ test("slash-command runner records become command turns; output/caveat stay drop
     { role: "user", content: [], command: "/compact" },
     { role: "assistant", content: [{ type: "text", text: "Compacted." }] },
   ]);
-  expect(lastAssistantMessage(turns)).toBe("Compacted.");
 });
 
 test("command turn label includes the args", () => {
@@ -458,10 +456,6 @@ test("flags the post-compaction summary record (isCompactSummary) keeping its te
   // Ordinary turns carry no flag.
   expect(turns[0]!.compactSummary).toBeUndefined();
   expect(turns[2]!.compactSummary).toBeUndefined();
-});
-
-test("returns the last assistant message", () => {
-  expect(lastAssistantMessage(parseTranscript(approved))).toBe("Done. Created `/tmp/spike-perm-test.txt`.");
 });
 
 // --- parseActiveBranch: the JSONL is a tree; only the active leaf→root path is shown ---

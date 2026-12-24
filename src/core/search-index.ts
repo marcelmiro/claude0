@@ -143,7 +143,7 @@ interface Pending {
   reset: boolean;
 }
 
-export interface IndexStats {
+interface IndexStats {
   files: number;
   bytes: number;
   dropped: number;

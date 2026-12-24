@@ -105,8 +105,6 @@ async function quickDiscoverActive(
         branch: "",
         status: resolved.status,
         statusSource: resolved.source,
-        messageCount: 0,
-        summary: "",
         modified: new Date(),
         firstPrompt: "",
         lastPrompt: "",
@@ -591,9 +589,8 @@ async function phase2(
         await debugLog(`phase2: generating name for session ${sessionId}`);
         const info = await findActiveSessionInfo(projectsDir, unnamed.repoPath, sessionId);
         const firstPrompt = info?.firstPrompt ?? "";
-        const summary = info?.summary ?? "";
         const lastPrompt = info?.lastPrompt ?? "";
-        if (firstPrompt || summary || lastPrompt) {
+        if (firstPrompt || lastPrompt) {
           // Get branch for naming context
           let branch = "";
           try {
@@ -614,7 +611,6 @@ async function phase2(
           const name = await generateAIName({
             sessionId,
             firstPrompt,
-            summary,
             lastPrompt,
             ...extras,
             // The transcript's own branch beats the checkout's HEAD — a base checkout
@@ -623,10 +619,7 @@ async function phase2(
             siblingNames,
           });
           if (name) {
-            const saved = await saveNames(
-              [{ sessionId, name, source: lastPrompt || summary || firstPrompt, bytes: transcriptBytes }],
-              projectsDir,
-            );
+            const saved = await saveNames([{ sessionId, name, source: lastPrompt || firstPrompt, bytes: transcriptBytes }], projectsDir);
             // Cooldown — the bridge must not rename it moments later
             await setNamingSkip(sessionId);
             await debugLog(`phase2: named session ${sessionId} → "${name}"`);

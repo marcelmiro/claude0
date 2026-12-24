@@ -95,7 +95,7 @@ export function parseTailscaleStatus(text: string): TailscaleStatus | null {
   };
 }
 
-export interface TailnetIdentity {
+interface TailnetIdentity {
   name: string | null;
   owner: string | null;
   problem: string | null;

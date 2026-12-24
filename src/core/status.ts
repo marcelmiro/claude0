@@ -4,7 +4,7 @@
 
 import type { SessionStatus } from "../types";
 
-export interface StatusResult {
+interface StatusResult {
   status: SessionStatus;
   contextPercent?: number;
 }

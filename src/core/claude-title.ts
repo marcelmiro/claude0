@@ -11,7 +11,7 @@ import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { errorText } from "../shared/error-text.js";
 
-export type TitleRow = { id: string; name: string };
+type TitleRow = { id: string; name: string };
 
 const LOG = `${PATHS.dir}/claude-title.log`;
 const LOG_MAX = 256 * 1024;

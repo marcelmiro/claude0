@@ -671,18 +671,19 @@ export async function refreshSubagent() {
   }
 }
 
+const COALESCE_MS = 300;
 // Coalesce refetch bursts: an action's eager refresh and the SSE broadcast it triggers
 // land within a few hundred ms, and each fired a full /sessions + /transcript pair. The
 // leading call runs immediately; calls inside the window collapse into one trailing run.
 // Sites that must await a guaranteed-fresh result (connect, boot) call the raw functions.
-/** @param {() => unknown} fn @param {number} [ms] */
-function coalesce(fn, ms = 300) {
+/** @param {() => unknown} fn */
+function coalesce(fn) {
   let last = 0;
   /** @type {number | null} */
   let timer = null;
   return () => {
     const now = Date.now();
-    if (now - last >= ms) {
+    if (now - last >= COALESCE_MS) {
       last = now;
       fn();
     } else if (!timer) {
@@ -692,7 +693,7 @@ function coalesce(fn, ms = 300) {
           last = Date.now();
           fn();
         },
-        ms - (now - last),
+        COALESCE_MS - (now - last),
       );
     }
   };

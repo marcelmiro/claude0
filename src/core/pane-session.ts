@@ -46,7 +46,7 @@ export function paneSessionId({ pane, proc }: ClaudePane, hookMap: Record<string
   return hookMap[pane.paneId] ?? proc.launchId;
 }
 
-export interface PaneStatus {
+interface PaneStatus {
   status: SessionStatus;
   source: "native" | "event" | "scraper";
   contextPercent?: number;

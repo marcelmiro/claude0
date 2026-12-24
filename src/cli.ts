@@ -1531,19 +1531,18 @@ interface ResurrectSessionEntry {
 }
 
 interface ResurrectSessionMap {
-  savedAt: string;
   sessions: Record<string, ResurrectSessionEntry>;
 }
 
 /** The saved map, keeping the entries whose fields have the written types. */
 function parseResurrectSessionMap(text: string): ResurrectSessionMap | null {
   const v = parseJson(text);
-  if (!isRecord(v) || !has(v, "savedAt", "string") || !isRecord(v.sessions)) return null;
+  if (!isRecord(v) || !isRecord(v.sessions)) return null;
   const sessions: Record<string, ResurrectSessionEntry> = {};
   for (const [coord, e] of Object.entries(v.sessions)) {
     if (isRecord(e) && has(e, "sessionId", "string") && has(e, "cwd", "string")) sessions[coord] = { sessionId: e.sessionId, cwd: e.cwd };
   }
-  return { savedAt: v.savedAt, sessions };
+  return { sessions };
 }
 
 /**
@@ -1617,7 +1616,6 @@ export async function saveSessions(): Promise<void> {
   if (Object.keys(sessions).length === 0) return;
 
   const map: ResurrectSessionMap = {
-    savedAt: new Date().toISOString(),
     sessions,
   };
 

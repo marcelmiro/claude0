@@ -142,7 +142,7 @@ export async function transcribe(
 }
 
 // The target and why it's this strict: docs/portkey.md § Dictation (Clean).
-export const CLEANUP_SYSTEM = `You turn a developer's dictated message (speech-to-text output) into the message they would have typed to an AI coding agent. You make a small number of targeted edits; everything else stays exactly as transcribed.
+const CLEANUP_SYSTEM = `You turn a developer's dictated message (speech-to-text output) into the message they would have typed to an AI coding agent. You make a small number of targeted edits; everything else stays exactly as transcribed.
 
 Edit ONLY these things:
 1. Mis-heard names and terms: fix them using the vocabulary, the known mis-hearings and the recent conversation ("myatron" → "Maestro", "TNC table" → "DNC table", "Claude Zero" → "claude0", "PR triage" → "pr-triage", "context table" → "contacts table" when the conversation is about contacts, "Claude-3" → "claude -p" when it is about the CLI). Spell a term exactly as listed, without an apostrophe speech-to-text added to its plural ("the talk track's existing" → "the talk tracks existing"). Known mis-hearings are ones the speaker corrected by hand before ("heard → meant"): write the meant term for the heard form or a similar-sounding one.
@@ -245,7 +245,7 @@ export async function cleanDictation(
 }
 
 /** A transcribed dictation awaiting its cleanup call — the second request reuses the context. */
-export interface PendingDictation {
+interface PendingDictation {
   sessionId: string;
   raw: string;
   ctx: DictationContext;
@@ -293,7 +293,7 @@ export async function keepDictationAudio(id: string, audio: Blob, keep = 200): P
 const MAX_LEARNED = 200;
 
 /** A mis-hearing you corrected by hand: dictation inserted `heard`, you sent `meant`. */
-export interface Correction {
+interface Correction {
   heard: string;
   meant: string;
   count: number;

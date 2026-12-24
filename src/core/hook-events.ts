@@ -245,12 +245,7 @@ export function pendingToolCall(sessionId: string): PendingToolCall | null {
   if (typeof input.command === "string") call.command = input.command;
   if (typeof input.description === "string") call.description = input.description;
   if (typeof input.pattern === "string") call.pattern = input.pattern;
-  if (pre.tool_name === "Edit") {
-    if (typeof input.old_string === "string") call.oldString = input.old_string;
-    if (typeof input.new_string === "string") call.newString = input.new_string;
-  } else if (pre.tool_name === "Write") {
-    if (typeof input.content === "string") call.content = input.content.slice(0, 500);
-  } else if (pre.tool_name === "AskUserQuestion" && Array.isArray(input.questions) && input.questions[0]) {
+  if (pre.tool_name === "AskUserQuestion" && Array.isArray(input.questions) && input.questions[0]) {
     const questions = (rawQuestions(input.questions) ?? []).map((q) => toPendingQuestion(q, toolUseId));
     call.questions = questions;
     call.question = questions[0];

@@ -15,8 +15,6 @@ export interface Session {
   baseRepoPath: string;
   branch: string;
   status: SessionStatus;
-  messageCount: number;
-  summary: string;
   modified: Date;
   /**
    * Timestamp of the last user/assistant turn in the transcript — where the
@@ -103,7 +101,6 @@ export interface SessionNotificationState {
   tmuxSession?: string;
   tmuxWindow?: number;
   tmuxPane?: string;
-  windowName?: string;
   lastTransition?: number;
 }
 
@@ -247,15 +244,12 @@ export interface HookEvent {
   // On every event Claude Code sends, but no reader needs them, so parseHookEvent doesn't require them.
   transcript_path?: string; // absolute path to the JSONL transcript
   cwd?: string;
-  permission_mode?: string;
-  effort?: { level: string };
   tool_name?: string; // PreToolUse / PostToolUse
   tool_input?: ToolInput; // PreToolUse (AskUserQuestion → { questions: [...] }); a reader names the tool's shape
   tool_use_id?: string;
   agent_id?: string; // set when a subagent fired the hook (it logs under the parent's session_id)
   context_window?: { context_window_size?: number }; // tool, Stop and SubagentStop events
   notification_type?: "permission_prompt" | "idle_prompt";
-  message?: string; // Notification
   prompt?: string; // UserPromptSubmit — the submitted prompt text
   prompt_id?: string; // UserPromptSubmit — unique per-turn identity
   logged_at?: number; // epoch seconds, stamped by event.sh when it logged the line (no hook payload carries a time)
@@ -327,7 +321,6 @@ export interface TranscriptRecord {
   isSidechain?: boolean;
   /** Claude's own injections (skill bodies, reminders), not a turn. */
   isMeta?: boolean;
-  userType?: string;
   /** What started the session ("cli", "t3-code", …). */
   entrypoint?: string;
   /** user, assistant and api-request-blob records (Claude Code's copy of an API request: replays messages already logged, untimestamped); `usage` only on assistant. */
@@ -339,7 +332,7 @@ export interface TranscriptRecord {
   /** user: the summary record Claude writes after a compaction. */
   isCompactSummary?: boolean;
   /** user. */
-  turnPosition?: { turnIndex?: number; promptIndex?: number };
+  turnPosition?: { turnIndex?: number };
   /** user: what started the turn this record opens ("human", "peer", "task_notification", "sdk"). */
   turnOrigin?: string;
   /** user. */
@@ -634,12 +627,6 @@ export interface PendingToolCall {
   description?: string;
   /** file path (Read/Edit/Write/etc.) */
   filePath?: string;
-  /** Edit: text being replaced */
-  oldString?: string;
-  /** Edit: replacement text */
-  newString?: string;
-  /** Write: file content (truncated to 500 chars) */
-  content?: string;
   /** Glob/Grep: search pattern */
   pattern?: string;
   /** AskUserQuestion: the first question. */
@@ -658,7 +645,6 @@ export type SlimTurn = TranscriptTurn<SlimToolInput>;
 
 export interface SessionTranscript {
   turns: SlimTurn[];
-  lastAssistant?: string;
   pendingTool?: PendingToolCall;
   /** First question of an open AskUserQuestion (single-question display path). */
   openQuestion?: PendingQuestion;
@@ -741,11 +727,11 @@ export interface PaneStatusline {
 export type MacDraft = { text: string; stashed: boolean; shell: boolean; macOnly: boolean };
 
 /** A Claude Code dialog scraped off the pane: prose above its options, the options, and the cursor's option index (-1 when no option is selected). `clipped`: its top is off the pane (a permission prompt taller than it). */
-export type PaneDialog = { text: string[]; options: string[]; cursor: number; hint?: string; clipped?: true };
+export type PaneDialog = { text: string[]; options: string[]; cursor: number; clipped?: true };
 
 export type BackgroundTaskKind = "script" | "agent" | "workflow";
 
-export type BackgroundTaskStatus = "pending" | "completed" | "killed";
+type BackgroundTaskStatus = "pending" | "completed" | "killed";
 
 export interface BackgroundTask {
   /** Harness task id (`b7cxqdaxr` for Bash, hex agentId for Agent); a Workflow launch without one isn't counted. */
@@ -775,10 +761,9 @@ export interface BackgroundTask {
   outcome?: WorkflowOutcome;
 }
 
-export interface WorkflowOutcome {
+interface WorkflowOutcome {
   done: number;
   failed: number;
-  durationMs: number;
 }
 
 export interface WorkflowProgress {
@@ -851,10 +836,7 @@ export interface SessionRow {
   unread: boolean;
   /** A turn end whose ⚡ the monitor holds while the session waits on its own script. The bridge omits it when false; the phone sets false when it clears one. */
   held?: boolean;
-  messageCount: number;
-  summary: string;
-  /** `inbox-snapshot`: a store-known row outside discovery's window, carrying only enough to open it. */
-  statusSource?: Session["statusSource"] | "inbox-snapshot";
+  firstPrompt: string;
   /** ISO. */
   modified: string;
   /** ISO: the last conversational turn, else `modified`. */
@@ -945,7 +927,7 @@ export type TranscriptLive = PaneStatusline &
 export type TranscriptUnchanged = { unchanged: true; rev: string; subagents: SubagentSummary[] } & TranscriptLive;
 
 /** The turns after `fromIndex` of the revision `baseRev`, which the client holds. */
-export interface TranscriptAppendCut {
+interface TranscriptAppendCut {
   baseRev: string;
   fromIndex: number;
   newTurns: SlimTurn[];
@@ -1013,7 +995,7 @@ export type GuardRefusalCode = "bad-host" | "not-owner" | "cross-origin";
  * (`bad-request`), an unhandled throw's 500, and the fixtures bridge's 404 for a route it
  * doesn't fake.
  */
-export type AnyRouteRefusalCode = GuardRefusalCode | "bad-args" | "bad-request" | "internal-error" | "no-fixture";
+type AnyRouteRefusalCode = GuardRefusalCode | "bad-args" | "bad-request" | "internal-error" | "no-fixture";
 
 /** What `core/session-api.ts`'s session verbs refuse with (`SendResult`); the bridge sends them as they are. */
 export type SendRefusalCode =
@@ -1053,10 +1035,10 @@ export type AnswerRefusalCode = "no-question" | "stale-question" | "bad-selectio
 export type ClarifyRefusalCode = "no-question" | "stale-question" | "no-pane" | "not-presented";
 
 /** `POST /sessions/:id/dictate`'s own codes. */
-export type DictateRefusalCode = "dictation-unavailable" | "no-audio" | "transcribe-failed";
+type DictateRefusalCode = "dictation-unavailable" | "no-audio" | "transcribe-failed";
 
 /** The codes `bridge/server.ts`'s routes answer themselves, an unmatched path's `not-found` among them. */
-export type RouteRefusalCode =
+type RouteRefusalCode =
   | "vapid-unavailable"
   | "busy"
   | "not-found"
@@ -1279,7 +1261,6 @@ export interface ChangeTier {
 
 /** `GET /sessions/:id/changes`: what the branch changed vs its base, and the same work split by how far it travelled. */
 export interface BranchChanges {
-  root: string;
   branch: string;
   base: string;
   files: ChangedFile[];
@@ -1320,8 +1301,6 @@ export interface SessionPr {
   state: "open" | "draft" | "merged" | "closed";
   failing: boolean;
   changesRequested: boolean;
-  /** The PR of the checkout the changes card measures. */
-  here: boolean;
 }
 
 /** `GET /sessions/:id/pr`. */
@@ -1448,13 +1427,13 @@ export interface DictationForgetRequest {
 }
 
 /** `POST /sessions/:id/handoff`: approve or decline a linked-handoff offer. */
-export interface HandoffRequest {
+interface HandoffRequest {
   offerId: string;
   decision: "approve" | "decline";
 }
 
 /** `POST /sessions/:id/decision`: answer the approval card, pinned to the tool it showed. */
-export interface DecisionRequest {
+interface DecisionRequest {
   decision: "allow" | "deny";
   reason?: string;
   toolUseId: string;
@@ -1464,7 +1443,7 @@ export interface DecisionRequest {
 export type DialogChoice = { option: number; label: string } | { dismiss: true };
 
 /** `POST /sessions/:id/dialog`: the tap, plus the dialog lines the card showed (the bridge refuses a tap from a stale card). */
-export type DialogRequest = DialogChoice & { text?: string[] };
+type DialogRequest = DialogChoice & { text?: string[] };
 
 /** `POST /sessions/:id/rewind`: rewind to before the message `upCount` prompts up, whose text must match. */
 export interface RewindRequest {
@@ -1474,7 +1453,7 @@ export interface RewindRequest {
 }
 
 /** `POST /sessions/:id/message` without attachments (those go as multipart form data). */
-export interface MessageRequest {
+interface MessageRequest {
   text: string;
   usedDraft?: string;
 }
@@ -1487,7 +1466,7 @@ export interface AnswerRequest {
 }
 
 /** `POST /sessions/:id/clarify` ("Chat about this"), pinned to the question the card showed. */
-export interface ClarifyRequest {
+interface ClarifyRequest {
   toolUseId: string;
 }
 
@@ -1495,14 +1474,14 @@ export interface ClarifyRequest {
 export type WakePreset = "1h" | "4h" | "tomorrow" | "3d" | "7d";
 
 /** `POST /sessions/:id/snooze`: the phone sends a `preset`; an agent snoozing itself sends `until` (epoch ms or ISO) and the `prompt` it resumes with. */
-export interface SnoozeRequest {
+interface SnoozeRequest {
   preset?: WakePreset;
   until?: number | string;
   prompt?: string;
 }
 
 /** `POST /sessions/:id/block`: the note the session is blocked on. */
-export interface BlockRequest {
+interface BlockRequest {
   note: string;
 }
 

@@ -11,7 +11,7 @@ import { isQueuedPromptAttachment, queuedPromptText } from "./transcript";
 import { parseRecord } from "./claude-formats";
 import { traceCatch } from "./debug";
 
-export type LaunchKind = "spawn" | "handoff";
+type LaunchKind = "spawn" | "handoff";
 
 export type Authorization = { ok: true; key: string; cap: number; words: string } | { ok: false; reason: string };
 

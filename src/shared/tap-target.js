@@ -1,3 +1,6 @@
+/** How long a recorded push stays attributable to a tap. */
+const TTL_MS = 120_000;
+
 /**
  * Which session (if any) a foreground was caused by tapping its push notification.
  *
@@ -30,13 +33,12 @@
  * @param {Iterable<string>} shownTags     session ids of notifications still in the shade
  *                                         (the page strips the tag's `|ts` uniquifier)
  * @param {number} now                     epoch ms
- * @param {number} [ttlMs]                 how long a recorded push stays attributable
  * @returns {string | null}                sessionId to open, or null
  */
-export function tapTarget(pushed, shownTags, now, ttlMs = 120_000) {
+export function tapTarget(pushed, shownTags, now) {
   const stillShown = new Set(shownTags);
   const vanished = Object.entries(pushed || {})
-    .filter(([id, at]) => !stillShown.has(id) && now - at <= ttlMs)
+    .filter(([id, at]) => !stillShown.has(id) && now - at <= TTL_MS)
     .map(([id]) => id);
   return vanished.length === 1 ? (vanished[0] ?? null) : null;
 }

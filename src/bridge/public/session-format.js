@@ -9,7 +9,7 @@ import { displaySection } from "/sync.js";
  * @typedef {import("../../types").SessionRow} SessionRow
  * @typedef {import("../../types").HistoryRow} HistoryRow
  * @typedef {SessionRow["status"]} Status
- * @typedef {{ id: string, name?: string, label?: string, summary?: string, branch?: string }} Titled what a title needs: Home and History rows, or a bare id
+ * @typedef {{ id: string, name?: string, label?: string, branch?: string }} Titled what a title needs: Home and History rows, or a bare id
  */
 
 /** @type {Record<Status, string>} */
@@ -74,14 +74,14 @@ function slug(x) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
-// Secondary line: a meaningful summary if we have one; otherwise a real branch name.
+// Secondary line: the first prompt if it says something the title doesn't; otherwise a real branch name.
 // Never a filesystem path, a generic branch ("main"), a repeat of the title, or a branch
 // that merely echoes the name ("add-tomba" / "add-tomba-as-enrichment-provider") — all
 // noise, so the row falls back to just the name (cleaner than echoing junk).
-/** @param {Titled & { summary: string, branch: string }} s */
+/** @param {Titled & { firstPrompt: string, branch: string }} s */
 export function subLine(s) {
-  const sum = (s.summary || "").replace(/\s+/g, " ").trim();
-  if (sum && sum !== listTitle(s) && !isNoisySub(sum)) return sum;
+  const prompt = s.firstPrompt.replace(/\s+/g, " ").trim();
+  if (prompt && prompt !== listTitle(s) && !isNoisySub(prompt)) return prompt;
   if (GENERIC_BRANCH.has(s.branch)) return "";
   const name = slug(listTitle(s));
   const branch = slug(s.branch);
@@ -178,12 +178,12 @@ export function formatAge(iso) {
 }
 
 // A session's title: the tmux-style AI name, without its repo. Falls back to the
-// summary/branch label only when unnamed.
+// bridge's label, then the branch, only when unnamed.
 // The ONE title fallback chain — every surface that titles a session (inbox row,
 // detail header, action sheet, history rows) goes through this, so they can't drift.
 /** @param {Titled} s */
 export function listTitle(s) {
-  return s.name || s.label || s.summary || s.branch || s.id.slice(0, 8);
+  return s.name || s.label || s.branch || s.id.slice(0, 8);
 }
 
 // Older sessions can fall outside discovery's 24h sweep. Detail still needs their header and restore state.
@@ -201,8 +201,6 @@ export function archivedSession(row) {
     lastTurn: row.modified,
     pending: null,
     unread: false,
-    summary: "",
-    messageCount: 0,
   };
 }
 

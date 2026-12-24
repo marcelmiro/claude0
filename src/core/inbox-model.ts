@@ -9,7 +9,7 @@ import type { PullRequestInfo, Section, SessionGroup, WakePreset, Written } from
 import { bool, has, hasOneOf, isRecord, num, parseJson, str } from "./parse";
 import type { EditScan } from "./edit-dir";
 
-export type Disposition =
+type Disposition =
   | { kind: "snoozed"; until: number; at: number } // until: ms timestamp, resolved by `wakeAt`
   | { kind: "blocked"; note: string; at: number }; // at: when it was parked (a re-snooze re-stamps it)
 
@@ -182,7 +182,7 @@ export function wakeAt(now: number, n: number, unit: "h" | "d" | "t"): number {
   return new Date(y!, m! - 1, d, 8).getTime();
 }
 
-export const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
+const WAKE_PRESETS = ["1h", "4h", "tomorrow", "3d", "7d"] as const satisfies readonly WakePreset[];
 // Compile-time completeness assertion, not dead code: a WakePreset left out above fails here.
 const _WAKE_PRESETS_COMPLETE: Exclude<WakePreset, (typeof WAKE_PRESETS)[number]> extends never ? true : false = true;
 
@@ -262,11 +262,11 @@ export function showsWokeMark(s: InboxSession, now: number): boolean {
 }
 
 /** A Parked row: sectionOf puts a session there only when it has a disposition. */
-export type ParkedSession = InboxSession & { disposition: Disposition };
+type ParkedSession = InboxSession & { disposition: Disposition };
 /** A Recent row: sectionOf puts a session there only when it is archived. */
-export type DoneSession = InboxSession & { archivedAt: number };
+type DoneSession = InboxSession & { archivedAt: number };
 
-export interface InboxSections {
+interface InboxSections {
   needsYou: InboxSession[];
   running: InboxSession[];
   parked: ParkedSession[];

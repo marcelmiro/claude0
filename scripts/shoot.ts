@@ -251,8 +251,8 @@ function resolveChrome(): string {
   throw new Error("Chrome not found — install it, put chromium on PATH, or set CHROME=/path/to/chrome");
 }
 
-async function waitFor<T>(fn: () => Promise<T | undefined>, label: string, tries = 80, gap = 100): Promise<T> {
-  for (let i = 0; i < tries; i++) {
+async function waitFor<T>(fn: () => Promise<T | undefined>, label: string): Promise<T> {
+  for (let i = 0; i < 80; i++) {
     try {
       const v = await fn();
       if (v) return v;
@@ -260,7 +260,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, label: string, tries
       traceCatch(err);
       /* not up yet */
     }
-    await Bun.sleep(gap);
+    await Bun.sleep(100);
   }
   throw new Error(`timed out waiting for ${label}`);
 }

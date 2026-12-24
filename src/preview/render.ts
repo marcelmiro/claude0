@@ -12,7 +12,7 @@ import { fmtGap } from "../shared/time-ago.js";
 import { toolLabel } from "../shared/tool-label.js";
 import { traceCatch } from "../core/debug";
 
-export interface Span {
+interface Span {
   t: string;
   fg?: string;
   bg?: string;
@@ -36,7 +36,7 @@ export interface Doc {
   prompts: number[];
 }
 
-export interface RenderOpts {
+interface RenderOpts {
   width: number;
   cwd?: string;
   /** epoch ms of the session's newest prompt — tool bursts before it fold */

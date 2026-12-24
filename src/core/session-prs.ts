@@ -221,7 +221,7 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
   const rank = (key: string, p: Found) => (key === hereKey ? 0 : p.state === "open" || p.state === "draft" ? 1 : 2);
   const prs = [...found.entries()]
     .sort(([a, pa], [b, pb]) => rank(a, pa) - rank(b, pb) || (order[b] ?? 0) - (order[a] ?? 0))
-    .map(([key, p]): SessionPr => ({
+    .map(([, p]): SessionPr => ({
       repo: slugOfUrl(p.url) || repo,
       number: p.number,
       title: p.title,
@@ -229,7 +229,6 @@ export async function sessionPullRequests(scan: PrScan | null, root: string | nu
       state: p.state,
       failing: p.failing,
       changesRequested: p.reviewDecision === "CHANGES_REQUESTED",
-      here: key === hereKey,
     }));
   return { repo, branch, prs, complete };
 }

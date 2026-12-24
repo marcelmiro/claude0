@@ -298,10 +298,10 @@ export type NativeTitle = { name: string; updatedAt: number; file: string };
  * addresses) and the `<pid>.json` holding it, for live interactive sessions. Newest
  * `updatedAt` wins.
  */
-export async function loadNativeTitles(dir: string = NATIVE_STATUS_DIR): Promise<Map<string, NativeTitle>> {
+export async function loadNativeTitles(): Promise<Map<string, NativeTitle>> {
   const result = new Map<string, NativeTitle>();
   try {
-    for await (const file of new Glob("*.json").scan({ cwd: dir, absolute: true })) {
+    for await (const file of new Glob("*.json").scan({ cwd: NATIVE_STATUS_DIR, absolute: true })) {
       try {
         const parsed = parseNativeSessionFile(await Bun.file(file).text());
         if (!parsed) continue;

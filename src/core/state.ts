@@ -120,7 +120,6 @@ function parseNotificationState(v: unknown): SessionNotificationState | null {
     tmuxSession: str(v.tmuxSession),
     tmuxWindow: num(v.tmuxWindow),
     tmuxPane: str(v.tmuxPane),
-    windowName: str(v.windowName),
     lastTransition: num(v.lastTransition),
   };
   return entry;
@@ -264,7 +263,6 @@ export function buildSessionStates(
       tmuxSession: session.tmuxPane.sessionName,
       tmuxWindow: session.tmuxPane.windowIndex,
       tmuxPane: session.tmuxPane.paneId,
-      windowName: session.name || session.tmuxPane.windowName,
       // Preserve original transition time; only set when newly added to attention
       lastTransition: needsAttention.has(key)
         ? prev?.needsAttention

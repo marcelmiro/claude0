@@ -33,7 +33,8 @@ export type PeerRecord = NativeAddress & { seenAt: number };
  * Headless runs are skipped: they're never resumed, and claude0's own `claude -p` calls
  * would otherwise add a record each.
  */
-export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR, now = Date.now()): void {
+export function recordPeerAddresses(live: NativeAddress[], dir = PEERS_DIR): void {
+  const now = Date.now();
   try {
     mkdirSync(dir, { recursive: true });
     const livePids = new Set(live.map((a) => a.pid));

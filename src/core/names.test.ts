@@ -326,7 +326,7 @@ test("generateAIName: a timed-out draw returns even when a child of claude keeps
   const bin = mkdtempSync(join(tmpdir(), "c0-claude-"));
   writeFileSync(join(bin, "claude"), "#!/bin/sh\nsleep 6 &\nsleep 6\n", { mode: 0o755 });
   const code = `const { generateAIName } = await import(${JSON.stringify(join(import.meta.dir, "names.ts"))});
-    const name = await generateAIName({ firstPrompt: "fix the login page", summary: "", lastPrompt: "", timeoutMs: 200 });
+    const name = await generateAIName({ firstPrompt: "fix the login page", lastPrompt: "", timeoutMs: 200 });
     console.log(JSON.stringify(name)); process.exit(0);`;
   const started = Date.now();
   const run = Bun.spawn(["bun", "-e", code], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdout: "pipe" });

@@ -37,7 +37,7 @@ export interface HandoffOffer {
   createdAt: number;
 }
 
-export type DispositionKind = "snoozed" | "blocked";
+type DispositionKind = "snoozed" | "blocked";
 
 /** A snooze carries its wake time (ms); a block has none. */
 export type DispositionRow = DispositionFields & ({ kind: "snoozed"; until: number } | { kind: "blocked"; until: null });
@@ -55,7 +55,7 @@ export interface DispositionFields {
 }
 
 /** A wake prompt a session scheduled for itself (`snooze-self`): delivered at `at` (`checkPass`, core/inbox-wake.ts). */
-export interface CheckRow {
+interface CheckRow {
   sessionId: string;
   at: number;
   prompt: string;
@@ -63,7 +63,7 @@ export interface CheckRow {
 }
 
 /** Each event type's `meta` column, as `event` writes it and `latestEvent` reads it back; `undefined` = no meta. */
-export interface InboxEventMeta {
+interface InboxEventMeta {
   snooze: { until: number; wakePrompt?: string };
   block: { note: string };
   unpark: { reason: "manual" | "peer-message" | "reply"; was: DispositionKind };
@@ -153,7 +153,7 @@ function latestEventOf(type: string, m: unknown): LatestEvent | null {
   }
 }
 
-export interface InboxEvent {
+interface InboxEvent {
   id: number;
   sessionId: string;
   at: number;

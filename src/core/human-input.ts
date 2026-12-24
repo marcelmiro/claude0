@@ -8,7 +8,7 @@
 import type { TranscriptRecord } from "../types";
 import { isInterruptText, opensDelivery, recordToTurnBody } from "./transcript";
 
-export interface HumanInput {
+interface HumanInput {
   /** `command` is a slash command ("/review 12"), `bash` a `!` command (its text without the `!`). */
   kind: "prompt" | "command" | "bash";
   /** Pasted text unwrapped; "" for a prompt that is only an image. */

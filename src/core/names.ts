@@ -68,10 +68,8 @@ export async function setNamingSkip(sessionId: string): Promise<void> {
 }
 
 /**
- * True when a session needs a fresh AI name: unnamed, or the freshest convo
- * signal (lastPrompt > summary) diverges from the source the current name was
- * generated off of. lastPrompt matters because Claude doesn't always update
- * its summary after /rewind or topic shifts.
+ * True when a session needs a fresh AI name: unnamed, or its newest prompt
+ * is no longer the one the current name was generated from.
  */
 export function needsNaming(cache: NameCache, sessionId: string, currentSignal: string): boolean {
   if (!cache.names[sessionId]) return true;
@@ -81,7 +79,7 @@ export function needsNaming(cache: NameCache, sessionId: string, currentSignal: 
 export interface NameCache {
   version: 6;
   names: Record<string, string>; // sessionId → AI-generated name (human-readable, e.g. "Fix Auth")
-  sources: Record<string, string>; // sessionId → summary/prompt used for naming
+  sources: Record<string, string>; // sessionId → the prompt it was named from
   /** sessionId → transcript bytes when the name was written. Drives the
    *  re-baseline rule (see `shouldRebaseline`); absent when none was recorded:
    *  that entry keeps its anchor until its next rename records a size. */
@@ -108,7 +106,7 @@ export function shouldRebaseline(cache: NameCache, sessionId: string, transcript
  * using either collapse the same way. Best-effort — words outside the
  * map pass through full, and `slugify`'s 24-char cap is the hard width backstop.
  */
-export const ABBREV: Record<string, string> = {
+const ABBREV: Record<string, string> = {
   implement: "impl",
   implementation: "impl",
   impl: "impl",
@@ -350,9 +348,8 @@ function extractPlanTitle(prompt: string): string {
 /** Conversation signals fed to the namer. Assistant replies are optional but matter:
  *  for meta-prompts ("grill me on this plan") the assistant's reply is the only place
  *  the actual subject of the work appears. */
-export interface NamingContext {
+interface NamingContext {
   firstPrompt: string;
-  summary?: string;
   branch?: string;
   lastPrompt?: string;
   firstAssistant?: string;
@@ -381,10 +378,10 @@ export interface NamingContext {
 
 /** Assemble the `claude -p` naming prompt from the conversation signals. */
 export function buildNamingPrompt(ctx: NamingContext): string {
-  const { firstPrompt, summary, branch, lastPrompt, firstAssistant, lastAssistant, compactIntent, currentName } = ctx;
+  const { firstPrompt, branch, lastPrompt, firstAssistant, lastAssistant, compactIntent, currentName } = ctx;
   const contextParts: string[] = [];
   // Always anchor on firstPrompt — it's the most reliable signal of intent.
-  // Dropping it when summary/lastPrompt exist caused hallucinated names from
+  // Dropping it when lastPrompt exists caused hallucinated names from
   // vague follow-ups like "IDK, go check that".
   const planTitle = extractPlanTitle(firstPrompt || "");
   if (planTitle) contextParts.push(`Plan title: "${planTitle}"`);
@@ -400,8 +397,6 @@ export function buildNamingPrompt(ctx: NamingContext): string {
   if (compactIntent) contextParts.push(`Session intent (from an in-session summary): "${compactIntent}"`);
   if (firstPrompt) contextParts.push(`First user message: "${firstPrompt.slice(0, 300)}"`);
   if (firstAssistant) contextParts.push(`First assistant reply: "${firstAssistant.slice(0, 300)}"`);
-  const usefulSummary = summary && summary !== firstPrompt ? summary : "";
-  if (usefulSummary) contextParts.push(`Summary: "${usefulSummary}"`);
   for (const m of ctx.middlePrompts ?? []) {
     contextParts.push(`Mid-session user message: "${m}"`);
   }
@@ -480,8 +475,7 @@ export function pickConsensusName(candidates: string[]): string {
  * one the others agree with most.
  */
 export async function generateAIName(ctx: NamingContext): Promise<string> {
-  const { firstPrompt, summary, lastPrompt } = ctx;
-  if (!firstPrompt && !summary && !lastPrompt) return "";
+  if (!ctx.firstPrompt && !ctx.lastPrompt) return "";
   const draws = await Promise.all(Array.from({ length: NAME_SAMPLES }, () => generateOneName(ctx)));
   const name = pickConsensusName(draws.map((d) => d.name));
   if (!name) await logNamingFailure(`${ctx.sessionId ?? "?"} ${draws.map((d) => `[${d.failure}]`).join(" ")}`);
@@ -576,7 +570,7 @@ export function updateNameCache(change: (cache: NameCache) => boolean): NameCach
 export interface NewName {
   sessionId: string;
   name: string;
-  /** The prompt or summary it was generated from: the drift check's baseline. */
+  /** The prompt it was generated from: the drift check's baseline. */
   source: string;
   /** Transcript size at naming time (`shouldRebaseline`). */
   bytes: number;
