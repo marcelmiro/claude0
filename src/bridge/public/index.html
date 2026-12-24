@@ -676,8 +676,9 @@
          the code's top padding reserves it so the hint never sits on the first line of code.
          Lines wrap, the wrapped part hanging 2 characters past the line's own indent (--in,
          codeBlock in markup.js). A block in columns (.cols) pans inside the pre instead, so the
-         hint stays pinned to its corner; it gets no pressed-state filter, which turns the pre
-         into a new layer under a finger that may be starting a pan.
+         hint stays pinned to its corner; its right edge fades, since a cut can fall
+         between columns and look like the end. Pressed, only its hint brightens: a filter turns
+         the pre into a new layer under a finger that may be starting a pan.
          A quote gets no hint (a strip would shove prose around) — just the pressed-state
          accent on its rule. */
       .bubble.md code { background: var(--code-bg); border-radius: 4px; padding: 1px 4px; font-family: "SF Mono", ui-monospace, monospace; font-size: 13px; cursor: pointer; }
@@ -686,7 +687,8 @@
       .bubble.md pre::after { content: "copy"; position: absolute; top: 6px; right: 9px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--dim-text); pointer-events: none; }
       .bubble.md pre:not(.cols):active { filter: brightness(1.25); }
       .bubble.md pre code { display: block; background: none; padding: 22px 10px 10px; color: var(--mint); white-space: pre-wrap; overflow-wrap: anywhere; }
-      .bubble.md pre.cols code { overflow-x: auto; white-space: pre; }
+      .bubble.md pre.cols code { overflow-x: auto; white-space: pre; padding-right: 28px; -webkit-mask-image: linear-gradient(to left, transparent, #000 28px); mask-image: linear-gradient(to left, transparent, #000 28px); }
+      .bubble.md pre.cols:active::after { color: var(--fg); }
       .bubble.md pre .ln { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: calc((var(--in) + 2) * -1ch); }
       .bubble.md pre .nb { white-space: nowrap; }
       .bubble.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--dim); color: var(--muted); cursor: pointer; }
@@ -784,6 +786,7 @@
       .bubble.md.doc code { background: var(--surface); border: 1px solid var(--hair); border-radius: 4px; font-size: 13.5px; padding: 1px 4px; }
       .bubble.md.doc pre { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; margin: 16px 0 24px; }
       .bubble.md.doc pre code { padding: 24px 12px 12px; border: 0; color: var(--fg); } /* not mint: that is "running" */
+      .bubble.md.doc pre.cols code { padding-right: 28px; } /* clears the edge fade at the end of the pan */
       .bubble.md.doc hr { border: 0; border-top: 1px solid var(--hair); margin: 24px 0; }
       .bubble.md.doc a { overflow-wrap: anywhere; color: var(--fg); text-decoration: underline; text-decoration-color: var(--doc-link-line); text-decoration-thickness: 1px; text-underline-offset: 3px; } /* not peach: that is "needs you" */
       .reports .ex:last-child .bubble.md.doc { margin-bottom: 8px; }

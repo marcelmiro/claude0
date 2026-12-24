@@ -227,7 +227,7 @@ A GFM table directly under a `<!-- chart: bar|hbar|line [stacked] -->` line draw
 
 A code block in an assistant bubble or a reply document wraps, whether it holds prose, a command or code. The wrapped part of a line hangs 2 characters past that line's own indent, so it doesn't read as a new line. A short hyphenated word (`--flag`, a date) never splits at its hyphen (`wholeWords`). Each source line is its own element (`codeBlock` in `markup.js`), with its newline kept in the text, so a tap or a selection copies the source without the wraps.
 
-A block laid out in columns keeps its lines and pans sideways, because wrapping garbles it: box drawing, or two lines whose words line up after a gap of 2+ spaces (`inColumns`). Over 30 days of real transcripts, 468 of 511 blocks had a line too wide for the phone, and 55 of those were in columns.
+A block laid out in columns keeps its lines and pans sideways, because wrapping garbles it: box drawing, or two lines whose words line up after a gap of 2+ spaces (`inColumns`). Its right edge fades, so a cut between two columns doesn't look like the end. Over 30 days of real transcripts, 468 of 511 blocks had a line too wide for the phone, and 55 of those were in columns.
 
 ## Tables
 
