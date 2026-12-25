@@ -9,7 +9,7 @@ import { archivedSession, formatAge, listTitle, repoRank } from "./session-forma
 import { open } from "./data.js";
 import { useSwipeBack } from "./swipe-back.js";
 import { snippetHit } from "./search-jump.js";
-import { SessionFailures } from "./composer.js";
+import { SessionFailures } from "./send-failures.js";
 import { traceCatch } from "./trace.js";
 
 /**
