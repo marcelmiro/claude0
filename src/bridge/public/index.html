@@ -719,7 +719,9 @@
 
       /* 13px type and 8px cell padding are what table-layout.js measures with. Dropping the outer
          padding only frees room. */
-      .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .bubble.md.doc .num { text-align: right; font-variant-numeric: tabular-nums; }
+      /* Not the header: its column is sized for a wrapped label, so on one line it runs over the next. */
+      .bubble.md.doc td.num { white-space: nowrap; }
       .bubble.md.doc table, .bubble.md.doc table.sized { width: 100% !important; background: none; border-collapse: collapse; margin: 16px 0 24px; font-size: 13px; }
       .bubble.md.doc th, .bubble.md.doc td { border: 0; border-bottom: 1px solid var(--hair); padding: 9px 8px; }
       .bubble.md.doc th { background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom-color: var(--doc-rule); }
