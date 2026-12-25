@@ -20,9 +20,6 @@ Claude0 Ideas Backlog
 - Always show the session list on iPad, as a sidebar beside the open session, so I can switch sessions without going back to Home.
 - Home and Lock Screen widget on iPhone and iPad listing ready and running sessions, like the Mac's SketchyBar item. Tap a session to open it in Portkey. A PWA can't ship widgets, so this needs a native WidgetKit app (or Scriptable) reading the bridge.
 
-### Experiments
-- Suggest one concrete follow-up at the end of a finished report when there’s a clear next step. Tap Use to put it in the composer for editing. Sending takes a separate tap. Hide suggestions while a decision, draft or queued message is pending.
-
 ## Connected sessions and inbox
 - Let me open a linked session directly from another member of its group in Portkey.
 - Let me choose what wakes a parked session — a linked ticket closing, a PR check failing, a review arriving or a PR becoming mergeable. Allow a fallback time. Return the session to Needs you once, on the first trigger. Never merge the PR automatically.

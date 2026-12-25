@@ -11,6 +11,7 @@ import {
   pendingSends,
   selectedId,
   skillPins,
+  threadAtEnd,
   transcript,
 } from "./state.js";
 import { flashError, flashNotice } from "./feedback.js";
@@ -19,6 +20,7 @@ import { postVerb } from "./request.js";
 import { beginSend, sendInFlight, stageFiles, withoutUrls, withUrls } from "./failed-sends.js";
 import { useDictation } from "./dictation-take.js";
 import { useSlashMenu } from "./slash-menu.js";
+import { AnswerSwipe } from "./quick-answer.js";
 import { deliver, lastSends } from "./deliver.js";
 import { above, readDrafts, readMacUsed, sameDraftText, saveDraft, sentMacUsed, setMacUsed } from "./drafts.js";
 import { prepareAttachment } from "./prepare-attachment.js";
@@ -32,8 +34,11 @@ import { CB_ICONS, ComposerButton } from "./composer-button.js";
 
 // Stays usable while Claude runs, since Claude queues the input. A pending question, approval or
 // dialog mounts PendingComposer instead.
-/** @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: import("./send-failures.js").RetryRef }} props */
-export function Composer({ disabled, status, retry }) {
+/**
+ * @param {{ disabled: boolean, status: import("../../types").SessionRow["status"] | undefined, retry: import("./send-failures.js").RetryRef,
+ *   usualAnswer: string }} props `usualAnswer`: what a swipe may send now, or ""
+ */
+export function Composer({ disabled, status, retry, usualAnswer }) {
   const ref = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   // The Return-twice submit runs a `send` bound when the textarea was last replaced, so `send` reads
   // the status through this ref.
@@ -440,6 +445,15 @@ export function Composer({ disabled, status, retry }) {
     markMacUsed(macDraft.text);
     if (ref.current) ref.current.focus();
   }
+  // Only at the thread's end, where the question it answers is on screen: many of these approve a merge.
+  const boxInUse = hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
+  const offered = threadAtEnd.value && !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
+  function sendOffered() {
+    const el = ref.current;
+    if (!el || el.value.trim()) return;
+    el.value = offered;
+    send();
+  }
   return html`
     <div class="composerwrap">
       ${slash.view()}
@@ -483,17 +497,19 @@ export function Composer({ disabled, status, retry }) {
           onFiles=${onFiles}
         />
         <!-- The pill's padding is the wrapper's, not the textarea's: a tap there still opens the field. -->
-        <div class=${bashMode ? "field bashfield" : "field"} onClick=${(/** @type {Event} */ e) => e.target === e.currentTarget && ref.current?.focus()}>
+        <div class=${`field${bashMode ? " bashfield" : ""}${offered ? " offering" : ""}`} onClick=${(/** @type {Event} */ e) => e.target === e.currentTarget && ref.current?.focus()}>
           ${bashMode && html`<span class="bangglyph" onClick=${() => exitBash()} aria-label="Leave bash mode">!</span>`}
           <textarea
             ref=${ref}
             rows="1"
-            placeholder=${bashMode ? "command…" : "Message…"}
+            aria-label="Message"
+            placeholder=${bashMode ? "command…" : offered || "Message…"}
             autocapitalize="none"
             disabled=${disabled}
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
+          ${offered && html`<${AnswerSwipe} text=${offered} onSend=${sendOffered} />`}
         </div>
         ${
           !hasText && attachments.value.length === 0 && status === "running" && !disabled
@@ -504,7 +520,7 @@ export function Composer({ disabled, status, retry }) {
             >
               ■
             </button>`
-            : html`<button class="send" disabled=${disabled || sendInFlight(sid)} onClick=${send} aria-label="Send">↑</button>`
+            : html`<button class="send" disabled=${disabled || sendInFlight(sid) || !!offered} onClick=${send} aria-label="Send">↑</button>`
         }
       </div>
     </div>

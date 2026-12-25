@@ -18,6 +18,7 @@ import {
   sessionMenu,
   sessions,
   transcript,
+  threadAtEnd,
   transcriptFresh,
 } from "./state.js";
 import { dialogSig, EDIT_TOOLS, isPromptTurn, upCountByIndex } from "./transcript.js";
@@ -35,6 +36,7 @@ import { liveOwned, startsExchange } from "./exchanges.js";
 import { ConnPill, ThreadSkeleton } from "./waiting.js";
 import { ApprovalCard, DialogCard, HandoffCard, QuestionCard } from "./cards.js";
 import { Composer, PendingComposer } from "./composer.js";
+import { answerFor, closingReply } from "./quick-answer.js";
 import { FailedSend, SendNotice } from "./send-failures.js";
 import { ChangesCard, PrCard } from "./files.js";
 import { AgentsPill, backgroundWork } from "./agents.js";
@@ -120,6 +122,7 @@ export function Detail() {
   const failures = failedSends.value.filter((m) => m.sid === selectedId.value && !m.retrying);
   const reviewing = !!review || failures.length > 0;
   const searchHit = useMemo(() => (t && !t.partial && search && !floor ? resolveSearchHit(turns, search) : null), [t, search, floor]);
+  const answer = useMemo(() => answerFor(closingReply(turns)), [t]);
   const finished = !compactingLive && !blocked && !sending && status !== "running" && status !== "waiting";
 
   // Thread window: drawing all 2,400 turns of a long thread froze the main thread for ~300ms. `from`
@@ -260,6 +263,7 @@ export function Detail() {
     const el = scrollRef.current;
     if (!el) return;
     updateJump(el);
+    threadAtEnd.value = atEnd(el);
     // Following live output allows slack; a reading or decision target needs an exact position.
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < (reading.current || blocked || searchHit ? 2 : 80);
     // Only scrolling UP stops following. Content that grows between a pin and its scroll event (an
@@ -435,6 +439,7 @@ export function Detail() {
       if (now === size) return;
       size = now;
       updateJump(el); // the dock growing can cover the match without a scroll
+      threadAtEnd.value = atEnd(el);
       const prev = prevPaint.current;
       // A fold toggle keeps its header in place (anchorFold). One in the subagent overlay isn't in
       // this scroller, so it must not move the thread underneath.
@@ -487,6 +492,8 @@ export function Detail() {
   const tokens = usage ? usage.tokens : null;
   const size = t && t.contextWindow;
   const percent = tokens != null && size ? Math.round((tokens * 100) / size) : null;
+  // From a thread the bridge has confirmed: a cached copy can end on a question already answered.
+  const usualAnswer = finished && threadFresh && !floor && !reviewing && !outgoing.texts.length ? answer : "";
   const changes = !archived && html`<${ChangesCard} key=${selectedId.value} /><${PrCard} key=${`pr${selectedId.value}`} />`;
   const beforeLive = blocked && ownsLive;
   return html`
@@ -679,13 +686,15 @@ export function Detail() {
           ${
             blocked
               ? html`<${PendingComposer} kind=${questions ? "question" : approval ? "approval" : "dialog"} />`
-              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} />`
+              : html`<${Composer} disabled=${archived || missing} status=${status} retry=${retry} usualAnswer=${usualAnswer} />`
           }
         </div>
       </div>
     </div>
   `;
 }
+
+const atEnd = (/** @type {HTMLElement} */ el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 
 const THREAD_WINDOW = 100;
 const THREAD_WINDOW_STEP = 200;

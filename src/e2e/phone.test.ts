@@ -3,7 +3,7 @@
  * answers and the stand-in Claude replies (docs/testing.md).
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { DEVICES, evaluate, hold, launchChrome, navigate, tap, type, waitForSelector } from "./phone-browser";
+import { DEVICES, evaluate, hold, launchChrome, navigate, swipe, tap, type, waitForSelector } from "./phone-browser";
 import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox";
 
 const say = (word: string) => `Reply with just: ${word}`;
@@ -37,6 +37,8 @@ async function phone(path = "") {
     gone: (selector: string) => until(`${selector} to go`, async () => !(await evaluate(cdp, `!!document.querySelector('${selector}')`))),
     text,
     run: (js: string) => evaluate(cdp, js),
+    swipe: (selector: string, dx: number) => swipe(cdp, selector, dx),
+    type: (message: string) => type(cdp, BOX, message),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -89,6 +91,30 @@ test.concurrent("an offer Claude draws above its input box comes up as a card", 
   await p.gone(".opt");
   await p.send(say("MORE"));
   await p.sees(REPLY, "MORE");
+});
+
+test.concurrent("a full swipe across the box sends the usual answer, and nothing less does", async () => {
+  const s = await box.open();
+  const ask = "Reply with exactly this line: Needs you: merge it? (I recommend yes.)";
+  const p = await openOn(s);
+  await p.send(ask);
+  const OFFER = `${BOX}[placeholder="go with your recommendation"]`;
+  await p.sees(OFFER);
+  await p.type("wait");
+  await p.gone(OFFER);
+  await p.type("");
+  await p.sees(OFFER);
+  await p.swipe(".composer .field", 60);
+  await p.swipe(".composer .field", -200);
+  await p.typedIs("");
+  await p.sees(OFFER);
+  await p.type(" "); // a stray space is not a draft
+  await p.swipe(".composer .field", 200);
+  await p.sees(PROMPT, "go with your recommendation");
+  expect(await p.run("document.activeElement.tagName")).not.toBe("TEXTAREA"); // the keyboard stayed down
+  await p.sees(REPLY, "OK");
+  await p.gone(OFFER);
+  expect((await s.thread()).filter((t) => t.startsWith("user:"))).toEqual([`user: ${ask}`, "user: go with your recommendation"]);
 });
 
 test.concurrent("a question is answered on its card", async () => {

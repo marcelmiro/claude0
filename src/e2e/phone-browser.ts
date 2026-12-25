@@ -283,6 +283,16 @@ export async function hold(cdp: CDP, selector: string, text = "") {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
 }
 
+/** A finger down on the element's middle, moved sideways by `dx` px in steps, then lifted. */
+export async function swipe(cdp: CDP, selector: string, dx: number) {
+  const { x, y } = await touchPoint(cdp, selector, "");
+  const from = x - dx / 2;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
+  for (let i = 1; i <= 10; i++)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (dx * i) / 10, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 // The native setter, so Preact's onInput fires as for a real keystroke.
 export async function type(cdp: CDP, selector: string, text: string) {
   await waitForSelector(cdp, selector);

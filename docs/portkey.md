@@ -16,7 +16,7 @@ owns. Listed in import order, lowest first: a module imports only modules listed
 | Network      | `net.js` (patched fetch, net trace, wait timings), `crash.js` (uncaught errors to the bridge log, § Client errors), `feedback.js` (flash, toasts), `request.js` (every POST, § Typed bridge requests)                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Server state | `data.js` (session list, open thread, read clears, `open`/`back`), `push.js`, `stream.js` (SSE, resync, goodbye)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Verbs        | `actions.js` (session POSTs), `deliver.js` (a message to the bridge, with the bubble that stands for it), `prepare-attachment.js`, `clipboard.js`, `press.js` (long-press, tap-to-copy)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `send-failures.js`, `dictation-take.js`, `slash-menu.js`, `composer-button.js`, `composer.js` (the message box, from the four before it), `files.js`, `sheets.js`, `agents.js`, `outgoing.js` (sends that aren't turns yet), `dock-banner.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                                                                   |
+| Views        | `images.js`, `lightbox.js`, `turn.js`, `report-parts.js`, `report-document.js`, `report.js` (the turn list, § The thread as reports), `waiting.js`, `cards.js`, `send-failures.js`, `dictation-take.js`, `slash-menu.js`, `composer-button.js`, `quick-answer.js` (§ Swipe to answer), `composer.js` (the message box, from the five before it), `files.js`, `sheets.js`, `agents.js`, `outgoing.js` (sends that aren't turns yet), `dock-banner.js`, then the screens `shell.js`, `history.js`, `new-session.js`, `list.js` (Home), `detail.js`                                                                                            |
 | Entry        | `app.js` (`App`, toasts, boot)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 - A call that would point up a layer is inverted instead: `net.js` runs the image pump
@@ -385,6 +385,27 @@ iOS facts this is built on, each measured on an iPhone (Safari 27) and an iPad:
   menu opened late on the hold timer, no row lit under the finger, and the lift was lost
   (inferred from the symptom and the keyboard-up `cbmenu-rescue` traces, all `on: INPUT`;
   a keyboard-up rescue `on: BUTTON` would mean the switch wasn't the cause).
+
+## Swipe to answer
+
+When a report ends the way one is usually answered, the empty box shows that answer as its
+placeholder, and a right swipe across the box sends it (`quick-answer.js`). Over two weeks of
+replies, a third of the "Needs you" endings that carried a recommendation got a bare yes, each
+costing the keyboard and 5–15s.
+
+- **What it offers** (`answerFor`, from the last four lines of the thread's closing reply): "go with
+  your recommendation" for a `Needs you` line with a recommendation, "do also possible" for an
+  `Also possible` line. Never "yes": it is wrong when Claude recommends no, picks an option or asks
+  several things. The recommendation and `Also possible` wording comes from the owner's own Claude
+  instructions, not `session-context.md`; if it changes there, the offer silently stops.
+- **When**: the turn is finished, the thread is confirmed by the bridge (a cached copy can end on a
+  question already answered) and scrolled to its end, so the question has been on screen, and the box
+  has no draft, attachment, Mac draft or dictation. Many of these answers approve a merge.
+- **The gesture**: the fill follows the finger, and letting go past half the box (170px at most)
+  sends; less, a second finger or a mostly vertical move does nothing. The touch never becomes a
+  click, so the keyboard stays down. A tap still opens the box to type.
+- **Swipe-back** can't start here: it owns the outer 28px of the screen, and the box starts past the
+  composer button.
 
 ## Dictation
 

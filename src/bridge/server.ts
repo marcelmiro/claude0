@@ -240,6 +240,7 @@ const STATIC: Record<string, string> = {
   "/dictation-take.js": "dictation-take.js",
   "/slash-menu.js": "slash-menu.js",
   "/composer-button.js": "composer-button.js",
+  "/quick-answer.js": "quick-answer.js",
   "/composer.js": "composer.js",
   "/files.js": "files.js",
   "/sheets.js": "sheets.js",
