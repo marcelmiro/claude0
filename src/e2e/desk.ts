@@ -3,6 +3,8 @@
  * attached to it. That client runs in a pane of a second tmux server, so keys and clicks travel the way
  * a person's do, through the client and its bindings, and popups can be read off its screen.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { C } from "../sidebar/ansi";
 import { SIDEBAR_STUB_MARK } from "../core/tmux";
@@ -33,14 +35,17 @@ export async function startDesk() {
   await box.tmux("set-option", "-s", "extended-keys", "on");
   let daemon = box.claude0("daemon");
 
-  const socket = join(box.dir, "terminal.sock");
+  // A directory of its own: with two watchers on the sandbox's, this one could delete the socket the other
+  // needs to stop its server.
+  const dir = mkdtempSync(join(tmpdir(), "c0-desk-"));
+  const socket = join(dir, "terminal.sock");
   const { TMUX: _, TMUX_PANE: __, ...outside } = process.env;
   const terminal = (...args: string[]) =>
     Bun.$`tmux -S ${socket} ${args}`
       .env({ ...outside, SHELL: "/bin/sh", TERM: "tmux-256color" })
       .quiet()
       .text();
-  whenGone(box.dir, ["tmux", "-S", socket, "kill-server"]);
+  whenGone(dir, ["tmux", "-S", socket, "kill-server"]);
   const attach = `env -u TMUX tmux -S ${box.paths.socket} attach -t e2e`;
   await terminal("-f", "/dev/null", "new-session", "-d", "-x", "170", "-y", "45", attach);
   await terminal("set-option", "-g", "status", "off");
@@ -169,6 +174,7 @@ export async function startDesk() {
       daemon.child.kill();
       await daemon.child.exited;
       await terminal("kill-server");
+      rmSync(dir, { recursive: true, force: true });
       await box.stop();
     },
   };
