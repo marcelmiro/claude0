@@ -27,7 +27,7 @@ Entry: `bin/claude0.ts` (CLI router) → `src/cli.ts` (subcommands), `src/sideba
 
 ## Ops duties (do them directly)
 
-In a Portkey experiment's or PR's worktree on the Linux host, run `c0 dev up` (canned fixture sessions) or `c0 dev up --sandbox` (a real Claude, throwaway state) for automated interactions; `c0 dev up --live` gives **live reads and writes** and is only for the owner's review of a trusted branch. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 dev restart` after backend edits, `c0 dev list` to find links, `c0 dev down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
+In a Portkey experiment's or PR's worktree on the Linux host, run `c0 dev up` (canned fixture sessions), `--stand-in` (the tests' scripted Claude) or `--sandbox` (a real Claude, throwaway state) for automated interactions; `c0 dev up --live` gives **live reads and writes** and is only for the owner's review of a trusted branch. They run side by side; [Which mode](docs/portkey-design-loop.md#which-mode) says which the owner gets a link to, if any: name the mode and why with every link. `c0 dev say TEXT` prompts a sandbox's Claude and prints its reply. Use the printed local URL for browser checks and the phone URL for review. Refresh after frontend edits, `c0 dev restart` after backend edits, `c0 dev list` to find links, `c0 dev down` before cleanup. See [the design loop](docs/portkey-design-loop.md#the-loop). Never run setup or restart installed services to test a worktree.
 
 For the installed checkout these are routine, durably-authorized actions — **do them yourself, don't just tell the user**:
 

@@ -755,7 +755,7 @@ The installed bridge runs the base checkout. Use [the design loop](portkey-desig
 to run a worktree's bridge and frontend alongside it. `GET /checkout` reports the
 loaded root and HEAD at process start. Static assets come from disk on each request.
 
-On the Linux host `c0 dev up` starts one transient user service per checkout.
+On the Linux host `c0 dev up` starts one transient user service per checkout and mode.
 `src/dev/cli.ts` resolves the caller's git root even when the installed CLI lives
 elsewhere. The checkout must contain the dev entry point. The service owns its
 runtime directory, bridge and foreground Tailscale Serve process. `src/dev/serve.ts`
@@ -769,7 +769,7 @@ removed checkout every 30 seconds. The owner and same-origin checks still apply.
   Live dev bridges check the existing inbox schema without migrating it. Sends from a
   browser tab target that tab's device ID, so don't expect installed-app pushes
   for those turns. Use the installed app to check notification and update behavior.
-- **Fixture mode** (the default) uses a temporary home. Unimplemented fixture routes return 404.
+- **Fixture mode** (`--fixtures`, the default) uses a temporary home. Unimplemented fixture routes return 404.
   Stream subscriptions and diagnostics still work. Live and fixture ports come
   from separate ranges so an old fixture tab cannot reconnect to a live dev bridge.
 - **Sandbox** (`--sandbox`) runs a real Claude in a second unit, `<unit>-claude`
@@ -779,6 +779,8 @@ removed checkout every 30 seconds. The owner and same-origin checks still apply.
   refuses to start unless `HOME` and `CLAUDE0_HOME` agree. The bridge unit binds to the
   Claude unit, so stopping Claude stops it, while `c0 dev restart` restarts only the
   bridge. See [the sandbox](portkey-design-loop.md#sandbox).
+- **Stand-in** (`--stand-in`) is a sandbox whose `claude` is `src/e2e/fake-claude.ts`
+  (`installStandIn`), first on the unit's PATH so restored and new sessions run it too.
 
 The installed daemon, monitor and hooks keep running their installed versions; only
 a sandbox runs this checkout's hooks and daemon discovery, on its own home.

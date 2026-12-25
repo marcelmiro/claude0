@@ -3,14 +3,14 @@
  * real hooks, all under a temp home. `claude` in its panes is fake-claude.ts, or the installed Claude
  * when CLAUDE0_E2E_REAL is set (`bun run test:claude`), which uses quota.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCatch } from "../core/debug";
 import { isRecord } from "../core/parse";
-import { shellQuote } from "../core/launch-command";
 import { loadNativeStatuses } from "../core/session-state";
 import { buildSandbox, sandboxPaths } from "../dev/sandbox";
+import { installStandIn } from "../dev/stand-in";
 import { whenGone } from "./when-gone";
 import type { SessionVerb, SessionVerbBodies } from "../types";
 
@@ -49,15 +49,7 @@ export async function startSandbox() {
   await buildSandbox(paths, { repo: REPO, realHome: REAL ? homedir() : join(dir, "nobody"), withSessions: [] });
   await makeAutoModeOffer(paths.config);
   const bin = join(dir, "bin");
-  mkdirSync(bin);
-  if (!REAL) {
-    // `exec -a`: claude0 finds a Claude by its command line in `ps`.
-    await Bun.write(
-      join(bin, "claude"),
-      `#!/bin/bash\nexec -a claude ${shellQuote(process.execPath)} ${shellQuote(join(import.meta.dir, "fake-claude.ts"))} "$@"\n`,
-    );
-    chmodSync(join(bin, "claude"), 0o755);
-  }
+  if (!REAL) await installStandIn(bin);
   const env = {
     PATH: `${bin}:${process.env.PATH}`,
     SHELL: "/bin/sh",
