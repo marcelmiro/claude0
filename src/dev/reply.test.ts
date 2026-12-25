@@ -17,6 +17,8 @@ const say = (s: ClaudeSession, text: string, timeoutMs = 25_000) =>
   replyTo(
     async () => {
       await s.type(text);
+      // An Enter read together with the text is a pasted newline.
+      if (text) await s.sees(new RegExp(RegExp.escape(text.slice(-10))));
       await s.keys("Enter");
     },
     { bridge: box.url, sessionId: s.id, statuses: join(box.paths.config, "sessions") },
