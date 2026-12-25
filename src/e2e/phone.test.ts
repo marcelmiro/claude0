@@ -36,6 +36,7 @@ async function phone(path = "") {
     sees: (selector: string, holding?: string) => waitForSelector(cdp, selector, holding),
     gone: (selector: string) => until(`${selector} to go`, async () => !(await evaluate(cdp, `!!document.querySelector('${selector}')`))),
     text,
+    run: (js: string) => evaluate(cdp, js),
     /** What is typed in the message box. */
     typed: async () => String(await evaluate(cdp, `document.querySelector("${BOX}").value`)),
     typedIs: (want: string) => until(`the message box to hold "${want}"`, async () => (await it.typed()) === want, it.typed),
@@ -157,6 +158,39 @@ test.concurrent("an archived session is found in history, restored and answered"
   await p.gone(".restore-btn");
   await p.send(say("BACK"));
   await p.sees(REPLY, "BACK");
+});
+
+test.concurrent("whatever covers a search match brings up the button back to it", async () => {
+  const s = await box.open();
+  const filler = Array.from({ length: 30 }, (_, i) => `row ${i}`).join("\n");
+  await s.message(`${filler}\nzebrafish\n${filler}\n${say("STRIPED")}`);
+  await s.says("assistant: STRIPED");
+  const p = await phone();
+  // As a tap on a search result does: the sandbox has no daemon, so no search index.
+  await p.run(
+    `import("/data.js").then(({ open }) => open("${s.id}", { jump: { id: "${s.id}", query: "zebrafish", field: "content", snippet: "zebrafish" } }))`,
+  );
+  await p.sees(".search-mark", "zebrafish");
+  await Bun.sleep(1000); // past the redraws of an opening thread, which would update the button by themselves
+  /** The button within a few frames of `change`, with the match just above the message box. */
+  const after = (change: string) =>
+    p.run(`(async () => {
+      const { flash } = await import("/state.js");
+      const thread = document.querySelector(".scroll.thread");
+      const field = document.querySelector("${BOX}");
+      const write = (text) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+      const frames = async () => { for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame); };
+      const gap = thread.getBoundingClientRect().bottom - document.querySelector(".search-mark").getBoundingClientRect().bottom;
+      thread.scrollTop -= gap - 4;
+      await frames();
+      ${change};
+      await frames();
+      return document.querySelector(".match-jump")?.textContent ?? "";
+    })()`);
+  expect(await after('flash.value = "✗ no signal"')).toStartWith("↓ Match");
+  expect(await after('flash.value = ""')).toBe("");
+  expect(await after('write("one\\ntwo\\nthree\\nfour")')).toStartWith("↓ Match");
+  expect(await after('write("")')).toBe("");
 });
 
 test.concurrent("a new session starts in the chosen repo and takes its first message", async () => {
