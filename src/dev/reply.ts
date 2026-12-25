@@ -45,7 +45,8 @@ export async function replyTo(
     const body = await res.json();
     return isRecord(body) ? body : {};
   };
-  const before = records((await transcript()).turns).length;
+  // By time, not by count: a session just brought back has no turns yet on the bridge, then all its old ones.
+  const since = new Date().toISOString();
   await send();
   const sentAt = Date.now();
   let ran = false;
@@ -55,8 +56,7 @@ export async function replyTo(
     const status = (await loadNativeStatuses(statuses)).get(sessionId);
     const tx = await transcript();
     const reply = records(tx.turns)
-      .slice(before)
-      .filter((t) => t.role === "assistant")
+      .filter((t) => t.role === "assistant" && (str(t.at) ?? "") >= since)
       .flatMap((t) => records(t.content).flatMap((b) => (b.type === "text" ? [str(b.text) ?? ""] : [])))
       .join("\n\n");
     if (status === "running") ran = true;

@@ -86,3 +86,22 @@ test.concurrent("say gives the bridge time to name a prompt that comes late in a
     },
   );
 });
+
+test.concurrent("say never returns turns the bridge was still loading when it was sent", async () => {
+  const old = { role: "assistant", at: new Date(Date.now() - 60_000).toISOString(), content: [{ type: "text", text: "OLD" }] };
+  let reads = 0;
+  await against(
+    () => {
+      reads++;
+      const reply = { ...old, at: new Date().toISOString(), content: [{ type: "text", text: "NEW" }] };
+      return Response.json({ turns: reads < 2 ? [] : reads < 6 ? [old] : [old, reply] });
+    },
+    async (watched) => {
+      await Bun.write(
+        join(watched.statuses, "1.json"),
+        JSON.stringify({ pid: process.pid, sessionId: "s1", kind: "interactive", status: "idle" }),
+      );
+      expect(await replyTo(async () => {}, watched, 10_000)).toEqual({ reply: "NEW" });
+    },
+  );
+});
