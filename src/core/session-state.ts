@@ -7,7 +7,7 @@
 import { stat } from "node:fs/promises";
 import { Glob } from "bun";
 import type { NativeSessionFile, SessionStatus } from "../types";
-import { questionHeld } from "./approval";
+import { heldForPhone } from "./approval";
 import { parseNativeSessionFile } from "./claude-formats";
 import { traceCatch } from "./debug";
 import { PATHS } from "./config";
@@ -186,16 +186,16 @@ let cache: Map<string, SessionStatus> | null = null;
 let cacheAt = 0;
 
 /**
- * On null, callers fall back to the event log, then the scraper. While claude0's question hook holds an
- * AskUserQuestion for the phone, Claude reports `busy` (the hook is still running), but the session is
- * blocked on the user, so a live hold reads as `waiting`.
+ * On null, callers fall back to the event log, then the scraper. While a claude0 hook holds a question or
+ * an approval for the phone, Claude reports `busy` (the hook is still running), but the session is blocked
+ * on the user, so a live hold reads as `waiting`.
  *
  * `fresh` skips the cache, for a caller timing a change it just caused.
  */
 export async function nativeStatus(sessionId: string, { fresh = false } = {}): Promise<SessionStatus | null> {
   const statuses = fresh || !cache || Date.now() - cacheAt > TTL_MS ? await refreshNativeStatuses() : cache;
   const status = statuses.get(sessionId) ?? null;
-  return status === "running" && questionHeld(sessionId) ? "waiting" : status;
+  return status === "running" && heldForPhone(sessionId) ? "waiting" : status;
 }
 
 export async function refreshNativeStatuses(): Promise<Map<string, SessionStatus>> {
