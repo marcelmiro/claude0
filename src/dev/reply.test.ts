@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startSandbox, type ClaudeSession, type Sandbox } from "../e2e/sandbox";
 import { replyTo } from "./reply";
@@ -40,4 +42,28 @@ test.concurrent("say fails when Claude outlasts the wait or no turn starts", asy
   await expect(say(s, "Think until I stop you.", 1000)).rejects.toThrow("still working after 1s");
   const t = await box.open();
   await expect(say(t, "")).rejects.toThrow("No turn started");
+});
+
+/** A bridge that answers every transcript request with `transcript()`. */
+async function against(
+  transcript: () => Response,
+  run: (watched: { bridge: string; sessionId: string; statuses: string }) => Promise<void>,
+) {
+  const bridge = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: transcript });
+  const statuses = mkdtempSync(join(tmpdir(), "c0-say-"));
+  try {
+    await run({ bridge: `http://127.0.0.1:${bridge.port}`, sessionId: "s1", statuses });
+  } finally {
+    await bridge.stop(true);
+    rmSync(statuses, { recursive: true });
+  }
+}
+
+test.concurrent("say reports a bridge that refuses, never an old reply or a missing turn", async () => {
+  await against(
+    () => Response.json({ ok: false, reason: "bad-args" }, { status: 400 }),
+    async (watched) => {
+      await expect(replyTo(async () => {}, watched, 10_000)).rejects.toThrow("400");
+    },
+  );
 });

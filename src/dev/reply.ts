@@ -41,7 +41,8 @@ export async function replyTo(
 ): Promise<{ reply: string } | { stoppedOn: string }> {
   const transcript = async () => {
     const res = await fetch(`${bridge}/sessions/${sessionId}/transcript`);
-    const body = res.ok ? await res.json() : null;
+    if (!res.ok) throw new Error(`The bridge refused the transcript: ${res.status} ${await res.text()}`);
+    const body = await res.json();
     return isRecord(body) ? body : {};
   };
   const before = records((await transcript()).turns).length;
