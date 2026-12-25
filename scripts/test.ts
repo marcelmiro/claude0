@@ -17,4 +17,4 @@ function works(): boolean {
 const { exitCode } = Bun.spawnSync([...(works() ? ownNetwork : []), "bun", "test", "--parallel=4", ...process.argv.slice(2)], {
   stdio: ["inherit", "inherit", "inherit"],
 });
-process.exit(exitCode);
+process.exit(exitCode ?? 1); // null when a signal killed it, and exit(null) is 0
