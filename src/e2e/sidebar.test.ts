@@ -363,6 +363,27 @@ scenario("a menu left open is closed when you come back", async (desk) => {
   }
 });
 
+scenario("a click on the list closes the menu open for another row", async (desk) => {
+  const alpha = await desk.session("ALPHA");
+  await desk.session("BRAVO");
+  await alpha.message(THINK);
+  await desk.lists("RUNNING", ["ALPHA"]);
+  await desk.visit("ALPHA", alpha);
+  await desk.keys("e");
+  await desk.sees(/e again/);
+  await desk.click("BRAVO");
+  await desk.selects("BRAVO");
+  await desk.sees(HINTS);
+  await desk.keys("s");
+  await desk.sees(/☾/);
+  await desk.click("ALPHA");
+  await desk.selects("ALPHA");
+  await desk.sees(HINTS);
+  await desk.keys("Enter"); // goes to the session: no snooze is waiting for it
+  await desk.at("ALPHA", "pane");
+  await desk.lists("PARKED", []);
+});
+
 scenario("a sidebar comes back when its pane dies, keeps its width, and goes with its window's last pane", async (desk) => {
   const alpha = await desk.session("ALPHA");
   await desk.box.tmux("select-window", "-t", alpha.pane);

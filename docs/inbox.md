@@ -201,14 +201,14 @@ no hide marker does. A commit to `inbox.db` runs the tick early: a 150ms `data_v
 poll wakes it rather than painting on its own, because only the tick re-reads topology
 before painting (a killed window's tty can be reused by a new pane at once).
 
-| Concern                                                                                                               | Where (`src/sidebar/renderer.ts`)      |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Stub relays respawn at stand-up                                                                                       | `respawnRelays`                        |
-| tmux wiring self-installs at stand-up and every ~30 ticks (no tmux.conf dependency)                                   | `installTmuxWiring`                    |
-| Per-window heal: missing, mispositioned or mis-sized sidebars; a window left with only its sidebar is killed after 3s | `ensure`                               |
-| Resurrect-restored corpse panes are reclaimed                                                                         | `reclaimCorpses`                       |
-| Alternate screen first, because tmux forwards a double-click only when `#{alternate_on}`                              | mode preamble                          |
-| Hidden windows are pre-sized to the client, because tmux resizes a window only while shown                            | `prewarmHidden`, `window-resized` hook |
+| Concern                                                                                                               | Where (`src/sidebar/`)                                 |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Stub relays respawn at stand-up                                                                                       | `respawnRelays` (`topology.ts`)                        |
+| tmux wiring self-installs at stand-up and every ~30 ticks (no tmux.conf dependency)                                   | `installTmuxWiring` (`tmux-wiring.ts`)                 |
+| Per-window heal: missing, mispositioned or mis-sized sidebars; a window left with only its sidebar is killed after 3s | `ensure` (`topology.ts`)                               |
+| Resurrect-restored corpse panes are reclaimed                                                                         | `reclaimCorpses` (`topology.ts`)                       |
+| Alternate screen first, because tmux forwards a double-click only when `#{alternate_on}`                              | `paint` (`paint.ts`)                                   |
+| Hidden windows are pre-sized to the client, because tmux resizes a window only while shown                            | `prewarmHidden` (`topology.ts`), `window-resized` hook |
 
 ### Interaction grammar
 
@@ -245,7 +245,8 @@ before painting (a killed window's tty can be reused by a new pane at once).
   pane — a daemon restart — a window's only work pane); the _selector_ (row background) only while focused.
 - **Clicks and Enter are select-then-commit.** A click on an unfocused sidebar focuses and
   highlights the row hit (no row → the window's active session); a focused click on another
-  row moves the highlight; a click on the highlighted row navigates. Enter (or Space — the
+  row moves the highlight; a click on the highlighted row navigates. Either closes an open
+  menu, note or `e`'s question, which was about the row it was opened on. Enter (or Space — the
   same action, for a thumb-on-space j/k grip) on a row in
   another window shows that window and lands focused in _its_ sidebar with the row
   selected; Enter on the current window's row commits into the session pane. A pane-less
@@ -307,7 +308,7 @@ key as an extended sequence (CSI u); without that, it is a plain `^j`/`^k` move.
   after 10 min idle (`search-worker.ts`): loading every session's entry (a tail read per
   transcript) plateaus near 210MB RSS, about three times the daemon's own. It answers from its current entries
   and reloads after 15s in the background; only the newest request of a burst is answered,
-  and the renderer drops responses older than the window's latest (`searchSeq`).
+  and the renderer drops responses older than the window's latest (`SearchMode.asked`).
 - **New session** (`n`) filters repos — `discoverRepos` order, worktrees under their base,
   a matching worktree keeping its base row as context; repos whose own row matches rank
   above those matched only through a worktree — and Enter starts plain `claude` in

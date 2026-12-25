@@ -113,6 +113,6 @@ is a supply-chain risk that breaks every release.
   `AskUserQuestion` is undocumented, and the keystroke sequences are calibrated to a specific
   Claude release. The mitigation is the capture-verify-abort guard, not avoidance.
 - The sidebar's new-session launch is asymmetric with the bridge's. Anyone touching
-  `startClaude` (`src/sidebar/renderer.ts`) should know dictation was intended there too.
+  `startClaude` (`src/sidebar/navigate.ts`) should know dictation was intended there too.
 - Competitor claims here are frozen at 2026-07-16 and were not re-verified. Treat them as the
   reason a decision was made, not as current fact about another project.

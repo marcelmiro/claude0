@@ -5,7 +5,7 @@ or Enter / double-click on a pane-less Parked or Recent row. No `claude` process
 state change. Decisions: [ADR 34](adr/0034-sidebar-is-the-only-desk-surface.md) (preview as
 part of the sidebar), [ADR 35](adr/0035-enter-never-refiles-a-parked-or-recent-row.md)
 (looking is preview, re-entering is a verb). Code: `src/preview/`, the launcher in
-`src/sidebar/renderer.ts` (`openPreview`).
+`src/sidebar/preview-popup.ts` (`openPreview`).
 
 ## Flow
 
