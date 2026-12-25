@@ -21,6 +21,14 @@ test.each([
   ["no reply", "", ""],
 ])("%s", (_, reply, want) => expect(answerFor(reply)).toBe(want));
 
+test("the closing lines every session is told to write (session-context.md) are the ones the swipe answers", async () => {
+  const context = await Bun.file(`${import.meta.dir}/../../session-context.md`).text();
+  const needsYou = context.match(/`(Needs you: [^`]+)`/)?.[1];
+  const also = context.match(/`(Also possible: [^`]+)`/)?.[1];
+  expect(answerFor(`Report.\n\n${needsYou}`)).toBe(REC);
+  expect(answerFor(`Report.\n\n${also}`)).toBe(ALSO);
+});
+
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 const user = (text: string, s: number): Turn => ({ role: "user", at: at(s), content: [{ type: "text", text }] });
 const say = (text: string, s: number): Turn => ({ role: "assistant", at: at(s), content: [{ type: "text", text }] });
