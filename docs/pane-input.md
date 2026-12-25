@@ -16,11 +16,15 @@ order matters — each step clears a widget that would swallow the next step's k
 
 | #   | Step                                                                      | Function                                                           | Refuses with                                                 |
 | --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| 1   | A framed input box is on screen (none ⇒ a dialog)                         | `inputBox`                                                         | `no-input-box`                                               |
+| 1   | A framed input box is on screen, no card over it (else ⇒ a dialog)        | `inputBox`                                                         | `no-input-box`                                               |
 | 2   | Hand focus back from the agent list / footer task item                    | `releaseAgentList` (`agentListFocused`, `footerFocused`)           | `agent-list-focused`                                         |
 | 3   | Dismiss background-task notification rows                                 | `clearNotificationRows`                                            | `notification-clear-failed`                                  |
 | 4   | Leave an empty shell mode; stash a typed one (cut the phone's "use" copy) | `shellModeInput`                                                   | `stash-occupied`, `draft-clear-failed`, `shell-clear-failed` |
 | 5   | Classify the input, ghost text dropped                                    | `flattenStyled`, `inputPending`, `isSubmittedText`, `stashPresent` | `stash-occupied`, `stash-cut-failed`                         |
+
+After the keys, `boxTookKeys` looks for them in the box before the Enter that submits them, and refuses with
+`not-typed` when they went elsewhere: a screen the pre-flight doesn't know, or a lone `?`, which opens
+Claude's shortcuts.
 
 Claude scrolls a box taller than `height / 2 - 5` rows (15 in a 40-row pane) and counts the hidden rows
 on its rules, `─── ↑ 46 more ───` above and `─── ↓ 13 more ───` below; its first row in view then has no

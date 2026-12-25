@@ -74,6 +74,11 @@ dialog still on the pane comes back.
   `waiting`, with a `waitingFor` label that is only a coarse bucket: "permission prompt"
   (also plan approval), "input needed" (also MCP elicitations), "dialog open" (the model
   switch confirm, the `/model` picker, and a dozen others). Claude0 doesn't read it.
+- **A card over the input box (2.1.358).** Claude draws some offers between the conversation and an input
+  box that stays on screen, empty, and reports `idle`. The card has the keys: typed letters vanish, and a
+  digit or Enter answers it. The one seen is "Teach auto mode about your environment?", after a turn in auto
+  mode, when auto mode has refused a few things and no `autoMode` settings exist. Its "Yes" starts
+  `/auto-mode-setup`. `cardOverBox` recognizes one by its "esc to …" row on the box's top rule.
 - **Over a running turn**, Claude reports `busy` until the turn ends. Escape on a dialog
   over a running turn closes it without interrupting the turn. Ctrl+R's history search
   left open mid-turn shows as a card (Dismiss closes it). The slash menu, Ctrl+T, the agent

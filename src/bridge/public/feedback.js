@@ -78,6 +78,7 @@ export function notify(msg) {
 /** @type {Record<Exclude<import("../../types").RefusalCode, RawReason>, string> & Partial<Record<RawReason, never>>} */
 const REASON_TEXT = {
   "no-input-box": "a dialog is open on the terminal",
+  "not-typed": "Claude's input box didn't take the message, so it wasn't sent — check the terminal",
   "stale-dialog": "the dialog changed — try again",
   "stale-approval": "a different tool is waiting now — check it and try again",
   "no-dialog": "the dialog is already gone",

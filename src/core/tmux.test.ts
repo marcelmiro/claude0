@@ -15,7 +15,6 @@ import {
   sendBracketedPaste,
   sendKey,
   sendLiteral,
-  sendTextAndEnter,
 } from "./tmux";
 import { questionPickerVisible } from "./status";
 import { expandFormat } from "../../test/helpers/tmux-format";
@@ -172,7 +171,6 @@ test("typing into a pane that closed reports false, so an action can't claim it 
   expect(await sendKey(gone, "Enter")).toBe(false);
   expect(await sendLiteral(gone, "hi")).toBe(false);
   expect(await sendBracketedPaste(gone, "/tmp/x.png")).toBe(false);
-  expect(await sendTextAndEnter(gone, "hi")).toBe(false);
   expect(await answerQuestion(gone, [0])).toBe(false);
 });
 

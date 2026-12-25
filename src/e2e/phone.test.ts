@@ -79,6 +79,17 @@ test.concurrent("Stop before an answer hands the message back to edit", async ()
   expect(await s.thread()).toEqual([`user: ${say("EDITED")}`, "assistant: EDITED"]);
 });
 
+test.concurrent("an offer Claude draws above its input box comes up as a card", async () => {
+  const s = await box.open({ mode: "auto" });
+  const p = await openOn(s);
+  await p.send(say("DONE"));
+  await p.sees(REPLY, "DONE");
+  await p.tap(".opt", "Not now");
+  await p.gone(".opt");
+  await p.send(say("MORE"));
+  await p.sees(REPLY, "MORE");
+});
+
 test.concurrent("a question is answered on its card", async () => {
   const s = await box.open();
   const p = await openOn(s);

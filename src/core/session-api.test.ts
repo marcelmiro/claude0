@@ -319,6 +319,12 @@ test.each<[string, string, ReturnType<typeof inputBox>]>([
   ["in shell mode", screen(box("! "), SHELL_HINT), { row: 1, rows: 1, above: 0, below: 0 }],
   ["several rows over a notification", screen(box("❯ one", "  two"), NOTIFICATION), { row: 1, rows: 2, above: 0, below: 0 }],
   ["a dialog in its place", fixture("viewport/model-switch-dialog.plain.txt"), null],
+  ["empty under a card that has the keys", fixture("viewport/card-over-box.plain.txt"), null],
+  [
+    "under a reply that ends like a card",
+    screen(RULE, "  1. Press enter", "  esc to cancel", box("❯ ")),
+    { row: 4, rows: 1, above: 0, below: 0 },
+  ],
   [
     "a question's 'Chat about this' row, which sits under a rule too",
     fixture("viewport/ask-user-question.plain.txt").replace("❯ 1. Red", "  1. Red").replace("  5. Chat about this", "❯ 5. Chat about this"),
@@ -951,6 +957,15 @@ test.each<[string, string, PaneDialog | null]>([
     },
   ],
   [
+    "a card over the empty input box",
+    viewport("card-over-box"),
+    {
+      text: ["Teach auto mode about your environment?", "Auto mode works better when it knows your environment. Takes about a minute."],
+      options: ["Yes", "Not now", "Don't show again"],
+      cursor: 0,
+    },
+  ],
+  [
     "a notice without options, never an echoed prompt as its cursor",
     screen("❯ my earlier prompt", "● reply", RULE, " File sync is offline", " Enter to continue"),
     { text: ["File sync is offline"], options: [], cursor: -1 },
@@ -1019,6 +1034,7 @@ test("liveDialog: over a running turn only a dialog with options counts — Ctrl
   expect(liveDialog("running", view)).toBe(null);
   expect(liveDialog("waiting", view)?.options).toEqual([]);
   expect(liveDialog("ready", confirm)).toBe(null);
+  expect(liveDialog("ready", viewport("card-over-box"))?.options).toEqual(["Yes", "Not now", "Don't show again"]);
   expect(liveDialog(null, confirm)).toBe(null);
 });
 
