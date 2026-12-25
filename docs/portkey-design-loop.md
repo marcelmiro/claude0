@@ -138,7 +138,9 @@ running, name one: `c0 dev say --stand-in …`.
   tmux session open while the Claude is archived. A fork's pane file names its parent
   (ADR 25), so `--session <parent>` with a fork open refuses too. `c0 dev tmux` refuses an
   empty `-t`, so a failed `$(c0 dev pane)` never lands on the current pane.
-- **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
+- **claude0 code against the sandbox:** `env $(c0 dev env --sandbox) bun run bin/claude0.ts …`,
+  or `--stand-in`. When `c0 dev env` refuses, it prints `false`, so `env` runs that and never
+  the command on the real state.
 - **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
   its trust entry, transcripts, `/model` and `/effort` writes and settings live there;
   of `~/.claude/settings.json` only the `statusLine` is copied. The claude0 hooks are this

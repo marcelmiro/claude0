@@ -143,6 +143,8 @@ switch (cmd) {
     } catch (err) {
       (await import("../src/core/debug")).traceCatch(err);
       console.error("c0 dev:", errorText(err));
+      // `env $(c0 dev env) <command>` with nothing printed would run the command on the real state.
+      if (process.argv[3] === "env") console.log("false");
       process.exitCode = 1;
     }
     break;

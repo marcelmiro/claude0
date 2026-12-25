@@ -292,3 +292,16 @@ test("a c0 older than the checkout is told so, not to run the command it just ra
   expect(await new Response(child.stderr).text()).toContain("The installed c0 is older than this checkout");
   expect(await child.exited).not.toBe(0);
 });
+
+test("a command meant for a sandbox never runs when c0 dev env refuses", async () => {
+  const c0 = `"${process.execPath}" --env-file=/dev/null "${join(import.meta.dir, "../../bin/claude0.ts")}"`;
+  const child = Bun.spawn(["/bin/sh", "-c", `env $(${c0} dev env) echo RAN`], {
+    cwd: tmpdir(), // no checkout, so it refuses
+    env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), CLAUDE0_HOME: tmpdir(), XDG_RUNTIME_DIR: tmpdir() },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await new Response(child.stdout).text()).toBe("");
+  expect(await new Response(child.stderr).text()).toContain("c0 dev:");
+  expect(await child.exited).not.toBe(0);
+});
