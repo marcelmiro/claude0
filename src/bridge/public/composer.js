@@ -446,6 +446,7 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
     if (ref.current) ref.current.focus();
   }
   // Only at the thread's end, where the question it answers is on screen: many of these approve a merge.
+  // Keyed by the newest turn, so a reply landing mid-swipe cancels it.
   const boxInUse = hasText || bashMode || attachments.value.length > 0 || !!macDraft || dictation.face !== "idle";
   const offered = threadAtEnd.value && !disabled && !boxInUse && !sendInFlight(sid) ? usualAnswer : "";
   function sendOffered() {
@@ -509,7 +510,7 @@ export function Composer({ disabled, status, retry, usualAnswer }) {
             onInput=${onInput}
             onPaste=${bashMode ? undefined : onPaste}
           ></textarea>
-          ${offered && html`<${AnswerSwipe} text=${offered} onSend=${sendOffered} />`}
+          ${offered && html`<${AnswerSwipe} key=${newestTurnAt(transcript.value?.turns)} text=${offered} onSend=${sendOffered} />`}
         </div>
         ${
           !hasText && attachments.value.length === 0 && status === "running" && !disabled
