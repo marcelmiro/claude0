@@ -396,8 +396,8 @@ costing the keyboard and 5–15s.
 - **What it offers** (`answerFor`, from the last four lines of the thread's closing reply): "go with
   your recommendation" for a `Needs you` line with a recommendation, "do also possible" for an
   `Also possible` line. Never "yes": it is wrong when Claude recommends no, picks an option or asks
-  several things. The recommendation and `Also possible` wording comes from the owner's own Claude
-  instructions, not `session-context.md`; if it changes there, the offer silently stops.
+  several things. `session-context.md` asks Claude for both wordings; change them there and in
+  `answerFor` together, or the offer silently stops.
 - **When**: the turn is finished, the thread is confirmed by the bridge (a cached copy can end on a
   question already answered) and scrolled to its end, so the question has been on screen, and the box
   has no draft, attachment, Mac draft or dictation. Many of these answers approve a merge.
