@@ -697,15 +697,21 @@ link tapped inside the home-screen app also reads as installed (`standalone=true
 its cached builds. A stopped dev link therefore fails to load instead of showing an old copy as
 "offline". In the installed app:
 
-| Step                                                                                                                  | Where                                     |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Build id: hash of the `STATIC` files but `sw.js`, re-derived on any mtime/size change                                 | `shellBuild` (`server.ts`)                |
-| Stamped into `sw.js` (`BUILD`) and `index.html` (`meta[name=claude0-build]`); `x-claude0-build` on every shell file   | `staticResponse` (`server.ts`)            |
-| Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds                            | `install`/`activate` (`sw.js`)            |
-| Every launch and shell file from that cache; the network only for a file it lacks                                     | `fetch` (`sw.js`)                         |
-| Page build vs worker build → "Portkey updated · tap to reload"                                                        | `watchShellUpdates` (`update.js`)         |
-| The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads | `applyUpdate` (`update.js`)               |
-| A build that never mounts (broken JS) checks for a newer worker and reloads into it                                   | inline script after `#app` (`index.html`) |
+| Step                                                                                                                     | Where                                     |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| Build id: hash of the `STATIC` files but `sw.js`, re-derived on any mtime/size change                                    | `shellBuild` (`server.ts`)                |
+| Stamped into `sw.js` (`BUILD`) and `index.html` (`meta[name=claude0-build]`); `x-claude0-build` on every shell file      | `staticResponse` (`server.ts`)            |
+| Install all-or-nothing into `claude0-shell-<build>`, then take over and prune other builds                               | `install`/`activate` (`sw.js`)            |
+| Every launch and shell file from that cache; the network only for a file it lacks                                        | `fetch` (`sw.js`)                         |
+| Every module asked for at an address of its build (`/app.js?b=<build>`), the modules' own imports through the import map | `stampPage` (`server.ts`)                 |
+| Page build vs worker build → "Portkey updated · tap to reload"                                                           | `watchShellUpdates` (`update.js`)         |
+| The tap first installs the bridge's current build (≤5s), since edits can land after the banner appeared, then reloads    | `applyUpdate` (`update.js`)               |
+| A build that never mounts (broken JS) checks for a newer worker and reloads into it                                      | inline script after `#app` (`index.html`) |
+
+The build is in each module's address because WebKit, after the banner's reload, runs a module it still
+holds in memory without asking the worker: the page was new, its code old, and the banner gone. No cache
+header changes that (`no-store` tried). Chrome doesn't do it, so `src/e2e/app-shell.test.ts` can't catch it:
+to check, drive two updates in a Playwright WebKit and compare what each module says.
 
 Is a change what the owner is looking at: `c0 version` prints the commit the bridge loaded and
 which of the files it loaded have changed since (`changedSinceStart`, `server.ts`), the build it serves, and the build each device had when it last

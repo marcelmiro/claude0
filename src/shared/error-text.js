@@ -20,9 +20,9 @@ export function describe(thrown) {
   }
 }
 
-/** `fn@https://host/data.js:379:12` (WebKit) or `at [async] fn (/abs/data.js:379:12)` (V8, Bun) → `data.js:379 fn`. @param {string} frame */
+/** `fn@https://host/data.js:379:12` (WebKit) or `at [async] fn (/abs/data.js:379:12)` (V8, Bun) → `data.js:379 fn`, less a module's `?b=<build>`. @param {string} frame */
 function frameSite(frame) {
-  const loc = /([^/\s()@]+):(\d+):\d+\)?\s*$/.exec(frame);
+  const loc = /([^/\s()@?]+)(?:\?b=\w*)?:(\d+):\d+\)?\s*$/.exec(frame);
   if (!loc) return frame.trim();
   const fn = frame.includes("@") ? frame.slice(0, frame.indexOf("@")).trim() : (/^\s*at\s+(?:async\s+)?(\S+)\s+\(/.exec(frame)?.[1] ?? "");
   return `${loc[1]}:${loc[2]}${fn ? ` ${fn}` : ""}`;
