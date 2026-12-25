@@ -20,9 +20,9 @@ Server    abc, OLD: 1 changed file since it started (src/bridge/server.ts)
 Pages     build new
 
 Devices, by last connect in 14 days. A page keeps its build until it reloads.
-  iPhone app  aaaa  12:00        current
-  unknown     cccc  11:00        OLD (from before builds were reported)
-  iPad app    bbbb  10:00        OLD (old)`);
+  iPhone app  aaaa  12:00           current
+  unknown     cccc  11:00           OLD (from before builds were reported)
+  iPad app    bbbb  10:00           OLD (old)`);
 });
 
 test("version says so when the server is current and pages have uncommitted edits", () => {

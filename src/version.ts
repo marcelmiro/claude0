@@ -4,16 +4,9 @@ import { bridgePort } from "./core/doctor";
 import { lastPageOpens } from "./core/page-builds";
 import { isRecord, str } from "./core/parse";
 import { shortHead } from "./core/git";
+import { fmtGap } from "./shared/time-ago.js";
 
 const DAYS = 14;
-
-/** "16:25" today, else "24/12 16:25". */
-function when(at: number, now: number): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  const d = new Date(at);
-  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
-  return d.toDateString() === new Date(now).toDateString() ? time : `${two(d.getDate())}/${two(d.getMonth() + 1)} ${time}`;
-}
 
 interface Running {
   dir: string;
@@ -38,7 +31,7 @@ export function versionText(r: Running, pages: ReturnType<typeof lastPageOpens>,
   ];
   for (const p of pages) {
     const build = p.build === r.build ? "current" : p.build ? `OLD (${p.build})` : "OLD (from before builds were reported)";
-    lines.push(`  ${(p.name ?? "unknown").padEnd(11)} ${p.device.slice(0, 4)}  ${when(p.at, now).padEnd(12)} ${build}`);
+    lines.push(`  ${(p.name ?? "unknown").padEnd(11)} ${p.device.slice(0, 4)}  ${fmtGap(p.at, now).padEnd(15)} ${build}`);
   }
   if (!pages.length) lines.push("  none");
   return lines.join("\n");
