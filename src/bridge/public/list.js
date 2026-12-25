@@ -67,6 +67,8 @@ export function List() {
     const rows = all.filter((s) => homeSection(s) === key);
     return { key, title, rows };
   }).filter((g) => g.rows.length > 0);
+  // `tick` redraws the list each minute but trails the clock: a countdown rounds up, so a new 4h snooze read 5h.
+  const now = Math.max(tick.value, Date.now());
   /** @param {import("../../types").SessionRow} s */
   const renderInboxRow = (s) => {
     const ib = s.inbox;
@@ -97,7 +99,7 @@ export function List() {
             ? `serving · ${bg.label}`
             : // mid-turn the name's ⏳ mark is suppressed, so the sub-line carries it instead
               `${s.status === "running" ? "⏳ " : ""}${bg.label}`;
-    const detail = parked ? (blocked ? ib.note : ib.wakeAt ? `in ${formatWakeIn(ib.wakeAt, tick.value)}` : "") : bgDetail;
+    const detail = parked ? (blocked ? ib.note : ib.wakeAt ? `in ${formatWakeIn(ib.wakeAt, now)}` : "") : bgDetail;
     const isOriginal = ib.group?.id === s.id;
     const familyName = ib.group && !isOriginal ? ib.group.label : "";
     const sub = familyName || repo || detail;
