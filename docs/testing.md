@@ -10,7 +10,7 @@
   or `CHROME` set, and fails without one.
 - **`src/e2e/sidebar.test.ts`**: the inbox sidebar as a person at the terminal uses it. The real daemon
   draws it, and keys, clicks and the wheel go through a real tmux client, which runs in a pane of a second
-  tmux server (`src/e2e/desk.ts`). A click's coordinates and a popup are read off that client's screen.
+  tmux server (`src/e2e/desk.ts`). The sidebar is read from its own pane, a popup off that client's screen.
 - **Unit tests** sit beside their module. They hold what a journey can't show cheaply: parsing and its odd
   inputs, pinned captures of Claude Code, tmux and iOS (`test/fixtures/`), races, refusals.
 
