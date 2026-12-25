@@ -455,7 +455,7 @@ export async function rewindSession(
 /** Expects an empty prompt. */
 async function rewindByPane(paneId: string, upCount: number, expectedText: string, mode: "conversation" | "both"): Promise<SendResult> {
   if (!(await sendLiteral(paneId, "/rewind"))) return { ok: false, reason: "no-pane" };
-  await Bun.sleep(KEY_GAP);
+  if (!(await boxTookKeys(paneId))) return { ok: false, reason: "not-typed" };
   await sendKey(paneId, "Enter");
 
   let screen = "";
