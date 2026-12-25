@@ -279,6 +279,7 @@ export async function dev(argv: string[]) {
   }
 
   if (command === "say" || command === "pane" || command === "tmux" || command === "env") {
+    if (asked && !hasClaude(asked)) throw new Error(`c0 dev ${command} works only with --stand-in or --sandbox.`);
     const mode = pickMode(
       command,
       asked,
