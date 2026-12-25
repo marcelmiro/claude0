@@ -48,7 +48,9 @@ its own wait can hold its alert (§ Held turn ends).
 | 4    | per-device Web Push        | the attention set every tick, gated by who drove the turn and whether that device is watching — not by presence (`dispatchAttentionPushes`) |
 
 Hook-held approvals push on their own path (`dispatchHeldApprovalPushes`), deduped by a
-`pending/<sessionId>.pushed` sidecar per hold.
+`pending/<sessionId>.pushed` sidecar per hold. The session itself reads as `waiting` while a hook holds a
+question or an approval (`nativeStatus`, `core/session-state.ts`), so it gets the ⚡ and the banner like any
+blocked session; `dispatchAttentionPushes` leaves the approval's push to that path.
 
 ## Held turn ends
 

@@ -205,6 +205,14 @@ describe("a push held back goes out on a later tick, an approval's and a turn's 
   });
 });
 
+test("a held approval that also raised attention is pushed once", async () => {
+  writeHold("sess-1", "tu_1");
+  driveFromPhone("sess-1", "dev-1");
+  await dispatchAttentionPushes([paneSession], new Set(["%1"]), new Map([["%1", "blocked"]]), () => false);
+  await dispatchHeldApprovalPushes([paneSession]);
+  expect(pushPosts).toBe(1);
+});
+
 test("nothing is pushed for a turn driven at the desk, or a hold whose session is unknown", async () => {
   writeHold("sess-1", "tu_1");
   writeHold("sess-gone", "tu_9");

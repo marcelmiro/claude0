@@ -375,6 +375,8 @@ describe("a phone is watching, so hooks hold for its answer", () => {
       await s.message(touch(file));
       const toolUseId = await card(s, "approval");
       expect(await s.show()).not.toMatch(/do you want to proceed/i);
+      const row = async () => JSON.stringify(await s.row(), ["status", "pending"]);
+      await until("the list to ask for approval", async () => (await row()) === '{"status":"waiting","pending":"approval"}', row);
       expect(await s.send("decision", { decision, toolUseId })).toMatchObject({ ok: true });
       await until("the card to close", async () => !(await s.transcript()).approval, s.show);
       await s.idle();

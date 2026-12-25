@@ -143,6 +143,11 @@ export async function startSandbox() {
         ),
       message: (text: string) => post(id, "message", { text }),
       transcript: () => read(`/sessions/${id}/transcript`),
+      /** The session's row in the phone's list. */
+      async row(): Promise<Record<string, unknown>> {
+        const { sessions } = await read("/sessions");
+        return (Array.isArray(sessions) ? sessions.filter(isRecord) : []).find((r) => r.id === id) ?? {};
+      },
       /** The conversation as the phone gets it: each turn's role and text. */
       async thread(): Promise<string[]> {
         const tx = await session.transcript();
