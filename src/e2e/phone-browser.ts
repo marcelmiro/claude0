@@ -258,7 +258,11 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
       const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); return e.getBoundingClientRect(); };
       let r = await frames();
       for (let next = await frames(); next.x !== r.x || next.y !== r.y; next = await frames()) r = next;
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const under = document.elementFromPoint(x, y);
+      window.touched = undefined;
+      addEventListener("touchstart", (t) => (window.touched = t.target === under), { capture: true, once: true });
+      return { x, y };
     })()`,
   );
   if (!isRecord(p) || typeof p.x !== "number" || typeof p.y !== "number") throw new Error(`${selector} has no box`);
@@ -268,14 +272,22 @@ async function touchPoint(cdp: CDP, selector: string, text: string): Promise<{ x
 // A real touch, so pointer and touch handlers run as on the phone.
 export async function tap(cdp: CDP, selector: string, text = "") {
   const point = await touchPoint(cdp, selector, text);
+  // Nothing between the two: a slow answer would turn the tap into a hold.
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await Bun.sleep(50); // the click Chrome derives from the tap lands after touchEnd
 }
 
 export async function hold(cdp: CDP, selector: string, text = "") {
-  const point = await touchPoint(cdp, selector, text);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await until(`a finger to land on ${selector}`, async () => {
+    const point = await touchPoint(cdp, selector, text);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    if (await evaluate(cdp, "window.touched")) return true;
+    // The list moved it in between. Dragged off first, so nothing starts.
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + 40 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    return false;
+  });
   // On the page's clock: a busy page may start its long-press timer late.
   await evaluate(cdp, "new Promise((done) => setTimeout(done, 600))");
   // Cancel, not end: Chrome sends the release's click to whatever is under the finger by then (the

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { answerFor, DEVICES, evaluate, hold, launchChrome, navigate, pick, press, tap, type, waitForSelector } from "./phone-browser";
+import { lanes } from "./lanes";
 import { startSandbox, until, type ClaudeSession, type Sandbox } from "./sandbox";
 
 const say = (word: string) => `Reply with just: ${word}`;
@@ -14,7 +15,8 @@ const BOX = ".screen.detail textarea";
 const PROMPT = ".bubble.user";
 const REPLY = ".bubble.doc";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(120_000); // the wait for a lane included
+const scenario = lanes(5);
 
 let box: Sandbox;
 let chrome: Awaited<ReturnType<typeof launchChrome>>;
@@ -57,9 +59,12 @@ async function phone(path = "", answers?: Record<string, unknown>) {
 }
 const windowGone = (s: ClaudeSession) =>
   until("its window to close", async () => !(await box.tmux("list-panes", "-a", "-F", "#{pane_id}")).split("\n").includes(s.pane));
-const openOn = (s: ClaudeSession, answers?: Record<string, unknown>) => phone(`?s=${s.id}`, answers);
+async function openOn(s: ClaudeSession, answers?: Record<string, unknown>) {
+  await until("the list to have the session", async () => (await s.row()).id); // the app drops a link to one it doesn't know
+  return phone(`?s=${s.id}`, answers);
+}
 
-test.concurrent("the list opens a session, and a message sent there gets its answer", async () => {
+scenario("the list opens a session, and a message sent there gets its answer", async () => {
   const s = await box.open();
   await s.message(say("LISTED"));
   await s.says("assistant: LISTED");
@@ -75,7 +80,7 @@ test.concurrent("the list opens a session, and a message sent there gets its ans
   await p.sees(".inboxrow");
 });
 
-test.concurrent("Stop before an answer hands the message back to edit", async () => {
+scenario("Stop before an answer hands the message back to edit", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await p.send(THINK);
@@ -88,7 +93,7 @@ test.concurrent("Stop before an answer hands the message back to edit", async ()
   expect(await s.thread()).toEqual([`user: ${say("EDITED")}`, "assistant: EDITED"]);
 });
 
-test.concurrent("an offer Claude draws above its input box comes up as a card", async () => {
+scenario("an offer Claude draws above its input box comes up as a card", async () => {
   const s = await box.open({ mode: "auto" });
   const p = await openOn(s);
   await p.send(say("DONE"));
@@ -99,7 +104,7 @@ test.concurrent("an offer Claude draws above its input box comes up as a card", 
   await p.sees(REPLY, "MORE");
 });
 
-test.concurrent("a question is answered on its card", async () => {
+scenario("a question is answered on its card", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await p.send(COLOUR);
@@ -109,7 +114,7 @@ test.concurrent("a question is answered on its card", async () => {
   await s.says("assistant: Green");
 });
 
-test.concurrent("a command waits for Allow", async () => {
+scenario("a command waits for Allow", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await p.send("Run exactly this Bash command: touch from-the-phone && echo made");
@@ -120,7 +125,7 @@ test.concurrent("a command waits for Allow", async () => {
   expect(box.files(box.paths.project)).toContain("from-the-phone");
 });
 
-test.concurrent("a draft at the Mac is taken over with 'use', and sent once", async () => {
+scenario("a draft at the Mac is taken over with 'use', and sent once", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await s.type(say("BEGUN"));
@@ -134,7 +139,7 @@ test.concurrent("a draft at the Mac is taken over with 'use', and sent once", as
   await p.gone(".macdraft");
 });
 
-test.concurrent("a rewind from a message drops what came after and puts it back to edit", async () => {
+scenario("a rewind from a message drops what came after and puts it back to edit", async () => {
   const s = await box.open();
   for (const word of ["KEPT", "DROPPED"]) {
     await s.message(say(word));
@@ -151,7 +156,7 @@ test.concurrent("a rewind from a message drops what came after and puts it back 
   expect(await s.thread()).toEqual([`user: ${say("KEPT")}`, "assistant: KEPT", `user: ${say("INSTEAD")}`, "assistant: INSTEAD"]);
 });
 
-test.concurrent("an archived session is found in history, restored and answered", async () => {
+scenario("an archived session is found in history, restored and answered", async () => {
   const s = await box.open();
   await s.message(say("SHELVED"));
   await s.says("assistant: SHELVED");
@@ -168,7 +173,7 @@ test.concurrent("an archived session is found in history, restored and answered"
   await p.sees(REPLY, "BACK");
 });
 
-test.concurrent("whatever covers a search match brings up the button back to it", async () => {
+scenario("whatever covers a search match brings up the button back to it", async () => {
   const s = await box.open();
   const filler = Array.from({ length: 30 }, (_, i) => `row ${i}`).join("\n");
   await s.message(`${filler}\nzebrafish\n${filler}\n${say("STRIPED")}`);
@@ -201,7 +206,7 @@ test.concurrent("whatever covers a search match brings up the button back to it"
   expect(await after('write("")')).toBe("");
 });
 
-test.concurrent("the / menu narrows as you type, and the arrows and Return pick from it", async () => {
+scenario("the / menu narrows as you type, and the arrows and Return pick from it", async () => {
   const p = await openOn(await box.open());
   await p.tap(BOX);
   await p.press(..."see /com");
@@ -215,7 +220,7 @@ test.concurrent("the / menu narrows as you type, and the arrows and Return pick 
   await p.gone(".slash-menu");
 });
 
-test.concurrent("a ! starts shell mode, and what is sent there runs in the shell", async () => {
+scenario("a ! starts shell mode, and what is sent there runs in the shell", async () => {
   const p = await openOn(await box.open());
   await p.tap(BOX);
   await p.press("!");
@@ -229,7 +234,7 @@ test.concurrent("a ! starts shell mode, and what is sent there runs in the shell
   await p.gone(".bangglyph");
 });
 
-test.concurrent("a dictated message lands after what was typed, is cleaned up, and goes out", async () => {
+scenario("a dictated message lands after what was typed, is cleaned up, and goes out", async () => {
   const p = await openOn(await box.open(), {
     "/dictation": { available: true },
     "/dictate": { ok: true, id: "take", text: "um reply with just spoken" },
@@ -245,7 +250,7 @@ test.concurrent("a dictated message lands after what was typed, is cleaned up, a
   await p.sees(REPLY, "SPOKEN");
 });
 
-test.concurrent("a draft waits in its own session, and outlives a reload", async () => {
+scenario("a draft waits in its own session, and outlives a reload", async () => {
   const [s, other] = await Promise.all([box.open(), box.open()]);
   await s.message(say("DRAFTED"));
   await s.says("assistant: DRAFTED");
@@ -264,7 +269,7 @@ test.concurrent("a draft waits in its own session, and outlives a reload", async
   await p.typedIs("half a thought");
 });
 
-test.concurrent("a picture and a file go out with the message, and one taken off the tray doesn't", async () => {
+scenario("a picture and a file go out with the message, and one taken off the tray doesn't", async () => {
   const s = await box.open();
   const p = await openOn(s);
   const [notes, wrong] = [join(box.dir, "notes.txt"), join(box.dir, "wrong.txt")];
@@ -282,7 +287,7 @@ test.concurrent("a picture and a file go out with the message, and one taken off
   expect(await Bun.file(String(file)).text()).toBe("the notes");
 });
 
-test.concurrent("Clear empties the message box, and Undo fills it again", async () => {
+scenario("Clear empties the message box, and Undo fills it again", async () => {
   const p = await openOn(await box.open());
   await p.sees(BOX);
   await p.write("a long message");
@@ -293,7 +298,7 @@ test.concurrent("Clear empties the message box, and Undo fills it again", async 
   await p.typedIs("a long message");
 });
 
-test.concurrent("a command left running shows in the pill, and in the list it opens", async () => {
+scenario("a command left running shows in the pill, and in the list it opens", async () => {
   const p = await openOn(await box.open());
   await p.send("Run exactly this Bash command in the background: sleep 60");
   await p.tap(".btn-allow");
@@ -303,7 +308,7 @@ test.concurrent("a command left running shows in the pill, and in the list it op
   await p.sees(".sheet[role=dialog]", "Run it");
 });
 
-test.concurrent("a session snoozed from its menu leaves its window, and Unsnooze brings it back", async () => {
+scenario("a session snoozed from its menu leaves its window, and Unsnooze brings it back", async () => {
   const s = await box.open();
   await s.message(say("LATER"));
   await s.says("assistant: LATER");
@@ -318,7 +323,7 @@ test.concurrent("a session snoozed from its menu leaves its window, and Unsnooze
   await p.sees(".inboxrow", "LATER");
 });
 
-test.concurrent("a new session starts in the chosen repo and takes its first message", async () => {
+scenario("a new session starts in the chosen repo and takes its first message", async () => {
   const p = await phone();
   await p.tap('[aria-label="New session"]');
   await p.tap(".nsmain");
@@ -327,7 +332,7 @@ test.concurrent("a new session starts in the chosen repo and takes its first mes
   await p.sees(REPLY, "HELLO");
 });
 
-test.concurrent("a message sent with no signal stays on the phone, and Retry sends it once", async () => {
+scenario("a message sent with no signal stays on the phone, and Retry sends it once", async () => {
   const s = await box.open();
   const p = await openOn(s);
   await p.sees(BOX);
@@ -342,7 +347,7 @@ test.concurrent("a message sent with no signal stays on the phone, and Retry sen
   expect(await s.thread()).toEqual([`user: ${say("HELD")}`, "assistant: HELD"]);
 });
 
-test.concurrent("a dev link keeps no worker and no cached build, even one an older branch left there", async () => {
+scenario("a dev link keeps no worker and no cached build, even one an older branch left there", async () => {
   const cdp = await chrome.phone(DEVICES.iphone);
   await navigate(cdp, `${box.url}/manifest.json`); // same origin, before any page of the app runs
   await evaluate(cdp, 'caches.open("claude0-shell-old").then((c) => c.put("/", new Response("an old build")))');
