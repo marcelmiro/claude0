@@ -177,6 +177,11 @@ describe("the bottom rows", () => {
     expect(form("3", "d")).toEqual([" d day ", ` ☾  3▏ → ${fmtWakeAbs(NOW + 3 * DAY, NOW)}  ↵ ⎋`]);
   });
 
+  test("e's question is cut to a narrow sidebar", () => {
+    const view = draw(SAMPLE, { focused: true, selectedId: "r1", open: { kind: "confirm-close", id: "r1" } }, { width: 22, height: 20 });
+    expect(view.text.at(-1)).toMatch(/^ e again — .*…$/);
+  });
+
   test("help covers the list, so no key acts on a row behind it", () => {
     const view = renderView(SAMPLE, vs({ focused: true, open: { kind: "help" } }), { width: 30, height: 20 }, NOW);
     expect(view.rows.join("\n")).toContain("navigate");

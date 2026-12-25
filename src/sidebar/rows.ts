@@ -386,7 +386,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
     const preview = fmtWakeAbs(wakeAt(now, Number(open.digits || "1"), open.unit), now);
     rows.push(` ${fg(C.peach, "☾")} ${amount} ${fg(C.muted, "→")} ${fg(C.fg, preview)}  ${fg(C.dim, "↵ ⎋")}`);
   } else if (open?.kind === "confirm-close") {
-    rows.push(` ${fg(C.mint, "e again — done + close pane")}`);
+    rows.push(` ${fg(C.mint, truncate("e again — done + close pane", dims.width - 2))}`);
   } else if (vs.flash && now < vs.flashUntil) {
     rows.push(` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}`);
   } else {
