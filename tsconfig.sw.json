@@ -1,8 +1,13 @@
-// The service worker: a classic script against the WebWorker lib, which conflicts with
-// portkey's DOM lib, so it is its own program, as strict as tsconfig.web.json.
+// The service workers: classic scripts against the WebWorker lib, which conflicts with
+// portkey's DOM lib, so they are their own program, as strict as tsconfig.web.json.
 {
   "extends": "./tsconfig.web.json",
   "compilerOptions": { "lib": ["ESNext", "WebWorker"] },
-  "include": ["src/bridge/public/sw.js", "src/bridge/web-types/sw-globals.d.ts", "src/bridge/web-types/portkey-globals.d.ts"],
+  "include": [
+    "src/bridge/public/sw.js",
+    "src/bridge/public/sw-dev.js",
+    "src/bridge/web-types/sw-globals.d.ts",
+    "src/bridge/web-types/portkey-globals.d.ts"
+  ],
   "exclude": []
 }

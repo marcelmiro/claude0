@@ -183,6 +183,24 @@ test.concurrent("a message sent with no signal stays on the phone, and Retry sen
   expect(await s.thread()).toEqual([`user: ${say("HELD")}`, "assistant: HELD"]);
 });
 
+test.concurrent("a dev link keeps no worker and no cached build, even one an older branch left there", async () => {
+  const cdp = await chrome.phone(DEVICES.iphone);
+  await navigate(cdp, `${box.url}/manifest.json`); // same origin, before any page of the app runs
+  await evaluate(cdp, 'caches.open("claude0-shell-old").then((c) => c.put("/", new Response("an old build")))');
+  await navigate(cdp, `${box.url}/`);
+  await waitForSelector(cdp, ".screen");
+  const cached = () => evaluate(cdp, "caches.keys().then((names) => names.join())");
+  await until(
+    "the old build to go",
+    async () => !String(await cached()).includes("claude0-shell-"),
+    async () => String(await cached()),
+  );
+  await until(
+    "the worker to go",
+    async () => (await evaluate(cdp, "navigator.serviceWorker.getRegistrations().then((r) => r.length)")) === 0,
+  );
+});
+
 // Alone: another session's hook events would refresh this page too.
 test("a finished turn shows as finished at once, with no daemon to say so", async () => {
   const s = await box.open();

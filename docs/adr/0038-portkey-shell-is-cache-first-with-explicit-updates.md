@@ -15,7 +15,7 @@ is paid on most cold launches.
 
 ADR 21 rejected cache-first because it would break refresh-serves-fresh in the browser
 dev loop. That loop never has a worker: portkey registers one only as an installed
-home-screen app (`initPush`, push.js).
+home-screen app (`initPush`, push.js), and a dev bridge serves one that removes itself.
 
 Network-first also left the running version invisible: a launch that lost the race ran
 the previous deploy with no sign of it, and the shell cache's version was bumped by hand.
