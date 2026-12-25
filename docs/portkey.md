@@ -690,8 +690,12 @@ journalctl --user -u claude0-bridge -o cat --since -3d | sed -n 's/^wait-trace: 
 
 ## App shell and updates
 
-Only the installed app has a service worker (`initPush` registers it), so a browser tab,
-the fixtures bridge included, always loads live code. In the installed app:
+Only the installed bridge's app has the caching worker (`initPush` registers it when the page reads
+as installed); a browser tab always loads live code. A dev link does too, however it is opened: a
+link tapped inside the home-screen app also reads as installed (`standalone=true` in its
+`viewport-trace:` lines), so dev bridges serve `sw-dev.js` as `/sw.js`, which removes any worker and
+its cached builds. A stopped dev link therefore fails to load instead of showing an old copy as
+"offline". In the installed app:
 
 | Step                                                                                                                  | Where                                     |
 | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
