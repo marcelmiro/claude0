@@ -19,7 +19,7 @@ The phone web app (installed PWA) served by the bridge. Portkey is the client su
 _Avoid_: mobile app, web app, phone UI, bridge (when the client is meant)
 
 **Dev bridge**:
-A worktree's own portkey (`c0 dev up`) on its own port and phone link, beside the installed one: canned fixture sessions by default, a real Claude in a throwaway home with `--sandbox`, real sessions with `--live`. Never the phone for real sessions' alerts or holds.
+A worktree's own portkey (`c0 dev up`) on its own port and phone link, beside the installed one: canned fixture sessions by default, the tests' scripted Claude with `--stand-in`, a real Claude in a throwaway home with `--sandbox`, real sessions with `--live`. One per worktree and mode, side by side. Never the phone for real sessions' alerts or holds.
 _Avoid_: lab, preview
 
 **Session**:
