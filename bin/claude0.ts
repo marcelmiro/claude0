@@ -24,6 +24,7 @@ function help() {
     \x1b[36msetup\x1b[0m               Install Claude0 for this machine's role (--role local|host|client;
                         host provisioning: --tz <zone> --swap-gb <n> --dry-run)
     \x1b[36mdoctor\x1b[0m              Check this machine's Claude0 install for its role (exit 0 = healthy)
+    \x1b[36mversion\x1b[0m             What portkey runs, and the build each device last loaded
     \x1b[36mconfig\x1b[0m              Print the absolute user config path
     \x1b[36mterminal [command]\x1b[0m  Manage local/remote terminal attachment
     \x1b[36msave-sessions\x1b[0m       Snapshot pane→session map for tmux-resurrect
@@ -181,6 +182,15 @@ switch (cmd) {
   }
   case "doctor":
     await import("../src/cli").then((m) => m.doctor());
+    break;
+  case "version":
+    try {
+      await import("../src/version").then((m) => m.version());
+    } catch (err) {
+      (await import("../src/core/debug")).traceCatch(err);
+      console.error("claude0 version:", errorText(err));
+      process.exitCode = 1;
+    }
     break;
   case "config": {
     const { PATHS, ensureUserConfig } = await import("../src/core/config");

@@ -13,6 +13,7 @@ import { CONSUMERS_DIR, fromB64url, saveSubscription } from "../core/web-push";
 import { markPortkeySource, SOURCE_DIR } from "../core/input-source";
 import { DECISIONS_DIR, PENDING_DIR } from "../core/approval";
 import { startBridge, applyTail, compressJson, historyPayload, isAllowedHost } from "./server";
+import { lastPageOpens } from "../core/page-builds";
 import { isRecord, parseJson } from "../core/parse";
 import type { CaughtError, ClientError, TranscriptPayload } from "../types";
 
@@ -146,6 +147,20 @@ test("/checkout names the checkout this bridge loaded and its HEAD", async () =>
     dir: Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"]).stdout.toString().trim(),
     head: Bun.spawnSync(["git", "-C", repo, "rev-parse", "--short", "HEAD"]).stdout.toString().trim(),
   });
+});
+
+test("a stream names its page's build in the log, which claude0 version reads", async () => {
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const res = await get("/stream?device=page-open-dev&build=b1&name=iPhone+app");
+    await res.body!.cancel();
+    const line = log.mock.calls.map(([text]) => String(text)).find((text) => text.includes("page-open-dev"));
+    expect(lastPageOpens(`100.5 vm claude0[1]: ${line}`)).toEqual([
+      { device: "page-open-dev", build: "b1", name: "iPhone app", at: 100_500 },
+    ]);
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test("the app shell refuses to be framed — a framed app passes the guard as same-origin", async () => {

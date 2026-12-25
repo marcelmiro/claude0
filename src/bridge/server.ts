@@ -30,6 +30,7 @@ import { interruptSession } from "../core/interrupt";
 import { createSession, restoreState, restoreSession, forkSession } from "../core/launch-session";
 import { userEnqueueAfter, rememberQueuedSend, transcriptMark } from "../core/message-queue";
 import { readPaneStatusline, contextWindow, setSessionModelEffort, isModelArg, isEffortArg } from "../core/model-effort";
+import { pageOpenLine } from "../core/page-builds";
 import { resolveSessionPane } from "../core/pane-session";
 import { rewindSession } from "../core/rewind";
 import { sendMessage, clearPaneInput, macDraft } from "../core/send-message";
@@ -1599,7 +1600,9 @@ const ROUTES: Partial<Record<`${Method} ${string}`, Handler>> & Record<`POST ${k
   // EventSource can't set headers, so the deviceId rides a query param here.
   "GET /stream": ({ url }) => {
     const d = url.searchParams.get("device");
-    return streamResponse(isValidDeviceId(d) ? d : undefined);
+    const device = isValidDeviceId(d) ? d : undefined;
+    if (device) console.log(pageOpenLine({ device, build: url.searchParams.get("build"), name: url.searchParams.get("name") }));
+    return streamResponse(device);
   },
   "GET /push/vapid-key": async () => {
     try {
@@ -2251,7 +2254,7 @@ async function route(req: Request): Promise<Response> {
   const verdict = await guard(req);
   if (verdict !== "ok") return json({ ok: false, reason: verdict } satisfies GuardRefusal, 403);
 
-  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD });
+  if (method === "GET" && path === "/checkout") return json({ dir: CHECKOUT_DIR, head: CHECKOUT_HEAD, changed: changedSinceStart() });
 
   // A fixture miss must never reach a real action.
   if (FIXTURES) {
@@ -2296,6 +2299,23 @@ export function isAllowedHost(host: string): boolean {
 // bridge runs).
 const CHECKOUT_DIR = resolve(import.meta.dir, "../..");
 const CHECKOUT_HEAD = shortHead(CHECKOUT_DIR);
+
+// By content, not by commit: the checkout can hold uncommitted edits when the bridge starts. Bun
+// keeps ES modules in require.cache too, the public/ files this process imports among them, but adds
+// each only once it has finished loading: this file isn't there yet.
+const hashFile = (path: string) => {
+  try {
+    return Bun.hash(readFileSync(path));
+  } catch (err) {
+    traceCatch(err);
+    return null; // deleted since
+  }
+};
+const LOADED = new Map([import.meta.path, ...Object.keys(require.cache)].map((path) => [path, hashFile(path)]));
+/** The files this process runs an older version of, relative to the checkout. */
+function changedSinceStart(): string[] {
+  return [...LOADED].filter(([path, hash]) => hashFile(path) !== hash).map(([path]) => relative(CHECKOUT_DIR, path));
+}
 
 /**
  * Claude writes that a turn ended after its Stop hooks have run, and no hook says an interrupted one
