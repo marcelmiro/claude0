@@ -14,7 +14,7 @@ import { sessionPendingToolCall, typedPromptAfter } from "./hook-events";
 import { loadState } from "./state";
 import { listPanes } from "./tmux";
 import type { DispositionRow, InboxStore, LatestEvent } from "./inbox-store";
-import { parseInboxSession, stripOverlay, type InboxSession } from "./inbox-model";
+import { parseInboxSession, stripOverlay, withoutPane, type InboxSession } from "./inbox-model";
 import { syncClaudeTitles } from "./claude-title";
 import { recordPeerAddresses } from "./peer-wake";
 import { loadNativeAddresses, parkedJobSessions } from "./session-state";
@@ -180,8 +180,7 @@ export async function discoveryTick(store: InboxStore): Promise<void> {
   // reply-observed unpark must not pin a row here after its pane closes.
   for (const p of prevRows) {
     if (byId.has(p.id)) continue;
-    // Drop the stale activity, so Enter resumes the session instead of chasing the killed pane.
-    const kept: InboxSession = { ...p, real: undefined, script: undefined, scriptSince: undefined };
+    const kept = withoutPane(p);
     const archivedAt = arch.get(p.id);
     if (disp.has(p.id) || (archivedAt !== undefined && now - archivedAt < 86_400_000)) {
       rows.push(kept);

@@ -8,8 +8,7 @@ import { abbreviateRepo } from "../core/notifications";
 import { deriveSections, effectiveSince, isWoken, showsWokeMark, wakeAt, type InboxSession } from "../core/inbox-model";
 import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, fmtWakeAbs, plainLen, truncate } from "./ansi";
-import { renderMode, type Mode, type RepoRow } from "./modes";
-import type { SearchHit } from "./search-protocol";
+import { modeOf, renderMode, type NewMode, type SearchMode } from "./modes";
 
 export interface VisibleRow {
   id: string;
@@ -39,16 +38,25 @@ export const SNOOZE_UNITS: [SnoozeUnit, string][] = [
   ["h", "hr"],
 ];
 
+export interface SnoozeForm {
+  kind: "snooze";
+  id: string;
+  digits: string;
+  unit: SnoozeUnit;
+}
+export interface BlockNote {
+  kind: "block";
+  id: string;
+  note: string;
+}
+/** What is open over or in place of the list: one thing at a time, and it has the keys. `confirm-close` is `e`'s question, which any other key takes back. */
+export type Open = SnoozeForm | BlockNote | { kind: "confirm-close"; id: string } | { kind: "help" } | SearchMode | NewMode;
+
 export interface ViewState {
   focused: boolean;
   selectedId: string | null;
   activePaneId: string | null;
-  snoozeMenuFor: string | null;
-  snoozeDigits: string;
-  snoozeUnit: SnoozeUnit;
-  blockNoteFor: string | null;
-  blockNote: string;
-  helpVisible: boolean;
+  open: Open | null;
   flash: string;
   flashUntil: number;
   scrollTop: number;
@@ -56,16 +64,6 @@ export interface ViewState {
    * because a margin scroll would move the clicked row out from under the pointer, and the commit click
    * would land on its neighbour. */
   scrollHold: "wheel" | "click" | null;
-  mode: Mode;
-  query: string;
-  modeCursor: number;
-  modeScrollTop: number;
-  modeLoading: boolean;
-  hits: SearchHit[];
-  hitsTotal: number;
-  /** Percent done while the conversation index's first build runs. */
-  indexing?: number;
-  repos: RepoRow[];
 }
 
 export interface RenderedView {
@@ -187,15 +185,17 @@ const PR_CHIP_COLOR: Partial<Record<NonNullable<InboxSession["pr"]>["state"], st
 export function renderView(sessions: InboxSession[], vs: ViewState, dims: { width: number; height: number }, now: number): RenderedView {
   const width = dims.width - 1;
   const height = dims.height;
+  const open = vs.focused ? vs.open : null;
 
-  if (vs.helpVisible && vs.focused) {
+  if (open?.kind === "help") {
     const content = helpLines().slice(0, Math.max(0, height - 1));
     while (content.length < height - 1) content.push("");
     content.push(` ${fg(C.dim, "? q ⎋ close")}`);
     return { rows: content, visible: [], rowAtLine: [], scrollTop: 0 };
   }
 
-  if (vs.mode !== "inbox" && vs.focused) return renderMode(sessions, vs, dims, now);
+  const mode = modeOf(open);
+  if (mode) return renderMode(sessions, mode, vs, dims, now);
 
   const sections = deriveSections(sessions, now);
   const { needsYou, running, parked, done } = sections;
@@ -299,7 +299,7 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
 
   const sel = sessions.find((s) => s.id === vs.selectedId);
   const detail = vs.focused && sel ? detailFor(sel, now) : null;
-  const chromeRows = (vs.focused && vs.snoozeMenuFor ? 2 : 1) + (detail ? 1 : 0);
+  const chromeRows = (open?.kind === "snooze" ? 2 : 1) + (detail ? 1 : 0);
   const contentHeight = Math.max(1, height - chromeRows);
 
   // The line under the list is held only when it has something to say; otherwise the list runs into it.
@@ -370,21 +370,23 @@ export function renderView(sessions: InboxSession[], vs: ViewState, dims: { widt
   if (detail) rows.push(` ${fg(C.muted, truncate(detail, dims.width - 2))}`);
 
   if (!vs.focused) return { rows, visible, rowAtLine, scrollTop };
-  if (vs.blockNoteFor) {
+  if (open?.kind === "block") {
     const w = dims.width - 12;
-    rows.push(` ${fg(C.peach, "✗")} ${truncate(vs.blockNote, Math.max(4, w))}${fg(C.peach, "▏")} ${fg(C.dim, "↵ ⎋")}`);
-  } else if (vs.snoozeMenuFor) {
+    rows.push(` ${fg(C.peach, "✗")} ${truncate(open.note, Math.max(4, w))}${fg(C.peach, "▏")} ${fg(C.dim, "↵ ⎋")}`);
+  } else if (open?.kind === "snooze") {
     const blocks = SNOOZE_UNITS.map(([u, label]) => {
-      const inner = ` ${bold(fg(C.fg, u))} ${fg(u === vs.snoozeUnit ? C.fg : C.muted, label)} `;
-      return u === vs.snoozeUnit ? bg(C.sel, inner) : inner;
+      const inner = ` ${bold(fg(C.fg, u))} ${fg(u === open.unit ? C.fg : C.muted, label)} `;
+      return u === open.unit ? bg(C.sel, inner) : inner;
     }).join(" ");
     rows.push(` ${blocks}`);
     // The caret sits after typed digits, or before the dim placeholder 1, which typing replaces.
     // ▏ inks the left edge of its cell and ▕ the right, so each hugs its digit. The typed branch pads
     // one cell, so the first digit lands in the placeholder's column.
-    const amount = vs.snoozeDigits ? ` ${fg(C.fg, vs.snoozeDigits)}${fg(C.peach, "▏")}` : `${fg(C.peach, "▕")}${fg(C.dim, "1")}`;
-    const preview = fmtWakeAbs(wakeAt(now, Number(vs.snoozeDigits || "1"), vs.snoozeUnit), now);
+    const amount = open.digits ? ` ${fg(C.fg, open.digits)}${fg(C.peach, "▏")}` : `${fg(C.peach, "▕")}${fg(C.dim, "1")}`;
+    const preview = fmtWakeAbs(wakeAt(now, Number(open.digits || "1"), open.unit), now);
     rows.push(` ${fg(C.peach, "☾")} ${amount} ${fg(C.muted, "→")} ${fg(C.fg, preview)}  ${fg(C.dim, "↵ ⎋")}`);
+  } else if (open?.kind === "confirm-close") {
+    rows.push(` ${fg(C.mint, truncate("e again — done + close pane", dims.width - 2))}`);
   } else if (vs.flash && now < vs.flashUntil) {
     rows.push(` ${fg(C.mint, truncate(vs.flash, dims.width - 2))}`);
   } else {

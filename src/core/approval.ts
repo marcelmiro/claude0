@@ -120,8 +120,9 @@ function readOrReapHold(sessionId: string): PendingHold | null {
   return null;
 }
 
-export function questionHeld(sessionId: string): boolean {
-  return readOrReapHold(sessionId)?.kind === "question";
+/** Whether a hook is holding a question or an approval of this session for the phone. */
+export function heldForPhone(sessionId: string): boolean {
+  return readOrReapHold(sessionId) !== null;
 }
 
 export function listPendingApprovals(): PendingApproval[] {

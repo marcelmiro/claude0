@@ -1,7 +1,7 @@
 /**
  * A stand-in for the Claude Code TUI, for the end-to-end tests: it draws 2.1.358's screens, takes its
  * keys, runs the hooks in settings.json and writes the same transcript and status files. It knows only
- * what sessions.test.ts asks of it. `bun run test:claude` runs that file against the real Claude, which
+ * what the scenarios ask of it. `bun run test:claude` runs sessions.test.ts against the real Claude, which
  * is what keeps this one honest: when the two differ, this file is wrong.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -247,7 +247,9 @@ function draw(): void {
   const above = fit(said).slice(-Math.max(1, height - widget.length));
   const blank = Array<string>(Math.max(0, height - widget.length - above.length)).fill("");
   const rows = [...above, ...blank, ...widget].slice(-height);
-  process.stdout.write(`\x1b[H${rows.map((l) => `${l}\x1b[K`).join("\r\n")}\x1b[J`);
+  // Each row is cleared before it is written: a frame drawn as the window narrowed leaves tmux's wrap mark
+  // on a row, and `capture-pane -J` would go on joining it to the next.
+  process.stdout.write(`\x1b[H${rows.map((l) => `\x1b[2K${l}`).join("\r\n")}\x1b[J`);
 }
 
 const say = (...rows: string[]) => lines.push(...rows);

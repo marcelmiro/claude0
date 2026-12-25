@@ -193,8 +193,9 @@ swipe stack when they close (`useSwipeBack`).
 ### Reading position
 
 `Detail` follows live output until you scroll up, and a session opens at the end. One opened
-unread opens instead at its newest finished reply's first paragraph, when that reply is taller
-than the thread, with the end of what's above it still in view (`reportBounds`); the floating
+unread opens instead at its newest finished reply's first paragraph, with the end of what's above
+it still in view (`reportBounds`), or at the end when everything from there down fits. Until you
+move, that start holds while figures and the changes and PR cards load under it (`pin`). The floating
 prev/next-prompt and latest buttons appear once you scroll. The unread flag is read only from a bridge-confirmed list, since the list a cold
 open paints from storage can predate the turn, and only until the thread is confirmed too or
 you scroll off the bottom. Returning to the open session (a foreground, or a notification tap

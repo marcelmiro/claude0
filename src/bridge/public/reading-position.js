@@ -6,6 +6,14 @@ export function topIn(scroller, target) {
   return scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
+// Where the turns end. The changes and PR cards below them load on their own, so a scroll height
+// compared across renders can include a card's.
+/** @param {HTMLElement} scroller */
+export function turnsEnd(scroller) {
+  const last = scroller.querySelector(":scope > .turnlist")?.lastElementChild;
+  return last ? topIn(scroller, last) + last.getBoundingClientRect().height : 0;
+}
+
 // The installed iPhone shell puts its status-bar clearance and 16px fade inside the scroller. At
 // a jump target that padding has scrolled away.
 /** @param {HTMLElement} scroller */
@@ -31,7 +39,6 @@ export function reportBounds(scroller) {
   const block = illustrated instanceof HTMLElement ? illustrated : doc;
   const top = topIn(scroller, block);
   const start = top - topInset(scroller) - PEEK;
-  if (top + block.offsetHeight - start <= scroller.clientHeight) return null;
   const ex = doc.closest(".ex");
   return { report: ex instanceof HTMLElement ? ex.dataset.report : undefined, start };
 }

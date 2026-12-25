@@ -377,8 +377,6 @@ async function main(): Promise<void> {
     nameCache,
   );
 
-  // An approval held by the PreToolUse hook never renders the pane picker, so the status stays
-  // `running` and no transition can push for it.
   await dispatchHeldApprovalPushes(sessions, nameCache);
 
   const windowMap = new Map<

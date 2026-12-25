@@ -9,6 +9,8 @@ export type InputEvent =
   | { type: "wheel"; dir: 1 | -1 }
   | { type: "focus"; in: boolean };
 
+export type Key = Omit<Extract<InputEvent, { type: "key" }>, "type">;
+
 const CTRL_KEYS: Record<string, string> = {
   "\x04": "d",
   "\n": "j",

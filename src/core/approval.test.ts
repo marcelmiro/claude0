@@ -7,8 +7,8 @@ import {
   decideQuestion,
   declineQuestion,
   buildAnswersMap,
+  heldForPhone,
   listPendingApprovals,
-  questionHeld,
   reapDeadSessionFiles,
   snoozeSelfRequest,
   PENDING_DIR,
@@ -98,11 +98,11 @@ describe("an answer or a decline goes through the hook only while it holds that 
   });
 });
 
-test("questionHeld: only a live question hold counts — not an approval hold, not a dead hook", async () => {
+test("heldForPhone: a live hold counts, a dead hook's doesn't", async () => {
   writeHold("qh-live", question);
   writeHold("qh-approval", { kind: "approval", tool_use_id: "tu" });
   writeHold("qh-dead", { ...question, pid: await deadPid() });
-  expect(["qh-live", "qh-approval", "qh-dead", "qh-absent"].map(questionHeld)).toEqual([true, false, false, false]);
+  expect(["qh-live", "qh-approval", "qh-dead", "qh-absent"].map(heldForPhone)).toEqual([true, true, false, false]);
 });
 
 test("listPendingApprovals: live approvals with their logged input, never questions or an abandoned hook's", async () => {
