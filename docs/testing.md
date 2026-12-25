@@ -19,6 +19,10 @@ A new behaviour a person can see starts as a scenario; a new edge case of a pure
 case of its unit test. A test that would fail only when the code is rewritten, not when it is wrong, has
 no place here.
 
+`bun run test` gives them a network holding only loopback (`scripts/test.ts`), so nothing they start can reach
+the internet, the tailnet or the installed bridge. A bare `bun test` runs on the host's network, where Chrome
+drops its connections (`ERR_NETWORK_CHANGED`) each time a container starts or stops.
+
 ## The stand-in Claude
 
 `c0 dev up --stand-in` runs it outside the tests. It draws the screens, takes the keys, runs the hooks and writes the files that the scenarios touch, and
@@ -35,8 +39,8 @@ does: after a send the phone waits to see the turn run (`setStatusOverlay`, `dat
 
 ## Writing a scenario
 
-- Each one opens its own session (`box.open()`), so they run side by side (`test.concurrent`). A sidebar
-  scenario has a whole desk to itself, since the sidebar lists every session; four run at a time.
+- Each one opens its own session (`box.open()`), so they run side by side. A sidebar scenario has a whole
+  desk to itself, since the sidebar lists every session. `lanes` caps how many phones and desks run at once.
 - A sidebar key pressed before the last one has shown is a guess: wait for the row or the bottom line it
   changes (`desk.selects`, `desk.sees`) before the next.
 - Wait for a state (`s.sees`, `s.says`, `s.idle`, `until`), never for a time.
