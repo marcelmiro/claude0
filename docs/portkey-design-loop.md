@@ -42,7 +42,8 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
    `inspect-ui` is for `a11y`, `audit`, `console` and `net` only.
    Share the **Phone** URL for review in a browser tab. State the branch and mode.
 3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
-   backend changes. Both URLs stay the same across a restart. For PR verification,
+   backend changes. Both URLs stay the same across a restart, and `c0 dev up` gives the same
+   ones again after a stop or the 12-hour expiry (one pair per worktree and mode). For PR verification,
    check the clean worktree matches the pushed commit, restart, then check
    `/checkout`. A dev bridge follows local edits even after you share its URL.
 4. `c0 dev list` shows the links. `c0 dev down` stops this worktree's dev bridge.

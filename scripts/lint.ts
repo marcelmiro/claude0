@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * bun lint in three passes, because a type-aware rule reads a file's types from the program it
- * belongs to. The service worker has its own (tsconfig.sw.json): against the DOM its worker APIs
+ * belongs to. The service workers have their own (tsconfig.sw.json): against the DOM their worker APIs
  * read as `any`, and an unawaited `clients.claim()` passes.
  *
  * src/shared/ skips the quiet-catch check: the bridge imports it too, so it has no one traceCatch
@@ -12,7 +12,7 @@ import { detachedComments } from "./detached-comments";
 import { EXEMPT, quietCatches } from "./quiet-catches";
 import { unusedExports } from "./unused-exports";
 
-const SW = "src/bridge/public/sw.js";
+const SW = ["src/bridge/public/sw.js", "src/bridge/public/sw-dev.js"];
 const PORTKEY_JS = ["src/bridge/public/**/*.js", "src/shared/**/*.js"];
 const base = [
   "bun",
@@ -25,8 +25,16 @@ const base = [
 ];
 const passes = [
   [...base, ...PORTKEY_JS.flatMap((p) => ["--ignore-pattern", p])],
-  [...base, "--tsconfig=tsconfig.web.json", "--ignore-pattern", "**/*.test.ts", "--ignore-pattern", SW, "src/bridge/public", "src/shared"],
-  [...base, "--tsconfig=tsconfig.sw.json", SW],
+  [
+    ...base,
+    "--tsconfig=tsconfig.web.json",
+    "--ignore-pattern",
+    "**/*.test.ts",
+    ...SW.flatMap((p) => ["--ignore-pattern", p]),
+    "src/bridge/public",
+    "src/shared",
+  ],
+  [...base, "--tsconfig=tsconfig.sw.json", ...SW],
 ];
 let failed = false;
 for (const cmd of passes) if (Bun.spawnSync(cmd, { stdio: ["inherit", "inherit", "inherit"] }).exitCode !== 0) failed = true;

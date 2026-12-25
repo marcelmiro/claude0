@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
@@ -15,7 +14,8 @@ import { traceCatch } from "../core/debug";
 
 const usage = `Usage: c0 dev up [--sandbox [--with ID…] [-- CLAUDE ARGS…] | --live] | list | restart | down
        c0 dev say [--session ID] TEXT | pane [ID] | tmux ARGS… | env        (sandbox only)
-Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours.
+Run from a claude0 worktree on the Linux host. Each dev bridge lasts 12 hours; the next up in the
+same worktree and mode gives the same URLs.
 Default: canned fixture sessions.
 --sandbox: a real Claude in its own tmux server, its hooks, transcripts and settings all
   throwaway; --with copies your sessions' transcripts in. Drive it with say/tmux; say and
@@ -40,11 +40,20 @@ export function devUnit(root: string): string {
   return "c0-dev-" + Bun.SHA256.hash(root, "hex").slice(0, 16);
 }
 
-// A stale fixture tab reconnects to its original port. Never put a live bridge there.
-async function pickPort(live: boolean) {
+/**
+ * The same ports for a checkout and mode every time, best first, so the link the owner has open works
+ * again after an expiry or a `down`. Live has its own range: a stale fixture tab reconnects to its
+ * port, which must never hold a live bridge.
+ */
+export function devPorts(root: string, mode: Mode): number[] {
+  const first = mode === "live" ? 20000 : 25000;
+  const start = Number(BigInt(Bun.hash(`${mode}:${root}`)) % 5000n);
+  return Array.from({ length: 20 }, (_, i) => first + ((start + i) % 5000));
+}
+
+async function pickPort(root: string, mode: Mode) {
   const status = await serveStatus();
-  for (let i = 0; i < 20; i++) {
-    const port = live ? randomInt(20000, 25000) : randomInt(25000, 30000);
+  for (const port of devPorts(root, mode)) {
     if (served(status, port)) continue;
     try {
       const probe = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
@@ -266,7 +275,7 @@ export async function dev(args: string[]) {
     if (r.exitCode) throw new Error(`Sandbox Claude failed to start. ${r.stderr.toString().trim()} See ${logs(claudeUnit)}`);
   }
 
-  const port = await pickPort(up.mode === "live");
+  const port = await pickPort(root, up.mode);
   const env = Bun.file(`${homedir()}/.config/claude0/bridge.env`);
   const owner = (await env.exists()) ? envValue(await env.text(), "CLAUDE0_BRIDGE_OWNER") : undefined;
   const sandbox = sandboxPaths(sandboxDir(runtime, unit));

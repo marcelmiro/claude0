@@ -467,7 +467,7 @@ async function staticResponse(rel: string): Promise<Response> {
   // framing: a framed app's own fetches are same-origin and Serve attaches the owner's identity, so
   // request-guard can't tell a page on another site steering it (ADR 33).
   const build = shellBuild();
-  const file = Bun.file(`${PUBLIC_DIR}/${rel}`);
+  const file = Bun.file(`${PUBLIC_DIR}/${DEV && rel === "sw.js" ? "sw-dev.js" : rel}`);
   const body = rel === "index.html" || rel === "sw.js" ? (await file.text()).replaceAll("__BUILD__", build) : file;
   return new Response(body, {
     headers: {
