@@ -220,6 +220,22 @@ test("every shell file carries one build id, stamped into sw.js and the page", a
   expect(await (await get("/")).text()).toContain(`<meta name="claude0-build" content="${build}" />`);
 });
 
+// WebKit runs a module it still holds in memory after the reload into a new build, unless its address changed.
+test("the page asks for every module at an address of its build, and each one is served there", async () => {
+  const page = await (await get("/")).text();
+  const build = /name="claude0-build" content="(\w+)"/.exec(page)![1]!;
+  const map = parseJson(/<script type="importmap">([^]*?)<\/script>/.exec(page)![1]!);
+  const imports = isRecord(map) && isRecord(map.imports) ? map.imports : {};
+  const preloads = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]!);
+  expect(preloads.length).toBeGreaterThan(50);
+  for (const address of [...preloads, ...Object.values(imports).map(String)])
+    expect(address).toEndWith(`.${/\.(m?js)/.exec(address)?.[1]}?b=${build}`);
+  // One module imports another by its bare path: the map has to know each.
+  for (const address of preloads) expect(imports[address.split("?")[0]!]).toBe(address);
+  expect(page).toContain(`import("/app.js?b=${build}")`);
+  expect((await get(`/app.js?b=${build}`)).status).toBe(200);
+});
+
 // A fresh server's first snapshot waits on real discovery over the host's live sessions: 5.5–7s on
 // a loaded VM, past bun's 5s default.
 const COLD_SESSIONS_MS = 30_000;

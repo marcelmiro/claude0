@@ -9,6 +9,9 @@
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
   or `CHROME` set, and fails without one. Dictation speaks into Chrome's fake microphone, and the test
   answers for the host (`answerFor`), since the real answers come from OpenAI.
+- **`src/e2e/app-shell.test.ts`**: the installed app's saved copy, in the same Chrome: taking an update, and
+  opening with the host unreachable. Its bridge serves canned sessions from a copy of the source, not as a dev
+  bridge, whose worker saves nothing.
 - **`src/e2e/sidebar.test.ts`**: the inbox sidebar as a person at the terminal uses it. The real daemon
   draws it, and keys, clicks and the wheel go through a real tmux client, which runs in a pane of a second
   tmux server (`src/e2e/desk.ts`). The sidebar is read from its own pane, a popup off that client's screen.
