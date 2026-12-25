@@ -24,11 +24,11 @@ and answering need the session's live tmux pane on the host.
 
 ## Local development & testing
 
-From a claude0 worktree on the Linux host, run `c0 dev up` for deterministic fixture data
-or `c0 dev up --live` for **real sessions**. Use the printed local URL for
+From a claude0 worktree on the Linux host, run `c0 dev up` for deterministic fixture data;
+[Which mode](../../docs/portkey-design-loop.md#which-mode) covers the others, all side by side. Use the printed local URL for
 API checks and the HTTPS URL on your phone. See [the design loop](../../docs/portkey-design-loop.md#the-loop).
 
-For a local fixture bridge without systemd or Tailscale, use
+On a Mac, where `c0 dev` doesn't run, start a fixture bridge with
 `CLAUDE0_BRIDGE_FIXTURES=1 CLAUDE0_BRIDGE_PORT=0 bun run bin/claude0.ts bridge`.
 Fixture routes use canned data. Missing fixtures return 404.
 

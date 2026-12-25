@@ -1,8 +1,9 @@
 /**
  * A stand-in for the Claude Code TUI, for the end-to-end tests: it draws 2.1.358's screens, takes its
  * keys, runs the hooks in settings.json and writes the same transcript and status files. It knows only
- * what the scenarios ask of it. `bun run test:claude` runs sessions.test.ts against the real Claude, which
- * is what keeps this one honest: when the two differ, this file is wrong.
+ * what the scenarios ask of it. `c0 dev up --stand-in` runs it too. `bun run test:claude` runs
+ * sessions.test.ts against the real Claude, which is what keeps this one honest: when the two differ,
+ * this file is wrong.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -13,7 +14,7 @@ import { isRecord, parseJson, str } from "../core/parse";
 import { projectDirName } from "../core/project-dir";
 
 const config = process.env.CLAUDE_CONFIG_DIR;
-if (!config || !process.env.TMUX_PANE) throw new Error("fake-claude runs only in an end-to-end test's sandbox");
+if (!config || !process.env.TMUX_PANE) throw new Error("fake-claude runs only in a test's or c0 dev's sandbox");
 
 const argv = process.argv.slice(2);
 const option = (name: string) => {

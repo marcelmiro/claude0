@@ -32,23 +32,38 @@ design against these; the `portkey-ux-reviewer` agent scores against them.
 
 ## The loop
 
-1. From the feature worktree on the Linux VM, run `c0 dev up` (canned fixture sessions).
-   `c0 dev up --live` is for the owner reviewing a trusted branch on **live sessions**:
-   live actions affect the real inbox and tmux, and even opening an unread thread clears
-   attention. Agents don't drive live mode; for real Claude Code states use the
-   [sandbox](#sandbox).
+1. From the feature worktree on the Linux VM, run `c0 dev up` with the mode the change needs
+   ([Which mode](#which-mode)). The modes run side by side, one bridge each per worktree.
 2. Drive and screenshot the printed **Local** URL with `bun run shoot <url> [step…]`
    ([Screenshots](#screenshots)) and review the shots with `portkey-ux-reviewer`.
    `inspect-ui` is for `a11y`, `audit`, `console` and `net` only.
-   Share the **Phone** URL for review in a browser tab. State the branch and mode.
+   Share the **Phone** URL for review in a browser tab, saying which mode it is, why, and on
+   live, which taps change real sessions.
 3. Edit the worktree, refresh for frontend changes, or run `c0 dev restart` for
    backend changes. Both URLs stay the same across a restart, and `c0 dev up` gives the same
    ones again after a stop or the 12-hour expiry (one pair per worktree and mode). For PR verification,
    check the clean worktree matches the pushed commit, restart, then check
    `/checkout`. A dev bridge follows local edits even after you share its URL.
-4. `c0 dev list` shows the links. `c0 dev down` stops this worktree's dev bridge.
-   Stop it before switching between live and fixtures or removing the worktree.
+4. `c0 dev list` shows the links. `c0 dev down` and `restart` act on this worktree's one dev
+   bridge; with several running they refuse until you name one (`c0 dev down --fixtures`), so
+   the link the owner has open stays up. Stop them all before removing the worktree.
    See [dev bridge lifetime and shared state](portkey.md#which-checkout-the-bridge-runs).
+
+## Which mode
+
+Pick by what changed. Many changes need no link at all.
+
+| What changed                                                | The owner's link                                                                       | Your own checks |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------- |
+| How things look or read (list, thread, layout)              | `--live`: real sessions show the long names, huge threads and odd states samples miss  | fixtures        |
+| Something that sends, stops, archives or deletes            | `--sandbox --with <ids>`: a real Claude beside copies of a few of the owner's sessions | `--stand-in`    |
+| A state that's hard to catch (errors, dialogs, many agents) | fixtures or `--stand-in`, set to that state                                            | the same        |
+| Nothing a person sees or taps                               | none: report the test result                                                           | tests           |
+
+- **Live** acts on the real inbox and tmux, and even opening an unread thread clears attention.
+  Agents never drive it.
+- **`--with` copies** show as archived threads, so a feature that needs both the whole inbox and
+  risky actions is reviewed live, with the real taps named.
 
 ## Screenshots
 
@@ -99,12 +114,22 @@ board's `shots/` pairs are also the screenshots to hand `portkey-ux-reviewer`.
 For behaviour that needs real Claude Code TUI states (dialogs, mid-turn switches,
 hook events, bridge sends) without touching live sessions, the inbox, or the phone:
 `c0 dev up --sandbox [--with <session-id>…] [-- <claude args>…]`, e.g.
-`-- --model haiku`. One per worktree. It prints the dev bridge's URLs and the sandbox
+`-- --model haiku`. It prints the dev bridge's URLs and the sandbox
 Claude's session id; drive the URL with `bun run shoot` as in the loop above.
+
+`c0 dev up --stand-in` is the same sandbox with the tests' scripted Claude
+([testing](testing.md#the-stand-in-claude)) in place of the real one: no quota, and the same
+result every time. It follows only the prompts the tests use ("Reply with just: WORD", "Run
+exactly this Bash command: …", 'Ask me one question "…" with options A, B.', "Think until I stop
+you."), answers OK to anything else, and takes a question's answer as its number. With both
+running, name one: `c0 dev say --stand-in …`.
 
 - **Keys and screen:** address a Claude by session, never by window: an archive and
   restore moves it to a new, unselected window. `c0 dev say [--session <id>] <text>` types
-  the text into that session's pane and presses Enter; `c0 dev pane [<id>]` prints the pane
+  the text into that session's pane, presses Enter, waits for the turn and prints the reply, or
+  the question, permission prompt or dialog Claude stopped on (`replyTo`, `src/dev/reply.ts`). It
+  exits 1 with the screen when no turn starts or the wait (90s, `--timeout <s>`) runs out;
+  `--no-wait` is for a slash command or a message sent mid-turn. `c0 dev pane [<id>]` prints the pane
   id, found through the `panes/` files the SessionStart hook writes. Both default to the
   sandbox's one live Claude pane, which follows a `/clear` and a restore; with several they
   refuse and list each pane's session. `c0 dev tmux <args>` runs tmux on the sandbox's server:
@@ -113,13 +138,15 @@ Claude's session id; drive the URL with `bun run shoot` as in the loop above.
   tmux session open while the Claude is archived. A fork's pane file names its parent
   (ADR 25), so `--session <parent>` with a fork open refuses too. `c0 dev tmux` refuses an
   empty `-t`, so a failed `$(c0 dev pane)` never lands on the current pane.
-- **claude0 code against the sandbox:** `env $(c0 dev env) bun run bin/claude0.ts …`.
+- **claude0 code against the sandbox:** `env $(c0 dev env --sandbox) bun run bin/claude0.ts …`,
+  or `--stand-in`. When `c0 dev env` refuses, it prints `false`, so `env` runs that and never
+  the command on the real state.
 - **What stays in the sandbox:** Claude runs with `CLAUDE_CONFIG_DIR` in the sandbox, so
   its trust entry, transcripts, `/model` and `/effort` writes and settings live there;
   of `~/.claude/settings.json` only the `statusLine` is copied. The claude0 hooks are this
   checkout's, writing into the sandbox's claude0 directory, and the daemon's discovery
   pass runs on the sandbox every 3s, its search index pass every 30s. `c0 dev down` deletes all of it.
-- **What doesn't:** it is a real Claude with your files and network. It starts in an
+- **What doesn't:** `--sandbox` is a real Claude with your files and network. It starts in an
   empty git repo, but anything it runs reaches the real filesystem.
 - **Not in the sandbox:** the monitor and the sidebar, so no ⚡ attention, window-name
   prefixes or snooze wakes.

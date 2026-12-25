@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { InboxStore } from "../core/inbox-store";
 import { parseClaudeSettings } from "../core/claude-formats";
 import { portkeyOrigin } from "../core/doctor";
-import { dev, devPorts, devUnit, paneFor, parseUp, served, serveStatus } from "./cli";
+import { dev, devPorts, devUnit, paneFor, parseSay, parseUp, pickMode, served, serveStatus } from "./cli";
 import { buildSandbox, sandboxPaths } from "./sandbox";
 
 test("ownership follows the full checkout path", () => {
-  expect(devUnit("/one/topic")).not.toBe(devUnit("/two/topic"));
+  expect(devUnit("/one/topic", "live")).not.toBe(devUnit("/two/topic", "live"));
+  expect(devUnit("/one/topic", "live")).not.toBe(devUnit("/one/topic", "sandbox"));
 });
 
 test("a checkout keeps its ports per mode, and live never shares fixtures' range", () => {
@@ -17,7 +18,7 @@ test("a checkout keeps its ports per mode, and live never shares fixtures' range
   expect(devPorts("/one/topic", "live")[0]).not.toBe(devPorts("/two/topic", "live")[0]);
   for (const root of ["/one/topic", "/two/topic", "/three/topic"]) {
     for (const port of devPorts(root, "live")) expect(port >= 20000 && port < 25000).toBe(true);
-    for (const mode of ["fixtures", "sandbox"] as const)
+    for (const mode of ["fixtures", "sandbox", "stand-in"] as const)
       for (const port of devPorts(root, mode)) expect(port >= 25000 && port < 30000).toBe(true);
   }
 });
@@ -129,22 +130,42 @@ test("parallel dev bridges serve independent data, share no phone presence and s
 
 test("up parses one mode, sandbox sessions and Claude's own flags", () => {
   const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
-  expect(parseUp([])).toEqual({ mode: "fixtures", withSessions: [], claudeArgs: [] });
+  for (const args of [[], ["--fixtures"]]) expect(parseUp(args)).toEqual({ mode: "fixtures", withSessions: [], claudeArgs: [] });
   expect(parseUp(["--live"]).mode).toBe("live");
-  expect(parseUp(["--sandbox", "--with", id, "--", "--model", "haiku"])).toEqual({
-    mode: "sandbox",
-    withSessions: [id],
-    claudeArgs: ["--model", "haiku"],
-  });
+  for (const mode of ["sandbox", "stand-in"] as const) {
+    expect(parseUp([`--${mode}`, "--with", id, "--", "--model", "haiku"])).toEqual({
+      mode,
+      withSessions: [id],
+      claudeArgs: ["--model", "haiku"],
+    });
+  }
   for (const bad of [
     ["--live", "--sandbox"],
     ["--live", "--", "x"],
     ["--with", id],
     ["--sandbox", "--with"],
     ["--sandbox", "--with", "../x"],
+    ["--sandbxo"],
   ]) {
     expect(() => parseUp(bad)).toThrow();
   }
+});
+
+test("a command means the one bridge running, and refuses to guess between several", () => {
+  expect(pickMode("down", undefined, ["live"])).toBe("live");
+  expect(pickMode("down", "fixtures", ["fixtures", "live"])).toBe("fixtures");
+  expect(() => pickMode("down", undefined, ["fixtures", "live"])).toThrow("Say which: c0 dev down --fixtures | c0 dev down --live");
+  expect(() => pickMode("down", "sandbox", ["live"])).toThrow("Run c0 dev up --sandbox first");
+  expect(() => pickMode("say", undefined, [])).toThrow("Run c0 dev up");
+});
+
+test("say reads its options before the text, and refuses a flag it doesn't know", () => {
+  const id = "730f2640-ad9d-4e4b-b818-117ce6b16148";
+  expect(parseSay(["Reply", "with", "--this"])).toEqual({ sessionId: undefined, waitMs: 90_000, text: "Reply with --this" });
+  expect(parseSay(["--session", id, "--timeout", "5", "hi"])).toEqual({ sessionId: id, waitMs: 5000, text: "hi" });
+  expect(parseSay(["--no-wait", "/clear"])).toMatchObject({ waitMs: 0, text: "/clear" });
+  for (const bad of [[], ["--no-wait"], ["--nowait", "hi"], ["--timeout", "soon", "hi"], ["--session", "../x", "hi"]])
+    expect(() => parseSay(bad)).toThrow();
 });
 
 test("a sandbox keeps every claude0 and Claude path inside its directory", async () => {
@@ -255,10 +276,32 @@ test.skipIf(process.platform !== "linux")("c0 dev lists the running bridges, and
     await Bun.write(join(runtime, "c0-dev-topic/dev.json"), JSON.stringify(running));
     expect(await printed("list")).toContain("topic");
     for (const args of [[], ["bogus"]]) await expect(dev(args)).rejects.toThrow("c0 dev up");
-    await expect(dev(["pane"])).rejects.toThrow("No sandbox here. Run c0 dev up --sandbox first.");
+    await expect(dev(["pane"])).rejects.toThrow("Nothing here for c0 dev pane");
   } finally {
     log.mockRestore();
     process.env.XDG_RUNTIME_DIR = real;
     rmSync(runtime, { recursive: true });
   }
+});
+
+test("a c0 older than the checkout is told so, not to run the command it just ran", async () => {
+  const child = Bun.spawn([process.execPath, "--env-file=/dev/null", join(import.meta.dir, "serve.ts")], {
+    env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), RUNTIME_DIRECTORY: tmpdir(), CLAUDE0_DEV: "1", CLAUDE0_BRIDGE_PORT: "1" },
+    stderr: "pipe",
+  });
+  expect(await new Response(child.stderr).text()).toContain("The installed c0 is older than this checkout");
+  expect(await child.exited).not.toBe(0);
+});
+
+test("a command meant for a sandbox never runs when c0 dev env refuses", async () => {
+  const c0 = `"${process.execPath}" --env-file=/dev/null "${join(import.meta.dir, "../../bin/claude0.ts")}"`;
+  const child = Bun.spawn(["/bin/sh", "-c", `env $(${c0} dev env) echo RAN`], {
+    cwd: tmpdir(), // no checkout, so it refuses
+    env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), CLAUDE0_HOME: tmpdir(), XDG_RUNTIME_DIR: tmpdir() },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await new Response(child.stdout).text()).toBe("");
+  expect(await new Response(child.stderr).text()).toContain("c0 dev:");
+  expect(await child.exited).not.toBe(0);
 });

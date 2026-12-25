@@ -20,7 +20,7 @@ no place here.
 
 ## The stand-in Claude
 
-It draws the screens, takes the keys, runs the hooks and writes the files that the scenarios touch, and
+`c0 dev up --stand-in` runs it outside the tests. It draws the screens, takes the keys, runs the hooks and writes the files that the scenarios touch, and
 no more. `bun run test:claude` runs the same `sessions.test.ts` against the installed Claude, on a small
 model, in the same throwaway home; one test there compares the version the stand-in draws with the
 installed one. Run it after a Claude Code update, and when a scenario or the stand-in changes.

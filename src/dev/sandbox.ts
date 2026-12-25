@@ -7,6 +7,7 @@ import { HOOK_FILES } from "../core/config";
 import { resolveTranscriptPaths } from "../core/last-turn";
 import { parseJson, strings } from "../core/parse";
 import { traceCatch } from "../core/debug";
+import { installStandIn } from "./stand-in";
 
 // The Claude unit's main process (docs/portkey-design-loop.md § Sandbox). The bridge runs in its
 // own unit so `c0 dev restart` never kills this Claude.
@@ -40,6 +41,9 @@ export function sandboxPaths(dir: string): SandboxPaths {
 export function sandboxDir(runtime: string, unit: string): string {
   return `${runtime}/${unit}-claude`;
 }
+
+/** Where a stand-in's `claude` goes, first on its unit's PATH. */
+export const standInBin = (dir: string) => join(dir, "bin");
 
 /**
  * The hooks run under the real HOME, where `~` would reach the real state, so every claude0 path
@@ -109,6 +113,8 @@ async function main() {
   const withSessions = (process.env.CLAUDE0_SANDBOX_WITH ?? "").split(" ").filter(Boolean);
   const claudeArgs = strings(parseJson(process.env.CLAUDE0_SANDBOX_ARGS ?? "[]")) ?? [];
   await buildSandbox(p, { repo: root, realHome: homedir(), withSessions });
+  const standIn = process.env.CLAUDE0_DEV_MODE === "stand-in";
+  if (standIn) await installStandIn(standInBin(dir));
 
   // -f /dev/null keeps the user's tmux.conf (and claude0's status-right monitor) out. -g env
   // also reaches the windows the sandbox bridge opens for restore and new.
@@ -138,7 +144,9 @@ async function main() {
   // Archive, snooze and block kill the Claude's pane; this window keeps the session, and with it
   // the unit and the bridge bound to it, alive for the restore that follows.
   await t("new-window", "-d", "-t", "sandbox:9", "-n", "keep", "sleep infinity");
-  await t("send-keys", "-t", "sandbox", ["claude", ...claudeArgs].map((a) => Bun.$.escape(a)).join(" "), "Enter");
+  // By path: the pane's login shell can put the installed claude first. The bridge's windows get the unit's PATH.
+  const claude = standIn ? join(standInBin(dir), "claude") : "claude";
+  await t("send-keys", "-t", "sandbox", [claude, ...claudeArgs].map((a) => Bun.$.escape(a)).join(" "), "Enter");
 
   // systemd bounds the wait with TimeoutStartSec.
   for (;;) {
