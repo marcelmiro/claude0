@@ -2,7 +2,7 @@
 
 How portkey's `Model · Effort` picker reads and changes a session's model and reasoning
 effort. Decision: [ADR 4](adr/0004-model-effort-switcher-scope.md). Code:
-`core/session-api.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`,
+`core/model-effort.ts` (`MODEL_ARGS`, `EFFORT_ARGS`, `parseStatusline`,
 `setSessionModelEffort`, `commandConfirmation`), `bridge/public/sheets.js` (`configLabel`). Mechanics are guarded by
 `src/e2e/sessions.test.ts` ([testing](testing.md)).
 

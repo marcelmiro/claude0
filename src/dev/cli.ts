@@ -9,7 +9,7 @@ import { nativeSessionIdByPid } from "../core/session-state";
 import { errorText } from "../shared/error-text.js";
 import { has, hasOneOf, isOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
-import { inputBox } from "../core/session-api";
+import { inputBox } from "../core/input-box";
 import { loadPaneSessions } from "../core/state";
 import { tmuxRows } from "../core/tmux-rows";
 import { replyTo } from "./reply";

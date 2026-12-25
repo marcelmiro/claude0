@@ -17,7 +17,7 @@ import {
   parseWindowLine,
 } from "./core/tmux";
 import { mostActiveClient, tmuxRows } from "./core/tmux-rows";
-import { shellModeInput, flattenStyled } from "./core/session-api";
+import { shellModeInput, flattenStyled } from "./core/input-box";
 import { isPng, saveUploadedBytes } from "./core/uploads";
 import {
   imagePasteManifest,

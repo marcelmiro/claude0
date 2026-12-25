@@ -252,13 +252,13 @@ scenario("/ searches every session and Enter previews, then opens; Escape goes b
   await desk.keys("Enter");
   await desk.shows(/↵ open/);
   await desk.keys("q");
-  await desk.gone(/↵ open/);
+  await desk.popupGone();
   await desk.sees(/\/ BRAV▏ +1/); // the search is as it was
   await desk.keys("Enter");
   await desk.shows(/↵ open/);
   await desk.keys("Enter");
   await desk.at("BRAVO", "pane");
-  await desk.gone(/↵ open/); // the popup takes the keys until it is off the screen
+  await desk.popupGone();
   expect(await windows(desk)).toBe(3);
 
   await desk.keys("M-s");
@@ -275,7 +275,7 @@ scenario("/ searches every session and Enter previews, then opens; Escape goes b
   await desk.shows(/❯ ALPHA:[^]*↵ open/);
   await desk.selects("ALPHA");
   await desk.keys("q");
-  await desk.gone(/↵ open/);
+  await desk.popupGone();
   await desk.keys("Escape");
   await desk.sees(/NEEDS YOU 2/);
   await desk.selects("BRAVO");

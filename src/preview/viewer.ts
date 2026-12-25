@@ -1,7 +1,7 @@
 /** `claude0 preview <windowId>`: the read-only transcript viewer (docs/preview.md). */
 import { appendFileSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { PATHS } from "../core/config";
-import { forgetTranscripts, getTranscript } from "../core/session-api";
+import { forgetTranscripts, getTranscript } from "../core/session-transcript";
 import { resolveTranscriptPaths } from "../core/last-turn";
 import type { SlimTurn, Written } from "../types";
 import { parseInput } from "../sidebar/input";

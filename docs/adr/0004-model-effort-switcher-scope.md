@@ -22,7 +22,7 @@ Don't paper over it. The bridge sends the arg-form slash command (`/model opus[1
 `/effort ultracode`) through the existing send path and surfaces Claude's verbatim
 confirmation. Scope is whatever Claude's scope is.
 
-The route validates against `MODEL_ARGS` / `EFFORT_ARGS` (`core/session-api.ts`), so nothing
+The route validates against `MODEL_ARGS` / `EFFORT_ARGS` (`core/model-effort.ts`), so nothing
 reaches the pane on a bad value.
 
 - **Aliases only.** Claude saves a `/model <arg>` verbatim as the new-session default, so a
