@@ -2,6 +2,13 @@ Claude0 Ideas Backlog
 =====================
 
 ## Bugs
+- An approval left unanswered on the phone for 10 minutes can notify me twice: once when it is held, and again when the hold runs out (`HOLD_WINDOW_MS`) and Claude's own prompt opens at the desk.
+- A message that is only "?" or "!" can't be sent from the phone.
+- The phone can't show that a session is on ultracode, or turn it off.
+- Four help lines in the sidebar are wider than its 30 columns, so their ends are cut off.
+- In the sidebar's search, the mouse wheel can run past the last result, and Up then takes a second press to move.
+- The transcript preview popup draws no blank line after a table.
+- The three Mac-only setup tests (`macTest` in `src/cli.test.ts`) have never run on a Mac. Run them there once.
 
 ## Mobile bridge (portkey)
 
@@ -24,6 +31,9 @@ Claude0 Ideas Backlog
 ## Low priority
 - Swipe to triage. Swipe a row on Portkey Home to reveal Snooze and Archive.
 - Snooze time zone. Let me choose which time zone defines 8 AM for morning snoozes on both the sidebar and phone when travelling.
+
+## Agent experience
+- A lint check that every "`function` (`file.ts`)" pointer in the docs names the file the function lives in. Splitting files left wrong pointers twice, and only reviewers caught them.
 
 ## Investigate
 - Work on the Mac through a PWA like Portkey too, not only Ghostty + tmux + the sidebar. Driving sessions from a web app pushes toward headless Claude (`claude -p`, stream-json in and out) instead of parsing the TUI pane and sending keys. But then claude0 has to own what tmux gives for free today: keeping sessions alive, restoring them after a reboot, and a terminal to fall back to. Cuts against ADR 6 (wrapping Claude Code) and ADR 34 (the sidebar is the only desk surface).
