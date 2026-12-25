@@ -10,7 +10,7 @@
 import { openSync, writeSync, closeSync, mkdirSync, rmSync, statSync } from "node:fs";
 import type { Subprocess } from "bun";
 import { InboxStore } from "../core/inbox-store";
-import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, type InboxSession } from "../core/inbox-model";
+import { composeSessions, sessionGroups, overlayAttention, sectionOf, wakeAt, withoutPane, type InboxSession } from "../core/inbox-model";
 import { loadState } from "../core/state";
 import { resolveRestoreTarget } from "../core/resurrect";
 import { openFork } from "../core/session-api";
@@ -139,6 +139,9 @@ export function runSidebarRenderer(): void {
   // sessionId → window spawned by an Enter-resume. Discovery stamps the new pane onto the row
   // only ~3s later, so a second Enter must commit into this window instead of double-spawning.
   const resumedWindows = new Map<string, string>();
+  // Panes this sidebar has killed. Discovery takes ~3s to drop one from its session's row, and until then
+  // an undo or a preview would treat the session as open.
+  const killedPanes = new Set<string>();
   // tmux server start time: a change means remembered window ids may name unrelated windows.
   let tmuxEpoch: string | null = null;
   let standing = false;
@@ -146,7 +149,7 @@ export function runSidebarRenderer(): void {
   function reloadSessions(): void {
     try {
       lastDataVersion = store.dataVersion();
-      sessions = composeSessions(store);
+      sessions = composeSessions(store).map((s) => (s.real && killedPanes.has(s.real.paneId) ? withoutPane(s) : s));
       const groups = sessionGroups(store.links(), sessions);
       for (const s of sessions) s.group = groups.get(s.id);
     } catch (err) {
@@ -420,14 +423,18 @@ export function runSidebarRenderer(): void {
     return (await paneLocation(paneId))?.windowId ?? "";
   }
 
-  // The select-window → select-pane order matters: the after-select-window hook bounces out of an
-  // active stub, and the pane select after it defeats the bounce.
+  // One tmux command line: between two, a key pressed at once would be typed into the window's Claude.
+  // The order matters: the after-select-window hook bounces out of an active stub, and the pane select
+  // after it defeats the bounce.
+  async function showPane(windowId: string, paneId: string): Promise<void> {
+    await Bun.$`tmux select-window -t ${windowId} ${";"} select-pane -t ${paneId}`.quiet();
+  }
+
   async function showWindowKeepSidebar(from: WinState, targetWin: string, sessionId: string, tmuxSession?: string): Promise<void> {
-    await Bun.$`tmux select-window -t ${targetWin}`.quiet();
-    if (tmuxSession) await showToClients(tmuxSession);
     const target = wins.get(targetWin);
-    if (!target?.stubPane) return;
-    await landInSidebar(from, target, sessionId);
+    if (target?.stubPane) await landInSidebar(from, target, sessionId);
+    else await Bun.$`tmux select-window -t ${targetWin}`.quiet();
+    if (tmuxSession) await showToClients(tmuxSession);
   }
 
   // Every sidebar shows the same list, so the window you arrive in takes the scroll of the one you
@@ -439,20 +446,20 @@ export function runSidebarRenderer(): void {
     shownWin = target.windowId;
   }
 
-  // The `from` sidebar drops its chrome eagerly: its focus-out escape can lag a tick.
-  async function landInSidebar(from: WinState, target: WinState, sessionId: string): Promise<void> {
+  /** Shows the window with its sidebar focused, on `sessionId`'s row or else its own session's. */
+  async function landInSidebar(from: WinState, target: WinState, sessionId: string | null): Promise<void> {
+    if (!target.stubPane) return;
     arrive(target);
+    // Eagerly: its focus-out escape can lag a tick.
     if (target !== from && from.focused) {
-      from.focused = false;
-      from.clickArmed = false;
+      blur(from);
       paint(from);
     }
-    cancelPendingFocus(target);
-    target.focused = true;
-    target.clickArmed = true;
-    target.scrollHold = null;
-    target.selectedId = sessionId;
-    await Bun.$`tmux select-pane -t ${target.stubPane}`.quiet();
+    if (sessionId) target.selectedId = sessionId;
+    else seedSelection(target);
+    takeFocus(target); // before the move, for a key that beats tmux's answer
+    await showPane(target.windowId, target.stubPane);
+    takeFocus(target); // and after it: a tick that listed the panes earlier has blurred it
     paint(target);
   }
 
@@ -477,7 +484,8 @@ export function runSidebarRenderer(): void {
     return (await windowOf(s.real.paneId)) === win.windowId;
   }
 
-  async function handOffTo(nextId: string | null, dyingWin: string): Promise<void> {
+  async function handOffTo(from: WinState, nextId: string | null): Promise<void> {
+    const dyingWin = from.windowId;
     try {
       const next = findSession(nextId);
       let targetWin: string | null = null;
@@ -488,17 +496,9 @@ export function runSidebarRenderer(): void {
         targetWin = [...order.slice(i + 1), ...order.slice(0, i)].find((w) => w !== dyingWin) ?? null;
       }
       if (!targetWin) return;
-      await Bun.$`tmux select-window -t ${targetWin}`.quiet();
       const target = wins.get(targetWin);
-      if (!target?.stubPane) return;
-      arrive(target);
-      target.focused = true;
-      target.clickArmed = true;
-      target.scrollHold = null;
-      if (nextId) target.selectedId = nextId;
-      else seedSelection(target);
-      await Bun.$`tmux select-pane -t ${target.stubPane}`.quiet();
-      paint(target);
+      if (target?.stubPane) await landInSidebar(from, target, nextId);
+      else await Bun.$`tmux select-window -t ${targetWin}`.quiet();
     } catch (err) {
       traceCatch(err);
     }
@@ -516,7 +516,7 @@ export function runSidebarRenderer(): void {
         (p) => p.pane_id !== paneId && !p.pane_start_command.includes(SIDEBAR_STUB_MARK),
       );
       if (panes.length === 0) {
-        if (win === from.windowId) await handOffTo(nextId ?? null, win);
+        if (win === from.windowId) await handOffTo(from, nextId ?? null);
         wins.delete(win);
         console.error(`[sidebar] kill-window ${win} reason=disposition session=${s.id}`);
         await Bun.$`tmux kill-window -t ${win}`.quiet();
@@ -524,6 +524,9 @@ export function runSidebarRenderer(): void {
         console.error(`[sidebar] kill-pane ${s.real.paneId} reason=disposition session=${s.id}`);
         await Bun.$`tmux kill-pane -t ${s.real.paneId}`.quiet();
       }
+      killedPanes.add(paneId);
+      resumedWindows.delete(s.id); // the window may live on, split, without the session
+      reloadSessions();
     } catch (err) {
       traceCatch(err);
     }
@@ -554,7 +557,8 @@ export function runSidebarRenderer(): void {
     }
     showFlash(win, `${done}${target?.real ? " — pane closed" : ""}`);
     paintAll();
-    if (walk) await followSelection(win, win.selectedId);
+    // With its window closed too, `handOffTo` has moved the view already.
+    if (walk && wins.has(win.windowId)) await followSelection(win, win.selectedId);
   }
 
   // Selecting a window in an unattached tmux session is invisible, so any client looking at a
@@ -611,13 +615,11 @@ export function runSidebarRenderer(): void {
           if (focusPane) {
             const target = wins.get(loc.windowId);
             if (target) arrive(target);
-            await Bun.$`tmux select-window -t ${loc.windowId}`.quiet();
-            await Bun.$`tmux select-pane -t ${s.real.paneId}`.quiet();
+            await showPane(loc.windowId, s.real.paneId);
             await showToClients(loc.session);
             // Its focus-out escape can lag a tick.
             if (win.focused) {
-              win.focused = false;
-              win.clickArmed = false;
+              blur(win);
               paint(win);
             }
           } else {
@@ -656,10 +658,9 @@ export function runSidebarRenderer(): void {
       const work = await workPaneOf(prior);
       if (work) {
         try {
-          await Bun.$`tmux select-window -t ${prior}`.quiet();
           const target = wins.get(prior);
           if (toSidebar && target?.stubPane) await landInSidebar(win, target, id);
-          else await Bun.$`tmux select-pane -t ${work}`.quiet();
+          else await showPane(prior, work);
           return;
         } catch (err) {
           traceCatch(err);
@@ -679,8 +680,7 @@ export function runSidebarRenderer(): void {
     try {
       const scroll = win.scrollTop;
       if (win.focused) {
-        win.focused = false;
-        win.clickArmed = false;
+        blur(win);
         paint(win);
       }
       await ensure(spawned);
@@ -814,8 +814,7 @@ export function runSidebarRenderer(): void {
       const spawned = await openClaudeWindow({ kind: "new", sessionId: crypto.randomUUID() }, { dir, after: win.windowId });
       await Bun.$`tmux select-window -t ${spawned.windowId}`.quiet();
       // Focus is in the new claude pane.
-      win.focused = false;
-      win.clickArmed = false;
+      blur(win);
     } catch (err) {
       traceCatch(err);
       showFlash(win, "new session failed");
@@ -872,12 +871,30 @@ export function runSidebarRenderer(): void {
     }
   }
 
-  async function unfocusToPane(win: WinState): Promise<void> {
+  /** Also ends a focus-in escape's wait, which would re-seed the selection after a key has moved it. */
+  function takeFocus(win: WinState): void {
+    cancelPendingFocus(win);
+    win.focused = true;
+    win.clickArmed = true;
+    win.scrollHold = null;
+  }
+
+  /** Leaving the sidebar takes back whatever was open in it, `e`'s question included. The selection stays: invisible unfocused, re-seeded on focus. */
+  function blur(win: WinState): void {
     cancelPendingFocus(win);
     win.focused = false;
     win.clickArmed = false;
+    win.scrollHold = null;
+    win.confirmKillId = null;
     win.helpVisible = false;
+    win.blockNoteFor = null;
+    win.snoozeMenuFor = null;
+    win.snoozeDigits = "";
     exitMode(win);
+  }
+
+  async function unfocusToPane(win: WinState): Promise<void> {
+    blur(win);
     paint(win);
     try {
       if (win.stubPane) await Bun.$`tmux select-pane -l -t ${win.stubPane}`.quiet();
@@ -1167,15 +1184,7 @@ export function runSidebarRenderer(): void {
     if (ev.type === "focus") {
       if (ev.in) gainFocusSoon(win);
       else {
-        cancelPendingFocus(win);
-        win.focused = false;
-        win.clickArmed = false;
-        win.helpVisible = false;
-        win.blockNoteFor = null;
-        win.snoozeMenuFor = null;
-        win.snoozeDigits = "";
-        exitMode(win);
-        // The selection is deliberately kept: invisible unfocused, re-seeded on focus.
+        blur(win);
         paint(win);
       }
       return;
@@ -1252,10 +1261,7 @@ export function runSidebarRenderer(): void {
     } catch (err) {
       traceCatch(err);
     }
-    cancelPendingFocus(win);
-    win.focused = true;
-    win.clickArmed = true;
-    win.scrollHold = null;
+    takeFocus(win);
     reloadSessions();
     const from = sessions.find((s) => s.real?.paneId === invokerPane);
     if (from) win.selectedId = win.seededId = from.id;
@@ -1518,12 +1524,7 @@ export function runSidebarRenderer(): void {
       // Fallback: the focus escapes are the fast path.
       const nowFocused = stub.paneActive && stub.windowActive;
       if (win.focused && !nowFocused) {
-        win.focused = false;
-        win.clickArmed = false;
-        win.scrollHold = null;
-        win.helpVisible = false;
-        win.blockNoteFor = null;
-        exitMode(win);
+        blur(win);
       } else if (!win.focused && nowFocused) {
         gainFocusSoon(win);
       }
@@ -1684,12 +1685,15 @@ export function runSidebarRenderer(): void {
     if (firstTick) console.error("[sidebar] standing up");
     phase = "relays";
     if (firstTick) await respawnRelays();
-    // tmux reissues window ids from zero after a server restart, so a stale resumedWindows entry
-    // would name an unrelated window, and Enter would commit the user into it.
+    // tmux reissues window and pane ids from zero after a server restart, so a stale resumedWindows
+    // entry would name an unrelated window, and Enter would commit the user into it.
     phase = "epoch";
     try {
       const epoch = (await Bun.$`tmux display-message -p ${"#{start_time}"}`.quiet().text()).trim();
-      if (tmuxEpoch !== null && epoch !== tmuxEpoch) resumedWindows.clear();
+      if (tmuxEpoch !== null && epoch !== tmuxEpoch) {
+        resumedWindows.clear();
+        killedPanes.clear();
+      }
       tmuxEpoch = epoch;
     } catch (err) {
       traceCatch(err);

@@ -8,6 +8,9 @@
 - **`src/e2e/phone.test.ts`**: Portkey's main screens in a headless Chrome that taps them as a thumb
   would (`src/e2e/phone-browser.ts`, which `bun run shoot` shares). It needs Chrome or Chromium on PATH
   or `CHROME` set, and fails without one.
+- **`src/e2e/sidebar.test.ts`**: the inbox sidebar as a person at the terminal uses it. The real daemon
+  draws it, and keys, clicks and the wheel go through a real tmux client, which runs in a pane of a second
+  tmux server (`src/e2e/desk.ts`). The sidebar is read from its own pane, a popup off that client's screen.
 - **Unit tests** sit beside their module. They hold what a journey can't show cheaply: parsing and its odd
   inputs, pinned captures of Claude Code, tmux and iOS (`test/fixtures/`), races, refusals.
 
@@ -31,7 +34,10 @@ does: after a send the phone waits to see the turn run (`setStatusOverlay`, `dat
 
 ## Writing a scenario
 
-- Each one opens its own session (`box.open()`), so they run side by side (`test.concurrent`).
+- Each one opens its own session (`box.open()`), so they run side by side (`test.concurrent`). A sidebar
+  scenario has a whole desk to itself, since the sidebar lists every session; four run at a time.
+- A sidebar key pressed before the last one has shown is a guess: wait for the row or the bottom line it
+  changes (`desk.selects`, `desk.sees`) before the next.
 - Wait for a state (`s.sees`, `s.says`, `s.idle`, `until`), never for a time.
 - `box.watch()` counts as a phone on screen: from then on hooks hold questions and permission prompts for
   it. That is why `sessions.test.ts` has two sandboxes.

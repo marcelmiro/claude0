@@ -75,22 +75,27 @@ export async function startSandbox() {
   await tmux("set-option", "-g", "default-shell", "/bin/sh");
   await tmux("set-option", "-g", "focus-events", "on"); // else Claude's footer nags about it
 
-  const bridge = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), "bridge"], {
-    env: {
-      ...outside,
-      ...env,
-      HOME: paths.home,
-      TMUX: `${paths.socket},0,0`,
-      CLAUDE0_DEV: "1",
-      CLAUDE0_SANDBOX: "1",
-      CLAUDE0_BRIDGE_PORT: "0",
-    },
-    stdout: "ignore",
-    stderr: Bun.file(join(dir, "bridge.log")),
-  });
-  whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(bridge.pid)]);
-  const log = () => readFileSync(join(dir, "bridge.log"), "utf8");
-  const url = await until("the bridge", () => existsSync(join(dir, "bridge.log")) && log().match(/listening on (\S+)/)?.[1], log);
+  /** One of claude0's own processes, inside the sandbox: `<command>.log` holds what it writes to stderr. */
+  function claude0(command: "bridge" | "daemon") {
+    const logFile = join(dir, `${command}.log`);
+    const child = Bun.spawn([process.execPath, join(REPO, "bin/claude0.ts"), command], {
+      env: {
+        ...outside,
+        ...env,
+        HOME: paths.home,
+        TMUX: `${paths.socket},0,0`,
+        CLAUDE0_DEV: "1",
+        CLAUDE0_SANDBOX: "1",
+        CLAUDE0_BRIDGE_PORT: "0",
+      },
+      stdout: "ignore",
+      stderr: Bun.file(logFile),
+    });
+    whenGone(dir, ["tmux", "-S", paths.socket, "kill-server"], ["kill", String(child.pid)]);
+    return { child, log: () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "") };
+  }
+  const { child: bridge, log } = claude0("bridge");
+  const url = await until("the bridge", () => log().match(/listening on (\S+)/)?.[1], log);
 
   async function post<V extends SessionVerb>(
     id: string,
@@ -173,9 +178,11 @@ export async function startSandbox() {
   }
 
   return {
+    dir,
     url,
     paths,
     tmux,
+    claude0,
     open,
     watch,
     log,
