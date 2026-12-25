@@ -7,16 +7,39 @@ import { abbreviateRepo } from "../core/notifications";
 import { sectionOf, type InboxSession } from "../core/inbox-model";
 import type { Section } from "../types";
 import { C, bg, bold, displayName, fg, fmtAge, fmtWake, plainLen, truncate } from "./ansi";
-import type { RenderedView, ViewState } from "./rows";
+import type { Open, RenderedView, ViewState } from "./rows";
 import type { SearchHit } from "./search-protocol";
-
-export type Mode = "inbox" | "search" | "new";
 
 export interface RepoRow {
   name: string;
   path: string;
   branch: string;
   worktree: boolean;
+}
+
+interface TextMode {
+  query: string;
+  cursor: number;
+  scrollTop: number;
+  loading: boolean;
+}
+export interface SearchMode extends TextMode {
+  kind: "search";
+  hits: SearchHit[];
+  total: number;
+  /** Percent done while the conversation index's first build runs. */
+  indexing?: number;
+  /** Counts the queries sent, so that only the newest one's answer is shown. */
+  asked: number;
+}
+export interface NewMode extends TextMode {
+  kind: "new";
+  repos: RepoRow[];
+}
+
+/** The mode that has the whole pane, or null. */
+export function modeOf(open: Open | null): SearchMode | NewMode | null {
+  return open?.kind === "search" || open?.kind === "new" ? open : null;
 }
 
 /**
@@ -104,20 +127,26 @@ function repoLine(r: RepoRow, selected: boolean, width: number): string {
   return selected ? bg(C.sel, `${line} `) : line;
 }
 
-export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { width: number; height: number }, now: number): RenderedView {
+export function renderMode(
+  sessions: InboxSession[],
+  mode: SearchMode | NewMode,
+  vs: Pick<ViewState, "flash" | "flashUntil">,
+  dims: { width: number; height: number },
+  now: number,
+): RenderedView {
   const width = dims.width - 1;
-  const search = vs.mode === "search";
-  const repos = search ? [] : filterRepos(vs.repos, vs.query);
-  const count = search ? vs.hits.length : repos.length;
-  const cursor = Math.max(0, Math.min(vs.modeCursor, count - 1));
+  const search = mode.kind === "search" ? mode : null;
+  const repos = mode.kind === "new" ? filterRepos(mode.repos, mode.query) : [];
+  const count = search ? search.hits.length : repos.length;
+  const cursor = Math.max(0, Math.min(mode.cursor, count - 1));
 
-  const right = vs.modeLoading
+  const right = mode.loading
     ? "…"
-    : search && vs.indexing !== undefined
-      ? `indexing ${vs.indexing}%`
-      : String(search ? vs.hitsTotal : repos.length);
+    : search?.indexing !== undefined
+      ? `indexing ${search.indexing}%`
+      : String(search ? search.total : repos.length);
   const sigil = fg(C.peach, search ? "/" : "+");
-  const typed = tail(vs.query, width - 5 - plainLen(right));
+  const typed = tail(mode.query, width - 5 - plainLen(right));
   const queryPad = " ".repeat(Math.max(1, width - 4 - plainLen(typed) - plainLen(right)));
   const queryLine = ` ${sigil} ${fg(C.fg, typed)}${fg(C.peach, "▏")}${queryPad}${fg(C.dim, right)}`;
 
@@ -126,7 +155,7 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
   let selStart = -1;
   let selEnd = -1;
   if (search) {
-    vs.hits.forEach((h, i) => {
+    search.hits.forEach((h, i) => {
       const rowLines = hitLines(h, sessions, i === cursor, width, now);
       if (i === cursor) [selStart, selEnd] = [lines.length, lines.length + rowLines.length - 1];
       for (let k = 0; k < rowLines.length; k++) rowAtLine[lines.length + k] = h.sessionId;
@@ -139,18 +168,24 @@ export function renderMode(sessions: InboxSession[], vs: ViewState, dims: { widt
       lines.push(repoLine(r, i === cursor, width));
     });
   }
-  if (search && vs.hitsTotal > vs.hits.length) {
-    lines.push(` ${fg(C.dim, truncate(`+${vs.hitsTotal - vs.hits.length} more — keep typing`, width - 1))}`);
+  if (search && search.total > search.hits.length) {
+    lines.push(` ${fg(C.dim, truncate(`+${search.total - search.hits.length} more — keep typing`, width - 1))}`);
     if (cursor === count - 1) selEnd = lines.length - 1; // scrolled to the end: show the note too
   }
   if (!count) {
-    const empty = vs.modeLoading ? "searching…" : search ? "no matches" : vs.repos.length ? "no repos match" : "no repos found";
+    const empty = mode.loading
+      ? "searching…"
+      : mode.kind === "search"
+        ? "no matches"
+        : mode.repos.length
+          ? "no repos match"
+          : "no repos found";
     lines.push(` ${fg(C.dim, empty)}`);
   }
 
   // Minus the query line, a spacer and one chrome line.
   const contentHeight = Math.max(1, dims.height - 3);
-  let scrollTop = Math.max(0, Math.min(vs.modeScrollTop, lines.length - contentHeight));
+  let scrollTop = Math.max(0, Math.min(mode.scrollTop, lines.length - contentHeight));
   if (selStart >= 0) {
     if (selStart < scrollTop) scrollTop = selStart;
     else if (selEnd >= scrollTop + contentHeight) scrollTop = selEnd - contentHeight + 1;

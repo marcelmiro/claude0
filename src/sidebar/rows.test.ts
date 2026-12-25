@@ -19,24 +19,11 @@ function vs(over: Partial<ViewState> = {}): ViewState {
     focused: false,
     selectedId: null,
     activePaneId: null,
-    snoozeMenuFor: null,
-    snoozeDigits: "",
-    snoozeUnit: "t",
-    blockNoteFor: null,
-    blockNote: "",
-    helpVisible: false,
+    open: null,
     flash: "",
     flashUntil: 0,
     scrollTop: 0,
     scrollHold: null,
-    mode: "inbox",
-    query: "",
-    modeCursor: 0,
-    modeScrollTop: 0,
-    modeLoading: false,
-    hits: [],
-    hitsTotal: 0,
-    repos: [],
     ...over,
   };
 }
@@ -158,7 +145,7 @@ describe("the bottom rows", () => {
       ["unfocused, old flash", { ...flash, flashUntil: NOW - 1 }, false, ""],
       ["focused", { focused: true }, true, " ↵  s b e f  ?"],
       ["focused, flash", { focused: true, ...flash }, true, " unparked — was snoozed"],
-      ["block note", { focused: true, blockNoteFor: "n1", blockNote: "stripe" }, true, " ✗ stripe▏ ↵ ⎋"],
+      ["block note", { focused: true, open: { kind: "block", id: "n1", note: "stripe" } }, true, " ✗ stripe▏ ↵ ⎋"],
     ];
     for (const [name, state, marked, bottom] of cases) {
       const view = draw(SAMPLE, { selectedId: "n1", ...state });
@@ -177,8 +164,8 @@ describe("the bottom rows", () => {
   });
 
   test("the snooze form: the active unit lit, and the wake it would set", () => {
-    const form = (state: Partial<ViewState>) => {
-      const view = draw(SAMPLE, { focused: true, selectedId: "n1", snoozeMenuFor: "n1", ...state });
+    const form = (digits: string, unit: "t" | "d" | "h") => {
+      const view = draw(SAMPLE, { focused: true, selectedId: "n1", open: { kind: "snooze", id: "n1", digits, unit } });
       const units = view.rows.at(-2)!;
       expect(view.text.at(-2)).toBe("  t 8am   d day   h hr ");
       const lit = plain(units.slice(units.indexOf(SELECTED), units.indexOf("\x1b[49m")));
@@ -186,12 +173,12 @@ describe("the bottom rows", () => {
     };
     const tomorrow = new Date(2026, 7, 12, 8).getTime();
     // The digit takes the placeholder's column, so it doesn't hop left when typing starts.
-    expect(form({})).toEqual([" t 8am ", ` ☾ ▕1 → ${fmtWakeAbs(tomorrow, NOW)}  ↵ ⎋`]);
-    expect(form({ snoozeDigits: "3", snoozeUnit: "d" })).toEqual([" d day ", ` ☾  3▏ → ${fmtWakeAbs(NOW + 3 * DAY, NOW)}  ↵ ⎋`]);
+    expect(form("", "t")).toEqual([" t 8am ", ` ☾ ▕1 → ${fmtWakeAbs(tomorrow, NOW)}  ↵ ⎋`]);
+    expect(form("3", "d")).toEqual([" d day ", ` ☾  3▏ → ${fmtWakeAbs(NOW + 3 * DAY, NOW)}  ↵ ⎋`]);
   });
 
   test("help covers the list, so no key acts on a row behind it", () => {
-    const view = renderView(SAMPLE, vs({ focused: true, helpVisible: true }), { width: 30, height: 20 }, NOW);
+    const view = renderView(SAMPLE, vs({ focused: true, open: { kind: "help" } }), { width: 30, height: 20 }, NOW);
     expect(view.rows.join("\n")).toContain("navigate");
     expect(plain(view.rows[19]!)).toBe(" ? q ⎋ close");
     expect(view.visible).toEqual([]);
