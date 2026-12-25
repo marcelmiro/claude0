@@ -4,7 +4,8 @@ import { isValidSessionId, resolveTranscriptPaths } from "../core/last-turn";
 import { HOOK_FILES } from "../core/config";
 import { envValue } from "../core/doctor";
 import { getBaseRepoPath } from "../core/git";
-import { parseNativeSessionFile } from "../core/claude-formats";
+import { psTty } from "../core/pane-session";
+import { nativeSessionIdByPid } from "../core/session-state";
 import { errorText } from "../shared/error-text.js";
 import { has, hasOneOf, isOneOf, isRecord, str } from "../core/parse";
 import { findClaudeProcesses } from "../core/process";
@@ -200,7 +201,7 @@ async function drive(command: "say" | "pane" | "tmux" | "env", args: string[], h
   // A pane whose Claude exited is a shell that keeps its panes/ file and Claude's last screen,
   // and text typed there runs as a command.
   const processes = await findClaudeProcesses();
-  const onTty = (tty: string) => processes.filter((proc) => `/dev/${proc.tty}` === tty);
+  const onTty = (tty: string) => processes.filter((proc) => proc.tty === psTty(tty));
   const live = (await tmuxRows(["-S", p.socket, "list-panes", "-a"], ["pane_id", "pane_tty"])).filter(
     (pane) => onTty(pane.pane_tty).length,
   );
@@ -227,9 +228,7 @@ async function drive(command: "say" | "pane" | "tmux" | "env", args: string[], h
   const statuses = `${p.config}/sessions`;
   let watched = files[target]!;
   for (const { pid } of onTty(live.find((pane) => pane.pane_id === target)!.pane_tty)) {
-    const own = Bun.file(`${statuses}/${pid}.json`);
-    const id = (await own.exists()) ? parseNativeSessionFile(await own.text())?.sessionId : undefined;
-    if (typeof id === "string" && id) watched = id;
+    watched = (await nativeSessionIdByPid(pid, statuses)) ?? watched;
   }
   try {
     const end = await replyTo(send, { bridge: here.local, sessionId: watched, statuses }, say.waitMs);
