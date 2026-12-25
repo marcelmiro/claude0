@@ -117,7 +117,9 @@ export function listen(sb: Sidebar): void {
         } else if (cmd === "preview-cursor" && arg && arg2) {
           previewCursor(sb, arg, arg2);
         } else if (cmd === "preview-open" && arg && arg2) {
-          void previewOpen(sb, arg, arg2);
+          void previewOpen(sb, arg, arg2).catch((err: unknown) => {
+            traceCatch(err);
+          });
         }
       },
       error(_sock, err) {

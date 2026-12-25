@@ -1,4 +1,5 @@
 /** What arrives from a sidebar's pane: focus, the mouse and keys. */
+import { traceCatch } from "../core/debug";
 import { blur, gainFocusSoon, takeFocus } from "./focus";
 import { parseInput, type InputEvent } from "./input";
 import { enterRow, handleKey } from "./keys";
@@ -12,7 +13,11 @@ export function feedInput(sb: Sidebar, paneId: string, bytes: string): void {
   const winId = sb.paneToWin.get(paneId);
   const win = winId ? sb.wins.get(winId) : undefined;
   if (!win) return;
-  for (const ev of parseInput(bytes)) void handleEvent(sb, win, ev);
+  for (const ev of parseInput(bytes)) {
+    void handleEvent(sb, win, ev).catch((err: unknown) => {
+      traceCatch(err);
+    });
+  }
 }
 
 async function handleEvent(sb: Sidebar, win: WinState, ev: InputEvent): Promise<void> {
